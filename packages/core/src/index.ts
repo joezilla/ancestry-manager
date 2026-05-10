@@ -19,6 +19,10 @@ export * from './git/index.js';
 
 // === Story 1.4 ===
 export * from './schema-validation/index.js';
+
+// === Story 1.5 ===
+export * from './index-db/index.js';
+
 export type {
   FrontmatterBase,
   Provenance,

@@ -13,7 +13,7 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": ["dist", "src/index-db/schema.sql"],
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",

@@ -1,0 +1,104 @@
+-- ancestry_manager derived index schema (SQLite + FTS5).
+--
+-- This index is REBUILDABLE from the canonical markdown files (NFR8, NFR10).
+-- It lives at `.ancestry-manager-state/index.db` in the data repo and is
+-- gitignored. Loss of the index file is recoverable; never treat it as
+-- canonical.
+--
+-- Tables follow a "metadata + content" split:
+--   - entities: one row per entity file
+--   - entity_tags: many-to-many tag mapping
+--   - entity_backlinks: precomputed graph of cross-references
+--   - entity_fts: full-text search index (FTS5 virtual table)
+--   - processed_requests: idempotency table for withTransaction (Story 1.6)
+--   - staged_writes: AI-peer staging mirror (Story 1.8)
+--   - batches: AI-peer batch tracking (Story 7.1)
+--
+-- Stories 1.5 (this) populates entities/entity_tags/entity_backlinks/entity_fts.
+-- Later stories add and use the remaining tables.
+
+-- === Story 1.5 tables ===
+
+CREATE TABLE IF NOT EXISTS entities (
+  id TEXT PRIMARY KEY,                    -- ULID with type prefix (P-..., S-..., etc.)
+  type TEXT NOT NULL,                     -- 'person' | 'source' | 'artifact' | 'place' | 'event'
+  schema_version INTEGER NOT NULL,
+  display_name TEXT,                      -- Best-effort label for UI rendering
+  visibility TEXT NOT NULL,               -- 'private' | 'family_only' | 'public'
+  created TEXT NOT NULL,                  -- ISO 8601
+  updated TEXT NOT NULL,                  -- ISO 8601
+  created_by_kind TEXT NOT NULL,          -- 'human' | 'agent'
+  created_by_agent TEXT,                  -- 'model@version/prompt_template_id' or NULL
+  updated_by_kind TEXT NOT NULL,
+  updated_by_agent TEXT,
+  ancestry_record_id TEXT,                -- Original Ancestry @I...@ for re-reconciliation (FR31)
+  file_path TEXT NOT NULL                 -- Relative to data repo root
+);
+CREATE INDEX IF NOT EXISTS idx_entities_type ON entities (type);
+CREATE INDEX IF NOT EXISTS idx_entities_updated ON entities (updated DESC);
+CREATE INDEX IF NOT EXISTS idx_entities_ancestry ON entities (ancestry_record_id)
+  WHERE ancestry_record_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS entity_tags (
+  entity_id TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (entity_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_tags_tag ON entity_tags (tag);
+
+CREATE TABLE IF NOT EXISTS entity_backlinks (
+  source_id TEXT NOT NULL,                -- The entity whose page contains the reference
+  target_id TEXT NOT NULL,                -- The entity being referenced
+  link_kind TEXT NOT NULL,                -- 'explicit' (e.g., [[person:P-...]]) | 'tag_match'
+  PRIMARY KEY (source_id, target_id, link_kind)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_backlinks_target ON entity_backlinks (target_id);
+
+-- FTS5 virtual table for full-text search across entity bodies + display names.
+-- 'porter' tokenizer provides English stemming; works adequately for German
+-- with diacritic stripping (Unicode-aware via ICU is post-MVP).
+CREATE VIRTUAL TABLE IF NOT EXISTS entity_fts USING fts5 (
+  id UNINDEXED,                            -- Stored but not indexed
+  type UNINDEXED,
+  display_name,
+  body,
+  tokenize = "porter unicode61"
+);
+
+-- === Story 1.6 reservation ===
+
+CREATE TABLE IF NOT EXISTS processed_requests (
+  request_id TEXT PRIMARY KEY,
+  processed_at TEXT NOT NULL,             -- ISO 8601
+  result_json TEXT NOT NULL               -- Original response, returned on duplicate
+);
+CREATE INDEX IF NOT EXISTS idx_processed_requests_age ON processed_requests (processed_at);
+
+-- === Story 1.8 reservation (staging) ===
+
+CREATE TABLE IF NOT EXISTS staged_writes (
+  request_id TEXT PRIMARY KEY,
+  batch_id TEXT,
+  status TEXT NOT NULL,                   -- 'proposed' | 'approved' | 'rejected'
+  proposed_by_agent TEXT NOT NULL,
+  proposed_at TEXT NOT NULL,
+  target_entity TEXT,
+  operation TEXT NOT NULL,
+  file_path TEXT NOT NULL                 -- Path to the staging file in the data repo
+);
+CREATE INDEX IF NOT EXISTS idx_staged_writes_status ON staged_writes (status);
+CREATE INDEX IF NOT EXISTS idx_staged_writes_batch ON staged_writes (batch_id)
+  WHERE batch_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_staged_writes_target ON staged_writes (target_entity)
+  WHERE target_entity IS NOT NULL;
+
+-- === Story 7.1 reservation (batches) ===
+
+CREATE TABLE IF NOT EXISTS batches (
+  batch_id TEXT PRIMARY KEY,
+  description TEXT,
+  started_by_agent TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,                       -- NULL until end_batch
+  total_writes INTEGER NOT NULL DEFAULT 0
+);
