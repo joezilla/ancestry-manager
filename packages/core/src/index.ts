@@ -16,6 +16,9 @@ export const CORE_VERSION = '0.1.0' as const;
 export * from './ids/index.js';
 export * from './canonical-store/index.js';
 export * from './git/index.js';
+
+// === Story 1.4 ===
+export * from './schema-validation/index.js';
 export type {
   FrontmatterBase,
   Provenance,

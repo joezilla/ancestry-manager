@@ -1,0 +1,303 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { newFrontmatterBase } from '../canonical-store/write.js';
+import { newPersonId, newSourceId } from '../ids/index.js';
+import type { FrontmatterBase } from '../types/frontmatter.js';
+import { SchemaValidator } from './validator.js';
+
+const NOW = '2026-05-10T14:30:00.000Z';
+
+/** Helper: minimal valid Person frontmatter for tests. */
+function validPersonFrontmatter(): FrontmatterBase {
+  return {
+    ...newFrontmatterBase({
+      id: newPersonId(),
+      type: 'person',
+      schemaVersion: 1,
+      now: NOW,
+      by: { kind: 'human' },
+    }),
+    display_name: 'Reppot, Otto (1857–1908)',
+  };
+}
+
+function validSourceFrontmatter(): FrontmatterBase {
+  return {
+    ...newFrontmatterBase({
+      id: newSourceId(),
+      type: 'source',
+      schemaVersion: 1,
+      now: NOW,
+      by: { kind: 'human' },
+    }),
+  };
+}
+
+describe('SchemaValidator', () => {
+  let validator: SchemaValidator;
+
+  beforeAll(async () => {
+    validator = new SchemaValidator();
+    await validator.init();
+  });
+
+  describe('init lifecycle', () => {
+    it('init is idempotent', async () => {
+      await validator.init();
+      await validator.init();
+      // No assertion beyond "doesn't throw on second call".
+    });
+
+    it('validate throws if called before init', () => {
+      const fresh = new SchemaValidator();
+      expect(() => fresh.validate('person', validPersonFrontmatter())).toThrow(/init/);
+    });
+  });
+
+  describe('Person validation', () => {
+    it('accepts a minimal valid Person', () => {
+      const result = validator.validate('person', validPersonFrontmatter());
+      expect(result.ok).toBe(true);
+      expect(result.errors).toBeUndefined();
+    });
+
+    it('rejects a Person missing required display_name', () => {
+      const fm = validPersonFrontmatter();
+      delete (fm as Partial<typeof fm>).display_name;
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+      expect(result.errors?.some((e) => e.message?.includes('display_name'))).toBe(true);
+    });
+
+    it('rejects a Person with the wrong type discriminator', () => {
+      const fm = { ...validPersonFrontmatter(), type: 'source' };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects a Person with a malformed id (no prefix)', () => {
+      const fm = { ...validPersonFrontmatter(), id: 'not-a-valid-id' };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects a Person with visibility outside the enum', () => {
+      const fm = { ...validPersonFrontmatter(), visibility: 'secret' };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('accepts a Person with a Conclusion', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        conclusions: [
+          {
+            id: 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+            fact: 'born',
+            value: { precision: 'exact', value: '1857-04-12', surety: 'high' },
+            surety: 'high',
+            evidence_refs: [],
+            preferred: true,
+            created: NOW,
+            created_by: { kind: 'human' },
+            updated: NOW,
+            updated_by: { kind: 'human' },
+          },
+        ],
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects a Conclusion with surety outside the enum', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        conclusions: [
+          {
+            id: 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+            fact: 'born',
+            value: '1857-04-12',
+            surety: 'maybe', // invalid
+            evidence_refs: [],
+            created: NOW,
+            created_by: { kind: 'human' },
+            updated: NOW,
+            updated_by: { kind: 'human' },
+          },
+        ],
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+      expect(result.errors?.some((e) => e.path.includes('surety'))).toBe(true);
+    });
+  });
+
+  describe('Source validation', () => {
+    it('accepts a Source with only required base fields', () => {
+      const result = validator.validate('source', validSourceFrontmatter());
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a Source with a Region + attached transcription', () => {
+      const fm = {
+        ...validSourceFrontmatter(),
+        regions: [
+          {
+            id: 'REG-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+            shape: { kind: 'rectangle', x: 0.1, y: 0.1, w: 0.3, h: 0.2 },
+            attachment: { kind: 'transcription', text: 'Otto Reppot, Cologne' },
+            created: NOW,
+            created_by: { kind: 'human' },
+          },
+        ],
+      };
+      const result = validator.validate('source', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects a Region with coords outside [0,1]', () => {
+      const fm = {
+        ...validSourceFrontmatter(),
+        regions: [
+          {
+            id: 'REG-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+            shape: { kind: 'rectangle', x: 1.5, y: 0.1, w: 0.3, h: 0.2 },
+            attachment: { kind: 'transcription', text: 'oops' },
+            created: NOW,
+            created_by: { kind: 'human' },
+          },
+        ],
+      };
+      const result = validator.validate('source', fm);
+      expect(result.ok).toBe(false);
+    });
+  });
+
+  describe('Agent provenance validation (FR43)', () => {
+    it('accepts a valid agent provenance with all required fields', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        created_by: {
+          kind: 'agent',
+          model: 'claude-sonnet-4-7',
+          version: '2026-04-30',
+          prompt_template_id: 'research-v1',
+        },
+        updated_by: {
+          kind: 'agent',
+          model: 'claude-sonnet-4-7',
+          version: '2026-04-30',
+          prompt_template_id: 'research-v1',
+        },
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects agent provenance missing prompt_template_id (fail closed)', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        created_by: {
+          kind: 'agent',
+          model: 'claude-sonnet-4-7',
+          version: '2026-04-30',
+          // prompt_template_id intentionally missing
+        },
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects agent provenance with extra fields (additionalProperties: false)', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        created_by: {
+          kind: 'agent',
+          model: 'claude-sonnet-4-7',
+          version: '2026-04-30',
+          prompt_template_id: 'research-v1',
+          extra_field: 'not allowed',
+        },
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+    });
+  });
+
+  describe('Place validation', () => {
+    it('accepts a Place with temporal name history', () => {
+      const fm = {
+        ...newFrontmatterBase({
+          id: 'PL-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+          type: 'place',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Kaliningrad',
+        names: [
+          {
+            name: 'Königsberg',
+            language: 'de',
+            from: { precision: 'exact', value: '1255-01-01', surety: 'high' },
+            to: { precision: 'exact', value: '1946-07-04', surety: 'high' },
+            evidence_refs: [],
+          },
+          {
+            name: 'Kaliningrad',
+            language: 'ru',
+            from: { precision: 'exact', value: '1946-07-04', surety: 'high' },
+            evidence_refs: [],
+          },
+        ],
+      };
+      const result = validator.validate('place', fm);
+      expect(result.ok).toBe(true);
+    });
+  });
+
+  describe('Artifact validation', () => {
+    it('accepts an Artifact with a custody chain', () => {
+      const fm = {
+        ...newFrontmatterBase({
+          id: 'A-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+          type: 'artifact',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Iron Cross 2nd Class (Otto Reppot, WWI)',
+        artifact_type: 'medal',
+        custody_chain: [
+          {
+            kind: 'made-by',
+            surety: 'medium',
+          },
+          {
+            kind: 'owned-by',
+            person_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+            surety: 'high',
+            from: { precision: 'exact', value: '1914-08-01', surety: 'high' },
+          },
+        ],
+      };
+      const result = validator.validate('artifact', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects an Artifact custody chain link with invalid kind', () => {
+      const fm = {
+        ...newFrontmatterBase({
+          id: 'A-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+          type: 'artifact',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'thing',
+        custody_chain: [{ kind: 'pilfered-by', surety: 'medium' }],
+      };
+      const result = validator.validate('artifact', fm);
+      expect(result.ok).toBe(false);
+    });
+  });
+});

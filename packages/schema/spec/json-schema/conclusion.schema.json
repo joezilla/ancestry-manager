@@ -15,8 +15,8 @@
       "minLength": 1
     },
     "value": {
-      "description": "Fact value. Type depends on the fact: dates use DateValue, names are strings, place references are entity IDs, etc.",
-      "oneOf": [
+      "description": "Fact value. Type depends on the fact: dates use DateValue, names are strings, place references are entity IDs, etc. anyOf (not oneOf) because the generic-object option always matches alongside DateValue.",
+      "anyOf": [
         { "type": "string" },
         { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
         {
