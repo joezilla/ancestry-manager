@@ -1,0 +1,378 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  IndexDatabase,
+  getEntityRow,
+  initializeDataRepo,
+  newFrontmatterBase,
+  newPersonId,
+  newRequestId,
+  parseFrontmatter,
+  SchemaValidator,
+  gitInit,
+  gitLog,
+} from '../index.js';
+import { withTransaction, getProcessedRequest, recordProcessedRequest } from './index.js';
+
+const NOW = '2026-05-10T14:30:00.000Z';
+const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };
+
+describe('withTransaction', () => {
+  let dataRoot: string;
+  let idx: IndexDatabase;
+  let validator: SchemaValidator;
+
+  beforeAll(async () => {
+    // Shared validator across tests (init is async-but-bounded).
+    validator = new SchemaValidator();
+    await validator.init();
+  });
+
+  beforeEach(async () => {
+    dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-txn-'));
+    await initializeDataRepo(dataRoot);
+    await gitInit(dataRoot);
+    idx = await IndexDatabase.openInMemory();
+  });
+
+  afterEach(async () => {
+    idx.close();
+    await rm(dataRoot, { recursive: true, force: true });
+  });
+
+  it('writes an entity, updates the index, and commits to git in one atomic boundary', async () => {
+    const id = newPersonId();
+    const requestId = newRequestId();
+    const result = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        meta: {
+          operation: 'create_person',
+          scope: 'person',
+          summary: 'Add Otto Reppot',
+          requestId,
+          provenance: { kind: 'human' },
+          reasoning: 'First test commit.',
+        },
+        identity: TEST_IDENTITY,
+        now: () => NOW,
+      },
+      (tx) => {
+        return tx.writeEntity('person', {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id,
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+            display_name: 'Reppot, Otto',
+          },
+          body: '# Otto Reppot\n',
+        });
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.commitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(result.replayed).toBeFalsy();
+
+    // File on disk
+    const raw = await readFile(path.join(dataRoot, 'people', `${id}.md`), 'utf8');
+    const parsed = parseFrontmatter(raw);
+    expect(parsed.frontmatter.id).toBe(id);
+
+    // Index row
+    const row = getEntityRow(idx, id);
+    expect(row).toBeDefined();
+    expect(row?.display_name).toBe('Reppot, Otto');
+
+    // Git log
+    const log = await gitLog(dataRoot);
+    expect(log).toHaveLength(1);
+    expect(log[0].subject).toBe('create_person(person): Add Otto Reppot');
+    expect(log[0].parsedMeta.requestId).toBe(requestId);
+    expect(log[0].parsedMeta.reasoning).toBe('First test commit.');
+  });
+
+  it('idempotency: replaying the same request_id returns the original result without re-applying', async () => {
+    const id = newPersonId();
+    const requestId = newRequestId();
+    const callTxn = () =>
+      withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'create_person',
+            summary: 'Add Person',
+            requestId,
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) =>
+          tx.writeEntity('person', {
+            frontmatter: {
+              ...newFrontmatterBase({
+                id,
+                type: 'person',
+                schemaVersion: 1,
+                now: NOW,
+                by: { kind: 'human' },
+              }),
+              display_name: 'X',
+            },
+            body: '',
+          }),
+      );
+
+    const first = await callTxn();
+    expect(first.ok).toBe(true);
+    expect(first.replayed).toBeFalsy();
+
+    const second = await callTxn();
+    expect(second.ok).toBe(true);
+    expect(second.replayed).toBe(true);
+    expect(second.commitSha).toBe(first.commitSha);
+
+    // Git log shows only one commit
+    const log = await gitLog(dataRoot);
+    expect(log).toHaveLength(1);
+  });
+
+  it('validates each write and aborts on schema-validation failure (no file/index/git mutation)', async () => {
+    const result = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        meta: {
+          operation: 'create_person',
+          summary: 'should fail',
+          requestId: newRequestId(),
+          provenance: { kind: 'human' },
+        },
+        identity: TEST_IDENTITY,
+      },
+      (tx) =>
+        tx.writeEntity('person', {
+          frontmatter: {
+            // Missing display_name — Person schema requires it.
+            ...newFrontmatterBase({
+              id: newPersonId(),
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+          },
+          body: '',
+        }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.errors).toBeDefined();
+    expect(result.errors?.some((e) => e.message?.includes('display_name'))).toBe(true);
+
+    // No commits yet (acceptable: failed transaction didn't commit anything,
+    // and gitInit alone produced no HEAD commit, so gitLog should be empty
+    // or error out).
+    const log = await gitLog(dataRoot).catch(() => []);
+    expect(log).toHaveLength(0);
+  });
+
+  it('multi-write transaction commits all entities in a single git commit', async () => {
+    const p1 = newPersonId();
+    const p2 = newPersonId();
+    const result = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        meta: {
+          operation: 'bulk_import',
+          summary: 'Import 2 people',
+          requestId: newRequestId(),
+          provenance: { kind: 'human' },
+        },
+        identity: TEST_IDENTITY,
+        now: () => NOW,
+      },
+      (tx) => {
+        tx.writeEntity('person', {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id: p1,
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+            display_name: 'Person 1',
+          },
+          body: '',
+        });
+        tx.writeEntity('person', {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id: p2,
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+            display_name: 'Person 2',
+          },
+          body: '',
+        });
+        return 'done';
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.data).toBe('done');
+    const log = await gitLog(dataRoot);
+    expect(log).toHaveLength(1);
+    expect(getEntityRow(idx, p1)).toBeDefined();
+    expect(getEntityRow(idx, p2)).toBeDefined();
+  });
+
+  it('records full structured commit-message metadata (request_id, provenance, reasoning)', async () => {
+    const requestId = newRequestId();
+    await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        meta: {
+          operation: 'create_evidence',
+          summary: 'AI propose evidence',
+          requestId,
+          batchId: 'batch-2026-09-15-reppots',
+          provenance: {
+            kind: 'agent',
+            model: 'claude-sonnet-4-7',
+            version: '2026-04-30',
+            prompt_template_id: 'research-v1',
+          },
+          reasoning: 'Found newspaper obituary matching subject + date range.',
+        },
+        identity: TEST_IDENTITY,
+        now: () => NOW,
+      },
+      (tx) =>
+        tx.writeEntity('person', {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id: newPersonId(),
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: {
+                kind: 'agent',
+                model: 'claude-sonnet-4-7',
+                version: '2026-04-30',
+                prompt_template_id: 'research-v1',
+              },
+            }),
+            display_name: 'Otto',
+          },
+          body: '',
+        }),
+    );
+
+    const log = await gitLog(dataRoot);
+    expect(log[0].parsedMeta.requestId).toBe(requestId);
+    expect(log[0].parsedMeta.batchId).toBe('batch-2026-09-15-reppots');
+    expect(log[0].parsedMeta.provenance).toBe(
+      'agent:claude-sonnet-4-7@2026-04-30/research-v1',
+    );
+    expect(log[0].parsedMeta.reasoning).toBe(
+      'Found newspaper obituary matching subject + date range.',
+    );
+  });
+
+  it('returns the user function value via TransactionResult.data', async () => {
+    const result = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        meta: {
+          operation: 'op',
+          summary: 's',
+          requestId: newRequestId(),
+          provenance: { kind: 'human' },
+        },
+        identity: TEST_IDENTITY,
+      },
+      (tx) => {
+        const id = newPersonId();
+        tx.writeEntity('person', {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id,
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+            display_name: 'X',
+          },
+          body: '',
+        });
+        return { id, status: 'created' };
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.status).toBe('created');
+  });
+});
+
+describe('idempotency table', () => {
+  let idx: IndexDatabase;
+
+  beforeEach(async () => {
+    idx = await IndexDatabase.openInMemory();
+  });
+
+  afterEach(() => {
+    idx.close();
+  });
+
+  it('records and retrieves a processed request', () => {
+    recordProcessedRequest(idx, 'req-1', { ok: true, data: 'foo' });
+    expect(getProcessedRequest(idx, 'req-1')).toEqual({ ok: true, data: 'foo' });
+  });
+
+  it('returns null for unknown request ids', () => {
+    expect(getProcessedRequest(idx, 'unknown')).toBeNull();
+  });
+
+  it('trims oldest entries when maxKept is exceeded', () => {
+    for (let i = 0; i < 15; i++) {
+      recordProcessedRequest(
+        idx,
+        `req-${i}`,
+        { i },
+        { maxKept: 10, now: `2026-05-10T14:00:${String(i).padStart(2, '0')}.000Z` },
+      );
+    }
+    const remaining = idx.db
+      .prepare<[], { c: number }>('SELECT COUNT(*) as c FROM processed_requests')
+      .get();
+    expect(remaining?.c).toBe(10);
+    // The 5 oldest (req-0..req-4) should have been pruned
+    expect(getProcessedRequest(idx, 'req-0')).toBeNull();
+    expect(getProcessedRequest(idx, 'req-14')).toEqual({ i: 14 });
+  });
+});

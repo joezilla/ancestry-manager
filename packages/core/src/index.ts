@@ -23,6 +23,9 @@ export * from './schema-validation/index.js';
 // === Story 1.5 ===
 export * from './index-db/index.js';
 
+// === Story 1.6 ===
+export * from './transaction/index.js';
+
 export type {
   FrontmatterBase,
   Provenance,
