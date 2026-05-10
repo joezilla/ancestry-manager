@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/artifact.json",
+  "title": "Artifact",
+  "description": "A physical family artifact (medal, bible, photograph, letter, jewelry, furniture, etc.). First-class entity with permanent accession ID and full custody chain. File lives at `artifacts/A-<ULID>.md`. FR19–FR21.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "artifact" },
+        "id": { "pattern": "^A-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short descriptive name. E.g., 'Iron Cross 2nd Class (Otto Reppot, WWI)', 'Reppot family bible (1840)'."
+        },
+        "artifact_type": {
+          "type": "string",
+          "description": "Free string for forward compatibility. Conventional values: 'medal', 'bible', 'photograph', 'letter', 'document', 'jewelry', 'furniture', 'tool', 'clothing', 'painting', 'sculpture', 'recording', 'other'."
+        },
+        "description": {
+          "type": "string",
+          "description": "Longer description: physical characteristics, inscriptions, condition, distinguishing features."
+        },
+        "custody_chain": {
+          "type": "array",
+          "description": "Provenance chain. Logical sequence: made-by → owned-by → inherited-by → currently-held-by. Order in the array represents chronological sequence. The current custodian is the LAST link with no `to` date (or with a `to` later than today).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["made-by", "owned-by", "inherited-by", "currently-held-by", "loaned-to", "lost", "sold-to", "donated-to"]
+              },
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "The Person at this link in the chain. May be absent if 'lost' (unknown custodian)."
+              },
+              "person_name_freeform": {
+                "type": "string",
+                "description": "Use when the custodian is a known name but not yet a Person entity in the archive (e.g., a distant relative without a record)."
+              },
+              "from": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "to": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
+              },
+              "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" },
+              "photos": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$" },
+                "description": "Source IDs of photos showing the Artifact during this custody period."
+              },
+              "acquisition": {
+                "type": "object",
+                "description": "How this link in the chain came about. Empty for 'made-by' links (the original creation).",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": ["gift", "inheritance", "purchase", "found", "made", "loan", "unknown"]
+                  },
+                  "from_person_id": {
+                    "type": "string",
+                    "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$",
+                    "description": "Previous custodian, if a known Person entity."
+                  },
+                  "backstory": {
+                    "type": "string",
+                    "description": "Markdown free-text backstory. Inline citations to Sources via `[[source:S-...]]` are valid."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["kind", "surety"],
+            "additionalProperties": false
+          },
+          "default": []
+        },
+        "condition_notes": {
+          "type": "string",
+          "description": "Current physical condition; damage; conservation history."
+        }
+      },
+      "required": ["display_name"]
+    }
+  ]
+}

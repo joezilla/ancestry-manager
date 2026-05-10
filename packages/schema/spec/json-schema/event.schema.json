@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/event.json",
+  "title": "Event",
+  "description": "An Event entity — a discrete historical occurrence with date, place, and participants (e.g., a marriage ceremony, a baptism, an emigration, a battle, a census enumeration). Events are an optional way to model shared occurrences across multiple Persons; many genealogical workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. File lives at `events/E-<ULID>.md`.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "event" },
+        "id": { "pattern": "^E-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short descriptive label. E.g., 'Marriage of Otto Reppot and Anna Schmidt (1880)', '1900 US Census enumeration (Cologne household)'."
+        },
+        "event_type": {
+          "type": "string",
+          "description": "Free string. Conventional values: 'birth', 'baptism', 'confirmation', 'marriage', 'divorce', 'death', 'burial', 'cremation', 'emigration', 'immigration', 'naturalization', 'enumeration', 'occupation_start', 'occupation_end', 'military_service', 'will_proven', 'land_transfer', 'other'."
+        },
+        "date": {
+          "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json"
+        },
+        "place_id": {
+          "type": "string",
+          "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "participants": {
+          "type": "array",
+          "description": "Persons involved in the event with their role.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "role": {
+                "type": "string",
+                "description": "Role at the event. Examples: 'bride', 'groom', 'witness', 'officiant', 'baptized', 'godparent', 'parent', 'child', 'deceased', 'mourner', 'enumerator', 'enumerated'."
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
+              }
+            },
+            "required": ["person_id", "role"],
+            "additionalProperties": false
+          },
+          "default": []
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" },
+          "default": [],
+          "description": "Top-level Evidence references for the event as a whole (not specific to a single participant)."
+        },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["display_name", "surety"]
+    }
+  ]
+}

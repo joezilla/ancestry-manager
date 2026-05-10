@@ -1,0 +1,47 @@
+installation:
+  version: 6.6.0
+  installDate: 2026-05-10T13:00:27.017Z
+  lastUpdated: 2026-05-10T13:00:27.017Z
+modules:
+  - name: core
+    version: 6.6.0
+    installDate: 2026-05-10T12:59:48.575Z
+    lastUpdated: 2026-05-10T13:00:26.974Z
+    source: built-in
+    npmPackage: null
+    repoUrl: null
+  - name: bmm
+    version: 6.6.0
+    installDate: 2026-05-10T12:59:48.560Z
+    lastUpdated: 2026-05-10T13:00:26.975Z
+    source: built-in
+    npmPackage: null
+    repoUrl: null
+  - name: cis
+    version: v0.2.0
+    installDate: 2026-05-10T12:59:48.611Z
+    lastUpdated: 2026-05-10T13:00:26.989Z
+    source: external
+    npmPackage: bmad-creative-intelligence-suite
+    repoUrl: https://github.com/bmad-code-org/bmad-module-creative-intelligence-suite
+    channel: stable
+    sha: 14a63b893c07173b7a6cfe0fb6a9a72ba51d3cf1
+  - name: bmb
+    version: v1.7.0
+    installDate: 2026-05-10T12:59:48.648Z
+    lastUpdated: 2026-05-10T13:00:27.003Z
+    source: external
+    npmPackage: bmad-builder
+    repoUrl: https://github.com/bmad-code-org/bmad-builder
+    channel: stable
+    sha: 86033fc9aeae2ca6d52c7cdb675c1f4bf17fc1c1
+  - name: tea
+    version: v1.17.0
+    installDate: 2026-05-10T12:59:48.779Z
+    lastUpdated: 2026-05-10T13:00:27.017Z
+    source: external
+    npmPackage: bmad-method-test-architecture-enterprise
+    repoUrl: https://github.com/bmad-code-org/bmad-method-test-architecture-enterprise
+    channel: stable
+    sha: 4360295a45d8cb55ae89491c8a5fb4b7ac223bf0
+ides: []

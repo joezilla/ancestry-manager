@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/region.json",
+  "title": "Region",
+  "description": "A rectangular (or polygonal) region on a Source image. Region IDs are ULIDs unique across the archive (`REG-<ULID>`). A region can carry an attached transcription, claim, or note; the attachment is one-of, not all-of.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^REG-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Type-prefixed ULID. REG-<26-char Crockford-base32>."
+    },
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "title": "Rectangle",
+          "properties": {
+            "kind": { "const": "rectangle" },
+            "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normalized 0..1, left edge." },
+            "y": { "type": "number", "minimum": 0, "maximum": 1, "description": "Normalized 0..1, top edge." },
+            "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          },
+          "required": ["kind", "x", "y", "w", "h"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "title": "Polygon",
+          "properties": {
+            "kind": { "const": "polygon" },
+            "points": {
+              "type": "array",
+              "minItems": 3,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "y": { "type": "number", "minimum": 0, "maximum": 1 }
+                },
+                "required": ["x", "y"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["kind", "points"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "attachment": {
+      "oneOf": [
+        {
+          "type": "object",
+          "title": "TranscriptionAttachment",
+          "properties": {
+            "kind": { "const": "transcription" },
+            "text": {
+              "type": "string",
+              "description": "Verbatim transcription of what is written in this region. Preserve original spelling, abbreviations, and capitalization."
+            },
+            "language": {
+              "type": "string",
+              "description": "BCP-47 language tag (e.g., 'de', 'la', 'de-1901', 'de-Latf' for Fraktur), if known."
+            }
+          },
+          "required": ["kind", "text"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "title": "ClaimAttachment",
+          "description": "Promote a region's content to a structured Evidence claim. References the Evidence entity (which lives in the parent Source's frontmatter).",
+          "properties": {
+            "kind": { "const": "claim" },
+            "evidence_id": {
+              "type": "string",
+              "pattern": "^EV-[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          "required": ["kind", "evidence_id"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "title": "NoteAttachment",
+          "properties": {
+            "kind": { "const": "note" },
+            "text": { "type": "string" }
+          },
+          "required": ["kind", "text"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "created": { "type": "string", "format": "date-time" },
+    "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
+  },
+  "required": ["id", "shape", "created", "created_by"],
+  "additionalProperties": false
+}

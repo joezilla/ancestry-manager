@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/place.json",
+  "title": "Place",
+  "description": "A Place entity with temporal validity. File lives at `places/PL-<ULID>.md`. Captures the fact that a place's name and political affiliation change across history (Königsberg 1255–1946 / Kaliningrad 1946–present). FR22.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "place" },
+        "id": { "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "display_name": {
+          "type": "string",
+          "description": "Canonical display name, present-day if applicable. The temporal name history below resolves contemporaneous names at query time.",
+          "minLength": 1
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "language": { "type": "string", "description": "BCP-47 language tag of this name, if relevant (e.g., 'de', 'pl', 'ru')." },
+              "from": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "to": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "default": [],
+          "description": "Name history with optional temporal bounds. Multiple simultaneous names (e.g., German + Polish for a contested city) are valid — they coexist without overlap-checking."
+        },
+        "hierarchy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A parent Place reference with optional temporal bounds. Example: a Cologne entry might be a child of 'Rhine Province' from 1815–1946 and of 'North Rhine-Westphalia' from 1946–present.",
+            "properties": {
+              "parent_id": {
+                "type": "string",
+                "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "from": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "to": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
+              }
+            },
+            "required": ["parent_id"],
+            "additionalProperties": false
+          },
+          "default": []
+        },
+        "coordinates": {
+          "type": "object",
+          "properties": {
+            "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+            "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+            "precision_meters": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": ["latitude", "longitude"],
+          "additionalProperties": false,
+          "description": "Optional. Best-known approximate location. Precision_meters is the half-width of the uncertainty radius."
+        }
+      },
+      "required": ["display_name"]
+    }
+  ]
+}

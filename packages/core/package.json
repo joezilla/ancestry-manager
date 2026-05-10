@@ -1,0 +1,36 @@
+{
+  "name": "@ancestry-manager/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Data-access library for ancestry_manager. Canonical-store I/O, schema validation, atomic git operations, derived index, staging area. Single point of read/write for the canonical store.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@ancestry-manager/schema": "workspace:*",
+    "ajv": "^8.17.0",
+    "ajv-formats": "^3.0.0",
+    "argon2": "^0.40.0",
+    "better-sqlite3": "^11.0.0",
+    "gray-matter": "^4.0.0",
+    "ulid": "^2.3.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0"
+  }
+}

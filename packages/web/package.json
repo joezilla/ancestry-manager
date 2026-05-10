@@ -1,0 +1,33 @@
+{
+  "name": "@ancestry-manager/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "React + Material UI single-page application for ancestry_manager. Calls the @ancestry-manager/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run",
+    "test:watch": "vitest",
+    "preview": "vite preview",
+    "clean": "rm -rf dist .vite *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.13.0",
+    "@emotion/styled": "^11.13.0",
+    "@mui/material": "^9.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^25.0.0",
+    "vite": "^5.4.0"
+  }
+}

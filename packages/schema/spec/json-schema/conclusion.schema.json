@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/conclusion.json",
+  "title": "Conclusion",
+  "description": "The user's inferred fact about an entity. Conclusions are embedded sub-entities in their target entity's frontmatter (e.g., a Person's birth-date Conclusion lives in that Person's frontmatter). Conclusions cite Evidence by composite ID. Multiple Conclusions on the same fact are allowed (multi-statement-with-rank); one is preferred, others remain visible (FR10, FR12). AI never auto-promotes Evidence to Conclusion (FR44).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^CO-[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "fact": {
+      "type": "string",
+      "description": "Fact name. Conventionally one of: 'name', 'born', 'baptized', 'died', 'buried', 'married', 'occupation', 'residence', 'religion', 'event', 'note', plus per-entity-type extensions. Free-string for forward compatibility.",
+      "minLength": 1
+    },
+    "value": {
+      "description": "Fact value. Type depends on the fact: dates use DateValue, names are strings, place references are entity IDs, etc.",
+      "oneOf": [
+        { "type": "string" },
+        { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+        {
+          "type": "object",
+          "additionalProperties": true
+        }
+      ]
+    },
+    "surety": {
+      "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json"
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Composite ID referencing an Evidence in a Source: '<source-id>#<evidence-id>'. Example: 'S-01HX...AB#EV-01HX...CD'. The source-id portion points to the Source file; the evidence-id portion points to the Evidence within that Source's frontmatter.",
+        "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "default": [],
+      "description": "Evidence claims supporting this Conclusion. Empty array is valid (inferences without underlying Evidence are allowed but typically have low surety)."
+    },
+    "preferred": {
+      "type": "boolean",
+      "default": false,
+      "description": "True if this is the preferred statement when multiple Conclusions exist for the same fact (FR12). Exactly one Conclusion per fact may have preferred=true."
+    },
+    "reasoning": {
+      "type": "string",
+      "description": "Optional reasoning note explaining the inference. Markdown allowed. Required when surety differs significantly from underlying Evidence surety."
+    },
+    "qualifiers": {
+      "type": "object",
+      "description": "Statement-level qualifiers (e.g., start_time/end_time for time-bounded facts like residence).",
+      "properties": {
+        "start_time": { "type": "string" },
+        "end_time": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "created": { "type": "string", "format": "date-time" },
+    "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" },
+    "updated": { "type": "string", "format": "date-time" },
+    "updated_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
+  },
+  "required": ["id", "fact", "value", "surety", "created", "created_by", "updated", "updated_by"],
+  "additionalProperties": false
+}

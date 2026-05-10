@@ -1,0 +1,7 @@
+License: TBD
+
+This project will be licensed under either the MIT License or the Apache License
+2.0. The final decision is recorded in `docs/adrs/001-license-choice.md` and will
+be made before the first public commit per architecture decision and FR62.
+
+Until then, this LICENSE placeholder grants no rights. Do not redistribute.

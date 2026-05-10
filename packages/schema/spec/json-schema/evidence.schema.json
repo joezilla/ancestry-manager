@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/evidence.json",
+  "title": "Evidence",
+  "description": "A claim *as observed in* a Source. Evidence is an embedded sub-entity within a Source's frontmatter (not its own file). Evidence IDs (`EV-<ULID>`) are unique across the archive and stable forever. AI-originated Evidence defaults to surety 'medium' (FR44).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^EV-[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "statement": {
+      "type": "string",
+      "description": "The claim as observed. Example: 'Otto Reppot, age 43, born Cologne' (from a 1900 census enumeration). Preserve original spelling and language where relevant.",
+      "minLength": 1
+    },
+    "subject_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "description": "Entity IDs that this Evidence claim is about. Most Evidence claims refer to a single Person, but events and places are valid subjects too.",
+      "default": []
+    },
+    "region_id": {
+      "type": "string",
+      "pattern": "^REG-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Optional reference to a Region within the parent Source's image — i.e., where on the page this Evidence is observed."
+    },
+    "surety": {
+      "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json"
+    },
+    "qualifiers": {
+      "type": "object",
+      "description": "Statement-level provenance (FR11). All fields optional, but recorder + recording_date are common.",
+      "properties": {
+        "start_time": { "type": "string", "format": "date-time" },
+        "end_time": { "type": "string", "format": "date-time" },
+        "recorder": {
+          "type": "string",
+          "description": "The person who recorded this Evidence in the original source (e.g., census enumerator, parish clerk)."
+        },
+        "recording_date": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "reasoning_note": {
+      "type": "string",
+      "description": "Optional free-text note explaining context, ambiguity, or interpretation. Markdown allowed."
+    },
+    "created": { "type": "string", "format": "date-time" },
+    "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
+  },
+  "required": ["id", "statement", "surety", "created", "created_by"],
+  "additionalProperties": false
+}

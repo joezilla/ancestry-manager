@@ -1,0 +1,1348 @@
+---
+stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step-03-create-stories', 'step-04-final-validation']
+status: complete
+completedAt: '2026-05-10'
+inputDocuments:
+  - _bmad-output/planning-artifacts/prd.md
+  - _bmad-output/planning-artifacts/architecture.md
+workflowType: 'epics-and-stories'
+project_name: 'ancestry_manager'
+user_name: 'Mreppot'
+date: '2026-05-10'
+---
+
+# ancestry_manager - Epic Breakdown
+
+## Overview
+
+This document provides the complete epic and story breakdown for ancestry_manager, decomposing the requirements from the PRD and Architecture decisions into implementable stories.
+
+## Requirements Inventory
+
+### Functional Requirements
+
+**Canonical Storage & Identity**
+
+- **FR1:** User can store all archive data as plain-text markdown files on local disk, with one file per entity.
+- **FR2:** System assigns a stable opaque ID to every entity (Person, Place, Source, Artifact, Event) on creation.
+- **FR3:** System guarantees stable IDs survive renames, merges, and refactors — IDs are never re-used, never mutated.
+- **FR4:** System commits every change to canonical storage to git with a structured, meaningful commit message.
+- **FR5:** System maintains a derived index that is fully rebuildable from the canonical markdown files.
+- **FR6:** User can rebuild the derived index from the canonical files at any time.
+- **FR7:** System publishes a GEDCOM-7-superset native schema as a written specification before any UI code ships.
+
+**Evidence & Provenance Model**
+
+- **FR8:** User can record a fact at one of three layers — Source, Evidence, or Conclusion — without collapsing them.
+- **FR9:** User can attach a surety level (negligible / low / medium / high / certain) to every Conclusion and Evidence claim.
+- **FR10:** User can preserve conflicting Evidence on the same fact rather than choosing one — both retained with reasoning notes.
+- **FR11:** User can attach statement-level provenance (start time, end time, source attribution, certainty, recorder, recording date) to every fact.
+- **FR12:** User can rank multiple statements on the same fact (preferred / normal) without deleting non-preferred statements.
+- **FR13:** User can write reasoning notes explaining why a Conclusion was inferred from underlying Evidence.
+- **FR14:** System defaults typed user input to "Conclusion with attached Source"; promotion to Evidence requires no more than one explicit action.
+
+**Sources & Artifacts**
+
+- **FR15:** User can create a Source as a first-class entity with its own page, distinct from any Person it references.
+- **FR16:** User can attach a photo or scan as the primary content of a Source.
+- **FR17:** User can draw a region on a Source image and attach a transcription, claim, or note to that specific region.
+- **FR18:** User can retain a Source with no transcription, no Person assignment, and only a tag — fully valid state.
+- **FR19:** User can create an Artifact as a first-class entity with a permanent accession ID.
+- **FR20:** User can record an Artifact's provenance chain (made-by → owned-by → inherited-by → currently-held-by) with dates, evidence, and photos at each link.
+- **FR21:** User can record acquisition records on an Artifact (when, how, from whom, with backstory note).
+- **FR22:** User can model Places as first-class entities with temporal validity (e.g., Königsberg / Kaliningrad).
+- **FR23:** User can record dates with precision and ranges (exact, circa, before, after, between) and surety levels.
+- **FR24:** User can create Disambiguation pages for entities sharing common names.
+
+**Capture & Ingest**
+
+- **FR25:** User can drop a folder of files into a universal inbox via the web UI and receive Source stubs with auto-generated stable IDs.
+- **FR26:** System captures EXIF metadata (date taken, GPS coordinates, etc.) on inbox ingest where present.
+- **FR27:** User can apply tags in bulk to multiple inbox items in a single operation.
+- **FR28:** User can capture material to the inbox via email or via iOS Shortcut writing to a synced folder.
+- **FR29:** User can import an Ancestry.com GEDCOM 5.5.1 file into the archive.
+- **FR30:** System produces a structured GEDCOM 5.5.1 import fidelity report listing every field and record landed, dropped, or transformed.
+- **FR31:** System preserves original Ancestry record IDs on imported entities so they can be re-reconciled.
+- **FR32:** User can export the canonical archive as GEDCOM 7 with documented lossiness.
+
+**Search & Discovery**
+
+- **FR33:** User can perform full-text search across the entire canonical store.
+- **FR34:** User can save a search as a Smart Group whose results auto-update as the corpus changes.
+- **FR35:** User can browse cross-cutting Categories (hierarchical and overlapping) without forcing entities into a single category.
+- **FR36:** User can navigate Backlinks from any entity to every other entity that references it.
+- **FR37:** System surfaces tag-match-driven Backlinks without requiring explicit links.
+- **FR38:** User can embed a Smart Group or query result inline on an entity page.
+
+**MCP / AI-Peer Integration**
+
+- **FR39:** System exposes a local MCP server co-resident with the web app, sharing the same data-access library and canonical store.
+- **FR40:** AI peer can call MCP tools to read entities, query the corpus by structured criteria, and search content.
+- **FR41:** AI peer can call MCP tools to create new entities and link them to existing entities by stable ID.
+- **FR42:** AI peer can call MCP tools to update existing entities — all writes are staged, never auto-committed.
+- **FR43:** System requires AI provenance fields (model + version + UTC date + prompt template) on every AI-originated write.
+- **FR44:** System defaults AI-originated Evidence surety to a conservative level; promotion to Conclusion is always explicit human action.
+- **FR45:** User can review every staged AI write in a dedicated review queue surface in the web UI.
+- **FR46:** User can approve, edit, or reject any staged AI write before it commits to canonical storage.
+- **FR47:** User can attach a reasoning note to any approval, edit, or rejection decision.
+- **FR48:** AI peer can submit writes in batches with a shared batch ID.
+- **FR49:** User can filter the review queue by batch ID, surety, AI peer identity, or entity type.
+- **FR50:** User can accept, reject-with-reason, or spot-check sample any subset of a staged batch.
+- **FR51:** System commits approved AI writes to git in chunked logical-operation commits preserving batch ID and AI provenance.
+- **FR52:** System auto-refreshes the review queue when new staged writes arrive.
+- **FR53:** System enforces idempotency on retry for MCP write operations.
+
+**Audit, Backup & Durability**
+
+- **FR54:** System produces a complete audit trail in git for every change, including human and AI provenance and reasoning notes.
+- **FR55:** User can revert any merge, change, or commit using standard git operations.
+- **FR56:** User can push the canonical store to a private remote git repository for off-machine backup.
+- **FR57:** System produces an encrypted local backup snapshot suitable for off-machine storage.
+- **FR58:** User can perform a full restore from an encrypted backup snapshot and verify content integrity.
+- **FR59:** System enforces audit-trail-protected merges: every merge of two entities is reversible and requires explicit reasoning.
+- **FR60:** System surfaces every change to user-entered data before commit — no silent autocorrect.
+- **FR61:** System publishes a public open-source repository containing application code, schema specification, and MCP tool definitions.
+- **FR62:** System carries a clearly stated open-source license (MIT or Apache 2.0).
+- **FR63:** System keeps the user's private genealogical data in a repository separate from the application code repository.
+
+**Web App Surface & System Behavior**
+
+- **FR64:** User can interact with the canonical store through a single-page React + Material UI web application.
+- **FR65:** System binds the web application to localhost-only in MVP — no remote network exposure.
+- **FR66:** System runs fully offline in MVP — no MVP feature requires outbound network call other than user-initiated git push.
+- **FR67:** User can view a light dashboard surfacing the inbox triage queue and recent edits.
+- **FR68:** System represents per-entity visibility classifications (private / family-only / public) in the data model, even though the web UI does not surface them in MVP.
+- **FR69:** System never charges for, paywalls, or otherwise gates core data integrity features regardless of any future monetization.
+- **FR70:** System never surfaces AI suggestions or hints as an interruption stream — AI-originated proposals appear only in the explicit review queue surface.
+
+### Non-Functional Requirements
+
+**Performance**
+
+- **NFR1:** Cold-start application launch produces a first interactive page within ≤ 5 seconds at 5,000-entity corpus.
+- **NFR2:** Person page open completes within ≤ 200ms p95 at 5,000-entity corpus.
+- **NFR3:** Full-text search across the corpus returns first results within ≤ 500ms p95 at 5,000-entity corpus.
+- **NFR4:** Smart Group evaluation returns within ≤ 1 second p95 at 5,000-entity corpus.
+- **NFR5:** GEDCOM 5.5.1 import of a full ~5,000-entity Ancestry tree completes within ≤ 5 minutes including fidelity report.
+- **NFR6:** MCP query operation completes within ≤ 500ms p95 for typical reads.
+- **NFR7:** Bulk review queue loads its first 500 staged items within ≤ 2 seconds.
+
+**Reliability & Long-term Durability**
+
+- **NFR8:** Canonical data files are readable by any standard text editor without ancestry_manager being installed or running.
+- **NFR9:** Schema specification is published as a public open-source document, sufficient for an independent re-implementation, before any UI code ships.
+- **NFR10:** The full canonical archive can be restored to a working state from a fresh clone of the user's data git repository alone.
+- **NFR11:** Git commits to the canonical store are atomic — partial or interrupted operations never leave the store in a corrupt state.
+- **NFR12:** Encrypted local backup snapshots are restore-tested at least once before v1.0 ships.
+- **NFR13:** Stable opaque IDs are guaranteed unique across the full archive lifetime; no ID is ever re-used or re-assigned.
+- **NFR14:** Application uptime is best-effort, single-user, no SLA. Crash recovery is bounded by git's transactional semantics.
+- **NFR15:** No MVP feature requires an outbound network call other than user-initiated `git push`.
+
+**Security & Privacy**
+
+- **NFR16:** The web application binds to `localhost` only in MVP; no remote network port is exposed.
+- **NFR17:** Encrypted local backup snapshots use AES-256-GCM (or equivalent) with passphrase-derived key via Argon2id KDF.
+- **NFR18:** Outbound network calls (only: user-initiated `git push`) use TLS for transport.
+- **NFR19:** The application performs no telemetry, analytics, error reporting, or usage tracking.
+- **NFR20:** The user's private genealogical data is stored in a separate repository from the application code.
+- **NFR21:** Data sovereignty: the user owns the canonical files outright. Removing ancestry_manager does not remove or encrypt the user's data.
+- **NFR22:** Per-entity visibility classifications are representable in the data model in MVP, even if the web UI does not enforce them.
+
+**Integration & Interchange**
+
+- **NFR23:** The MCP server adheres to the Anthropic MCP specification at the pinned version; protocol changes are version-bumped.
+- **NFR24:** MCP tool definitions are published in the open-source repository as machine-readable schemas alongside human-readable documentation.
+- **NFR25:** The MCP server implementation does not assume a specific AI client. Any MCP-capable AI client conforming to the pinned protocol version is valid.
+- **NFR26:** GEDCOM 5.5.1 import accepts files conforming to the spec and produces a structured fidelity report.
+- **NFR27:** GEDCOM 7 export produces files conforming to the latest published GEDCOM 7.x specification; lossiness is documented.
+- **NFR28:** The application uses standard `git` operations only — no custom extensions, transports, or non-standard ref structures.
+- **NFR29:** Configuration and the canonical store use widely-adopted formats (markdown, YAML or TOML) — no proprietary or application-specific binary formats for user-meaningful data.
+
+### Additional Requirements
+
+Sourced from the Architecture document. These technical and structural requirements shape epic/story design and sequencing.
+
+**Starter / Bootstrap**
+
+- pnpm-workspaces monorepo. No off-the-shelf fullstack starter (Next.js, T3, RedwoodJS, etc.) fits the topology.
+- Vite-scaffolded React + TypeScript SPA for the `packages/web` package: `npm create vite@latest packages/web -- --template react-ts`.
+- Four packages: `schema`, `core`, `server`, `web`. Package dependency graph is acyclic: `schema ← core ← server`; `web` depends on the HTTP API only.
+- Project bootstrap is the first story of v0.1, executed *after* the schema spec is authored.
+
+**v0.1 Implementation Sequence (architecture-mandated)**
+
+1. Schema spec authored and published (`packages/schema/spec/SPEC.md` + JSON Schema files). **Blocks all subsequent code.**
+2. Project bootstrap (pnpm workspaces + Vite SPA scaffold + server + core packages).
+3. `core/canonical-store/` — file I/O, frontmatter parsing, write paths.
+4. `core/schema-validation/` — Ajv-based JSON Schema validation.
+5. `core/index-db/` — SQLite + FTS5 derived index.
+6. `core/transaction/` — `withTransaction()` atomic-commit wrapper with idempotency.
+7. `core/gedcom/` — GEDCOM 5.5.1 parser + emitter + fidelity report.
+8. `core/staging/` — staging-directory + idempotency + review-queue table.
+9. `server` — Fastify + Anthropic MCP server (minimum tools for v0.1 Path B extraction proof).
+10. **v0.1 acceptance gate**: Path A (GEDCOM round-trip) + Path B (AI-peer extraction proof). Both must clear before v0.5 work begins.
+
+**Cross-Cutting AI-Agent Rules (architecture-mandated)**
+
+- Never write to the canonical store outside `core/withTransaction()`.
+- Every MCP write tool validates AI provenance (model + version + prompt_template_id); fail closed.
+- Every entity reference uses ULID, never display labels.
+- Schema changes require a migration script; `schema_version` advances together.
+- Atomic commits at logical-operation boundary; never commit per-file.
+- Idempotent on retry via ULID `request_id` + `processed_requests` SQLite table.
+- Visibility classification is data-model-only in MVP.
+- No silent autocorrect — normalization that changes data produces a staged write.
+- Standard git only — no custom extensions, no LFS, no submodules.
+- No telemetry, ever — no outbound HTTP calls except user-initiated `git push`.
+
+**Technology Stack (pinned versions, verified May 2026)**
+
+- `@modelcontextprotocol/sdk@^1.29.0` (v1.x line)
+- React 19.x, `@mui/material@^9.0.0`, Vite latest, Vitest latest
+- TypeScript ^5.x, pnpm ^9.x, Node.js LTS
+- `fastify@^5.x`, `better-sqlite3@^11.x`, `ulid@^2.x`, `argon2@^0.40.x`
+- `gray-matter@^4.x`, `@annotorious/react@^3.x`, `pino@^9.x`
+- `zustand@^5.x`, `@tanstack/react-query@^5.x`, `react-router@^7.x`
+- `react-hook-form@^7.x`, `zod@^3.x`
+
+**Phase placement (architecture-mandated)**
+
+- v0.1 = foundation + two-path acceptance gate (~2 weekends).
+- v0.5 = consolidation MVP. Web app, GEDCOM import + display, three-layer evidence operational, sources/artifacts/places, capture/inbox, MCP write-quality production-grade with bulk operations + bulk review queue (~4–6 months).
+- v1.0 = full MVP. Smart Groups, full-text search, backlinks, dashboard, encrypted backup with restore-test, OSS release artifacts, **Docker deployment as secondary mode** (~12–18 months total).
+
+**Open Architectural Decisions Resolved During Architecture Phase**
+
+- Stable IDs: ULID with type prefix (e.g., `P-01HX5K3J9P0E2VKQ8M2NWNZA0X`), not sequential.
+- Derived index: SQLite via `better-sqlite3` + FTS5 extension.
+- HTTP framework: Fastify v5.
+- MCP transports: stdio (native) + Streamable HTTP (Docker).
+- Ancestry-hosted source-image strategy: (B) hybrid link as default + (A') selective-local-pull on demand via AI-peer MCP tool.
+- GEDCOM 5.5.1 parser: custom-built (no npm library) for fidelity-report instrumentation.
+- Where staged AI-peer writes live: hybrid — `staging/<batch-id>/<request-id>.md` files in the data repo (git-tracked) + SQLite `staged_writes` table for fast review-queue queries.
+
+### UX Design Requirements
+
+*N/A — no UX Design document was authored in this project. The PRD's "Web Application Specific Requirements" section + the architecture's frontend section together cover the UX concerns at the fidelity needed for story creation.*
+
+### FR Coverage Map
+
+**Canonical Storage & Identity**
+
+- FR1: Epic 1 — Plain-text canonical store implementation in `core/canonical-store/`
+- FR2: Epic 1 — ULID stable IDs in `core/ids/`
+- FR3: Epic 1 — Schema-level guarantee enforced by `core/schema-validation/`
+- FR4: Epic 1 — Git commits per logical operation in `core/git/commit.ts`
+- FR5: Epic 1 — SQLite derived index in `core/index-db/`, rebuildable from files
+- FR6: Epic 1 — Index rebuild operation in `core/index-db/rebuild.ts`
+- FR7: Epic 1 — Schema spec authored and published (first v0.1 deliverable)
+
+**Evidence & Provenance Model**
+
+- FR8: Epic 1 (schema-level) → Epic 2 (UI display)
+- FR9: Epic 1 (schema-level) → Epic 2 (surety badges + edit UI)
+- FR10: Epic 1 (schema-level) → Epic 2 (conflict display UI)
+- FR11: Epic 1 (schema-level) → Epic 2 (provenance display UI)
+- FR12: Epic 1 (schema-level) → Epic 2 (multi-statement-with-rank UI)
+- FR13: Epic 2 — Reasoning notes UI on entity pages
+- FR14: Epic 1 — Smart-default logic in `core/canonical-store/write.ts`
+
+**Sources & Artifacts**
+
+- FR15: Epic 3 — Source page implementation
+- FR16: Epic 3 — Photo/scan attachment
+- FR17: Epic 3 — Annotorious-powered region annotation
+- FR18: Epic 3 — Source-with-only-tag valid state
+- FR19: Epic 4 — Artifact entity creation
+- FR20: Epic 4 — Provenance chain UI
+- FR21: Epic 4 — Acquisition records UI
+- FR22: Epic 5 — Place entities with temporal validity
+- FR23: Epic 5 — Date precision and ranges
+- FR24: Epic 5 — Disambiguation pages
+
+**Capture & Ingest**
+
+- FR25: Epic 6 — Universal inbox drag-drop ingest
+- FR26: Epic 6 — EXIF metadata capture
+- FR27: Epic 6 — Bulk tagging in single operation
+- FR28: Epic 9 — Email-to-inbox + iOS Shortcut capture
+- FR29: Epic 1 — GEDCOM 5.5.1 import (Path A acceptance)
+- FR30: Epic 1 — Structured fidelity report
+- FR31: Epic 1 — Original Ancestry record IDs preserved
+- FR32: Epic 7 — GEDCOM 7 export (pairs naturally with v0.5 MCP work)
+
+**Search & Discovery**
+
+- FR33: Epic 8 — Full-text search via SQLite FTS5
+- FR34: Epic 8 — Smart Groups (saved searches)
+- FR35: Epic 8 — Cross-cutting Categories
+- FR36: Epic 8 — Backlinks (full corpus traversal)
+- FR37: Epic 8 — Tag-match-driven Backlinks
+- FR38: Epic 8 — Embedded Smart Group / query results
+
+**MCP / AI-Peer Integration**
+
+- FR39: Epic 1 (minimum surface) → Epic 11 (Streamable HTTP transport for Docker)
+- FR40: Epic 1 — MCP read tools
+- FR41: Epic 1 — MCP create tools
+- FR42: Epic 1 — MCP update tools (staged)
+- FR43: Epic 1 — AI provenance validation
+- FR44: Epic 1 — Conservative surety defaults
+- FR45: Epic 7 — Review queue UI surface
+- FR46: Epic 7 — Approve/edit/reject UI
+- FR47: Epic 7 — Reasoning notes on decisions
+- FR48: Epic 7 — Batch operations
+- FR49: Epic 7 — Review queue filters
+- FR50: Epic 7 — Bulk accept/reject/spot-check
+- FR51: Epic 7 — Chunked logical-operation git commits
+- FR52: Epic 7 — Auto-refresh on staged writes (SSE)
+- FR53: Epic 1 — Idempotency on retry
+
+**Audit, Backup & Durability**
+
+- FR54: Epic 1 — Git audit trail with structured commits
+- FR55: Epic 1 — Standard git revert
+- FR56: Epic 10 — Push to private GitHub backup
+- FR57: Epic 10 — Encrypted backup snapshots
+- FR58: Epic 10 — Full restore + content integrity verification
+- FR59: Epic 10 — Audit-trail-protected merges
+- FR60: Epic 1 — No-silent-autocorrect rule in `core` write paths (cross-cutting)
+- FR61: Epic 11 — Public open-source repository finalized
+- FR62: Epic 11 — License selected and applied (MIT vs Apache 2.0)
+- FR63: Epic 1 — Application repo + data repo split
+
+**Web App Surface & System Behavior**
+
+- FR64: Epic 2 — Single-page React + MUI application
+- FR65: Epic 1 (server bind config) → carried through all epics
+- FR66: Epic 1 (offline-first design) → carried through all epics
+- FR67: Epic 2 (partial recent-edits) → Epic 9 (full dashboard)
+- FR68: Epic 1 — Visibility field in data model (data-model-only in MVP)
+- FR69: Epic 11 — No premium gating asserted in README + license posture
+- FR70: Epic 6 — Inbox surface conforming to no-hint-farming rule
+
+## Epic List
+
+### Phase v0.1 — Foundation & Acceptance Gate
+
+#### Epic 1: Foundation, Schema & Two-Path Acceptance Gate (v0.1)
+
+The user has a validated foundation: the GEDCOM-7-superset schema is authored and published to the public repo; foundation packages are bootstrapped; the GEDCOM 5.5.1 round-trip works at measured fidelity; an AI peer can extract one non-GEDCOM record from Ancestry via browser control and ingest it via MCP with stable-ID anchoring and full audit trail. The user can decide to proceed to v0.5 with confidence, or rescope.
+
+**FRs covered:** FR1, FR2, FR3, FR4, FR5, FR6, FR7, FR8, FR9, FR10, FR11, FR12, FR14, FR29, FR30, FR31, FR39, FR40, FR41, FR42, FR43, FR44, FR53, FR54, FR55, FR60, FR61, FR62, FR63, FR65, FR66, FR68
+
+**NFRs primary:** NFR8, NFR9, NFR10, NFR11, NFR13, NFR15, NFR16, NFR17, NFR18, NFR19, NFR20, NFR21, NFR23, NFR24, NFR25, NFR26, NFR28, NFR29
+
+### Phase v0.5 — Consolidation MVP
+
+#### Epic 2: Web App Shell, Person Browsing & Evidence Model UI (v0.5)
+
+The user can open the web app, browse all imported people via React Router, view each person's facts displayed as Source → Evidence → Conclusion with surety badges, statement-level provenance, conflict preservation (multiple statements with reasoning notes), and ranked-statement display. This is the "I can read my archive" milestone — the prerequisite for every other v0.5 capability.
+
+**FRs covered:** FR13, FR64, FR67 (partial — basic recent-edits surface only; full dashboard at v1.0)
+
+**Implementation notes:** Includes Vite scaffold operation, theme, core UI primitives (`SuretyBadge`, `ProvenanceBadge`, `EntityLink`, `ProblemDetailsDisplay`, `ErrorBoundary`), HTTP API client wrapper, TanStack Query + Zustand integration.
+
+#### Epic 3: Sources First-Class — Region Annotation & Manual Transcription (v0.5)
+
+The user can navigate to any Source page, see the attached photo or scan, draw rectangular regions on the image, attach transcriptions or claims to each region, edit Source-level metadata (title, author, date, surety), and retain a Source with only a tag (no transcription, no person assignment) as a fully valid state.
+
+**FRs covered:** FR15, FR16, FR17, FR18
+
+#### Epic 4: Artifacts First-Class — Custody Chains & Acquisition Records (v0.5)
+
+The user can create an Artifact entity with a permanent accession ID, record its full provenance chain (made-by → owned-by → inherited-by → currently-held-by) with dates, evidence references, and photos at each link, and capture acquisition records (when, how, from whom, with backstory note) for each chain transition.
+
+**FRs covered:** FR19, FR20, FR21
+
+#### Epic 5: Places, Dates & Disambiguation (v0.5)
+
+The user can create Place entities with temporal validity (a single place known by different names across history, e.g. Königsberg / Kaliningrad), record dates with precision and ranges (exact, circa, before, after, between) and surety levels, and create Disambiguation pages for entities sharing common names (e.g., three "John Smith"s).
+
+**FRs covered:** FR22, FR23, FR24
+
+#### Epic 6: Universal Inbox & Capture-Without-Classification (v0.5)
+
+The user can drop a folder of files into a universal inbox via drag-and-drop, receive Source stubs with auto-generated stable IDs, see EXIF metadata captured, apply tags in bulk to multiple inbox items in one operation, and find these Sources resurface later via backlinks (including tag-match-driven backlinks) when working on related people. The "I just got back from a research trip" workflow (PRD Journey 1B).
+
+**FRs covered:** FR25, FR26, FR27, FR70
+
+#### Epic 7: AI-Peer Production MCP & Bulk Review Queue (v0.5)
+
+MCP write-quality reaches production grade: batch operations with shared batch IDs, idempotency-on-retry hardening, atomic-commit guarantees. The web UI ships a full review queue surface where the user filters staged writes by batch ID / surety / AI peer / entity type, performs bulk accept-all / reject-all-with-reason / spot-check sampling, and watches the queue auto-refresh as new staged writes arrive. The "Claude moves my Ancestry tree batch-by-batch" workflow (PRD Journey 1D). Includes `download_source_image` MCP tool for selective-local-pull of Ancestry-hosted images.
+
+**FRs covered:** FR45, FR46, FR47, FR48, FR49, FR50, FR51, FR52, FR32
+
+### Phase v1.0 — Full MVP
+
+#### Epic 8: Search, Smart Groups & Backlinks (v1.0)
+
+The user can perform full-text search across the entire archive with sub-500ms p95 results at 5,000-entity corpus, save searches as Smart Groups that auto-update as the corpus changes, navigate Backlinks from any entity to every entity that references it (including tag-match-driven backlinks, addressed in Epic 6 but completed here for the full corpus), embed Smart Group or query results inline on entity pages, and browse cross-cutting Categories that allow entities in multiple categories simultaneously.
+
+**FRs covered:** FR33, FR34, FR35, FR36, FR37, FR38
+
+**NFRs primary:** NFR1, NFR2, NFR3, NFR4 (performance targets validated)
+
+#### Epic 9: Dashboard & Mobile Capture (v1.0)
+
+The user sees a light dashboard surfacing the inbox triage queue size and recent edits as the application's home page. The user can capture material to the inbox remotely via email forwarding (to a configured address) or via an iOS Shortcut writing to a synced folder.
+
+**FRs covered:** FR28, FR67 (full)
+
+#### Epic 10: Backup, Restore & Audit Discipline (v1.0)
+
+The user can push the canonical store to a private remote git repository for off-machine backup, generate AES-256-GCM encrypted local backup snapshots, perform a full restore from an encrypted backup with content-integrity verification, perform entity merges with audit-trail protection (every merge reversible, requires explicit reasoning), and trust that no silent autocorrect ever happens (every system-driven normalization that changes user-entered data surfaces as a staged write).
+
+**FRs covered:** FR56, FR57, FR58, FR59
+
+**NFRs primary:** NFR12 (restore-tested encrypted backup)
+
+#### Epic 11: Open-Source Release & Docker Deployment (v1.0)
+
+The user (and the OSS community) can clone the public repository, read the README articulating the AI-as-peer stance and the five irreducibles, find the GEDCOM-7-superset schema specification + JSON Schema files + MCP tool definitions all published, choose between native run (`pnpm start`) or Docker deployment (`docker compose up`) via the published image on GitHub Container Registry, and operate the system entirely offline with no telemetry and no commercial gating on data-integrity features.
+
+**FRs covered:** FR69 (no premium gating — design-principle assertion in README + license)
+
+**Phase-completion note:** This epic finalizes the public deliverables that formally close v1.0: README design rationale + LICENSE selection (MIT vs Apache 2.0) + Dockerfile + docker-compose + ghcr.io image + Streamable HTTP MCP transport (FR39 already counted in Epic 1; transport implementation completes here for Docker mode) + `docs/operating/` procedures + final fidelity-report polish.
+
+---
+
+## Epic 1: Foundation, Schema & Two-Path Acceptance Gate (v0.1)
+
+The user has a validated foundation. The GEDCOM-7-superset schema is authored and published; foundation packages are bootstrapped; the GEDCOM 5.5.1 round-trip works at measured fidelity; an AI peer can extract one non-GEDCOM record from Ancestry via browser control and ingest it via MCP with stable-ID anchoring and full audit trail. The user can decide to proceed to v0.5 or rescope.
+
+### Story 1.1: Author and Publish GEDCOM-7-Superset Schema Specification
+
+As the developer-user,
+I want a written GEDCOM-7-superset native schema specification with machine-readable JSON Schema files in `packages/schema/`,
+So that I (and any independent re-implementer) have a stable contract for the canonical store before any UI code ships.
+
+**Acceptance Criteria:**
+
+**Given** an empty `packages/schema/` package
+**When** I complete the schema specification work
+**Then** `packages/schema/spec/SPEC.md` exists as a narrative document explaining the three-layer evidence model (Source → Evidence → Conclusion), surety enum (negligible / low / medium / high / certain), statement-level provenance fields, multi-statement-with-rank semantics, conflict-preservation invariants, and per-entity-type fields for Person, Source, Place, Artifact, Event, Evidence, Conclusion
+**And** `packages/schema/spec/json-schema/` contains one `.schema.json` file per entity type plus `frontmatter-base.schema.json` defining shared frontmatter (id, type, schema_version, created, created_by, updated, updated_by, visibility)
+**And** each JSON Schema conforms to JSON Schema 2020-12
+**And** TypeScript types are generated via `json-schema-to-typescript` and committed to `packages/schema/src/`
+**And** the package is `pnpm` linkable from `packages/core` and `packages/server`
+
+### Story 1.2: Bootstrap Monorepo with pnpm Workspaces and Vite SPA Scaffold
+
+As the developer-user,
+I want a working monorepo with all four package skeletons in place and shared build/lint/test tooling,
+So that I can implement v0.1 work inside the package boundaries the architecture prescribes.
+
+**Acceptance Criteria:**
+
+**Given** an empty `ancestry-manager/` directory
+**When** I run the bootstrap sequence from the architecture document
+**Then** `pnpm-workspace.yaml` lists `packages/*`
+**And** `packages/web` is scaffolded from `npm create vite@latest -- --template react-ts` and has `@mui/material@^9.x` + `@emotion/react` + `@emotion/styled` installed
+**And** `packages/core`, `packages/server`, `packages/schema` exist with their own `package.json`, `tsconfig.json` extending `tsconfig.base.json`, and `vitest.config.ts`
+**And** `pnpm -r build` succeeds on all packages
+**And** root `.eslintrc.cjs`, `.prettierrc.json`, `.gitignore`, and `LICENSE` placeholder exist
+**And** the public GitHub repository is initialized with this layout committed
+
+### Story 1.3: Implement Plain-Text Canonical Store with Stable ULIDs and Git Operations
+
+As the developer-user,
+I want `packages/core/canonical-store/`, `packages/core/ids/`, and `packages/core/git/` to read/write markdown files with YAML frontmatter using ULID-prefixed stable IDs and standard git operations,
+So that the foundation for plain-text durability is in place.
+
+**Acceptance Criteria:**
+
+**Given** the bootstrapped monorepo from Story 1.2
+**When** I complete this work
+**Then** `core/ids/` exports `newPersonId()`, `newSourceId()`, etc., each generating a type-prefixed ULID (e.g., `P-01HX5K3J9P0E2VKQ8M2NWNZA0X`)
+**And** `core/canonical-store/` exposes `readEntity(id)` and `writeEntity(type, id, frontmatter, body)` that round-trip markdown + YAML frontmatter via `gray-matter`
+**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions
+**And** integration tests use real ephemeral git repos in tmpdirs, asserting commits are atomic
+**And** branded TypeScript types (`PersonId`, `SourceId`, etc.) prevent passing one ID type where another is expected at compile time
+
+### Story 1.4: Implement JSON Schema Validation Layer
+
+As the developer-user,
+I want `packages/core/schema-validation/` to validate every entity frontmatter against the published JSON Schemas using Ajv,
+So that no schema-invalid markdown can ever be written to the canonical store.
+
+**Acceptance Criteria:**
+
+**Given** the schema package from Story 1.1
+**When** I complete this work
+**Then** `core/schema-validation/validator.ts` exports `validate(entityType, frontmatter)` returning either `{ok: true}` or `{ok: false, errors: [...]}`
+**And** validation uses Ajv 8 with JSON Schema 2020-12 support and the `addFormats` plugin
+**And** validation errors are formatted as Problem-Details-compatible objects
+**And** schema files are loaded once at process start and cached
+**And** unit tests cover every entity type including surety enum boundaries, provenance field presence, and conflict-preservation invariants
+
+### Story 1.5: Implement SQLite Derived Index with FTS5
+
+As the developer-user,
+I want `packages/core/index-db/` to maintain a SQLite-based derived index of all canonical entities with full-text search via FTS5,
+So that queries and search complete within performance targets and the index can be rebuilt from canonical files at any time.
+
+**Acceptance Criteria:**
+
+**Given** a populated canonical store
+**When** I complete this work
+**Then** `core/index-db/` initializes `index.db` via `better-sqlite3@^11.x` with tables for entities, backlinks, tags, and an FTS5 virtual table over entity body text
+**And** `core/index-db/rebuild.ts` walks the canonical store and reconstructs the entire index from scratch in under 2 minutes at 5,000 entities (NFR target)
+**And** `core/index-db/upsert.ts` updates the index incrementally as part of a write transaction
+**And** `core/index-db/query.ts` supports filters by entity type, attribute, date range, and surety
+**And** `core/index-db/search.ts` returns FTS5 results with snippets
+**And** the index file is in `.ancestry-manager-state/index.db` of the data repo and gitignored
+
+### Story 1.6: Implement `withTransaction()` Atomic-Commit Wrapper with Idempotency
+
+As the developer-user,
+I want `packages/core/transaction/` to wrap every write operation in an atomic boundary that commits to git, updates the index, and rejects duplicate request IDs,
+So that all writes — HTTP or MCP — share identical atomicity, audit, and idempotency guarantees.
+
+**Acceptance Criteria:**
+
+**Given** the canonical store, schema-validation, and index modules from Stories 1.3–1.5
+**When** I complete this work
+**Then** `core/transaction/index.ts` exports `withTransaction(fn, opts)` that runs `fn(tx)`, validates resulting entities, updates the SQLite index in a transaction, stages files with `git add`, commits with a structured message including request_id + provenance + reasoning, and rolls back on any failure via `git reset --hard HEAD` and SQLite rollback
+**And** the commit message format encodes operation name, request_id (ULID), batch_id when applicable, provenance (`human` or `agent:<id>`), and reasoning note
+**And** `core/transaction/idempotency.ts` stores recent request_ids in a `processed_requests` SQLite table (bounded at last 10,000) and returns the original response on duplicate
+**And** integration tests verify rollback leaves canonical store + index in pre-operation state on any failure
+**And** request_id ULIDs are validated at the boundary
+
+### Story 1.7: Implement Custom GEDCOM 5.5.1 Parser, GEDCOM 7 Emitter, and Fidelity Report Generator
+
+As the developer-user,
+I want `packages/core/gedcom/` to parse Ancestry.com GEDCOM 5.5.1 exports into canonical entities, emit GEDCOM 7 from the canonical store, and produce structured fidelity reports,
+So that v0.1 Path A (round-trip) is implementable and every import is measurably honest about what was lost.
+
+**Acceptance Criteria:**
+
+**Given** the canonical store and `withTransaction()` from Stories 1.3–1.6
+**When** I complete this work
+**Then** `core/gedcom/parser-551.ts` parses a GEDCOM 5.5.1 file line-by-line, mapping every supported tag to a canonical entity creation
+**And** original Ancestry record IDs (e.g., `@I1234@`) are preserved as `ancestry_record_id` in the imported entity's frontmatter
+**And** `core/gedcom/fidelity-report.ts` produces a markdown report listing every record landed, every field dropped, every photo URL-versus-embedded, every source stripped — with the original `@id@` referenced
+**And** the report is written to `reports/gedcom-import-<timestamp>.md` in the data repo and git-committed alongside the import
+**And** `core/gedcom/emitter-7.ts` produces a GEDCOM 7 file conforming to the GEDCOM 7.0.x spec, with lossiness documented in the same fidelity report
+**And** import of a representative ~5,000-entity Ancestry export completes within 5 minutes (NFR5)
+
+### Story 1.8: Implement Staging Area for AI-Peer Writes
+
+As the developer-user,
+I want `packages/core/staging/` to write AI-peer proposed changes to `staging/<batch-id>/<request-id>.md` files (git-tracked) and mirror them in a SQLite `staged_writes` table,
+So that the review queue mechanism works and approval/rejection produces a durable audit trail.
+
+**Acceptance Criteria:**
+
+**Given** the canonical store, transaction wrapper, and index from previous stories
+**When** I complete this work
+**Then** `core/staging/stage.ts` creates a file `staging/<batch-id>/<request-id>.md` in the data repo with frontmatter containing `request_id`, `batch_id`, `status: proposed`, `proposed_by`, `proposed_at`, `target_entity`, `operation`, and body containing the proposed change content
+**And** the file is committed with a structured "staged: <op>" git message
+**And** the SQLite `staged_writes` table is upserted in the same transaction
+**And** `core/staging/approve.ts` applies the proposed change to the canonical store via `withTransaction()`, marks the staging file `status: approved`, and commits both changes atomically
+**And** `core/staging/reject.ts` marks the staging file `status: rejected` with a reasoning note in a separate commit (no change to the canonical store)
+**And** `core/staging/rebuild.ts` reconstructs the `staged_writes` table from `staging/` directory contents on startup
+
+### Story 1.9: Stand Up Fastify Server with Minimum MCP Tool Surface
+
+As the developer-user,
+I want `packages/server/` to host a Fastify HTTP server (localhost-bound) and a co-resident Anthropic MCP server (stdio transport) sharing `packages/core` via in-process imports,
+So that the v0.1 acceptance gate's Path B (AI-peer extraction) is implementable.
+
+**Acceptance Criteria:**
+
+**Given** all `core/*` modules from Stories 1.3–1.8 and the schema from Story 1.1
+**When** I complete this work
+**Then** `packages/server/src/index.ts` starts a single Node process that hosts both a Fastify HTTP server bound to `127.0.0.1` and an MCP server over stdio
+**And** the MCP server exposes minimum-surface tools: `get_entity`, `query`, `search`, `list_staged_writes`, `create_source`, `create_evidence`, `create_note`, `attach_to_entity`, `approve_staged_write`, `reject_staged_write`
+**And** every MCP write tool validates AI provenance fields (`model`, `version`, `prompt_template_id`); the call fails with Problem-Details `validation` error if any are absent
+**And** AI-originated Evidence defaults to `surety: medium` unless the caller specifies higher
+**And** every MCP write tool returns `{request_id, status: "staged"}` synchronously after staging
+**And** structured logging via Pino with `request_id`, `operation`, `entity_id`, and `provenance` fields on every request-scoped log; no canonical-store content is logged
+**And** errors across HTTP and MCP use Problem Details (RFC 9457) shape
+
+### Story 1.10: Clear v0.1 Two-Path Acceptance Gate
+
+As the developer-user,
+I want to demonstrate Path A (Ancestry → GEDCOM 5.5.1 → ancestry_manager → GEDCOM 7 round-trip with fidelity report) and Path B (AI peer extracts one stored note + one hint + one Ancestry-hosted source image via browser control + MCP) clear successfully,
+So that v0.1 is formally accepted and v0.5 work can begin.
+
+**Acceptance Criteria:**
+
+**Given** the full server + core + schema stack from Stories 1.1–1.9
+**When** I execute the acceptance gate
+**Then** Path A: I export my Ancestry tree as GEDCOM 5.5.1, import via `core/gedcom/parser-551.ts`, export via `core/gedcom/emitter-7.ts`, and the fidelity report `reports/gedcom-roundtrip-<date>.md` is committed listing every record + field + photo accounted for
+**And** Path A: the fidelity report shows < 30% material loss; if > 30%, the project is formally rescoped at v0.1
+**And** Path B: with the v0.1 server running, an MCP client (Claude Desktop with browser-control capability) is instructed to extract one stored note + one hint + one Ancestry-hosted source image from my Ancestry tree, anchored to existing person IDs from Path A's import
+**And** Path B: each extraction results in a staged write in `staging/<batch-id>/<request-id>.md` with full AI provenance, visible via `list_staged_writes` MCP tool
+**And** Path B: I manually approve each staged write via `approve_staged_write` MCP tool; each approval commits to the canonical store with a structured commit message that preserves provenance
+**And** the acceptance gate result is documented in `docs/operating/v0.1-acceptance-<date>.md` and committed
+
+---
+
+## Epic 2: Web App Shell, Person Browsing & Evidence Model UI (v0.5)
+
+The user can open the web app, browse all imported people via React Router, view each person's facts displayed as Source → Evidence → Conclusion with surety badges, statement-level provenance, conflict preservation, and ranked-statement display.
+
+### Story 2.1: Stand Up Vite + React + MUI SPA with Routing and Theme
+
+As the user,
+I want to open the web app in my browser and see the application shell with navigation,
+So that I can begin browsing my imported archive.
+
+**Acceptance Criteria:**
+
+**Given** Epic 1 is complete and the server is running
+**When** I open `http://localhost:3000` in a modern browser
+**Then** the React + MUI SPA loads within 5 seconds at 5,000-entity corpus (NFR1)
+**And** React Router v7 routes are configured for `/`, `/people`, `/people/:id`, `/sources`, `/sources/:id`, `/places/:id`, `/artifacts/:id`, `/review-queue`, `/inbox`
+**And** an MUI theme is applied consistently
+**And** the Fastify server serves the Vite-built SPA static assets in production mode
+**And** development mode runs Vite dev server on `localhost:5173` proxying `/api` to the Fastify server on `localhost:3000`
+
+### Story 2.2: Implement HTTP API Client with Request ID Propagation
+
+As the user,
+I want every web UI request to carry a propagated `request_id`,
+So that errors and audit-trail entries can be traced end-to-end.
+
+**Acceptance Criteria:**
+
+**Given** the SPA from Story 2.1
+**When** the SPA calls any backend operation
+**Then** `packages/web/src/api/client.ts` wraps `fetch` and automatically attaches an `x-request-id` header (ULID, generated client-side if not provided)
+**And** the response's `x-request-id` is echoed and exposed for logging
+**And** all API mutation functions are wrapped in TanStack Query mutations; queries are wrapped in TanStack Query queries
+**And** no component calls `fetch` directly
+**And** Problem-Details error responses are surfaced via a `ProblemDetailsDisplay` component (created in Story 2.4)
+
+### Story 2.3: Build People List Page and Person Detail Page
+
+As the user,
+I want a list of all people in my archive and the ability to drill into each person's detail page,
+So that I can browse my imported tree.
+
+**Acceptance Criteria:**
+
+**Given** the SPA shell and HTTP client from Stories 2.1–2.2
+**When** I navigate to `/people`
+**Then** I see a paginated list of all Person entities sorted alphabetically by display name (e.g., "Reppot, Otto (1857–1908)")
+**And** clicking a person navigates to `/people/:id` and renders a Person detail page within 200ms p95 (NFR2)
+**And** the Person detail page shows the person's display name, lifespan, primary facts, and backlinks panel
+**And** the page uses MUI Skeleton during initial load (never blank or full-page spinner)
+**And** stable IDs are shown in a debug-only view (e.g., tooltip on the display name) but not as the primary display
+
+### Story 2.4: Build Surety Badge, Provenance Badge, EntityLink, and ProblemDetailsDisplay UI Primitives
+
+As the user,
+I want consistent visual primitives across all entity pages,
+So that surety, provenance, and entity references are immediately recognizable wherever they appear.
+
+**Acceptance Criteria:**
+
+**Given** the SPA from Story 2.1
+**When** I render any entity page
+**Then** `<SuretyBadge surety="medium" />` renders a color-coded badge for negligible / low / medium / high / certain
+**And** `<ProvenanceBadge by="human" />` or `<ProvenanceBadge by="agent" model="claude-sonnet-4-7" />` clearly distinguishes human vs AI authorship
+**And** `<EntityLink id="P-01HX..." />` renders an anchor with the entity's display name and navigates to the right detail page
+**And** `<ProblemDetailsDisplay error={...} />` renders Problem-Details errors with `title` user-facing and `detail` behind a "show details" expander
+**And** `<ErrorBoundary>` catches component errors and renders a fallback
+
+### Story 2.5: Display Three-Layer Evidence on Entity Pages
+
+As the user,
+I want each fact on a person's page to clearly show its Source, Evidence claim, and Conclusion layer with statement-level provenance,
+So that I can see why I believe each claim about each person.
+
+**Acceptance Criteria:**
+
+**Given** entities populated with three-layer evidence per the schema
+**When** I view a Person detail page's Facts panel
+**Then** each Conclusion is displayed as a fact line (e.g., "Born: 1857-04-12 in Cologne") with a surety badge
+**And** clicking a fact expands to show the underlying Evidence claim(s) linked by `[[evidence:E-...]]`
+**And** each Evidence claim shows the cited Source via `<EntityLink>` to a Source page
+**And** each layer (Source / Evidence / Conclusion) is visually distinct
+**And** statement-level provenance (start time, end time, recorder, recording date) is displayed when present
+**And** AI-originated Evidence shows the `<ProvenanceBadge by="agent" model="..." />` and date
+
+### Story 2.6: Render Conflicting Evidence and Multi-Statement Ranking with Reasoning Notes
+
+As the user,
+I want to see when multiple sources disagree on a fact, with both statements visible and a reasoning note explaining my preferred interpretation,
+So that disagreement is preserved rather than collapsed.
+
+**Acceptance Criteria:**
+
+**Given** a Person with conflicting Evidence on a fact (e.g., birth-year disagreement between baptismal record and gravestone)
+**When** I view that fact on the Person detail page
+**Then** both Evidence claims are displayed side-by-side
+**And** the "preferred" statement is visually emphasized (e.g., listed first, bolder typography)
+**And** "normal" (non-preferred) statements are listed below, not hidden
+**And** the reasoning note explaining the preference is displayed and editable in place
+**And** changing the reasoning note creates a staged write (no silent autocorrect — FR60)
+
+### Story 2.7: Provide Basic Recent-Edits Surface (Minimal Dashboard for v0.5)
+
+As the user,
+I want a minimal recent-edits view on the home page,
+So that I can quickly resume the last entity I was working on.
+
+**Acceptance Criteria:**
+
+**Given** the SPA shell and HTTP client
+**When** I navigate to `/`
+**Then** I see a "Recent Edits" panel listing the most-recently-modified 20 entities
+**And** clicking any entry navigates to that entity's detail page
+**And** entries show entity type, display name, and last-modified time relative to now
+**And** this surface is *minimal* — the full dashboard with inbox triage queue counts arrives in Epic 9
+
+---
+
+## Epic 3: Sources First-Class — Region Annotation & Manual Transcription (v0.5)
+
+The user can navigate to any Source page, see the attached photo or scan, draw rectangular regions on the image, attach transcriptions or claims to each region, and edit Source-level metadata.
+
+### Story 3.1: Build Source List Page and Source Detail Page
+
+As the user,
+I want to browse Sources independently from people,
+So that I can manage scans, citations, and source-type documents as first-class records.
+
+**Acceptance Criteria:**
+
+**Given** Sources populated in the canonical store
+**When** I navigate to `/sources`
+**Then** I see a list of all Source entities sorted by created-date descending
+**And** each list entry shows Source type, title (or "Untitled"), date attached, and tags
+**And** clicking a Source navigates to `/sources/:id`
+**And** the Source detail page displays the attached photo or scan at full quality, metadata (title, author, date_published, repository, tags, surety), and backlinks
+**And** Sources with no transcription, no Person assignment, and only a tag display fully and validly
+
+### Story 3.2: Integrate Annotorious for Image Region Annotation
+
+As the user,
+I want to draw rectangles on a Source's image to mark specific regions,
+So that I can attach claims and transcriptions to specific parts of a scan, not the whole document.
+
+**Acceptance Criteria:**
+
+**Given** a Source with an attached image on a Source detail page
+**When** I enter annotation mode and draw a rectangular region
+**Then** `@annotorious/react@^3.x` renders the region overlay on the image
+**And** I can resize, move, and delete the region with mouse controls
+**And** I can navigate regions with keyboard (Tab to next, Shift+Tab to previous)
+**And** the region's coordinates are persisted to the Source's frontmatter with a region ID (ULID)
+**And** the region is rendered consistently on subsequent visits
+
+### Story 3.3: Attach Transcription, Claim, or Note to a Source Region
+
+As the user,
+I want to attach a transcription, a structured claim, or a free-text note to each region I've drawn,
+So that I can annotate specific parts of a document with specific meanings.
+
+**Acceptance Criteria:**
+
+**Given** a Source with at least one region annotation from Story 3.2
+**When** I select a region and add content
+**Then** I can choose between "transcription" (verbatim text), "claim" (structured Evidence with surety), or "note" (free-text)
+**And** transcription content is plain text stored in the Source frontmatter
+**And** claim content creates an Evidence entity linked to the region by region ID
+**And** note content is plain text attached to the region
+**And** each attachment shows its provenance (human or AI) and creation date
+
+### Story 3.4: Edit Source Metadata and Retain Source-Without-Transcription State
+
+As the user,
+I want to edit Source-level metadata (title, author, date, repository, tags, surety) and keep a Source valid without ever adding transcriptions,
+So that capture-without-classification is a fully supported workflow.
+
+**Acceptance Criteria:**
+
+**Given** a Source detail page
+**When** I edit metadata fields
+**Then** changes are saved via React Hook Form + Zod validation (derived from `source.schema.json`)
+**And** server-side schema validation also runs on every save
+**And** a Source with only `id`, `type: source`, `created`, `created_by`, `schema_version`, and a single tag is fully valid and renders cleanly
+**And** there is no warning, nag, or "incomplete" indicator on a Source-without-transcription
+**And** any field change creates a tracked write (no silent autocorrect)
+
+---
+
+## Epic 4: Artifacts First-Class — Custody Chains & Acquisition Records (v0.5)
+
+The user can create Artifact entities with permanent accession IDs, record their full provenance chain (made-by → owned-by → inherited-by → currently-held-by), and capture acquisition records.
+
+### Story 4.1: Build Artifact List Page and Artifact Detail Page
+
+As the user,
+I want to browse Artifacts as first-class entities,
+So that family heirlooms and physical objects have a permanent home in the archive.
+
+**Acceptance Criteria:**
+
+**Given** Artifacts populated in the canonical store
+**When** I navigate to `/artifacts`
+**Then** I see a list of all Artifact entities with type, display name, current custodian, and accession ID
+**And** clicking an Artifact navigates to `/artifacts/:id`
+**And** the Artifact detail page shows description, current custodian, custody chain, acquisition records, attached photos, and condition notes
+**And** I can create a new Artifact with only a description and a current custodian (other fields optional)
+
+### Story 4.2: Edit Artifact Provenance Chain
+
+As the user,
+I want to record the full chain of custody for each Artifact (made-by → owned-by → inherited-by → currently-held-by) with dates, Evidence references, and photos at each transition,
+So that family-held objects have an explicit lineage.
+
+**Acceptance Criteria:**
+
+**Given** an Artifact detail page
+**When** I add a provenance-chain link
+**Then** I select the relationship type (made-by / owned-by / inherited-by / currently-held-by) and the linked Person via `<EntityLink>` to a Person entity
+**And** I can add a date or date range for the transition (using the date primitive from Epic 5)
+**And** I can attach Evidence (link to a Source) supporting the link
+**And** I can attach photos showing the Artifact during that custody period
+**And** the chain is displayed chronologically on the Artifact detail page
+
+### Story 4.3: Record Acquisition Records and Backstory Notes
+
+As the user,
+I want to attach acquisition records (when, how, from whom) and a backstory note to each provenance transition,
+So that the story of how each Artifact arrived in current custody is captured.
+
+**Acceptance Criteria:**
+
+**Given** an Artifact with at least one provenance-chain link
+**When** I add an acquisition record to a link
+**Then** I record acquisition method (gift, inheritance, purchase, found, etc.), date or date range, prior custodian Person link, and a backstory note (markdown)
+**And** the backstory note supports inline citations (e.g., `[[source:S-...]]`)
+**And** acquisition records render in chronological order on the Artifact page
+**And** each record has its own creation provenance (human or AI)
+
+---
+
+## Epic 5: Places, Dates & Disambiguation (v0.5)
+
+The user can create Place entities with temporal validity, record dates with precision and ranges, and create Disambiguation pages.
+
+### Story 5.1: Build Place Entity with Temporal-Validity Name History
+
+As the user,
+I want Places as first-class entities that can be known by different names across history,
+So that "Königsberg in 1850" and "Kaliningrad in 1950" resolve to the same place with the correct contemporaneous name.
+
+**Acceptance Criteria:**
+
+**Given** a Place entity with multiple historical names
+**When** I view the Place detail page at `/places/:id`
+**Then** the page shows a name history (e.g., "Königsberg, Prussia 1255–1946; Kaliningrad, Russia 1946–present")
+**And** each name has a date range and optional Evidence citation
+**And** references to this Place from other entities (Persons with birthplace, Sources from this place) automatically resolve to the contemporaneous name based on the event date
+**And** the user can edit name history by adding, editing, or removing entries
+**And** the place hierarchy (e.g., Cologne → Rhine Province → German Empire) is editable with the same temporal-validity discipline
+
+### Story 5.2: Implement Date Precision and Range Input Component
+
+As the user,
+I want a date input that supports exact dates, "circa," "before," "after," "between," and surety levels,
+So that imprecise historical dates can be recorded honestly rather than forced into false precision.
+
+**Acceptance Criteria:**
+
+**Given** any entity page that accepts a date field
+**When** I edit a date
+**Then** the `<DateInput>` component offers modes: Exact, Circa, Before, After, Between
+**And** "Exact" accepts ISO 8601 date (with day, month, year)
+**And** "Circa" accepts a year with default ±5 year tolerance
+**And** "Before" / "After" accept a year or full date
+**And** "Between" accepts two dates with a range
+**And** every date has an associated surety badge (negligible / low / medium / high / certain)
+**And** display normalizes: "circa 1850," "before 1857," "between 1855 and 1860"
+
+### Story 5.3: Build Disambiguation Pages for Entities Sharing Names
+
+As the user,
+I want a disambiguation page that lists all entities sharing a common display name,
+So that three "John Smith"s in the tree don't get accidentally conflated.
+
+**Acceptance Criteria:**
+
+**Given** multiple Person entities with the same display name
+**When** I navigate to a disambiguation URL (e.g., `/disambiguation/john-smith`)
+**Then** I see a list of all entities sharing the name, each with distinguishing attributes (lifespan, birthplace, parents)
+**And** entities can be marked as "explicitly different people" (so the system doesn't suggest merging them)
+**And** entities can be marked as "candidate same person" with a reasoning note (for later merge consideration)
+**And** the disambiguation page is automatically generated from the index (no manual maintenance required)
+
+---
+
+## Epic 6: Universal Inbox & Capture-Without-Classification (v0.5)
+
+The user can drop a folder of files into a universal inbox, receive Source stubs with auto-generated stable IDs, capture EXIF metadata, and apply tags in bulk.
+
+### Story 6.1: Build Inbox Drag-Drop Ingest Surface
+
+As the user,
+I want to drag-drop a folder of files into the web UI inbox and have each become a Source stub instantly,
+So that capture is frictionless and I never have to fill in fields just to land my photos.
+
+**Acceptance Criteria:**
+
+**Given** the SPA inbox surface at `/inbox`
+**When** I drag-drop a folder of 84 photos onto the drop zone
+**Then** each file is uploaded to `attachments/img/` in the data repo
+**And** a Source stub is created for each with auto-generated stable ID (`S-<ULID>`)
+**And** each Source's frontmatter has minimum valid state (id, type, schema_version, created, created_by, visibility)
+**And** ingest completes within 30 seconds for 84 photos (NFR target)
+**And** no required fields prompt — no transcription, no Person assignment, no Source title required
+
+### Story 6.2: Capture EXIF Metadata on Inbox Ingest
+
+As the user,
+I want EXIF metadata (date taken, GPS coordinates) automatically captured from image files,
+So that I don't have to manually transcribe metadata that's already embedded.
+
+**Acceptance Criteria:**
+
+**Given** an image file being ingested via the inbox
+**When** ingest completes
+**Then** EXIF fields (`DateTimeOriginal`, `GPSLatitude`, `GPSLongitude`, `Make`, `Model`) where present are extracted and stored in the Source frontmatter under `exif:`
+**And** EXIF parsing uses a maintained library (decision deferred to implementation)
+**And** missing EXIF fields are simply omitted, never zero-padded or guessed
+**And** EXIF is preserved as-recorded — no normalization or conversion in MVP
+
+### Story 6.3: Apply Tags in Bulk to Selected Inbox Items
+
+As the user,
+I want to select multiple inbox items and apply a tag to all of them in a single operation,
+So that 84 photos from a research trip become tag-classifiable in one keystroke.
+
+**Acceptance Criteria:**
+
+**Given** the inbox showing multiple Source stubs
+**When** I select multiple items (via shift-click, ctrl-click, or "select all in view")
+**Then** I can apply one or more tags to all selected items in one operation
+**And** the bulk-tag operation runs as a single git commit with message reflecting the batch
+**And** tags are not coupled to Person assignment (tagging-without-identification is fully valid)
+**And** I can also bulk-remove a tag from multiple selected items
+
+### Story 6.4: Surface Inbox Sources on Person Pages via Tag-Match Backlinks
+
+As the user,
+I want a Source I tagged but never explicitly linked to a Person to surface on relevant Person pages via tag-match backlinks,
+So that capture-now-classify-later workflows are rewarded with later discoverability.
+
+**Acceptance Criteria:**
+
+**Given** Sources with tags (e.g., `place:cologne`, `event:1900-census`)
+**When** I view a Person whose facts include those tags (e.g., born in Cologne, in the 1900 census)
+**Then** the Backlinks panel surfaces those Sources as tag-match-driven backlinks
+**And** tag-match backlinks are visually distinguished from explicit `[[source:...]]` backlinks
+**And** the user can promote a tag-match backlink to an explicit Evidence claim in one action
+**And** AI suggestions (post-MVP capability) never appear in this surface as an interruption (FR70)
+
+---
+
+## Epic 7: AI-Peer Production MCP & Bulk Review Queue (v0.5)
+
+MCP write-quality reaches production grade with batch operations + bulk review queue UI. GEDCOM 7 export is finalized.
+
+### Story 7.1: Extend MCP Tool Surface with Batch Operations
+
+As an AI peer,
+I want `start_batch(batch_id, description)` and `end_batch(batch_id)` MCP tools,
+So that hundreds of related staged writes share a batch ID for bulk-review.
+
+**Acceptance Criteria:**
+
+**Given** the server from Epic 1 Story 1.9
+**When** the AI peer calls `start_batch`
+**Then** the server returns a `batch_id` (ULID) and records a batch start in the SQLite `batches` table
+**And** subsequent write tool calls accept an optional `batch_id` argument that associates the staged write with this batch
+**And** `end_batch` finalizes the batch and emits an SSE event
+**And** batch metadata (description, started_at, finished_at, total_writes) is queryable via `list_batches` MCP tool
+**And** a batch cannot be reopened after `end_batch`
+
+### Story 7.2: Harden MCP Idempotency-on-Retry and Chunked Commits
+
+As an AI peer,
+I want MCP write operations to handle retries idempotently and group related writes into chunked git commits,
+So that 700 staged writes don't become 700 single-file commits, and re-applying a duplicate request_id never duplicates data.
+
+**Acceptance Criteria:**
+
+**Given** the staging module from Epic 1 Story 1.8 and the transaction wrapper from Story 1.6
+**When** an AI peer retries a write with a request_id already processed
+**Then** the server returns the original response without re-applying the change
+**And** when an AI peer submits 100 writes within a single batch, the staging commits are grouped into ≤ 10 logical git commits with batch metadata preserved
+**And** chunked commits include `batch_id`, total count, and structured operation labels
+**And** rebuild of the `staged_writes` table from `staging/` directory is correct after chunked commits
+
+### Story 7.3: Build Review Queue Page with Filters
+
+As the user,
+I want a review queue page that lists every staged AI write with filters by batch ID / surety / AI peer / entity type,
+So that I can triage hundreds of staged writes without scrolling endlessly.
+
+**Acceptance Criteria:**
+
+**Given** staged writes exist in the canonical store
+**When** I navigate to `/review-queue`
+**Then** I see a list of staged writes ordered by `proposed_at` descending
+**And** filter controls include batch ID, surety, AI peer identity, entity type, status (proposed / approved / rejected)
+**And** filter changes update the URL query string for shareability and persistence on refresh
+**And** the first 500 items load within 2 seconds (NFR7)
+**And** filter state is stored in a Zustand store (`useReviewQueueFilterStore`)
+
+### Story 7.4: Single-Item Approve / Edit / Reject UI
+
+As the user,
+I want to open any staged AI write, review its proposed change, and approve / edit / reject with a reasoning note,
+So that nothing enters the canonical record without my explicit consent.
+
+**Acceptance Criteria:**
+
+**Given** a staged write displayed on the review queue page
+**When** I open the staged write detail view
+**Then** I see the proposed change diff against the current entity state
+**And** I see AI provenance: model, version, date, prompt template, batch_id
+**And** I can approve (with optional reasoning note), edit-then-approve (modify proposed content first), or reject (with required reasoning note)
+**And** approve / edit-approve calls `approve_staged_write`; reject calls `reject_staged_write`
+**And** the canonical record is updated atomically via `withTransaction()` only on approve
+**And** the review queue updates within 1 second via TanStack Query cache invalidation
+
+### Story 7.5: Bulk Accept / Reject-with-Reason / Spot-Check UI
+
+As the user,
+I want to select a filtered subset of staged writes and bulk-accept, bulk-reject-with-reason, or sample 30 at random for spot-checking,
+So that a 700-write migration batch (Journey 1D) can be triaged in 90 minutes, not 10 hours.
+
+**Acceptance Criteria:**
+
+**Given** the review queue from Story 7.3 with multiple staged writes selected
+**When** I click "Accept all selected" or "Reject all selected with reason"
+**Then** the operations are batched into chunked logical-operation git commits via `withTransaction()`
+**And** rejection requires a single shared reasoning note applied to all rejected writes
+**And** the bulk operation completes within 90 seconds for 500 items
+**And** "Spot-check sample" randomly selects 30 items from the current filter for detail review without bulk action
+**And** Optimistic UI is *off* for bulk operations — the user waits for server confirmation
+
+### Story 7.6: Auto-Refresh Review Queue via Server-Sent Events
+
+As the user,
+I want the review queue to auto-refresh when new staged writes arrive,
+So that when an AI peer is actively staging hundreds of writes, I see them as they appear.
+
+**Acceptance Criteria:**
+
+**Given** the review queue page is open
+**When** an AI peer stages a new write
+**Then** an SSE event from `/api/staged-writes/stream` notifies the SPA
+**And** TanStack Query's `staged-writes` cache is invalidated, refetching the current filter view
+**And** the new write appears in the queue within 1 second of being staged
+**And** the SSE connection auto-reconnects on transient network failure (relevant for Docker mode)
+
+### Story 7.7: Implement GEDCOM 7 Export
+
+As the user,
+I want to export my canonical archive as GEDCOM 7 with documented lossiness,
+So that downstream tools that read GEDCOM 7 can consume my archive.
+
+**Acceptance Criteria:**
+
+**Given** the canonical store is populated
+**When** I run the `export-gedcom-7` operation via the web UI or MCP `export_gedcom_7` tool
+**Then** the server emits a GEDCOM 7.0.x conformant file to a user-supplied path
+**And** lossiness (e.g., custom fields not expressible in GEDCOM 7) is documented in a structured fidelity report alongside the export
+**And** ULID stable IDs are mapped to GEDCOM XREF identifiers for round-trip compatibility
+**And** export of a ~5,000-entity corpus completes within 2 minutes
+
+---
+
+## Epic 8: Search, Smart Groups & Backlinks (v1.0)
+
+The user can search the full archive, save searches as Smart Groups, navigate backlinks, browse categories, and embed query results inline.
+
+### Story 8.1: Implement Full-Text Search Across the Archive
+
+As the user,
+I want to search for any text across all entities and see results within half a second,
+So that I can find any name, place, claim, or note instantly.
+
+**Acceptance Criteria:**
+
+**Given** the SQLite FTS5 index from Epic 1 Story 1.5
+**When** I type a search query in the global search bar
+**Then** results appear within 500ms p95 at 5,000-entity corpus (NFR3)
+**And** results show entity type, display name, and a snippet highlighting matched text
+**And** clicking a result navigates to the entity detail page
+**And** search supports phrase matching (`"exact phrase"`), boolean operators (AND, OR, NOT), and prefix matching (`john*`)
+
+### Story 8.2: Build Smart Groups (Save Searches as Auto-Updating Folders)
+
+As the user,
+I want to save a search or query as a Smart Group that auto-updates as the corpus changes,
+So that views like "All Reppots born in Cologne before 1850" are persistent and current.
+
+**Acceptance Criteria:**
+
+**Given** an active search or filter query
+**When** I click "Save as Smart Group" and provide a name and description
+**Then** a Smart Group entity is created in the canonical store with the query definition serialized in frontmatter
+**And** the Smart Group appears in a left-sidebar list of saved groups
+**And** opening the Smart Group runs the query against the current index and displays results within 1 second p95 (NFR4)
+**And** I can edit the Smart Group's name, description, or query definition
+**And** I can delete a Smart Group (entity deleted with audit-trail commit)
+
+### Story 8.3: Implement Cross-Cutting Categories
+
+As the user,
+I want to assign multiple cross-cutting Categories to any entity (hierarchical and overlapping),
+So that I can browse my archive by, e.g., "war veterans" intersecting "Reppot family branch."
+
+**Acceptance Criteria:**
+
+**Given** entities in the canonical store
+**When** I add a Category to an entity
+**Then** Categories are stored as tags in the entity frontmatter with a `category:` prefix (e.g., `category:war-veteran`)
+**And** Categories can be nested (e.g., `category:family/reppot`)
+**And** an entity can belong to many Categories simultaneously
+**And** browsing `/categories/war-veteran` lists all entities tagged with that Category
+**And** Categories appear in the global filter sidebar
+
+### Story 8.4: Build Backlinks Panel for Full Corpus
+
+As the user,
+I want every entity to display backlinks from any other entity that references it (including via tag-match),
+So that I can navigate the graph of my archive bidirectionally.
+
+**Acceptance Criteria:**
+
+**Given** entities with cross-references via `[[type:ID]]` syntax and tag-match relationships
+**When** I view any entity detail page
+**Then** the Backlinks panel lists all entities that reference this entity
+**And** explicit `[[type:ID]]` backlinks and tag-match backlinks are visually distinguished
+**And** clicking a backlink navigates to that entity
+**And** backlinks are computed from the SQLite index (no full-corpus scan at view time)
+**And** backlinks page-load completes within 200ms p95 even for entities with 50+ backlinks
+
+### Story 8.5: Embed Smart Group or Query Results Inline on Entity Pages
+
+As the user,
+I want to embed a Smart Group or query result inline on any entity page (e.g., a Reppot family hub page that auto-lists all living Reppots),
+So that aggregating entities don't require static manual maintenance.
+
+**Acceptance Criteria:**
+
+**Given** a Smart Group exists and an entity page that should embed it
+**When** I add an embed directive in the entity's markdown body (e.g., `{{smart-group: living-reppots}}`)
+**Then** the entity page renders the Smart Group's current results inline at that location
+**And** embedded results are cached but invalidate when the underlying Smart Group or corpus changes
+**And** the embed renders within the page's 200ms p95 budget (NFR2)
+**And** broken embed references (deleted Smart Group) render as a clear inline error, not a silent dropout
+
+---
+
+## Epic 9: Dashboard & Mobile Capture (v1.0)
+
+The user sees a light dashboard with inbox triage queue + recent edits as the home page, and can capture material remotely via email or iOS Shortcut.
+
+### Story 9.1: Build Full Dashboard with Triage Queue + Recent Edits
+
+As the user,
+I want the home page to surface the inbox triage queue size, recent edits, and quick-action shortcuts,
+So that I always know what's pending work and what I last touched.
+
+**Acceptance Criteria:**
+
+**Given** the SPA shell from Epic 2
+**When** I navigate to `/`
+**Then** I see (a) the inbox triage queue count with link to `/inbox`; (b) the last 20 recently-modified entities (extending the v0.5 minimal version); (c) the staged-writes count with link to `/review-queue`; (d) a quick-action menu for "New Person," "New Source," "Drop files in Inbox"
+**And** the dashboard renders within 500ms p95 (NFR3-aligned)
+**And** counts auto-refresh via SSE when underlying data changes
+
+### Story 9.2: Implement Email-to-Inbox Capture
+
+As the user,
+I want to forward an email (with photo attachments) to a configured address and have the attachments land in the inbox,
+So that mobile capture works without a native app.
+
+**Acceptance Criteria:**
+
+**Given** a configured email forwarding address in `.ancestry-manager.toml`
+**When** I forward an email with image attachments to that address
+**Then** the server polls (or receives webhook from) the email provider and ingests attachments into the inbox
+**And** each attachment becomes a Source stub identical to drag-drop ingest (Epic 6 Story 6.1)
+**And** the email subject line is captured as a tag (or the Source's title if it follows a configured prefix convention)
+**And** an audit-trail commit records the email-to-inbox capture event
+**And** email-to-inbox is documented in `docs/operating/email-to-inbox-setup.md`
+
+### Story 9.3: Provide iOS Shortcut Capture via Synced Folder
+
+As the user,
+I want an iOS Shortcut that uploads photos to a synced folder (iCloud Drive, Dropbox, Syncthing) that the app watches,
+So that I can capture from my phone without configuring email.
+
+**Acceptance Criteria:**
+
+**Given** a configured watch folder path in `.ancestry-manager.toml`
+**When** the iOS Shortcut writes a photo to the watch folder
+**Then** the server detects the new file (via file-system watcher or periodic scan) and ingests it into the inbox
+**And** ingestion follows the same Source-stub pattern as drag-drop and email
+**And** the iOS Shortcut definition is provided as a downloadable `.shortcut` file in `docs/operating/`
+**And** instructions for sharing the watch folder via iCloud Drive, Syncthing, etc., are documented
+
+---
+
+## Epic 10: Backup, Restore & Audit Discipline (v1.0)
+
+The user can push to private GitHub backup, generate encrypted local backups, restore from backup with verification, perform audit-trail-protected merges, and trust no silent autocorrect.
+
+### Story 10.1: Push Canonical Store to Private Remote Git Repository
+
+As the user,
+I want to configure a private remote GitHub repository for the canonical store and trigger `git push` from the web UI,
+So that I have off-machine backup of every commit.
+
+**Acceptance Criteria:**
+
+**Given** the data repo's local git history exists
+**When** I configure a remote URL in `.ancestry-manager.toml` and click "Push to Backup" in the web UI
+**Then** the server runs `git push origin main` shelling out to standard git
+**And** TLS is used for transport (NFR18)
+**And** the push is user-initiated only — never automatic (NFR15)
+**And** push status (success / auth failure / network error) is displayed via Problem-Details
+**And** a "last successful push" timestamp is surfaced on the dashboard
+
+### Story 10.2: Generate AES-256-GCM Encrypted Local Backup Snapshot
+
+As the user,
+I want to generate an encrypted backup of the canonical store + index that I can store on an external drive,
+So that my data survives even if the GitHub remote is unavailable.
+
+**Acceptance Criteria:**
+
+**Given** a populated data repo
+**When** I click "Generate Encrypted Backup" and provide a passphrase
+**Then** `core/backup/encrypt.ts` creates an AES-256-GCM-encrypted archive (`.ancestry-backup`) of the data repo (excluding `.ancestry-manager-state/`)
+**And** Argon2id KDF derives the encryption key with current-best-practice parameters (memory ≥ 64 MiB, iterations ≥ 3)
+**And** a 16-byte random salt is stored in the encrypted-file header
+**And** the backup file's size is approximately the data-repo size (no aggressive compression for MVP)
+**And** the backup is written to a user-selected path; the application never auto-uploads it
+
+### Story 10.3: Restore from Encrypted Backup with Content-Integrity Verification
+
+As the user,
+I want to restore the canonical store from an encrypted backup snapshot and verify content integrity afterward,
+So that I know my backup is real (NFR12 — restore-tested) and recoverable.
+
+**Acceptance Criteria:**
+
+**Given** an encrypted backup file from Story 10.2 and a target directory
+**When** I run "Restore from Backup," provide the passphrase, and select the target
+**Then** `core/backup/decrypt.ts` decrypts the file
+**And** the restored directory contains all canonical-store files
+**And** `core/index-db/rebuild.ts` is invoked to reconstruct the index from canonical files
+**And** content-integrity check runs: schema-validation passes for every entity, total entity counts per type match the pre-restore count documented in the backup header
+**And** restore is documented as a successful procedure in `docs/operating/backup-restore-procedure.md`
+**And** the restore test is logged in `reports/backup-restore-test-<date>.md` and committed (the v1.0 acceptance for NFR12)
+
+### Story 10.4: Implement Audit-Trail-Protected Entity Merge
+
+As the user,
+I want to merge two entities (e.g., two Person records I now believe are the same person) with explicit reasoning, fully reversibility, and audit-trail commits,
+So that merge is a safe, reviewable operation, not a silent data destruction.
+
+**Acceptance Criteria:**
+
+**Given** two entities I want to merge (e.g., two Person records)
+**When** I initiate a merge via the entity detail page
+**Then** I select the "winning" entity (keeps its ID) and provide a required reasoning note
+**And** the merge produces a single atomic commit that: (a) consolidates frontmatter and body content per a documented merge strategy, (b) marks the losing entity as `merged_into: <winning_id>` and `status: merged`, (c) updates all backlinks pointing to the losing entity to point to the winning entity
+**And** the commit message includes both entity IDs and the reasoning note
+**And** the merge is fully reversible via `git revert <commit>` (FR55)
+**And** no silent normalization of merged content — any conflicts surface as a staged review
+
+---
+
+## Epic 11: Open-Source Release & Docker Deployment (v1.0)
+
+The user (and the OSS community) can clone the public repo, find the schema spec + MCP tool defs + README + LICENSE, choose between native run and Docker deployment.
+
+### Story 11.1: Author Public README and Select License
+
+As the developer-user,
+I want a public README that articulates the AI-as-peer stance, the five irreducibles, the install + run procedure, and a license decision,
+So that the public repo is presentable to the first external visitor.
+
+**Acceptance Criteria:**
+
+**Given** the v1.0 codebase is feature-complete
+**When** I complete this work
+**Then** `README.md` includes: (a) one-paragraph project description, (b) the five irreducibles, (c) the AI-as-peer stance, (d) install/run quickstart (native + Docker), (e) link to the schema spec, (f) link to the MCP tool documentation, (g) contributor information, (h) license badge
+**And** `LICENSE` is either MIT or Apache 2.0 (decision recorded with reasoning in a separate `docs/adrs/001-license-choice.md`)
+**And** `CONTRIBUTING.md` documents the development workflow, branching conventions, and code-style expectations
+**And** `CHANGELOG.md` exists with v0.1, v0.5, v1.0 entries
+
+### Story 11.2: Publish Schema Spec and MCP Tool Definitions to the Public Repo
+
+As an external contributor or independent re-implementer,
+I want to find the GEDCOM-7-superset schema specification and all MCP tool definitions in the public repo,
+So that I can build a compatible client or fork without reverse-engineering.
+
+**Acceptance Criteria:**
+
+**Given** Epic 1 produced the schema in `packages/schema/spec/`
+**When** I navigate to the public repo
+**Then** `packages/schema/spec/SPEC.md` renders cleanly on GitHub with a clear table of contents
+**And** `packages/schema/spec/json-schema/` contains all entity JSON Schemas with descriptive `$id`, `title`, and `description` fields
+**And** `packages/schema/spec/json-schema/mcp-tools/` contains all MCP tool input/output JSON Schemas
+**And** the schema package has a top-level README explaining how to use the JSON Schemas with Ajv or any other JSON-Schema-2020-12 validator
+**And** the schema package version is published to npm registry as `@ancestry-manager/schema@1.0.0`
+
+### Story 11.3: Build Multi-Stage Dockerfile and `docker-compose.yml`
+
+As the user,
+I want a Dockerfile and `docker-compose.yml` that produce a slim production container exposing the HTTP API + Streamable HTTP MCP,
+So that I can run the app on a NAS or always-on server without Node setup.
+
+**Acceptance Criteria:**
+
+**Given** the v1.0 codebase
+**When** I run `docker build -f docker/Dockerfile .`
+**Then** a multi-stage build produces a final image of < 250 MB
+**And** the image is based on `node:lts-alpine`
+**And** `docker/docker-compose.yml` mounts `${ANCESTRY_DATA_DIR}` (canonical store) and `${ANCESTRY_CONFIG}` (config file) as volumes
+**And** the HTTP port is bound to `127.0.0.1:3000` on the host (not exposed to LAN — NFR16)
+**And** `MCP_TRANSPORT=streamable-http` env var is set in the compose file
+**And** `docker compose up` brings up a working instance in under 30 seconds
+
+### Story 11.4: Implement Streamable HTTP MCP Transport for Docker Mode
+
+As an AI peer,
+I want the MCP server to support Streamable HTTP transport in addition to stdio,
+So that Claude Desktop's remote-MCP configuration can connect to a Dockerized instance.
+
+**Acceptance Criteria:**
+
+**Given** the Anthropic MCP SDK supports Streamable HTTP transport
+**When** the server is started with `MCP_TRANSPORT=streamable-http`
+**Then** the MCP server listens on `/mcp` of the same Fastify HTTP port
+**And** the tool catalog and all tool behavior are identical to stdio mode
+**And** AI provenance validation, idempotency, batch operations, and staged writes work identically
+**And** an MCP client can connect using the documented URL (e.g., `http://localhost:3000/mcp`) and call all tools
+**And** documentation explains how to configure Claude Desktop's remote-MCP config to point at the Dockerized instance
+
+### Story 11.5: Publish Docker Image to GitHub Container Registry + Write Operating Procedures
+
+As the user (and OSS community),
+I want a `ghcr.io/<org>/ancestry-manager:v1.0` image published and operating procedures documented,
+So that "pull image + docker compose up" is a one-command path to a running instance.
+
+**Acceptance Criteria:**
+
+**Given** the Dockerfile from Story 11.3
+**When** v1.0 is tagged in git
+**Then** a GitHub Actions workflow builds and pushes the image to `ghcr.io/<org>/ancestry-manager:v1.0` and `ghcr.io/<org>/ancestry-manager:latest`
+**And** the image is signed (or has a published SBOM) for supply-chain trust (best-effort, not blocking)
+**And** `docs/operating/` contains: `running-natively.md`, `running-with-docker.md`, `backup-restore-procedure.md`, `email-to-inbox-setup.md`, `connecting-claude-desktop.md`
+**And** the public README links to all operating procedures

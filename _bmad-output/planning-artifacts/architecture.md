@@ -1,0 +1,1789 @@
+---
+stepsCompleted: ['step-01-init', 'step-02-context', 'step-03-starter', 'step-04-decisions', 'step-05-patterns', 'step-06-structure', 'step-07-validation', 'step-08-complete']
+status: complete
+completedAt: '2026-05-10'
+inputDocuments:
+  - _bmad-output/planning-artifacts/prd.md
+  - _bmad-output/planning-artifacts/product-brief-ancestry_manager.md
+  - _bmad-output/planning-artifacts/product-brief-ancestry_manager-distillate.md
+  - _bmad-output/brainstorming/brainstorming-session-2026-05-10-1013.md
+documentCounts:
+  prd: 1
+  brief: 2
+  brainstorming: 1
+  ux: 0
+  research: 0
+  projectDocs: 0
+  projectContext: 0
+workflowType: 'architecture'
+project_name: 'ancestry_manager'
+user_name: 'Mreppot'
+date: '2026-05-10'
+---
+
+# Architecture Decision Document
+
+_This document builds collaboratively through step-by-step discovery. Sections are appended as we work through each architectural decision together._
+
+## Project Context Analysis
+
+### Requirements Overview
+
+**Functional Requirements (70 FRs, 8 capability areas):**
+
+The PRD defines an unusually broad capability surface for what is, on the surface, a single-user personal-archive web app. The architectural implications cluster into three distinct technical domains that share one process:
+
+1. **Canonical-store-on-disk** (FR1–7, FR8–14, FR54–63): Plain-text markdown files with YAML frontmatter, one file per entity, git-versioned, with stable opaque IDs that survive renames/merges forever. Files are truth; the derived index is disposable. Git itself is the audit trail — no separate audit log layer.
+
+2. **Web application** (FR15–38, FR64–70): React + MUI SPA reading/writing the canonical store via a JSON API. Region annotation on scans, universal inbox with bulk drag-drop, smart groups, backlinks (including tag-match), light dashboard, visibility-classifications-in-data-model. Single-page, localhost-only, offline-functional.
+
+3. **MCP server for AI peers** (FR39–53): Co-resident in the same Node process as the web app, sharing the same data-access library. Exposes read/query/search and a meaningful CRUD surface for staged writes — every write surfaces in the web UI's review queue with full AI provenance (model + version + date + prompt template) before commit. Bulk operations + bulk review queue UX are *production-grade by v0.5*, not v1.0.
+
+**Non-Functional Requirements (29 NFRs, 4 areas):**
+
+- **Performance** (NFR1–7): Specific p95 targets at 5,000-entity corpus. Page open ≤200ms, full-text search ≤500ms, GEDCOM import ≤5min, bulk review queue load 500 items ≤2s. Targets are scoped to the user's actual archive size, not arbitrary benchmarks.
+- **Reliability & Long-term Durability** (NFR8–15): The signature NFR cluster. Files readable by any text editor without ancestry_manager installed. Schema spec sufficient for an independent re-implementation. Atomic git commits. Restore-tested encrypted backup. Stable IDs unique forever. Fully offline-functional.
+- **Security & Privacy** (NFR16–22): Minimal-but-real. Localhost-only, AES-256-GCM backup, TLS for git push, zero telemetry, data sovereignty, per-entity visibility classifications representable in data model.
+- **Integration & Interchange** (NFR23–29): MCP protocol pinning, machine-readable tool definitions, no Anthropic-specific capability assumptions, GEDCOM 5.5.1 import + GEDCOM 7 export conformance, standard git only, widely-adopted formats only.
+
+### Scale & Complexity
+
+- **Project complexity:** Medium-high.
+  - The PRD-rated medium complexity reflects scope and timeline. Architecturally, three of the eight capability areas (canonical storage + evidence model, MCP/AI-peer, audit/durability) have deep modeling work that compounds across the rest.
+  - Three co-resident technical domains in one Node process.
+  - Plain-text-canonical + derived-index-disposable hybrid is non-trivial to keep coherent.
+  - Bulk review queue UX is non-standard.
+  - Staging + atomic commits + idempotency + provenance is real distributed-systems discipline applied at single-process scale.
+- **Primary technical domain:** Full-stack TypeScript — Node backend (HTTP API + MCP server, co-resident), React + MUI SPA frontend, plain-text + git canonical store with derived index.
+- **Estimated architectural components:**
+  - Data-access library (the single point of read/write to canonical store + index — most-shared component)
+  - Canonical-store layer (file I/O + YAML frontmatter parser + atomic git operations)
+  - Schema validation layer (GEDCOM-7-superset native schema)
+  - Derived index (SQLite or DuckDB — choice deferred to step 4+)
+  - HTTP API surface (web UI's JSON API)
+  - MCP server (tool definitions + handlers)
+  - Staging area (where AI-peer writes live before commit)
+  - Review queue logic (single + bulk)
+  - GEDCOM 5.5.1 parser/emitter + fidelity report generator
+  - GEDCOM 7 emitter
+  - Encrypted backup engine
+  - React + MUI SPA (multiple feature areas)
+
+### Technical Constraints & Dependencies
+
+**Hard constraints from PRD:**
+
+- Node + TypeScript backend (FR-implied; brief explicit)
+- React + Material UI frontend, single-page application (FR64; brief explicit)
+- Plain-text markdown as canonical store (FR1)
+- YAML frontmatter for structured metadata (NFR29)
+- Git for versioning + audit trail (FR4, FR54, NFR11, NFR28 — *standard git only*, no custom extensions or transports)
+- MCP server co-resident with web app, sharing data-access library (FR39)
+- localhost-only network binding in MVP (FR65, NFR16)
+- Offline-functional in MVP — only outbound call is user-initiated git push (FR66, NFR15, NFR18)
+- FOSS-only dependencies (brief; carried into PRD by absence of commercial-SaaS-allowed clauses)
+- No telemetry / analytics / tracking (NFR19)
+- AES-256-GCM (or equivalent) for encrypted backup with passphrase-derived key via current-best-practice KDF (NFR17)
+
+**Open architectural decisions deferred to this workflow (PRD names them):**
+
+- Derived index choice: SQLite vs DuckDB vs in-memory
+- Ancestry-hosted source-image strategy: full local duplicate (A) / hybrid link (B) / live federation (C) / selective-local-pull via AI peer (A')
+- MCP tool surface design: which CRUD ops, query verbs, search ops, batch operations, staging UX
+- Schema spec format: JSON Schema, ADR-style, or other
+- License selection: MIT vs Apache 2.0
+- Build tooling specifics (Vite or alternative)
+- Directory layout for canonical store (per-entity-type folders, ID sharding, etc.)
+- Inline citation syntax and YAML frontmatter schema details
+- Where staged AI-peer writes live (separate directory, separate database, in-memory + persisted snapshots, etc.) — this is load-bearing for crash-safety and idempotency
+
+### Cross-Cutting Concerns
+
+These will affect multiple components and need consistent handling:
+
+- **Atomicity.** Every logical operation that touches multiple files must commit as one git commit. The git index is the transaction boundary.
+- **Validation.** Every write — web UI or MCP — flows through the same schema-validation layer in the data-access library. Surety enums, provenance field presence, stable-ID cross-reference resolution.
+- **Audit trail.** Every commit message is structured to encode origin (human / AI peer + which model + version + date + prompt template + batch ID where applicable) and reasoning note where applicable. Git log itself is the audit query interface.
+- **Idempotency on retry.** AI-peer writes carry a request ID or content-hash. Re-applying an already-applied staged write is a no-op.
+- **Smart defaults.** Typed user input defaults to "Conclusion with attached Source." AI-originated Evidence defaults to conservative surety. Promotion to Conclusion is always explicit.
+- **No silent autocorrect.** Every change to user-entered data surfaces before commit, including any system-driven normalization (date parsing, place reconciliation, etc.).
+- **Visibility classifications.** Per-entity visibility (private / family-only / public) is representable in the data model from MVP day one, even though the web UI does not surface it.
+- **Schema-first.** The GEDCOM-7-superset schema is published as a written spec to the open-source repo *before* any UI code ships. This means the schema-validation layer ships in v0.1, and the canonical-store layer + schema are both validated in v0.1's two-path acceptance gate.
+- **No-Anthropic-specific-assumptions.** The MCP server targets "any MCP-capable AI client" — no hard-coded references to Claude Desktop, Computer Use, or specific model identifiers.
+
+### Architectural Decisions Already Locked by the PRD
+
+For traceability, these are decisions the PRD has already made — we will not re-open them in architecture, only translate them into specific implementation patterns:
+
+- Plain-text + git canonical store (vs database-of-record)
+- One Node + TypeScript process for both web app + MCP server (vs separate services)
+- React + Material UI single-page application (vs MPA, vs other UI framework)
+- Local MCP only in MVP, remote MCP post-MVP
+- No authentication in MVP (localhost trust); per-entity visibility classifications in data model nonetheless
+- v0.1 acceptance is two-path (GEDCOM round-trip + AI-peer browser extraction proof) — both must clear before v0.5 work begins
+- MCP write-quality is production-grade by v0.5 (not v1.0)
+- Open-source from day 1; private data in a separate repository
+
+## Starter Template Evaluation
+
+### Primary Technology Domain
+
+Full-stack TypeScript with three co-resident sub-domains:
+
+1. Node + TypeScript backend (HTTP API + MCP server in one process)
+2. React + Material UI single-page application
+3. Plain-text + git canonical store with derived index
+
+No off-the-shelf fullstack starter (Next.js, T3, RedwoodJS, Blitz, Remix) matches this topology. Standard fullstack starters assume frontend and backend share a request lifecycle (server-rendered or API-routes-driven); ancestry_manager's backend hosts both an HTTP/JSON API for the SPA *and* a co-resident MCP server speaking stdio or local-socket transport, which has no fullstack-framework analogue.
+
+### Starter Options Considered
+
+**Fullstack frameworks (Next.js, T3, RedwoodJS, Blitz, Remix)** — rejected. None accommodate a co-resident MCP server in the same process. Adopting one would either force the MCP server into a separate process (violating the PRD's process-topology decision) or require fighting framework conventions to embed it.
+
+**Vite + React + TypeScript template** (`npm create vite@latest -- --template react-ts`) — accepted for the SPA package only. Canonical scaffold for React + TS SPAs in 2026, with Vitest test runner natively integrated, fast HMR, and zero opinion about the backend. Pairs cleanly with Material UI.
+
+**MCP server quickstarts (e.g., `@modelcontextprotocol/sdk` examples)** — accepted as reference only, not as a project bootstrap. The Anthropic SDK quickstarts assume an MCP-server-only project; ancestry_manager is an MCP-server-plus-much-more.
+
+**pnpm workspaces monorepo** — accepted as the orchestration pattern. Low ceremony, content-addressable dependency store (saves disk space at scale), and the consensus 2026 starting point for small TypeScript monorepos before adding Turborepo's caching layer.
+
+**Turborepo on top of pnpm workspaces** — *deliberately deferred*, not rejected. Add when build times start hurting (typical inflection point around 5+ packages). The MVP-horizon package count is exactly 4 — well inside the "pnpm workspaces alone is sufficient" zone.
+
+### Selected Approach: pnpm-Workspaces Monorepo + Vite-Scaffolded SPA
+
+**Rationale.** The product's co-resident-MCP-plus-web-app topology has no fullstack-framework analogue, so we bootstrap each component individually and bind them with pnpm workspaces. This:
+
+- Preserves the PRD's single-process topology decision (FR39, NFR15)
+- Keeps the schema package self-contained and publishable as a standalone artifact (NFR9 — schema spec must be sufficient for an independent re-implementation)
+- Avoids fighting framework conventions
+- Stays low-ceremony for a solo-developer cadence (8–12 hrs/week)
+- Adds only one composition layer (pnpm workspaces) — no Turborepo, no Nx, no Lerna in MVP
+
+**Initialization Commands (executed as the first implementation story):**
+
+```bash
+# Initialize monorepo
+mkdir ancestry_manager && cd ancestry_manager
+git init
+pnpm init
+
+# Configure pnpm workspaces (pnpm-workspace.yaml lists ./packages/*)
+echo "packages:\n  - 'packages/*'" > pnpm-workspace.yaml
+
+# Scaffold the React + MUI SPA package
+pnpm create vite@latest packages/web -- --template react-ts
+cd packages/web
+pnpm add @mui/material @emotion/react @emotion/styled
+cd ../..
+
+# Bootstrap the schema package (hand-rolled, no scaffold)
+mkdir -p packages/schema/src
+# (initial GEDCOM-7-superset schema spec authored as a v0.1 deliverable here)
+
+# Bootstrap the data-access core package (hand-rolled, no scaffold)
+mkdir -p packages/core/src
+
+# Bootstrap the server package (hand-rolled, no scaffold)
+mkdir -p packages/server/src
+cd packages/server
+pnpm add @modelcontextprotocol/sdk
+# (Add HTTP framework choice — Express/Fastify/Hono — as a step-04 decision)
+```
+
+### Architectural Decisions Provided by the Selected Approach
+
+**Language & Runtime**
+
+- TypeScript across all packages (strict mode)
+- Node.js for backend; latest LTS at v0.1 ship
+- Single root `tsconfig.base.json` with per-package `tsconfig.json` extending it
+
+**Package Structure (4 workspaces)**
+
+- `packages/schema` — GEDCOM-7-superset native schema specification + machine-readable JSON Schema files. Published to public repo as v0.1 deliverable before any UI code (NFR9, FR7).
+- `packages/core` — data-access library: canonical-store I/O (markdown + YAML frontmatter), schema validation, atomic git operations, derived-index read/write, staging-area management. Single point of read/write for the canonical store. Used by both server and tests.
+- `packages/server` — Node + TypeScript. Hosts both the HTTP/JSON API for the web UI and the co-resident MCP server (`@modelcontextprotocol/sdk`). Depends on `core`.
+- `packages/web` — React 19 + Material UI v9 single-page application, built with Vite. Calls the server's HTTP/JSON API. Built artifacts served as static assets by the server package in production.
+
+**Package Manager**
+
+- pnpm (chosen over npm/yarn for content-addressable dependency store and monorepo ergonomics)
+- pnpm workspaces only — no Turborepo, no Nx, no Lerna in MVP
+
+**Build Tooling**
+
+- Vite for the SPA package (default from create-vite scaffold)
+- `tsc` in build mode for the server, core, and schema packages
+- TypeScript project references between packages for fast incremental builds
+- Node natively executes the server package (no separate transpiler); tsconfig outputs to `dist/` per package
+
+**Testing Framework**
+
+- Vitest across all packages (native to Vite; works fine for non-Vite packages too via `vitest.config.ts`)
+- Decision deferred to step 4+: integration test approach for git-touching code (real git repo in tmp dir vs. mocked git operations)
+
+**Linting & Formatting**
+
+- ESLint + Prettier with shared root config; single source of truth for rules across all four packages
+- `typescript-eslint` for type-aware linting
+
+**Code Organization (within each package)**
+
+- `packages/<name>/src/` — source
+- `packages/<name>/dist/` — TypeScript build output (gitignored)
+- `packages/<name>/package.json` — own dependencies + scripts
+- `packages/<name>/tsconfig.json` — extends root `tsconfig.base.json`
+
+**Repository Topology (per PRD FR63, NFR20)**
+
+- Public GitHub repository: this monorepo (application code, schema spec, MCP tool definitions)
+- Separate **private** GitHub repository: the user's actual genealogical data (the canonical store). Configured at runtime via a config file in the user's data repo.
+
+### Pinned Versions (verified May 2026)
+
+| Component | Version | Notes |
+|---|---|---|
+| `@modelcontextprotocol/sdk` | `^1.29.0` | v1.x line; v2 anticipated Q1 2026 but not yet stable |
+| React | `19.x` | Latest stable; required by current MUI |
+| `@mui/material` | `^9.0.0` | Latest stable, React 19 compatible |
+| `@emotion/react`, `@emotion/styled` | latest | MUI styling peer dependencies |
+| Vite | latest | Pulled by `npm create vite@latest` |
+| Vitest | latest | Pulled by Vite scaffold |
+| TypeScript | `^5.x` | Latest stable |
+| pnpm | `^9.x` | Latest stable |
+| Node.js | LTS | Pinned at v0.1 ship |
+
+Deferred to step 4+:
+
+- HTTP framework for the server package (Express vs Fastify vs Hono — to be chosen with the data-access library design)
+- Derived index choice (SQLite vs DuckDB vs in-memory)
+- Encryption library for backup snapshots (NFR17 — AES-256-GCM with passphrase-derived key)
+
+**Note:** Project bootstrap using these initialization commands should be the first v0.1 implementation story, executed *after* the GEDCOM-7-superset schema spec is authored as a v0.1 deliverable in `packages/schema`.
+
+## Core Architectural Decisions
+
+### Decision Priority Analysis
+
+**Critical Decisions (block v0.1 implementation):**
+
+- Canonical-store directory layout
+- YAML frontmatter shape (high-level; detail in schema spec)
+- Stable ID generation strategy
+- Inline citation syntax
+- Schema spec format
+- HTTP framework for the server package
+- MCP transport choice
+- Where staged AI-peer writes live
+- Idempotency strategy for MCP writes
+- Atomic commit strategy
+
+**Important Decisions (shape architecture significantly):**
+
+- Derived index choice (PRD-named open question)
+- Ancestry-hosted source-image strategy (PRD-named open question)
+- Frontend state-management + routing + forms libraries
+- Region-annotation library
+- Encryption library + KDF for backup snapshots
+- GEDCOM 5.5.1 parser approach
+- Markdown frontmatter parser library
+
+**Deferred / Post-MVP:**
+
+- Remote MCP transport (true remote, reachable from other devices)
+- Authentication/authorization (introduced with year-1 share links)
+- CI/CD pipeline (no CI in MVP)
+- Observability stack (no telemetry per NFR19; debugging is local logs)
+
+---
+
+### Data Architecture
+
+#### Canonical-store directory layout
+
+**Decision:** Flat directories per entity type, no ID-prefix sharding in MVP.
+
+```
+<data-repo>/
+├── people/         (P-<ULID>.md)
+├── sources/        (S-<ULID>.md)
+├── places/         (PL-<ULID>.md)
+├── artifacts/      (A-<ULID>.md)
+├── events/         (E-<ULID>.md)
+├── inbox/          (untriaged Source files + attached scans)
+├── staging/        (AI-peer staged writes, git-tracked — see below)
+├── attachments/    (binary files: scan images, photos)
+├── .ancestry-manager.toml   (runtime config)
+└── .git/
+```
+
+**Rationale.** At MVP-horizon corpus (≤5,000 entities), flat directories are simpler. ID-prefix sharding can be added later without breaking stable IDs (NFR13) — IDs are opaque and don't encode location. Premature sharding adds complexity for no benefit at MVP scale.
+
+**Trade-off.** Git's own object store handles file-count efficiency (it hashes-and-shards internally). The user-visible directories stay human-browsable.
+
+**Affects:** FR1, FR2, NFR8, NFR10.
+
+#### YAML frontmatter shape (universal across entity types)
+
+**Decision:** Every entity file begins with this minimum frontmatter; per-type extensions are defined in the schema spec.
+
+```yaml
+---
+id: P-01HX5K3J9P0E2VKQ8M2NWNZA0X
+type: person
+schema_version: 1
+created: 2026-05-10T14:30:00Z
+created_by: human                         # or "agent:claude-sonnet-4-7@2026-04-30/research-v1"
+updated: 2026-05-10T14:30:00Z
+updated_by: human
+visibility: private                       # private | family-only | public (FR68)
+# (per-type fields — names, dates, custody chain, etc. — defined in schema spec)
+---
+```
+
+**Rationale.** Minimum shape captures the universal cross-cutting concerns (stable ID, type, schema version for migrations, atomic-commit-safe timestamps, visibility classification per FR68, audit-trail provenance). The GEDCOM-7-superset native schema specification (v0.1 deliverable per FR7, NFR9) defines per-type extensions.
+
+**Affects:** FR2, FR3, FR4, FR54, FR68, NFR9, NFR13, NFR29.
+
+#### Stable ID generation
+
+**Decision:** Type-prefixed ULID. Format: `<TYPE>-<ULID>`.
+
+| Type | Prefix | Example |
+|---|---|---|
+| Person | `P-` | `P-01HX5K3J9P0E2VKQ8M2NWNZA0X` |
+| Source | `S-` | `S-01HX5K3J9P0E2VKQ8M2NWNZA1Y` |
+| Artifact | `A-` | `A-01HX5K3J9P0E2VKQ8M2NWNZA2Z` |
+| Place | `PL-` | `PL-01HX5K3J9P0E2VKQ8M2NWNZA3W` |
+| Event | `E-` | `E-01HX5K3J9P0E2VKQ8M2NWNZA4V` |
+
+**Rationale.**
+
+- **Collision-safe across writers.** Multi-user collaborative editing is post-MVP year 1–2 per the PRD; ULIDs ensure no migration is needed when that ships. Writers in different replicas never collide.
+- **Time-ordered.** ULIDs are lexically sortable by creation time (Crockford-base32 encoding of timestamp in the high bits). A backlink list, a person directory, a query result is naturally chronological without an extra `created_at` sort.
+- **Crockford-base32.** Case-insensitive, avoids ambiguous characters (`I`/`1`, `O`/`0`), URL-safe.
+- **No counter-in-state-file.** Removes a single-writer-shaped artifact from the architecture; the data repo no longer needs a writable counter to coordinate ID assignment.
+- **No information leakage.** A ULID does not reveal entity count or insertion order across the archive boundary the way a sequential ID would.
+
+**Trade-off accepted:** less human-friendly than `P-0241`. Mitigation: the web UI surfaces a *display label* (e.g., "Otto Reppot (1857–1908)") on every entity reference, so the raw ULID is rarely seen by the user. Inline citation syntax stays the same: `[[person:P-01HX5K3J9P0...]]`.
+
+**ULID library.** `ulid@^2.x` (npm). Lightweight, no native dependencies. Generation is deterministic given the timestamp + random bits; collision-resistance per the ULID spec is `2^80` per millisecond per machine, more than sufficient.
+
+**Migration note.** ULIDs are opaque from day 1 — if we ever swap to UUIDv7 or another time-sortable identifier, the migration is a mechanical rewrite of every ID in the canonical store and a git commit. Stable-ID-survives-forever (NFR13) is satisfied either way.
+
+**Affects:** FR2, FR3, NFR13.
+
+#### Inline citation syntax
+
+**Decision:** Wiki-style double-bracket links with type-qualified prefix: `[[source:S-<ULID>]]`, `[[person:P-<ULID>]]`, `[[artifact:A-<ULID>]]`, `[[place:PL-<ULID>]]`. Optional display alias: `[[source:S-<ULID>|the 1900 census]]`.
+
+**Rationale.** Matches the brainstorm's named convention; parseable with a simple regex; resolves stable-ID-stable across renames; supports backlink indexing via simple grep/index pass.
+
+**Affects:** FR36, FR37 (backlinks).
+
+#### Schema spec format
+
+**Decision:** **JSON Schema 2020-12 + a written narrative spec in markdown.** Both ship in `packages/schema/` and are part of the v0.1 published artifacts.
+
+- `packages/schema/spec/SPEC.md` — narrative specification (the *why*, invariants, edge cases, reasoning model)
+- `packages/schema/spec/json-schema/<entity>.schema.json` — machine-readable validation schemas, one per entity type
+- TypeScript types generated from JSON Schema via `json-schema-to-typescript` and committed to `packages/core/src/types/` for IDE/build-time use
+
+**Rationale.** JSON Schema is the most-adopted schema format in 2026, has mature TS-type generation, and is directly machine-validatable in the data-access library. The narrative spec satisfies NFR9's "sufficient for an independent re-implementation" clause — JSON Schema alone does not explain the *why*.
+
+**Affects:** FR7, FR8, FR9, FR10, FR11, FR12, FR14, NFR9.
+
+#### Derived index choice
+
+**Decision:** **SQLite via `better-sqlite3` with FTS5 extension.**
+
+**Rationale.**
+
+- SQLite is the obvious 2026 default for local single-user durable apps — zero-config, file-based, embedded, ACID.
+- FTS5 covers FR33 (full-text search) natively with a battle-tested indexer.
+- `better-sqlite3` is faster than the Node 22+ built-in `node:sqlite` module (still flagged experimental in Node 22 LTS), more mature, and synchronous — which matches our atomic-commit pattern (we want index updates to happen *with* the file write, not after an async promise).
+- DuckDB is excellent for analytical/columnar workloads but overkill for our transactional + FTS needs and adds a heavier native dependency.
+- In-memory is fine for sub-1k entities but would fail NFR1 (cold-start ≤5s) at MVP-horizon corpus due to rebuild-from-files time.
+
+**Trade-off.** Native module compilation (`better-sqlite3` builds a C++ binding). Adds an install-time complication on uncommon platforms but is trivial on macOS/Linux/Windows.
+
+**Pinned version (May 2026):** `better-sqlite3@^11.x` (latest stable).
+
+**Affects:** FR5, FR6, FR33, FR34, FR36, NFR1, NFR2, NFR3, NFR4.
+
+#### Where staged AI-peer writes live
+
+**Decision:** **Hybrid — staging dir git-tracked + SQLite index for review-queue UX.**
+
+Each staged AI-peer write is a file in `staging/<batch-id>/<request-id>.md` with proposed-change content + AI provenance + status frontmatter:
+
+```yaml
+---
+request_id: 01HXFK...
+batch_id: batch-2026-09-15-reppots-source-recovery
+status: proposed                          # proposed | approved | rejected
+proposed_by: agent:claude-sonnet-4-7@2026-04-30/research-v1
+proposed_at: 2026-09-15T14:30:00Z
+target_entity: P-01HX5K3J9P0E2VKQ8M2NWNZA0X
+operation: create_evidence                # MCP tool name
+human_decision: null                      # filled on approve/reject
+human_reasoning: null
+---
+```
+
+On approval: the proposed change is applied to the canonical store in a git commit; the staging file is marked `status: approved` and committed in the same operation. On rejection: the staging file is marked `status: rejected` with a reasoning note in a separate commit.
+
+The SQLite index has a `staged_writes` table mirroring metadata for fast review-queue queries (filter by batch ID, surety, status, target entity).
+
+**Rationale.** Hybrid satisfies four properties at once:
+
+1. **Audit trail of rejected writes** — git log shows what was proposed and rejected, with reasoning. Critical for AI-peer accountability.
+2. **Restart-safe** — staged writes survive crashes; on restart, the index rebuilds from `staging/`.
+3. **Idempotency** — duplicate request IDs are a no-op (the file already exists).
+4. **Fast review queue** — SQLite handles the list/filter UX at performance targets (NFR7: 500 items in ≤2s).
+
+**Trade-off.** Git history grows with rejected writes. Acceptable: review-queue churn is bounded by user-driven approve/reject decisions, not automated.
+
+**Affects:** FR42, FR45, FR46, FR47, FR48, FR49, FR50, FR51, FR53.
+
+#### Ancestry-hosted source-image strategy
+
+**Decision:** **(B) hybrid link as default + (A') selective-local-pull on demand via AI-peer MCP tool.**
+
+GEDCOM 5.5.1 import: hosted images stay as URL references in Source frontmatter (`external_image_url:`). AI-peer can later pull-local for any Source via an MCP tool `download_source_image`, copying the binary into `attachments/` and updating the Source's frontmatter to point local.
+
+**Rationale.** Bulk-rehost-on-import (option A) is wasteful — many Ancestry hosted images are low-priority. Pure-link-only (option B) leaves the archive non-self-contained when Ancestry goes down or the user's subscription lapses. Live federation (option C) builds a hard runtime dependency on Ancestry's web UI, which the PRD explicitly rejects. Hybrid gives the user control: pull-local what matters, link-only the rest, with the option to bulk-pull-all-local as a single AI-peer batch later.
+
+**Affects:** FR16, FR29, FR41, FR56, NFR15, NFR21.
+
+#### GEDCOM 5.5.1 parser approach
+
+**Decision:** **Build a minimal custom parser in `packages/core/src/gedcom/`.**
+
+**Rationale.** Available npm libraries (`parse-gedcom`, `gedcom-js`, etc.) have inconsistent maintenance status and inconsistent fidelity-reporting discipline. The PRD's FR30 (structured field-by-field fidelity report listing every record landed/dropped/transformed) requires fine-grained parser instrumentation that off-the-shelf libraries do not provide. The GEDCOM 5.5.1 grammar is small (~1,500 lines of spec for the fields we care about); a custom parser is achievable and produces exactly the fidelity report we need.
+
+**Affects:** FR29, FR30, FR31.
+
+#### Markdown frontmatter parser
+
+**Decision:** **`gray-matter`** for parsing/serializing YAML frontmatter + markdown body.
+
+**Rationale.** Battle-tested, simple, single-purpose, broad compatibility. Body content stays as raw markdown strings (no AST parsing in MVP — region annotations are handled at the image layer, not via markdown AST).
+
+**Pinned version:** `gray-matter@^4.x`.
+
+---
+
+### API & Communication Patterns
+
+#### HTTP framework for the server package
+
+**Decision:** **Fastify.**
+
+**Rationale.**
+
+- Battle-tested production framework with excellent TypeScript support.
+- Built-in JSON Schema integration — pairs naturally with our schema-first approach.
+- Fast (~3× Express); not as fast as Hono, but localhost-only means raw framework throughput is dominated by the SQLite + file I/O bottleneck, not the HTTP layer.
+- Mature plugin ecosystem (CORS, static file serving, multipart uploads for inbox drag-drop, etc.).
+- Hono's killer feature is edge-runtime support, which we don't need in MVP (NFR16: localhost-only).
+- Express is the safe-but-old choice; Fastify is a strict upgrade for new projects.
+
+**Pinned version:** `fastify@^5.x`.
+
+**Affects:** FR64, FR65, FR67.
+
+#### MCP transport
+
+**Decision:** **Two supported transports:**
+
+1. **stdio** (default for native run; matches Claude Desktop's local-server config conventions; minimum-friction for the primary user).
+2. **Streamable HTTP** (required for Docker deployment; localhost-only port binding per NFR16; configured via `MCP_TRANSPORT=streamable-http` env var).
+
+The MCP server's tool catalog and behavior are identical across both transports — only the byte-level transport differs. The Anthropic MCP TypeScript SDK supports both natively.
+
+**Pinned version:** `@modelcontextprotocol/sdk@^1.29.0`.
+
+**Affects:** FR39, NFR16, NFR23, NFR25.
+
+#### MCP tool surface (high-level)
+
+**Decision:** RPC-style tool catalog. Detailed signatures defined in the schema package's `mcp-tools/*.schema.json` and published as part of the v0.1 deliverables (NFR24).
+
+**Read tools (v0.1):**
+
+- `get_entity(id)` — fetch any entity by stable ID
+- `query(filter)` — structured search over entities (by type, attribute, date range, surety)
+- `search(text)` — full-text search via FTS5
+- `list_staged_writes(filter)` — review queue inspection
+
+**Write tools (v0.1, minimum surface for Path B extraction proof):**
+
+- `create_source(...)` — propose a new Source entity
+- `create_evidence(...)` — propose new Evidence on an existing entity
+- `create_note(...)` — propose a Note attached to an entity
+- `attach_to_entity(target_id, attachment)` — propose an attachment
+
+**Write tools (v0.5, scaled migration):**
+
+- `start_batch(batch_id, description)` / `end_batch(batch_id)`
+- `create_entity(type, ...)` — generic entity creation
+- `update_entity(id, patch)` — propose updates
+- `download_source_image(source_id, url)` — selective-local-pull (option A')
+- `approve_staged_write(request_id, edit?, reasoning)` — programmatically approve a staged write (rare; usually human-driven via UI)
+- `reject_staged_write(request_id, reasoning)`
+
+**Conventions:**
+
+- All write tools return `{request_id, status: "staged"}` immediately.
+- All write tools require AI-provenance fields in headers/metadata (FR43): `model`, `version`, `prompt_template_id`. Server-validated; the call fails if absent.
+- AI-originated Evidence defaults to `surety: medium` unless the AI explicitly specifies a different level (FR44). Conclusions cannot be promoted by AI — a separate `propose_conclusion_promotion(evidence_id)` exists but the actual promotion requires human approval through the UI.
+
+**Affects:** FR40, FR41, FR42, FR43, FR44, FR48, FR53, NFR23, NFR24, NFR25.
+
+#### JSON API design (web UI)
+
+**Decision:** RPC-style POST endpoints under `/api/`, mirroring MCP tool names where possible. JSON request/response. Same authoritative operations across MCP and HTTP — both surfaces call into the data-access library's same function set.
+
+**Rationale.** Operations on the canonical store are inherently RPC-shaped (`create_source`, `approve_staged_write`, `commit_batch`). Forcing them into REST verbs creates impedance mismatch. Sharing operation names across HTTP and MCP keeps the two surfaces consistent.
+
+**Affects:** FR39, FR45, FR46, FR47.
+
+#### Error handling
+
+**Decision:** **Problem Details for HTTP APIs (RFC 9457)** for both HTTP and MCP errors.
+
+```json
+{
+  "type": "https://ancestry-manager.dev/errors/schema-validation",
+  "title": "Schema validation failed",
+  "status": 400,
+  "detail": "Field 'surety' must be one of [negligible, low, medium, high, certain]; got 'maybe'",
+  "instance": "request:01HX..."
+}
+```
+
+**Affects:** Cross-cutting; touches FR42 (write validation), FR54 (audit trail of failed operations).
+
+---
+
+### Frontend Architecture
+
+#### State management
+
+**Decision:** **Zustand** for global client state + **TanStack Query** for server state.
+
+**Rationale.** TanStack Query is non-negotiable for server-state caching, revalidation, and the auto-refresh-on-stage-arrival behavior (FR52). Zustand handles transient UI state (modal open/closed, selection in inbox, review-queue filters) with minimal ceremony. Redux Toolkit is more ceremony than this needs; useState/useContext doesn't scale to the review-queue + inbox + entity-editing surfaces.
+
+**Pinned versions:** `zustand@^5.x`, `@tanstack/react-query@^5.x`.
+
+#### Routing
+
+**Decision:** **React Router v7** (file-based or data-API, application's choice in MVP).
+
+**Rationale.** Mature, well-documented, broadest community support. TanStack Router has better type-safety but bumpier migration story; React Router is the boring-correct choice for solo-developer cadence.
+
+**Pinned version:** `react-router@^7.x`.
+
+#### Forms
+
+**Decision:** **React Hook Form + Zod**.
+
+**Rationale.** Standard 2026 stack. Zod schemas can be derived from JSON Schema (the canonical schema source) using `json-schema-to-zod`, keeping form validation aligned with server validation.
+
+**Pinned versions:** `react-hook-form@^7.x`, `zod@^3.x`.
+
+#### Region annotation on scans
+
+**Decision:** **Annotorious** (open-source BSD-3, native React support).
+
+**Rationale.** Active maintenance, TypeScript + React-native support, BSD-3 license compatible with our OSS posture, covers the rectangle/polygon drawing primitives FR17 needs. The closest credible competitor (`react-image-annotate`) has slower update cadence.
+
+**Pinned version:** `@annotorious/react@^3.x`.
+
+**Affects:** FR17.
+
+#### Bundle optimization
+
+**Decision:** Vite defaults (Rollup-based production build, code splitting per route, dynamic imports for the MCP review queue and other medium-traffic pages). No additional bundler config in MVP.
+
+---
+
+### Authentication & Security
+
+#### Authentication
+
+**Decision:** **None in MVP.** Localhost-only binding (FR65, NFR16) + single-user trust model. Visibility classifications (FR68) are representable in data model but not enforced by the web app.
+
+**Rationale.** Per PRD scope. Auth is post-MVP year-1+ work introduced with read-only family-share links. Architecture is built so adding auth later is additive (auth middleware in the Fastify pipeline, role check on each endpoint), not a rewrite.
+
+#### Backup encryption
+
+**Decision:** **AES-256-GCM via Node's built-in `node:crypto` module + Argon2id KDF via `argon2`.**
+
+- Encryption: AES-256-GCM (authenticated encryption; 32-byte key, 12-byte IV, 16-byte authentication tag) — standard library, no third-party dependency.
+- Key derivation: Argon2id with current-best-practice parameters (memory ≥ 64 MiB, iterations ≥ 3, parallelism ≥ 1 — RFC 9106 recommendations) via the `argon2` Node binding.
+- Salt: 16 random bytes per backup, stored in the encrypted-file header.
+
+**Rationale.** Built-in `crypto` is sufficient for AES-GCM; no node-forge or external library needed. Argon2id is the modern KDF gold standard (OWASP, RFC 9106, NIST SP 800-63B). The `argon2` package is the canonical Node binding.
+
+**Pinned version:** `argon2@^0.40.x`.
+
+**Affects:** NFR17.
+
+---
+
+### Infrastructure & Deployment
+
+#### Run model
+
+**Decision:** **Self-hosted, two supported deployment modes:**
+
+1. **Native run (primary).** `pnpm dev` for development; `pnpm build && pnpm start` for production. The Fastify server runs as a user process; the MCP server uses **stdio transport** (Claude Desktop spawns it as a subprocess per its standard local-server config).
+
+2. **Docker container (secondary, supported by v1.0).** A multi-stage `Dockerfile` produces a slim production image; `docker-compose.yml` mounts the user's *data repo* and config file as volumes. The Fastify server publishes on `localhost:<port>`; the MCP server uses **Streamable HTTP transport** (Claude Desktop's `remote MCP` config points at `http://localhost:<port>/mcp`).
+
+**Rationale for two modes.**
+
+Native run is the lowest-friction path for the primary user (solo developer on macOS) and matches the PRD's stdio-transport default. Docker is added because:
+
+- It enables running on a home NAS / always-on small server without Node.js setup.
+- It produces a reproducible runtime that's easy to redistribute (year-1+ share-link rollout makes this more relevant).
+- It survives machine migration cleanly: clone the data repo + pull the image + `docker compose up`.
+
+**Trade-off:** Docker requires the MCP server to use HTTP transport because stdio doesn't cross the container boundary cleanly (Claude Desktop spawns a subprocess; in Docker that subprocess would need to be a `docker exec` invocation, which is fragile). The MCP TypeScript SDK supports Streamable HTTP transport natively, so this is configuration-only on both sides.
+
+This keeps NFR16 (localhost-only) intact: the Docker container's HTTP port is bound to `127.0.0.1`, not exposed to the LAN. *True* remote MCP (reachable from other devices) remains post-MVP per the PRD.
+
+**Dockerfile structure (sketch — finalized in v1.0 implementation):**
+
+```dockerfile
+# Build stage
+FROM node:lts-alpine AS build
+WORKDIR /app
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages/schema ./packages/schema
+COPY packages/core ./packages/core
+COPY packages/server ./packages/server
+COPY packages/web ./packages/web
+RUN corepack enable && pnpm install --frozen-lockfile
+RUN pnpm -r build
+
+# Run stage
+FROM node:lts-alpine
+WORKDIR /app
+COPY --from=build /app/packages/server/dist ./packages/server/dist
+COPY --from=build /app/packages/web/dist ./packages/web/dist
+COPY --from=build /app/packages/core/dist ./packages/core/dist
+COPY --from=build /app/packages/schema ./packages/schema
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages/server/package.json ./packages/server/
+EXPOSE 3000
+CMD ["node", "packages/server/dist/index.js"]
+```
+
+**`docker-compose.yml` structure (sketch):**
+
+```yaml
+services:
+  ancestry-manager:
+    image: ancestry-manager:v1.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - "${ANCESTRY_DATA_DIR}:/data:rw"
+      - "${ANCESTRY_CONFIG}:/config/ancestry-manager.toml:ro"
+    environment:
+      - NODE_ENV=production
+      - ANCESTRY_DATA_DIR=/data
+      - ANCESTRY_CONFIG=/config/ancestry-manager.toml
+      - MCP_TRANSPORT=streamable-http
+```
+
+**Phase placement.** Docker support is a **v1.0 deliverable**, not v0.1 or v0.5. Native run is the v0.1 / v0.5 default. The Dockerfile work is straightforward once the native run is solid, and pushing it to v1.0 keeps v0.1's two-path acceptance gate uncluttered.
+
+**Image registry.** Public on GitHub Container Registry (ghcr.io) at v1.0 release, alongside the open-source repository.
+
+**Affects:** FR65, FR66, NFR15, NFR16, NFR23.
+
+#### CI/CD
+
+**Decision:** **None in MVP.** Local `pnpm test` + `pnpm build` is the gate. GitHub Actions for the public repo (lint + test on PR) is a nice-to-have to add when there's a second contributor — not MVP-blocking.
+
+#### Observability
+
+**Decision:** **Console logs only.** No telemetry (NFR19), no Sentry, no external monitoring. The user *is* the operator; he reads logs in the terminal where he ran `pnpm start`.
+
+**Pinned version:** `pino@^9.x` for structured server logs (low-overhead, JSON-output, the de-facto Node logging library).
+
+---
+
+### Cross-Cutting Implementation Strategies
+
+#### Atomic commit strategy
+
+**Decision:** Every logical operation is wrapped in a `withTransaction()` helper in `packages/core` that:
+
+1. Computes the set of files to write/modify
+2. Writes them to disk (canonical store + staging dir if applicable)
+3. Validates the result against schema
+4. Updates the SQLite derived index in a transaction
+5. Stages the files with `git add`
+6. Commits with a structured commit message:
+
+   ```
+   <op>(<scope>): <summary>
+
+   request_id: 01HX...
+   batch_id: batch-2026-09-15-...   (when applicable)
+   provenance: agent:claude-sonnet-4-7@2026-04-30/research-v1
+   reasoning: <human or AI reasoning note>
+   ```
+
+7. On any failure: `git reset --hard HEAD` (rolls back staged files), roll back SQLite transaction, surface a Problem-Details error.
+
+The Fastify request handler and the MCP tool handler both call into `withTransaction()` — one code path, identical guarantees on both surfaces.
+
+**Affects:** FR4, FR54, FR55, FR59, NFR11.
+
+#### Idempotency on retry
+
+**Decision:** Every write carries a `request_id` (ULID, generated client-side or by the MCP tool). Server stores recent (last N) request_ids in a SQLite `processed_requests` table; a duplicate request_id is a no-op that returns the original response.
+
+**Rationale.** ULIDs are sortable-by-time, collision-safe, and 26 characters — short enough for log readability. Storing the last N (default N=10,000) is bounded — older request_ids age out without hurting correctness because no AI client will retry from days ago.
+
+**Affects:** FR53.
+
+#### Smart defaults
+
+**Decision:** Encoded as data-access library invariants:
+
+- Typed user input → `type: conclusion`, with a `source_attached: true` default if a Source is referenced (FR14).
+- AI-originated Evidence → `surety: medium` unless explicitly higher (FR44).
+- AI-originated writes → never reach `type: conclusion` without an explicit human-driven `propose_conclusion_promotion` + approval (FR44).
+- Capture-without-classification: every Source entity is valid with only `id`, `type: source`, and `created_at` populated (FR18).
+
+#### No silent autocorrect
+
+**Decision:** All system-driven normalization (date parsing, place reconciliation, name normalization) produces a *staged write* if it changes user-entered data. The user reviews the change before commit. Pure-display normalization (showing `1850-01-15` as `15 January 1850`) does not need staging.
+
+**Affects:** FR60.
+
+#### Visibility classification representation
+
+**Decision:** Every entity's frontmatter has `visibility: private | family-only | public` (default `private`). Web UI does not surface in MVP but data model and JSON Schema enforce.
+
+**Affects:** FR68, NFR22.
+
+---
+
+### Decision Impact Analysis
+
+#### Implementation Sequence (v0.1 work order)
+
+1. Schema spec authored and published (`packages/schema`) — *blocks* all subsequent code.
+2. Project bootstrap: pnpm workspaces + Vite SPA + server + core packages.
+3. `core/canonical-store` — file I/O, frontmatter parsing, atomic git ops.
+4. `core/schema-validation` — JSON Schema validation against frontmatter.
+5. `core/index` — SQLite + FTS5 derived index, rebuild from files.
+6. `core/withTransaction` — atomic-commit wrapper.
+7. `core/gedcom` — minimal GEDCOM 5.5.1 parser + emitter + fidelity report.
+8. `core/staging` — staging-directory + idempotency + review-queue table.
+9. `server` — Fastify HTTP API + Anthropic MCP server (minimum tools for v0.1 Path B).
+10. v0.1 acceptance: Path A (GEDCOM round-trip) + Path B (AI-peer extraction proof).
+
+The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec before any UI code" commitment. v0.5 begins web UI work. Docker support is in v1.0.
+
+#### Cross-component dependencies
+
+- `core` depends on `schema` (for JSON Schema files).
+- `server` depends on `core` and `schema` (for MCP tool definitions).
+- `web` depends on the server's HTTP API (no direct dependency on `core` or `schema` — the SPA only knows JSON, not the canonical store).
+- All packages share a root `tsconfig.base.json` and project references for fast incremental builds.
+
+#### Decision-by-Requirement Matrix
+
+| Requirement cluster | Architectural decisions satisfying it |
+|---|---|
+| FR1–7 (Canonical Storage & Identity) | Flat dir layout, YAML frontmatter shape, ULID stable IDs, JSON Schema spec, `core` data-access library, SQLite index |
+| FR8–14 (Evidence & Provenance) | Schema spec defines three-layer model + surety enum + multi-statement-with-rank; `core` validates |
+| FR15–24 (Sources & Artifacts) | Schema spec defines per-type fields; Annotorious for region annotation; place hierarchy in schema |
+| FR25–32 (Capture & Ingest) | Universal inbox dir, EXIF capture in core, custom GEDCOM parser, `gray-matter` frontmatter |
+| FR33–38 (Search & Discovery) | SQLite FTS5, smart-groups in derived index, backlinks via tag-match query |
+| FR39–53 (MCP / AI-Peer) | `@modelcontextprotocol/sdk@^1.29` over stdio (native) or Streamable HTTP (Docker), RPC tool surface, hybrid staging dir + SQLite, ULID request_id idempotency |
+| FR54–63 (Audit, Backup, Durability) | Git-as-audit-trail, AES-256-GCM + Argon2id encrypted backup, public+private repo split |
+| FR64–70 (Web App Surface) | Vite + React 19 + MUI v9 + React Router v7 + Zustand + TanStack Query SPA, Fastify localhost-only |
+| NFR1–7 (Performance) | SQLite + FTS5, derived index, atomic-commit-with-rollback, Vite build defaults |
+| NFR8–15 (Reliability/Durability) | Plain-text canonical, `core/withTransaction`, restore-test docs, Node + standard git only |
+| NFR16–22 (Security) | localhost-only Fastify (native + Docker), `node:crypto` AES-256-GCM, `argon2` KDF, no telemetry, separate data repo, visibility in data model |
+| NFR23–29 (Integration) | MCP SDK pinned with stdio + Streamable HTTP transports, JSON Schema MCP tools published, custom GEDCOM parser with fidelity report, standard git only, gray-matter |
+
+## Implementation Patterns & Consistency Rules
+
+### Pattern Categories Defined
+
+This section codifies conventions that any contributor — human or AI agent — must follow. Many derive from Step 4 decisions; a few are introduced here to close conflict surfaces those decisions opened up. Total: 6 categories, ~35 enforceable rules.
+
+---
+
+### Naming Patterns
+
+#### TypeScript code
+
+| What | Convention | Examples |
+|---|---|---|
+| Variables, functions, parameters | `camelCase` | `personId`, `getEntityById`, `surety` |
+| Types, interfaces, classes, components | `PascalCase` | `PersonId`, `EntityFrontmatter`, `PersonCard` |
+| Compile-time constants | `SCREAMING_SNAKE_CASE` | `DEFAULT_SURETY`, `MAX_BATCH_SIZE` |
+| Type-aliased branded IDs | `PascalCase` with `Id` suffix | `PersonId`, `SourceId`, `RequestId` |
+| Enum values (string unions) | `snake_case` (matches data) | `'private' \| 'family_only' \| 'public'` |
+| Generic type parameters | Single capital letter | `T`, `E`, `R` |
+
+#### Files & directories
+
+| What | Convention | Examples |
+|---|---|---|
+| React component files | `PascalCase.tsx` | `PersonCard.tsx`, `ReviewQueue.tsx` |
+| All other TypeScript files | `kebab-case.ts` | `canonical-store.ts`, `gedcom-parser.ts` |
+| Test files (co-located) | `<source>.test.ts` | `canonical-store.test.ts` |
+| Type-only files | `<name>.types.ts` | `entity.types.ts` |
+| JSON Schema files | `<entity>.schema.json` | `person.schema.json` |
+| Directories | `kebab-case` | `packages/server`, `core/canonical-store` |
+
+#### Operation names (MCP tools, HTTP endpoints, internal APIs)
+
+- **All operation names are `snake_case`.** Reason: MCP tool names use `snake_case` by convention, and we share operation names across MCP and HTTP surfaces. Examples: `create_source`, `get_entity`, `attach_to_entity`, `propose_evidence`, `approve_staged_write`, `start_batch`.
+- **Verb-first ordering.** `create_source`, not `source_create`. Matches imperative-mood operation semantics.
+
+#### Stable ID surface
+
+- **Type prefix is part of the ID.** Always reference an entity as `P-01HX5K3...`, never as `01HX5K3...`. Even within type-known contexts (e.g., the `people/` directory), file names include the prefix.
+- **IDs are opaque strings.** Never parse a ULID for sorting, equality, or display logic. Use the ULID library's exported helpers if you need monotonic ordering.
+
+---
+
+### Structure Patterns
+
+#### Project organization (within each package)
+
+```
+packages/<name>/
+├── src/
+│   ├── index.ts                 (public API; exports for consumers)
+│   ├── <feature>/               (organized by feature, not by file type)
+│   │   ├── <name>.ts
+│   │   ├── <name>.test.ts       (co-located tests)
+│   │   └── <name>.types.ts      (where the type surface is large enough to split)
+│   └── types/                   (cross-cutting types only)
+├── dist/                        (gitignored build output)
+├── package.json
+├── tsconfig.json                (extends root tsconfig.base.json)
+└── vitest.config.ts             (per-package, where needed)
+```
+
+**Rules:**
+
+- **Tests co-located with source.** No `__tests__/` directory; no `tests/` directory at the package level. Reason: Vitest convention (2026 standard); easier to find tests for a given file.
+- **Organize source by feature, not by file type.** A feature is a cohesive capability area (e.g., `gedcom/`, `staging/`, `canonical-store/`). Within a feature, files can include logic, types, helpers, and tests. *Do not* create top-level `components/`, `hooks/`, `utils/` directories.
+- **Public API only via `index.ts`.** Consumers import from the package root, not deep paths. Each package's `index.ts` is the documented API.
+- **`types/` is cross-cutting only.** Feature-local types live with the feature.
+
+#### Web SPA (`packages/web`) layout
+
+```
+packages/web/src/
+├── App.tsx
+├── main.tsx
+├── routes/                      (React Router v7 route config + components)
+├── features/                    (one folder per feature area)
+│   ├── inbox/
+│   ├── review-queue/
+│   ├── person/
+│   ├── source/
+│   └── artifact/
+├── ui/                          (cross-feature MUI-derived design primitives)
+├── api/                         (HTTP client; one file per operation group)
+├── stores/                      (Zustand stores; one per cross-cutting state slice)
+└── types/                       (shared TS types; usually re-exports from packages/schema)
+```
+
+---
+
+### Format Patterns
+
+#### API response and JSON formats
+
+- **No response envelope on success.** A successful operation returns the resource or operation result directly. *Not* wrapped in `{data: ..., error: null}`.
+- **Errors use Problem Details (RFC 9457).** Every error response — HTTP or MCP — uses the same shape:
+
+  ```json
+  {
+    "type": "https://ancestry-manager.dev/errors/<slug>",
+    "title": "<short>",
+    "status": <http-status>,
+    "detail": "<message>",
+    "instance": "request:01HX..."
+  }
+  ```
+
+- **JSON field naming: `snake_case`.** Matches the canonical store's YAML frontmatter and the MCP tool argument convention. Examples: `request_id`, `created_by`, `target_entity`, `prompt_template_id`. *Not* `requestId`.
+- **Dates in JSON: ISO 8601 strings, UTC.** Format `YYYY-MM-DDTHH:mm:ss.sssZ`. Never Unix timestamps. Internally, `Date` objects.
+- **Booleans as `true` / `false`.** Never `0` / `1`, never strings.
+- **Null vs missing.** `null` means "explicitly known to be absent." Missing field means "not set." Use the YAML/JSON Schema's nullable flag explicitly where both are valid.
+- **Arrays for cardinality > 1, scalar for singleton.** Never wrap a single scalar in an array unless the schema explicitly says it's a list.
+
+#### Internal type representations
+
+- **Branded ID types in TypeScript.** All entity IDs are tagged types to prevent passing a `SourceId` where a `PersonId` is expected:
+
+  ```ts
+  type PersonId = string & { readonly __brand: 'PersonId' };
+  type SourceId = string & { readonly __brand: 'SourceId' };
+  ```
+
+- **Date types: `Date` internally, ISO strings at boundaries.** Convert at the parser/serializer layer in `core`. UI components receive `Date` from `api/` after deserialization.
+- **Decimal/numeric types.** None in MVP — no monetary or precise-decimal data.
+
+---
+
+### Communication Patterns
+
+#### HTTP API conventions
+
+- All operation endpoints are `POST /api/<operation_name>` with JSON body.
+- Idempotent reads (`get_entity`, `query`, `search`, `list_staged_writes`) may use `GET /api/<operation_name>?...` as a convenience for the SPA; Fastify routes them to the same handlers as POST.
+- Every request carries a `request_id` header (ULID, generated client-side or server-side if absent). Echoed in responses for traceability.
+- CORS is *off* in MVP (localhost-only, no cross-origin). Don't add CORS middleware "just in case" — when share links ship, the auth middleware introduction will revisit.
+
+#### MCP tool conventions
+
+- Tool names match HTTP operation names exactly (`create_source` is the same operation on both surfaces).
+- Tool argument schemas are JSON Schema 2020-12, lifted directly from `packages/schema/spec/json-schema/` where applicable.
+- Tool results: structured JSON for success; Problem-Details for errors; no plain-text "say to user" content (the AI client formats output for the user, not the tool).
+- Required AI-provenance fields: `model`, `version`, `prompt_template_id`. Fail with Problem-Details `validation` error if absent on any write tool.
+
+#### State management (web SPA)
+
+- **Server state: TanStack Query only.** Never duplicate server data into Zustand. Use TanStack Query's cache invalidation (e.g., on a mutation, invalidate related queries — `["entity", id]`, `["staged-writes"]`, etc.).
+- **Client state: Zustand stores, one per cross-cutting concern.** Examples: `useReviewQueueFilterStore`, `useInboxSelectionStore`. Don't create a single mega-store.
+- **Mutation pattern.** All writes go through TanStack Query mutations. Never call `fetch` directly from a component. The `api/` layer wraps every operation in a typed function; mutations call that function and invalidate caches on success.
+- **Optimistic updates: only for surety changes and approve/reject decisions.** For entity creation/update, *don't* optimistic-update — the server may return an edit, validation error, or staging behavior that the optimistic update can't anticipate.
+
+#### Logging (Pino, server-side)
+
+Standard log fields on every record:
+
+| Field | Type | When |
+|---|---|---|
+| `time` | ISO 8601 string | Always (Pino default) |
+| `level` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'fatal'` | Always |
+| `msg` | string | Always |
+| `request_id` | string (ULID) | On any request-scoped log |
+| `operation` | string | For operation-scoped logs |
+| `entity_id` | string | When the log refers to a specific entity |
+| `provenance` | `'human' \| 'agent:<id>'` | For audit-trail-relevant logs |
+| `batch_id` | string | When inside a batch |
+
+- **Never log canonical-store content.** Never log raw entity bodies, Source images, or Note text. Privacy floor (NFR21). Logging IDs and shape (e.g., "created Source S-01H... with 3 attachments") is fine.
+- **Default log level: `info` in production, `debug` in dev.**
+
+---
+
+### Process Patterns
+
+#### Error handling (across server, MCP, and SPA)
+
+- **Server-side: every endpoint catches.** A Fastify error handler converts every unhandled exception to a Problem-Details response and logs it at `level: error` with the request_id. No raw stack traces or internal type names leak to the client.
+- **Client-side: TanStack Query error boundaries.** Each route has an error boundary that catches mutation/query failures and renders a Problem-Details-aware error component. Hard crashes (uncaught throws) surface a top-level error fallback.
+- **MCP: tool handlers always return success or Problem-Details.** Never throw past the tool boundary — the MCP SDK's behavior on uncaught throws is to surface them as protocol errors, which is less informative for the AI client than a structured error.
+- **User-facing messages.** Problem-Details `title` is short and user-readable; `detail` is operator-readable. The web UI surfaces `title` to the user and `detail` only behind a "show details" expander.
+
+#### Loading states
+
+- **TanStack Query's `isPending` / `isFetching` are authoritative for server state.** Don't duplicate.
+- **Pages render skeletons during initial load,** never blank or full-page spinners. MUI's `<Skeleton>` is the default.
+- **Mutation in flight: disable the trigger control + show inline spinner on the control.** Never blanket-block the page.
+
+#### Validation timing
+
+- **Client-side validation: React Hook Form + Zod, derived from JSON Schema** (`json-schema-to-zod`). Catches obvious errors before submit.
+- **Server-side validation: authoritative.** Even if the client validates, the server validates again against the same JSON Schema and returns Problem-Details on failure. The client never relies solely on its own validation.
+
+#### Tests
+
+- **`core` package tests use real ephemeral git repos.** Each test creates a tmpdir, `git init`s, runs the operation, asserts. *Do not* mock git operations — the brief about backup-restore-tested (NFR12) and atomic commits (NFR11) means git's actual transactional behavior is part of what we're testing.
+- **`server` integration tests use Fastify's `inject()` method** to exercise routes without a real network port.
+- **MCP server tests use the MCP SDK's in-process testing helpers** to simulate tool calls without a real client.
+- **`web` component tests use Vitest + React Testing Library.** No Storybook in MVP.
+- **No fixtures with real ancestor data.** All test data uses synthetic ancestors or public-domain examples.
+
+---
+
+### Cross-Cutting AI-Agent Rules (specific to this product)
+
+These are rules every AI agent contributing code MUST follow:
+
+1. **Never write to the canonical store outside `core`.** All file I/O, git operations, and SQLite access go through the `core` package's `withTransaction()` helper. *No exceptions.* If a feature needs a capability the data-access library doesn't expose, add it to `core`, write tests, then call it.
+2. **Every MCP write tool validates AI provenance.** Headers/metadata must include `model`, `version`, `prompt_template_id`. Fail closed — reject with Problem-Details `validation` error if absent.
+3. **Every entity reference uses ULID, never display labels.** A `[[person:Otto Reppot]]` link is invalid. Always `[[person:P-01HX...]]`.
+4. **Schema changes require a migration.** Bumping `schema_version` in frontmatter requires a corresponding migration script in `packages/core/src/migrations/`. Migration is idempotent and forward-only.
+5. **Atomic commits at the logical-operation boundary.** A user action or AI write that touches three files commits as ONE git commit, with a structured commit message including request_id and provenance. Never commit per-file.
+6. **Idempotent on retry.** Every MCP/HTTP write checks the request_id against the recent-processed table; duplicates return the original response without re-applying.
+7. **Visibility classification is data-model-only in MVP.** Don't add server-side enforcement of visibility (FR68 — UI-deferred to post-MVP). But the field must be present on every entity, default `private`.
+8. **No silent autocorrect.** Any system-driven normalization that *changes* user-entered data must produce a staged write the user reviews. Pure-display formatting (date format, name capitalization on render) is fine without staging.
+9. **Standard git only.** No custom git extensions, no LFS, no submodules, no signed commits as a hard requirement. Solo developer may opt in to commit signing locally; the repo never *requires* it.
+10. **No telemetry, ever.** No outbound HTTP calls except user-initiated `git push`. This includes "anonymous error reporting" — even Sentry is forbidden.
+
+---
+
+### Pattern Examples
+
+**Good — operation handler:**
+
+```ts
+// packages/server/src/routes/create-source.ts
+import { withTransaction } from '@ancestry-manager/core';
+import { createSourceSchema } from '@ancestry-manager/schema';
+
+export const createSourceRoute = async (req, reply) => {
+  const args = createSourceSchema.parse(req.body);
+  const result = await withTransaction(async (tx) => {
+    const id = newSourceId();
+    await tx.writeEntity('source', id, args);
+    return { id, status: 'staged' as const };
+  }, {
+    requestId: req.headers['x-request-id'] ?? newRequestId(),
+    provenance: { kind: 'human' },
+    operation: 'create_source',
+  });
+  return reply.send(result);
+};
+```
+
+**Anti-pattern — direct file write:**
+
+```ts
+// ❌ NEVER DO THIS
+import { writeFileSync } from 'node:fs';
+writeFileSync(`./people/${id}.md`, content);
+```
+
+**Anti-pattern — wrapped success response:**
+
+```ts
+// ❌ NEVER DO THIS
+return reply.send({ data: { id }, error: null });
+```
+
+**Good — TanStack Query mutation in SPA:**
+
+```ts
+// packages/web/src/features/source/use-create-source.ts
+export const useCreateSource = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.createSource,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['staged-writes'] });
+      queryClient.invalidateQueries({ queryKey: ['inbox'] });
+    },
+  });
+};
+```
+
+---
+
+### Enforcement Guidelines
+
+- **Pre-commit hook (optional, recommended):** runs ESLint + Prettier on staged files. Solo dev may opt-in.
+- **CI (post-MVP):** runs `pnpm -r build`, `pnpm -r test`, `pnpm -r lint` on every push to the public repo. Not blocking in MVP since there's no CI yet.
+- **Schema-validation as a forcing function:** every write through `core` is validated against JSON Schema. Code that bypasses `core` (anti-pattern #1) will produce schema-invalid markdown that fails the next index rebuild — this is the canary.
+- **AI agent prompt hygiene:** the public README + project-context.md (when authored, post-MVP) explicitly cites these rules so any AI agent contributor is briefed up front.
+
+## Project Structure & Boundaries
+
+### Repository Topology
+
+Two repositories, per PRD FR63 / NFR20:
+
+1. **`ancestry-manager/`** — public open-source GitHub repo containing the application code, schema spec, and MCP tool definitions. Structured as a pnpm-workspaces monorepo.
+2. **`ancestry-manager-data/`** — private GitHub repo containing the user's canonical genealogical store. *Never* in the application repo.
+
+---
+
+### Complete Project Directory Structure — Application Repo
+
+```
+ancestry-manager/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                          (post-MVP)
+├── .gitignore
+├── .editorconfig
+├── .nvmrc                                  (Node.js LTS version pin)
+├── .prettierrc.json
+├── .eslintrc.cjs
+├── LICENSE                                 (MIT or Apache 2.0 — TBD)
+├── README.md                               (design rationale; five irreducibles;
+│                                            AI-as-peer stance; install + run)
+├── CONTRIBUTING.md
+├── CHANGELOG.md                            (added at v1.0)
+├── pnpm-workspace.yaml
+├── pnpm-lock.yaml
+├── package.json                            (root: workspaces, dev scripts)
+├── tsconfig.base.json
+├── vitest.workspace.ts                     (cross-package test runner)
+├── docs/
+│   ├── adrs/                               (Architecture Decision Records, when added)
+│   └── operating/
+│       ├── backup-restore-procedure.md
+│       └── gedcom-roundtrip-checkpoint.md
+├── docker/                                 (v1.0 deliverable)
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   └── docker-compose.dev.yml              (optional dev variant)
+└── packages/
+    ├── schema/                             (v0.1 deliverable — published first)
+    │   ├── package.json
+    │   ├── tsconfig.json
+    │   ├── README.md                       (the schema spec landing page)
+    │   ├── src/
+    │   │   └── index.ts                    (re-exports schemas + generated types)
+    │   └── spec/
+    │       ├── SPEC.md                     (narrative GEDCOM-7-superset spec)
+    │       └── json-schema/
+    │           ├── person.schema.json
+    │           ├── source.schema.json
+    │           ├── place.schema.json
+    │           ├── artifact.schema.json
+    │           ├── event.schema.json
+    │           ├── evidence.schema.json
+    │           ├── conclusion.schema.json
+    │           ├── frontmatter-base.schema.json
+    │           └── mcp-tools/
+    │               ├── create-source.schema.json
+    │               ├── create-evidence.schema.json
+    │               ├── attach-to-entity.schema.json
+    │               ├── query.schema.json
+    │               ├── search.schema.json
+    │               └── ...
+    │
+    ├── core/                               (data-access library — the most-shared component)
+    │   ├── package.json
+    │   ├── tsconfig.json
+    │   ├── vitest.config.ts
+    │   └── src/
+    │       ├── index.ts                    (public API; exports withTransaction et al.)
+    │       ├── types/                      (cross-cutting types)
+    │       │   ├── id.ts                   (branded ID types: PersonId, SourceId, ...)
+    │       │   ├── entity.ts
+    │       │   ├── frontmatter.ts
+    │       │   └── provenance.ts
+    │       ├── canonical-store/
+    │       │   ├── index.ts
+    │       │   ├── read.ts
+    │       │   ├── write.ts
+    │       │   ├── parse-frontmatter.ts    (gray-matter wrapper)
+    │       │   ├── serialize-frontmatter.ts
+    │       │   └── *.test.ts
+    │       ├── git/
+    │       │   ├── index.ts
+    │       │   ├── commit.ts               (structured commit messages)
+    │       │   ├── rollback.ts
+    │       │   ├── log.ts                  (audit-trail queries)
+    │       │   └── *.test.ts
+    │       ├── schema-validation/
+    │       │   ├── index.ts
+    │       │   ├── validator.ts            (Ajv-based; JSON Schema 2020-12)
+    │       │   └── *.test.ts
+    │       ├── index-db/                   (SQLite derived index via better-sqlite3)
+    │       │   ├── index.ts
+    │       │   ├── schema.sql              (table definitions including FTS5)
+    │       │   ├── upsert.ts
+    │       │   ├── rebuild.ts              (full rebuild from canonical files)
+    │       │   ├── query.ts
+    │       │   ├── search.ts               (FTS5 wrapper)
+    │       │   └── *.test.ts
+    │       ├── transaction/
+    │       │   ├── index.ts                (withTransaction helper)
+    │       │   ├── request-id.ts           (ULID generation)
+    │       │   ├── idempotency.ts          (processed_requests check)
+    │       │   └── *.test.ts
+    │       ├── staging/
+    │       │   ├── index.ts
+    │       │   ├── stage.ts                (write to staging/)
+    │       │   ├── approve.ts
+    │       │   ├── reject.ts
+    │       │   ├── rebuild.ts              (rebuild staged_writes table on start)
+    │       │   └── *.test.ts
+    │       ├── ids/
+    │       │   ├── index.ts                (ULID + type-prefix generation)
+    │       │   └── *.test.ts
+    │       ├── gedcom/
+    │       │   ├── index.ts
+    │       │   ├── parser-551.ts           (custom GEDCOM 5.5.1 parser)
+    │       │   ├── emitter-7.ts            (GEDCOM 7 emitter)
+    │       │   ├── fidelity-report.ts      (structured what-landed/dropped)
+    │       │   └── *.test.ts
+    │       ├── backup/
+    │       │   ├── index.ts
+    │       │   ├── encrypt.ts              (AES-256-GCM via node:crypto)
+    │       │   ├── decrypt.ts
+    │       │   ├── kdf.ts                  (Argon2id via argon2)
+    │       │   └── *.test.ts
+    │       ├── migrations/                 (schema_version bumps)
+    │       │   ├── index.ts
+    │       │   └── README.md
+    │       └── config/
+    │           ├── index.ts
+    │           ├── load.ts                 (read .ancestry-manager.toml)
+    │           └── *.test.ts
+    │
+    ├── server/                             (Fastify + MCP server)
+    │   ├── package.json
+    │   ├── tsconfig.json
+    │   ├── vitest.config.ts
+    │   └── src/
+    │       ├── index.ts                    (main entry — starts Fastify + MCP)
+    │       ├── app.ts                      (Fastify app construction)
+    │       ├── mcp.ts                      (MCP server construction)
+    │       ├── plugins/                    (Fastify plugins)
+    │       │   ├── error-handler.ts        (Problem-Details RFC 9457)
+    │       │   ├── request-id.ts
+    │       │   ├── static-spa.ts           (serve packages/web/dist)
+    │       │   └── logging.ts              (Pino structured logs)
+    │       ├── routes/                     (HTTP operation handlers)
+    │       │   ├── get-entity.ts
+    │       │   ├── query.ts
+    │       │   ├── search.ts
+    │       │   ├── create-source.ts
+    │       │   ├── create-evidence.ts
+    │       │   ├── create-note.ts
+    │       │   ├── attach-to-entity.ts
+    │       │   ├── list-staged-writes.ts
+    │       │   ├── approve-staged-write.ts
+    │       │   ├── reject-staged-write.ts
+    │       │   ├── start-batch.ts
+    │       │   ├── end-batch.ts
+    │       │   ├── update-entity.ts        (v0.5)
+    │       │   ├── download-source-image.ts (v0.5; option A' for hosted images)
+    │       │   ├── import-gedcom.ts
+    │       │   ├── export-gedcom.ts
+    │       │   ├── backup-create.ts
+    │       │   ├── backup-restore.ts
+    │       │   └── *.test.ts
+    │       ├── mcp-tools/                  (MCP handlers — share logic with routes/)
+    │       │   ├── get-entity.ts
+    │       │   ├── query.ts
+    │       │   ├── search.ts
+    │       │   ├── create-source.ts
+    │       │   ├── create-evidence.ts
+    │       │   ├── create-note.ts
+    │       │   ├── attach-to-entity.ts
+    │       │   ├── list-staged-writes.ts
+    │       │   ├── start-batch.ts
+    │       │   ├── end-batch.ts
+    │       │   ├── update-entity.ts        (v0.5)
+    │       │   ├── download-source-image.ts (v0.5)
+    │       │   ├── approve-staged-write.ts
+    │       │   ├── reject-staged-write.ts
+    │       │   └── *.test.ts
+    │       ├── provenance/
+    │       │   ├── validate.ts             (AI provenance header validation)
+    │       │   └── *.test.ts
+    │       └── transport/
+    │           ├── stdio.ts                (MCP stdio — native run)
+    │           ├── streamable-http.ts      (MCP HTTP — Docker run)
+    │           └── *.test.ts
+    │
+    └── web/                                (React + MUI SPA — v0.5+)
+        ├── package.json
+        ├── tsconfig.json
+        ├── vite.config.ts
+        ├── index.html
+        ├── public/                         (static assets, favicon)
+        └── src/
+            ├── main.tsx
+            ├── App.tsx
+            ├── theme.ts                    (MUI theme)
+            ├── routes/                     (React Router v7 routes)
+            │   ├── index.tsx
+            │   ├── dashboard.tsx
+            │   ├── inbox.tsx
+            │   ├── review-queue.tsx
+            │   ├── person/$id.tsx
+            │   ├── source/$id.tsx
+            │   ├── artifact/$id.tsx
+            │   └── place/$id.tsx
+            ├── features/                   (organized by capability)
+            │   ├── inbox/
+            │   │   ├── InboxView.tsx
+            │   │   ├── DragDropZone.tsx
+            │   │   ├── BulkTagDialog.tsx
+            │   │   ├── use-inbox.ts
+            │   │   └── *.test.tsx
+            │   ├── review-queue/
+            │   │   ├── ReviewQueueView.tsx
+            │   │   ├── StagedWriteCard.tsx
+            │   │   ├── BulkActions.tsx
+            │   │   ├── FilterPanel.tsx
+            │   │   ├── use-review-queue.ts
+            │   │   └── *.test.tsx
+            │   ├── person/
+            │   │   ├── PersonView.tsx
+            │   │   ├── FactsPanel.tsx
+            │   │   ├── BacklinksPanel.tsx
+            │   │   └── *.test.tsx
+            │   ├── source/
+            │   │   ├── SourceView.tsx
+            │   │   ├── RegionAnnotator.tsx (Annotorious wrapper)
+            │   │   ├── TranscriptionEditor.tsx
+            │   │   └── *.test.tsx
+            │   ├── artifact/
+            │   │   ├── ArtifactView.tsx
+            │   │   ├── ProvenanceChain.tsx
+            │   │   └── *.test.tsx
+            │   ├── place/
+            │   │   └── PlaceView.tsx
+            │   └── search/
+            │       ├── SearchBar.tsx
+            │       ├── SmartGroupView.tsx
+            │       └── *.test.tsx
+            ├── api/                        (HTTP client wrappers)
+            │   ├── client.ts               (base fetch wrapper with request_id)
+            │   ├── entities.ts
+            │   ├── staging.ts
+            │   ├── search.ts
+            │   ├── gedcom.ts
+            │   └── *.test.ts
+            ├── stores/                     (Zustand stores)
+            │   ├── review-queue-filter.ts
+            │   ├── inbox-selection.ts
+            │   └── ui-prefs.ts
+            ├── ui/                         (cross-feature design primitives)
+            │   ├── ErrorBoundary.tsx
+            │   ├── ProblemDetailsDisplay.tsx
+            │   ├── SuretyBadge.tsx
+            │   ├── ProvenanceBadge.tsx
+            │   ├── EntityLink.tsx          (renders [[type:ID]] as a friendly link)
+            │   ├── Skeleton.tsx
+            │   └── *.test.tsx
+            └── types/                      (re-exports from @ancestry-manager/schema)
+                └── index.ts
+```
+
+---
+
+### Complete Project Directory Structure — Private Data Repo
+
+```
+ancestry-manager-data/                      (user's private GitHub repo)
+├── .gitignore                              (excludes index.db, OS junk)
+├── .ancestry-manager.toml                  (runtime config: encryption salt
+│                                            rotation, Ancestry-image strategy,
+│                                            etc.)
+├── README.md                               (user's notes; not published)
+├── people/
+│   ├── P-01HX5K3J9P0E2VKQ8M2NWNZA0X.md
+│   └── ...
+├── sources/
+│   └── S-01HX....md
+├── places/
+│   └── PL-01HX....md
+├── artifacts/
+│   └── A-01HX....md
+├── events/
+│   └── E-01HX....md
+├── inbox/                                  (untriaged Sources)
+│   ├── S-01HXabc.md
+│   └── ...
+├── staging/                                (AI-peer staged writes, batch-organized)
+│   ├── batch-2026-09-15-reppots/
+│   │   ├── 01HXFK....md                    (one file per staged write)
+│   │   └── ...
+│   └── batch-.../
+├── attachments/                            (binary files)
+│   ├── img/                                (scan images, photos)
+│   └── doc/                                (PDFs, etc.)
+├── reports/                                (generated artifacts)
+│   ├── gedcom-roundtrip-2026-05-15.md      (Path A fidelity report)
+│   ├── backup-restore-test-2026-09-01.md
+│   └── ...
+└── .ancestry-manager-state/                (NOT git-tracked — gitignored)
+    └── index.db                            (SQLite derived index)
+```
+
+---
+
+### Architectural Boundaries
+
+#### Package dependency graph
+
+```
+   schema  (leaf — no internal deps)
+     ▲
+     │
+    core  ───────────────┐
+     ▲                   │
+     │                   │
+   server              [tests]
+     ▲
+     │
+   web (only via HTTP/JSON API; no source-level dep on server)
+```
+
+**Strict rules:**
+
+- `schema` depends on nothing internal.
+- `core` depends only on `schema`.
+- `server` depends on `core` + `schema`.
+- `web` depends on nothing internal at runtime; type re-exports from `schema` are pulled in at build time only.
+- *No circular dependencies.*
+
+#### API boundaries
+
+| Boundary | Mechanism | Direction |
+|---|---|---|
+| **External (AI client) → server** | MCP stdio (native) or Streamable HTTP (Docker) | inbound |
+| **External (web UI) → server** | HTTP/JSON over `localhost:<port>/api/<op>` | inbound |
+| **server → core** | TypeScript imports of `@ancestry-manager/core` | in-process |
+| **core → canonical store** | Node `fs` + git CLI + better-sqlite3 | in-process to disk |
+| **server → web (assets)** | Fastify static-file serving of `packages/web/dist` | one-way |
+| **server → external (`git push`)** | `git push` shelling out to git CLI | outbound (only user-initiated) |
+| **server → external (any other)** | NONE in MVP. AI peers do their own outbound. | (forbidden) |
+
+#### Component boundaries (within `web`)
+
+- **`features/*` own their own UI + hooks + types.** A feature must not reach into another feature's internals.
+- **`api/` is the only allowed boundary to the server.** Features import HTTP wrappers from `api/`; they never call `fetch()` directly.
+- **`stores/` are per-cross-cutting-concern, never global.** A feature-local Zustand store lives in `features/<name>/`. A cross-feature store (review-queue filter, inbox selection) lives in `stores/`.
+- **`ui/` primitives never own state.** They are pure rendering helpers driven by props.
+
+#### Data boundaries
+
+- **Canonical store is owned exclusively by `core/canonical-store/`.** No other package — and no other file within `core` — reads or writes markdown files in the data repo directly.
+- **SQLite derived index is owned exclusively by `core/index-db/`.** All reads route through `core/index-db/query.ts` or `core/index-db/search.ts`.
+- **Staging area is owned exclusively by `core/staging/`.** Both the web UI (via server routes) and AI peers (via MCP tools) interact with staging through `core/staging/`'s public API.
+- **External integrations** — there are none in MVP. The server *receives* inbound traffic only.
+
+---
+
+### Requirements to Structure Mapping
+
+#### Functional Requirements
+
+| FR cluster | Primary location | Secondary locations |
+|---|---|---|
+| FR1–7 Canonical Storage & Identity | `core/canonical-store/`, `core/ids/`, `core/git/` | `packages/schema/spec/` |
+| FR8–14 Evidence & Provenance | `packages/schema/spec/` (model), `core/schema-validation/` (enforce) | `web/features/person/FactsPanel.tsx` |
+| FR15–18 Sources | `packages/schema/spec/json-schema/source.schema.json`, `web/features/source/` | `core/canonical-store/` |
+| FR17 Region annotation | `web/features/source/RegionAnnotator.tsx` (Annotorious) | — |
+| FR19–21 Artifacts | `packages/schema/spec/json-schema/artifact.schema.json`, `web/features/artifact/` | `core/canonical-store/` |
+| FR22 Places | `packages/schema/spec/json-schema/place.schema.json`, `web/features/place/` | — |
+| FR23–24 Dates / Disambiguation | `packages/schema/spec/` (shared types) | `web/features/person/`, `web/features/place/` |
+| FR25–28 Capture & Inbox | `web/features/inbox/`, `server/routes/` (upload handlers) | `core/canonical-store/` |
+| FR29–32 GEDCOM | `core/gedcom/`, `server/routes/import-gedcom.ts`, `server/routes/export-gedcom.ts` | `web/features/inbox/` (import trigger UI) |
+| FR33–38 Search & Discovery | `core/index-db/search.ts`, `web/features/search/` | — |
+| FR39–53 MCP / AI-Peer | `server/mcp.ts`, `server/mcp-tools/`, `core/staging/`, `web/features/review-queue/` | `server/provenance/` |
+| FR54–63 Audit, Backup, Durability | `core/git/log.ts`, `core/backup/`, `LICENSE`, `README.md` | `docs/operating/` |
+| FR64–70 Web App Surface | `packages/web/` | `server/plugins/static-spa.ts` |
+
+#### Non-Functional Requirements
+
+| NFR cluster | Primary location |
+|---|---|
+| NFR1–7 Performance | `core/index-db/` (SQLite + FTS5), `server/app.ts` (Fastify perf defaults), `web/vite.config.ts` (Vite build defaults) |
+| NFR8–15 Reliability & Durability | `core/canonical-store/`, `core/git/`, `core/transaction/`, `core/backup/`, `packages/schema/spec/SPEC.md` |
+| NFR16–22 Security & Privacy | `server/app.ts` (localhost bind), `core/backup/encrypt.ts`, `server/plugins/logging.ts` (no canonical-store content), `packages/schema/spec/json-schema/frontmatter-base.schema.json` (visibility field) |
+| NFR23–29 Integration & Interchange | `server/mcp.ts`, `server/transport/`, `core/gedcom/`, `packages/schema/spec/json-schema/mcp-tools/`, `core/canonical-store/` (gray-matter), `core/git/` (standard git only) |
+
+---
+
+### Integration Points
+
+#### Internal communication
+
+- **`web` ↔ `server`:** HTTP/JSON over `/api/<op>`. Every request has a `request_id` header. SSE stream from `/api/staged-writes/stream` for the auto-refresh-on-arrival behavior (FR52).
+- **AI client ↔ `server` MCP:** stdio in native run; Streamable HTTP at `/mcp` in Docker run. Tool surface is identical across transports.
+- **`server` ↔ `core`:** Direct TypeScript function calls within the same Node process. `withTransaction()` is the *only* write entry point.
+- **`core` ↔ canonical store:** Node `fs` for file operations; `child_process` shelling out to `git` for git operations (no library; standard git only per NFR28); `better-sqlite3` for SQLite I/O.
+
+#### External integrations
+
+- **`git push` to private GitHub repo** (user-initiated only). The application never auto-pushes.
+- **GEDCOM file I/O** — read from a user-supplied path on import; write to a user-supplied path on export.
+- **No other external integrations in MVP.** AI peers (via MCP) make their own external calls (web research, Ancestry browser control); those calls do not transit the server.
+
+#### Data flow — typical write (user-initiated, e.g. "promote Evidence to Conclusion")
+
+```
+[user in web UI]
+   ↓ (mutation via TanStack Query)
+[POST /api/approve_staged_write]
+   ↓ (Fastify route handler)
+[server/routes/approve-staged-write.ts]
+   ↓ (validates Problem-Details boundary)
+[core/withTransaction()]
+   ├── core/canonical-store/write.ts    (write changed entity files)
+   ├── core/git/commit.ts               (atomic git commit with structured message)
+   ├── core/index-db/upsert.ts          (update SQLite index)
+   └── core/staging/approve.ts          (mark staged write approved)
+   ↓ (success)
+[200 response with new entity state]
+   ↓ (TanStack Query cache invalidation)
+[web UI re-renders]
+```
+
+#### Data flow — typical AI-peer write (e.g. "propose Evidence")
+
+```
+[Claude Desktop, browser-research-equipped]
+   ↓ (MCP tool call with provenance headers)
+[server/transport/stdio.ts → server/mcp.ts]
+   ↓
+[server/mcp-tools/create-evidence.ts]
+   ↓ (validates AI provenance, request_id)
+[core/withTransaction()]
+   ├── core/staging/stage.ts            (write staged file to staging/)
+   ├── core/git/commit.ts               (commit staging file)
+   └── core/index-db/upsert.ts          (insert into staged_writes table)
+   ↓ (return {request_id, status: "staged"})
+[server/mcp-tools/create-evidence.ts → MCP response]
+   ↓ ↑ separately: SSE event over /api/staged-writes/stream
+[web UI review queue refreshes; user reviews; approves/edits/rejects]
+```
+
+---
+
+### File Organization Patterns
+
+| Concern | Location |
+|---|---|
+| Build configuration | Per-package (`tsconfig.json`, `vite.config.ts`, `vitest.config.ts`); shared in root (`tsconfig.base.json`, `vitest.workspace.ts`) |
+| Linting/formatting | Root `.eslintrc.cjs`, `.prettierrc.json` (shared across all packages) |
+| Environment configuration | `packages/server/src/config/` reads `.ancestry-manager.toml` from data repo (NOT from the application repo) |
+| Static assets | `packages/web/public/` for SPA assets; user data binaries in `attachments/` of the data repo |
+| Documentation | `README.md` (root), `docs/adrs/`, `docs/operating/`, `packages/schema/spec/SPEC.md` |
+| Test fixtures | Co-located with tests (`*.test.ts`); shared synthetic-ancestor fixtures in `packages/core/src/test-fixtures/` |
+| Migrations | `packages/core/src/migrations/`, one file per `schema_version` bump |
+
+---
+
+### Development Workflow Integration
+
+**Development:**
+
+```bash
+pnpm install                                # install all workspace deps
+pnpm -r build                               # build all packages (tsc -b)
+pnpm dev                                    # runs server in watch mode + Vite SPA
+                                            # with proxy /api → server
+```
+
+The Vite SPA dev server runs on `localhost:5173`, proxies `/api` to the Fastify server on `localhost:3000`. MCP server runs over stdio (invoked on demand by Claude Desktop, not part of `pnpm dev`).
+
+**Build:**
+
+```bash
+pnpm -r build                               # tsc -b for core/server/schema;
+                                            # vite build for web (outputs to packages/web/dist)
+```
+
+**Production run (native):**
+
+```bash
+pnpm start                                  # node packages/server/dist/index.js
+                                            # serves the SPA + HTTP API + stdio MCP
+```
+
+**Production run (Docker):**
+
+```bash
+docker compose -f docker/docker-compose.yml up
+                                            # serves SPA + HTTP API + Streamable HTTP MCP
+                                            # mounts user's data repo + config as volumes
+```
+
+**Test:**
+
+```bash
+pnpm -r test                                # vitest in each package
+pnpm -r lint                                # ESLint across all packages
+```
+
+## Architecture Validation Results
+
+### Coherence Validation ✅
+
+**Decision compatibility.** All technology choices form a consistent stack: Node + TypeScript / React 19 / MUI v9 / Vite / Vitest / Fastify v5 / better-sqlite3 / Anthropic MCP SDK v1.x / Annotorious v3 / argon2 / ulid / gray-matter / Pino. No version conflicts. Single-process topology with co-resident MCP server is supported by the Anthropic SDK (both stdio and Streamable HTTP transports).
+
+**Pattern consistency.**
+
+- ULIDs (type-prefixed) are used uniformly: entity IDs, request IDs, batch IDs.
+- `snake_case` is used uniformly: YAML frontmatter fields, JSON API fields, MCP tool names, MCP tool arguments. No case translation at any boundary.
+- All writes flow through `core/withTransaction()`. Both HTTP routes and MCP tool handlers call into the same data-access function set.
+- Problem Details (RFC 9457) is the single error shape across HTTP and MCP.
+
+**Structure alignment.**
+
+- Package dependency graph is acyclic: `schema → core → server`. `web` depends on the HTTP API only.
+- Canonical store ownership is exclusive to `core/canonical-store/`; SQLite is exclusive to `core/index-db/`; staging is exclusive to `core/staging/`.
+- Web SPA's feature-organized layout (`web/features/*`) aligns with the PRD's capability areas (inbox, review-queue, person, source, artifact, place, search).
+
+### Requirements Coverage Validation ✅
+
+**Functional Requirements (70 FRs).**
+
+All 70 FRs are architecturally supported. Coverage was tracked in the Decision-by-Requirement Matrix (Step 4) and the FR-to-Location Mapping (Step 6). Spot-checked clusters:
+
+- FR1–7 (Canonical Storage & Identity): plain-text + git + ULID + JSON Schema + SQLite, all in `core/`.
+- FR8–14 (Evidence & Provenance): three-layer model in schema spec; `core/schema-validation/` enforces; multi-statement-with-rank is a per-entity-type schema concern (resolved in schema spec v0.1).
+- FR15–24 (Sources & Artifacts): schema spec + dedicated web features; Annotorious wraps region annotation; provenance chain is an artifact schema field.
+- FR25–32 (Capture & Ingest): universal inbox dir + drag-drop in `web/`; custom GEDCOM 5.5.1 parser with structured fidelity report in `core/`.
+- FR33–38 (Search & Discovery): SQLite FTS5 + tag-match-driven backlinks via index joins; Smart Groups persist saved-query definitions.
+- FR39–53 (MCP / AI-Peer): co-resident MCP server, RPC tool surface, hybrid staging dir + SQLite review queue, mandatory AI provenance, batch ops, idempotency-on-retry via request_id.
+- FR54–63 (Audit, Backup, Durability): git-as-audit-trail, AES-256-GCM + Argon2id backup, public+private repo split, audit-trail-protected merges via reversible commits.
+- FR64–70 (Web App Surface): SPA + MUI + localhost-binding + offline-functional + dashboard + visibility-classifications-in-data-model + no-paywall-on-data-integrity + no-hint-farming.
+
+**Non-Functional Requirements (29 NFRs).**
+
+All 29 NFRs are architecturally supported. Spot-checked clusters:
+
+- NFR1–7 Performance: SQLite + FTS5 + atomic-commit pattern + Vite defaults. Targets are at-design-level; actual measurement is a v0.1+ validation activity.
+- NFR8–15 Reliability & Long-term Durability: plain-text + git + standard-git-only + restore-tested backup + offline-functional. Schema spec published in v0.1 satisfies NFR9.
+- NFR16–22 Security & Privacy: localhost binding + AES-256-GCM + zero telemetry + separate data repo + data sovereignty + visibility-in-data-model.
+- NFR23–29 Integration & Interchange: MCP SDK version-pinned with two transports + JSON Schema tool defs published + GEDCOM 5.5.1 parser with fidelity report + standard git only + widely-adopted formats.
+
+**Cross-cutting concerns (from Step 2 analysis).**
+
+| Concern | Resolution |
+|---|---|
+| Atomicity | `core/withTransaction()` wraps every logical operation; git commit is the transaction boundary |
+| Validation | All writes go through schema-validation in `core` (Ajv-based JSON Schema) |
+| Audit trail | Git log with structured commit messages; no separate audit DB |
+| Idempotency | ULID request_id + `processed_requests` table in SQLite |
+| Smart defaults | Encoded as data-access library invariants |
+| No silent autocorrect | Normalization that changes data produces staged writes |
+| Visibility classifications | Frontmatter field on every entity, default `private` |
+| Schema-first | v0.1 published before any UI code (NFR9) |
+| No Anthropic-specific assumptions | MCP server targets protocol, not client |
+
+### Implementation Readiness Validation ✅
+
+**Decision completeness.** All critical decisions are documented with specific versions and rationale. No load-bearing technology choice is left "to be decided later." The few items explicitly deferred to implementation are noted as such (e.g., HTTP framework specifics within Fastify conventions, specific Vite plugin tuning).
+
+**Structure completeness.** The complete project tree is enumerated to file-level granularity for both the application repo (≈120 files / directories) and the data repo (≈10 directories). Every architectural component has a named home.
+
+**Pattern completeness.** 35 enforceable rules across 6 categories cover naming, structure, format, communication, and process. Concrete examples (good and anti-pattern) are provided for the highest-leverage rules (operation handlers, direct file writes, response envelopes, TanStack Query mutations).
+
+**AI-agent rules.** 10 explicit cross-cutting rules name the highest-risk-for-divergence patterns. Schema validation acts as the canary — agents that bypass `core/withTransaction()` will produce schema-invalid markdown that fails the next index rebuild.
+
+### Gap Analysis
+
+**Critical gaps (block implementation):** None.
+
+**Important gaps (specify further in the deliverable they belong to, not in this architecture document):**
+
+1. **GEDCOM-7-superset schema spec internals** — Per-entity-type fields, constraints, and invariants are not enumerated in this architecture document. By design: the schema spec is a v0.1 deliverable in `packages/schema/spec/SPEC.md`, not an architecture-phase artifact. The architecture *names* it as the first v0.1 deliverable and gates subsequent code on it.
+2. **MCP tool argument schemas** — Tool *names* and *purposes* are specified; *full argument signatures* live in `packages/schema/spec/json-schema/mcp-tools/`, a v0.1 deliverable.
+3. **GEDCOM 5.5.1 parser field-by-field scope** — The architecture commits to "custom parser with structured fidelity report"; the specific GEDCOM tags handled and how each maps to the native schema are defined alongside the schema spec.
+4. **README design rationale + backup-restore procedure** — Both are named (`README.md`, `docs/operating/backup-restore-procedure.md`) but not authored. v0.1 and v1.0 deliverables respectively.
+
+None of these are architectural gaps. They are downstream deliverables that the architecture has correctly *located* and *sequenced* without prematurely specifying.
+
+**Nice-to-have gaps (post-MVP refinements):**
+
+- ADR template in `docs/adrs/000-template.md` (light DX improvement)
+- Storybook for the SPA (explicitly skipped per MVP scope; revisit when multi-contributor)
+- Formal load-testing rig (perf targets are stated; measurement needs no rig at MVP scale, but a rig may be useful at v1.0+)
+- Pre-commit hook config (optional per Step 5; could ship a starter `.husky/` or `lefthook.yml`)
+
+### Validation Issues Addressed
+
+No issues encountered during validation. The architecture is internally consistent and externally aligned with the PRD.
+
+### Architecture Completeness Checklist
+
+**Requirements Analysis**
+
+- [x] Project context thoroughly analyzed (Step 2)
+- [x] Scale and complexity assessed (Step 2; rated medium-high)
+- [x] Technical constraints identified (Step 2)
+- [x] Cross-cutting concerns mapped (Step 2; 9 concerns, all resolved in Step 4)
+
+**Architectural Decisions**
+
+- [x] Critical decisions documented with versions (Step 4; 17 pinned versions)
+- [x] Technology stack fully specified (Steps 3 + 4)
+- [x] Integration patterns defined (Step 4: MCP, HTTP, git)
+- [x] Performance considerations addressed (Step 4 derived-index choice + Step 6 perf targets)
+
+**Implementation Patterns**
+
+- [x] Naming conventions established (Step 5)
+- [x] Structure patterns defined (Step 5 + Step 6)
+- [x] Communication patterns specified (Step 5)
+- [x] Process patterns documented (Step 5)
+
+**Project Structure**
+
+- [x] Complete directory structure defined (Step 6; full tree to file granularity)
+- [x] Component boundaries established (Step 6; dependency graph, API/data/component boundaries)
+- [x] Integration points mapped (Step 6; data-flow diagrams for read and write paths)
+- [x] Requirements to structure mapping complete (Step 6 FR/NFR mapping tables)
+
+### Architecture Readiness Assessment
+
+**Overall Status:** **READY FOR IMPLEMENTATION**
+
+All 16 checklist items are checked. No critical gaps. Important gaps are all downstream deliverables (schema spec, MCP tool argument schemas, GEDCOM parser field map, README, backup-restore procedure) that the architecture has correctly located and sequenced.
+
+**Confidence Level:** High.
+
+- All 70 FRs and 29 NFRs are traced to specific architectural components.
+- All architectural decisions are version-pinned (verified May 2026) and have explicit rationale.
+- All 10 AI-agent rules are testable (schema validation, ESLint, atomic commit boundary, idempotency check).
+- The two-path v0.1 acceptance gate validates the foundation cheaply before nine months of features ship on top.
+
+**Key Strengths.**
+
+1. **Schema-first sequencing** — the GEDCOM-7-superset spec is gated to v0.1 *before* any UI code. External eyes review it; downstream code inherits a stable contract.
+2. **Single-write-path discipline** — every write flows through `core/withTransaction()`. The atomic-commit boundary is the same on both surfaces (HTTP + MCP). Drift across surfaces is structurally impossible.
+3. **AI-as-peer mechanism is structural, not exhortative** — required provenance headers, staged-not-committed writes, conservative-surety defaults, explicit human promotion — all enforced at the MCP tool boundary and the data-access library boundary, not by good intentions.
+4. **Plain-text + git as audit trail** — no separate audit log database. The git history *is* the audit log. NFR8 (readable in a text editor without ancestry_manager installed) is structurally guaranteed.
+5. **Two-path v0.1 acceptance** — the project's foundational bets are validated at the cheapest possible point (~2 weekends) before nine months of feature work compounds.
+
+**Areas for Future Enhancement (post-MVP).**
+
+- ADR discipline (`docs/adrs/`) once architectural decisions begin to diverge from this document.
+- Storybook for the design system when a second SPA contributor joins.
+- A formal load-testing harness at v1.0+ if the corpus grows past 10,000 entities.
+- Plugin SDK if/when external genealogist-developers want to extend without forking (year-2–3 vision item per PRD).
+
+### Implementation Handoff
+
+**AI Agent Guidelines.**
+
+- Follow all architectural decisions exactly as documented. Versions are pinned; do not "upgrade for fun" without an ADR.
+- Use implementation patterns consistently across all components. The 10 Cross-Cutting AI-Agent Rules are non-negotiable.
+- Respect package and component boundaries. Never write to the canonical store outside `core/withTransaction()`. Never call `fetch()` directly from a feature component.
+- When in doubt about a pattern or convention, search this document for the closest precedent before inventing one.
+- Refer to `packages/schema/spec/SPEC.md` for data-model questions once the v0.1 schema spec is authored.
+
+**First Implementation Priority.**
+
+The first v0.1 implementation story is **author the GEDCOM-7-superset native schema specification** in `packages/schema/`. This is the highest-leverage decision in the project and blocks all subsequent code.
+
+Sequence within v0.1 (from Step 4 Implementation Sequence):
+
+1. Schema spec authored and published (`packages/schema/`)
+2. Project bootstrap: pnpm workspaces + Vite SPA scaffold + server + core packages
+3. `core/canonical-store/` — file I/O, frontmatter, atomic git ops
+4. `core/schema-validation/` — JSON Schema validation
+5. `core/index-db/` — SQLite + FTS5
+6. `core/transaction/` — `withTransaction()` wrapper
+7. `core/gedcom/` — GEDCOM 5.5.1 parser + emitter + fidelity report
+8. `core/staging/` — staging directory + idempotency + review queue table
+9. `server` — Fastify + MCP minimum tool surface
+10. v0.1 acceptance: Path A (GEDCOM round-trip) + Path B (AI-peer extraction proof)
+
+The web UI (`packages/web/`) is *not* in v0.1 scope. v0.5 begins web UI work. Docker support is a v1.0 deliverable.

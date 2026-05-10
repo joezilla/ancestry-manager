@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/source.json",
+  "title": "Source",
+  "description": "A Source entity — a photographed/scanned document, or a digital citation. File lives at `sources/S-<ULID>.md`. Sources are first-class (FR15) and may exist with only a tag (no transcription, no Person assignment) — FR18.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "source" },
+        "id": { "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "title": {
+          "type": "string",
+          "description": "Display title for the Source. Optional — Sources captured to inbox may have no title until classified."
+        },
+        "source_type": {
+          "type": "string",
+          "description": "Free string for forward compatibility. Conventional values: 'census', 'birth_record', 'baptismal_record', 'death_record', 'burial_record', 'marriage_record', 'newspaper', 'obituary', 'letter', 'photograph', 'tombstone', 'estate_inventory', 'will', 'land_record', 'church_record', 'directory', 'family_bible', 'oral_history', 'web_page', 'unknown'."
+        },
+        "author": {
+          "type": "string",
+          "description": "Recorder, photographer, or creating institution. May be a Person ID (`[[person:P-...]]`) or free text."
+        },
+        "date_published": {
+          "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json"
+        },
+        "repository": {
+          "type": "string",
+          "description": "Where this Source physically or digitally lives. May be a Place ID, an institution name, or a URL."
+        },
+        "image_local_path": {
+          "type": "string",
+          "description": "Relative path within the data repo to the locally-stored image (e.g., 'attachments/img/2026-05-trip-cologne/parish-001.jpg'). Mutually exclusive with external_image_url at the persistence level (one or both — never expected absence)."
+        },
+        "external_image_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "URL of an externally-hosted image (e.g., an Ancestry-hosted source image). Per architecture decision, default strategy is (B) hybrid link + (A') selective-local-pull via AI peer (Story 7.x)."
+        },
+        "exif": {
+          "type": "object",
+          "description": "EXIF metadata captured at inbox ingest (FR26). All fields optional.",
+          "properties": {
+            "datetime_original": { "type": "string", "format": "date-time" },
+            "gps_latitude": { "type": "number" },
+            "gps_longitude": { "type": "number" },
+            "make": { "type": "string" },
+            "model": { "type": "string" },
+            "iso_speed": { "type": "integer" },
+            "focal_length_mm": { "type": "number" }
+          },
+          "additionalProperties": true
+        },
+        "regions": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/region.json" },
+          "default": [],
+          "description": "Image regions and their attachments (transcription / claim / note). FR17. Empty array is valid — Sources without regions are fully supported."
+        },
+        "evidence": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/evidence.json" },
+          "default": [],
+          "description": "Evidence claims observed in this Source (FR8). Embedded here rather than as separate entity files. Empty array is valid for unannotated Sources."
+        },
+        "ancestry_source_id": {
+          "type": "string",
+          "description": "Original Ancestry.com source ID preserved on GEDCOM 5.5.1 import for re-reconciliation (FR31)."
+        }
+      }
+    }
+  ]
+}

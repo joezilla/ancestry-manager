@@ -1,0 +1,395 @@
+# ancestry_manager — Native Schema Specification
+
+**Version:** 1
+**Status:** Draft (v0.1 deliverable)
+**Date:** 2026-05-10
+**License:** [TBD — MIT or Apache 2.0, decided before first public commit]
+
+This document specifies the **native canonical schema** of the `ancestry_manager` archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
+
+The schema is a **superset of GEDCOM 7**: every concept GEDCOM 7 expresses can be represented here, plus first-class Artifacts with custody chains, a three-layer evidence model (Source → Evidence → Conclusion) that preserves disagreement rather than collapsing it, statement-level provenance with surety on every claim, AI-peer provenance fields treated identically to human provenance, and per-entity visibility classifications. GEDCOM 5.5.1 import and GEDCOM 7 export are documented-lossy paths to and from this canonical model; the model itself is the source of truth.
+
+This specification is sufficient — together with its JSON Schema files — for an independent re-implementation of the canonical store. The application code (`packages/core`, `packages/server`, `packages/web`) is a reference implementation, not an authority over the schema. If application and spec disagree, the spec wins.
+
+---
+
+## 1. Foundational Principles
+
+The schema is governed by five irreducible principles, restated here from the product brief because they constrain every design choice below:
+
+1. **The research artifact must outlive the tool.** Plain-text markdown + stable opaque IDs + git. Readable in any text editor without `ancestry_manager` installed (NFR8). Recoverable from a fresh clone of the git repo alone (NFR10).
+2. **A claim and its source are separate things.** Three-layer evidence model — Source → Evidence → Conclusion — never collapsed. Conflicting claims preserved with reasoning notes, not chosen away.
+3. **Friction at capture causes permanent loss.** Sources may exist with only a tag (no transcription, no Person assignment) and remain fully valid records.
+4. **Objects exist outside any tool.** Artifacts are first-class entities with permanent accession IDs and full custody chains.
+5. **AI is a peer collaborator.** AI-originated writes carry full provenance (model + version + date + prompt template) and are subject to the same epistemic discipline as human writes. The system raises the bar for AI to "peer," not lower it to "fallible assistant."
+
+---
+
+## 2. Directory Layout
+
+Every entity is one file. Files are plain-text markdown with YAML frontmatter at the top and free-form markdown body content below.
+
+```
+<data-repo>/
+├── people/         (P-<ULID>.md)
+├── sources/        (S-<ULID>.md)
+├── places/         (PL-<ULID>.md)
+├── artifacts/      (A-<ULID>.md)
+├── events/         (E-<ULID>.md)
+├── inbox/          (untriaged Source files + attached scans before classification)
+├── staging/        (AI-peer staged writes, batch-organized, git-tracked)
+├── attachments/    (binary files: scan images, photos, audio, PDFs)
+│   ├── img/
+│   └── doc/
+├── reports/        (generated artifacts — GEDCOM fidelity reports, backup-restore tests)
+├── .ancestry-manager.toml         (runtime config)
+└── .ancestry-manager-state/       (derived index — gitignored; rebuildable)
+    └── index.db
+```
+
+`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history.
+
+---
+
+## 3. Entity Types
+
+Five top-level entity types are recognized. Each has its own ID prefix, its own directory, and its own JSON Schema.
+
+| Type | Prefix | Directory | Schema | Description |
+|---|---|---|---|---|
+| **Person** | `P-` | `people/` | `person.schema.json` | A human; the primary unit of genealogy. |
+| **Source** | `S-` | `sources/` | `source.schema.json` | A photographed or scanned document, or a digital citation. First-class. |
+| **Place** | `PL-` | `places/` | `place.schema.json` | A location with temporal validity (names + borders change over history). |
+| **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. |
+| **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
+
+**Sub-entity types** (embedded within their parent's frontmatter, not separate files):
+
+| Sub-type | Prefix | Embedded in | Schema | Description |
+|---|---|---|---|---|
+| **Evidence** | `EV-` | `Source.evidence[]` | `evidence.schema.json` | A claim *as observed in* a Source. |
+| **Conclusion** | `CO-` | `Person.conclusions[]`, `Place.*`, `Artifact.*`, `Event.*` | `conclusion.schema.json` | The user's inferred fact about an entity. |
+| **Region** | `REG-` | `Source.regions[]` | `region.schema.json` | A rectangular or polygonal region on a Source image with an attached transcription / claim / note. |
+
+All IDs — top-level and sub-entity — are ULIDs (Crockford-base32, 26 characters) with a type prefix. IDs are **unique across the entire archive forever** (NFR13). The `<TYPE>-` prefix is part of the ID; references must include the prefix.
+
+---
+
+## 4. Universal Frontmatter
+
+Every entity file's frontmatter contains the following fields, defined in `frontmatter-base.schema.json`:
+
+```yaml
+id: P-01HX5K3J9P0E2VKQ8M2NWNZA0X       # type-prefixed ULID; immutable
+type: person                            # discriminator; matches prefix + directory
+schema_version: 1                       # schema version this entity was written under
+created: 2026-05-10T14:30:00Z           # UTC ISO 8601
+created_by:                             # Provenance — human or attributed agent
+  kind: human                           # OR { kind: agent, model, version, prompt_template_id }
+updated: 2026-05-10T14:30:00Z
+updated_by:
+  kind: human
+visibility: private                     # private | family_only | public
+tags: []                                # free-form tags + categories
+```
+
+### 4.1 Stable IDs
+
+IDs are generated as `<TYPE>-<ULID>` where ULID is the 26-character Crockford-base32 encoding of a timestamp + random component (see ULID spec). The prefix is one of `P`, `S`, `PL`, `A`, `E` (entities) or `EV`, `CO`, `REG`, `N` (sub-entities), `batch`, `request` (operations).
+
+**ID invariants:**
+
+- IDs are assigned exactly once, at creation. Never re-used, never re-assigned.
+- IDs are opaque. Do not parse them for sorting, equality, or display logic. Use the ULID library's exported helpers if you need monotonic ordering.
+- References use ULIDs, never display labels. `[[person:Otto Reppot]]` is invalid; `[[person:P-01HX...]]` is valid.
+
+### 4.2 Schema Versioning
+
+`schema_version` records which schema version the entity was written under. The current spec is version 1; later versions advance the integer. Schema changes require migration scripts in `packages/core/src/migrations/` that rewrite all affected files and update their `schema_version`.
+
+### 4.3 Provenance
+
+Every `created_by` and `updated_by` is either `{ kind: "human" }` or `{ kind: "agent", model, version, prompt_template_id }`. AI-originated writes **must** include all four agent fields; the data-access library fails closed if any are absent.
+
+The same provenance shape is used in commit messages (encoded as `provenance: agent:<model>@<version>/<prompt_template_id>` for AI; `human` for human).
+
+### 4.4 Visibility Classifications
+
+`visibility` is one of `private`, `family_only`, `public`. Default: `private`. The web UI does not surface this field in MVP; it is data-model-only (NFR22). Year-1+ post-MVP features (share links, multi-user editing) will enforce.
+
+### 4.5 Tags
+
+`tags` is a free-form array of strings. Tags serve three purposes:
+
+- **Capture-without-classification:** an inbox Source tagged `trip-2026-04-cologne-archives` is fully valid without other identification (FR18).
+- **Tag-match backlinks:** Sources tagged with `place:cologne` surface as backlinks on Persons whose `residence` Conclusion references Cologne (FR37).
+- **Categories:** tags with prefix `category:` constitute the Categories system (FR35). Categories can be nested (`category:family/reppot`) and an entity can belong to many simultaneously.
+
+Tag values are case-sensitive and use lowercase + hyphens by convention. No tag-value taxonomy is enforced by the schema; the application may suggest taxonomy but never reject a tag for failing it.
+
+### 4.6 Markdown Body
+
+Below the frontmatter `---` separator is free-form markdown body content. For Person/Place/Artifact/Event entities, the body is the wiki-style narrative page about the entity. For Source entities, the body is typically an optional narrative description; the structured content (regions, evidence) lives in frontmatter.
+
+The body supports **inline citation syntax** (see §6) and **embedded queries** (Smart Group / query results inline, FR38 — post-v0.5 syntax `{{smart-group: <id>}}` resolved by the rendering layer).
+
+---
+
+## 5. Surety Levels
+
+Every claim — Evidence or Conclusion — carries a `surety` enum value:
+
+| Level | Meaning |
+|---|---|
+| `negligible` | Speculation or unconfirmed hint. May be useful as a search target but not as a basis for inference. |
+| `low` | Weak evidence; multiple alternative interpretations are plausible. |
+| `medium` | Reasonable confidence; corroborated by at least one credible Source. *Default for AI-originated Evidence.* |
+| `high` | Strong direct evidence (e.g., baptismal record naming the parents). |
+| `certain` | Effectively beyond doubt (e.g., a death certificate naming the deceased). |
+
+`surety` is **required** on every Evidence and Conclusion. The UI surfaces it via a `<SuretyBadge>` component with a documented color mapping (to be specified during Story 2.4; the schema does not prescribe colors).
+
+**Surety invariants:**
+
+- AI-originated Evidence defaults to `medium` unless the AI peer explicitly specifies higher with reasoning (FR44).
+- AI never auto-promotes an Evidence into a Conclusion. Promotion is always an explicit human action (FR44).
+- Conclusion surety may differ from underlying Evidence surety; differences > 1 level require an explicit `reasoning` note.
+
+---
+
+## 6. Inline Citation Syntax
+
+Cross-references within markdown bodies and within structured text fields use wiki-style double-bracket links with a type prefix:
+
+| Form | Resolves to |
+|---|---|
+| `[[person:P-01HX...]]` | A Person detail page. Renders as the person's display name. |
+| `[[source:S-01HX...]]` | A Source detail page. |
+| `[[place:PL-01HX...]]` | A Place detail page. |
+| `[[artifact:A-01HX...]]` | An Artifact detail page. |
+| `[[event:E-01HX...]]` | An Event detail page. |
+| `[[source:S-01HX...|the 1900 census]]` | Display alias. The text after `|` is the rendered display; the ID after `:` is the link target. |
+
+Inline citations are resolved by the rendering layer (web UI). The canonical markdown body always uses ULIDs, never display labels.
+
+References to **sub-entities** (Evidence, Conclusion, Region) use composite paths:
+
+- `[[evidence:S-01HX...#EV-01HX...]]` — Evidence within a Source.
+- `[[conclusion:P-01HX...#CO-01HX...]]` — Conclusion on a Person.
+- `[[region:S-01HX...#REG-01HX...]]` — Region on a Source.
+
+Composite refs in structured frontmatter (`evidence_refs: ["S-01HX...#EV-01HX..."]`) use the same syntax minus the type prefix.
+
+---
+
+## 7. Three-Layer Evidence Model
+
+The schema separates three distinct epistemic layers. Each entity-page is the assembly of these layers, never their collapse.
+
+### 7.1 Source
+
+A Source is a *thing*: a document, a photograph, a scan, a web page, an oral recording. Sources are independent first-class entities. A Source may exist:
+
+- With nothing attached (an inbox photo waiting to be classified).
+- With one or more **Regions** annotating parts of its image (FR17).
+- With one or more **Evidence** claims observed within it.
+
+Sources do not assert facts about Persons or Places directly. They are containers for Evidence.
+
+### 7.2 Evidence
+
+An Evidence claim is a *statement as observed in a Source*. Examples:
+
+- "Otto Reppot, age 43, born Cologne" (from a 1900 census enumeration).
+- "Maria Schmidt and Otto Reppot, married 12 May 1880, witnesses: Hans Müller, Klara Schmidt" (from a parish marriage register).
+
+Evidence is embedded in the parent Source's `evidence[]` array. Each Evidence has:
+
+- A unique ID (`EV-<ULID>`).
+- A `statement` (the verbatim or near-verbatim text).
+- One or more `subject_refs` (entity IDs this claim is about).
+- An optional `region_id` pointing to where on the Source image this claim is observed.
+- A `surety` level (the surety attached to the Evidence claim itself; defaults to `medium` for AI).
+- Optional statement-level qualifiers (`start_time`, `end_time`, `recorder`, `recording_date`).
+- An optional `reasoning_note` for context.
+- Full provenance (`created_by`).
+
+Evidence is closer to the raw record than to interpretation. It is the bridge between the Source and any Conclusion.
+
+### 7.3 Conclusion
+
+A Conclusion is *the user's inferred fact* about an entity, citing Evidence by composite ID. Examples:
+
+- A Person's `born` Conclusion: `value: { precision: "exact", value: "1857-04-12", surety: "high" }`, citing one or more Evidence in baptismal records and the census.
+- A Person's `died` Conclusion: `value: { precision: "between", from: "1908-04-08", to: "1908-04-12", surety: "medium" }`, citing the Kölnische Zeitung obituary.
+
+Conclusions are embedded in their target entity (Person, Place, Artifact, Event) in the `conclusions[]` array (Person) or analogous structures (Place uses `names[]` and `hierarchy[]`, Artifact uses `custody_chain[]`, Event uses `participants[]`). Each Conclusion has:
+
+- A unique ID (`CO-<ULID>`).
+- A `fact` name (`born`, `died`, `name`, `residence`, etc. — free string for forward compatibility).
+- A `value` (string for free-text facts; `DateValue` for dates; structured objects for richer facts).
+- A `surety` level.
+- An `evidence_refs[]` array of composite Source/Evidence references.
+- An optional `reasoning` note.
+- A `preferred` boolean.
+- Statement-level qualifiers (`start_time`, `end_time`).
+- Full provenance and update tracking.
+
+### 7.4 Conflict Preservation
+
+When two Conclusions disagree on the same fact, **both are kept**. Exactly one may be marked `preferred: true`. The `reasoning` field on the preferred Conclusion explains the preference. The non-preferred Conclusions remain visible.
+
+Example: A Person has two `born` Conclusions:
+
+```yaml
+conclusions:
+  - id: CO-01HX...A
+    fact: born
+    value: { precision: exact, value: 1857-04-12, surety: high }
+    surety: high
+    evidence_refs: ["S-01HX...B#EV-01HX...C"]  # baptismal record
+    reasoning: "Baptismal record at St. Severin's parish; unambiguous date."
+    preferred: true
+    ...
+  - id: CO-01HX...D
+    fact: born
+    value: { precision: circa, value: 1858, surety: low }
+    surety: low
+    evidence_refs: ["S-01HX...E#EV-01HX...F"]  # family bible inscription
+    reasoning: "Family bible inscription added later; inconsistent with the parish record. Kept for completeness."
+    preferred: false
+    ...
+```
+
+The web UI displays both, with `preferred: true` visually emphasized. The `reasoning` is the load-bearing field — it explains why one is preferred, not just that one is.
+
+### 7.5 Multi-Statement Ranking
+
+`preferred` is binary (one preferred per fact). For fine-grained ranking, additional Conclusions on the same fact are simply non-preferred — they are listed in chronological order of creation by default. Future schema versions may introduce explicit `rank` if multi-way ranking is needed.
+
+---
+
+## 8. Date Values
+
+Historical genealogical dates are frequently imprecise. The `DateValue` type (see `date-value.schema.json`) captures imprecision honestly with five precision modes:
+
+| Precision | Required Fields | Example |
+|---|---|---|
+| `exact` | `value` (YYYY-MM-DD) | `{ precision: "exact", value: "1857-04-12", surety: "high" }` |
+| `circa` | `value` (YYYY, YYYY-MM, or YYYY-MM-DD), optional `tolerance_years` (default 5) | `{ precision: "circa", value: "1850", tolerance_years: 5, surety: "low" }` |
+| `before` | `value` | `{ precision: "before", value: "1857", surety: "medium" }` |
+| `after` | `value` | `{ precision: "after", value: "1850", surety: "medium" }` |
+| `between` | `from`, `to` | `{ precision: "between", from: "1908-04-08", to: "1908-04-12", surety: "high" }` |
+
+Every `DateValue` carries an embedded `surety` because dates and their surety are tightly coupled.
+
+Display normalization is a UI-layer concern, not a schema-layer concern. The schema stores the precision-tagged structure; the renderer formats `circa 1850`, `before 1857`, `between 1908-04-08 and 1908-04-12`, etc.
+
+---
+
+## 9. Smart Defaults
+
+The data-access library enforces defaults that bias toward research-grade rigor:
+
+- **Typed user input through forms defaults to `type: conclusion`** with a `source_attached: true` flag if a Source was referenced (FR14). Promotion to Evidence (or other layers) is at most one explicit action away.
+- **AI-originated Evidence defaults to `surety: medium`** (FR44). AI may specify higher with reasoning; default is conservative.
+- **AI never auto-promotes to Conclusion.** A separate `propose_conclusion_promotion` MCP tool exists for v0.5+, but actual promotion is always human-driven.
+- **A Source is valid with only `id`, `type`, `schema_version`, `created`, `created_by`, `updated`, `updated_by`, `visibility`, and at least one tag** (FR18). No transcription, Person assignment, title, or other fields are required.
+
+---
+
+## 10. No Silent Autocorrect
+
+System-driven normalization that **changes** user-entered data is never persisted directly. It is staged as a proposed write the user reviews and approves. Examples:
+
+- Date parsing (`12 May 1880` → `1880-05-12`) is *display-time* if the user typed it; *staged-write* if the system re-derives it during import.
+- Name normalization (`Mueller` → `Müller`) is staged if the system applies it; never silent.
+- Place reconciliation (matching a typed place name to a known Place entity) is staged.
+
+Pure-display formatting (rendering `1850-01-15` as `15 January 1850` in the UI) is fine without staging — the persisted form is unchanged.
+
+---
+
+## 11. Relationships and Reciprocity
+
+Reciprocal relationships (parent ↔ child, spouse ↔ spouse) are **not auto-mirrored** in the canonical store. Each direction is recorded explicitly to preserve per-direction provenance and surety. The derived SQLite index materializes the reverse direction for fast query.
+
+This means: if you assert "Person P-A is parent of Person P-B" in P-A's frontmatter, you should *also* assert "Person P-B is child of Person P-A" in P-B's frontmatter. The data-access library's `withTransaction()` helper performs both writes atomically; the user-facing API exposes a single "add relationship" operation that emits both directions in one logical commit.
+
+---
+
+## 12. Migration Strategy
+
+Schema changes advance `schema_version` and require a migration script:
+
+- Migrations live in `packages/core/src/migrations/<version>.ts`.
+- Migrations are **idempotent and forward-only**.
+- A migration rewrites every affected entity file in a single atomic git commit per file-batch, with commit message structure `migrate: <from> -> <to> (<scope>)`.
+- The `withTransaction()` wrapper does not run migrations; migrations are a separate command-line operation.
+
+The current schema is version 1. Future versions document their delta in `packages/schema/spec/changelog.md` (when there is one).
+
+---
+
+## 13. GEDCOM Interchange
+
+The native schema is a **superset of GEDCOM 7**. Interchange relationships:
+
+- **GEDCOM 5.5.1 import (Ancestry path, v0.1):** Lossy from the schema's perspective. Many native concepts (statement-level provenance, three-layer evidence, surety qualifiers, custody chains, AI provenance) have no GEDCOM 5.5.1 representation. The import produces a structured fidelity report (FR30) listing every record, field, and reference landed / dropped / transformed. Original Ancestry record IDs are preserved as `ancestry_record_id` / `ancestry_source_id` for re-reconciliation (FR31).
+
+- **GEDCOM 7 export (v0.5):** Best-effort. Concepts that map cleanly are exported; concepts that don't (custody chains, AI provenance, three-layer evidence) are exported as GEDCOM 7 custom extensions where the spec allows, otherwise documented in the export's fidelity report.
+
+- **GEDCOM 7 import:** **Not supported in MVP.** Ancestry.com and Family Tree Maker reject GEDCOM > 5.5.1 as of 2025, so GEDCOM 7 round-trip with major cloud platforms is impossible. Native schema is the primary; GEDCOM 7 import may be added post-v1.0 if an interop need emerges.
+
+---
+
+## 14. Open-Source and Reference Implementation
+
+This specification is published under the same license as the application code ([TBD MIT or Apache 2.0]). It is intended as a reference implementation for an interop standard for personal genealogy archives — not as a closed source moat.
+
+The schema package is published to npm as `@ancestry-manager/schema` and pinned to the v1.0.0 release.
+
+External implementations are welcome and encouraged. Compatible implementations should:
+
+- Validate against the published JSON Schema 2020-12 files.
+- Treat the prose specification (this document) as authoritative on intent.
+- Preserve `ancestry_record_id` and `ancestry_source_id` fields verbatim when round-tripping with Ancestry GEDCOM exports.
+- Maintain ULID uniqueness across the archive (NFR13).
+
+---
+
+## 15. JSON Schema File Index
+
+| File | Purpose |
+|---|---|
+| `frontmatter-base.schema.json` | Universal frontmatter fields on every entity. |
+| `surety.schema.json` | The five-level surety enum. |
+| `provenance.schema.json` | Human vs AI provenance shape. |
+| `date-value.schema.json` | Date with precision and ranges. |
+| `region.schema.json` | Image region annotation with attachment (transcription / claim / note). |
+| `evidence.schema.json` | Embedded Evidence sub-entity. |
+| `conclusion.schema.json` | Embedded Conclusion sub-entity. |
+| `person.schema.json` | Person entity. |
+| `source.schema.json` | Source entity. |
+| `place.schema.json` | Place entity with temporal validity. |
+| `artifact.schema.json` | Artifact entity with custody chain. |
+| `event.schema.json` | Event entity. |
+
+MCP tool input/output JSON Schemas are deferred to Stories 1.9 and 7.x (when the tool surface is implemented) and will live in `json-schema/mcp-tools/`.
+
+---
+
+## 16. Open Questions
+
+The following intentionally remain unspecified at v1 and will be resolved by application practice + later schema-spec versions:
+
+- **`fact` value vocabulary on Conclusion.** Currently a free string with conventional values listed. A controlled vocabulary may be introduced if data-quality issues emerge.
+- **`event_type` vocabulary on Event.** Same.
+- **Reciprocal-relationship enforcement.** Currently a runtime concern of the data-access library, not a schema invariant. The schema *allows* asymmetric data; the data-access library *prevents* it at write time. If divergence is detected during index rebuild, the index rebuild surfaces it as a warning, not an error.
+- **Block-level addressing.** Brainstorm idea #11 (link to a single paragraph of a wiki page) is post-MVP; the schema accommodates it via a future `block_id` field on body sections.
+
+---
+
+**End of specification v1.**
+
+For the application's coding rules and AI-agent operating guidelines, see `_bmad-output/project-context.md`. For architectural decisions, see `_bmad-output/planning-artifacts/architecture.md`. For requirements and FRs/NFRs, see `_bmad-output/planning-artifacts/prd.md`.

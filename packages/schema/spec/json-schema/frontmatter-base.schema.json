@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json",
+  "title": "FrontmatterBase",
+  "description": "Universal YAML frontmatter fields present on EVERY entity file in the canonical store. Per-entity-type schemas extend this base. See SPEC.md > Universal Frontmatter.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Type-prefixed ULID. Five recognized top-level entity types: P (Person), S (Source), A (Artifact), E (Event), PL (Place). 26-character Crockford-base32 ULID after the prefix. IDs are stable forever (NFR13)."
+    },
+    "type": {
+      "type": "string",
+      "enum": ["person", "source", "artifact", "event", "place"],
+      "description": "Entity type discriminator. Must match the ID prefix and the directory it lives in."
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Schema version this entity was written under. Migrations advance this together with file rewrites (PROJECT-CONTEXT: Schema changes require a migration script)."
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO 8601 timestamp when the entity was first created in the canonical store."
+    },
+    "created_by": {
+      "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json"
+    },
+    "updated": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO 8601 timestamp of the most recent change. Updated by withTransaction() on every write."
+    },
+    "updated_by": {
+      "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json"
+    },
+    "visibility": {
+      "type": "string",
+      "enum": ["private", "family_only", "public"],
+      "default": "private",
+      "description": "Per-entity visibility classification (FR68, NFR22). Representable in data model in MVP; web UI does not enforce in MVP. Default 'private'."
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": [],
+      "description": "Free-form tags applied to this entity. Used for capture-without-classification (FR18) and tag-match-driven backlinks (FR37). Tag prefix 'category:' marks Categories (FR35)."
+    }
+  },
+  "required": ["id", "type", "schema_version", "created", "created_by", "updated", "updated_by", "visibility"],
+  "additionalProperties": true
+}

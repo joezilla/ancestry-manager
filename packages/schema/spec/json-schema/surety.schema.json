@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/surety.json",
+  "title": "Surety",
+  "description": "Confidence level attached to any claim (Evidence or Conclusion). Required on every claim in the canonical store. See SPEC.md > Surety Levels.",
+  "type": "string",
+  "enum": ["negligible", "low", "medium", "high", "certain"]
+}

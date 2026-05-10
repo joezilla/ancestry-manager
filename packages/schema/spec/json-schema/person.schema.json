@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/person.json",
+  "title": "Person",
+  "description": "A Person entity. File lives at `people/P-<ULID>.md`. Frontmatter extends FrontmatterBase. Markdown body is the narrative wiki-style page about the person.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "person" },
+        "id": { "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "display_name": {
+          "type": "string",
+          "description": "Canonical display name. Convention: 'LASTNAME, First Middle (birth–death)' — e.g., 'Reppot, Otto (1857–1908)'. This is presentation; full name structure lives in Conclusions with fact='name'.",
+          "minLength": 1
+        },
+        "sex": {
+          "type": "string",
+          "enum": ["male", "female", "unknown", "other"],
+          "description": "Recorded sex. 'unknown' is valid (frequently the case for historical records). 'other' is for cases where the recorded sex is explicitly non-binary or contested in sources (preserve historical record per the no-silent-autocorrect principle)."
+        },
+        "conclusions": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/conclusion.json" },
+          "default": [],
+          "description": "Inferred facts about this person (name, born, died, baptized, married, occupation, residence, etc.). Multiple Conclusions on the same 'fact' are allowed (conflict preservation); exactly one preferred per fact."
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["parent", "child", "spouse", "sibling", "partner", "guardian", "ward", "godparent", "godchild"]
+              },
+              "other_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
+              },
+              "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" },
+              "qualifiers": {
+                "type": "object",
+                "description": "Time-bounded qualifiers — e.g., a spouse relation with start_time of marriage and end_time of divorce or death.",
+                "properties": {
+                  "start_time": { "type": "string" },
+                  "end_time": { "type": "string" }
+                }
+              },
+              "reasoning": { "type": "string" }
+            },
+            "required": ["kind", "other_id", "surety"],
+            "additionalProperties": false
+          },
+          "default": [],
+          "description": "Relations to other persons. Reciprocal relations (parent ↔ child, spouse ↔ spouse) are NOT auto-mirrored in storage — the canonical store records each direction explicitly to preserve provenance. The derived index materializes the reverse direction for queries."
+        },
+        "ancestry_record_id": {
+          "type": "string",
+          "description": "Original Ancestry.com record ID (e.g., '@I1234@') preserved on GEDCOM 5.5.1 import for re-reconciliation (FR31)."
+        }
+      },
+      "required": ["display_name"]
+    }
+  ]
+}

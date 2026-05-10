@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/provenance.json",
+  "title": "Provenance",
+  "description": "Origin of any write to the canonical store. Either a human or an attributed AI peer with full identification. AI-as-peer framing: AI is a peer collaborator subject to the same epistemic discipline as a human researcher, not a 'fallible assistant'.",
+  "oneOf": [
+    {
+      "type": "object",
+      "title": "HumanProvenance",
+      "properties": {
+        "kind": { "const": "human" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "AgentProvenance",
+      "description": "AI peer provenance. All four fields are REQUIRED on every AI-originated write. Fail closed if any field is absent (PROJECT-CONTEXT Rule 2).",
+      "properties": {
+        "kind": { "const": "agent" },
+        "model": {
+          "type": "string",
+          "description": "Model identifier, e.g., 'claude-sonnet-4-7' or 'claude-opus-4-7'.",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "description": "Model version or build date. ISO 8601 date or vendor-specific version string.",
+          "minLength": 1
+        },
+        "prompt_template_id": {
+          "type": "string",
+          "description": "Identifier of the prompt template used (e.g., 'research-v1', 'transcription-v2'). Tracks which prompt produced this claim for later reproducibility.",
+          "minLength": 1
+        }
+      },
+      "required": ["kind", "model", "version", "prompt_template_id"],
+      "additionalProperties": false
+    }
+  ]
+}

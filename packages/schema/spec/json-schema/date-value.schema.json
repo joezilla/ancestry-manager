@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/date-value.json",
+  "title": "DateValue",
+  "description": "A date with explicit precision and optional range. Historical genealogy dates are frequently imprecise; this type captures imprecision honestly rather than forcing false precision. See SPEC.md > Date Values.",
+  "oneOf": [
+    {
+      "type": "object",
+      "title": "ExactDate",
+      "description": "Known exactly. ISO 8601 date format YYYY-MM-DD.",
+      "properties": {
+        "precision": { "const": "exact" },
+        "value": { "type": "string", "format": "date" },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["precision", "value", "surety"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "CircaDate",
+      "description": "Approximate. Year required; optional month/day. Default tolerance ±5 years unless overridden.",
+      "properties": {
+        "precision": { "const": "circa" },
+        "value": {
+          "type": "string",
+          "description": "Year (YYYY) or year-month (YYYY-MM) or full date (YYYY-MM-DD).",
+          "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+        },
+        "tolerance_years": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 5,
+          "description": "Half-width of the uncertainty window in years."
+        },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["precision", "value", "surety"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "BeforeDate",
+      "description": "Known to be before some bound. Year or full date.",
+      "properties": {
+        "precision": { "const": "before" },
+        "value": {
+          "type": "string",
+          "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+        },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["precision", "value", "surety"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "AfterDate",
+      "description": "Known to be after some bound. Year or full date.",
+      "properties": {
+        "precision": { "const": "after" },
+        "value": {
+          "type": "string",
+          "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+        },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["precision", "value", "surety"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "BetweenDate",
+      "description": "Known to lie within a range. Both ends required.",
+      "properties": {
+        "precision": { "const": "between" },
+        "from": {
+          "type": "string",
+          "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+        },
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+      },
+      "required": ["precision", "from", "to", "surety"],
+      "additionalProperties": false
+    }
+  ]
+}
