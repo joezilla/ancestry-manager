@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import {
+  decodeIdTime,
+  entityTypeFromPrefix,
+  isValidId,
+  newArtifactId,
+  newBatchId,
+  newConclusionId,
+  newEntityId,
+  newEventId,
+  newEvidenceId,
+  newNoteId,
+  newPersonId,
+  newPlaceId,
+  newRegionId,
+  newRequestId,
+  newSourceId,
+  prefixOf,
+  ulidBodyOf,
+} from './index.js';
+
+describe('ULID stable ID generation', () => {
+  it('newPersonId produces P-prefixed ULID', () => {
+    const id = newPersonId();
+    expect(id).toMatch(/^P-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newSourceId produces S-prefixed ULID', () => {
+    const id = newSourceId();
+    expect(id).toMatch(/^S-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newArtifactId produces A-prefixed ULID', () => {
+    const id = newArtifactId();
+    expect(id).toMatch(/^A-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newPlaceId produces PL-prefixed ULID', () => {
+    const id = newPlaceId();
+    expect(id).toMatch(/^PL-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newEventId produces E-prefixed ULID', () => {
+    const id = newEventId();
+    expect(id).toMatch(/^E-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('sub-entity ID prefixes are correct', () => {
+    expect(newEvidenceId()).toMatch(/^EV-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newConclusionId()).toMatch(/^CO-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newRegionId()).toMatch(/^REG-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newNoteId()).toMatch(/^N-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('operation-scoped IDs are raw ULIDs (no prefix)', () => {
+    expect(newRequestId()).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newBatchId()).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('IDs are unique across many generations', () => {
+    const ids = new Set<string>();
+    for (let i = 0; i < 1000; i++) {
+      ids.add(newPersonId());
+    }
+    expect(ids.size).toBe(1000);
+  });
+
+  it('IDs sort lexically by creation time within the same millisecond batch', () => {
+    // ULIDs generated in sequence within one process should be monotonically
+    // sortable (the ulid library uses a monotonic factory by default within a
+    // single millisecond).
+    const a = newPersonId();
+    const b = newPersonId();
+    const c = newPersonId();
+    expect([a, b, c].sort()).toEqual([a, b, c]);
+  });
+
+  it('newEntityId routes to the correct generator by discriminator', () => {
+    expect(newEntityId('person')).toMatch(/^P-/);
+    expect(newEntityId('source')).toMatch(/^S-/);
+    expect(newEntityId('artifact')).toMatch(/^A-/);
+    expect(newEntityId('place')).toMatch(/^PL-/);
+    expect(newEntityId('event')).toMatch(/^E-/);
+  });
+});
+
+describe('ID validation and parsing', () => {
+  it('isValidId accepts valid IDs', () => {
+    expect(isValidId(newPersonId(), 'P')).toBe(true);
+    expect(isValidId(newSourceId(), 'S')).toBe(true);
+  });
+
+  it('isValidId rejects mismatched prefix', () => {
+    expect(isValidId(newPersonId(), 'S')).toBe(false);
+  });
+
+  it('isValidId rejects malformed ID (no dash)', () => {
+    expect(isValidId('P01HX5K3J9P0E2VKQ8M2NWNZA0X', 'P')).toBe(false);
+  });
+
+  it('isValidId rejects malformed ID (bad ULID body)', () => {
+    expect(isValidId('P-short', 'P')).toBe(false);
+    expect(isValidId('P-01HX5K3J9P0E2VKQ8M2NWNZA0!', 'P')).toBe(false); // ! is not in base32
+  });
+
+  it('isValidId rejects lowercase ULID (Crockford-base32 is uppercase)', () => {
+    expect(isValidId('P-01hx5k3j9p0e2vkq8m2nwnza0x', 'P')).toBe(false);
+  });
+
+  it('ulidBodyOf extracts the post-prefix portion', () => {
+    const id = newPersonId();
+    expect(ulidBodyOf(id)).toBe(id.slice('P-'.length));
+  });
+
+  it('ulidBodyOf throws on malformed input', () => {
+    expect(() => ulidBodyOf('badid')).toThrow(/missing dash separator/);
+  });
+
+  it('prefixOf extracts the prefix portion', () => {
+    expect(prefixOf('P-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe('P');
+    expect(prefixOf('PL-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe('PL');
+    expect(prefixOf('badid')).toBe('');
+  });
+
+  it('decodeIdTime recovers a plausible UNIX timestamp', () => {
+    const before = Date.now();
+    const id = newPersonId();
+    const after = Date.now();
+    const ts = decodeIdTime(id);
+    expect(ts).toBeGreaterThanOrEqual(before);
+    expect(ts).toBeLessThanOrEqual(after);
+  });
+});
+
+describe('Prefix → EntityType routing', () => {
+  it('maps the 5 top-level prefixes correctly', () => {
+    expect(entityTypeFromPrefix('P')).toBe('person');
+    expect(entityTypeFromPrefix('S')).toBe('source');
+    expect(entityTypeFromPrefix('A')).toBe('artifact');
+    expect(entityTypeFromPrefix('PL')).toBe('place');
+    expect(entityTypeFromPrefix('E')).toBe('event');
+  });
+
+  it('returns null for sub-entity prefixes (not top-level)', () => {
+    expect(entityTypeFromPrefix('EV')).toBeNull();
+    expect(entityTypeFromPrefix('CO')).toBeNull();
+    expect(entityTypeFromPrefix('REG')).toBeNull();
+  });
+
+  it('returns null for unknown prefixes', () => {
+    expect(entityTypeFromPrefix('XX')).toBeNull();
+    expect(entityTypeFromPrefix('')).toBeNull();
+  });
+});

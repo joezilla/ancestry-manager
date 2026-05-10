@@ -8,12 +8,33 @@
 // See _bmad-output/project-context.md > "Single-Write-Path Discipline" (Top 10
 // Rule 1) — never bypass core/withTransaction() for any write.
 //
-// Public surface is fleshed out in Stories 1.3 through 1.8:
-//   Story 1.3 — canonical-store, ids, git
-//   Story 1.4 — schema-validation
-//   Story 1.5 — index-db
-//   Story 1.6 — transaction (withTransaction)
-//   Story 1.7 — gedcom (parser + emitter + fidelity report)
-//   Story 1.8 — staging
+// Public surface is fleshed out across Stories 1.3 through 1.8.
 
 export const CORE_VERSION = '0.1.0' as const;
+
+// === Story 1.3 ===
+export * from './ids/index.js';
+export * from './canonical-store/index.js';
+export * from './git/index.js';
+export type {
+  FrontmatterBase,
+  Provenance,
+  HumanProvenance,
+  AgentProvenance,
+  EntityFile,
+} from './types/frontmatter.js';
+export type {
+  PersonId,
+  SourceId,
+  ArtifactId,
+  PlaceId,
+  EventId,
+  EvidenceId,
+  ConclusionId,
+  RegionId,
+  NoteId,
+  RequestId,
+  BatchId,
+  EntityType,
+  EntityId,
+} from './types/id.js';

@@ -1,0 +1,33 @@
+/**
+ * Branded ID types. Each entity-type ID is a string with a compile-time-only
+ * brand to prevent passing a SourceId where a PersonId is expected.
+ *
+ * Per project-context.md > Top 10 Rule: "Branded TypeScript ID types are
+ * mandatory."
+ */
+
+declare const __brand: unique symbol;
+
+type Brand<T, B extends string> = T & { readonly [__brand]: B };
+
+export type PersonId = Brand<string, 'PersonId'>;
+export type SourceId = Brand<string, 'SourceId'>;
+export type ArtifactId = Brand<string, 'ArtifactId'>;
+export type PlaceId = Brand<string, 'PlaceId'>;
+export type EventId = Brand<string, 'EventId'>;
+
+/** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note). */
+export type EvidenceId = Brand<string, 'EvidenceId'>;
+export type ConclusionId = Brand<string, 'ConclusionId'>;
+export type RegionId = Brand<string, 'RegionId'>;
+export type NoteId = Brand<string, 'NoteId'>;
+
+/** Operation-scoped identifiers. */
+export type RequestId = Brand<string, 'RequestId'>;
+export type BatchId = Brand<string, 'BatchId'>;
+
+/** Discriminated union of top-level entity types. */
+export type EntityType = 'person' | 'source' | 'artifact' | 'place' | 'event';
+
+/** Discriminated union of top-level entity IDs. */
+export type EntityId = PersonId | SourceId | ArtifactId | PlaceId | EventId;

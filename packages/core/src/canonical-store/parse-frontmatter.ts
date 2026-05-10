@@ -1,0 +1,59 @@
+import matter from 'gray-matter';
+import type { EntityFile, FrontmatterBase } from '../types/frontmatter.js';
+
+/**
+ * Parse a markdown string with YAML frontmatter into {frontmatter, body}.
+ *
+ * Uses gray-matter for the structural parse; does NOT validate the frontmatter
+ * against the JSON Schema (that's the schema-validation layer's job in Story
+ * 1.4). The returned `frontmatter` field is typed as FrontmatterBase but the
+ * caller must validate before trusting it.
+ *
+ * Throws on:
+ *   - missing frontmatter delimiter (no '---' at start)
+ *   - malformed YAML
+ *
+ * Permissive on:
+ *   - extra frontmatter fields (additionalProperties: true at the base level)
+ *   - empty body
+ */
+export function parseFrontmatter(raw: string): EntityFile {
+  // gray-matter is permissive of missing frontmatter. We need stricter
+  // semantics: an entity file MUST have YAML frontmatter at the top.
+  if (!raw.startsWith('---')) {
+    throw new Error(
+      'Entity file is missing YAML frontmatter delimiter "---" at the start of the file. ' +
+        'Every entity in the canonical store requires frontmatter — see SPEC.md § 4.',
+    );
+  }
+
+  const parsed = matter(raw);
+
+  if (Object.keys(parsed.data).length === 0) {
+    throw new Error(
+      'Entity file has an empty YAML frontmatter block. At minimum, id/type/schema_version/created/created_by/updated/updated_by/visibility are required (see SPEC.md § 4).',
+    );
+  }
+
+  return {
+    frontmatter: parsed.data as FrontmatterBase,
+    body: parsed.content,
+  };
+}
+
+/**
+ * Serialize {frontmatter, body} to a markdown string with YAML frontmatter.
+ *
+ * Output format:
+ *   ---
+ *   <yaml frontmatter>
+ *   ---
+ *   <body content>
+ *
+ * The serializer writes a trailing newline at end of file to keep diffs clean.
+ */
+export function serializeFrontmatter(file: EntityFile): string {
+  const yaml = matter.stringify(file.body, file.frontmatter as Record<string, unknown>);
+  // matter.stringify already includes a trailing newline; ensure exactly one.
+  return yaml.endsWith('\n') ? yaml : yaml + '\n';
+}
