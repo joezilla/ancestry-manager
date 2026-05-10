@@ -13,7 +13,7 @@ export default function App() {
         <Typography variant="h4" component="h1" gutterBottom>
           ancestry_manager
         </Typography>
-        <Typography variant="body1" color="text.secondary" paragraph>
+        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
           v0.1 bootstrap stub. The web application proper begins at v0.5 (Story
           2.1). Until then, this page exists only to verify the build chain.
         </Typography>
