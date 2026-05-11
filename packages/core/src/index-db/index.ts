@@ -10,3 +10,10 @@ export {
 } from './query.js';
 export { search, type SearchHit, type SearchOptions } from './search.js';
 export { rebuildIndex, removeEntity } from './rebuild.js';
+export {
+  clearStagedWrites,
+  deleteStagedWriteRow,
+  getStagedWriteRow,
+  upsertStagedWriteRow,
+  type StagedWriteRow,
+} from './staged-writes.js';

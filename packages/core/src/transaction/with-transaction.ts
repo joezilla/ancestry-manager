@@ -10,6 +10,11 @@ import {
 } from '../git/index.js';
 import { type IndexDatabase } from '../index-db/database.js';
 import { deleteEntity as deleteIndexEntity, upsertEntity } from '../index-db/upsert.js';
+import {
+  deleteStagedWriteRow,
+  upsertStagedWriteRow,
+  type StagedWriteRow,
+} from '../index-db/staged-writes.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
@@ -50,6 +55,22 @@ export interface TransactionContext {
    * from feature code is forbidden.
    */
   writeFile(relativePath: string, contents: string): void;
+
+  /**
+   * Upsert a row into the `staged_writes` table inside the same SQLite
+   * transaction as the entity-index updates. Used by `core/staging` for the
+   * stage/approve/reject flow: the staging markdown file is written via
+   * `writeFile()` and the mirrored index row goes through this method, so
+   * both share the same atomic boundary (and rollback together if any later
+   * step fails).
+   */
+  upsertStagedWrite(row: StagedWriteRow): void;
+
+  /**
+   * Delete a row from the `staged_writes` table inside the same SQLite
+   * transaction. Used by `core/staging/rebuild` and by future merge logic.
+   */
+  deleteStagedWrite(requestId: string): void;
 }
 
 /** Allowed top-level directories for `tx.writeFile`. */
@@ -109,7 +130,7 @@ export interface TransactionResult<T = unknown> {
  */
 export async function withTransaction<T>(
   opts: WithTransactionOptions,
-  fn: (tx: TransactionContext) => T,
+  fn: (tx: TransactionContext) => T | Promise<T>,
 ): Promise<TransactionResult<T>> {
   const { dataRepoRoot, index, validator, meta } = opts;
 
@@ -124,6 +145,9 @@ export async function withTransaction<T>(
   const writes: Array<{ type: EntityType; file: EntityFile }> = [];
   const deletes: Array<{ type: EntityType; id: string }> = [];
   const fileWrites: Array<{ relativePath: string; contents: string }> = [];
+  const stagedWriteOps: Array<
+    { kind: 'upsert'; row: StagedWriteRow } | { kind: 'delete'; requestId: string }
+  > = [];
   const ctx: TransactionContext = {
     writeEntity(type, file) {
       writes.push({ type, file });
@@ -135,12 +159,21 @@ export async function withTransaction<T>(
     writeFile(relativePath, contents) {
       fileWrites.push({ relativePath, contents });
     },
+    upsertStagedWrite(row) {
+      stagedWriteOps.push({ kind: 'upsert', row });
+    },
+    deleteStagedWrite(requestId) {
+      stagedWriteOps.push({ kind: 'delete', requestId });
+    },
   };
 
-  // Run user function
+  // Run user function. The user fn may be sync or async — we await
+  // unconditionally so async read-modify-write operations (which load an
+  // existing entity via `await readEntity(...)` BEFORE calling
+  // `tx.writeEntity(...)`) queue their writes before validation runs.
   let userResult: T;
   try {
-    userResult = fn(ctx);
+    userResult = await fn(ctx);
   } catch (err) {
     const e = err as Error;
     return { ok: false, errors: [{ path: '/', message: e.message }] };
@@ -206,6 +239,13 @@ export async function withTransaction<T>(
       }
       for (const d of deletes) {
         deleteIndexEntity(index, d.id);
+      }
+      for (const op of stagedWriteOps) {
+        if (op.kind === 'upsert') {
+          upsertStagedWriteRow(index, op.row);
+        } else {
+          deleteStagedWriteRow(index, op.requestId);
+        }
       }
     });
   } catch (err) {

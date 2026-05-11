@@ -507,6 +507,234 @@ describe('withTransaction', () => {
       expect(status.trim()).toBe('');
     });
   });
+
+  describe('tx.upsertStagedWrite / tx.deleteStagedWrite (Story 1.8)', () => {
+    it('upserts a staged_writes row inside the same atomic boundary as entity writes', async () => {
+      const personId = newPersonId();
+      const stagedReqId = '01JXSTAGED000000000000000A';
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'staged',
+            scope: 'create_evidence',
+            summary: 'propose create_evidence',
+            requestId: newRequestId(),
+            provenance: {
+              kind: 'agent',
+              model: 'claude-sonnet-4-7',
+              version: '2026-04-30',
+              prompt_template_id: 'research-v1',
+            },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('staging/batch-1/' + stagedReqId + '.md', '---\nx: 1\n---\nbody\n');
+          tx.upsertStagedWrite({
+            request_id: stagedReqId,
+            batch_id: 'batch-1',
+            status: 'proposed',
+            proposed_by_agent: 'claude-sonnet-4-7@2026-04-30/research-v1',
+            proposed_at: NOW,
+            target_entity: personId,
+            operation: 'create_evidence',
+            file_path: 'staging/batch-1/' + stagedReqId + '.md',
+          });
+          return 'ok';
+        },
+      );
+
+      expect(result.ok).toBe(true);
+
+      const row = idx.db
+        .prepare<[string], { request_id: string; status: string; batch_id: string }>(
+          'SELECT request_id, status, batch_id FROM staged_writes WHERE request_id = ?',
+        )
+        .get(stagedReqId);
+      expect(row?.status).toBe('proposed');
+      expect(row?.batch_id).toBe('batch-1');
+
+      // Single commit holds the staging file
+      const log = await gitLog(dataRoot);
+      expect(log).toHaveLength(1);
+      const status = await git(dataRoot, ['status', '--porcelain']);
+      expect(status.trim()).toBe('');
+    });
+
+    it('rolls back the staged_writes upsert when an entity write fails schema validation', async () => {
+      const stagedReqId = '01JXSTAGED000000000000000B';
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'staged',
+            summary: 'should fail',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          // Entity write that fails validation (missing display_name on Person)
+          tx.writeEntity('person', {
+            frontmatter: {
+              ...newFrontmatterBase({
+                id: newPersonId(),
+                type: 'person',
+                schemaVersion: 1,
+                now: NOW,
+                by: { kind: 'human' },
+              }),
+            },
+            body: '',
+          });
+          tx.upsertStagedWrite({
+            request_id: stagedReqId,
+            batch_id: 'batch-rollback',
+            status: 'proposed',
+            proposed_by_agent: 'human',
+            proposed_at: NOW,
+            target_entity: null,
+            operation: 'create_person',
+            file_path: 'staging/batch-rollback/' + stagedReqId + '.md',
+          });
+        },
+      );
+
+      expect(result.ok).toBe(false);
+
+      // Validation aborts BEFORE the SQLite transaction opens, so the
+      // staged_writes table must remain empty (atomicity holds).
+      const row = idx.db
+        .prepare<[string], unknown>('SELECT * FROM staged_writes WHERE request_id = ?')
+        .get(stagedReqId);
+      expect(row).toBeUndefined();
+    });
+
+    it('deleteStagedWrite removes a row inside the transaction', async () => {
+      const stagedReqId = '01JXSTAGED000000000000000C';
+      // Seed a row directly so we have something to delete.
+      idx.db
+        .prepare(
+          `INSERT INTO staged_writes (request_id, batch_id, status, proposed_by_agent,
+             proposed_at, target_entity, operation, file_path)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          stagedReqId,
+          'batch-del',
+          'proposed',
+          'human',
+          NOW,
+          null,
+          'create_note',
+          'staging/batch-del/' + stagedReqId + '.md',
+        );
+
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'merge_staging',
+            summary: 'clean up old staged writes',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          // Need at least one entity or file write to make a real commit; use
+          // a no-op writeFile to keep the transaction non-empty.
+          tx.writeFile('reports/merge-' + stagedReqId + '.md', '# merged\n');
+          tx.deleteStagedWrite(stagedReqId);
+        },
+      );
+
+      expect(result.ok).toBe(true);
+      const row = idx.db
+        .prepare<[string], unknown>('SELECT * FROM staged_writes WHERE request_id = ?')
+        .get(stagedReqId);
+      expect(row).toBeUndefined();
+    });
+
+    it('upsert is idempotent: re-running with the same request_id updates the row in place', async () => {
+      const stagedReqId = '01JXSTAGED000000000000000D';
+      const baseRow = {
+        request_id: stagedReqId,
+        batch_id: 'batch-idempotent',
+        status: 'proposed' as const,
+        proposed_by_agent: 'claude@v1/t1',
+        proposed_at: NOW,
+        target_entity: null,
+        operation: 'create_note',
+        file_path: 'staging/batch-idempotent/' + stagedReqId + '.md',
+      };
+
+      await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'staged',
+            summary: 'first stage',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile(baseRow.file_path, '---\nstatus: proposed\n---\n');
+          tx.upsertStagedWrite(baseRow);
+        },
+      );
+
+      // Second transaction updates the row to approved
+      await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'approved',
+            summary: 'flip to approved',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile(baseRow.file_path, '---\nstatus: approved\n---\n');
+          tx.upsertStagedWrite({ ...baseRow, status: 'approved' });
+        },
+      );
+
+      const row = idx.db
+        .prepare<[string], { status: string }>(
+          'SELECT status FROM staged_writes WHERE request_id = ?',
+        )
+        .get(stagedReqId);
+      expect(row?.status).toBe('approved');
+
+      // One row, not two
+      const count = idx.db
+        .prepare<[], { c: number }>('SELECT COUNT(*) as c FROM staged_writes')
+        .get();
+      expect(count?.c).toBe(1);
+    });
+  });
 });
 
 describe('idempotency table', () => {

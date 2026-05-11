@@ -1,0 +1,41 @@
+// Public surface of the core/staging module (Story 1.8).
+//
+// AI-peer staged writes live as markdown files at
+// `staging/<batch-id>/<request-id>.md` in the data repo, mirrored in the
+// SQLite `staged_writes` table for fast review-queue queries.
+//
+// All four entry points (stage / approve / reject / rebuild) ride through
+// `core/withTransaction()` so the staging-file write, the index row, and
+// (where applicable) the canonical entity writes share atomic boundaries.
+
+export { stage, type StageArgs, type StageOptions, type StageResult } from './stage.js';
+export {
+  approve,
+  type ApproveArgs,
+  type ApproveOptions,
+  type ApproveResult,
+} from './approve.js';
+export {
+  reject,
+  type RejectArgs,
+  type RejectOptions,
+  type RejectResult,
+} from './reject.js';
+export { rebuild, type RebuildOptions, type RebuildResult } from './rebuild.js';
+export { list, type ListFilter, type ListResult } from './list.js';
+export {
+  validateBatchId,
+  validateRequestId,
+  stagingFilePath,
+  serializeAgentProvenance,
+  proposedByAgentString,
+  type StagedWriteFrontmatter,
+  type StagedWriteRow,
+  type StagedWriteStatus,
+} from './types.js';
+export {
+  buildStagingBody,
+  parseStagingFile,
+  serializeStagingFile,
+  validateStagedWriteFrontmatter,
+} from './serialize.js';

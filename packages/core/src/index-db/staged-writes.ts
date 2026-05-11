@@ -1,0 +1,70 @@
+import type { IndexDatabase } from './database.js';
+
+/**
+ * Direct row shape for the staged_writes table (schema.sql lines 81–95).
+ * Used by core/staging/{stage,approve,reject,rebuild,list} and by the
+ * tx.upsertStagedWrite extension on TransactionContext.
+ */
+export interface StagedWriteRow {
+  request_id: string;
+  batch_id: string;
+  status: 'proposed' | 'approved' | 'rejected';
+  proposed_by_agent: string;
+  proposed_at: string;
+  target_entity: string | null;
+  operation: string;
+  file_path: string;
+}
+
+/**
+ * Upsert a single row into staged_writes. Caller is responsible for opening
+ * a SQLite transaction if multiple writes must share an atomic boundary
+ * (withTransaction does this via tx.upsertStagedWrite).
+ */
+export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): void {
+  idx.db
+    .prepare(
+      `INSERT INTO staged_writes (
+         request_id, batch_id, status, proposed_by_agent, proposed_at,
+         target_entity, operation, file_path
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(request_id) DO UPDATE SET
+         batch_id = excluded.batch_id,
+         status = excluded.status,
+         proposed_by_agent = excluded.proposed_by_agent,
+         proposed_at = excluded.proposed_at,
+         target_entity = excluded.target_entity,
+         operation = excluded.operation,
+         file_path = excluded.file_path`,
+    )
+    .run(
+      row.request_id,
+      row.batch_id,
+      row.status,
+      row.proposed_by_agent,
+      row.proposed_at,
+      row.target_entity,
+      row.operation,
+      row.file_path,
+    );
+}
+
+/** Delete a row by request_id. No-op if the row does not exist. */
+export function deleteStagedWriteRow(idx: IndexDatabase, requestId: string): void {
+  idx.db.prepare('DELETE FROM staged_writes WHERE request_id = ?').run(requestId);
+}
+
+/** Fetch a single staged_writes row by request_id. */
+export function getStagedWriteRow(
+  idx: IndexDatabase,
+  requestId: string,
+): StagedWriteRow | undefined {
+  return idx.db
+    .prepare<[string], StagedWriteRow>('SELECT * FROM staged_writes WHERE request_id = ?')
+    .get(requestId);
+}
+
+/** Clear the entire staged_writes table. Used by rebuild(). */
+export function clearStagedWrites(idx: IndexDatabase): void {
+  idx.db.prepare('DELETE FROM staged_writes').run();
+}
