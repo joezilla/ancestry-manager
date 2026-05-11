@@ -3,7 +3,7 @@
 **Version:** 1
 **Status:** Draft (v0.1 deliverable)
 **Date:** 2026-05-10
-**License:** [TBD — MIT or Apache 2.0, decided before first public commit]
+**License:** Apache 2.0 (see root `LICENSE`)
 
 This document specifies the **native canonical schema** of the `ancestry_manager` archive: the on-disk representation of every entity, the cross-references between them, and the invariants the system maintains. It is paired with machine-readable JSON Schema 2020-12 files in `json-schema/`.
 
@@ -345,7 +345,7 @@ The native schema is a **superset of GEDCOM 7**. Interchange relationships:
 
 ## 14. Open-Source and Reference Implementation
 
-This specification is published under the same license as the application code ([TBD MIT or Apache 2.0]). It is intended as a reference implementation for an interop standard for personal genealogy archives — not as a closed source moat.
+This specification is published under the Apache License 2.0 — the same license as the application code. It is intended as a reference implementation for an interop standard for personal genealogy archives — not as a closed source moat.
 
 The schema package is published to npm as `@ancestry-manager/schema` and pinned to the v1.0.0 release.
 

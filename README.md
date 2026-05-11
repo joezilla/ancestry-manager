@@ -53,4 +53,6 @@ The user's genealogical canonical store lives in a **separate private repository
 
 ## License
 
-See `LICENSE`. Final license (MIT or Apache 2.0 per FR62) is decided before the first public commit in Story 11.1.
+Licensed under the [Apache License, Version 2.0](LICENSE). See `LICENSE` for the full text.
+
+Copyright 2026 Toppe//Digital.

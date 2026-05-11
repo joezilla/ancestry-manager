@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "React + Material UI single-page application for ancestry_manager. Calls the @ancestry-manager/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Data-access library for ancestry_manager. Canonical-store I/O, schema validation, atomic git operations, derived index, staging area. Single point of read/write for the canonical store.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

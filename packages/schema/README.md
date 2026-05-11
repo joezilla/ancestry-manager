@@ -20,7 +20,7 @@ These additions are **not** in v0.1 Story 1.1 scope. Story 1.1's scope is the sp
 | Aspect | Status |
 |---|---|
 | Schema version | **1** (initial) |
-| License | TBD (MIT or Apache 2.0; decided before first public commit per FR62) |
+| License | Apache 2.0 (see root LICENSE) |
 | Stability | Draft. Locked at v0.1 acceptance gate (Story 1.10). Further changes require a migration script per `spec/SPEC.md > §12`. |
 
 ## Reading order for newcomers
@@ -43,4 +43,6 @@ See also: `_bmad-output/planning-artifacts/prd.md`, `architecture.md`, `epics.md
 
 ## License
 
-TBD. Will be one of MIT or Apache 2.0, decided before the first public commit per architecture decision and FR62.
+Licensed under the [Apache License, Version 2.0](../../LICENSE).
+
+Copyright 2026 Toppe//Digital.

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Node + TypeScript server: Fastify HTTP API + co-resident Anthropic MCP server. Both surfaces share the @ancestry-manager/core data-access library.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

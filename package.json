@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Personal-first, AI-peer-augmented, MCP-server-exposed ancestry and artifact archive. Plain-text + git canonical store.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22.0.0",
