@@ -1,0 +1,81 @@
+import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
+import {
+  internalProblem,
+  isProblemDetails,
+  problem,
+  type ProblemDetails,
+  validationProblem,
+} from '../problem-details.js';
+
+/**
+ * `error-handler` plugin.
+ *
+ * Registers Fastify's `setErrorHandler`. Maps any thrown error to a
+ * ProblemDetails response with the request's `request_id` stamped into
+ * `instance`. Sets `Content-Type: application/problem+json` per RFC 9457.
+ *
+ * Discipline: NEVER include raw entity bodies in `detail` (NFR21). Field
+ * names and Ajv-style validator messages are safe; arbitrary `err.message`
+ * is treated as opaque (we don't truncate, but route handlers should
+ * construct ProblemDetails themselves with safe `detail` text).
+ */
+export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<void> {
+  app.setErrorHandler((err: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => {
+    const requestId = request.requestId ?? 'unknown';
+
+    // If a handler already returned a ProblemDetails, just respect it.
+    if (isProblemDetails(err)) {
+      sendProblem(reply, err);
+      return;
+    }
+
+    // Fastify validation errors (schema-based) — surface as 400.
+    const fastifyErr = err as FastifyError;
+    if (
+      fastifyErr.validation ||
+      fastifyErr.statusCode === 400 ||
+      fastifyErr.code === 'FST_ERR_VALIDATION'
+    ) {
+      const pd = validationProblem(
+        requestId,
+        fastifyErr.message ?? 'invalid request',
+        fastifyErr.validation
+          ? { validation_errors: fastifyErr.validation }
+          : undefined,
+      );
+      sendProblem(reply, pd);
+      return;
+    }
+
+    // Fastify 4xx with explicit statusCode → respect it.
+    if (
+      typeof fastifyErr.statusCode === 'number' &&
+      fastifyErr.statusCode >= 400 &&
+      fastifyErr.statusCode < 500
+    ) {
+      const pd = problem({
+        type: `https://ancestry-manager.dev/errors/http-${fastifyErr.statusCode}`,
+        title: fastifyErr.name ?? 'Request error',
+        status: fastifyErr.statusCode,
+        detail: fastifyErr.message ?? 'request error',
+        requestId,
+      });
+      sendProblem(reply, pd);
+      return;
+    }
+
+    // Anything else: 500 internal. Log with the error attached so the
+    // operator can diagnose; never include raw bodies.
+    request.log.error({ err }, 'unhandled server error');
+    const pd = internalProblem(requestId, err.message ?? 'internal error');
+    sendProblem(reply, pd);
+  });
+}
+
+/** Send a ProblemDetails with the RFC 9457 content type. */
+export function sendProblem(reply: FastifyReply, pd: ProblemDetails): void {
+  reply
+    .status(pd.status)
+    .header('content-type', 'application/problem+json; charset=utf-8')
+    .send(pd);
+}

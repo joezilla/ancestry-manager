@@ -1,0 +1,64 @@
+import type { TransactionContext, AgentProvenance } from '@ancestry-manager/core';
+import type { ProblemDetails } from '../problem-details.js';
+import type { ServerContext } from '../context.js';
+
+/**
+ * JSON Schema 2020-12 fragment shape we use for tool input schemas.
+ * Kept intentionally loose (`Record<string, unknown>`) so we don't need to
+ * pull a JSON-Schema-types package; the MCP SDK accepts plain objects.
+ */
+export type JsonSchemaFragment = Record<string, unknown>;
+
+/**
+ * Execution context handed to an operation's `parseArgs` / `buildPayload`.
+ * The `apply` function gets a different context (TransactionContext).
+ */
+export interface OperationExecutionCtx {
+  ctx: ServerContext;
+  requestId: string;
+  provenance: AgentProvenance;
+  batchId: string;
+}
+
+/**
+ * An operation knows:
+ *   - its name (same on HTTP and MCP)
+ *   - its input schema (for MCP `inputSchema` and HTTP arg validation)
+ *   - how to parse + validate raw input into a typed args object
+ *   - how to build the staging payload from those args
+ *   - what entity (if any) is the target
+ *   - how to APPLY the staged payload on approval (the applyFn passed to
+ *     core/staging.approve)
+ *
+ * `parseArgs` returns either the typed args object (success) or a
+ * ProblemDetails (validation failure).
+ *
+ * Type parameters:
+ *   TArgs    — caller-facing arg shape after parsing
+ *   TPayload — what is stored in the staging file frontmatter under `payload`
+ */
+export interface OperationDefinition<TArgs, TPayload> {
+  name: string;
+  description: string;
+  /** Input schema for MCP tools and (optionally) HTTP route validation. */
+  argsSchema: JsonSchemaFragment;
+  /** Parse + validate raw input into typed args. Errors → ProblemDetails. */
+  parseArgs: (input: unknown, requestId: string) => TArgs | ProblemDetails;
+  /** Build the staging payload from typed args. Pure function (no I/O). */
+  buildPayload: (args: TArgs, ectx: OperationExecutionCtx) => TPayload;
+  /** Derive the target entity ID (or null) from typed args. */
+  targetEntity: (args: TArgs) => string | null;
+  /**
+   * The applyFn passed to core/staging.approve when a staged write of this
+   * operation is approved. Reads the payload (recovered from the staging
+   * frontmatter) and performs canonical writes via the transaction context.
+   */
+  apply: (tx: TransactionContext, payload: TPayload, ctx: ServerContext) => Promise<void> | void;
+}
+
+/**
+ * Erased operation reference for the registry. We lose the type parameters
+ * at the registry boundary but `parseArgs` / `buildPayload` / `apply` still
+ * roundtrip correctly because each operation owns its own narrowing.
+ */
+export type AnyOperationDefinition = OperationDefinition<unknown, unknown>;

@@ -1,0 +1,40 @@
+import type { FastifyInstance } from 'fastify';
+import type { ServerContext } from '../context.js';
+import type { OperationRegistry } from '../operations/registry.js';
+import { registerGetEntityRoute } from './get-entity.js';
+import { registerQueryRoute } from './query.js';
+import { registerSearchRoute } from './search.js';
+import { registerListStagedWritesRoute } from './list-staged-writes.js';
+import { registerCreateSourceRoute } from './create-source.js';
+import { registerCreateEvidenceRoute } from './create-evidence.js';
+import { registerCreateNoteRoute } from './create-note.js';
+import { registerAttachToEntityRoute } from './attach-to-entity.js';
+import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
+import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
+
+/**
+ * Wire all 10 HTTP routes. Each route is `POST /api/<operation>` with JSON
+ * body. Read operations also accept `GET /api/<operation>?...` for SPA
+ * convenience (project-context.md > HTTP API conventions).
+ */
+export async function registerAllRoutes(
+  app: FastifyInstance,
+  ctx: ServerContext,
+  registry: OperationRegistry,
+): Promise<void> {
+  // Reads
+  registerGetEntityRoute(app, ctx);
+  registerQueryRoute(app, ctx);
+  registerSearchRoute(app, ctx);
+  registerListStagedWritesRoute(app, ctx);
+
+  // Writes (use the registry to find operation handlers)
+  registerCreateSourceRoute(app, ctx, registry);
+  registerCreateEvidenceRoute(app, ctx, registry);
+  registerCreateNoteRoute(app, ctx, registry);
+  registerAttachToEntityRoute(app, ctx, registry);
+
+  // Staging
+  registerApproveStagedWriteRoute(app, ctx, registry);
+  registerRejectStagedWriteRoute(app, ctx, registry);
+}
