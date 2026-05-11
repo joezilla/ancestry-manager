@@ -14,6 +14,7 @@ import {
   gitInit,
   gitLog,
 } from '../index.js';
+import { git } from '../git/exec.js';
 import { withTransaction, getProcessedRequest, recordProcessedRequest } from './index.js';
 
 const NOW = '2026-05-10T14:30:00.000Z';
@@ -335,6 +336,176 @@ describe('withTransaction', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.status).toBe('created');
+  });
+
+  describe('tx.writeFile (non-entity artifacts)', () => {
+    it('writes a fidelity report under reports/ and includes it in the same commit as the entities', async () => {
+      const id = newPersonId();
+      const requestId = newRequestId();
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'import_gedcom_551',
+            summary: 'Import test fixture',
+            requestId,
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeEntity('person', {
+            frontmatter: {
+              ...newFrontmatterBase({
+                id,
+                type: 'person',
+                schemaVersion: 1,
+                now: NOW,
+                by: { kind: 'human' },
+              }),
+              display_name: 'Person 1',
+            },
+            body: '',
+          });
+          tx.writeFile('reports/gedcom-import-test.md', '# Fidelity Report\n');
+          return 'done';
+        },
+      );
+
+      expect(result.ok).toBe(true);
+      // File exists on disk with the expected contents.
+      const reportPath = path.join(dataRoot, 'reports', 'gedcom-import-test.md');
+      const reportContent = await readFile(reportPath, 'utf8');
+      expect(reportContent).toBe('# Fidelity Report\n');
+      // Both the entity file and the report appear in the SAME commit.
+      const log = await gitLog(dataRoot);
+      expect(log).toHaveLength(1);
+      // git status is clean (everything committed).
+      const status = await git(dataRoot, ['status', '--porcelain']);
+      expect(status.trim()).toBe('');
+    });
+
+    it('rejects absolute paths', async () => {
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'op',
+            summary: 's',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('/etc/passwd', 'malicious');
+        },
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors?.[0]?.message).toContain('absolute');
+    });
+
+    it("rejects path traversal ('..')", async () => {
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'op',
+            summary: 's',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('reports/../people/escape.md', 'malicious');
+        },
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors?.[0]?.message).toContain('traversal');
+    });
+
+    it('rejects writes outside reports/attachments/staging/exports', async () => {
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'op',
+            summary: 's',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('people/sneaky.md', 'malicious');
+        },
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors?.[0]?.message).toMatch(/restricted to/);
+    });
+
+    it('rejects an empty path', async () => {
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'op',
+            summary: 's',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('', 'nope');
+        },
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors?.[0]?.message).toContain('empty');
+    });
+
+    it('accepts paths under attachments/, staging/, and exports/', async () => {
+      const result = await withTransaction(
+        {
+          dataRepoRoot: dataRoot,
+          index: idx,
+          validator,
+          meta: {
+            operation: 'multi_artifact_write',
+            summary: 'Three artifacts',
+            requestId: newRequestId(),
+            provenance: { kind: 'human' },
+          },
+          identity: TEST_IDENTITY,
+          now: () => NOW,
+        },
+        (tx) => {
+          tx.writeFile('attachments/img/test.txt', 'a');
+          tx.writeFile('staging/batch-1/req-1.md', 's');
+          tx.writeFile('exports/run-1.ged', 'e');
+        },
+      );
+      expect(result.ok).toBe(true);
+      // git status is clean (everything committed).
+      const status = await git(dataRoot, ['status', '--porcelain']);
+      expect(status.trim()).toBe('');
+    });
   });
 });
 

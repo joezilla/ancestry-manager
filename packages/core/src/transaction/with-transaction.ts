@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
 import { entityFilePath } from '../canonical-store/paths.js';
@@ -32,7 +32,28 @@ export interface TransactionContext {
 
   /** Mark an entity for deletion within this transaction. */
   deleteEntity(type: EntityType, id: string): void;
+
+  /**
+   * Write a non-entity artifact (fidelity report, exported GEDCOM file,
+   * backup metadata) under the data repo. The file is included in the same
+   * git commit as the entity writes.
+   *
+   * Constraints (enforced when the transaction applies):
+   *   - `relativePath` must be POSIX-style and relative.
+   *   - It must live under one of: `reports/`, `attachments/`, `staging/`,
+   *     `exports/`. Anything else is rejected to keep the canonical entity
+   *     directories untouched by this escape hatch.
+   *   - No path traversal (`..`) is allowed.
+   *
+   * Per project-context.md Top 10 Rule 1: this is the ONLY supported way to
+   * write non-entity files inside `withTransaction`. Direct `fs.writeFile`
+   * from feature code is forbidden.
+   */
+  writeFile(relativePath: string, contents: string): void;
 }
+
+/** Allowed top-level directories for `tx.writeFile`. */
+const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports'];
 
 export interface WithTransactionOptions {
   /** Required: the data repo root path. */
@@ -102,6 +123,7 @@ export async function withTransaction<T>(
   // Collect actions
   const writes: Array<{ type: EntityType; file: EntityFile }> = [];
   const deletes: Array<{ type: EntityType; id: string }> = [];
+  const fileWrites: Array<{ relativePath: string; contents: string }> = [];
   const ctx: TransactionContext = {
     writeEntity(type, file) {
       writes.push({ type, file });
@@ -109,6 +131,9 @@ export async function withTransaction<T>(
     },
     deleteEntity(type, id) {
       deletes.push({ type, id });
+    },
+    writeFile(relativePath, contents) {
+      fileWrites.push({ relativePath, contents });
     },
   };
 
@@ -121,7 +146,7 @@ export async function withTransaction<T>(
     return { ok: false, errors: [{ path: '/', message: e.message }] };
   }
 
-  // Validate every write
+  // Validate every entity write
   const validationErrors: Array<{ path: string; message: string }> = [];
   for (const w of writes) {
     const result = validator.validate(w.type, w.file.frontmatter);
@@ -133,6 +158,11 @@ export async function withTransaction<T>(
         });
       }
     }
+  }
+  // Validate every non-entity file write (path discipline only — no schema).
+  for (const f of fileWrites) {
+    const err = validateWriteFilePath(f.relativePath);
+    if (err) validationErrors.push({ path: f.relativePath, message: err });
   }
   if (validationErrors.length > 0) {
     return { ok: false, errors: validationErrors };
@@ -149,6 +179,12 @@ export async function withTransaction<T>(
       const filePath = entityFilePath(dataRepoRoot, d.type, d.id);
       await rm(filePath, { force: true });
       writtenPaths.push(filePath);
+    }
+    for (const f of fileWrites) {
+      const absPath = path.join(dataRepoRoot, f.relativePath);
+      await mkdir(path.dirname(absPath), { recursive: true });
+      await writeFile(absPath, f.contents, 'utf8');
+      writtenPaths.push(absPath);
     }
   } catch (err) {
     // Best-effort rollback of partial file writes via git reset
@@ -217,4 +253,32 @@ export async function withTransaction<T>(
   recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
 
   return result;
+}
+
+/**
+ * Enforce path discipline for `tx.writeFile`. Returns an error message string
+ * if the path is rejected, or null if it's acceptable.
+ *
+ * Rules:
+ *   - Must not be absolute.
+ *   - Must not contain `..` segments (no traversal escape).
+ *   - Must use POSIX `/` separators (we accept `\` but normalize for the check).
+ *   - First segment must be one of ALLOWED_WRITE_FILE_ROOTS.
+ *   - Must not collide with an entity directory (people, sources, etc.).
+ */
+function validateWriteFilePath(relativePath: string): string | null {
+  if (relativePath.length === 0) return 'empty path';
+  // Reject absolute paths in either POSIX or Windows form (defense in depth).
+  if (path.posix.isAbsolute(relativePath) || /^[A-Za-z]:[\\/]/.test(relativePath)) {
+    return 'absolute paths are forbidden';
+  }
+  const normalized = relativePath.replace(/\\/g, '/');
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.some((s) => s === '..')) return "path traversal ('..') is forbidden";
+  const root = segments[0];
+  if (root === undefined) return 'empty path after normalization';
+  if (!ALLOWED_WRITE_FILE_ROOTS.includes(root)) {
+    return `writeFile is restricted to ${ALLOWED_WRITE_FILE_ROOTS.join(', ')}; got '${root}'`;
+  }
+  return null;
 }

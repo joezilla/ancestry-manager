@@ -26,6 +26,9 @@ export * from './index-db/index.js';
 // === Story 1.6 ===
 export * from './transaction/index.js';
 
+// === Story 1.7 ===
+export * from './gedcom/index.js';
+
 export type {
   FrontmatterBase,
   Provenance,
