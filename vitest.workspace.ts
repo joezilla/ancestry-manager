@@ -5,4 +5,5 @@ export default defineWorkspace([
   './packages/core',
   './packages/server',
   './packages/web',
+  './scripts',
 ]);

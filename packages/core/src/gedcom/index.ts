@@ -39,3 +39,20 @@ export {
 } from './fidelity-report.js';
 
 export { type GedcomLine, type GedcomRecord } from './parser-551-lex.js';
+
+// === Story 1.10 (v0.1 acceptance-gate tooling) ===
+export {
+  computeMaterialLoss,
+  MATERIAL_LOSS_THRESHOLD,
+  type MaterialLossResult,
+} from './material-loss.js';
+export {
+  formatRoundtripReport,
+  type RoundtripReportMeta,
+  type RoundtripReportResult,
+} from './roundtrip-report.js';
+
+// Test fixture helper — exported so the workspace's acceptance-gate scripts
+// (Story 1.10) can reuse it for integration tests. Synthetic-only; never
+// produces real PII.
+export { generateSyntheticGedcom, type FixtureOptions } from './bench-fixtures.js';

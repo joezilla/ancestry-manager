@@ -19,7 +19,10 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r typecheck",
     "dev": "pnpm --filter @ancestry-manager/server dev",
-    "start": "pnpm --filter @ancestry-manager/server start"
+    "start": "pnpm --filter @ancestry-manager/server start",
+    "acceptance:path-a": "pnpm --filter @ancestry-manager/scripts run path-a",
+    "acceptance:path-b-verify": "pnpm --filter @ancestry-manager/scripts run path-b-verify",
+    "acceptance:report": "pnpm --filter @ancestry-manager/scripts run acceptance-gate"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

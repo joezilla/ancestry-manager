@@ -54,4 +54,14 @@ _bmad-output/test-artifacts/
 # This guard prevents accidental commits if the user runs the app from this dir.
 data-repo/
 ancestry-data/
+data/
 *.ancestry-backup
+
+# GEDCOM exports contain real ancestry data (PII). Never commit them to a
+# public repo. Path A's --gedcom argument typically points at one of these.
+*.ged
+
+# Local runtime config — points at the user's private data repo path and may
+# include git_identity. Re-create from docs/operating/path-b-operating-kit/
+# README's example when needed.
+.ancestry-manager.toml

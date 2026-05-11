@@ -54,6 +54,12 @@ export interface EmitResult {
   commitSha?: string | undefined;
   errors?: Array<{ path: string; message: string }> | undefined;
   replayed?: boolean | undefined;
+  /**
+   * Full FidelityRecord set produced by this export, surfaced so callers can
+   * compute aggregate metrics (e.g., Story 1.10's material-loss roundtrip
+   * report). Identical to the records written into the export fidelity report.
+   */
+  fidelityRecords: FidelityRecord[];
 }
 
 const AM_SOFTWARE_NAME = 'ancestry_manager';
@@ -185,6 +191,7 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
       fidelityReportPath,
       gedcomFilePath,
       errors: txResult.errors,
+      fidelityRecords: fidelity,
     };
   }
   return {
@@ -194,6 +201,7 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
     gedcomFilePath,
     commitSha: txResult.commitSha,
     replayed: txResult.replayed,
+    fidelityRecords: fidelity,
   };
 }
 

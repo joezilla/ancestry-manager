@@ -50,6 +50,12 @@ export interface ParseResult {
   errors?: Array<{ path: string; message: string }> | undefined;
   /** True if this was an idempotent replay. */
   replayed?: boolean | undefined;
+  /**
+   * Full FidelityRecord set produced by this parse, surfaced so callers can
+   * compute aggregate metrics (e.g., Story 1.10's material-loss roundtrip
+   * report). Identical to the records written into the import fidelity report.
+   */
+  fidelityRecords: FidelityRecord[];
 }
 
 export async function parseGedcomFile(opts: ParseOptions): Promise<ParseResult> {
@@ -113,6 +119,7 @@ export async function parseGedcomFile(opts: ParseOptions): Promise<ParseResult> 
       entitiesCreated: 0,
       fidelityReportPath,
       errors: txResult.errors,
+      fidelityRecords: fidelity,
     };
   }
 
@@ -122,6 +129,7 @@ export async function parseGedcomFile(opts: ParseOptions): Promise<ParseResult> 
     fidelityReportPath,
     commitSha: txResult.commitSha,
     replayed: txResult.replayed,
+    fidelityRecords: fidelity,
   };
 }
 

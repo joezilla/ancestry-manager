@@ -1,0 +1,22 @@
+{
+  "name": "@ancestry-manager/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "v0.1 acceptance-gate CLI tooling: Path A roundtrip, Path B verifier, acceptance-gate orchestrator (Story 1.10).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run",
+    "test:watch": "vitest",
+    "path-a": "tsx path-a-roundtrip.ts",
+    "path-b-verify": "tsx path-b-verify.ts",
+    "acceptance-gate": "tsx acceptance-gate.ts"
+  },
+  "dependencies": {
+    "@ancestry-manager/core": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.0.0"
+  }
+}
