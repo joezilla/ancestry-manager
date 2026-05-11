@@ -11,6 +11,8 @@ import {
   countByType,
   getBacklinks,
   getEntityRow,
+  countEntities,
+  getBacklinksWithDisplayNames,
   queryEntities,
   rebuildIndex,
   removeEntity,
@@ -153,6 +155,41 @@ describe('upsertEntity + queries', () => {
     expect(row?.created_by_agent).toBe('claude-sonnet-4-7@2026-04-30/research-v1');
   });
 
+  it('getBacklinksWithDisplayNames joins entities to include the friendly name (Story 2.4)', () => {
+    // Two persons; person2's body references person1. Backlinks for person1
+    // should include person2's display_name (JOIN result), not just the id.
+    const fileA = personFile('Reppot, Otto (1857–1908)');
+    const targetId = fileA.frontmatter.id;
+    upsertEntity(idx, { type: 'person', filePath: 'people/a.md', file: fileA });
+
+    const fileB = personFile('Reppot, Anna');
+    fileB.body = `Sibling: [[person:${targetId}]]`;
+    upsertEntity(idx, { type: 'person', filePath: 'people/b.md', file: fileB });
+
+    const rows = getBacklinksWithDisplayNames(idx, targetId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sourceId).toBe(fileB.frontmatter.id);
+    expect(rows[0].displayName).toBe('Reppot, Anna');
+    expect(rows[0].linkKind).toBe('explicit');
+  });
+
+  it('getBacklinksWithDisplayNames returns null displayName for dangling source rows (defensive)', () => {
+    // No entities table row for the source. Simulate by inserting a raw
+    // backlinks row pointing to a non-existent source.
+    const targetId = newPersonId();
+    const ghostSourceId = newPersonId();
+    idx.db
+      .prepare(
+        "INSERT INTO entity_backlinks (source_id, target_id, link_kind) VALUES (?, ?, 'explicit')",
+      )
+      .run(ghostSourceId, targetId);
+
+    const rows = getBacklinksWithDisplayNames(idx, targetId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sourceId).toBe(ghostSourceId);
+    expect(rows[0].displayName).toBeNull();
+  });
+
   it('extracts explicit backlinks from the markdown body', () => {
     const otherPersonId = newPersonId();
     const sourceId = newSourceId();
@@ -202,6 +239,113 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     const tagged = queryEntities(idx, { tags: ['x'] });
     expect(tagged).toHaveLength(2);
     expect(tagged.map((r) => r.display_name).sort()).toEqual(['A', 'C']);
+  });
+
+  it('queryEntities orderBy display_name_asc sorts case-insensitively with NULLs last', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Charlie') });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('bob') });
+    upsertEntity(idx, { type: 'person', filePath: 'p3.md', file: personFile('Alice') });
+    // Person with NULL display_name (frontmatter without display_name) — explicit field set undefined.
+    const noNameFile: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newPersonId(),
+          type: 'person',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+      },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p4.md', file: noNameFile });
+
+    const rows = queryEntities(idx, { orderBy: 'display_name_asc' });
+    expect(rows.map((r) => r.display_name)).toEqual(['Alice', 'bob', 'Charlie', null]);
+  });
+
+  it('queryEntities orderBy display_name_desc is the reverse with NULLs still last', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Alice') });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('Charlie') });
+    const noNameFile: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newPersonId(),
+          type: 'person',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+      },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p3.md', file: noNameFile });
+
+    const rows = queryEntities(idx, { orderBy: 'display_name_desc' });
+    expect(rows.map((r) => r.display_name)).toEqual(['Charlie', 'Alice', null]);
+  });
+
+  it('queryEntities applies a stable secondary sort by id when primary-sort keys tie (pagination safety)', () => {
+    // Three persons sharing the exact same display_name. Without a secondary
+    // sort, pagination could shuffle them across pages.
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Smith, John') });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('Smith, John') });
+    upsertEntity(idx, { type: 'person', filePath: 'p3.md', file: personFile('Smith, John') });
+
+    const a = queryEntities(idx, { orderBy: 'display_name_asc' }).map((r) => r.id);
+    const b = queryEntities(idx, { orderBy: 'display_name_asc' }).map((r) => r.id);
+    // Same query twice → identical order (no shuffling).
+    expect(a).toEqual(b);
+    // Secondary sort is `entities.id ASC` (a ULID), so the ids must be
+    // monotonically non-decreasing.
+    for (let i = 1; i < a.length; i++) {
+      expect(a[i]! >= a[i - 1]!).toBe(true);
+    }
+  });
+
+  it('queryEntities returns 0 rows when limit=0 (does not collapse to default 200)', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('A') });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('B') });
+    expect(queryEntities(idx, { limit: 0 })).toEqual([]);
+  });
+
+  it('display_name index exists and is available to the planner', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Alice') });
+    // Verify the index was created (CREATE INDEX IF NOT EXISTS in schema.sql).
+    const indexes = idx.db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_entities_display_name_nocase'",
+      )
+      .all();
+    expect(indexes).toHaveLength(1);
+  });
+
+  it('countEntities returns the unpaginated total matching the same WHERE clause', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('A') });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('B') });
+    upsertEntity(idx, { type: 'person', filePath: 'p3.md', file: personFile('C') });
+    upsertEntity(idx, {
+      type: 'source',
+      filePath: 's1.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: newSourceId(),
+            type: 'source',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+        },
+        body: '',
+      },
+    });
+
+    expect(countEntities(idx)).toBe(4);
+    expect(countEntities(idx, { type: 'person' })).toBe(3);
+    expect(countEntities(idx, { type: 'source' })).toBe(1);
+    // Limit/offset must NOT affect the count — the whole point.
+    expect(countEntities(idx, { type: 'person', limit: 1, offset: 1 })).toBe(3);
   });
 
   it('countByType produces per-type counts', () => {

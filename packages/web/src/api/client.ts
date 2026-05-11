@@ -1,0 +1,287 @@
+import { ERROR_TYPES, isProblemDetails, type ProblemDetails } from './problem-details';
+import { ApiError, newRequestId, type RequestId } from './types';
+
+export interface ApiResult<T> {
+  data: T;
+  request_id: RequestId;
+}
+
+export interface ApiOptions {
+  request_id?: RequestId;
+  signal?: AbortSignal;
+  /**
+   * Extra headers merged into the request. Caller values override defaults,
+   * EXCEPT `x-request-id` which is always set by the client (caller's value
+   * is silently dropped — set it via `opts.request_id` instead).
+   *
+   * Use this to attach the AI-provenance headers the server requires for
+   * write routes (`x-ai-model`, `x-ai-version`, `x-ai-prompt-template-id`).
+   */
+  headers?: Record<string, string>;
+}
+
+const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+const RESERVED_HEADER = 'x-request-id';
+
+let warnedMissingResponseHeader = false;
+
+function isBodyInit(value: unknown): value is BodyInit {
+  if (value == null) return false;
+  if (typeof value === 'string') return true;
+  if (typeof FormData !== 'undefined' && value instanceof FormData) return true;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+  if (typeof URLSearchParams !== 'undefined' && value instanceof URLSearchParams) return true;
+  if (typeof ArrayBuffer !== 'undefined' && (value instanceof ArrayBuffer || ArrayBuffer.isView(value))) return true;
+  if (typeof ReadableStream !== 'undefined' && value instanceof ReadableStream) return true;
+  return false;
+}
+
+function mergeHeaders(
+  base: Record<string, string>,
+  override: Record<string, string> | undefined,
+  reservedValue: string,
+): Record<string, string> {
+  const out: Record<string, string> = { ...base };
+  if (override) {
+    for (const [k, v] of Object.entries(override)) {
+      // Reserved: x-request-id always belongs to the client.
+      if (k.toLowerCase() === RESERVED_HEADER) continue;
+      out[k] = v;
+    }
+  }
+  out[RESERVED_HEADER] = reservedValue;
+  return out;
+}
+
+function ensureResponseRequestId(
+  response: Response,
+  fallback: RequestId,
+): RequestId {
+  const header = response.headers.get('x-request-id');
+  if (header && ULID_PATTERN.test(header)) {
+    return header as RequestId;
+  }
+  if (!warnedMissingResponseHeader && import.meta.env.DEV) {
+    warnedMissingResponseHeader = true;
+    console.warn(
+      'api/client: response is missing or has a malformed `x-request-id` header; ' +
+        'falling back to the request-side id. Further warnings of this kind are suppressed.',
+    );
+  }
+  return fallback;
+}
+
+function synthesizeProblem(
+  status: number,
+  statusText: string,
+  requestId: RequestId,
+  detail: string,
+): ProblemDetails {
+  return {
+    type: ERROR_TYPES.internal,
+    title: statusText || 'Request failed',
+    status,
+    detail,
+    instance: `request:${requestId}`,
+  };
+}
+
+async function handleResponse<T>(
+  response: Response,
+  requestSideId: RequestId,
+): Promise<ApiResult<T>> {
+  const echoed = ensureResponseRequestId(response, requestSideId);
+
+  if (response.ok) {
+    const text = await response.text();
+    if (text.length === 0) {
+      return { data: undefined as T, request_id: echoed };
+    }
+    try {
+      return { data: JSON.parse(text) as T, request_id: echoed };
+    } catch {
+      // 2xx success but body isn't JSON — misconfigured proxy, captive
+      // portal, dev-server fallback. Surface as a uniform ApiError.
+      throw new ApiError({
+        problem: synthesizeProblem(
+          response.status,
+          response.statusText,
+          echoed,
+          'Server returned a 2xx response with a non-JSON body',
+        ),
+        request_id: echoed,
+      });
+    }
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/problem+json')) {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new ApiError({
+        problem: synthesizeProblem(
+          response.status,
+          response.statusText,
+          echoed,
+          'Server claimed application/problem+json but body did not parse as JSON',
+        ),
+        request_id: echoed,
+      });
+    }
+    if (isProblemDetails(body)) {
+      throw new ApiError({ problem: body, request_id: echoed });
+    }
+    throw new ApiError({
+      problem: synthesizeProblem(
+        response.status,
+        response.statusText,
+        echoed,
+        'Server returned malformed Problem-Details body',
+      ),
+      request_id: echoed,
+    });
+  }
+
+  // Non-2xx without problem+json (gateway 502, plain-text 500, etc.).
+  let detail = response.statusText || 'Request failed';
+  try {
+    const text = await response.text();
+    if (text.length > 0 && text.length < 500) detail = `${detail}: ${text}`;
+    else if (text.length >= 500) detail = `${detail}: ${text.slice(0, 500)} … (truncated, ${text.length} chars)`;
+  } catch {
+    // Body unavailable — keep the statusText-derived detail.
+  }
+  throw new ApiError({
+    problem: synthesizeProblem(response.status, response.statusText, echoed, detail),
+    request_id: echoed,
+  });
+}
+
+async function executeFetch<T>(
+  path: string,
+  init: RequestInit,
+  requestId: RequestId,
+): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch (err) {
+    // AbortError (DOMException) and network failures (TypeError) reject the
+    // fetch promise. Normalize to ApiError so callers never branch on
+    // "DOMException vs ApiError".
+    const isAbort =
+      err instanceof DOMException ? err.name === 'AbortError' :
+      typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError';
+    const title = isAbort ? 'Request aborted' : 'Network error';
+    const detail =
+      err instanceof Error ? err.message :
+      typeof err === 'string' ? err :
+      'fetch() rejected with a non-Error value';
+    throw new ApiError({
+      problem: synthesizeProblem(0, title, requestId, detail),
+      request_id: requestId,
+    });
+  }
+  return handleResponse<T>(response, requestId);
+}
+
+export async function apiGet<T>(
+  path: string,
+  opts?: ApiOptions,
+): Promise<ApiResult<T>> {
+  const requestId = opts?.request_id ?? newRequestId();
+  const headers = mergeHeaders(
+    { accept: 'application/json' },
+    opts?.headers,
+    requestId,
+  );
+  const init: RequestInit = { method: 'GET', headers };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+  return executeFetch<T>(path, init, requestId);
+}
+
+/**
+ * POST a body to `path`. Body handling:
+ *
+ *   - **Object / array / primitive** (default): JSON-stringified; `content-type`
+ *     defaults to `application/json`. Keys are sent verbatim — callers are
+ *     responsible for `snake_case` per Top-10 Rule 4. We do NOT silently
+ *     `camelToSnake`.
+ *   - **`BodyInit`** (`FormData`, `Blob`, `URLSearchParams`, `ArrayBuffer`,
+ *     typed arrays, `ReadableStream`, or plain `string`): passed verbatim to
+ *     `fetch`. The client does NOT set `content-type` — `fetch` infers the
+ *     multipart boundary etc. Callers can still override via `opts.headers`.
+ *
+ * `opts.headers` are merged in (caller overrides defaults). `x-request-id` is
+ * always client-controlled — caller values for it are dropped.
+ */
+export async function apiPost<TBody, T>(
+  path: string,
+  body: TBody,
+  opts?: ApiOptions,
+): Promise<ApiResult<T>> {
+  const requestId = opts?.request_id ?? newRequestId();
+
+  const treatAsBodyInit = isBodyInit(body);
+  const defaultHeaders: Record<string, string> = { accept: 'application/json' };
+  if (!treatAsBodyInit) {
+    defaultHeaders['content-type'] = 'application/json';
+  }
+  const headers = mergeHeaders(defaultHeaders, opts?.headers, requestId);
+
+  let serialized: BodyInit;
+  if (treatAsBodyInit) {
+    serialized = body as BodyInit;
+  } else {
+    let stringified: string | undefined;
+    try {
+      stringified = JSON.stringify(body);
+    } catch (err) {
+      // BigInt, circular refs, etc.
+      throw new ApiError({
+        problem: synthesizeProblem(
+          0,
+          'Invalid request body',
+          requestId,
+          err instanceof Error ? err.message : 'JSON.stringify failed on the request body',
+        ),
+        request_id: requestId,
+      });
+    }
+    if (stringified === undefined) {
+      // JSON.stringify returns undefined for `undefined`, functions, and
+      // symbols. Sending the literal string "undefined" would 400 server-side.
+      throw new ApiError({
+        problem: synthesizeProblem(
+          0,
+          'Invalid request body',
+          requestId,
+          'Body serialized to undefined (passed `undefined`, a function, or a symbol)',
+        ),
+        request_id: requestId,
+      });
+    }
+    serialized = stringified;
+  }
+
+  const init: RequestInit = { method: 'POST', headers, body: serialized };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+  return executeFetch<T>(path, init, requestId);
+}
+
+/**
+ * Test-only — reset the `console.warn` suppression latch between tests.
+ *
+ * NOT re-exported from `./index` (the barrel) on purpose: production code
+ * imports from `'./api'` per the project's "Public API only via package
+ * root" rule, so app code can't reach this symbol. Vite tree-shakes the
+ * unused function out of the production bundle.
+ *
+ * The double-underscore prefix is a hard convention signal — "test internal,
+ * do not call from app code."
+ */
+export function __resetMissingHeaderWarning(): void {
+  warnedMissingResponseHeader = false;
+}

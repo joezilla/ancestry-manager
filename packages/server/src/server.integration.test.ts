@@ -102,7 +102,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 10 expected tools via MCP tools/list', async () => {
+  it('lists exactly the 11 expected tools via MCP tools/list', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -117,6 +117,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'query',
         'reject_staged_write',
         'search',
+        'update_conclusion', // Story 2.6
       ].sort(),
     );
     // Every tool publishes a JSON Schema 2020-12 inputSchema (AC2).
@@ -130,6 +131,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'create_evidence',
       'create_note',
       'attach_to_entity',
+      'update_conclusion', // Story 2.6 — also a write tool
     ];
     for (const wn of writeNames) {
       const tool = result.tools.find((t) => t.name === wn);
@@ -269,7 +271,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       url: '/api/query?type=source',
       headers: {},
     });
-    const sourceRows = (sourceListing.json() as { rows: Array<{ id: string }> }).rows;
+    const sourceRows = (sourceListing.json() as { rows: Array<{ id: string }>; total: number }).rows;
     expect(sourceRows.length).toBeGreaterThanOrEqual(1);
     const sourceId = sourceRows[0].id;
 
@@ -454,6 +456,54 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     };
     expect(fetchedBody.body).toContain(noteText);
     expect(fetchedBody.body).toMatch(/## Note \(/);
+  });
+
+  it('Story 2.3: GET /api/query response includes both rows and total (unpaginated count)', async () => {
+    // Multiple sources already staged by prior tests in this describe. Query
+    // with limit=1; rows should be 1, total should reflect ALL sources in
+    // the canonical store (unpaginated count).
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/query?type=source&limit=1',
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { rows: Array<{ id: string }>; total: number };
+    expect(body.rows).toHaveLength(1);
+    expect(typeof body.total).toBe('number');
+    expect(body.total).toBeGreaterThanOrEqual(body.rows.length);
+  });
+
+  it('Story 2.3: GET /api/query accepts the new display_name_asc order_by and returns case-insensitively-sorted rows', async () => {
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/query?type=source&order_by=display_name_asc',
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { rows: Array<{ display_name: string | null }>; total: number };
+    // Assert case-insensitive ascending order among rows that have a display_name.
+    // (NULL-last behavior is guaranteed by the core test
+    // `queryEntities orderBy display_name_asc sorts case-insensitively with NULLs last`
+    // — we don't re-prove it here because none of the rows the prior tests seeded
+    // have a NULL display_name, so this branch would be unreachable.)
+    const lower = body.rows
+      .map((r) => r.display_name)
+      .filter((n): n is string => n !== null)
+      .map((n) => n.toLowerCase());
+    for (let i = 1; i < lower.length; i++) {
+      expect(lower[i]!.localeCompare(lower[i - 1]!)).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('Story 2.3: GET /api/query rejects unknown order_by with validation Problem-Details', async () => {
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/query?order_by=invented_sort',
+    });
+    expect(r.statusCode).toBe(400);
+    expect(r.headers['content-type']).toContain('application/problem+json');
+    const body = r.json() as { type: string; status: number };
+    expect(body.type).toBe('https://ancestry-manager.dev/errors/validation');
+    expect(body.status).toBe(400);
   });
 });
 

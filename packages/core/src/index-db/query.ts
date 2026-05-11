@@ -29,6 +29,15 @@ export function getEntityRow(idx: IndexDatabase, id: string): EntityRow | undefi
     .get(id);
 }
 
+export type QueryOrderBy =
+  | 'updated_desc'
+  | 'updated_asc'
+  | 'created_desc'
+  | 'created_asc'
+  | 'id'
+  | 'display_name_asc'
+  | 'display_name_desc';
+
 export interface QueryFilter {
   type?: EntityType;
   /** Match by tag (entity must have at least one of these tags). */
@@ -40,14 +49,14 @@ export interface QueryFilter {
   limit?: number;
   offset?: number;
   /** Sort order. */
-  orderBy?: 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'id';
+  orderBy?: QueryOrderBy;
 }
 
 /**
- * Structured query over the entities table. Returns rows; full-entity loading
- * (re-reading the markdown file) is the caller's responsibility.
+ * Build the WHERE clauses + params from a QueryFilter. Shared by
+ * `queryEntities` and `countEntities` so both honor the same predicate.
  */
-export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): EntityRow[] {
+function buildWhere(filter: QueryFilter): { sql: string; params: unknown[] } {
   const clauses: string[] = [];
   const params: unknown[] = [];
 
@@ -71,27 +80,62 @@ export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): Ent
     params.push(...filter.tags);
   }
 
-  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const sql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  return { sql, params };
+}
+
+/**
+ * Structured query over the entities table. Returns rows; full-entity loading
+ * (re-reading the markdown file) is the caller's responsibility.
+ */
+export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): EntityRow[] {
+  const { sql: where, params } = buildWhere(filter);
   const order = orderClause(filter.orderBy ?? 'updated_desc');
-  const limit = filter.limit ? `LIMIT ${Math.floor(filter.limit)}` : 'LIMIT 200';
-  const offset = filter.offset ? `OFFSET ${Math.floor(filter.offset)}` : '';
+  // Use !== undefined so callers can legitimately pass limit: 0 (count-only
+  // queries) without falling back to the default 200.
+  const limit = filter.limit !== undefined ? `LIMIT ${Math.floor(filter.limit)}` : 'LIMIT 200';
+  const offset = filter.offset !== undefined ? `OFFSET ${Math.floor(filter.offset)}` : '';
 
   const sql = `SELECT * FROM entities ${where} ${order} ${limit} ${offset}`;
   return idx.db.prepare<unknown[], EntityRow>(sql).all(...params);
 }
 
-function orderClause(order: NonNullable<QueryFilter['orderBy']>): string {
+/**
+ * Count entities matching the same WHERE clause as `queryEntities`. Used by
+ * the HTTP `/api/query` endpoint to return paginated totals without making the
+ * UI fetch every row.
+ */
+export function countEntities(idx: IndexDatabase, filter: QueryFilter = {}): number {
+  const { sql: where, params } = buildWhere(filter);
+  const row = idx.db
+    .prepare<unknown[], { count: number }>(`SELECT COUNT(*) AS count FROM entities ${where}`)
+    .get(...params);
+  return row?.count ?? 0;
+}
+
+function orderClause(order: QueryOrderBy): string {
+  // Every variant appends `entities.id ASC` as a stable secondary sort so
+  // rows with identical primary-sort values don't shuffle across pages
+  // (which would cause pagination to duplicate or drop rows).
   switch (order) {
     case 'updated_desc':
-      return 'ORDER BY entities.updated DESC';
+      return 'ORDER BY entities.updated DESC, entities.id ASC';
     case 'updated_asc':
-      return 'ORDER BY entities.updated ASC';
+      return 'ORDER BY entities.updated ASC, entities.id ASC';
     case 'created_desc':
-      return 'ORDER BY entities.created DESC';
+      return 'ORDER BY entities.created DESC, entities.id ASC';
     case 'created_asc':
-      return 'ORDER BY entities.created ASC';
+      return 'ORDER BY entities.created ASC, entities.id ASC';
     case 'id':
       return 'ORDER BY entities.id ASC';
+    case 'display_name_asc':
+      // NULLs sort last in BOTH directions (predictable UX: unnamed entities
+      // never appear at the top of the alphabetical list). NOCASE makes the
+      // sort case-insensitive so 'Alice', 'bob', 'Charlie' interleave correctly.
+      // ASCII-only — non-ASCII names sort by byte value (deferred).
+      return 'ORDER BY entities.display_name IS NULL, entities.display_name COLLATE NOCASE ASC, entities.id ASC';
+    case 'display_name_desc':
+      return 'ORDER BY entities.display_name IS NULL, entities.display_name COLLATE NOCASE DESC, entities.id ASC';
   }
 }
 
@@ -109,6 +153,43 @@ export function getBacklinks(
     )
     .all(targetId)
     .map((r) => ({ sourceId: r.source_id, linkKind: r.link_kind }));
+}
+
+/**
+ * Same as `getBacklinks` but JOINs `entities` to include the source entity's
+ * `display_name`. Avoids the N+1 query the SPA would otherwise need to render
+ * friendly entity names. `displayName` is null when the source entity has no
+ * display_name OR when there's no `entities` row for the source_id (a
+ * dangling backlink, theoretically impossible but defensively handled).
+ *
+ * Used by `GET /api/get_backlinks` (Story 2.4) to power the `EntityLink`
+ * primitive's friendly-name rendering.
+ */
+export function getBacklinksWithDisplayNames(
+  idx: IndexDatabase,
+  targetId: string,
+): Array<{ sourceId: string; linkKind: 'explicit' | 'tag_match'; displayName: string | null }> {
+  return idx.db
+    .prepare<
+      [string],
+      {
+        source_id: string;
+        link_kind: 'explicit' | 'tag_match';
+        display_name: string | null;
+      }
+    >(
+      `SELECT b.source_id, b.link_kind, e.display_name
+         FROM entity_backlinks b
+         LEFT JOIN entities e ON b.source_id = e.id
+        WHERE b.target_id = ?
+        ORDER BY b.source_id`,
+    )
+    .all(targetId)
+    .map((r) => ({
+      sourceId: r.source_id,
+      linkKind: r.link_kind,
+      displayName: r.display_name,
+    }));
 }
 
 /**

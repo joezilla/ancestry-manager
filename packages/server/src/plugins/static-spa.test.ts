@@ -1,0 +1,164 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerStaticSpaPlugin } from './static-spa.js';
+import { registerRequestIdPlugin } from './request-id.js';
+
+/**
+ * Tests exercise the REAL `registerStaticSpaPlugin` against a tmpdir-backed
+ * dist fixture (`STATIC_SPA_ROOT` env override). Earlier impl had inline
+ * copies of the plugin's setNotFoundHandler — those tested the test, not
+ * the plugin.
+ */
+describe('static-spa plugin', () => {
+  let app: FastifyInstance;
+  let distRoot: string;
+  let workspaceRoot: string;
+  let envBackup: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    envBackup = { ...process.env };
+    delete process.env.STATIC_SPA_DISABLED;
+    delete process.env.STATIC_SPA_ROOT;
+    delete process.env.STATIC_SPA_REQUIRED;
+    delete process.env.NODE_ENV;
+
+    app = Fastify({ logger: false });
+    workspaceRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-spa-test-'));
+    distRoot = path.join(workspaceRoot, 'dist');
+    await mkdir(distRoot, { recursive: true });
+    await writeFile(
+      path.join(distRoot, 'index.html'),
+      '<!doctype html><title>spa</title><body>SPA</body>',
+      'utf8',
+    );
+    await writeFile(path.join(distRoot, 'real-asset.css'), 'body { color: red; }', 'utf8');
+  });
+
+  afterEach(async () => {
+    process.env = envBackup;
+    await app.close();
+    await rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  describe('disable / skip branches', () => {
+    it('disables when STATIC_SPA_DISABLED=1', async () => {
+      process.env.STATIC_SPA_DISABLED = '1';
+      process.env.STATIC_SPA_ROOT = distRoot;
+      await registerRequestIdPlugin(app);
+      await registerStaticSpaPlugin(app);
+      const response = await app.inject({ method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(404);
+    });
+
+    it('disables when STATIC_SPA_DISABLED accepts truthy strings (true|yes|on, case-insensitive)', async () => {
+      for (const truthy of ['true', 'TRUE', 'yes', 'YES', 'on', 'On']) {
+        process.env.STATIC_SPA_DISABLED = truthy;
+        process.env.STATIC_SPA_ROOT = distRoot;
+        const a = Fastify({ logger: false });
+        await registerRequestIdPlugin(a);
+        await registerStaticSpaPlugin(a);
+        const response = await a.inject({ method: 'GET', url: '/' });
+        expect(response.statusCode).toBe(404);
+        await a.close();
+      }
+    });
+
+    it('disables when NODE_ENV=development', async () => {
+      process.env.NODE_ENV = 'development';
+      process.env.STATIC_SPA_ROOT = distRoot;
+      await registerRequestIdPlugin(app);
+      await registerStaticSpaPlugin(app);
+      const response = await app.inject({ method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('serving (STATIC_SPA_ROOT pointed at fixture dist)', () => {
+    beforeEach(async () => {
+      process.env.STATIC_SPA_ROOT = distRoot;
+      await registerRequestIdPlugin(app);
+      await registerStaticSpaPlugin(app);
+    });
+
+    it('serves index.html at /', async () => {
+      const response = await app.inject({ method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('text/html');
+      expect(response.body).toContain('<title>spa</title>');
+    });
+
+    it('serves a real static asset directly', async () => {
+      const response = await app.inject({ method: 'GET', url: '/real-asset.css' });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('color: red');
+    });
+
+    it('falls back to index.html for a client-side route path (no extension)', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/people/P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('text/html');
+      expect(response.body).toContain('<title>spa</title>');
+    });
+
+    it('F2 fix: returns 404 Problem-Details for asset-shaped misses (.css, .js, .png)', async () => {
+      for (const url of ['/missing.css', '/broken.js', '/no-icon.png']) {
+        const response = await app.inject({ method: 'GET', url });
+        expect(response.statusCode).toBe(404);
+        expect(response.headers['content-type']).toContain('application/problem+json');
+        const body = response.json() as { type: string };
+        expect(body.type).toBe('https://ancestry-manager.dev/errors/not-found');
+      }
+    });
+
+    it('returns Problem-Details JSON for /api/* misses', async () => {
+      const response = await app.inject({ method: 'GET', url: '/api/missing' });
+      expect(response.statusCode).toBe(404);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+      const body = response.json() as { type: string; status: number; instance: string };
+      expect(body.type).toBe('https://ancestry-manager.dev/errors/not-found');
+      expect(body.instance).toMatch(/^request:[0-9A-HJKMNP-TV-Z]{26}$/);
+    });
+
+    it('F4 fix: returns Problem-Details for `/api` exactly (no trailing slash)', async () => {
+      const response = await app.inject({ method: 'GET', url: '/api' });
+      expect(response.statusCode).toBe(404);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+    });
+
+    it('returns Problem-Details for non-GET methods even on non-API paths', async () => {
+      const response = await app.inject({ method: 'POST', url: '/people/P-01' });
+      expect(response.statusCode).toBe(404);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+    });
+  });
+
+  describe('missing-dist behavior', () => {
+    it('warns and continues when dist is missing AND STATIC_SPA_REQUIRED is unset', async () => {
+      process.env.STATIC_SPA_ROOT = path.join(workspaceRoot, 'nope', 'dist');
+      await registerRequestIdPlugin(app);
+      await expect(registerStaticSpaPlugin(app)).resolves.toBeUndefined();
+      const response = await app.inject({ method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(404);
+    });
+
+    it('F5 fix: throws when STATIC_SPA_REQUIRED=1 AND dist is missing', async () => {
+      process.env.STATIC_SPA_ROOT = path.join(workspaceRoot, 'nope', 'dist');
+      process.env.STATIC_SPA_REQUIRED = '1';
+      await registerRequestIdPlugin(app);
+      await expect(registerStaticSpaPlugin(app)).rejects.toThrow(/static-spa: dist root not found/);
+    });
+
+    it('STATIC_SPA_REQUIRED also accepts truthy strings (true|yes|on)', async () => {
+      process.env.STATIC_SPA_ROOT = path.join(workspaceRoot, 'nope', 'dist');
+      process.env.STATIC_SPA_REQUIRED = 'true';
+      await registerRequestIdPlugin(app);
+      await expect(registerStaticSpaPlugin(app)).rejects.toThrow();
+    });
+  });
+});

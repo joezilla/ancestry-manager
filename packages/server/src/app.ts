@@ -3,6 +3,7 @@ import type { ServerContext } from './context.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
 import { registerRequestIdPlugin } from './plugins/request-id.js';
+import { registerStaticSpaPlugin } from './plugins/static-spa.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 
@@ -52,8 +53,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerAllRoutes(app, ctx, registry);
 
-  // TODO(Story 2.1): wire the static-spa plugin to serve packages/web/dist.
-  // Deferred until the web app is bootstrapped.
+  // Story 2.1: SPA must be registered AFTER routes so `/api/*` wins. In dev
+  // mode (NODE_ENV=development) or with STATIC_SPA_DISABLED=1, this is a
+  // no-op — Vite's dev server hosts the SPA separately on port 5173 and
+  // proxies `/api` back to this server.
+  await registerStaticSpaPlugin(app);
 
   return app;
 }

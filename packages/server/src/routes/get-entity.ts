@@ -7,15 +7,11 @@ import {
   isProblemDetails,
 } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-
-const ENTITY_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
-const PREFIX_TO_TYPE: Record<string, 'person' | 'source' | 'artifact' | 'event' | 'place'> = {
-  P: 'person',
-  S: 'source',
-  A: 'artifact',
-  E: 'event',
-  PL: 'place',
-};
+import {
+  ENTITY_ID_PATTERN,
+  ENTITY_ID_PREFIX_HELP,
+  entityTypeFromId,
+} from './id-pattern.js';
 
 interface GetEntityInput {
   id?: string;
@@ -33,11 +29,10 @@ export async function executeGetEntity(
   if (typeof input.id !== 'string' || !ENTITY_ID_PATTERN.test(input.id)) {
     return validationProblem(
       requestId,
-      'get_entity: id must be a valid entity ID (P-, S-, A-, E-, PL- prefix)',
+      `get_entity: id must be a valid entity ID (${ENTITY_ID_PREFIX_HELP})`,
     );
   }
-  const prefix = input.id.split('-', 1)[0];
-  const type = prefix !== undefined ? PREFIX_TO_TYPE[prefix] : undefined;
+  const type = entityTypeFromId(input.id);
   if (!type) {
     return validationProblem(requestId, `get_entity: unknown entity prefix in ${input.id}`);
   }

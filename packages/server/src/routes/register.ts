@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { registerGetEntityRoute } from './get-entity.js';
+import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -9,6 +10,7 @@ import { registerCreateSourceRoute } from './create-source.js';
 import { registerCreateEvidenceRoute } from './create-evidence.js';
 import { registerCreateNoteRoute } from './create-note.js';
 import { registerAttachToEntityRoute } from './attach-to-entity.js';
+import { registerUpdateConclusionRoute } from './update-conclusion.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
 
@@ -24,6 +26,7 @@ export async function registerAllRoutes(
 ): Promise<void> {
   // Reads
   registerGetEntityRoute(app, ctx);
+  registerGetBacklinksRoute(app, ctx);
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
@@ -33,6 +36,7 @@ export async function registerAllRoutes(
   registerCreateEvidenceRoute(app, ctx, registry);
   registerCreateNoteRoute(app, ctx, registry);
   registerAttachToEntityRoute(app, ctx, registry);
+  registerUpdateConclusionRoute(app, ctx, registry);
 
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);

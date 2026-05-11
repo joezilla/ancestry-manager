@@ -35,3 +35,72 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **`rebuild()` crashes on broken symlinks under `staging/`** — Low realistic risk for the single-user system. A try/catch around the per-batch `readdir` would gracefully skip them; defer until we see a real occurrence.
 - **`stagingFilePath` can exceed Windows MAX_PATH** — MVP targets darwin/linux; Windows support is post-MVP. Will revisit when (if) Docker on Windows becomes a deliverable.
 - **`list()` accepts arbitrary `status` strings** — Typos return silent 0 rows. Better enforced at the MCP tool boundary (Story 1.9) where Ajv can validate the enum from the JSON Schema, rather than re-doing the work in the data-access layer.
+
+## Deferred from: code review of 2-2-implement-http-api-client-with-request-id-propagation (2026-05-11)
+
+- **Module-level `warnedMissingResponseHeader` latch leaks across StrictMode/HMR/cross-describe test order** [packages/web/src/api/client.ts:18] — Known design choice; `__resetMissingHeaderWarning` covers tests. Refactor to a Logger instance if it ever bites.
+- **Synthesized Problem-Details `detail` capped at 500 chars with no truncation marker** [packages/web/src/api/client.ts:74] — Minor edge; v0.5 unlikely to hit. Add `... (truncated)` marker if it does.
+- **`vite main.tsx` doesn't keep `createRoot` reference for HMR** [packages/web/src/main.tsx:18-23] — Story 2.1 territory; minor footgun.
+- **`walk()` in `no-direct-fetch.test.ts` could follow symlinks indefinitely** [packages/web/src/api/no-direct-fetch.test.ts:21-35] — `withFileTypes: true` doesn't follow symlinks for `isDirectory()` by default per Node docs; theoretical concern.
+- **3xx redirect handling untested** [packages/web/src/api/client.ts:106] — Localhost-only single-origin in v0.5; redirects shouldn't happen.
+- **TanStack v5 `gcTime` default of 5 min not set explicitly** [packages/web/src/api/query-client.ts:13-19] — `staleTime: 30s` < `gcTime: 5m`, so no infinite-refetch concern. Set explicitly if a future test surfaces drift.
+- **`isProblemDetails` doesn't bound-check `status` or validate `instance` format** [packages/web/src/api/problem-details.ts:30-40] — Matches server-side loose check; consistency over defensiveness.
+- **`use-query-integration.test.tsx` doesn't wrap in `<StrictMode>`** [packages/web/src/api/use-query-integration.test.tsx:18-22] — Tests don't prove double-mount safety. Revisit when first feature `useQuery` hook lands in Story 2.4+.
+- **CRLF injection via response `statusText` / response body into synthesized `detail`** [packages/web/src/api/client.ts:71-77] — Localhost-only single-user defensive concern; pre-existing-shape (server-side has same property).
+- **`ApiOptions.headers` could be a `Headers` instance not just `Record<string, string>`** [packages/web/src/api/client.ts:91] — Partially addressed by the AI-provenance-headers patch; broader Headers-instance support deferable.
+
+## Deferred from: code review of 2-3-build-people-list-page-and-person-detail-page (2026-05-11)
+
+- **Unicode-incorrect `COLLATE NOCASE` collation** [packages/core/src/index-db/query.ts:130-132] — SQLite NOCASE is ASCII-only; non-ASCII names sort wrong. Options: ICU extension (heavy), normalized sort-key column via `Intl.Collator` (cleaner), accept v0.5 limitation. Dedicated story candidate.
+- **`countEntities` + `queryEntities` race possible** [packages/server/src/routes/query.ts:88-95] — Single-user MVP fine; add `BEGIN IMMEDIATE` wrapper when MCP writes start flowing.
+- **`parseFiniteIntInRange` offset bound is MAX_SAFE_INTEGER** [packages/server/src/routes/numeric-input.ts] — Cap to a saner bound when input-validation tightens.
+- **`extractYear` ignores surety='disproven'** [packages/web/src/features/person/format-lifespan.ts] — Surety-aware filter in `pickConclusion` is a refinement for the conflict-display story.
+- **`pickConclusion` "first wins" stability** [packages/web/src/features/person/format-lifespan.ts:34-43] — Add `created` timestamp tie-breaker when surety-aware filter lands.
+- **`FactsPanel.formatValue` no length cap on JSON.stringify** [packages/web/src/features/person/FactsPanel.tsx:24-28] — 200-char cap + truncation marker.
+- **`PersonView` Skeleton CLS / sizing mismatch** [packages/web/src/features/person/PersonView.tsx:40-41] — Tune dimensions to match typical heading content.
+- **`localeCompare` runtime-locale dependence for backlink sort** [packages/web/src/features/person/BacklinksPanel.tsx:60] — ULIDs are ASCII so stable today; pin to `'en'` or use `<`/`>`.
+- **Empty-state copy lacks next-action CTA** [packages/web/src/features/person/PeopleListView.tsx:60-66] — Add link to GEDCOM import when that flow exists (Story 7.7+).
+- **`NotFoundSurface` shows raw ULID with no back-link** [packages/web/src/features/person/PersonView.tsx:76-87] — Add "← Back to People" link.
+- **`usePersonDetail` does not pre-fill via `placeholderData` from the list cache** [packages/web/src/features/person/use-person-detail.ts] — AC4 polish for Story 2.4.
+- **`invalidateQueries` pattern not used after writes** — Once write paths land in Stories 2.4+/Epic 7, mutations must invalidate `['people-list', ...]` to avoid stale-data windows.
+- **`PeopleListError` + `GenericErrorSurface` duplication** — Extract a shared `ApiErrorAlert` in Story 2.4 (where ProblemDetailsDisplay lives).
+- **`BacklinksPanel.sort` not memoized** [packages/web/src/features/person/BacklinksPanel.tsx:54-66] — Wrap in `useMemo` if backlink count climbs above ~100.
+- **`FactsPanel` skeleton widths use awkward arithmetic** [packages/web/src/features/person/FactsPanel.tsx:52] — `50 + ((i * 17) % 35)` produces a 16% bar; replace with `[60, 50, 70, 45]`.
+- **`Pagination shape="rounded"` is the only rounded-style choice in the app** — Theme it once globally.
+- **AC4 NFR2 200ms p95 manual smoke NOT run** — Run against a ≥1000-person real data repo before merging.
+- **AC1 real-data alphabetical-sort manual smoke NOT run** — Same prerequisite.
+
+## Deferred from: code review of 2-4-build-surety-badge-provenance-badge-entitylink-and-problemdetailsdisplay-ui-primitives (2026-05-11)
+
+- **`rebuildIndex` is not fully atomic** [packages/core/src/index-db/rebuild.ts:30-67] — DELETE runs in a transaction but `upsertEntity` calls happen outside any wrapping txn. Transient null-displayName anomaly during rebuild. Defer until perf-or-correctness needs surface.
+- **`deleteEntity` doesn't clean up entity_backlinks where target_id matches** [packages/core/src/index-db/upsert.ts:148] — Inverse of the dangling-source case. Separate story candidate.
+- **`ErrorBoundary.fallback` is `ReactNode` not function-as-child; error data discarded** [packages/web/src/ui/ErrorBoundary.tsx] — Parent can't render error-specific copy. Add `(error) => ReactNode` form when a feature needs it.
+- **`ErrorBoundary` doesn't catch async / event-handler / useEffect errors** — React limitation. Fallback copy could be more accurate.
+- **`SuretyBadge` `negligible` color="default" has poor contrast** [packages/web/src/ui/SuretyBadge.tsx:14] — Borderline WCAG AA; fails in dark theme. Address in v0.5 UX polish.
+- **`describeChild` on non-focusable span not screen-reader-friendly** [packages/web/src/ui/EntityLink.tsx:81-88] — MUI Tooltip needs focusable child for full ARIA wiring. Defer until a11y audit.
+- **`getBacklinksWithDisplayNames` ORDER BY drops entities.id tie-breaker** — Backlinks PK guarantees uniqueness today; asymmetry with `queryEntities` is fragile.
+- **Bundle grew 481→592 kB** — Investigate with `vite build --analyze`.
+- **IconButton in ProblemDetailsDisplay has no aria-controls** [packages/web/src/ui/ProblemDetailsDisplay.tsx:78-89] — Expander button not tied to Collapse region.
+- **`detail.length === 1001` boundary** — Single-char-over truncation feels noisy.
+- **Empty-string `detail` renders empty Typography** — Minor UX gap.
+- **`detail` with many `\n` blows layout vertically** — Add max-height + scroll when it bites.
+- **MuiAlert-color CSS class assertions in tests are brittle (private API)** [packages/web/src/ui/ProblemDetailsDisplay.test.tsx] — Refactor to ARIA when MUI v10 lands.
+- **Stable secondary sort test theoretically flaky** [packages/core/src/index-db/index.test.ts] — Reliable in practice; revisit under CI parallelism.
+- **EntityLink empty/malformed id not tested** — Defensive; server validates before SPA sees it.
+- **ErrorBoundary's dev-only console.error branch not directly tested** — Logic is one line; spec didn't require this test.
+
+## Deferred from: code review of Sprint Batch 2.5+2.6+2.7 (2026-05-11)
+
+- **`pendingMap` lost on page refresh / navigation** [packages/web/src/features/person/FactsPanel.tsx:88] — Story 2.6 v0.5 limitation; full survival requires reading staged markdown payload (Epic 7 review queue).
+- **`parseAgentIdentifier` fragile parsing of `<model>@<version>/<prompt_template_id>`** [packages/web/src/features/person/EvidenceClaim.tsx:121-135] — Made obsolete by fixing the Evidence type mirror to use canonical `created_by`.
+- **`HUMAN_UI_PROVENANCE_HEADERS` exported as a public constant** [packages/web/src/api/entities.ts:75-79] — Becomes unnecessary when Epic 7 refactors the operations layer for native human-vs-agent provenance.
+- **Duplicate `evidence_refs` not deduplicated in render** [packages/web/src/features/person/use-evidence-refs.ts:92-119] — Edge; add `Array.from(new Set(...))` if it bites.
+- **`RecentEdits` Tooltip shows raw ISO timestamp** [packages/web/src/features/dashboard/RecentEdits.tsx:69] — UX polish.
+- **`formatRelativeTime` no defensive bound on extreme clock skew** [packages/web/src/features/dashboard/format-relative-time.ts] — Add "if delta > 100 years, render absolute date" when it bites.
+- **`Provenance` type duplicated across `features/person/types.ts` and `ui/ProvenanceBadge.tsx`** with different optionality — Single-source-of-truth violation; lift to shared location.
+- **`groupByFact` doesn't normalize fact-name variants** (`born` vs `birth`) [packages/web/src/features/person/FactsPanel.tsx:52-69] — Schema permits free-string; address when normalization makes sense.
+- **`Disagreement: N sources` counts Conclusions, not unique Sources** [packages/web/src/features/person/FactsPanel.tsx:131-139] — Copy precision.
+- **`RecentEdits` skeleton widths use `60 - i * 5` arithmetic pattern** [packages/web/src/features/dashboard/RecentEdits.tsx:43] — Story 2.3 carry-over; replace with `[60, 55, 50, 45, 40]` when polishing.
+- **`getPersonById` / `getSourceById` no runtime type guard** [packages/web/src/api/entities.ts:42-55] — Defensive layer for ID-type mismatch when scope allows.
+- **No end-to-end test for `update_conclusion` stage → approve → re-fetch flow** [packages/server/src/routes/update-conclusion.test.ts] — Story 1.8's withTransaction tests cover the framework; add a full integration test when scope allows.
+- **No test for two `preferred: true` Conclusions on the same fact** [packages/web/src/features/person/FactsPanel.tsx:60-67] — Schema permits; UX renders both with "preferred" chip. Document in FR60 conflict-display spec.

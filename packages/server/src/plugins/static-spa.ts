@@ -1,0 +1,129 @@
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { access } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * `static-spa` plugin.
+ *
+ * Serves the Vite-built SPA from `packages/web/dist/` (or `STATIC_SPA_ROOT`)
+ * at the root prefix. Auto-serves `index.html` at `/` via `@fastify/static`.
+ * Any non-`/api/*` GET that doesn't match a static asset falls through to
+ * `index.html` so client-side routing works on hard refresh and direct-URL
+ * loads — React Router takes over once the bundle executes.
+ *
+ * Asset misses (paths with a non-html file extension like `.css`, `.png`,
+ * `.js`) get a real 404 Problem-Details instead of the SPA HTML — so
+ * browsers can detect broken `<link>`/`<img>`/`<script>` references.
+ *
+ * Environment knobs:
+ *   STATIC_SPA_DISABLED   accepts '1'|'true'|'yes'|'on' (case-insensitive)
+ *                         → skip serving entirely
+ *   NODE_ENV=development  → skip serving (Vite handles the SPA on :5173)
+ *   STATIC_SPA_ROOT       → override the dist directory; useful for Docker
+ *                         (where packages/web/dist may live elsewhere) and
+ *                         for tests pointing at a fixture
+ *   STATIC_SPA_REQUIRED   accepts '1'|'true'|'yes'|'on' (case-insensitive)
+ *                         → when set AND dist is missing, throw at boot
+ *                         instead of warning. Production opt-in for
+ *                         fail-loud behavior on misconfigured deploys.
+ */
+
+const ASSET_EXT_PATTERN = /\.[a-z0-9]{1,8}$/i;
+
+function envTruthy(value: string | undefined): boolean {
+  if (typeof value !== 'string') return false;
+  const lower = value.toLowerCase();
+  return lower === '1' || lower === 'true' || lower === 'yes' || lower === 'on';
+}
+
+export async function registerStaticSpaPlugin(app: FastifyInstance): Promise<void> {
+  const disabled =
+    envTruthy(process.env.STATIC_SPA_DISABLED) || process.env.NODE_ENV === 'development';
+
+  if (disabled) {
+    app.log.info({ msg: 'static-spa: disabled (dev mode or STATIC_SPA_DISABLED set)' });
+    return;
+  }
+
+  const distRoot = await resolveDistRoot();
+  if (!distRoot) {
+    const message =
+      'static-spa: dist root not found. Run `pnpm --filter @ancestry-manager/web build`, or set STATIC_SPA_ROOT to point at a valid build.';
+    if (envTruthy(process.env.STATIC_SPA_REQUIRED)) {
+      // Fail loud — production opt-in. Caller's bootstrap catches and exits.
+      throw new Error(message);
+    }
+    app.log.warn({ msg: message });
+    return;
+  }
+
+  app.log.info({ distRoot, msg: 'static-spa: serving SPA from dist root' });
+
+  // Auto-serve index.html at '/' via @fastify/static (the `index` option).
+  // The setNotFoundHandler below handles client-side route paths (non-`/`).
+  await app.register(fastifyStatic, {
+    root: distRoot,
+    prefix: '/',
+    wildcard: false,
+    index: 'index.html',
+  });
+
+  // Fallback: for any unmatched non-API GET to a path that doesn't look like
+  // an asset, serve index.html so React Router can resolve the client-side
+  // route. API misses + asset misses return Problem-Details.
+  app.setNotFoundHandler((request: FastifyRequest, reply: FastifyReply) => {
+    const isApiRoute = request.url === '/api' || request.url.startsWith('/api/');
+    const looksLikeAsset = (() => {
+      // Strip query string + hash before testing extension.
+      const justPath = request.url.split('?', 1)[0]?.split('#', 1)[0] ?? request.url;
+      const m = justPath.match(ASSET_EXT_PATTERN);
+      if (!m) return false;
+      // .html and .htm are legitimate client routes (e.g., a Markdown export
+      // route at `/foo.html` — unlikely but harmless). Treat them as SPA paths.
+      const ext = m[0].toLowerCase();
+      return ext !== '.html' && ext !== '.htm';
+    })();
+
+    if (request.method === 'GET' && !isApiRoute && !looksLikeAsset) {
+      return reply.type('text/html').sendFile('index.html');
+    }
+
+    return reply.status(404).type('application/problem+json').send({
+      type: 'https://ancestry-manager.dev/errors/not-found',
+      title: 'Not found',
+      status: 404,
+      detail: `No route matches ${request.method} ${request.url}`,
+      instance: `request:${request.requestId ?? 'unknown'}`,
+    });
+  });
+}
+
+/**
+ * Resolve the absolute path to the SPA dist directory.
+ *
+ *   1. `STATIC_SPA_ROOT` env override (used by Docker and tests).
+ *   2. Otherwise `packages/web/dist/` relative to this plugin's file location.
+ *      Same relative path works for both `tsx src/index.ts` dev runs and
+ *      `node dist/index.js` production runs (3 levels up to `packages/`,
+ *      then `web/dist`). Mirrors the src/dist disambiguation pattern from
+ *      `packages/core/src/index-db/database.ts`.
+ *
+ * Returns null when the candidate's `index.html` is unreadable.
+ */
+async function resolveDistRoot(): Promise<string | null> {
+  const override = process.env.STATIC_SPA_ROOT;
+  const candidate = override
+    ? path.resolve(override)
+    : (() => {
+        const here = fileURLToPath(import.meta.url);
+        return path.resolve(path.dirname(here), '..', '..', '..', 'web', 'dist');
+      })();
+  try {
+    await access(path.join(candidate, 'index.html'));
+    return candidate;
+  } catch {
+    return null;
+  }
+}

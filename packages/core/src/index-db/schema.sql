@@ -38,6 +38,11 @@ CREATE INDEX IF NOT EXISTS idx_entities_type ON entities (type);
 CREATE INDEX IF NOT EXISTS idx_entities_updated ON entities (updated DESC);
 CREATE INDEX IF NOT EXISTS idx_entities_ancestry ON entities (ancestry_record_id)
   WHERE ancestry_record_id IS NOT NULL;
+-- Story 2.3: supports the People List page's default sort by display_name.
+-- COLLATE NOCASE matches the ORDER BY clause in `queryEntities`'s
+-- display_name_asc / display_name_desc variants so the index is actually hit.
+CREATE INDEX IF NOT EXISTS idx_entities_display_name_nocase
+  ON entities (display_name COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS entity_tags (
   entity_id TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
