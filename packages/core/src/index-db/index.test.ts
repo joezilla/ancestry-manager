@@ -241,6 +241,126 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(tagged.map((r) => r.display_name).sort()).toEqual(['A', 'C']);
   });
 
+  // Story 3.1 D2: source_type + tags surfaced on EntityRow.
+  it('queryEntities returns source_type for Source rows (Story 3.1)', () => {
+    const sourceId = newSourceId();
+    upsertEntity(idx, {
+      type: 'source',
+      filePath: 's-with-type.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: sourceId,
+            type: 'source',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          source_type: 'census',
+          title: '1900 US Census',
+        },
+        body: '',
+      },
+    });
+    const rows = queryEntities(idx, { type: 'source' });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].source_type).toBe('census');
+    expect(rows[0].id).toBe(sourceId);
+  });
+
+  it('queryEntities returns source_type=null for Sources without the field (Story 3.1)', () => {
+    upsertEntity(idx, {
+      type: 'source',
+      filePath: 's-no-type.md',
+      file: {
+        frontmatter: newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        body: '',
+      },
+    });
+    const rows = queryEntities(idx, { type: 'source' });
+    expect(rows[0].source_type).toBeNull();
+  });
+
+  it('queryEntities source_type stays null for non-Source rows (Story 3.1)', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: personFile('Otto') });
+    const rows = queryEntities(idx, { type: 'person' });
+    expect(rows[0].source_type).toBeNull();
+  });
+
+  it('queryEntities returns tags as an array (always present, Story 3.1)', () => {
+    upsertEntity(idx, {
+      type: 'person',
+      filePath: 'p-tagged.md',
+      file: personFile('Tagged', ['census', '1900', 'cologne']),
+    });
+    upsertEntity(idx, { type: 'person', filePath: 'p-bare.md', file: personFile('Bare') });
+    const rows = queryEntities(idx, { type: 'person', orderBy: 'display_name_asc' });
+    const bare = rows.find((r) => r.display_name === 'Bare');
+    const tagged = rows.find((r) => r.display_name === 'Tagged');
+    expect(bare?.tags).toEqual([]);
+    expect(tagged?.tags?.sort()).toEqual(['1900', 'census', 'cologne']);
+  });
+
+  it('getEntityRow includes source_type + tags (Story 3.1)', () => {
+    const sourceId = newSourceId();
+    upsertEntity(idx, {
+      type: 'source',
+      filePath: 's.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: sourceId,
+            type: 'source',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          source_type: 'letter',
+          tags: ['family'],
+        },
+        body: '',
+      },
+    });
+    const row = getEntityRow(idx, sourceId);
+    expect(row?.source_type).toBe('letter');
+    expect(row?.tags).toEqual(['family']);
+  });
+
+  // Story 3.1: source_type column migrates onto pre-existing DBs.
+  it('additive migration adds source_type column to a DB created before the column existed', async () => {
+    const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-migration-'));
+    try {
+      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      // Open once to create the DB at the latest schema, then drop the column
+      // to simulate a pre-Story-3.1 DB shape.
+      const first = await IndexDatabase.open(dbPath);
+      first.db.exec('ALTER TABLE entities DROP COLUMN source_type');
+      const colsAfterDrop = first.db
+        .prepare<[], { name: string }>('PRAGMA table_info(entities)')
+        .all()
+        .map((r) => r.name);
+      expect(colsAfterDrop).not.toContain('source_type');
+      first.close();
+
+      // Reopen: migration must re-add the column.
+      const second = await IndexDatabase.open(dbPath);
+      const colsAfterReopen = second.db
+        .prepare<[], { name: string }>('PRAGMA table_info(entities)')
+        .all()
+        .map((r) => r.name);
+      expect(colsAfterReopen).toContain('source_type');
+      second.close();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('queryEntities orderBy display_name_asc sorts case-insensitively with NULLs last', () => {
     upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Charlie') });
     upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('bob') });

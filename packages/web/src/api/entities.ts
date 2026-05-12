@@ -32,6 +32,48 @@ export function getRecentEdits(limit = 20): Promise<ApiResult<QueryResponse>> {
   return apiGet<QueryResponse>(`/api/query?${params.toString()}`);
 }
 
+/**
+ * Story 3.1 — Paginated Sources list (type='source', default created_desc).
+ *
+ * Mirrors {@link getPeopleList} but defaults the sort to `created_desc` per
+ * AC1: Sources stay sorted by when they were first added regardless of later
+ * edits. The RecentEdits dashboard uses `updated_desc` for a different
+ * concept (most-recently-touched).
+ */
+export interface GetSourcesListArgs {
+  limit?: number;
+  offset?: number;
+  order_by?: 'created_desc' | 'created_asc' | 'updated_desc' | 'updated_asc';
+}
+
+export function getSourcesList(args: GetSourcesListArgs = {}): Promise<ApiResult<QueryResponse>> {
+  const params = new URLSearchParams();
+  params.set('type', 'source');
+  if (args.limit !== undefined) params.set('limit', String(args.limit));
+  if (args.offset !== undefined) params.set('offset', String(args.offset));
+  params.set('order_by', args.order_by ?? 'created_desc');
+  return apiGet<QueryResponse>(`/api/query?${params.toString()}`);
+}
+
+/**
+ * Story 3.1 — URL builder for the binary attachment endpoint.
+ *
+ * Returns the `<img src>` URL for a Source's `image_local_path`. NOT a fetch
+ * — the browser's `<img>` makes the request natively, which preserves
+ * progressive decoding, range requests, and caching. The SPA never reads the
+ * bytes itself.
+ *
+ * Story 3.1 review patch P6: use `encodeURIComponent` directly rather than
+ * `URLSearchParams`. The latter encodes spaces as `+` and leaves literal `+`
+ * unencoded; Fastify's qs parser decodes `+` back to space, so a filename
+ * containing a real `+` round-trips as a space (silent 404). Manual
+ * percent-encoding keeps spaces as `%20` and `+` as `%2B` — both round-trip
+ * to the actual filesystem path.
+ */
+export function getAttachmentUrl(path: string): string {
+  return `/api/attachment?path=${encodeURIComponent(path)}`;
+}
+
 export function getPeopleList(args: GetPeopleListArgs = {}): Promise<ApiResult<QueryResponse>> {
   const params = new URLSearchParams();
   params.set('type', 'person');

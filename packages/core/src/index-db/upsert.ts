@@ -39,13 +39,21 @@ function upsertEntityRow(
   fm: FrontmatterBase,
 ): void {
   const displayName = pickDisplayName(fm);
+  // Story 3.1: surface Source.source_type for list-page rendering. Only Sources
+  // legitimately carry this field; for other entity types we store NULL so the
+  // column stays a `type='source'` projection. The frontmatter index signature
+  // makes the field accessible without a `Record<string, unknown>` cast.
+  const sourceType =
+    type === 'source' && typeof (fm as Record<string, unknown>)['source_type'] === 'string'
+      ? ((fm as Record<string, unknown>)['source_type'] as string)
+      : null;
   const stmt = idx.db.prepare(`
     INSERT INTO entities (
       id, type, schema_version, display_name, visibility,
       created, updated,
       created_by_kind, created_by_agent, updated_by_kind, updated_by_agent,
-      ancestry_record_id, file_path
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ancestry_record_id, file_path, source_type
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET
       type = excluded.type,
       schema_version = excluded.schema_version,
@@ -55,7 +63,8 @@ function upsertEntityRow(
       updated_by_kind = excluded.updated_by_kind,
       updated_by_agent = excluded.updated_by_agent,
       ancestry_record_id = excluded.ancestry_record_id,
-      file_path = excluded.file_path
+      file_path = excluded.file_path,
+      source_type = excluded.source_type
   `);
   stmt.run(
     fm.id,
@@ -71,6 +80,7 @@ function upsertEntityRow(
     serializeAgent(fm.updated_by),
     typeof fm.ancestry_record_id === 'string' ? fm.ancestry_record_id : null,
     filePath,
+    sourceType,
   );
 }
 

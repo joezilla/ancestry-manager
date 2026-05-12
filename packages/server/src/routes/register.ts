@@ -6,6 +6,7 @@ import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
+import { registerAttachmentRoute } from './attachment.js';
 import { registerCreateSourceRoute } from './create-source.js';
 import { registerCreateEvidenceRoute } from './create-evidence.js';
 import { registerCreateNoteRoute } from './create-note.js';
@@ -30,6 +31,7 @@ export async function registerAllRoutes(
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
+  registerAttachmentRoute(app, ctx);
 
   // Writes (use the registry to find operation handlers)
   registerCreateSourceRoute(app, ctx, registry);

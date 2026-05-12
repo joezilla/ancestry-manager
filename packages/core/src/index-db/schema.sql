@@ -32,7 +32,11 @@ CREATE TABLE IF NOT EXISTS entities (
   updated_by_kind TEXT NOT NULL,
   updated_by_agent TEXT,
   ancestry_record_id TEXT,                -- Original Ancestry @I...@ for re-reconciliation (FR31)
-  file_path TEXT NOT NULL                 -- Relative to data repo root
+  file_path TEXT NOT NULL,                -- Relative to data repo root
+  -- Story 3.1: per-type denormalized column. Only populated when type='source'
+  -- (Source.frontmatter.source_type). Nullable because non-Source entities and
+  -- legacy Sources without the field both legitimately have no value here.
+  source_type TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_entities_type ON entities (type);
 CREATE INDEX IF NOT EXISTS idx_entities_updated ON entities (updated DESC);

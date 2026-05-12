@@ -78,9 +78,63 @@ export interface Evidence {
 }
 
 /**
- * Source frontmatter — only the fields Story 2.5 reads. Full Source schema
- * is in `packages/schema/spec/json-schema/source.schema.json` (Epic 3 ships
- * the full Source detail page).
+ * Region — a bounding box (or polygon) on a Source image, optionally carrying
+ * a transcription, claim, or note attachment. Mirrors
+ * `packages/schema/spec/json-schema/region.schema.json` exactly.
+ *
+ * Story 3.1 reads (`regions?: Region[]` on SourceFrontmatter); Story 3.2 lights
+ * up Annotorious to draw + edit them. The type lives here (next to
+ * SourceFrontmatter) because both source and person features will consume it.
+ */
+export interface RegionRectangle {
+  kind: 'rectangle';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface RegionPolygon {
+  kind: 'polygon';
+  points: Array<{ x: number; y: number }>;
+}
+
+export type RegionShape = RegionRectangle | RegionPolygon;
+
+export type RegionAttachment =
+  | { kind: 'transcription'; text: string; language?: string }
+  | { kind: 'claim'; evidence_id: string }
+  | { kind: 'note'; text: string };
+
+export interface Region {
+  id: string; // REG-<ULID>
+  shape: RegionShape;
+  attachment?: RegionAttachment;
+  created: string;
+  created_by: Provenance;
+}
+
+/**
+ * EXIF metadata captured at inbox ingest. All fields optional. Schema lives
+ * in source.schema.json and permits additional properties for forward
+ * compatibility — mirror that with an index signature.
+ */
+export interface SourceExif {
+  datetime_original?: string;
+  gps_latitude?: number;
+  gps_longitude?: number;
+  make?: string;
+  model?: string;
+  iso_speed?: number;
+  focal_length_mm?: number;
+  [key: string]: unknown;
+}
+
+/**
+ * Source frontmatter. Mirrors `packages/schema/spec/json-schema/source.schema.json`
+ * (the full Source surface — Story 3.1 expanded what Story 2.5 stubbed). Schema
+ * is allOf with frontmatter-base — visibility/created/updated/created_by/etc.
+ * come from the base; this interface lists Source-specific fields explicitly.
  */
 export interface SourceFrontmatter {
   id: string;
@@ -89,7 +143,22 @@ export interface SourceFrontmatter {
   display_name?: string;
   title?: string;
   source_type?: string;
+  /**
+   * Recorder, photographer, or creating institution. May be a Person ID in the
+   * `[[person:P-...]]` form or free text — the UI must detect both shapes.
+   */
+  author?: string;
+  date_published?: DateValue;
+  repository?: string;
+  /** Relative path inside the data repo to a locally-stored image. */
+  image_local_path?: string;
+  /** URL of an externally-hosted image (e.g., Ancestry-hosted source). */
+  external_image_url?: string;
+  exif?: SourceExif;
+  regions?: Region[];
   evidence?: Evidence[];
+  ancestry_source_id?: string;
+  tags?: string[];
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;
@@ -147,6 +216,17 @@ export interface EntityRow {
   updated_by_agent: string | null;
   ancestry_record_id: string | null;
   file_path: string;
+  /**
+   * Story 3.1: denormalized from `Source.frontmatter.source_type`. Always null
+   * for non-Source rows; null for Sources captured before the field existed.
+   */
+  source_type: string | null;
+  /**
+   * Story 3.1: tags array, aggregated from the SQLite `entity_tags` table.
+   * Always a real array (empty when entity has no tags) — SPA code does not
+   * branch on `tags ?? []`.
+   */
+  tags: string[];
 }
 
 export interface QueryResponse {

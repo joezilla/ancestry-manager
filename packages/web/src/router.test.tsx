@@ -37,10 +37,36 @@ beforeEach(() => {
       return Promise.resolve(jsonResponse({ rows: [], total: 0 }));
     }
     if (url.startsWith('/api/get_entity')) {
+      // Story 3.1: differentiate by id prefix so SourceView gets a
+      // source-shaped frontmatter (with title) and PersonView gets a
+      // person-shaped one (with display_name). Both routes hit the same
+      // endpoint but parse the response differently.
+      // P15: anchor to `?id=` or `&id=` so the regex doesn't match an
+      // unrelated `xxx_id=…` substring that may appear in future query params.
+      const idMatch = /[?&]id=((?:P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26})/.exec(url);
+      const id = idMatch?.[1] ?? 'P-01HXROUTE0TEST0000000000000';
+      if (id.startsWith('S-')) {
+        return Promise.resolve(
+          jsonResponse({
+            frontmatter: {
+              id,
+              type: 'source',
+              schema_version: 1,
+              title: 'Router Test Source',
+              visibility: 'private',
+              created: '2026-05-01T00:00:00.000Z',
+              updated: '2026-05-01T00:00:00.000Z',
+              created_by_kind: 'human',
+              created_by_agent: null,
+            },
+            body: '',
+          }),
+        );
+      }
       return Promise.resolve(
         jsonResponse({
           frontmatter: {
-            id: 'P-01HXROUTE0TEST0000000000000',
+            id,
             type: 'person',
             display_name: 'Router Test Person',
           },
@@ -66,8 +92,9 @@ const ROUTES: Array<{ path: string; expectedHeading: string }> = [
   // /people and /people/:id covered separately below — PersonView's heading is
   // dynamic on the loaded display_name, so the placeholder-shape assertion
   // doesn't apply anymore.
-  { path: '/sources', expectedHeading: 'Sources' },
-  { path: '/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA0Y', expectedHeading: 'Source — S-01HX5K3J9P0E2VKQ8M2NWNZA0Y' },
+  // /sources covered separately below — Story 3.1 promoted SourcesListView
+  // (h2 "Sources") and SourceView (h1 dynamic title). The placeholder-shape
+  // assertion no longer applies to /sources/:id.
   { path: '/places/PL-01HX5K3J9P0E2VKQ8M2NWNZA0Z', expectedHeading: 'Place — PL-01HX5K3J9P0E2VKQ8M2NWNZA0Z' },
   { path: '/artifacts/A-01HX5K3J9P0E2VKQ8M2NWNZA01', expectedHeading: 'Artifact — A-01HX5K3J9P0E2VKQ8M2NWNZA01' },
   { path: '/review-queue', expectedHeading: 'Review queue' },
@@ -98,6 +125,20 @@ describe('router', () => {
   it('resolves /people → PeopleListView (renders the People h2 heading)', () => {
     renderAt('/people');
     expect(screen.getByRole('heading', { level: 2, name: 'People' })).toBeDefined();
+  });
+
+  it('resolves /sources → SourcesListView (renders the Sources h2 heading)', () => {
+    renderAt('/sources');
+    expect(screen.getByRole('heading', { level: 2, name: 'Sources' })).toBeDefined();
+  });
+
+  it('resolves /sources/:id → SourceView (fires both the entity AND backlinks fetches with the correct id)', () => {
+    renderAt('/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA0Y');
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => c[0] as string,
+    );
+    expect(calls.some((u) => u.includes('/api/get_entity?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+    expect(calls.some((u) => u.includes('/api/get_backlinks?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
   });
 
   it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', () => {

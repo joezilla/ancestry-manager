@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveStagedWrite,
+  getAttachmentUrl,
   getBacklinks,
   getPeopleList,
   getPersonById,
   getRecentEdits,
   getSourceById,
+  getSourcesList,
   rejectStagedWrite,
   updateConclusion,
   HUMAN_UI_PROVENANCE_HEADERS,
@@ -167,6 +169,43 @@ describe('api/entities typed wrappers', () => {
     await getRecentEdits(50);
     const url = fetchSpy.mock.calls[0]?.[0] as string;
     expect(url).toContain('limit=50');
+  });
+
+  // ── Story 3.1 — Sources list + attachment URL builder ──
+
+  it('getSourcesList defaults to type=source + created_desc + uses /api/query', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ rows: [], total: 0 }, { 'x-request-id': newRequestId() }),
+    );
+    await getSourcesList({ limit: 50, offset: 0 });
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toContain('/api/query?');
+    expect(url).toContain('type=source');
+    expect(url).toContain('limit=50');
+    expect(url).toContain('offset=0');
+    expect(url).toContain('order_by=created_desc');
+  });
+
+  it('getSourcesList honors caller-provided order_by', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ rows: [], total: 0 }, { 'x-request-id': newRequestId() }),
+    );
+    await getSourcesList({ order_by: 'updated_desc' });
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toContain('order_by=updated_desc');
+    expect(url).not.toContain('order_by=created_desc');
+  });
+
+  it('getAttachmentUrl percent-encodes the path argument (P6: spaces as %20, + as %2B)', () => {
+    expect(getAttachmentUrl('attachments/img/test.jpg')).toBe(
+      '/api/attachment?path=attachments%2Fimg%2Ftest.jpg',
+    );
+    // Spaces must NOT collapse to `+` (qs would decode that back to space and
+    // a filename containing a literal `+` would silently 404 server-side).
+    expect(getAttachmentUrl('attachments/2026 trip/p 1.jpg')).toContain('%20');
+    expect(getAttachmentUrl('attachments/2026 trip/p 1.jpg')).not.toContain('+');
+    // Literal `+` characters in the filename round-trip correctly.
+    expect(getAttachmentUrl('attachments/c++_notes.jpg')).toContain('c%2B%2B_notes');
   });
 
   it('rejectStagedWrite posts to /api/reject_staged_write', async () => {

@@ -39,6 +39,7 @@ export class IndexDatabase {
 
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
+    applyAdditiveMigrations(db);
 
     return new IndexDatabase(db);
   }
@@ -49,6 +50,7 @@ export class IndexDatabase {
     db.pragma('foreign_keys = ON');
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
+    applyAdditiveMigrations(db);
     return new IndexDatabase(db);
   }
 
@@ -72,6 +74,29 @@ export class IndexDatabase {
  */
 export function indexDatabasePath(dataRepoRoot: string): string {
   return path.join(dataRepoRoot, '.ancestry-manager-state', 'index.db');
+}
+
+/**
+ * Apply additive schema migrations on open. SQLite's `ALTER TABLE ADD COLUMN`
+ * is idempotency-unfriendly (errors if the column exists), so we detect
+ * missing columns via `PRAGMA table_info` and only ALTER what's absent. Safe
+ * for both fresh DBs (schema.sql already declared the column → no-op) and
+ * existing DBs predating the migration.
+ *
+ * Add new migrations here as additive-only schema changes ship. Non-additive
+ * changes (column type change, rename, drop) require a real migration story.
+ */
+function applyAdditiveMigrations(db: DatabaseType): void {
+  const entityCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(entities)')
+    .all()
+    .map((r) => r.name);
+
+  // Story 3.1: surface Source.source_type as a denormalized column for list-
+  // page rendering without re-reading every markdown file.
+  if (!entityCols.includes('source_type')) {
+    db.exec('ALTER TABLE entities ADD COLUMN source_type TEXT');
+  }
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

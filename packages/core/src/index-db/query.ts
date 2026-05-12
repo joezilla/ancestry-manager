@@ -2,7 +2,12 @@ import type { IndexDatabase } from './database.js';
 import type { EntityType } from '../types/id.js';
 
 /**
- * Row returned by the entities table. Mirrors the columns in schema.sql.
+ * Row returned by the entities table. Mirrors the columns in schema.sql plus
+ * two Story 3.1 additions surfaced via JOIN/projection — `source_type` (only
+ * non-null for `type='source'`) and `tags` (aggregated from `entity_tags`).
+ *
+ * `tags` is always a real array — never null — so SPA code never branches on
+ * the empty case for chip-rendering.
  */
 export interface EntityRow {
   id: string;
@@ -18,15 +23,76 @@ export interface EntityRow {
   updated_by_agent: string | null;
   ancestry_record_id: string | null;
   file_path: string;
+  source_type: string | null;
+  tags: string[];
+}
+
+/** Raw row shape as SQLite returns it — tags arrive as a JSON string. */
+interface RawEntityRow {
+  id: string;
+  type: EntityType;
+  schema_version: number;
+  display_name: string | null;
+  visibility: 'private' | 'family_only' | 'public';
+  created: string;
+  updated: string;
+  created_by_kind: 'human' | 'agent';
+  created_by_agent: string | null;
+  updated_by_kind: 'human' | 'agent';
+  updated_by_agent: string | null;
+  ancestry_record_id: string | null;
+  file_path: string;
+  source_type: string | null;
+  /** JSON-encoded `string[]` from `json_group_array`, or null when no tags. */
+  tags_json: string | null;
 }
 
 /**
- * Fetch a single entity row by stable ID.
+ * Story 3.1: shared SELECT clause + LEFT JOIN that aggregates per-entity tags
+ * into a JSON array. SQLite's `json_group_array` is FTS5/JSON1-built-in (the
+ * extension is enabled by default in better-sqlite3 builds we ship). Returning
+ * an aggregate column from a non-grouped SELECT requires `GROUP BY entities.id`
+ * — included below.
+ */
+const SELECT_WITH_TAGS = `
+  SELECT
+    entities.id, entities.type, entities.schema_version, entities.display_name,
+    entities.visibility, entities.created, entities.updated,
+    entities.created_by_kind, entities.created_by_agent,
+    entities.updated_by_kind, entities.updated_by_agent,
+    entities.ancestry_record_id, entities.file_path, entities.source_type,
+    json_group_array(entity_tags.tag) FILTER (WHERE entity_tags.tag IS NOT NULL) AS tags_json
+  FROM entities
+  LEFT JOIN entity_tags ON entity_tags.entity_id = entities.id
+`;
+
+/** Decode the raw row's `tags_json` string into a real `EntityRow`. */
+function decodeRow(raw: RawEntityRow): EntityRow {
+  let tags: string[] = [];
+  if (raw.tags_json !== null) {
+    try {
+      const parsed: unknown = JSON.parse(raw.tags_json);
+      if (Array.isArray(parsed)) {
+        tags = parsed.filter((t): t is string => typeof t === 'string');
+      }
+    } catch {
+      // FILTER (WHERE …) excludes NULLs; a literal "[]" string is the
+      // expected no-tags shape and parses cleanly. Anything malformed here
+      // means the DB is corrupt; treat as empty rather than fail-the-query.
+    }
+  }
+  const { tags_json: _drop, ...rest } = raw;
+  return { ...rest, tags };
+}
+
+/**
+ * Fetch a single entity row by stable ID. Includes `source_type` and `tags`.
  */
 export function getEntityRow(idx: IndexDatabase, id: string): EntityRow | undefined {
-  return idx.db
-    .prepare<[string], EntityRow>('SELECT * FROM entities WHERE id = ?')
+  const raw = idx.db
+    .prepare<[string], RawEntityRow>(`${SELECT_WITH_TAGS} WHERE entities.id = ? GROUP BY entities.id`)
     .get(id);
+  return raw ? decodeRow(raw) : undefined;
 }
 
 export type QueryOrderBy =
@@ -96,8 +162,14 @@ export function queryEntities(idx: IndexDatabase, filter: QueryFilter = {}): Ent
   const limit = filter.limit !== undefined ? `LIMIT ${Math.floor(filter.limit)}` : 'LIMIT 200';
   const offset = filter.offset !== undefined ? `OFFSET ${Math.floor(filter.offset)}` : '';
 
-  const sql = `SELECT * FROM entities ${where} ${order} ${limit} ${offset}`;
-  return idx.db.prepare<unknown[], EntityRow>(sql).all(...params);
+  // Story 3.1: SELECT_WITH_TAGS joins entity_tags via LEFT JOIN + json_group_array.
+  // The GROUP BY collapses the join rows back to one per entity. The ORDER BY
+  // applies AFTER aggregation (correct for our pagination).
+  const sql = `${SELECT_WITH_TAGS} ${where} GROUP BY entities.id ${order} ${limit} ${offset}`;
+  return idx.db
+    .prepare<unknown[], RawEntityRow>(sql)
+    .all(...params)
+    .map(decodeRow);
 }
 
 /**

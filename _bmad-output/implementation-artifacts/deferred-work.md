@@ -2,6 +2,19 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of story 3-1-build-source-list-page-and-source-detail-page (2026-05-12)
+
+- **W1: No rate-limit or HTTP Range support on `/api/attachment`** — DoS surface for multi-tenant; out of v0.5 scope (single-user local-host). Revisit when v1.0 LAN-share or Docker mode lands.
+- **W2: stat-on-every-attachment-request perf** — bounded by 5-min browser cache; not a hot path until a PDF viewer or repeated re-fetch pattern emerges.
+- **W3: Unicode NFC/NFD cross-platform path mismatch on macOS** — real but unlikely for single-user; document the constraint in `attachment.ts` header rather than normalize on the read path.
+- **W4: `useEffect` redirect race on `totalPages` flip in SourcesListView** — mirrors PeopleListView's same pattern; revisit when refactoring pagination.
+- **W5: Date tooltip exposes raw ISO instead of localized** — `SourcesListView` + `RecentEdits` share this pattern; project-wide cleanup, not a Story 3.1 concern.
+- **W6: `getSourcesList` no client-side `limit`/`offset` validation** — server catches; only fires for programmer-bugs.
+- **W7: `useSourceDetail` `id!` non-null assertions** — works with TanStack Query v5's `enabled`-gate behavior; revisit if behavior changes in a future major.
+- **W8: `attachment.test.ts` x-request-id echo doesn't cover invalid id** — request-id plugin is tested elsewhere; minor coverage gap.
+- **W9: `summarizePage` end miscompute on stale `total`** — edge case that resolves on next refetch.
+- **W10: `'source', id` query-key shared with `useEvidenceRefs`** — intentional dedup today; document via P9 `SOURCE_QUERY_KEYS` helper when source writes land (Story 3.3+).
+
 ## Deferred from: code review of story 1-10-clear-v01-two-path-acceptance-gate (2026-05-11)
 
 - **AC1 wording: roundtrip report in same git commit as import/export.** Spec said "same commit" but implementation produces 3 commits (import, export, roundtrip-report — each owning one logical artifact). Resolved via option 1: accept the 3-commit shape and amend AC1's literal wording. Rationale: cleaner audit-trail granularity, consistent with Story 1.7's pattern that parser/emitter own their own commits.
