@@ -258,17 +258,19 @@ export interface CustodyChainEntry {
   id: string;
   kind: CustodyChainKind;
   surety: Surety;
-  person_id?: string;
-  person_name_freeform?: string;
-  from?: DateValue;
-  to?: DateValue;
-  evidence_refs?: string[];
-  photos?: string[];
-  acquisition?: {
-    method?: 'gift' | 'inheritance' | 'purchase' | 'found' | 'made' | 'loan' | 'unknown';
-    from_person_id?: string;
-    backstory?: string;
-  };
+  person_id?: string | undefined;
+  person_name_freeform?: string | undefined;
+  from?: DateValue | undefined;
+  to?: DateValue | undefined;
+  evidence_refs?: string[] | undefined;
+  photos?: string[] | undefined;
+  acquisition?:
+    | {
+        method?: 'gift' | 'inheritance' | 'purchase' | 'found' | 'made' | 'loan' | 'unknown';
+        from_person_id?: string;
+        backstory?: string;
+      }
+    | undefined;
   created: string;
   created_by: Provenance;
 }
@@ -286,12 +288,12 @@ export type AcquisitionMethod =
 export interface AcquisitionRecord {
   id: string;
   method: AcquisitionMethod;
-  from_person_id?: string;
-  date?: DateValue;
-  location?: string;
-  price?: string;
-  backstory?: string;
-  custody_chain_link?: string;
+  from_person_id?: string | undefined;
+  date?: DateValue | undefined;
+  location?: string | undefined;
+  price?: string | undefined;
+  backstory?: string | undefined;
+  custody_chain_link?: string | undefined;
   created: string;
   created_by: Provenance;
 }

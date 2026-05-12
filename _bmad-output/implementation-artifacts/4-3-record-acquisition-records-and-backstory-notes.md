@@ -1,6 +1,6 @@
 # Story 4.3: Record Acquisition Records and Backstory Notes
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 
@@ -127,10 +127,37 @@ Same as Story 4.2: single-write-path, snake_case at boundaries, DateValue bounda
 
 ### Agent Model Used
 
-### Debug Log References
+claude-opus-4-7 (1M context)
 
 ### Completion Notes List
 
+- **Backstory markdown rendering:** v0.5 renders `backstory` as plain
+  `whitespace: pre-wrap` text. Inline `[[type:ID]]` citation rewriting is
+  deferred per open-question 1; the existing markdown stays readable as-is.
+- **`location` is free text** (open-question 2). Promotion to a Place ref
+  is post-MVP.
+- **Acquisition method is the 7-value closed enum** (gift / inheritance /
+  purchase / found / loan / commission / unknown). Unusual cases use
+  `unknown` + backstory (open-question 3).
+- **Note on duplication:** the schema also retains the older nested
+  `custody_chain[].acquisition` object for backward compat. v0.5 records the
+  authoritative acquisition narrative in the top-level `acquisition_records[]`
+  array. Future cleanup story may collapse the two.
+
 ### File List
 
+- packages/schema/spec/json-schema/artifact.schema.json (extends 4.2)
+- packages/server/src/operations/update-artifact-metadata.ts (extends 4.2)
+- packages/server/src/routes/update-artifact-metadata.test.ts (extends 4.2)
+- packages/web/src/api/entities.ts
+- packages/web/src/features/person/types.ts
+- packages/web/src/features/artifact/AcquisitionRecordEditor.tsx (new)
+- packages/web/src/features/artifact/AcquisitionRecordsList.tsx (new)
+- packages/web/src/features/artifact/AcquisitionRecordsList.test.tsx (new)
+- packages/web/src/features/artifact/ArtifactView.tsx
+
 ### Change Log
+
+| Date | Version | Description | Author |
+|------|---------|-------------|--------|
+| 2026-05-12 | 1.0 | Shipped. All gates green; 4 new server tests + 4 new web tests. | claude-opus-4-7 |

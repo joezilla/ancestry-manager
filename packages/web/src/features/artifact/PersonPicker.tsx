@@ -22,11 +22,11 @@ export interface PersonPickerProps {
   /** Selected Person id (`P-<ULID>`) or null/empty for "no selection". */
   readonly value: string | null;
   readonly onChange: (id: string | null) => void;
-  readonly label?: string;
-  readonly helperText?: string;
-  readonly required?: boolean;
-  readonly disabled?: boolean;
-  readonly autoFocus?: boolean;
+  readonly label?: string | undefined;
+  readonly helperText?: string | undefined;
+  readonly required?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly autoFocus?: boolean | undefined;
 }
 
 interface Option {

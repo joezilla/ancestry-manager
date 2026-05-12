@@ -433,6 +433,10 @@ export type ArtifactMetadataPatch = {
   tags?: string[];
   visibility?: 'private' | 'family_only' | 'public';
   condition_notes?: string;
+  // Story 4.2 — full-array replace.
+  custody_chain?: import('../features/person/types').CustodyChainEntry[];
+  // Story 4.3 — full-array replace.
+  acquisition_records?: import('../features/person/types').AcquisitionRecord[];
 };
 
 export interface UpdateArtifactMetadataArgs {

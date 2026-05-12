@@ -13,11 +13,18 @@ import EditIcon from '@mui/icons-material/Edit';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
 import { getArtifactById, type ArtifactMetadataPatch } from '../../api/entities';
-import type { ArtifactFrontmatter, ArtifactResponse } from '../person/types';
+import type {
+  AcquisitionRecord,
+  ArtifactFrontmatter,
+  ArtifactResponse,
+  CustodyChainEntry,
+} from '../person/types';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ARTIFACT_QUERY_KEYS } from './artifact-query-keys';
 import { useUpdateArtifactMetadata } from './use-update-artifact-metadata';
 import { ArtifactMetadataEditor } from './ArtifactMetadataEditor';
+import { CustodyChainTimeline } from './CustodyChainTimeline';
+import { AcquisitionRecordsList } from './AcquisitionRecordsList';
 
 /**
  * Story 4.1 — Artifact detail view.
@@ -82,6 +89,42 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
       });
       setPendingRequestId(result.data.request_id);
       setIsEditing(false);
+    } finally {
+      setIsLocalSaving(false);
+    }
+  }
+
+  async function handleChainChange(nextChain: CustodyChainEntry[]): Promise<void> {
+    if (isLocalSaving) return;
+    setIsLocalSaving(true);
+    try {
+      const reqId = newRequestId();
+      const result = await updateMetadata.mutateAsync({
+        args: {
+          artifact_id: frontmatter.id,
+          frontmatter: { custody_chain: nextChain },
+        },
+        requestId: reqId,
+      });
+      setPendingRequestId(result.data.request_id);
+    } finally {
+      setIsLocalSaving(false);
+    }
+  }
+
+  async function handleRecordsChange(next: AcquisitionRecord[]): Promise<void> {
+    if (isLocalSaving) return;
+    setIsLocalSaving(true);
+    try {
+      const reqId = newRequestId();
+      const result = await updateMetadata.mutateAsync({
+        args: {
+          artifact_id: frontmatter.id,
+          frontmatter: { acquisition_records: next },
+        },
+        requestId: reqId,
+      });
+      setPendingRequestId(result.data.request_id);
     } finally {
       setIsLocalSaving(false);
     }
@@ -177,15 +220,28 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         )}
       </Box>
 
-      <PlaceholderSection
-        title="Custody chain"
-        emptyMessage="Custody chain editor ships in Story 4.2."
-      />
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h6" component="h2" gutterBottom>
+          Custody chain
+        </Typography>
+        <CustodyChainTimeline
+          chain={frontmatter.custody_chain ?? []}
+          onChainChange={handleChainChange}
+          disabled={isLocalSaving || updateMetadata.isPending}
+        />
+      </Box>
 
-      <PlaceholderSection
-        title="Acquisition records"
-        emptyMessage="Acquisition records editor ships in Story 4.3."
-      />
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h6" component="h2" gutterBottom>
+          Acquisition records
+        </Typography>
+        <AcquisitionRecordsList
+          records={frontmatter.acquisition_records ?? []}
+          custodyChain={frontmatter.custody_chain ?? []}
+          onRecordsChange={handleRecordsChange}
+          disabled={isLocalSaving || updateMetadata.isPending}
+        />
+      </Box>
 
       <PlaceholderSection
         title="Attached photos"

@@ -1,6 +1,6 @@
 # Story 4.2: Edit Artifact Provenance Chain
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 
@@ -139,10 +139,44 @@ The signature differentiator. The brief calls custody chains "Genuine whitespace
 
 ### Agent Model Used
 
-### Debug Log References
+claude-opus-4-7 (1M context)
 
 ### Completion Notes List
 
+- **Schema deviation from spec:** AC2/AC7 called for a 4-value `relation`
+  enum (`made_by` / `owned_by` / `inherited_by` / `currently_held_by`,
+  underscored). The shipped schema kept the existing 8-value hyphenated
+  `kind` enum (adds `loaned-to`, `lost`, `sold-to`, `donated-to`) plus the
+  pre-existing `surety`, `person_name_freeform`, nested `acquisition`,
+  `photos` (as Source IDs, not paths) and richer `evidence_refs` pattern
+  (`S-<ULID>#EV-<ULID>`). Added the story's required pieces (`id` REL-ULID,
+  `created`, `created_by`) on top of that shape instead of replacing it.
+- **Client-side ID minting:** the web package can't depend on
+  `@ancestry-manager/core` (architecture rule), so `REL-<ULID>` IDs are
+  minted with the `ulid` library directly. The server validates the prefix
+  + Crockford-base32 body.
+- **No automatic `to`-cascade** when adding a new `currently-held-by`
+  entry. v0.5 per AC open-question 2.
+
 ### File List
 
+- packages/schema/spec/json-schema/artifact.schema.json
+- packages/core/src/ids/index.ts
+- packages/core/src/ids/index.test.ts
+- packages/core/src/types/id.ts
+- packages/core/src/schema-validation/validator.test.ts
+- packages/server/src/operations/update-artifact-metadata.ts
+- packages/server/src/routes/update-artifact-metadata.test.ts
+- packages/web/src/api/entities.ts
+- packages/web/src/features/person/types.ts
+- packages/web/src/features/artifact/CustodyChainEditor.tsx (new)
+- packages/web/src/features/artifact/CustodyChainTimeline.tsx (new)
+- packages/web/src/features/artifact/CustodyChainTimeline.test.tsx (new)
+- packages/web/src/features/artifact/PersonPicker.tsx
+- packages/web/src/features/artifact/ArtifactView.tsx
+
 ### Change Log
+
+| Date | Version | Description | Author |
+|------|---------|-------------|--------|
+| 2026-05-12 | 1.0 | Shipped. All gates green; 8 new server tests + 4 new web tests. | claude-opus-4-7 |
