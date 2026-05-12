@@ -67,6 +67,10 @@
         "ancestry_source_id": {
           "type": "string",
           "description": "Original Ancestry.com source ID preserved on GEDCOM 5.5.1 import for re-reconciliation (FR31)."
+        },
+        "retained_without_transcription": {
+          "type": "boolean",
+          "description": "Story 3.4: explicit flag that this Source is intentionally kept without a transcription. Distinguishes 'curated' from 'abandoned' — FR18 permits Sources without transcription, but lets the user opt-in to that state rather than inferring it from absence."
         }
       }
     }

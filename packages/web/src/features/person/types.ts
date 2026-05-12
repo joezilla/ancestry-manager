@@ -159,6 +159,13 @@ export interface SourceFrontmatter {
   evidence?: Evidence[];
   ancestry_source_id?: string;
   tags?: string[];
+  /**
+   * Story 3.4 — explicit "intentionally retained without a transcription" flag.
+   * Distinguishes "curated" Sources (`true`) from "abandoned/untouched"
+   * Sources (absent/`false`). UI surfaces it as a switch in the metadata
+   * editor; query/dashboard surfaces use it to triage what still needs work.
+   */
+  retained_without_transcription?: boolean;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;
@@ -169,6 +176,133 @@ export interface SourceFrontmatter {
 
 export interface SourceResponse {
   frontmatter: SourceFrontmatter;
+  body: string;
+}
+
+/**
+ * Story 5.1 — Place name-history entry. Mirrors `place.schema.json` (names[]).
+ * The DateValue fields define the *temporal validity* of the name; an entry
+ * with both undefined applies "forever". Evidence refs cite Sources/Evidence
+ * that justify the name (composite `S-<ULID>#EV-<ULID>` form).
+ */
+export interface PlaceNameEntry {
+  name: string;
+  language?: string;
+  from?: DateValue;
+  to?: DateValue;
+  evidence_refs?: string[];
+}
+
+/**
+ * Story 5.1 — Place hierarchy entry. Each entry pins this Place as a child of
+ * `parent_id` for the bounded time window (or "forever" when both bounds are
+ * absent). Cycles must be prevented at the editor; the server has no graph
+ * validator yet.
+ */
+export interface PlaceHierarchyEntry {
+  parent_id: string;
+  from?: DateValue;
+  to?: DateValue;
+  evidence_refs?: string[];
+}
+
+/**
+ * Story 5.1 — Place frontmatter. Mirrors `place.schema.json`. Only fields the
+ * SPA needs are listed explicitly; the index signature catches extras (the
+ * schema permits `additionalProperties: true` at the base via allOf).
+ */
+export interface PlaceFrontmatter {
+  id: string;
+  type: 'place';
+  schema_version: number;
+  display_name: string;
+  names?: PlaceNameEntry[];
+  hierarchy?: PlaceHierarchyEntry[];
+  coordinates?: {
+    latitude: number;
+    longitude: number;
+    precision_meters?: number;
+  };
+  ancestry_record_id?: string;
+  tags?: string[];
+  visibility: 'private' | 'family_only' | 'public';
+  created: string;
+  updated: string;
+  created_by_kind: 'human' | 'agent';
+  created_by_agent: string | null;
+  [key: string]: unknown;
+}
+
+export interface PlaceResponse {
+  frontmatter: PlaceFrontmatter;
+  body: string;
+}
+
+/**
+ * Story 4.1 — custody chain entry (read-mode in this story; Story 4.2 ships
+ * the editor). Mirrors `artifact.schema.json` `custody_chain[]`. The current
+ * custodian is also denormalized to `current_custodian_id` on the parent
+ * frontmatter for v0.5 simplicity.
+ */
+export type CustodyChainKind =
+  | 'made-by'
+  | 'owned-by'
+  | 'inherited-by'
+  | 'currently-held-by'
+  | 'loaned-to'
+  | 'lost'
+  | 'sold-to'
+  | 'donated-to';
+
+export interface CustodyChainEntry {
+  kind: CustodyChainKind;
+  surety: Surety;
+  person_id?: string;
+  person_name_freeform?: string;
+  from?: DateValue;
+  to?: DateValue;
+  evidence_refs?: string[];
+  photos?: string[];
+  acquisition?: {
+    method?: 'gift' | 'inheritance' | 'purchase' | 'found' | 'made' | 'loan' | 'unknown';
+    from_person_id?: string;
+    backstory?: string;
+  };
+}
+
+/**
+ * Story 4.1 — Artifact frontmatter. Mirrors `artifact.schema.json`.
+ *
+ * `display_name` is required by the canonical schema; `description` is
+ * required at the boundary by `create_artifact` (Story 4.1) but is optional
+ * on the schema for forward-compat with imported (e.g., GEDCOM) artifacts.
+ *
+ * `current_custodian_id` is a denormalized pointer to the Person who
+ * currently holds the artifact — see comment on the schema for why it's
+ * stored independently of `custody_chain[]`.
+ */
+export interface ArtifactFrontmatter {
+  id: string;
+  type: 'artifact';
+  schema_version: number;
+  display_name: string;
+  description?: string;
+  current_custodian_id?: string;
+  artifact_type?: string;
+  custody_chain?: CustodyChainEntry[];
+  condition_notes?: string;
+  ancestry_record_id?: string;
+  tags?: string[];
+  visibility: 'private' | 'family_only' | 'public';
+  created: string;
+  updated: string;
+  created_by_kind: 'human' | 'agent';
+  created_by_agent: string | null;
+  [key: string]: unknown;
+}
+
+export interface ArtifactResponse {
+  frontmatter: ArtifactFrontmatter;
   body: string;
 }
 
@@ -193,6 +327,24 @@ export interface PersonFrontmatter {
   created: string;
   updated: string;
   tags?: string[];
+  /**
+   * Story 5.3 — "definitely different" Persons. Both sides of a pair point
+   * at each other; the future merge-suggester (Epic 10) skips pairs that
+   * appear in either list. The server's `mark_disambiguation_relation` op
+   * is the only writer.
+   */
+  dnd_pair_ids?: string[];
+  /**
+   * Story 5.3 — "candidate same person" Persons. Each entry pins another
+   * Person ID + the human's reasoning at the time + when it was recorded.
+   * Symmetric — both Persons receive the same entry shape (pointing at the
+   * other) in one transactional write.
+   */
+  candidate_merge_with?: Array<{
+    person_id: string;
+    reasoning?: string;
+    recorded_at: string;
+  }>;
   [key: string]: unknown;
 }
 

@@ -102,22 +102,27 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 12 expected tools via MCP tools/list', async () => {
+  it('lists exactly the 17 expected tools via MCP tools/list', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         'approve_staged_write',
         'attach_to_entity',
+        'create_artifact', // Story 4.1
         'create_evidence',
         'create_note',
         'create_source',
         'get_entity',
         'list_staged_writes',
+        'mark_disambiguation_relation', // Story 5.3
         'query',
         'reject_staged_write',
         'search',
+        'update_artifact_metadata', // Story 4.1
         'update_conclusion', // Story 2.6
+        'update_place_metadata', // Story 5.1
+        'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
       ].sort(),
     );
@@ -134,6 +139,11 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'attach_to_entity',
       'update_conclusion', // Story 2.6 — also a write tool
       'update_source_regions', // Story 3.2 — also a write tool
+      'update_source_metadata', // Story 3.4 — also a write tool
+      'update_place_metadata', // Story 5.1 — also a write tool
+      'mark_disambiguation_relation', // Story 5.3 — also a write tool
+      'create_artifact', // Story 4.1 — also a write tool
+      'update_artifact_metadata', // Story 4.1 — also a write tool
     ];
     for (const wn of writeNames) {
       const tool = result.tools.find((t) => t.name === wn);
@@ -589,8 +599,19 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
   // This regression guard runs the actual built server, captures both
   // streams, and asserts stdout is silent.
 
+  // Budget the readiness wait once and derive everything else from it. A cold
+  // `node` spawn + ESM module-graph load competes with the rest of the vitest
+  // workspace under parallel test load; under load the wait measures ~7.5s,
+  // so 15s leaves comfortable headroom. The vitest test timeout is derived
+  // from these constants so the two cannot drift apart.
+  const READINESS_TIMEOUT_MS = 15_000;
+  const SHUTDOWN_TIMEOUT_MS = 2_000;
+  const TEST_TIMEOUT_MS = READINESS_TIMEOUT_MS + SHUTDOWN_TIMEOUT_MS + 3_000;
+  const READINESS_MARKER = 'mcp server attached';
+
   it('the built server, when spawned, emits Pino logs to stderr and nothing to stdout', async () => {
     const { spawn } = await import('node:child_process');
+    const { once } = await import('node:events');
     const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-stdio-hygiene-'));
     await initializeDataRepo(dataRoot);
     // git init so withTransaction's eventual usage doesn't fail; not strictly
@@ -605,7 +626,7 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
       env: {
         ...process.env,
         ANCESTRY_DATA_REPO_ROOT: dataRoot,
-        // Use an alternate port to avoid colliding with any locally-running server.
+        // PORT=0 → OS-assigned ephemeral port; no collision with parallel runs.
         PORT: '0',
       },
     });
@@ -619,22 +640,77 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
       stderrBuf += chunk.toString('utf8');
     });
 
-    // Wait until we've seen the "mcp server attached" log on stderr (or 3s timeout).
-    const start = Date.now();
-    while (!stderrBuf.includes('mcp server attached') && Date.now() - start < 3000) {
-      await new Promise((r) => setTimeout(r, 50));
+    // Event-driven readiness: resolve as soon as the marker appears on
+    // stderr; reject distinctly on early child exit (crashed boot) vs.
+    // timeout. Replaces a 50ms busy-poll that couldn't tell crash from slow
+    // boot and would otherwise burn the full timeout.
+    let readinessTimer: NodeJS.Timeout | undefined;
+    const readiness = new Promise<void>((resolve, reject) => {
+      const settle = (fn: () => void): void => {
+        child.stderr.off('data', onData);
+        child.off('exit', onExit);
+        if (readinessTimer) clearTimeout(readinessTimer);
+        fn();
+      };
+      const onData = (): void => {
+        if (stderrBuf.includes(READINESS_MARKER)) settle(resolve);
+      };
+      const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+        settle(() =>
+          reject(
+            new Error(
+              `server exited before logging "${READINESS_MARKER}" (code=${code}, signal=${signal}); stderr=${stderrBuf}`,
+            ),
+          ),
+        );
+      };
+      readinessTimer = setTimeout(() => {
+        settle(() =>
+          reject(
+            new Error(
+              `timed out after ${READINESS_TIMEOUT_MS}ms waiting for "${READINESS_MARKER}"; stderr=${stderrBuf}`,
+            ),
+          ),
+        );
+      }, READINESS_TIMEOUT_MS);
+      child.stderr.on('data', onData);
+      child.on('exit', onExit);
+      // The marker may already be buffered if data arrived before we
+      // subscribed (unlikely but cheap to handle).
+      if (stderrBuf.includes(READINESS_MARKER)) settle(resolve);
+    });
+
+    let readinessError: Error | undefined;
+    try {
+      await readiness;
+    } catch (err) {
+      readinessError = err as Error;
     }
 
-    child.kill('SIGTERM');
-    // Drain pending data.
-    await new Promise((r) => setTimeout(r, 100));
+    // Graceful shutdown — only signal if the child is still alive, and
+    // await actual exit (with a SIGKILL fallback) so stdout capture is
+    // complete before the silence assertion. The previous 100ms blind
+    // sleep could race with a slow shutdown under load.
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      const killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, SHUTDOWN_TIMEOUT_MS);
+      try {
+        await once(child, 'exit');
+      } finally {
+        clearTimeout(killTimer);
+      }
+    }
 
     await rm(dataRoot, { recursive: true, force: true });
 
+    if (readinessError) throw readinessError;
+
     expect(stderrBuf).toContain('http server listening on 127.0.0.1');
-    expect(stderrBuf).toContain('mcp server attached');
+    expect(stderrBuf).toContain(READINESS_MARKER);
     // The critical assertion — nothing on stdout. Even a single byte breaks
     // the stdio MCP protocol.
     expect(stdoutBuf).toBe('');
-  }, 10_000);
+  }, TEST_TIMEOUT_MS);
 });

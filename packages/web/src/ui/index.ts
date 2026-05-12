@@ -6,3 +6,11 @@ export {
   type ProblemDetailsDisplayProps,
 } from './ProblemDetailsDisplay';
 export { ErrorBoundary, type ErrorBoundaryProps } from './ErrorBoundary';
+// Story 3.5.3 — Material Symbols Rounded wrapper.
+export { Icon, type IconProps } from './Icon';
+// Story 5.2 — DateValue formatter / input / validator.
+export { formatPreciseDate, type FormatOptions } from './format-precise-date';
+export { DateInput, type DateInputProps } from './DateInput';
+export { validatePreciseDate } from './validate-precise-date';
+// Story 3.5.7 — shared list keyboard navigation hook.
+export { useListKeyboard } from './useListKeyboard';

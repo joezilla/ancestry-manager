@@ -1,20 +1,18 @@
 import { useParams } from 'react-router';
 import { Typography } from '@mui/material';
+import { PlaceView } from '../features/place/PlaceView';
 
 /**
- * Story 2.1 placeholder. Full Place detail ships in Story 5.1.
+ * Story 5.1 — Place detail route. Replaces the Story 2.1 placeholder.
  */
 export default function PlacesDetail() {
   const { id } = useParams<{ id: string }>();
-  return (
-    <>
-      <Typography variant="h4" component="h2" gutterBottom>
-        Place — {id}
-      </Typography>
+  if (!id) {
+    return (
       <Typography variant="body2" color="text.secondary">
-        Placeholder for Story 5.1 — Place entity with temporal validity and
-        name history.
+        Missing Place id in the URL.
       </Typography>
-    </>
-  );
+    );
+  }
+  return <PlaceView id={id} />;
 }

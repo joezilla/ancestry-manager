@@ -18,6 +18,7 @@ import { useTheme } from '@mui/material/styles';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import PeopleIcon from '@mui/icons-material/People';
 import FolderIcon from '@mui/icons-material/Folder';
+import Inventory2Icon from '@mui/icons-material/Inventory2';
 import InboxIcon from '@mui/icons-material/Inbox';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -34,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: <DashboardIcon /> },
   { label: 'People', to: '/people', icon: <PeopleIcon /> },
   { label: 'Sources', to: '/sources', icon: <FolderIcon /> },
+  { label: 'Artifacts', to: '/artifacts', icon: <Inventory2Icon /> },
   { label: 'Inbox', to: '/inbox', icon: <InboxIcon /> },
   { label: 'Review queue', to: '/review-queue', icon: <FactCheckIcon /> },
 ];

@@ -95,8 +95,11 @@ const ROUTES: Array<{ path: string; expectedHeading: string }> = [
   // /sources covered separately below — Story 3.1 promoted SourcesListView
   // (h2 "Sources") and SourceView (h1 dynamic title). The placeholder-shape
   // assertion no longer applies to /sources/:id.
-  { path: '/places/PL-01HX5K3J9P0E2VKQ8M2NWNZA0Z', expectedHeading: 'Place — PL-01HX5K3J9P0E2VKQ8M2NWNZA0Z' },
-  { path: '/artifacts/A-01HX5K3J9P0E2VKQ8M2NWNZA01', expectedHeading: 'Artifact — A-01HX5K3J9P0E2VKQ8M2NWNZA01' },
+  // /places/:id covered separately below — Story 5.1 promoted PlaceView (h1
+  // dynamic display_name); the placeholder-shape assertion no longer applies.
+  // /artifacts and /artifacts/:id covered separately below — Story 4.1 ships
+  // <ArtifactsListView> (h2 "Artifacts") and <ArtifactView> (h1 dynamic
+  // display_name); the placeholder-shape assertion no longer applies.
   { path: '/review-queue', expectedHeading: 'Review queue' },
   { path: '/inbox', expectedHeading: 'Inbox' },
 ];
@@ -130,6 +133,21 @@ describe('router', () => {
   it('resolves /sources → SourcesListView (renders the Sources h2 heading)', () => {
     renderAt('/sources');
     expect(screen.getByRole('heading', { level: 2, name: 'Sources' })).toBeDefined();
+  });
+
+  it('resolves /artifacts → ArtifactsListView (renders the Artifacts h2 heading)', () => {
+    renderAt('/artifacts');
+    expect(screen.getByRole('heading', { level: 2, name: 'Artifacts' })).toBeDefined();
+  });
+
+  it('resolves /artifacts/:id → ArtifactView (fires the get_entity fetch with the correct id)', () => {
+    renderAt('/artifacts/A-01HX5K3J9P0E2VKQ8M2NWNZA01');
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => c[0] as string,
+    );
+    expect(
+      calls.some((u) => u.includes('/api/get_entity?id=A-01HX5K3J9P0E2VKQ8M2NWNZA01')),
+    ).toBe(true);
   });
 
   it('resolves /sources/:id → SourceView (fires both the entity AND backlinks fetches with the correct id)', () => {

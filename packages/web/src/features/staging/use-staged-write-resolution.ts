@@ -7,6 +7,8 @@ import {
 } from '../../api/entities';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 import { invalidateSourceQueries } from '../source/source-query-keys';
+import { invalidatePlaceQueries } from '../place/place-query-keys';
+import { invalidateArtifactQueries } from '../artifact/artifact-query-keys';
 import type { ApiError, ApiResult } from '../../api';
 
 /**
@@ -25,7 +27,9 @@ import type { ApiError, ApiResult } from '../../api';
 
 export type StagedWriteScope =
   | { entityType: 'person'; entityId: string }
-  | { entityType: 'source'; entityId: string };
+  | { entityType: 'source'; entityId: string }
+  | { entityType: 'place'; entityId: string }
+  | { entityType: 'artifact'; entityId: string };
 
 type StagedResolutionResponse = { request_id: string; status: string };
 
@@ -39,6 +43,12 @@ function invalidateForScope(
       return;
     case 'source':
       invalidateSourceQueries(qc, scope.entityId);
+      return;
+    case 'place':
+      invalidatePlaceQueries(qc, scope.entityId);
+      return;
+    case 'artifact':
+      invalidateArtifactQueries(qc, scope.entityId);
       return;
   }
 }

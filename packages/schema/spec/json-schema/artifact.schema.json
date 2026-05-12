@@ -23,6 +23,11 @@
           "type": "string",
           "description": "Longer description: physical characteristics, inscriptions, condition, distinguishing features."
         },
+        "current_custodian_id": {
+          "type": "string",
+          "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "Story 4.1: denormalized pointer to the Person who currently holds this Artifact. Mirrors the trailing entry in `custody_chain[]` (no `to` date) but is set independently so the v0.5 UI doesn't have to derive it from the chain on every render. Story 4.2's custody-chain editor MAY rewrite both; v0.5 keeps them independent."
+        },
         "custody_chain": {
           "type": "array",
           "description": "Provenance chain. Logical sequence: made-by → owned-by → inherited-by → currently-held-by. Order in the array represents chronological sequence. The current custodian is the LAST link with no `to` date (or with a `to` later than today).",

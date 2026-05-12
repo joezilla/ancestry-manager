@@ -1,0 +1,305 @@
+import { useState } from 'react';
+import {
+  Box,
+  Button,
+  Chip,
+  Skeleton,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import {
+  EntityLink,
+  Icon,
+  ProblemDetailsDisplay,
+  formatPreciseDate,
+} from '../../ui';
+import { newRequestId } from '../../api';
+import { getPlaceById, type PlaceMetadataPatch } from '../../api/entities';
+import type {
+  PlaceFrontmatter,
+  PlaceHierarchyEntry,
+  PlaceNameEntry,
+  PlaceResponse,
+} from '../person/types';
+import { PendingReviewChip } from '../person/PendingReviewChip';
+import { PLACE_QUERY_KEYS } from './place-query-keys';
+import { useUpdatePlaceMetadata } from './use-update-place-metadata';
+import { PlaceNameHistoryEditor } from './PlaceNameHistoryEditor';
+
+/**
+ * Story 5.1 — Place detail page.
+ *
+ * Read mode: renders display_name, name-history timeline (each entry: name,
+ * language, date range, evidence_refs), hierarchy of parent places, and
+ * coordinates if present.
+ *
+ * Edit mode: toggles a `<PlaceNameHistoryEditor>` that lets the user edit
+ * display_name + names[] + hierarchy[]. Save stages `update_place_metadata`;
+ * a PendingReviewChip surfaces the staged write for human approval.
+ */
+
+export interface PlaceViewProps {
+  readonly id: string;
+}
+
+function formatTemporalBound(entry: { from?: unknown; to?: unknown }): string {
+  const from = entry.from ? formatPreciseDate(entry.from as Parameters<typeof formatPreciseDate>[0]) : '';
+  const to = entry.to ? formatPreciseDate(entry.to as Parameters<typeof formatPreciseDate>[0]) : '';
+  if (from && to) return `${from} → ${to}`;
+  if (from) return `from ${from}`;
+  if (to) return `until ${to}`;
+  return 'always';
+}
+
+function NameHistoryTimeline({ names }: { names: PlaceNameEntry[] }) {
+  if (names.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+        No name history recorded yet.
+      </Typography>
+    );
+  }
+  return (
+    <Stack spacing={1} aria-label="name history">
+      {names.map((entry, idx) => (
+        <Box
+          key={idx}
+          data-name-entry={idx}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            p: 1.5,
+            border: '1px solid var(--border-1)',
+            borderRadius: 'var(--radius-md, 12px)',
+            background: 'var(--surface)',
+            boxShadow: 'var(--elev-1)',
+          }}
+        >
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                {entry.name}
+              </Typography>
+              {entry.language && (
+                <Chip
+                  label={entry.language}
+                  size="small"
+                  variant="outlined"
+                  aria-label={`language: ${entry.language}`}
+                />
+              )}
+            </Stack>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="div"
+              sx={{ mt: 0.5, fontFamily: 'var(--font-mono)' }}
+            >
+              {formatTemporalBound(entry)}
+            </Typography>
+          </Box>
+          {entry.evidence_refs && entry.evidence_refs.length > 0 && (
+            <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+              {entry.evidence_refs.map((ref) => (
+                <Chip key={ref} label={ref.slice(0, 14) + '…'} size="small" variant="outlined" />
+              ))}
+            </Stack>
+          )}
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
+function HierarchyList({ hierarchy }: { hierarchy: PlaceHierarchyEntry[] }) {
+  if (hierarchy.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+        No parent places recorded.
+      </Typography>
+    );
+  }
+  return (
+    <Stack spacing={1} aria-label="place hierarchy">
+      {hierarchy.map((entry, idx) => (
+        <Box
+          key={idx}
+          data-hierarchy-entry={idx}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            p: 1.5,
+            border: '1px solid var(--border-1)',
+            borderRadius: 'var(--radius-md, 12px)',
+            background: 'var(--surface)',
+            boxShadow: 'var(--elev-1)',
+          }}
+        >
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <EntityLink id={entry.parent_id} />
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="div"
+              sx={{ mt: 0.5, fontFamily: 'var(--font-mono)' }}
+            >
+              {formatTemporalBound(entry)}
+            </Typography>
+          </Box>
+        </Box>
+      ))}
+    </Stack>
+  );
+}
+
+function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
+  const [isLocalSaving, setIsLocalSaving] = useState(false);
+  const updateMetadata = useUpdatePlaceMetadata();
+
+  async function handleSave(patch: PlaceMetadataPatch): Promise<void> {
+    if (isLocalSaving) return;
+    setIsLocalSaving(true);
+    try {
+      const reqId = newRequestId();
+      const result = await updateMetadata.mutateAsync({
+        args: { place_id: frontmatter.id, frontmatter: patch },
+        requestId: reqId,
+      });
+      setPendingRequestId(result.data.request_id);
+      setIsEditing(false);
+    } finally {
+      setIsLocalSaving(false);
+    }
+  }
+
+  if (isEditing) {
+    return (
+      <Box>
+        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', mb: 2 }}>
+          Edit {frontmatter.display_name}
+        </Typography>
+        <PlaceNameHistoryEditor
+          initialDisplayName={frontmatter.display_name}
+          initialNames={frontmatter.names ?? []}
+          initialHierarchy={frontmatter.hierarchy ?? []}
+          onCancel={() => setIsEditing(false)}
+          onSave={handleSave}
+          isSaving={updateMetadata.isPending || isLocalSaving}
+        />
+        {updateMetadata.isError && (
+          <Box sx={{ mt: 1 }}>
+            <ProblemDetailsDisplay error={updateMetadata.error} />
+          </Box>
+        )}
+      </Box>
+    );
+  }
+
+  return (
+    <Box>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
+        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', flexGrow: 1 }}>
+          {frontmatter.display_name}
+        </Typography>
+        {pendingRequestId && (
+          <PendingReviewChip
+            requestId={pendingRequestId}
+            scope={{ entityType: 'place', entityId: frontmatter.id }}
+            proposedReasoning="Place metadata edit"
+            onResolved={() => setPendingRequestId(null)}
+          />
+        )}
+        <Button
+          size="small"
+          startIcon={<Icon name="edit" style={{ fontSize: '1rem' }} />}
+          onClick={() => setIsEditing(true)}
+          aria-label="edit place metadata"
+        >
+          Edit
+        </Button>
+      </Stack>
+
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
+          ID
+        </Typography>
+        <Typography variant="body2" sx={{ fontFamily: 'var(--font-mono)' }}>
+          {frontmatter.id}
+        </Typography>
+      </Box>
+
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h6" component="h2" gutterBottom>
+          Name history
+        </Typography>
+        <NameHistoryTimeline names={frontmatter.names ?? []} />
+      </Box>
+
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h6" component="h2" gutterBottom>
+          Hierarchy
+        </Typography>
+        <HierarchyList hierarchy={frontmatter.hierarchy ?? []} />
+      </Box>
+
+      {frontmatter.coordinates && (
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="h6" component="h2" gutterBottom>
+            Coordinates
+          </Typography>
+          <Typography variant="body2" sx={{ fontFamily: 'var(--font-mono)' }}>
+            {frontmatter.coordinates.latitude.toFixed(4)},{' '}
+            {frontmatter.coordinates.longitude.toFixed(4)}
+            {frontmatter.coordinates.precision_meters !== undefined &&
+              ` · ±${frontmatter.coordinates.precision_meters}m`}
+          </Typography>
+        </Box>
+      )}
+
+      {(frontmatter.tags?.length ?? 0) > 0 && (
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
+            Tags
+          </Typography>
+          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+            {(frontmatter.tags ?? []).map((t) => (
+              <Chip key={t} label={t} size="small" variant="outlined" />
+            ))}
+          </Stack>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+export function PlaceView({ id }: PlaceViewProps) {
+  const query = useQuery({
+    queryKey: PLACE_QUERY_KEYS.detail(id),
+    queryFn: async () => {
+      const result = await getPlaceById(id);
+      return result.data;
+    },
+  });
+
+  if (query.isLoading) {
+    return (
+      <Box>
+        <Skeleton variant="text" width="40%" height={56} />
+        <Skeleton variant="text" width="20%" />
+        <Skeleton variant="rectangular" height={120} sx={{ mt: 2 }} />
+      </Box>
+    );
+  }
+  if (query.isError) {
+    return <ProblemDetailsDisplay error={query.error} />;
+  }
+  const data = query.data as PlaceResponse | undefined;
+  if (!data) return null;
+
+  return <PlaceViewBody frontmatter={data.frontmatter} />;
+}

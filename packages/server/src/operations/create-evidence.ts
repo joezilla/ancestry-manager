@@ -15,6 +15,7 @@ const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as cons
 type SuretyLevel = (typeof SURETY_VALUES)[number];
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const SUBJECT_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 export interface CreateEvidenceArgs {
   target_source_id: string;        // the Source the Evidence lives on
@@ -22,6 +23,14 @@ export interface CreateEvidenceArgs {
   subject_refs?: string[];         // Persons/etc. the claim is about
   surety?: SuretyLevel;            // default 'medium' for AI-originated
   reasoning_note?: string;
+  /**
+   * Story 3.3 — Optional client-minted `EV-<ULID>` so the SPA's two-step
+   * claim-attachment flow can share one evidence_id across the
+   * `create_evidence` write and the subsequent `update_source_regions`
+   * write. When omitted, the server mints a fresh id (back-compat with the
+   * v0.1 MCP/AI callers).
+   */
+  evidence_id?: string;
 }
 
 export interface CreateEvidencePayload {
@@ -47,6 +56,7 @@ const argsSchema: JsonSchemaFragment = {
     },
     surety: { type: 'string', enum: [...SURETY_VALUES] },
     reasoning_note: { type: 'string' },
+    evidence_id: { type: 'string', pattern: EVIDENCE_ID_PATTERN.source },
   },
   required: ['target_source_id', 'statement'],
   additionalProperties: false,
@@ -114,18 +124,31 @@ export const createEvidenceOperation: OperationDefinition<
       }
       reasoning_note = v.reasoning_note;
     }
+    let evidence_id: string | undefined;
+    if (v.evidence_id !== undefined) {
+      if (typeof v.evidence_id !== 'string' || !EVIDENCE_ID_PATTERN.test(v.evidence_id)) {
+        return validationProblem(
+          requestId,
+          'create_evidence: evidence_id must match EV-<ULID>',
+        );
+      }
+      evidence_id = v.evidence_id;
+    }
     return {
       target_source_id: v.target_source_id,
       statement: v.statement,
       subject_refs,
       ...(surety !== undefined ? { surety } : {}),
       ...(reasoning_note !== undefined ? { reasoning_note } : {}),
+      ...(evidence_id !== undefined ? { evidence_id } : {}),
     };
   },
   buildPayload(args, ectx: OperationExecutionCtx): CreateEvidencePayload {
     return {
       target_source_id: args.target_source_id,
-      evidence_id: newEvidenceId(),
+      // Story 3.3: prefer the client-minted id when present (two-step flow);
+      // otherwise mint a fresh one server-side (v0.1 / MCP back-compat).
+      evidence_id: args.evidence_id ?? newEvidenceId(),
       statement: args.statement,
       subject_refs: args.subject_refs ?? [],
       // Top 10 Rule 6: AI-originated Evidence defaults to 'medium'.
@@ -147,6 +170,21 @@ export const createEvidenceOperation: OperationDefinition<
     const existing = Array.isArray(source.frontmatter.evidence)
       ? (source.frontmatter.evidence as unknown[])
       : [];
+    // Story 3.3 P3: defense against an EV id collision when a client-minted
+    // id reuses one that already exists on the Source (theoretical with
+    // ULIDs, but cheap to detect; safer than silent overwrite).
+    for (const ex of existing) {
+      if (
+        ex !== null &&
+        typeof ex === 'object' &&
+        'id' in ex &&
+        (ex as { id: unknown }).id === payload.evidence_id
+      ) {
+        throw new Error(
+          `create_evidence: evidence_id ${payload.evidence_id} already exists on Source ${payload.target_source_id}`,
+        );
+      }
+    }
     const newEvidence = {
       id: payload.evidence_id,
       statement: payload.statement,

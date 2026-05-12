@@ -63,7 +63,7 @@ describe('AppShell', () => {
 
   it('renders every top-level nav link in the Drawer', () => {
     renderAt('/');
-    for (const label of ['Dashboard', 'People', 'Sources', 'Inbox', 'Review queue']) {
+    for (const label of ['Dashboard', 'People', 'Sources', 'Artifacts', 'Inbox', 'Review queue']) {
       // ListItemButton (component={NavLink}) becomes an <a>; getByRole('link', { name }) finds it.
       expect(screen.getByRole('link', { name: label })).toBeDefined();
     }

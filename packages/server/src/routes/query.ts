@@ -17,10 +17,15 @@ interface QueryInput {
   tags?: string[] | string;
   updated_since?: string;
   ancestry_record_id?: string;
+  /** Story 5.3 — slug filter for the disambiguation flow. */
+  slug?: string;
   limit?: number;
   offset?: number;
   order_by?: string;
 }
+
+const SLUG_MAX_LENGTH = 200;
+const SLUG_PATTERN = /^[a-z0-9-]+$/;
 
 const VALID_ORDER_BY: ReadonlyArray<QueryOrderBy> = [
   'updated_desc',
@@ -65,6 +70,32 @@ export async function executeQuery(
     return validationProblem(requestId, `query: order_by '${order}' is not a valid sort`);
   }
 
+  // Story 5.3 — slug filter validation. Slug is client-pre-normalized; the
+  // server only accepts the strict shape (lowercase / digits / hyphens), not
+  // raw display-name input. Empty and overlong slugs reject at the boundary.
+  let slug: string | undefined;
+  if (input.slug !== undefined) {
+    if (typeof input.slug !== 'string') {
+      return validationProblem(requestId, 'query: slug must be a string');
+    }
+    if (input.slug.length === 0) {
+      return validationProblem(requestId, 'query: slug must be non-empty');
+    }
+    if (input.slug.length > SLUG_MAX_LENGTH) {
+      return validationProblem(
+        requestId,
+        `query: slug exceeds ${SLUG_MAX_LENGTH} chars`,
+      );
+    }
+    if (!SLUG_PATTERN.test(input.slug)) {
+      return validationProblem(
+        requestId,
+        'query: slug must match /^[a-z0-9-]+$/ (client pre-normalizes via slugifyDisplayName)',
+      );
+    }
+    slug = input.slug;
+  }
+
   // F7: validate numeric inputs (HTTP GET strings like ?limit=foo would
   // otherwise yield NaN, which crashes the SQLite bind).
   const limitResult = parseFiniteIntInRange(input.limit, 'query.limit', requestId, 1, 500);
@@ -81,6 +112,7 @@ export async function executeQuery(
     ...(input.ancestry_record_id !== undefined
       ? { ancestryRecordId: input.ancestry_record_id }
       : {}),
+    ...(slug !== undefined ? { slug } : {}),
   };
 
   // Count over the WHERE clause only (no LIMIT/OFFSET) so the UI can render

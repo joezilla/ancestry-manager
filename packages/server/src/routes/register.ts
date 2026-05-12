@@ -13,11 +13,16 @@ import { registerCreateNoteRoute } from './create-note.js';
 import { registerAttachToEntityRoute } from './attach-to-entity.js';
 import { registerUpdateConclusionRoute } from './update-conclusion.js';
 import { registerUpdateSourceRegionsRoute } from './update-source-regions.js';
+import { registerUpdateSourceMetadataRoute } from './update-source-metadata.js';
+import { registerUpdatePlaceMetadataRoute } from './update-place-metadata.js';
+import { registerMarkDisambiguationRelationRoute } from './mark-disambiguation-relation.js';
+import { registerCreateArtifactRoute } from './create-artifact.js';
+import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
 
 /**
- * Wire all 10 HTTP routes. Each route is `POST /api/<operation>` with JSON
+ * Wire all HTTP routes. Each route is `POST /api/<operation>` with JSON
  * body. Read operations also accept `GET /api/<operation>?...` for SPA
  * convenience (project-context.md > HTTP API conventions).
  */
@@ -41,6 +46,11 @@ export async function registerAllRoutes(
   registerAttachToEntityRoute(app, ctx, registry);
   registerUpdateConclusionRoute(app, ctx, registry);
   registerUpdateSourceRegionsRoute(app, ctx, registry);
+  registerUpdateSourceMetadataRoute(app, ctx, registry);
+  registerUpdatePlaceMetadataRoute(app, ctx, registry);
+  registerMarkDisambiguationRelationRoute(app, ctx, registry);
+  registerCreateArtifactRoute(app, ctx, registry);
+  registerUpdateArtifactMetadataRoute(app, ctx, registry);
 
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);

@@ -32,6 +32,9 @@ export * from './gedcom/index.js';
 // === Story 1.8 ===
 export * from './staging/index.js';
 
+// === Story 5.3 ===
+export * from './slug/index.js';
+
 export type {
   FrontmatterBase,
   Provenance,

@@ -1,8 +1,10 @@
 import { apiGet, apiPost, type ApiResult } from './client';
 import type { RequestId } from './types';
 import type {
+  ArtifactResponse,
   BacklinksResponse,
   PersonResponse,
+  PlaceResponse,
   QueryResponse,
   Region,
   SourceResponse,
@@ -219,5 +221,235 @@ export function rejectStagedWrite(
   return apiPost<RejectStagedWriteArgs, { request_id: string; status: string }>(
     '/api/reject_staged_write',
     args,
+  );
+}
+
+// ── Story 3.3 — create_evidence (claim attachment, step 1 of two) ────
+
+export type ClaimSurety = 'negligible' | 'low' | 'medium' | 'high';
+
+/**
+ * Story 3.3 — create_evidence arguments. The SPA's two-step claim attachment
+ * flow mints `evidence_id` client-side via ulid() so the same id can be
+ * threaded through the subsequent `update_source_regions` write. The server
+ * accepts the supplied id (and validates the EV-<ULID> shape).
+ *
+ * `surety: 'certain'` is rejected at the server boundary — Conclusion-level
+ * certainty is human-only.
+ */
+export interface CreateEvidenceArgs {
+  target_source_id: string;
+  statement: string;
+  subject_refs?: string[];
+  surety?: ClaimSurety;
+  reasoning_note?: string;
+  evidence_id?: string;
+}
+
+export function createEvidence(
+  args: CreateEvidenceArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateEvidenceArgs, StagedWriteResponse>(
+    '/api/create_evidence',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+// ── Story 3.4 — update_source_metadata ───────────────────────────────
+
+/**
+ * Story 3.4 — fields the SPA's metadata editor may patch. Mirrors the
+ * server's `EDITABLE_FIELDS` whitelist; keep in sync if either side adds a
+ * field.
+ */
+export type SourceMetadataPatch = {
+  title?: string;
+  source_type?: string;
+  author?: string;
+  date_published?: unknown;
+  repository?: string;
+  tags?: string[];
+  external_image_url?: string;
+  visibility?: 'private' | 'family_only' | 'public';
+  retained_without_transcription?: boolean;
+};
+
+export interface UpdateSourceMetadataArgs {
+  source_id: string;
+  frontmatter: SourceMetadataPatch;
+}
+
+export function updateSourceMetadata(
+  args: UpdateSourceMetadataArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdateSourceMetadataArgs, StagedWriteResponse>(
+    '/api/update_source_metadata',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+// ── Story 5.1 — Place read + write ───────────────────────────────────
+
+export function getPlaceById(id: string): Promise<ApiResult<PlaceResponse>> {
+  const params = new URLSearchParams({ id });
+  return apiGet<PlaceResponse>(`/api/get_entity?${params.toString()}`);
+}
+
+/**
+ * Story 5.1 — Place metadata patch. Mirrors `update-place-metadata.ts`'s
+ * server-side `EDITABLE_FIELDS`. `names` / `hierarchy` are array-typed in the
+ * patch and are REPLACED wholesale at apply-time (form-as-authoritative).
+ */
+export type PlaceMetadataPatch = {
+  display_name?: string;
+  names?: unknown[];
+  hierarchy?: unknown[];
+  coordinates?: {
+    latitude: number;
+    longitude: number;
+    precision_meters?: number;
+  };
+  tags?: string[];
+  visibility?: 'private' | 'family_only' | 'public';
+};
+
+export interface UpdatePlaceMetadataArgs {
+  place_id: string;
+  frontmatter: PlaceMetadataPatch;
+}
+
+export function updatePlaceMetadata(
+  args: UpdatePlaceMetadataArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdatePlaceMetadataArgs, StagedWriteResponse>(
+    '/api/update_place_metadata',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+// ── Story 5.3 — query?slug + mark_disambiguation_relation ────────────
+
+export interface QueryBySlugArgs {
+  slug: string;
+  type?: 'person' | 'source' | 'artifact' | 'place' | 'event';
+}
+
+export function queryBySlug(args: QueryBySlugArgs): Promise<ApiResult<QueryResponse>> {
+  const params = new URLSearchParams();
+  params.set('slug', args.slug);
+  if (args.type !== undefined) params.set('type', args.type);
+  return apiGet<QueryResponse>(`/api/query?${params.toString()}`);
+}
+
+export interface MarkDisambiguationRelationArgs {
+  entity_id_a: string;
+  entity_id_b: string;
+  relation: 'different' | 'candidate_same';
+  reasoning?: string;
+}
+
+export function markDisambiguationRelation(
+  args: MarkDisambiguationRelationArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<MarkDisambiguationRelationArgs, StagedWriteResponse>(
+    '/api/mark_disambiguation_relation',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+// ── Story 4.1 — Artifact read + create + update ──────────────────────
+
+export interface GetArtifactsListArgs {
+  limit?: number;
+  offset?: number;
+  order_by?: 'created_desc' | 'created_asc' | 'updated_desc' | 'updated_asc';
+}
+
+export function getArtifactsList(
+  args: GetArtifactsListArgs = {},
+): Promise<ApiResult<QueryResponse>> {
+  const params = new URLSearchParams();
+  params.set('type', 'artifact');
+  if (args.limit !== undefined) params.set('limit', String(args.limit));
+  if (args.offset !== undefined) params.set('offset', String(args.offset));
+  params.set('order_by', args.order_by ?? 'created_desc');
+  return apiGet<QueryResponse>(`/api/query?${params.toString()}`);
+}
+
+export function getArtifactById(id: string): Promise<ApiResult<ArtifactResponse>> {
+  const params = new URLSearchParams({ id });
+  return apiGet<ArtifactResponse>(`/api/get_entity?${params.toString()}`);
+}
+
+export interface CreateArtifactArgs {
+  description: string;
+  current_custodian_id: string;
+  display_name?: string;
+  artifact_type?: string;
+  tags?: string[];
+  visibility?: 'private' | 'family_only' | 'public';
+  artifact_id?: string;
+}
+
+export function createArtifact(
+  args: CreateArtifactArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateArtifactArgs, StagedWriteResponse>(
+    '/api/create_artifact',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+export type ArtifactMetadataPatch = {
+  display_name?: string;
+  description?: string;
+  current_custodian_id?: string;
+  artifact_type?: string;
+  tags?: string[];
+  visibility?: 'private' | 'family_only' | 'public';
+  condition_notes?: string;
+};
+
+export interface UpdateArtifactMetadataArgs {
+  artifact_id: string;
+  frontmatter: ArtifactMetadataPatch;
+}
+
+export function updateArtifactMetadata(
+  args: UpdateArtifactMetadataArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdateArtifactMetadataArgs, StagedWriteResponse>(
+    '/api/update_artifact_metadata',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
   );
 }

@@ -6,9 +6,11 @@ import PeopleDetail from './routes/people-detail';
 import SourcesList from './routes/sources-list';
 import SourcesDetail from './routes/sources-detail';
 import PlacesDetail from './routes/places-detail';
+import ArtifactsList from './routes/artifacts-list';
 import ArtifactsDetail from './routes/artifacts-detail';
 import ReviewQueue from './routes/review-queue';
 import Inbox from './routes/inbox';
+import Disambiguation from './routes/disambiguation';
 import NotFound from './routes/not-found';
 
 /**
@@ -29,9 +31,11 @@ const ROUTES: RouteObject[] = [
       { path: 'sources', element: <SourcesList /> },
       { path: 'sources/:id', element: <SourcesDetail /> },
       { path: 'places/:id', element: <PlacesDetail /> },
+      { path: 'artifacts', element: <ArtifactsList /> },
       { path: 'artifacts/:id', element: <ArtifactsDetail /> },
       { path: 'review-queue', element: <ReviewQueue /> },
       { path: 'inbox', element: <Inbox /> },
+      { path: 'disambiguation/:slug', element: <Disambiguation /> },
       { path: '*', element: <NotFound /> },
     ],
   },

@@ -1,0 +1,136 @@
+# Story 4.3: Record Acquisition Records and Backstory Notes
+
+Status: ready-for-dev
+
+## Story
+
+**As** the user,
+**I want** to attach acquisition records (when, how, from whom) and a backstory note to each provenance transition,
+**So that** the story of how each Artifact arrived in current custody is captured.
+
+## Acceptance Criteria
+
+**AC1 — Acquisition records section on `<ArtifactView>`.** Renders below the custody chain. Each record shows: acquisition method (chip), `from_person_id` link, date (`formatPreciseDate`), backstory note (rendered markdown with `<EntityLink>` resolution for `[[source:S-…]]` / `[[person:P-…]]` citations), `<ProvenanceBadge>` for the record's author.
+
+**AC2 — Acquisition method enum.** `'gift' | 'inheritance' | 'purchase' | 'found' | 'loan' | 'commission' | 'unknown'`. Schema is the source of truth — extend `artifact.schema.json`.
+
+**AC3 — "Add acquisition record" affordance** opens a dialog with: method picker, prior-custodian Person picker (reusing Story 4.2's `<PersonPicker>`), date `<DateInput>`, backstory note (markdown editor — at minimum a multiline TextField with inline `[[type:` autocomplete; the Story 3.3 lesson said this exists rudimentarily in the project). Optional fields: location (free text), price (string — preserves currency string verbatim, no Money type).
+
+**AC4 — Records link to a specific custody-chain entry (optional).** The dialog offers an optional "Related custody-chain entry" picker that links the acquisition record to one of the artifact's existing `custody_chain[]` entries by `id` (REL-…). If linked, the timeline renders the acquisition record visually adjacent to the chain entry. Unlinked acquisition records render in a separate section.
+
+**AC5 — Acquisition records persist on the Artifact's frontmatter.** Field name `acquisition_records[]`. Shape: `{ id: ACQ-<ULID>, method, from_person_id?, date?, location?, price?, backstory?, custody_chain_link?: REL-<ULID>, created, created_by }`. Schema extended. Mirrored in TS type.
+
+**AC6 — Edit + remove an acquisition record.** Same dialog pre-fills on Edit. Remove confirms ("Remove this acquisition record? The backstory and citations will be lost."). Both flow through `update_artifact_metadata`'s extended whitelist (replace-semantics on the array, same as 4.2's `custody_chain`).
+
+**AC7 — Server boundary validation for `acquisition_records[]`.** Each entry: `method` is one of the 7 enum values; `from_person_id` (if present) matches `^P-[0-9A-HJKMNP-TV-Z]{26}$`; `date` (if present) passes `validateDateValueAtBoundary`; `custody_chain_link` (if present) matches `^REL-[0-9A-HJKMNP-TV-Z]{26}$`; `backstory` is a string ≤10,000 chars; `created` is ISO date-time; `created_by` matches the provenance shape.
+
+**AC8 — Chronological display.** Records sort ascending by `date` (open-ended `date` sorts to the bottom, after dated entries). Within same-date entries, sort by `id`.
+
+**AC9 — Tests.** Server: extended `update_artifact_metadata` validates `acquisition_records[]`; rejects bad method enum, bad person_id, malformed DateValue, oversized backstory. Web: read-mode render with 0/1/3 records; add/edit/remove dialog flows; markdown render with inline citations; the optional `custody_chain_link` UX.
+
+**AC10 — Empty state.** "No acquisition records yet. Add one to capture how this artifact came into the family's hands." `+ Add acquisition record` is the primary CTA.
+
+## Tasks/Subtasks
+
+- [ ] **Task 1 — Schema extension** (AC2, AC5)
+  - [ ] Update `artifact.schema.json` to add `acquisition_records: [{ id, method, from_person_id?, date?, location?, price?, backstory?, custody_chain_link?, created, created_by }]`.
+  - [ ] `method` enum: 7 values per AC2.
+  - [ ] `id` pattern: `^ACQ-[0-9A-HJKMNP-TV-Z]{26}$`.
+  - [ ] `pnpm --filter @ancestry-manager/schema build`.
+  - [ ] Mirror in `ArtifactFrontmatter`.
+
+- [ ] **Task 2 — Core: `newAcquisitionRecordId()`** (Task 1)
+  - [ ] Add to `packages/core/src/ids/`. Pattern mirrors `newRelationId()` (Story 4.2).
+
+- [ ] **Task 3 — Server: extend `update_artifact_metadata`'s whitelist for `acquisition_records`** (AC7)
+  - [ ] Add to EDITABLE_FIELDS.
+  - [ ] Validate each entry's fields per AC7.
+  - [ ] Tests for happy path + each rejection case.
+
+- [ ] **Task 4 — Web: `<AcquisitionRecordEditor>` dialog** (AC3, AC4, AC6)
+  - [ ] New component at `packages/web/src/features/artifact/AcquisitionRecordEditor.tsx`.
+  - [ ] Reuses `<PersonPicker>` (Story 4.2), `<DateInput>` (Story 5.2), Story 3.3's markdown-editor pattern (multiline TextField).
+  - [ ] `custody_chain_link` picker: `<Select>` of artifact's existing `custody_chain[].id` entries.
+  - [ ] Cmd-Enter saves; Esc cancels; IME guard; local isSubmitting (Story 3.4 P5 lesson).
+  - [ ] Remove confirm dialog.
+
+- [ ] **Task 5 — Web: `<AcquisitionRecordsList>` read component** (AC1, AC8, AC10)
+  - [ ] Renders sorted records as `--elev-1` cards.
+  - [ ] Backstory rendered as markdown — reuse Story 2.6's `ReasoningEditor`'s render path if it exposes a read-only mode; otherwise build a minimal markdown renderer that handles `[[type:ID]]` → `<EntityLink>`.
+  - [ ] Method chip + `<ProvenanceBadge>` per record.
+  - [ ] Empty state per AC10.
+
+- [ ] **Task 6 — Integrate with `<ArtifactView>`** (AC1, AC4)
+  - [ ] Add `<AcquisitionRecordsList>` below `<CustodyChainTimeline>`.
+  - [ ] If a record has `custody_chain_link`, render an inline reference badge on the linked chain entry pointing to the acquisition record (e.g., "1 acquisition record →").
+
+- [ ] **Task 7 — Tests** (AC9)
+  - [ ] `update-artifact-metadata.test.ts`: extend with `acquisition_records[]` cases.
+  - [ ] `AcquisitionRecordEditor.test.tsx`, `AcquisitionRecordsList.test.tsx`.
+
+- [ ] **Task 8 — Gates**.
+
+## Dev Notes
+
+### What this story is, exactly
+
+The narrative companion to Story 4.2's structured custody chain. Where 4.2 records *who held what when*, 4.3 records *how and why each transition happened*. The two stories together complete the Artifact lifecycle — Epic 4 closes when both ship.
+
+### Critical patterns to follow
+
+Same as Story 4.2: single-write-path, snake_case at boundaries, DateValue boundary validation, no silent autocorrect, replace-semantics on the array.
+
+### Files to UPDATE
+
+- `packages/schema/spec/json-schema/artifact.schema.json` — add `acquisition_records[]`
+- `packages/web/src/features/person/types.ts` — extend `ArtifactFrontmatter`
+- `packages/web/src/features/artifact/ArtifactView.tsx` — wire AcquisitionRecordsList
+- `packages/server/src/operations/update-artifact-metadata.ts` — extend whitelist
+- `packages/server/src/routes/update-artifact-metadata.test.ts` — extend cases
+
+### Files to CREATE
+
+- `packages/core/src/ids/acquisition-id.ts` (+ test)
+- `packages/web/src/features/artifact/AcquisitionRecordEditor.tsx` (+ test)
+- `packages/web/src/features/artifact/AcquisitionRecordsList.tsx` (+ test)
+
+### What this story does NOT touch
+
+- **No Money / currency parsing.** `price` is a verbatim string ("$50 in 1923", "£200", "5 sheep") — preserves user intent. Currency normalization is post-MVP.
+- **No automatic linking** between a custody-chain transition and a matching-date acquisition record. The user explicitly links via the dialog.
+- **No structured event timeline** combining chain + acquisitions on one timeline (yet). 4.2 has its own timeline; 4.3 has its own list with optional cross-references. A future polish can interleave.
+
+### Library / framework requirements
+
+- All existing primitives. No new deps.
+
+### Previous-story intelligence
+
+- **Story 4.2** ships the custody chain. This story's `custody_chain_link` references its `REL-<ULID>` ids.
+- **Story 4.1's `<ArtifactView>`** is the host component. This story adds a section.
+- **Story 5.2's `<DateInput>`** for the `date` field.
+- **Story 3.3's transcription/note text fields** showed the IME guard + Cmd-Enter pattern; reuse for backstory.
+
+### Open questions for the dev agent
+
+1. **Markdown rendering for backstory.** The project has `<ReasoningEditor>` (Story 2.6) which is an edit surface. For read-only render, recommend: minimal helper at `packages/web/src/ui/render-markdown.tsx` that uses `marked` or hand-rolled regex for `[[type:ID]]` substitution. Add as dependency if needed; document in the PR.
+2. **`location` field utility.** Is `location` a free-text string or a `Place` reference? Recommendation: free text for v0.5 (low friction). Promote to Place reference in a future polish.
+3. **Method enum extensibility.** What if the user has a heirloom acquired by "salvage" or "raid" (literally — old wartime artifacts)? Recommendation: enum is closed for v0.5; user picks `'unknown'` for unusual cases and explains in the backstory. Loosen to free text in a future story if it becomes a pain point.
+
+## Change Log
+
+| Date | Version | Description | Author |
+|------|---------|-------------|--------|
+| 2026-05-12 | 0.1 | Story drafted as part of Epic 5 + Epic 4 sprint creation. Ready for dev. | bmad-sprint-planning |
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List
+
+### Change Log
