@@ -18,6 +18,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import { EntityLink, ProvenanceBadge } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
+import { renderCitations } from '../../ui/render-citations';
 import type {
   AcquisitionMethod,
   AcquisitionRecord,
@@ -68,10 +69,21 @@ export function AcquisitionRecordsList({
   const [adding, setAdding] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const sorted = useMemo(
-    () => [...records].sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
-    [records],
-  );
+  // De-duplicate by id — defensive (see CustodyChainTimeline rationale).
+  const sorted = useMemo(() => {
+    const seen = new Map<string, AcquisitionRecord>();
+    for (const r of records) if (!seen.has(r.id)) seen.set(r.id, r);
+    return [...seen.values()].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  }, [records]);
+
+  function openAdd(): void {
+    setEditing(null);
+    setAdding(true);
+  }
+  function openEdit(r: AcquisitionRecord): void {
+    setAdding(false);
+    setEditing(r);
+  }
 
   function handleSubmit(record: AcquisitionRecord): void {
     if (editing) {
@@ -109,7 +121,7 @@ export function AcquisitionRecordsList({
           <Button
             variant="contained"
             startIcon={<AddIcon />}
-            onClick={() => setAdding(true)}
+            onClick={openAdd}
             disabled={disabled}
           >
             Add acquisition record
@@ -120,6 +132,7 @@ export function AcquisitionRecordsList({
           custodyChain={custodyChain}
           onCancel={() => setAdding(false)}
           onSubmit={handleSubmit}
+          isSaving={disabled}
         />
       </Box>
     );
@@ -131,12 +144,20 @@ export function AcquisitionRecordsList({
         {sorted.map((r) => (
           <Box
             key={r.id}
+            id={r.id}
             sx={{
               p: 2,
               border: '1px solid',
               borderColor: 'divider',
               borderRadius: 1,
               backgroundColor: 'var(--elev-1, transparent)',
+              // Smooth target highlight when navigated to via the
+              // chain-entry adjacency badge (CSS :target pseudo-class).
+              '&:target': {
+                outline: '2px solid',
+                outlineColor: 'primary.main',
+                outlineOffset: 2,
+              },
             }}
           >
             <Stack
@@ -167,7 +188,7 @@ export function AcquisitionRecordsList({
               <IconButton
                 size="small"
                 aria-label={`edit acquisition record ${r.id}`}
-                onClick={() => setEditing(r)}
+                onClick={() => openEdit(r)}
                 disabled={disabled}
               >
                 <EditIcon fontSize="small" />
@@ -191,7 +212,7 @@ export function AcquisitionRecordsList({
                 variant="body2"
                 sx={{ mt: 1, whiteSpace: 'pre-wrap' }}
               >
-                {r.backstory}
+                {renderCitations(r.backstory)}
               </Typography>
             )}
             {r.custody_chain_link && (
@@ -222,6 +243,7 @@ export function AcquisitionRecordsList({
           setEditing(null);
         }}
         onSubmit={handleSubmit}
+        isSaving={disabled}
       />
 
       <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>

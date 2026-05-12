@@ -78,8 +78,20 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdateArtifactMetadata();
 
-  async function handleSave(patch: ArtifactMetadataPatch): Promise<void> {
-    if (isLocalSaving) return;
+  // The previous implementation early-returned on `isLocalSaving` for every
+  // save handler — which silently dropped the user's second click while a
+  // save was in flight. The fix here:
+  //
+  //   1. Always run the mutation (no silent drop).
+  //   2. Wrap mutateAsync in try/catch/finally so a rejection (network,
+  //      validation, git error) doesn't escape the event handler as an
+  //      unhandled promise; the mutation's `isError`/`error` state surfaces
+  //      it through the existing <ProblemDetailsDisplay>.
+  //   3. The child components (CustodyChainTimeline / AcquisitionRecordsList
+  //      / ArtifactMetadataEditor) receive `disabled`/`isSaving` while a
+  //      save is in flight, so their UI affordances are visibly inert —
+  //      preventing the rapid second-click in the first place.
+  async function dispatchPatch(patch: ArtifactMetadataPatch): Promise<void> {
     setIsLocalSaving(true);
     try {
       const reqId = newRequestId();
@@ -88,46 +100,25 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         requestId: reqId,
       });
       setPendingRequestId(result.data.request_id);
-      setIsEditing(false);
+    } catch {
+      // updateMetadata.isError exposes the ProblemDetails to the existing
+      // error UI; swallowing here just prevents an unhandled rejection.
     } finally {
       setIsLocalSaving(false);
     }
+  }
+
+  async function handleSave(patch: ArtifactMetadataPatch): Promise<void> {
+    await dispatchPatch(patch);
+    if (!updateMetadata.isError) setIsEditing(false);
   }
 
   async function handleChainChange(nextChain: CustodyChainEntry[]): Promise<void> {
-    if (isLocalSaving) return;
-    setIsLocalSaving(true);
-    try {
-      const reqId = newRequestId();
-      const result = await updateMetadata.mutateAsync({
-        args: {
-          artifact_id: frontmatter.id,
-          frontmatter: { custody_chain: nextChain },
-        },
-        requestId: reqId,
-      });
-      setPendingRequestId(result.data.request_id);
-    } finally {
-      setIsLocalSaving(false);
-    }
+    await dispatchPatch({ custody_chain: nextChain });
   }
 
   async function handleRecordsChange(next: AcquisitionRecord[]): Promise<void> {
-    if (isLocalSaving) return;
-    setIsLocalSaving(true);
-    try {
-      const reqId = newRequestId();
-      const result = await updateMetadata.mutateAsync({
-        args: {
-          artifact_id: frontmatter.id,
-          frontmatter: { acquisition_records: next },
-        },
-        requestId: reqId,
-      });
-      setPendingRequestId(result.data.request_id);
-    } finally {
-      setIsLocalSaving(false);
-    }
+    await dispatchPatch({ acquisition_records: next });
   }
 
   if (isEditing) {
@@ -228,6 +219,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
           chain={frontmatter.custody_chain ?? []}
           onChainChange={handleChainChange}
           disabled={isLocalSaving || updateMetadata.isPending}
+          acquisitionRecords={frontmatter.acquisition_records ?? []}
         />
       </Box>
 

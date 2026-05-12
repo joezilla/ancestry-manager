@@ -44,6 +44,13 @@ export interface EntityLinkProps {
    * where the qualifier would wrap awkwardly).
    */
   showQualifier?: boolean;
+  /**
+   * Optional anchor fragment appended to the navigation URL (no leading `#`;
+   * one will be added). Used by Story 4.2's custody-chain timeline to deep-link
+   * a composite Evidence ref (`S-<ULID>#EV-<ULID>`) so the Source page can
+   * scroll to the matching Evidence row when it supports scroll-to-anchor.
+   */
+  anchor?: string | undefined;
 }
 
 /**
@@ -59,19 +66,20 @@ export interface EntityLinkProps {
  * Per project-context.md Top-10 Rule 3: display labels never primary; the
  * ULID is the stable reference but the user sees the displayName.
  */
-export function EntityLink({ id, displayName, showQualifier = true }: EntityLinkProps) {
+export function EntityLink({ id, displayName, showQualifier = true, anchor }: EntityLinkProps) {
   const info = detectPrefix(id);
   // Story 2.4 patch P14: use `||` so empty-string display_name (a valid
   // wire value the JOIN can return) falls back to the stable id. `??`
   // only catches null/undefined.
   const visible = displayName || id;
+  const anchorSuffix = anchor ? `#${anchor}` : '';
 
   if (info?.route) {
     return (
-      <Tooltip title={id} describeChild placement="right">
+      <Tooltip title={anchor ? `${id}#${anchor}` : id} describeChild placement="right">
         <Link
           component={RouterLink}
-          to={`${info.route}/${id}`}
+          to={`${info.route}/${id}${anchorSuffix}`}
           underline="hover"
           color="inherit"
         >

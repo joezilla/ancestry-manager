@@ -522,4 +522,102 @@ updated_by:
     expect(r.statusCode).toBe(400);
     expect((r.json() as { detail: string }).detail).toContain('ACQ-');
   });
+
+  // ── Cluster-A patches: tightened validators ──
+
+  it('Story 4.2 patch: rejects currently-held-by entry with a `to` date', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: {
+          custody_chain: [
+            makeChainEntry({
+              kind: 'currently-held-by',
+              to: { precision: 'exact', value: '2099-01-01' },
+            }),
+          ],
+        },
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { detail: string }).detail).toContain('currently-held-by');
+  });
+
+  it('Story 4.2 patch: rejects inverted entry-level from > to (cross-field)', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: {
+          custody_chain: [
+            makeChainEntry({
+              kind: 'owned-by',
+              from: { precision: 'exact', value: '2010-06-15' },
+              to: { precision: 'exact', value: '1980-01-01' },
+            }),
+          ],
+        },
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { detail: string }).detail).toMatch(/from must be ≤ to/);
+  });
+
+  it('Story 4.2 patch: rejects whitespace-only person_name_freeform', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: {
+          custody_chain: [makeChainEntry({ person_name_freeform: '   ' })],
+        },
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { detail: string }).detail).toContain('person_name_freeform');
+  });
+
+  it('Story 4.3 patch: rejects acquisition_records.custody_chain_link that does not resolve in the same patch', async () => {
+    const orphanLink = newRelationId();
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: {
+          custody_chain: [makeChainEntry()],
+          acquisition_records: [makeAcqRecord({ custody_chain_link: orphanLink })],
+        },
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { detail: string }).detail).toContain('does not resolve');
+  });
+
+  it('Story 4.3 patch: accepts valid within-patch custody_chain_link', async () => {
+    const chainEntry = makeChainEntry({ kind: 'inherited-by' });
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: {
+          custody_chain: [chainEntry],
+          acquisition_records: [
+            makeAcqRecord({ custody_chain_link: chainEntry.id as string }),
+          ],
+        },
+      },
+    });
+    expect(r.statusCode).toBe(200);
+  });
 });

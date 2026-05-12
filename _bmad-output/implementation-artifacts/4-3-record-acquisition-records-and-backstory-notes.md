@@ -161,3 +161,29 @@ claude-opus-4-7 (1M context)
 | Date | Version | Description | Author |
 |------|---------|-------------|--------|
 | 2026-05-12 | 1.0 | Shipped. All gates green; 4 new server tests + 4 new web tests. | claude-opus-4-7 |
+
+### Review Findings
+
+- [x] [Review][Decision][Resolved 2026-05-12] **Citation rewriting for `backstory` implemented** — `packages/web/src/ui/render-citations.tsx` parses `[[source:S-...]]` / `[[person:P-...]]` (and any other top-level entity prefix) into routable `<EntityLink>`s. Malformed tokens fall through as plain text. `AcquisitionRecordsList.tsx` now invokes the helper inside the backstory Typography. Full markdown (bold/italic/lists) is intentionally deferred — citations are the load-bearing feature; pre-wrap whitespace already preserves line breaks. 7 new tests in `render-citations.test.tsx`.
+- [x] [Review][Decision][Resolved 2026-05-12] **Bidirectional adjacency between chain entries and linked acquisition records** — `CustodyChainTimeline` accepts an `acquisitionRecords` prop, builds a `recordsByLink: Map<REL, ACQ[]>`, and renders a "N acquisition record(s) →" badge on each chain entry that has linked records. The badge is an `<a href="#ACQ-...">` anchoring to the corresponding record card. Record cards now have `id={r.id}` and a CSS `:target` outline so they highlight when the user lands on them. Keeps the clean two-section structure while satisfying AC4's "visually adjacent" intent through navigation rather than DOM interleaving.
+- [x] [Review][Patch][Resolved 2026-05-12] **No `isSubmitting` double-click guard in editor (Task 4 / 3.4 P5)** [packages/web/src/features/artifact/AcquisitionRecordEditor.tsx] — Rapid double-click fires onSubmit twice; parent appends duplicate ACQ id; server rejects with duplicated-id after UI showed success.
+- [x] [Review][Patch][Resolved 2026-05-12] **`handleRecordsChange` silently drops the second concurrent call** [packages/web/src/features/artifact/ArtifactView.tsx:handleRecordsChange] — Same defect pattern as Story 4.2: `isLocalSaving` early-return loses the user's second edit with no toast.
+- [x] [Review][Patch][Resolved 2026-05-12] **`mutateAsync` rejections unhandled in handler** [packages/web/src/features/artifact/ArtifactView.tsx:handleRecordsChange] — Wrap in try/catch with `setLocalError(e)` and surface in UI.
+- [x] [Review][Patch][Resolved 2026-05-12] **`handleSubmit` closes over stale `records` prop** [packages/web/src/features/artifact/AcquisitionRecordsList.tsx:handleSubmit] — Same stale-state concern as 4.2.
+- [x] [Review][Patch][Resolved 2026-05-12] **Server should validate `custody_chain_link` referential integrity** [packages/server/src/operations/update-artifact-metadata.ts:validateAcquisitionRecordEntry] — Validator only checks format. The REL- id should exist in the same artifact's `custody_chain[]` (or in the same patch's `custody_chain` if both fields are being saved together).
+- [x] [Review][Patch][Resolved 2026-05-12] **Sort test passes on input ordering, not on sort logic** [packages/web/src/features/artifact/AcquisitionRecordsList.test.tsx:"sorts records by date"] — Same defect as 4.2's sort test. Reorder fixtures.
+- [x] [Review][Patch][Resolved 2026-05-12] **No tests for `AcquisitionRecordEditor` itself** [packages/web/src/features/artifact/] — The dialog handles IME composition, Cmd+Enter, optional fields, and the `custody_chain_link` Select; all untested.
+- [x] [Review][Patch][Resolved 2026-05-12] **De-duplicate by `id` before render** [packages/web/src/features/artifact/AcquisitionRecordsList.tsx] — Defensive against duplicate ACQ ids across patches.
+- [x] [Review][Patch][Resolved 2026-05-12] **`adding` + `editing !== null` not mutually exclusive** [packages/web/src/features/artifact/AcquisitionRecordsList.tsx] — Same defect as 4.2.
+- [x] [Review][Patch][Resolved 2026-05-12] **Stale `custody_chain_link` on editor reopen** [packages/web/src/features/artifact/AcquisitionRecordEditor.tsx:useEffect on open] — If the linked REL was deleted from the chain between save and reopen, the editor still shows it. Clear it or warn on open.
+- [x] [Review][Patch][Resolved 2026-05-12] **`exactOptionalPropertyTypes` violation via spread assignments** [packages/web/src/features/artifact/AcquisitionRecordEditor.tsx] — Same defect pattern as 4.2's editor.
+- [x] [Review][Defer] No XSS sanitization checkpoint for future markdown render — deferred, tied to the deferred markdown feature.
+- [x] [Review][Defer] Long-backstory layout overflow — deferred, max-height/show-more when it bites.
+- [x] [Review][Defer] Two adjacent `method` enums (inner-acquisition vs top-level) with no shared SOT — deferred, schema/validator drift hazard.
+- [x] [Review][Defer] Cross-tab race on whole-array replace — same as 4.2; deferred.
+- [x] [Review][Defer] Web mints ACQ prefix via raw `ulid` — same as 4.2; deferred.
+- [x] [Review][Defer] Copy/paste duplication with 4-2 components — same as 4.2; deferred.
+- [x] [Review][Defer] Tooltip + delete-dialog accessibility gaps — same as 4.2; deferred.
+- [x] [Review][Defer] Sort key fragile across mixed precisions — same as 4.2; deferred.
+- [x] [Review][Defer] Escape during IME composition — same as 4.2; deferred.
+- [x] [Review][Defer] `isLocalSaving` shared between chain and records — same as 4.2; deferred.

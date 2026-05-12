@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Box,
   Button,
@@ -16,10 +17,65 @@ import {
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
-import { EntityLink, ProvenanceBadge } from '../../ui';
+import { EntityLink, Icon, ProvenanceBadge } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
-import type { CustodyChainEntry, CustodyChainKind, DateValue } from '../person/types';
+import { getAttachmentUrl, getSourceById } from '../../api/entities';
+import type {
+  AcquisitionRecord,
+  CustodyChainEntry,
+  CustodyChainKind,
+  DateValue,
+} from '../person/types';
 import { CustodyChainEditor } from './CustodyChainEditor';
+
+/**
+ * Thumbnail rendered for a `photos[]` Source ID. Looks up the Source's
+ * `image_local_path` and renders a small inline `<img>`. The whole strip is
+ * a row of these; click navigates to the Source page via `<EntityLink>`.
+ * Sources without an image-local-path fall back to a labeled chip.
+ */
+function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
+  const query = useQuery({
+    queryKey: ['source', 'detail', sourceId],
+    queryFn: async () => (await getSourceById(sourceId)).data,
+    staleTime: 60_000,
+  });
+  const imagePath = query.data?.frontmatter.image_local_path?.trim();
+  if (!imagePath) {
+    // No image yet — keep the link discoverable.
+    return (
+      <Box sx={{ display: 'inline-block', mr: 1 }}>
+        <EntityLink id={sourceId} />
+      </Box>
+    );
+  }
+  return (
+    <Tooltip title={`Open Source ${sourceId}`}>
+      <Box
+        component="a"
+        href={`/sources/${sourceId}`}
+        sx={{
+          display: 'inline-block',
+          width: 56,
+          height: 56,
+          mr: 1,
+          mb: 1,
+          borderRadius: 0.5,
+          overflow: 'hidden',
+          border: '1px solid',
+          borderColor: 'divider',
+          verticalAlign: 'middle',
+        }}
+      >
+        <img
+          src={getAttachmentUrl(imagePath)}
+          alt={`Photo from ${sourceId}`}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      </Box>
+    </Tooltip>
+  );
+}
 
 /**
  * Story 4.2 — read-side timeline for `custody_chain[]`. Sorts entries by
@@ -36,6 +92,13 @@ export interface CustodyChainTimelineProps {
   readonly chain: CustodyChainEntry[];
   readonly onChainChange: (nextChain: CustodyChainEntry[]) => void;
   readonly disabled?: boolean;
+  /**
+   * Story 4.3 AC4 — acquisition records on the same artifact. Used to render
+   * a "N acquisition record(s) →" badge on each chain entry that has linked
+   * records, providing bidirectional discoverability between the chain
+   * timeline and the records list below it. Defaults to empty.
+   */
+  readonly acquisitionRecords?: readonly AcquisitionRecord[];
 }
 
 const KIND_ORDER: Record<CustodyChainKind, number> = {
@@ -60,6 +123,21 @@ const KIND_LABEL: Record<CustodyChainKind, string> = {
   'donated-to': 'Donated to',
 };
 
+// Material Symbols Rounded glyph per relation kind. Story 4.2 AC2 mandates
+// the four primary glyphs (precision_manufacturing / person / family_restroom
+// / home); the other four are sensible matches chosen for the extended
+// 8-value kind enum amended into AC2 on 2026-05-12.
+const KIND_GLYPH: Record<CustodyChainKind, string> = {
+  'made-by': 'precision_manufacturing',
+  'owned-by': 'person',
+  'inherited-by': 'family_restroom',
+  'currently-held-by': 'home',
+  'loaned-to': 'handshake',
+  lost: 'help',
+  'sold-to': 'sell',
+  'donated-to': 'volunteer_activism',
+};
+
 function sortKey(e: CustodyChainEntry): string {
   // Open-ended `from` sorts to the start (empty string < any date string).
   const f = (e.from as DateValue | undefined);
@@ -74,15 +152,42 @@ export function CustodyChainTimeline({
   chain,
   onChainChange,
   disabled = false,
+  acquisitionRecords = [],
 }: CustodyChainTimelineProps) {
   const [editing, setEditing] = useState<CustodyChainEntry | null>(null);
   const [adding, setAdding] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const sorted = useMemo(
-    () => [...chain].sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
-    [chain],
-  );
+  // De-duplicate by id before sort/render — server validates uniqueness
+  // within one patch but not across patches; defensive guard against stale
+  // state or future race conditions.
+  const sorted = useMemo(() => {
+    const seen = new Map<string, CustodyChainEntry>();
+    for (const e of chain) if (!seen.has(e.id)) seen.set(e.id, e);
+    return [...seen.values()].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  }, [chain]);
+
+  // Index of REL-id → ACQ records that link to it. Used to render the
+  // adjacency badge on each chain entry (AC4 in Story 4.3).
+  const recordsByLink = useMemo(() => {
+    const m = new Map<string, AcquisitionRecord[]>();
+    for (const r of acquisitionRecords) {
+      if (!r.custody_chain_link) continue;
+      const bucket = m.get(r.custody_chain_link);
+      if (bucket) bucket.push(r);
+      else m.set(r.custody_chain_link, [r]);
+    }
+    return m;
+  }, [acquisitionRecords]);
+
+  function openAdd(): void {
+    setEditing(null);
+    setAdding(true);
+  }
+  function openEdit(e: CustodyChainEntry): void {
+    setAdding(false);
+    setEditing(e);
+  }
 
   function handleSubmit(entry: CustodyChainEntry): void {
     if (editing) {
@@ -120,7 +225,7 @@ export function CustodyChainTimeline({
           <Button
             variant="contained"
             startIcon={<AddIcon />}
-            onClick={() => setAdding(true)}
+            onClick={openAdd}
             disabled={disabled}
           >
             Add custody link
@@ -130,6 +235,7 @@ export function CustodyChainTimeline({
           open={adding}
           onCancel={() => setAdding(false)}
           onSubmit={handleSubmit}
+          isSaving={disabled}
         />
       </Box>
     );
@@ -154,7 +260,19 @@ export function CustodyChainTimeline({
               spacing={1}
               sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}
             >
-              <Chip label={KIND_LABEL[e.kind]} size="small" color="primary" variant="outlined" />
+              <Chip
+                icon={
+                  <Icon
+                    name={KIND_GLYPH[e.kind]}
+                    aria-hidden
+                    style={{ fontSize: 16, marginLeft: 4 }}
+                  />
+                }
+                label={KIND_LABEL[e.kind]}
+                size="small"
+                color="primary"
+                variant="outlined"
+              />
               {e.person_id ? (
                 <EntityLink id={e.person_id} />
               ) : e.person_name_freeform ? (
@@ -175,7 +293,7 @@ export function CustodyChainTimeline({
               <IconButton
                 size="small"
                 aria-label={`edit custody-chain entry ${e.id}`}
-                onClick={() => setEditing(e)}
+                onClick={() => openEdit(e)}
                 disabled={disabled}
               >
                 <EditIcon fontSize="small" />
@@ -203,10 +321,69 @@ export function CustodyChainTimeline({
               </Box>
             </Typography>
             {(e.evidence_refs?.length ?? 0) > 0 && (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                Evidence: {e.evidence_refs!.join(', ')}
-              </Typography>
+              <Box sx={{ mt: 0.5 }}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="span"
+                  sx={{ mr: 0.5 }}
+                >
+                  Evidence:
+                </Typography>
+                {e.evidence_refs!.map((ref, i) => {
+                  // Composite ref format: `S-<ULID>#EV-<ULID>`. Split so we
+                  // can render the Source half as a routable EntityLink and
+                  // carry the EV anchor through to the URL — the Source page
+                  // can scroll to the row when it supports anchors.
+                  const hashIdx = ref.indexOf('#');
+                  const sourceId = hashIdx >= 0 ? ref.slice(0, hashIdx) : ref;
+                  const evAnchor = hashIdx >= 0 ? ref.slice(hashIdx + 1) : undefined;
+                  return (
+                    <Box key={ref} component="span" sx={{ mr: 1 }}>
+                      <EntityLink
+                        id={sourceId}
+                        anchor={evAnchor}
+                        displayName={evAnchor ?? sourceId}
+                      />
+                      {i < e.evidence_refs!.length - 1 ? ',' : ''}
+                    </Box>
+                  );
+                })}
+              </Box>
             )}
+            {(e.photos?.length ?? 0) > 0 && (
+              <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap' }}>
+                {e.photos!.map((sid) => (
+                  <PhotoThumbnail key={sid} sourceId={sid} />
+                ))}
+              </Box>
+            )}
+            {(() => {
+              const linked = recordsByLink.get(e.id) ?? [];
+              if (linked.length === 0) return null;
+              const firstId = linked[0]!.id;
+              const label =
+                linked.length === 1
+                  ? '1 acquisition record →'
+                  : `${linked.length} acquisition records →`;
+              return (
+                <Box sx={{ mt: 1 }}>
+                  <Typography
+                    component="a"
+                    href={`#${firstId}`}
+                    variant="caption"
+                    sx={{
+                      color: 'primary.main',
+                      textDecoration: 'underline',
+                      cursor: 'pointer',
+                    }}
+                    aria-label={`Jump to ${label.replace(' →', '')} below`}
+                  >
+                    {label}
+                  </Typography>
+                </Box>
+              );
+            })()}
           </Box>
         ))}
       </Stack>
@@ -229,6 +406,7 @@ export function CustodyChainTimeline({
           setEditing(null);
         }}
         onSubmit={handleSubmit}
+        isSaving={disabled}
       />
 
       <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>

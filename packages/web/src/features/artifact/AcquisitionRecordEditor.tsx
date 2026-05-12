@@ -31,6 +31,8 @@ export interface AcquisitionRecordEditorProps {
   readonly custodyChain: CustodyChainEntry[];
   readonly onCancel: () => void;
   readonly onSubmit: (record: AcquisitionRecord) => void;
+  /** See `CustodyChainEditorProps.isSaving`. */
+  readonly isSaving?: boolean;
 }
 
 const METHOD_VALUES: { value: AcquisitionMethod; label: string }[] = [
@@ -59,18 +61,51 @@ export function AcquisitionRecordEditor({
   custodyChain,
   onCancel,
   onSubmit,
+  isSaving = false,
 }: AcquisitionRecordEditorProps) {
   const [record, setRecord] = useState<AcquisitionRecord>(() => initialRecord ?? emptyRecord());
   const [isComposing, setIsComposing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitDisabled = isSubmitting || isSaving;
 
   useEffect(() => {
     if (open) {
-      setRecord(initialRecord ?? emptyRecord());
+      const next = initialRecord ?? emptyRecord();
+      // Clear a stale custody_chain_link if the linked REL was removed
+      // from the chain between save and reopen.
+      if (
+        next.custody_chain_link &&
+        !custodyChain.some((c) => c.id === next.custody_chain_link)
+      ) {
+        const { custody_chain_link, ...rest } = next;
+        void custody_chain_link;
+        setRecord(rest as AcquisitionRecord);
+      } else {
+        setRecord(next);
+      }
+      setIsSubmitting(false);
     }
-  }, [open, initialRecord]);
+  }, [open, initialRecord, custodyChain]);
 
   function handleSubmit(): void {
-    onSubmit(record);
+    if (submitDisabled) return;
+    // Build a clean payload — same rationale as CustodyChainEditor.
+    const clean: AcquisitionRecord = {
+      id: record.id,
+      method: record.method,
+      created: record.created,
+      created_by: record.created_by,
+      ...(record.from_person_id ? { from_person_id: record.from_person_id } : {}),
+      ...(record.date ? { date: record.date } : {}),
+      ...(record.location ? { location: record.location } : {}),
+      ...(record.price ? { price: record.price } : {}),
+      ...(record.backstory ? { backstory: record.backstory } : {}),
+      ...(record.custody_chain_link
+        ? { custody_chain_link: record.custody_chain_link }
+        : {}),
+    };
+    setIsSubmitting(true);
+    onSubmit(clean);
   }
 
   function handleKeyDown(e: React.KeyboardEvent): void {
@@ -205,7 +240,7 @@ export function AcquisitionRecordEditor({
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="contained" onClick={handleSubmit}>
+        <Button variant="contained" onClick={handleSubmit} disabled={submitDisabled}>
           {initialRecord ? 'Save changes' : 'Add record'}
         </Button>
       </DialogActions>

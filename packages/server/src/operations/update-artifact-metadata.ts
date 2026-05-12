@@ -253,6 +253,19 @@ function validateInnerAcquisition(v: unknown, ctx: string): string | null {
   return null;
 }
 
+function compareDateValuesAsc(a: Record<string, unknown>, b: Record<string, unknown>): number | null {
+  // Returns -1 / 0 / 1 if both are comparable date-strings, null when at
+  // least one precision can't yield a deterministic ordering (e.g. circa
+  // vs exact at the same year). Conservative — only blocks the obvious
+  // "from > to" misorderings.
+  const av = a.precision === 'between' ? (a.from as string) : (a.value as string);
+  const bv = b.precision === 'between' ? (b.from as string) : (b.value as string);
+  if (typeof av !== 'string' || typeof bv !== 'string') return null;
+  if (av < bv) return -1;
+  if (av > bv) return 1;
+  return 0;
+}
+
 function validateCustodyChainEntry(entry: unknown, idx: number): string | null {
   if (!isPlainObject(entry)) return `custody_chain[${idx}] must be an object`;
   const allowed = new Set([
@@ -294,6 +307,10 @@ function validateCustodyChainEntry(entry: unknown, idx: number): string | null {
     ) {
       return `custody_chain[${idx}].person_name_freeform must be a non-empty string ≤${FREEFORM_NAME_MAX_LENGTH} chars`;
     }
+    // P7 lesson by analogy — reject whitespace-only freeform names.
+    if (entry.person_name_freeform.trim().length === 0) {
+      return `custody_chain[${idx}].person_name_freeform must contain non-whitespace characters`;
+    }
   }
   if (entry.from !== undefined) {
     if (!isPlainObject(entry.from)) return `custody_chain[${idx}].from must be a DateValue object`;
@@ -304,6 +321,19 @@ function validateCustodyChainEntry(entry: unknown, idx: number): string | null {
     if (!isPlainObject(entry.to)) return `custody_chain[${idx}].to must be a DateValue object`;
     const e = validateDateValueAtBoundary(entry.to);
     if (e) return `custody_chain[${idx}].to — ${e}`;
+  }
+  // currently-held-by represents the ongoing custodian — schema description
+  // forbids a `to` date here. Enforce at the boundary.
+  if (entry.kind === 'currently-held-by' && entry.to !== undefined) {
+    return `custody_chain[${idx}] currently-held-by entries must not have a 'to' date (use a different kind once the custody ends)`;
+  }
+  // Cross-field check: `from` must be ≤ `to` when both are present and
+  // comparable. Conservative — only fires on obviously inverted pairs.
+  if (isPlainObject(entry.from) && isPlainObject(entry.to)) {
+    const cmp = compareDateValuesAsc(entry.from, entry.to);
+    if (cmp === 1) {
+      return `custody_chain[${idx}].from must be ≤ to`;
+    }
   }
   if (entry.evidence_refs !== undefined) {
     const e = validateEvidenceRefs(entry.evidence_refs, `custody_chain[${idx}]`);
@@ -568,6 +598,28 @@ function validatePatch(
         );
       }
       seenIds.add(entryId);
+    }
+    // Within-patch referential integrity for `custody_chain_link`. When the
+    // same patch also supplies `custody_chain`, every link must resolve to a
+    // REL id in that chain. We can't reach the existing artifact here (no
+    // ctx in parseArgs), so cross-patch link integrity is checked at apply
+    // time in a future iteration; today we catch the most common case where
+    // the SPA sends both arrays together.
+    if (Array.isArray(out.custody_chain)) {
+      const chainIds = new Set<string>(
+        (out.custody_chain as Record<string, unknown>[]).map((c) => c.id as string),
+      );
+      for (let i = 0; i < v.length; i += 1) {
+        const link = (v[i] as Record<string, unknown>).custody_chain_link as
+          | string
+          | undefined;
+        if (link && !chainIds.has(link)) {
+          return validationProblem(
+            requestId,
+            `update_artifact_metadata: acquisition_records[${i}].custody_chain_link '${link}' does not resolve to any custody_chain entry in this patch`,
+          );
+        }
+      }
     }
     out.acquisition_records = v;
   }
