@@ -95,7 +95,15 @@ export async function stageOperation(
     },
     'staged',
   );
-  return { request_id: requestId, status: 'staged' };
+  // Story 6.1 patch D1: surface the target entity id so the SPA can render an
+  // EntityLink for newly-staged Sources (and other entities) without waiting
+  // for the review-queue approval. `target` may be undefined for write ops
+  // that don't have a single entity target (e.g., approve_staged_write).
+  return {
+    request_id: requestId,
+    status: 'staged',
+    ...(target !== undefined && target !== null ? { target_entity: target } : {}),
+  };
 }
 
 /**

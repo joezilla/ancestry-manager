@@ -27,27 +27,33 @@ function makeFileEntry(e: MockEntry) {
   };
 }
 
-function makeDirectoryEntry(e: MockEntry) {
-  let yielded = false;
+function makeDirectoryEntry(e: MockEntry, batchSize: number = Infinity) {
+  // Chromium's readEntries returns ~100 children at a time. To exercise the
+  // loop-until-empty branch in folder-walk.ts, pass a finite `batchSize`
+  // (e.g. 2) and supply more than that many children. We slice the contents
+  // and yield empty after exhausting.
+  const all = (e.contents ?? []).map((c) =>
+    c.isFile ? makeFileEntry(c) : makeDirectoryEntry(c, batchSize),
+  );
+  let pos = 0;
   return {
     isFile: false,
     isDirectory: true,
     name: e.name,
     createReader: () => ({
       readEntries: (cb: (entries: unknown[]) => void) => {
-        if (yielded) {
-          cb([]); // signal end
-          return;
-        }
-        yielded = true;
-        cb((e.contents ?? []).map((c) => (c.isFile ? makeFileEntry(c) : makeDirectoryEntry(c))));
+        const slice = all.slice(pos, pos + batchSize);
+        pos += slice.length;
+        cb(slice);
       },
     }),
   };
 }
 
-function makeDataTransferItem(entry: MockEntry): DataTransferItem {
-  const root = entry.isFile ? makeFileEntry(entry) : makeDirectoryEntry(entry);
+function makeDataTransferItem(entry: MockEntry, batchSize?: number): DataTransferItem {
+  const root = entry.isFile
+    ? makeFileEntry(entry)
+    : makeDirectoryEntry(entry, batchSize);
   return {
     kind: 'file',
     type: '',
@@ -116,6 +122,30 @@ describe('walkDataTransferItems (Story 6.1)', () => {
     ]);
     const files = await walkDataTransferItems(items);
     expect(files.map((f) => f.name)).toEqual(['a.png']);
+  });
+
+  it('P14 review patch: handles multi-batch readEntries (loop-until-empty)', async () => {
+    // Simulate Chromium's batched API: directory has 5 files, reader
+    // yields 2 per readEntries() call. The walk must loop 3 times (2 + 2 +
+    // 1 then empty) to collect all 5.
+    const items = makeList([
+      makeDataTransferItem(
+        {
+          name: 'big-folder',
+          isDirectory: true,
+          contents: [
+            { name: 'a.png', isFile: true },
+            { name: 'b.png', isFile: true },
+            { name: 'c.png', isFile: true },
+            { name: 'd.png', isFile: true },
+            { name: 'e.png', isFile: true },
+          ],
+        },
+        /* batchSize */ 2,
+      ),
+    ]);
+    const files = await walkDataTransferItems(items);
+    expect(files.map((f) => f.name).sort()).toEqual(['a.png', 'b.png', 'c.png', 'd.png', 'e.png']);
   });
 
   it('falls back to getAsFile when webkitGetAsEntry is unavailable', async () => {

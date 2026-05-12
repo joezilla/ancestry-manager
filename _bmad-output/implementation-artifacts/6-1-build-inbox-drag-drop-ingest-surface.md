@@ -1,6 +1,6 @@
 # Story 6.1: Build Inbox Drag-Drop Ingest Surface
 
-Status: review
+Status: done
 
 ## Story
 
@@ -241,3 +241,36 @@ claude-opus-4-7 (1M context)
 |------|---------|-------------|--------|
 | 2026-05-12 | 0.1 | Story drafted as first Epic 6 story (next sprint). Ready for dev. | bmad-create-story |
 | 2026-05-12 | 1.0 | Implemented. All gates green; 14 new server tests + 7 new web tests; 918 workspace tests passing. | claude-opus-4-7 |
+
+### Review Findings
+
+- [x] [Review][Decision][Resolved 2026-05-12] **Staged-row UX: `<EntityLink id="S-...">` per spec AC1 vs the shipped `<PendingReviewChip>`** — Spec wanted clickable EntityLinks for staged Sources. Implementation can't satisfy this literally because `StagedWriteResponse` returns only `{ request_id, status }` — the future Source id is minted server-side at staging time but not surfaced. Options: (a) accept the chip-only rendering as v0.5 sufficient; (b) extend the staged-write response to include `target_entity: 'S-...'` and use it for EntityLink; (c) defer EntityLink rendering to Story 6.4 when tag-match backlinks make Source ids discoverable through other paths. The `entityId: 'inbox'` placeholder passed to `<PendingReviewChip>`'s `scope` (an obvious workaround) is tied to the same decision.
+- [x] [Review][Patch][Resolved 2026-05-12] **Slot-reservation race: reserved-but-orphaned slot can deadlock parallelism** [packages/web/src/features/inbox/use-inbox-upload-queue.ts:scheduleNext] — `scheduleNext` does `inFlightRef.current.add(next.id)` BEFORE calling `processOne(next.id)`. If `processOne` early-returns synchronously (e.g. `startItem` not found in `itemsRef.current`) without reaching the `finally` block, the slot is never freed. After four such early-returns the queue deadlocks at 0 active. Fix: only reserve the slot inside `processOne` itself, or guarantee the `finally` runs even on the early-return path.
+- [x] [Review][Patch][Resolved 2026-05-12] **Retry of a `failed` item that had successful upload re-uploads + orphans the original file** [packages/web/src/features/inbox/use-inbox-upload-queue.ts:retry, processOne] — When the upload succeeded but `createSource` failed, `imageLocalPath` is set on the item. `retry` resets `status: 'queued'` but doesn't clear `imageLocalPath` and `processOne` always starts with `uploadAttachment`. Fix: if `item.imageLocalPath` is set on entering `processOne`, skip directly to the `staging` step.
+- [x] [Review][Patch][Resolved 2026-05-12] **Content-type with parameters (`image/jpeg; charset=utf-8`) rejected by exact-match allow-list** [packages/server/src/routes/upload-attachment.ts] — Some browsers/clients send `image/jpeg; charset=utf-8` or `image/jpeg; name=foo`. The Set lookup is exact-match → 415 for legitimate uploads. Fix: `contentType.split(';')[0].trim().toLowerCase()` before allow-list check.
+- [x] [Review][Patch][Resolved 2026-05-12] **`createWriteStream` uses default `flags: 'w'` — silent overwrite on a (rare) collision** [packages/server/src/routes/upload-attachment.ts] — Switch to `flags: 'wx'`; on `EEXIST` retry with a fresh ULID prefix. Single one-line change but adds correctness under adversarial conditions.
+- [x] [Review][Patch][Resolved 2026-05-12] **Folder walk: a single subdirectory `readEntries` error rejects the whole walk** [packages/web/src/features/inbox/folder-walk.ts] — If one subfolder denies read (permission, unmounted volume), the entire `walkEntry` chain rejects and all sibling files are lost. Fix: `await readBatch(reader).catch(() => [])` per subfolder; same pattern for `entryToFile`.
+- [x] [Review][Patch][Resolved 2026-05-12] **Per-row `LinearProgress` for `uploading` rows missing** [packages/web/src/features/inbox/InboxItemCard.tsx] — AC7 specifies "LinearProgress with byte-count caption" per row. Implementation shows only the global In-flight `<LinearProgress />` at the section level. Per-row progress (initially indeterminate; switch to determinate when `bytesUploaded` is wired up) is what the spec asks for.
+- [x] [Review][Patch][Resolved 2026-05-12] **Per-row Spinner + "staging…" caption for `staging` rows missing** [packages/web/src/features/inbox/InboxItemCard.tsx] — AC7 specifies a Spinner + "staging…" text. Implementation uses only a `Chip color='warning'` labeled "Staging".
+- [x] [Review][Patch][Resolved 2026-05-12] **No `use-inbox-upload-queue.test.tsx`** [packages/web/src/features/inbox/] — AC9 explicitly calls for a parallelism-cap test ("enqueue 10 files, observe at most 4 in-flight at any time") and a rejection-doesn't-block-the-queue test. `inFlightCount()` was exposed specifically as a test hook but no test invokes it.
+- [x] [Review][Patch][Resolved 2026-05-12] **No retry click-through test** [packages/web/src/features/inbox/InboxView.test.tsx] — The 415 test asserts the Retry button is rendered but never clicks it to confirm the failed → queued → uploading → staged transition. AC9 requires "retry-on-failure flow".
+- [x] [Review][Patch][Resolved 2026-05-12] **Drop zone has no keyboard equivalent** [packages/web/src/features/inbox/InboxView.tsx] — WCAG 2.1.1 fails. The drop-zone region is mouse-only; keyboard users can't upload. Fix: add a hidden `<input type="file" multiple webkitdirectory>` + a visible "Choose files…" button that triggers it. Wire the resulting `FileList` into `queue.enqueue`.
+- [x] [Review][Patch][Resolved 2026-05-12] **Status changes silent to screen readers** [packages/web/src/features/inbox/InboxItemCard.tsx, InboxView.tsx] — `queued → uploading → staging → staged` produces no announcement. Wrap the status chip in a `role="status"` (or add a section-level `aria-live="polite"` region) so assistive tech is notified when items transition.
+- [x] [Review][Patch][Resolved 2026-05-12] **setState-after-unmount in queue's `processOne`** [packages/web/src/features/inbox/use-inbox-upload-queue.ts] — Awaiting `uploadAttachment`/`createSource` then dispatching after the component unmounts triggers React's "can't update unmounted" warning. Add a `mountedRef` and short-circuit dispatch when false.
+- [x] [Review][Patch][Resolved 2026-05-12] **`@types/form-data` ^2.5.0 is the wrong package** [packages/server/package.json] — `form-data` v4 ships its own types; `@types/form-data` is deprecated. Remove the dev-dep.
+- [x] [Review][Patch][Resolved 2026-05-12] **Folder-walk test only covers single-batch `readEntries`** [packages/web/src/features/inbox/folder-walk.test.ts] — The Chromium production behavior batches at ~100 entries and requires repeated calls. The test mock yields once and returns `[]` thereafter. Add a multi-batch case that returns two non-empty batches before empty so the loop-until-empty logic is exercised.
+- [x] [Review][Patch][Resolved 2026-05-12] **Dismiss while in-flight produces zombie server-side state** [packages/web/src/features/inbox/use-inbox-upload-queue.ts] — `dismiss` removes the item; the in-flight upload + create_source continue server-side, the staged Source appears in the review queue with no UI trace. v0.5 acceptable behavior is "best-effort cancel" — document the behavior in a code comment AND consider routing the queue's mark dispatches through a `tombstone` set so the comment doesn't drift from reality.
+- [x] [Review][Defer] TOCTOU between mkdir and write — single-user localhost; deferred to multi-user / Docker hardening pass.
+- [x] [Review][Defer] No magic-byte MIME verification — XSS surface contained by GET-side `nosniff`.
+- [x] [Review][Defer] ENOSPC → 507 specific surface — message reaches client; status code is the only gap.
+- [x] [Review][Defer] Client-abort cleanup — orphan files are git-trackable.
+- [x] [Review][Defer] 0-byte file passes — non-rendering Source is detectable downstream.
+- [x] [Review][Defer] Folder-walk symlink-cycle protection — rare on user-curated folders.
+- [x] [Review][Defer] String/URL drag silently ignored — cosmetic.
+- [x] [Review][Defer] No memory cap on queue depth — exotic; 84-file target met.
+- [x] [Review][Defer] `bytesUploaded` setter wired but display missing — couples with LinearProgress patch.
+- [x] [Review][Defer] `as unknown as RequestId` type laundering — add `asRequestId(s)` validator helper.
+- [x] [Review][Defer] Section label "Ingested this session" vs spec "ingested today" — cosmetic.
+- [x] [Review][Defer] `isDroppingRef` silently swallows second drop — cosmetic.
+- [x] [Review][Defer] `ulid` imported directly alongside `newRequestId` — resolves with `@ancestry-manager/ids-browser` extraction.
+- [x] [Review][Defer] "About:blank" instance field uses client id — log-correlation concern.

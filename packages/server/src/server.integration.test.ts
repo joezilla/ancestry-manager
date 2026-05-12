@@ -604,7 +604,11 @@ describe('stdio MCP transport hygiene: logs must NOT write to stdout', () => {
   // workspace under parallel test load; under load the wait measures ~7.5s,
   // so 15s leaves comfortable headroom. The vitest test timeout is derived
   // from these constants so the two cannot drift apart.
-  const READINESS_TIMEOUT_MS = 15_000;
+  // Story 6.1 added @fastify/multipart, which lengthens the cold node+ESM
+  // module-graph load enough that the previous 15s budget started clipping
+  // under full parallel-workspace test load. Bumping to 25s — the test will
+  // still fail loudly if the server truly never reaches readiness.
+  const READINESS_TIMEOUT_MS = 25_000;
   const SHUTDOWN_TIMEOUT_MS = 2_000;
   const TEST_TIMEOUT_MS = READINESS_TIMEOUT_MS + SHUTDOWN_TIMEOUT_MS + 3_000;
   const READINESS_MARKER = 'mcp server attached';

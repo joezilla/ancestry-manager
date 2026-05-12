@@ -131,6 +131,16 @@ export interface UpdateConclusionArgs {
 export interface StagedWriteResponse {
   request_id: string;
   status: string;
+  /**
+   * Story 6.1 patch D1: stable id of the entity that will be created or
+   * updated when this staged write is approved. Surfaced server-side from
+   * `op.targetEntity(args)` so the SPA can render an EntityLink immediately
+   * — eg. the inbox's staged-Source row.
+   *
+   * Undefined for write ops that don't have a single entity target
+   * (e.g. approve_staged_write).
+   */
+  target_entity?: string;
 }
 
 /**

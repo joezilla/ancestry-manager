@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography } from '@mui/material';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { walkDataTransferItems } from './folder-walk';
 import { useInboxUploadQueue, type InboxItem } from './use-inbox-upload-queue';
 import { InboxItemCard } from './InboxItemCard';
@@ -22,6 +23,24 @@ export function InboxView() {
   // Defensive against double-fire `drop` from rapid release. Cleared as soon
   // as the file-list extraction finishes.
   const isDroppingRef = useRef(false);
+  // P6 review patch: hidden file input that the visible "Choose files…"
+  // button triggers. Keyboard users without a drag-drop capable AT can
+  // still upload. The `webkitdirectory` attribute lets the picker dialog
+  // accept folders too, matching the drop-zone capability.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onChooseClick = useCallback((): void => {
+    fileInputRef.current?.click();
+  }, []);
+  const onInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>): void => {
+      const list = e.target.files;
+      if (!list || list.length === 0) return;
+      queue.enqueue(Array.from(list));
+      // Reset so picking the same file twice in a row still fires `change`.
+      e.target.value = '';
+    },
+    [queue],
+  );
 
   const onDragOver = useCallback((e: DragEvent<HTMLDivElement>): void => {
     e.preventDefault();
@@ -102,15 +121,41 @@ export function InboxView() {
             ? 'Drop more files here'
             : 'Drop a folder of photos, scans, or PDFs here'}
         </Typography>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {hasAnything
             ? `${queue.items.length} item${queue.items.length === 1 ? '' : 's'} in this session`
             : 'Each file becomes a Source stub awaiting review — no titles or assignments required.'}
         </Typography>
+        {/* P6 review patch — keyboard equivalent. Hidden file input
+            triggered by a visible button. webkitdirectory hints the picker
+            can accept folders too. */}
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<UploadFileIcon fontSize="small" />}
+          onClick={onChooseClick}
+        >
+          Choose files…
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          // Folder picking — the cast is necessary because webkitdirectory
+          // isn't on the HTMLInputElement DOM type yet.
+          {...({ webkitdirectory: '' } as Record<string, string>)}
+          onChange={onInputChange}
+          style={{ display: 'none' }}
+          aria-hidden
+        />
       </Box>
 
       {inFlight.length > 0 && (
-        <Box sx={{ mb: 3 }}>
+        // P7 review patch: aria-live region so screen readers are notified
+        // when items transition between queued / uploading / staging /
+        // failed. Polite (not assertive) so it doesn't interrupt other
+        // narration.
+        <Box sx={{ mb: 3 }} role="status" aria-live="polite" aria-label="upload progress">
           <Stack
             direction="row"
             sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
@@ -122,10 +167,6 @@ export function InboxView() {
               {queue.inFlightCount()} active
             </Typography>
           </Stack>
-          {/* While anything is uploading or staging, show an indeterminate
-              bar at the top — gives the user a global "something is
-              happening" cue even when individual rows are between events. */}
-          <LinearProgress sx={{ mb: 2 }} />
           <Stack spacing={1}>
             {inFlight.map((item) => (
               <InboxItemCard

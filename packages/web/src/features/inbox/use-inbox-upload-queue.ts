@@ -37,6 +37,12 @@ export interface InboxItem {
   requestId?: RequestId | undefined;
   /** The `attachments/img/...` relative path written server-side. */
   imageLocalPath?: string | undefined;
+  /**
+   * Story 6.1 patch D1: Source id (`S-<ULID>`) the staged write will create
+   * on approval. Surfaced in the response of `create_source` via the new
+   * `target_entity` field. Drives the post-stage EntityLink rendering.
+   */
+  sourceId?: string | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
 }
@@ -103,36 +109,80 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   // re-render anything observable; using state would loop the scheduler.
   const inFlightRef = useRef<Set<string>>(new Set());
 
+  // P9 review patch: tombstones for items the user dismissed mid-flight.
+  // `processOne` checks this set before each dispatch so a dismiss while
+  // the upload is in flight no longer races back as a "zombie" mark dispatch
+  // on a non-existent item id. Server-side work continues (best-effort cancel
+  // — no abort signal is threaded yet); the staged Source still surfaces in
+  // the review queue if the create_source call completes successfully.
+  const dismissedRef = useRef<Set<string>>(new Set());
+
+  // P8 review patch: prevent setState-after-unmount warnings from in-flight
+  // uploads when the page unmounts.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const safeDispatch = useCallback((a: Action): void => {
+    if (!mountedRef.current) return;
+    dispatch(a);
+  }, []);
+
   const processOne = useCallback(async (id: string): Promise<void> => {
+    // Snapshot the item *before* slot accounting so the early-return path
+    // (no startItem) doesn't strand the reserved slot. P1 review patch.
     const startItem = itemsRef.current.find((i) => i.id === id);
-    if (!startItem) return;
+    if (!startItem) {
+      inFlightRef.current.delete(id);
+      return;
+    }
     inFlightRef.current.add(id);
-    dispatch({ type: 'mark', id, patch: { status: 'uploading' } });
     try {
-      const uploadReq = newRequestId();
-      const uploadResult = await uploadAttachment(startItem.file, uploadReq);
-      const { image_local_path, suggested_create_source_request_id } = uploadResult.data;
-      dispatch({
-        type: 'mark',
-        id,
-        patch: {
-          status: 'staging',
-          imageLocalPath: image_local_path,
-          bytesUploaded: uploadResult.data.bytes_written,
-        },
-      });
-      const stageReq = suggested_create_source_request_id as unknown as RequestId;
+      safeDispatch({ type: 'mark', id, patch: { status: 'uploading' } });
+      // P2 review patch: if a prior attempt already succeeded at the upload
+      // step (item is being retried after a failed staging), skip directly
+      // to staging. Re-uploading the same File would orphan the previous
+      // server-side bytes.
+      let image_local_path: string;
+      let stageReq: RequestId;
+      if (startItem.imageLocalPath) {
+        image_local_path = startItem.imageLocalPath;
+        stageReq = newRequestId();
+        safeDispatch({ type: 'mark', id, patch: { status: 'staging' } });
+      } else {
+        const uploadReq = newRequestId();
+        const uploadResult = await uploadAttachment(startItem.file, uploadReq);
+        if (dismissedRef.current.has(id)) return;
+        image_local_path = uploadResult.data.image_local_path;
+        stageReq = uploadResult.data.suggested_create_source_request_id as unknown as RequestId;
+        safeDispatch({
+          type: 'mark',
+          id,
+          patch: {
+            status: 'staging',
+            imageLocalPath: image_local_path,
+            bytesUploaded: uploadResult.data.bytes_written,
+          },
+        });
+      }
       const stageArgs: CreateSourceArgs = { image_local_path };
       const stageResult = await createSource(stageArgs, stageReq);
-      dispatch({
+      if (dismissedRef.current.has(id)) return;
+      safeDispatch({
         type: 'mark',
         id,
         patch: {
           status: 'staged',
           requestId: stageResult.data.request_id as RequestId,
+          sourceId: stageResult.data.target_entity,
         },
       });
     } catch (err) {
+      if (dismissedRef.current.has(id)) return;
       // ApiError carries a ProblemDetails; everything else is bagged into a
       // synthetic Problem so the UI has something stable to show.
       const fromApiError = (err as { problem?: ProblemDetails }).problem;
@@ -145,13 +195,13 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
           detail: err instanceof Error ? err.message : String(err),
           instance: `request:${id}`,
         };
-      dispatch({ type: 'mark', id, patch: { status: 'failed', error: problem } });
+      safeDispatch({ type: 'mark', id, patch: { status: 'failed', error: problem } });
     } finally {
       inFlightRef.current.delete(id);
       // Drain the queue — fill empty slots until parallelism cap hits.
       scheduleNext();
     }
-  }, []);
+  }, [safeDispatch]);
 
   const scheduleNext = useCallback((): void => {
     while (inFlightRef.current.size < MAX_PARALLEL_UPLOADS) {
@@ -162,9 +212,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
       // Reserve the slot synchronously so two consecutive `find()` calls
       // don't both pick the same item before processOne flips its status.
       inFlightRef.current.add(next.id);
-      // Fire-and-forget — processOne tracks its own lifecycle. We re-remove
-      // the id in processOne's `dispatch('mark', uploading)` flow by
-      // letting `inFlightRef.add()` be idempotent.
+      // Fire-and-forget — processOne tracks its own lifecycle.
       void processOne(next.id);
     }
   }, [processOne]);
@@ -178,6 +226,8 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   }, []);
 
   const retry = useCallback((id: string): void => {
+    // Clear any tombstone (user re-engaged with the row) and reset to queued.
+    dismissedRef.current.delete(id);
     dispatch({
       type: 'mark',
       id,
@@ -194,6 +244,13 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   }, [state.items, scheduleNext]);
 
   const dismiss = useCallback((id: string): void => {
+    // P9 review patch: tombstone the id so any in-flight `processOne` for
+    // this file becomes a no-op for its subsequent mark dispatches. The
+    // server work continues (no abort signal threaded yet); if the
+    // create_source call completes the staged Source will still surface in
+    // the review queue — the user simply won't see it in this session's
+    // ingested list.
+    dismissedRef.current.add(id);
     dispatch({ type: 'dismiss', id });
   }, []);
 

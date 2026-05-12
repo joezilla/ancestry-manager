@@ -113,6 +113,80 @@ describe('InboxView (Story 6.1)', () => {
     expect(String(calls[1]?.[0])).toContain('/api/create_source');
   });
 
+  it('P13 review patch: drops a file → upload fails → click Retry → succeeds → row becomes staged', async () => {
+    // First upload rejects (415); second upload succeeds; create_source
+    // succeeds. After clicking Retry, the row transitions failed → queued
+    // → uploading → staging → staged.
+    let uploadCalls = 0;
+    fetchSpy.mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) {
+        uploadCalls += 1;
+        if (uploadCalls === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                type: 'https://ancestry-manager.dev/errors/validation',
+                title: 'Unsupported media type',
+                status: 415,
+                detail: 'rejected',
+                instance: 'request:01HXFAIL000000000000000000',
+              }),
+              {
+                status: 415,
+                headers: {
+                  'content-type': 'application/problem+json',
+                  'x-request-id': '01HXFAIL000000000000000000',
+                },
+              },
+            ),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            image_local_path: 'attachments/img/retry-success.png',
+            bytes_written: 8,
+            content_type: 'image/png',
+            suggested_create_source_request_id: '01HXSTAGE0000000000000000A',
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          request_id: '01HXSTAGE0000000000000000A',
+          status: 'staged',
+          target_entity: 'S-01HX00000000000000000000A',
+        }),
+      );
+    });
+
+    renderView();
+    const file = new File([new Uint8Array(8)], 'flaky.png', { type: 'image/png' });
+    const dropZone = screen.getByRole('region', { name: /inbox drop zone/i });
+    fireEvent.drop(dropZone, makeDropEvent([file]));
+
+    // Wait for the failed state.
+    await waitFor(() => {
+      expect(screen.getByText(/Failed/i)).toBeTruthy();
+    });
+    expect(uploadCalls).toBe(1);
+
+    // Click Retry.
+    fireEvent.click(screen.getByRole('button', { name: /retry upload of flaky.png/i }));
+
+    // Wait for the staged state.
+    await waitFor(() => {
+      expect(screen.getByText(/Staged/i)).toBeTruthy();
+    });
+    // Exactly two upload calls total (one failed + one retry success) and
+    // one create_source call.
+    expect(uploadCalls).toBe(2);
+    expect(
+      fetchSpy.mock.calls.filter((c) => String(c[0]).includes('/api/create_source'))
+        .length,
+    ).toBe(1);
+  });
+
   it('drops a file → upload fails with 415 → renders a failed-row with Retry button', async () => {
     // First fetch (upload) returns 415 — the queue must surface a failed row
     // and never proceed to the create_source step.

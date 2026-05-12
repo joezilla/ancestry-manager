@@ -1,6 +1,16 @@
-import { Box, Button, Chip, IconButton, Stack, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  IconButton,
+  LinearProgress,
+  Stack,
+  Typography,
+} from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import { EntityLink } from '../../ui';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import type { InboxItem } from './use-inbox-upload-queue';
 
@@ -77,13 +87,37 @@ export function InboxItemCard({ item, onRetry, onDismiss }: InboxItemCardProps) 
           color={STATUS_COLOR[item.status]}
           variant={item.status === 'staged' ? 'filled' : 'outlined'}
         />
-        {item.status === 'staged' && item.requestId && (
-          <PendingReviewChip
-            requestId={item.requestId}
-            scope={{ entityType: 'source', entityId: 'inbox' }}
-            proposedReasoning={`Inbox: stub Source from ${item.file.name}`}
-            onResolved={onDismiss}
-          />
+        {/* P11 review patch: explicit Spinner + "staging…" caption per AC7. */}
+        {item.status === 'staging' && (
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+            <CircularProgress size={14} thickness={5} />
+            <Typography variant="caption" color="text.secondary">
+              staging…
+            </Typography>
+          </Stack>
+        )}
+        {item.status === 'staged' && (
+          <>
+            {/* D1: render an EntityLink to the future Source when we have
+                its id. Falls back to plain text if the server didn't supply
+                target_entity (shouldn't happen for create_source). */}
+            {item.sourceId && <EntityLink id={item.sourceId} />}
+            {item.requestId && (
+              <PendingReviewChip
+                requestId={item.requestId}
+                scope={
+                  // D1: thread the real Source id through PendingReviewChip's
+                  // scope-aware invalidation. Fall back to a non-routable
+                  // placeholder only if the server didn't supply it.
+                  item.sourceId
+                    ? { entityType: 'source', entityId: item.sourceId }
+                    : { entityType: 'source', entityId: 'inbox' }
+                }
+                proposedReasoning={`Inbox: stub Source from ${item.file.name}`}
+                onResolved={onDismiss}
+              />
+            )}
+          </>
         )}
         {item.status === 'failed' && (
           <Button
@@ -103,6 +137,23 @@ export function InboxItemCard({ item, onRetry, onDismiss }: InboxItemCardProps) 
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
+      {/* P10 review patch: per-row LinearProgress for the `uploading` state.
+          Determinate when we have a `bytesUploaded`/`file.size` ratio,
+          indeterminate otherwise. Lives at the bottom of the row so the
+          status chip stays readable. */}
+      {item.status === 'uploading' && (
+        <Box sx={{ mt: 0.75 }}>
+          <LinearProgress
+            variant={item.bytesUploaded ? 'determinate' : 'indeterminate'}
+            value={
+              item.bytesUploaded && item.file.size > 0
+                ? Math.min(100, (item.bytesUploaded / item.file.size) * 100)
+                : undefined
+            }
+            aria-label={`uploading ${item.file.name}`}
+          />
+        </Box>
+      )}
       {item.status === 'failed' && item.error && (
         <Typography
           variant="caption"

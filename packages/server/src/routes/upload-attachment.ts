@@ -181,7 +181,12 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         file: NodeJS.ReadableStream & { truncated?: boolean; bytesRead?: number };
       };
       const rawFilename = typeof filePart.filename === 'string' ? filePart.filename : '';
-      const contentType = typeof filePart.mimetype === 'string' ? filePart.mimetype : '';
+      // Strip MIME parameters (charset, boundary, etc.) before allow-list
+      // check. Browsers and some clients append `; charset=utf-8` or
+      // `; name=foo` to image content-types — exact-match against the Set
+      // would 415 a legitimate upload. P3 review patch.
+      const rawMimetype = typeof filePart.mimetype === 'string' ? filePart.mimetype : '';
+      const contentType = rawMimetype.split(';')[0]!.trim().toLowerCase();
 
       if (rawFilename.length === 0) {
         // Drain the stream so the socket isn't left half-consumed.
@@ -276,8 +281,11 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
 
       // Stream to disk. `pipeline()` propagates errors from either side and
       // closes the file handle whether the stream completes or errors.
+      // P4 review patch: `flags: 'wx'` fails fast on the (astronomically
+      // unlikely) ULID-prefix collision instead of silently overwriting an
+      // existing attachment.
       try {
-        await pipeline(filePart.file, createWriteStream(targetAbs));
+        await pipeline(filePart.file, createWriteStream(targetAbs, { flags: 'wx' }));
       } catch (err) {
         // Best-effort cleanup: the file may have been partially written.
         try {

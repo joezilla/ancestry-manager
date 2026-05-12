@@ -54,16 +54,31 @@ async function walkEntry(entry: FileSystemEntry, into: File[]): Promise<void> {
   if (SKIP_BASENAMES.has(entry.name) || entry.name.startsWith('.')) return;
 
   if (entry.isFile) {
-    const f = await entryToFile(entry as FileSystemFileEntry);
-    into.push(f);
+    // P5 review patch: a single unreadable file (moved/deleted mid-walk,
+    // permission denied) must not abort the entire walk. Swallow per-file
+    // and keep going.
+    try {
+      const f = await entryToFile(entry as FileSystemFileEntry);
+      into.push(f);
+    } catch {
+      // skip — leaf file unreadable
+    }
     return;
   }
 
   if (entry.isDirectory) {
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     // readEntries returns a batch of children at a time. Loop until empty.
+    // P5 review patch: a single subfolder's read failure (e.g. permission
+    // denied) must not lose the rest of the tree. Catch the batch error and
+    // treat the subfolder as empty.
     for (;;) {
-      const batch = await readBatch(reader);
+      let batch: FileSystemEntry[];
+      try {
+        batch = await readBatch(reader);
+      } catch {
+        break;
+      }
       if (batch.length === 0) break;
       for (const child of batch) {
         await walkEntry(child, into);
