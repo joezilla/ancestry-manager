@@ -1,9 +1,14 @@
 import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import { ulid } from 'ulid';
 import { walkDataTransferItems } from './folder-walk';
 import { useInboxUploadQueue, type InboxItem } from './use-inbox-upload-queue';
+import { useInboxSelection } from './use-inbox-selection';
 import { InboxItemCard } from './InboxItemCard';
+import { InboxBulkToolbar } from './InboxBulkToolbar';
+import { updateStagedPayload } from '../../api/entities';
+import { newRequestId } from '../../api';
 
 /**
  * Story 6.1 — Inbox drag-drop ingest surface.
@@ -19,6 +24,7 @@ import { InboxItemCard } from './InboxItemCard';
 
 export function InboxView() {
   const queue = useInboxUploadQueue();
+  const selection = useInboxSelection();
   const [isHovering, setIsHovering] = useState(false);
   // Defensive against double-fire `drop` from rapid release. Cleared as soon
   // as the file-list extraction finishes.
@@ -86,6 +92,52 @@ export function InboxView() {
   const staged = useMemo(
     () => queue.items.filter((i: InboxItem) => i.status === 'staged'),
     [queue.items],
+  );
+  // Story 6.3: bulk-tag selection operates on the staged list. Compute the
+  // ordered id-list for shift-range selection + "Select all in view".
+  const stagedIds = useMemo(() => staged.map((i) => i.id), [staged]);
+  const selectedItems = useMemo(
+    () => staged.filter((i) => selection.isSelected(i.id)),
+    [staged, selection],
+  );
+
+  // Story 6.3 bulk-apply: for each selected item, compute the new tag set
+  // (existing tags ∪ adds) \ removals; issue update_staged_payload; update
+  // the queue's optimistic cache on success. All calls share one batch_id
+  // so the review queue groups them.
+  const handleBulkApply = useCallback(
+    async (adds: string[], removals: string[]): Promise<void> => {
+      const batchId = ulid();
+      const addsSet = new Set(adds);
+      const removalsSet = new Set(removals);
+      // Settle calls in parallel — per-item failure is independent.
+      await Promise.allSettled(
+        selectedItems.map(async (item) => {
+          if (!item.requestId) return; // shouldn't happen — checkbox is gated on staged
+          const current = new Set(item.tags ?? []);
+          for (const t of addsSet) current.add(t);
+          for (const t of removalsSet) current.delete(t);
+          const nextTags = [...current];
+          const reqId = newRequestId();
+          await updateStagedPayload(
+            {
+              staged_request_id: item.requestId,
+              op: 'create_source',
+              patch: { tags: nextTags },
+              _batch_id: batchId,
+              // _batch_id isn't part of the typed args but write-route-helper
+              // reads it from the body. Cast through unknown.
+            } as unknown as Parameters<typeof updateStagedPayload>[0],
+            reqId,
+          );
+          // Optimistic-on-success: only update the cache after the server
+          // accepts the patch. If the server rejected, the catch in
+          // allSettled traps and we leave the item's tags as-is.
+          queue.setItemTags(item.id, nextTags);
+        }),
+      );
+    },
+    [selectedItems, queue],
   );
 
   const hasAnything = queue.items.length > 0;
@@ -189,10 +241,27 @@ export function InboxView() {
             <Typography variant="h6" component="h2">
               Ingested this session
             </Typography>
-            <Button size="small" onClick={() => queue.clearCompleted()}>
-              Clear completed
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button
+                size="small"
+                onClick={() => selection.selectAllInView(stagedIds)}
+              >
+                {stagedIds.every((id) => selection.isSelected(id))
+                  ? 'Deselect all'
+                  : 'Select all in view'}
+              </Button>
+              <Button size="small" onClick={() => queue.clearCompleted()}>
+                Clear completed
+              </Button>
+            </Stack>
           </Stack>
+          {selection.size() > 0 && (
+            <InboxBulkToolbar
+              selectedItems={selectedItems}
+              onApply={handleBulkApply}
+              onClear={() => selection.clear()}
+            />
+          )}
           <Stack spacing={1}>
             {staged.map((item) => (
               <InboxItemCard
@@ -200,6 +269,10 @@ export function InboxView() {
                 item={item}
                 onRetry={() => queue.retry(item.id)}
                 onDismiss={() => queue.dismiss(item.id)}
+                selectable
+                isSelected={selection.isSelected(item.id)}
+                onSelectToggle={() => selection.toggle(item.id)}
+                onSelectShift={() => selection.toggleRange(item.id, stagedIds)}
               />
             ))}
           </Stack>

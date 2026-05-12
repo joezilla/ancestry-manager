@@ -1,11 +1,13 @@
 import {
   Box,
   Button,
+  Checkbox,
   Chip,
   CircularProgress,
   IconButton,
   LinearProgress,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -49,9 +51,27 @@ export interface InboxItemCardProps {
   readonly item: InboxItem;
   readonly onRetry: () => void;
   readonly onDismiss: () => void;
+  /**
+   * Story 6.3 — bulk-tag selection. When `selectable` is true, render a
+   * leading checkbox driven by `isSelected` / `onSelectToggle`. Shift-click
+   * is forwarded to `onSelectShift` so the parent's selection hook can
+   * compute the contiguous range against the current ordered list.
+   */
+  readonly selectable?: boolean;
+  readonly isSelected?: boolean;
+  readonly onSelectToggle?: () => void;
+  readonly onSelectShift?: () => void;
 }
 
-export function InboxItemCard({ item, onRetry, onDismiss }: InboxItemCardProps) {
+export function InboxItemCard({
+  item,
+  onRetry,
+  onDismiss,
+  selectable = false,
+  isSelected = false,
+  onSelectToggle,
+  onSelectShift,
+}: InboxItemCardProps) {
   return (
     <Box
       sx={{
@@ -63,6 +83,30 @@ export function InboxItemCard({ item, onRetry, onDismiss }: InboxItemCardProps) 
       }}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        {selectable && (
+          <Tooltip title={isSelected ? 'Selected' : 'Select for bulk action'}>
+            <Checkbox
+              size="small"
+              checked={isSelected}
+              slotProps={{
+                input: {
+                  'aria-label': `select ${item.file.name} for bulk action`,
+                },
+              }}
+              onClick={(e) => {
+                if (e.shiftKey && onSelectShift) {
+                  // Suppress the default toggle — the parent will compute
+                  // the range and update the selection set.
+                  e.preventDefault();
+                  onSelectShift();
+                } else {
+                  onSelectToggle?.();
+                }
+              }}
+              sx={{ p: 0.5 }}
+            />
+          </Tooltip>
+        )}
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
           <Typography
             variant="body2"
@@ -162,6 +206,14 @@ export function InboxItemCard({ item, onRetry, onDismiss }: InboxItemCardProps) 
         >
           {item.error.detail || item.error.title}
         </Typography>
+      )}
+      {/* Story 6.3 — show currently-applied tags so the user knows what's on each row. */}
+      {(item.tags?.length ?? 0) > 0 && (
+        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', mt: 0.75 }}>
+          {item.tags!.map((t) => (
+            <Chip key={t} label={t} size="small" variant="outlined" />
+          ))}
+        </Stack>
       )}
     </Box>
   );

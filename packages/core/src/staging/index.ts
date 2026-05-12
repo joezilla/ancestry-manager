@@ -39,3 +39,4 @@ export {
   serializeStagingFile,
   validateStagedWriteFrontmatter,
 } from './serialize.js';
+export { loadStagingFile } from './load-staging-file.js';

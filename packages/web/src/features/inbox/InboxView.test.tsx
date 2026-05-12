@@ -187,6 +187,49 @@ describe('InboxView (Story 6.1)', () => {
     ).toBe(1);
   });
 
+  it('Story 6.3: after a staged item arrives, selecting it reveals the bulk-tag toolbar', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        jsonResponse({
+          image_local_path: 'attachments/img/x.jpg',
+          bytes_written: 4,
+          content_type: 'image/jpeg',
+          suggested_create_source_request_id: '01HXSTAGE0000000000000000A',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          request_id: '01HXREQ000000000000000000000',
+          status: 'staged',
+          target_entity: 'S-01HX00000000000000000000000',
+        }),
+      );
+
+    renderView();
+
+    const file = new File([new Uint8Array(4)], 'photo.jpg', { type: 'image/jpeg' });
+    const dropZone = screen.getByRole('region', { name: /inbox drop zone/i });
+    fireEvent.drop(dropZone, makeDropEvent([file]));
+
+    // Wait for the staged state to settle.
+    await waitFor(() => {
+      expect(screen.getByText(/Staged/i)).toBeTruthy();
+    });
+
+    // The staged row's checkbox should now be available.
+    const checkbox = screen.getByRole('checkbox', { name: /photo\.jpg/i });
+    expect(checkbox).toBeTruthy();
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(checkbox);
+
+    // Toolbar should now appear above the staged list.
+    await waitFor(() => {
+      expect(screen.getByRole('toolbar', { name: /inbox bulk actions/i })).toBeTruthy();
+    });
+    expect(screen.getByText(/1 selected/)).toBeTruthy();
+  });
+
   it('drops a file → upload fails with 415 → renders a failed-row with Retry button', async () => {
     // First fetch (upload) returns 415 — the queue must surface a failed row
     // and never proceed to the create_source step.

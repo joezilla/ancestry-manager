@@ -21,6 +21,8 @@ export interface CreateSourceArgs {
   ancestry_source_id?: string;
   /** Story 6.2 — EXIF block extracted server-side at inbox ingest time. */
   exif?: ExifPayload;
+  /** Story 6.3 — tags applied at create time (set by the bulk-tag flow). */
+  tags?: string[];
 }
 
 export interface CreateSourcePayload {
@@ -32,6 +34,7 @@ export interface CreateSourcePayload {
   image_local_path?: string;
   ancestry_source_id?: string;
   exif?: ExifPayload;
+  tags?: string[];
   created_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   created_at: string;
 }
@@ -48,9 +51,47 @@ const argsSchema: JsonSchemaFragment = {
     // Story 6.2 — EXIF sub-object. additionalProperties: true mirrors
     // source.schema.json's `exif:` sub-object for forward compatibility.
     exif: { type: 'object', additionalProperties: true },
+    // Story 6.3 — tags applied at create time. Validated for shape +
+    // size at parseArgs; persisted to frontmatter on apply.
+    tags: {
+      type: 'array',
+      items: { type: 'string', minLength: 1, maxLength: 200 },
+      maxItems: 200,
+    },
   },
   additionalProperties: false,
 };
+
+const TAG_MAX_LENGTH = 200;
+const TAGS_MAX_COUNT = 200;
+
+/**
+ * Story 6.3 — shared tags-array validator used by both `create_source` and
+ * `update_staged_payload`. Reject empty/oversized strings, control chars
+ * (P1 lesson from Story 6.2 review — YAML injection surface), and duplicates.
+ * Returns null on success, an error message string on failure.
+ */
+export function validateTagsArray(input: unknown): string | null {
+  if (!Array.isArray(input)) return 'tags must be an array';
+  if (input.length > TAGS_MAX_COUNT) {
+    return `tags exceeds ${TAGS_MAX_COUNT} entries`;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < input.length; i += 1) {
+    const t = input[i];
+    if (typeof t !== 'string' || t.length === 0 || t.length > TAG_MAX_LENGTH) {
+      return `tags[${i}] must be a non-empty string ≤${TAG_MAX_LENGTH} chars`;
+    }
+    if (CONTROL_CHARS_PATTERN.test(t)) {
+      return `tags[${i}] must not contain NUL or control characters`;
+    }
+    if (seen.has(t)) {
+      return `tags[${i}] '${t}' is duplicated within the array`;
+    }
+    seen.add(t);
+  }
+  return null;
+}
 
 const ISO_DATE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
@@ -240,6 +281,13 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       }
       out.exif = v.exif as ExifPayload;
     }
+    if (v.tags !== undefined) {
+      const tagsErr = validateTagsArray(v.tags);
+      if (tagsErr !== null) {
+        return validationProblem(requestId, `create_source: ${tagsErr}`);
+      }
+      out.tags = v.tags as string[];
+    }
     return out;
   },
   buildPayload(args, ectx: OperationExecutionCtx): CreateSourcePayload {
@@ -260,6 +308,7 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       // P12 review patch: shallow-clone so a future caller-side mutation of
       // the args object can't alias the staged payload.
       ...(args.exif !== undefined ? { exif: { ...args.exif } } : {}),
+      ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
       created_by: ectx.provenance,
       created_at: ectx.ctx.now(),
     };
@@ -292,6 +341,7 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
           ? { ancestry_source_id: payload.ancestry_source_id }
           : {}),
         ...(payload.exif !== undefined ? { exif: payload.exif } : {}),
+        ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
       },
       body: payload.title ? `# ${payload.title}\n` : '',
     });

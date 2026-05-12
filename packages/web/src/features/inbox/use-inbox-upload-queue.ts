@@ -55,6 +55,13 @@ export interface InboxItem {
    * server. Forwarded into the create_source `args.exif`.
    */
   exif?: ExifPayload | undefined;
+  /**
+   * Story 6.3 — tags applied to the staged Source. Updated optimistically
+   * by the bulk-tag flow before / after the `update_staged_payload` round-
+   * trip; persists across the queue's lifetime so subsequent bulk-tag
+   * operations can compute set differences.
+   */
+  tags?: string[] | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
 }
@@ -102,6 +109,12 @@ export interface InboxUploadQueueApi {
   retry: (id: string) => void;
   dismiss: (id: string) => void;
   clearCompleted: () => void;
+  /**
+   * Story 6.3 — replace an item's tags optimistically (called by the bulk-
+   * tag flow after the server's `update_staged_payload` succeeds). The id
+   * must match a staged item; no-op for missing ids.
+   */
+  setItemTags: (id: string, tags: string[]) => void;
   /**
    * Test/observability hook — number of items currently in-flight (uploading
    * or staging). Used by the parallelism test.
@@ -280,12 +293,17 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
     dispatch({ type: 'clearCompleted' });
   }, []);
 
+  const setItemTags = useCallback((id: string, tags: string[]): void => {
+    dispatch({ type: 'mark', id, patch: { tags: [...tags] } });
+  }, []);
+
   return {
     items: state.items,
     enqueue,
     retry,
     dismiss,
     clearCompleted,
+    setItemTags,
     inFlightCount: () => inFlightRef.current.size,
   };
 }

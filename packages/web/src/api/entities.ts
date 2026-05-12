@@ -524,6 +524,8 @@ export interface CreateSourceArgs {
    * server's create_source boundary.
    */
   exif?: ExifPayload;
+  /** Story 6.3 — initial tag set at create time. */
+  tags?: string[];
 }
 
 /**
@@ -540,4 +542,40 @@ export function createSource(
     headers: HUMAN_UI_PROVENANCE_HEADERS,
     ...(requestId !== undefined ? { request_id: requestId } : {}),
   });
+}
+
+// ── Story 6.3: bulk-tag inbox items ──
+
+export interface UpdateStagedPayloadArgs {
+  staged_request_id: string;
+  op: 'create_source';
+  patch: { tags?: string[] };
+}
+
+export interface UpdateStagedPayloadResponse {
+  request_id: string;
+  staged_request_id: string;
+  status: 'updated';
+}
+
+/**
+ * Story 6.3 — Modify a still-`proposed` staged write's payload in place. v0.5
+ * use case: bulk-tag inbox items pre-approval. Each call mutates one staged
+ * write; callers issue N calls sharing a `_batch_id` for review-queue grouping.
+ *
+ * Not an MCP tool — HTTP-only. The route performs the mutation synchronously
+ * (does NOT itself go through the staging pipeline).
+ */
+export function updateStagedPayload(
+  args: UpdateStagedPayloadArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<UpdateStagedPayloadResponse>> {
+  return apiPost<UpdateStagedPayloadArgs, UpdateStagedPayloadResponse>(
+    '/api/update_staged_payload',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
 }

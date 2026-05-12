@@ -124,6 +124,10 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
+        // Story 6.3's update_staged_payload is intentionally HTTP-only — it
+        // mutates staging state synchronously (no second-approval round-trip),
+        // which doesn't fit JSON-RPC over stdio cleanly. AI peers that want
+        // to bulk-tag would do so before staging via create_source.tags.
       ].sort(),
     );
     // Every tool publishes a JSON Schema 2020-12 inputSchema (AC2).

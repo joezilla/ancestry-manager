@@ -19,6 +19,7 @@ import { registerUpdatePlaceMetadataRoute } from './update-place-metadata.js';
 import { registerMarkDisambiguationRelationRoute } from './mark-disambiguation-relation.js';
 import { registerCreateArtifactRoute } from './create-artifact.js';
 import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.js';
+import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
 
@@ -55,6 +56,9 @@ export async function registerAllRoutes(
   registerMarkDisambiguationRelationRoute(app, ctx, registry);
   registerCreateArtifactRoute(app, ctx, registry);
   registerUpdateArtifactMetadataRoute(app, ctx, registry);
+
+  // Story 6.3 — HTTP-only mutation of staged payloads. Not an MCP tool.
+  registerUpdateStagedPayloadRoute(app, ctx);
 
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);

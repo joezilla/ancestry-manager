@@ -234,6 +234,73 @@ describe('create_source.parseArgs — Story 6.2 EXIF boundary validation', () =>
     expect(isProblem(r2)).toBe(true);
   });
 
+  // ── Story 6.3 — tags validation on create_source ──
+
+  it('Story 6.3: accepts a fully-populated tags array', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: ['place:cologne', 'event:1900-census', 'trip-2026'],
+    });
+    expect(isProblem(r)).toBe(false);
+    if (!isProblem(r)) {
+      expect(r.tags).toEqual(['place:cologne', 'event:1900-census', 'trip-2026']);
+    }
+  });
+
+  it('Story 6.3: rejects non-array tags', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: 'not-an-array',
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('tags');
+  });
+
+  it('Story 6.3: rejects oversized tag (> 200 chars)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: ['a'.repeat(201)],
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('200 chars');
+  });
+
+  it('Story 6.3: rejects empty-string tag', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: [''],
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('non-empty');
+  });
+
+  it('Story 6.3: rejects tag with NUL/control chars (YAML injection)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: [`evil${String.fromCharCode(0)}tag`],
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toMatch(/NUL|control/);
+  });
+
+  it('Story 6.3: rejects duplicate tags within the array', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: ['cologne', 'trip', 'cologne'],
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('duplicated');
+  });
+
+  it('Story 6.3: accepts empty array (clear all tags)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      tags: [],
+    });
+    expect(isProblem(r)).toBe(false);
+    if (!isProblem(r)) expect(r.tags).toEqual([]);
+  });
+
   it('P7: rejects (does not crash) exif containing a throwing getter', () => {
     const evil: Record<string, unknown> = {};
     Object.defineProperty(evil, 'trap', {
