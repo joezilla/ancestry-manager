@@ -457,3 +457,55 @@ export function updateArtifactMetadata(
     },
   );
 }
+
+// ── Story 6.1: inbox ingest ──
+
+export interface UploadAttachmentResponse {
+  image_local_path: string;
+  bytes_written: number;
+  content_type: string;
+  suggested_create_source_request_id: string;
+}
+
+/**
+ * Story 6.1 — Upload one binary file to `attachments/img/`. Multipart POST.
+ * Returns the relative path which the caller then passes into `createSource`
+ * to stage the Source-stub markdown. This call is NOT a staged write — the
+ * binary bytes live outside the canonical/staging pipeline.
+ */
+export function uploadAttachment(
+  file: File,
+  requestId?: RequestId,
+): Promise<ApiResult<UploadAttachmentResponse>> {
+  const form = new FormData();
+  // Field name must be `file` to match the server's `req.file()` accessor.
+  form.append('file', file, file.name);
+  return apiPost<FormData, UploadAttachmentResponse>('/api/upload_attachment', form, {
+    ...(requestId !== undefined ? { request_id: requestId } : {}),
+  });
+}
+
+export interface CreateSourceArgs {
+  title?: string;
+  source_type?: string;
+  author?: string;
+  external_image_url?: string;
+  image_local_path?: string;
+  ancestry_source_id?: string;
+}
+
+/**
+ * Story 6.1 — Stage a Source-stub with only `image_local_path` set. All other
+ * fields are optional (Source schema permits a stub with just the
+ * frontmatter-base required keys + the path). The stub appears in the review
+ * queue for the user to triage later.
+ */
+export function createSource(
+  args: CreateSourceArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateSourceArgs, StagedWriteResponse>('/api/create_source', args, {
+    headers: HUMAN_UI_PROVENANCE_HEADERS,
+    ...(requestId !== undefined ? { request_id: requestId } : {}),
+  });
+}

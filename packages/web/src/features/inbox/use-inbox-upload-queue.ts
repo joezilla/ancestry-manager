@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { ulid } from 'ulid';
+import { createSource, uploadAttachment, type CreateSourceArgs } from '../../api/entities';
+import { newRequestId, type RequestId } from '../../api';
+import type { ProblemDetails } from '../../api/problem-details';
+
+/**
+ * Story 6.1 — Inbox upload queue with bounded parallelism.
+ *
+ * Each enqueued `File` flows through two server calls:
+ *   1. POST /api/upload_attachment (binary; not staged) → image_local_path
+ *   2. POST /api/create_source ({ image_local_path }) → staged-write request_id
+ *
+ * Per-item state transitions:
+ *   queued → uploading → staging → staged   (happy path)
+ *                     ↘         ↘
+ *                       failed    failed
+ *
+ * Concurrency: at most MAX_PARALLEL_UPLOADS items are in `uploading` OR
+ * `staging` at once. The pool refills as soon as a slot frees.
+ *
+ * State engine: `useReducer` over a `Map<id, InboxItem>` (held immutably as
+ * an array slice for React identity). The dispatch loop is driven from a
+ * ref-based scheduler so the parent component doesn't have to re-render to
+ * pick up the next item.
+ */
+
+export const MAX_PARALLEL_UPLOADS = 4;
+
+export type InboxItemStatus = 'queued' | 'uploading' | 'staging' | 'staged' | 'failed';
+
+export interface InboxItem {
+  id: string;
+  file: File;
+  status: InboxItemStatus;
+  /** Staged-write request_id once create_source returns. Drives PendingReviewChip. */
+  requestId?: RequestId | undefined;
+  /** The `attachments/img/...` relative path written server-side. */
+  imageLocalPath?: string | undefined;
+  error?: ProblemDetails | undefined;
+  bytesUploaded?: number | undefined;
+}
+
+interface State {
+  items: InboxItem[];
+}
+
+type Action =
+  | { type: 'enqueue'; files: File[] }
+  | { type: 'mark'; id: string; patch: Partial<InboxItem> }
+  | { type: 'dismiss'; id: string }
+  | { type: 'clearCompleted' };
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'enqueue': {
+      const newItems: InboxItem[] = action.files.map((file) => ({
+        id: ulid(),
+        file,
+        status: 'queued',
+      }));
+      return { items: [...state.items, ...newItems] };
+    }
+    case 'mark': {
+      const items = state.items.map((i) =>
+        i.id === action.id ? { ...i, ...action.patch } : i,
+      );
+      return { items };
+    }
+    case 'dismiss': {
+      return { items: state.items.filter((i) => i.id !== action.id) };
+    }
+    case 'clearCompleted': {
+      return { items: state.items.filter((i) => i.status !== 'staged') };
+    }
+    default:
+      return state;
+  }
+}
+
+export interface InboxUploadQueueApi {
+  items: InboxItem[];
+  enqueue: (files: File[]) => void;
+  retry: (id: string) => void;
+  dismiss: (id: string) => void;
+  clearCompleted: () => void;
+  /**
+   * Test/observability hook — number of items currently in-flight (uploading
+   * or staging). Used by the parallelism test.
+   */
+  inFlightCount: () => number;
+}
+
+export function useInboxUploadQueue(): InboxUploadQueueApi {
+  const [state, dispatch] = useReducer(reducer, { items: [] });
+  // `itemsRef` mirrors `state.items` so the async scheduler can read the
+  // latest snapshot without depending on the render cycle. Cheap to keep
+  // in sync — we just write it on every render.
+  const itemsRef = useRef<InboxItem[]>(state.items);
+  itemsRef.current = state.items;
+
+  // Track in-flight ids in a ref (not state) — flipping a Set wouldn't
+  // re-render anything observable; using state would loop the scheduler.
+  const inFlightRef = useRef<Set<string>>(new Set());
+
+  const processOne = useCallback(async (id: string): Promise<void> => {
+    const startItem = itemsRef.current.find((i) => i.id === id);
+    if (!startItem) return;
+    inFlightRef.current.add(id);
+    dispatch({ type: 'mark', id, patch: { status: 'uploading' } });
+    try {
+      const uploadReq = newRequestId();
+      const uploadResult = await uploadAttachment(startItem.file, uploadReq);
+      const { image_local_path, suggested_create_source_request_id } = uploadResult.data;
+      dispatch({
+        type: 'mark',
+        id,
+        patch: {
+          status: 'staging',
+          imageLocalPath: image_local_path,
+          bytesUploaded: uploadResult.data.bytes_written,
+        },
+      });
+      const stageReq = suggested_create_source_request_id as unknown as RequestId;
+      const stageArgs: CreateSourceArgs = { image_local_path };
+      const stageResult = await createSource(stageArgs, stageReq);
+      dispatch({
+        type: 'mark',
+        id,
+        patch: {
+          status: 'staged',
+          requestId: stageResult.data.request_id as RequestId,
+        },
+      });
+    } catch (err) {
+      // ApiError carries a ProblemDetails; everything else is bagged into a
+      // synthetic Problem so the UI has something stable to show.
+      const fromApiError = (err as { problem?: ProblemDetails }).problem;
+      const problem: ProblemDetails =
+        fromApiError ??
+        {
+          type: 'about:blank',
+          title: 'Upload failed',
+          status: 0,
+          detail: err instanceof Error ? err.message : String(err),
+          instance: `request:${id}`,
+        };
+      dispatch({ type: 'mark', id, patch: { status: 'failed', error: problem } });
+    } finally {
+      inFlightRef.current.delete(id);
+      // Drain the queue — fill empty slots until parallelism cap hits.
+      scheduleNext();
+    }
+  }, []);
+
+  const scheduleNext = useCallback((): void => {
+    while (inFlightRef.current.size < MAX_PARALLEL_UPLOADS) {
+      const next = itemsRef.current.find(
+        (i) => i.status === 'queued' && !inFlightRef.current.has(i.id),
+      );
+      if (!next) return;
+      // Reserve the slot synchronously so two consecutive `find()` calls
+      // don't both pick the same item before processOne flips its status.
+      inFlightRef.current.add(next.id);
+      // Fire-and-forget — processOne tracks its own lifecycle. We re-remove
+      // the id in processOne's `dispatch('mark', uploading)` flow by
+      // letting `inFlightRef.add()` be idempotent.
+      void processOne(next.id);
+    }
+  }, [processOne]);
+
+  const enqueue = useCallback((files: File[]): void => {
+    if (files.length === 0) return;
+    dispatch({ type: 'enqueue', files });
+    // Don't fire scheduleNext here — itemsRef hasn't been updated yet
+    // because the dispatch hasn't flushed. The useEffect below picks up
+    // the new queued items on the next render and starts them.
+  }, []);
+
+  const retry = useCallback((id: string): void => {
+    dispatch({
+      type: 'mark',
+      id,
+      patch: { status: 'queued', error: undefined },
+    });
+  }, []);
+
+  // Drive the scheduler from state-change. Whenever items change (after any
+  // dispatch settles), pick up newly-queued or retried items and fill the
+  // parallelism pool. The scheduler reads from itemsRef (refreshed at the
+  // top of every render) so it always sees the latest snapshot.
+  useEffect(() => {
+    scheduleNext();
+  }, [state.items, scheduleNext]);
+
+  const dismiss = useCallback((id: string): void => {
+    dispatch({ type: 'dismiss', id });
+  }, []);
+
+  const clearCompleted = useCallback((): void => {
+    dispatch({ type: 'clearCompleted' });
+  }, []);
+
+  return {
+    items: state.items,
+    enqueue,
+    retry,
+    dismiss,
+    clearCompleted,
+    inFlightCount: () => inFlightRef.current.size,
+  };
+}

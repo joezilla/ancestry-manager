@@ -100,8 +100,9 @@ const ROUTES: Array<{ path: string; expectedHeading: string }> = [
   // /artifacts and /artifacts/:id covered separately below — Story 4.1 ships
   // <ArtifactsListView> (h2 "Artifacts") and <ArtifactView> (h1 dynamic
   // display_name); the placeholder-shape assertion no longer applies.
+  // /inbox covered separately below — Story 6.1 promoted InboxView (h1
+  // "Inbox" + drop zone + upload queue). Placeholder-shape no longer applies.
   { path: '/review-queue', expectedHeading: 'Review queue' },
-  { path: '/inbox', expectedHeading: 'Inbox' },
 ];
 
 describe('router', () => {
@@ -123,6 +124,12 @@ describe('router', () => {
     renderAt('/');
     expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 2, name: 'Recent Edits' })).toBeDefined();
+  });
+
+  it('resolves /inbox → InboxView (Story 6.1: h1 "Inbox" + drop zone region)', () => {
+    renderAt('/inbox');
+    expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
+    expect(screen.getByRole('region', { name: /inbox drop zone/i })).toBeDefined();
   });
 
   it('resolves /people → PeopleListView (renders the People h2 heading)', () => {

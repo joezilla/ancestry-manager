@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyMultipart from '@fastify/multipart';
 import type { ServerContext } from './context.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
@@ -6,6 +7,9 @@ import { registerRequestIdPlugin } from './plugins/request-id.js';
 import { registerStaticSpaPlugin } from './plugins/static-spa.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
+
+/** Story 6.1 — inbox-attachment upload size cap (50 MiB per file). */
+export const UPLOAD_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 
 export interface BuildAppOptions {
   ctx: ServerContext;
@@ -50,6 +54,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerRequestIdPlugin(app);
   await registerLoggingPlugin(app);
   await registerErrorHandlerPlugin(app);
+
+  // Story 6.1 — multipart parser for `/api/upload_attachment`. Limit to one
+  // file per request; cap each file at UPLOAD_ATTACHMENT_MAX_BYTES. Field
+  // sizes are kept tight too since we don't expect rich form payloads here.
+  await app.register(fastifyMultipart, {
+    limits: {
+      fileSize: UPLOAD_ATTACHMENT_MAX_BYTES,
+      files: 1,
+      fields: 0,
+      headerPairs: 32,
+    },
+  });
 
   await registerAllRoutes(app, ctx, registry);
 
