@@ -28,8 +28,15 @@ export interface ExifPayload {
   focal_length_mm?: number;
 }
 
-/** MIME types that never carry EXIF — skip the parse entirely. */
+/** MIME types that never carry EXIF — skip the parse entirely.
+ *  Compare against the bare type (strip `; charset=…` style parameters
+ *  before lookup, P10 review patch). */
 const NO_EXIF_MIME: ReadonlySet<string> = new Set(['application/pdf', 'image/gif']);
+
+/** Reject NUL bytes + ASCII control chars in string fields — these would
+ *  break the YAML frontmatter writer or become a stored-XSS vector when the
+ *  field is rendered downstream. P1 review patch. */
+const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
 
 /**
  * Cap on the JSON-serialized length of the assembled `exif` object. Our
@@ -64,12 +71,19 @@ function asNonEmptyString(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const trimmed = v.trim();
   if (trimmed.length === 0 || trimmed.length > STRING_MAX_LENGTH) return null;
+  // P1 review patch: reject NUL/control chars to prevent YAML-frontmatter
+  // injection and downstream stored-XSS via attacker-controlled camera
+  // metadata (`Make` / `Model` flow into the Source markdown verbatim).
+  if (CONTROL_CHARS_PATTERN.test(trimmed)) return null;
   return trimmed;
 }
 
 function asPositiveInteger(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.trunc(v);
-  if (typeof v === 'string') {
+  // P9 review patch: only accept strict decimal digits in the string path.
+  // `Number(' 400 ')`, `Number('0x10')`, `Number('1e3')` all coerce to valid
+  // numbers but aren't legitimate EXIF ISO values — reject before coercion.
+  if (typeof v === 'string' && /^\d+$/.test(v)) {
     const n = Number(v);
     if (Number.isFinite(n) && n >= 0) return Math.trunc(n);
   }
@@ -84,11 +98,19 @@ function asPositiveNumber(v: unknown): number | null {
 /**
  * Convert an exifr `DateTimeOriginal` to a strict ISO 8601 UTC string.
  *
- * exifr usually returns a JS `Date` for this tag. If the camera's clock had
- * a UTC offset, that's already folded in. If exifr couldn't disambiguate
- * the timezone it returns a string in EXIF's native "YYYY:MM:DD HH:MM:SS"
- * format — in that case we treat it as local time (cannot do better) and
- * convert to ISO.
+ * exifr returns a JS `Date` when it can disambiguate the timezone (and when
+ * it can, the offset is already folded into the Date's epoch time). When it
+ * can't disambiguate (EXIF doesn't always carry an explicit offset), it
+ * returns the native `"YYYY:MM:DD HH:MM:SS"` string with NO timezone info.
+ *
+ * P2 review patch: a previous version stamped that bare string with `Z`,
+ * silently claiming UTC for what was actually unknown-tz data. Photos shot
+ * anywhere except UTC ended up with up-to-±14h skew in the staged frontmatter.
+ *
+ * The honest choice in the unknown-tz case is to DROP the field rather than
+ * lie about its zone. EXIF datetimes that exifr CAN disambiguate (returns
+ * Date) still flow through; ISO-shaped strings still flow through. Only the
+ * "EXIF native bare string" case is now treated as ambiguous → null.
  */
 function asIsoDateTime(v: unknown): string | null {
   if (v instanceof Date) {
@@ -96,16 +118,13 @@ function asIsoDateTime(v: unknown): string | null {
     return v.toISOString();
   }
   if (typeof v === 'string') {
-    // EXIF native format: YYYY:MM:DD HH:MM:SS
-    const m = v.match(/^(\d{4}):(\d{2}):(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
-    if (m) {
-      const [, y, mo, d, h, mi, s] = m;
-      const date = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
-      if (Number.isNaN(date.getTime())) return null;
-      return date.toISOString();
-    }
-    // Already ISO-shaped? Trust it if the strict regex passes.
+    // Already ISO-shaped? Trust it if the strict regex passes — exifr
+    // delivers this for well-tagged files (e.g. with a SubSec or offset).
     if (ISO_DATE_TIME_PATTERN.test(v)) return v;
+    // Bare EXIF-native "YYYY:MM:DD HH:MM:SS" carries no timezone info. We
+    // intentionally drop it rather than fabricate a UTC stamp. The user
+    // can still set datetime_original explicitly via update_source_metadata
+    // if they know the timezone.
   }
   return null;
 }
@@ -130,7 +149,11 @@ export async function readExifSafe(
   contentType: string,
   logger: Pick<Logger, 'warn'>,
 ): Promise<ExifPayload | null> {
-  if (NO_EXIF_MIME.has(contentType)) return null;
+  // P10 review patch: strip MIME parameters before allow-list comparison.
+  // `'image/gif; charset=binary'` would otherwise sneak past the skip list
+  // and force a redundant exifr.parse on a GIF.
+  const baseType = contentType.split(';')[0]!.trim().toLowerCase();
+  if (NO_EXIF_MIME.has(baseType)) return null;
 
   let raw: Record<string, unknown> | undefined;
   try {

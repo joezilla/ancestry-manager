@@ -55,6 +55,8 @@ const argsSchema: JsonSchemaFragment = {
 const ISO_DATE_TIME_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const STRING_FIELD_MAX = 200;
+const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
+const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Validate the `exif` block at the create_source boundary. Mirrors the
@@ -68,19 +70,60 @@ function validateExif(input: unknown): string | null {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     return 'exif must be an object';
   }
-  // Cap total size — defense-in-depth against an adversarial caller trying
-  // to land a large payload in frontmatter. See exif.ts for the rationale.
-  const serialized = JSON.stringify(input);
-  if (serialized.length > EXIF_MAX_JSON_BYTES) {
+  const v = input as Record<string, unknown>;
+  // P4 review patch: reject prototype-pollution and reserved keys before
+  // anything else. `additionalProperties: true` would otherwise let these
+  // through (Object.keys returns enumerable own keys, including __proto__
+  // when explicitly set with `{ '__proto__': … }`).
+  for (const k of Object.keys(v)) {
+    if (RESERVED_KEYS.has(k)) {
+      return `exif must not contain reserved key '${k}'`;
+    }
+  }
+  // P3 + P7 review patches: cap total size by BYTES (not UTF-16 code units),
+  // and protect the validator against throwing getters / BigInt by wrapping
+  // the serialize step in try/catch.
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    return 'exif is not JSON-serializable';
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > EXIF_MAX_JSON_BYTES) {
     return `exif JSON-serialized size exceeds ${EXIF_MAX_JSON_BYTES} bytes`;
   }
-  const v = input as Record<string, unknown>;
+  // P8 review patch: GPS coords must be paired-or-none. The server-side
+  // extractor enforces this; the validator must too, or a malicious client
+  // could persist a half-pair that the extractor would never produce.
+  const hasLat = v.gps_latitude !== undefined;
+  const hasLon = v.gps_longitude !== undefined;
+  if (hasLat !== hasLon) {
+    return 'exif.gps_latitude and gps_longitude must be supplied together (or neither)';
+  }
   if (v.datetime_original !== undefined) {
     if (
       typeof v.datetime_original !== 'string' ||
       !ISO_DATE_TIME_PATTERN.test(v.datetime_original)
     ) {
       return 'exif.datetime_original must be an ISO 8601 UTC date-time';
+    }
+    // P5 review patch: regex shape isn't enough — '2024-02-30T...' and
+    // '2024-13-01T...' both pass it but aren't real dates. Round-trip
+    // through Date.parse + .toISOString() to confirm. Strip fractional
+    // seconds from the comparison since toISOString always emits .000.
+    const parsed = new Date(v.datetime_original);
+    if (Number.isNaN(parsed.getTime())) {
+      return 'exif.datetime_original is not a real calendar date-time';
+    }
+    // Normalize the input's fractional-second padding so the round-trip
+    // compare doesn't trip on ".123" vs ".123000" formatting.
+    const normalized = v.datetime_original.replace(/(\.\d{1,3})?Z$/, (m) => {
+      if (!m || m === 'Z') return '.000Z';
+      const fs = m.slice(1, -1).padEnd(3, '0');
+      return `.${fs}Z`;
+    });
+    if (parsed.toISOString() !== normalized) {
+      return 'exif.datetime_original is not a real calendar date-time';
     }
   }
   if (v.gps_latitude !== undefined) {
@@ -107,28 +150,38 @@ function validateExif(input: unknown): string | null {
     if (typeof v.make !== 'string' || v.make.length === 0 || v.make.length > STRING_FIELD_MAX) {
       return `exif.make must be a non-empty string ≤${STRING_FIELD_MAX} chars`;
     }
+    // P1 review patch: reject control chars to prevent YAML-frontmatter
+    // injection / stored XSS.
+    if (CONTROL_CHARS_PATTERN.test(v.make)) {
+      return 'exif.make must not contain NUL or control characters';
+    }
   }
   if (v.model !== undefined) {
     if (typeof v.model !== 'string' || v.model.length === 0 || v.model.length > STRING_FIELD_MAX) {
       return `exif.model must be a non-empty string ≤${STRING_FIELD_MAX} chars`;
     }
+    if (CONTROL_CHARS_PATTERN.test(v.model)) {
+      return 'exif.model must not contain NUL or control characters';
+    }
   }
   if (v.iso_speed !== undefined) {
+    // P6 review patch: 0 is physically meaningless (ISO 0 = no sensitivity).
     if (
       typeof v.iso_speed !== 'number' ||
       !Number.isInteger(v.iso_speed) ||
-      v.iso_speed < 0
+      v.iso_speed <= 0
     ) {
-      return 'exif.iso_speed must be a non-negative integer';
+      return 'exif.iso_speed must be a positive integer';
     }
   }
   if (v.focal_length_mm !== undefined) {
+    // P6 review patch: 0 mm is a pinhole, not a real lens.
     if (
       typeof v.focal_length_mm !== 'number' ||
       !Number.isFinite(v.focal_length_mm) ||
-      v.focal_length_mm < 0
+      v.focal_length_mm <= 0
     ) {
-      return 'exif.focal_length_mm must be a non-negative finite number';
+      return 'exif.focal_length_mm must be a positive finite number';
     }
   }
   return null;
@@ -204,7 +257,9 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       ...(args.ancestry_source_id !== undefined
         ? { ancestry_source_id: args.ancestry_source_id }
         : {}),
-      ...(args.exif !== undefined ? { exif: args.exif } : {}),
+      // P12 review patch: shallow-clone so a future caller-side mutation of
+      // the args object can't alias the staged payload.
+      ...(args.exif !== undefined ? { exif: { ...args.exif } } : {}),
       created_by: ectx.provenance,
       created_at: ectx.ctx.now(),
     };

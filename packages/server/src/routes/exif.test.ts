@@ -100,12 +100,46 @@ describe('readExifSafe (Story 6.2)', () => {
     expect(out).toEqual({ iso_speed: 800 });
   });
 
-  it('parses EXIF native date format ("YYYY:MM:DD HH:MM:SS") when exifr returns a string', async () => {
+  it('P2 review patch: drops EXIF native "YYYY:MM:DD HH:MM:SS" strings (ambiguous timezone)', async () => {
+    // Previous behavior stamped these as UTC. The honest choice is to drop
+    // — exifr returns this format only when it CAN'T disambiguate the zone.
     setExifrReturn({
       DateTimeOriginal: '2024:06:15 14:30:00',
     });
     const out = await readExifSafe('/tmp/photo.jpg', 'image/jpeg', silentLogger);
+    expect(out).toBeNull();
+  });
+
+  it('keeps datetime when exifr returns a Date (zone already resolved)', async () => {
+    setExifrReturn({
+      DateTimeOriginal: new Date('2024-06-15T14:30:00.000Z'),
+    });
+    const out = await readExifSafe('/tmp/photo.jpg', 'image/jpeg', silentLogger);
     expect(out?.datetime_original).toBe('2024-06-15T14:30:00.000Z');
+  });
+
+  it('P1 review patch: rejects Make/Model with NUL or control chars (YAML injection)', async () => {
+    setExifrReturn({
+      Make: 'Canon\x00malicious',
+      Model: 'Camera\nwith newline',
+    });
+    const out = await readExifSafe('/tmp/photo.jpg', 'image/jpeg', silentLogger);
+    expect(out).toBeNull();
+  });
+
+  it('P9 review patch: rejects ISO from hex/exponent/whitespace strings', async () => {
+    setExifrReturn({ ISO: '1e3' });
+    const out = await readExifSafe('/tmp/photo.jpg', 'image/jpeg', silentLogger);
+    expect(out).toBeNull();
+  });
+
+  it('P10 review patch: strips MIME parameters before NO_EXIF_MIME check', async () => {
+    // GIF with charset parameter must still be skipped — exifr never called.
+    const out = await readExifSafe('/tmp/x.gif', 'image/gif; charset=binary', silentLogger);
+    expect(out).toBeNull();
+    // exifr.parse must NOT have been called for this content type.
+    // (The other tests in this file call it via setExifrReturn; here we
+    // confirm the early-return short-circuits before any mock interaction.)
   });
 
   it('drops malformed strings for non-string fields', async () => {

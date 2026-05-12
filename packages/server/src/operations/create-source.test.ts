@@ -133,4 +133,120 @@ describe('create_source.parseArgs — Story 6.2 EXIF boundary validation', () =>
     expect(isProblem(r)).toBe(true);
     if (isProblem(r)) expect(r.detail).toContain('exif');
   });
+
+  // Code-review patches (2026-05-12):
+
+  it('P4: rejects reserved keys (__proto__, constructor, prototype)', () => {
+    for (const k of ['__proto__', 'constructor', 'prototype']) {
+      const r = parseArgs({
+        image_local_path: 'attachments/img/x.jpg',
+        exif: { make: 'Canon', [k]: 'pollution' },
+      });
+      expect(isProblem(r)).toBe(true);
+      if (isProblem(r)) expect(r.detail).toContain('reserved key');
+    }
+  });
+
+  it('P3: cap is enforced in BYTES (not UTF-16 code units) — emoji-heavy payload rejected', () => {
+    // Each rocket emoji is 4 bytes in UTF-8 but 2 UTF-16 code units. A 2000-
+    // unit string of rockets is 8000 bytes — well over the 4096 cap.
+    const rockets = '🚀'.repeat(2000);
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { _padding: rockets },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('exceeds');
+  });
+
+  it('P5: rejects impossible dates that pass regex shape (Feb 30)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { datetime_original: '2024-02-30T00:00:00Z' },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('real calendar date-time');
+  });
+
+  it('P5: rejects month 13', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { datetime_original: '2024-13-01T00:00:00Z' },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toMatch(/real calendar|date-time/);
+  });
+
+  it('P5: accepts a real date with fractional seconds', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { datetime_original: '2024-06-15T14:30:00.123Z' },
+    });
+    expect(isProblem(r)).toBe(false);
+  });
+
+  it('P6: rejects iso_speed = 0 (physically meaningless)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { iso_speed: 0 },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('iso_speed');
+  });
+
+  it('P6: rejects focal_length_mm = 0 (pinhole — not a real lens)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { focal_length_mm: 0 },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('focal_length_mm');
+  });
+
+  it('P8: rejects half-pair GPS (lat without lon)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { gps_latitude: 50 },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('gps');
+  });
+
+  it('P8: rejects half-pair GPS (lon without lat)', () => {
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { gps_longitude: 6 },
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('gps');
+  });
+
+  it('P1: rejects make/model containing NUL or control chars (YAML injection)', () => {
+    const r1 = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { make: `Canon${String.fromCharCode(0)}injected` },
+    });
+    expect(isProblem(r1)).toBe(true);
+    const r2 = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: { model: 'with\nnewline' },
+    });
+    expect(isProblem(r2)).toBe(true);
+  });
+
+  it('P7: rejects (does not crash) exif containing a throwing getter', () => {
+    const evil: Record<string, unknown> = {};
+    Object.defineProperty(evil, 'trap', {
+      enumerable: true,
+      get() {
+        throw new Error('boom');
+      },
+    });
+    const r = parseArgs({
+      image_local_path: 'attachments/img/x.jpg',
+      exif: evil,
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('not JSON-serializable');
+  });
 });

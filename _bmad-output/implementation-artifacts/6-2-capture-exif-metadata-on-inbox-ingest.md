@@ -1,6 +1,6 @@
 # Story 6.2: Capture EXIF Metadata on Inbox Ingest
 
-Status: review
+Status: done
 
 ## Story
 
@@ -249,3 +249,32 @@ claude-opus-4-7 (1M context)
 |------|---------|-------------|--------|
 | 2026-05-12 | 0.1 | Story drafted as Epic 6 story 2 (after 6.1 ships). Ready for dev. | bmad-create-story |
 | 2026-05-12 | 1.0 | Implemented. All gates green; 28 new tests (12 exif unit + 4 upload-attachment + 11 create-source validator + 1 queue forward); 949 workspace tests passing. | claude-opus-4-7 |
+
+### Review Findings
+
+- [x] [Review][Patch][Resolved 2026-05-12] **YAML / XSS injection: EXIF strings flow into Markdown frontmatter unescaped** [packages/server/src/routes/exif.ts:asNonEmptyString, create-source.ts:validateExif] — `make`/`model`/`unknown_future_tag` allow NUL bytes, newlines, control chars. A maliciously-crafted EXIF `Make` like `'Canon\n---\nbody-injection'` could break the YAML document; characters like `<img onerror=...>` could become XSS when frontmatter renders in the SPA. Reject `/[\x00-\x1f]/` in both the extractor's `asNonEmptyString` and the validator's `make`/`model` checks.
+- [x] [Review][Patch][Resolved 2026-05-12] **`asIsoDateTime` silently stamps EXIF-native dates as UTC** [packages/server/src/routes/exif.ts:559-565] — Comment says "treat as local time"; code appends `Z` directly. The unit test at line 419 actively certifies this bug. Photos from any non-UTC camera will be off by the timezone offset. Two valid fixes: (a) treat the EXIF-native string as local time using `new Date('2024-06-15T14:30:00')` (no Z → local), then `.toISOString()`; (b) treat the unknown-tz case as "ambiguous" and drop it. Pick (b) — `.toISOString()` on a local-time-parsed value produces output we can't verify against the source; dropping is honest about the ambiguity.
+- [x] [Review][Patch][Resolved 2026-05-12] **`EXIF_MAX_JSON_BYTES` size cap counts UTF-16 code units, not bytes** [packages/server/src/operations/create-source.ts:213] — `JSON.stringify(input).length` under-counts multi-byte UTF-8 by up to 4×. A 4 KiB string of emojis bypasses the cap and lands ~16 KiB in frontmatter. Use `Buffer.byteLength(JSON.stringify(input), 'utf8')`.
+- [x] [Review][Patch][Resolved 2026-05-12] **Reject prototype-pollution keys (`__proto__`, `constructor`, `prototype`) in exif** [packages/server/src/operations/create-source.ts:207-275] — `additionalProperties: true` lets unknown keys through. Reserved-name keys could pollute downstream consumers reading the frontmatter. Add an explicit rejection list at the top of `validateExif`.
+- [x] [Review][Patch][Resolved 2026-05-12] **`datetime_original` regex accepts impossible dates** [packages/server/src/operations/create-source.ts:195-196] — `2024-02-30T...Z`, `2024-13-01T...Z`, `2024-06-15T25:00:00Z` all pass the regex but are not real dates. Add a round-trip check: `new Date(v).toISOString() === v` (or close enough modulo fractional-second formatting). Otherwise impossible dates persist in frontmatter and break downstream consumers.
+- [x] [Review][Patch][Resolved 2026-05-12] **Validator accepts `iso_speed: 0` and `focal_length_mm: 0`** [packages/server/src/operations/create-source.ts:256-272] — Both are physically meaningless (ISO 0 = no sensitivity; focal length 0 = pinhole/no lens). Reject `<= 0` instead of `< 0`.
+- [x] [Review][Patch][Resolved 2026-05-12] **`JSON.stringify(input)` can throw on getters/BigInt** [packages/server/src/operations/create-source.ts:213] — A maliciously-crafted exif with a throwing `toJSON` or a BigInt value crashes the validator and 500s the route. Wrap in `try/catch` and return a Problem-Details rejection.
+- [x] [Review][Patch][Resolved 2026-05-12] **GPS half-pair: extractor drops, validator allows** [packages/server/src/operations/create-source.ts:226-244] — Server-side reader requires both lat AND lon (drops the pair on miss). Validator checks each independently — a client forwarding only `gps_latitude` succeeds. Add a paired-XOR check: `if ((v.gps_latitude === undefined) !== (v.gps_longitude === undefined)) → reject`.
+- [x] [Review][Patch][Resolved 2026-05-12] **`asPositiveInteger` string path accepts whitespace / hex / exponents** [packages/server/src/routes/exif.ts:530-535] — `Number(' 400 ')` is 400; `Number('0x10')` is 16; `Number('1e3')` is 1000. Only `/^\d+$/` should pass for ISO. Tighten the regex.
+- [x] [Review][Patch][Resolved 2026-05-12] **`NO_EXIF_MIME` skip-list mismatches when content-type has parameters** [packages/server/src/routes/exif.ts:491-493] — `'image/gif; charset=binary'` bypasses the Set lookup, and `exifr.parse` runs on a GIF. Strip parameters: `contentType.split(';')[0].trim().toLowerCase()` before `NO_EXIF_MIME.has(...)`. Same idiom as the upload-attachment route's content-type allow-list patch from the prior review.
+- [x] [Review][Patch][Resolved 2026-05-12] **Test mocks `exifr` via `{ default: { parse } }`** [packages/server/src/routes/exif.test.ts:12-16, upload-attachment.test.ts:9-15] — Production code does `import exifr from 'exifr'` (default import); the mock structure works in vitest's vi.mock — verify with a single integration assertion that the real library is actually being mocked and not bypassed.
+- [x] [Review][Patch][Resolved 2026-05-12] **`args.exif` spread by reference in `buildPayload`** [packages/server/src/operations/create-source.ts:298] — Tiny defensive change. `{ exif: { ...args.exif } }` so a future caller-side mutation of the args object can't alias the persisted payload.
+- [x] [Review][Defer] TOCTOU between `stat()` and `exifr.parse` — single-user localhost; revisit for Docker mode.
+- [x] [Review][Defer] No timeout / abort on `exifr.parse` — slow-loris surface; localhost-only mitigates.
+- [x] [Review][Defer] No magic-byte MIME sniffing — already a Story 6.1 defer; same root concern.
+- [x] [Review][Defer] `exifr.parse` not tuned for input-byte bound (add `tiff: false`, `xmp: false`, etc.) — defensive hardening.
+- [x] [Review][Defer] `STRING_MAX_LENGTH = 200` duplicated extractor/validator — centralize.
+- [x] [Review][Defer] Empty `exif: {}` accepted by validator but never produced by extractor — asymmetry.
+- [x] [Review][Defer] `asNonEmptyString` trims; validator doesn't — normalization asymmetry.
+- [x] [Review][Defer] Edge-year dates (< 1970, > 9999) silently dropped without diagnostic.
+- [x] [Review][Defer] EXIF native string with embedded offset (`+02:00`) fails regex; dropped instead of converted.
+- [x] [Review][Defer] Both `ISO` and `ISOSpeedRatings` present with different values — log a warning when they diverge.
+- [x] [Review][Defer] `instanceof Date` cross-realm fragility — duck-type instead.
+- [x] [Review][Defer] GPS exactly-±90 / ±180 boundary — pin in tests.
+- [x] [Review][Defer] 4096-byte cap uses strict `>` not `>=` — off-by-one; document.
+- [x] [Review][Defer] AC9 minor gap: no real-bytes end-to-end fixture test of `exifr` — mock-only.
