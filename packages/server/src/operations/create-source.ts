@@ -10,6 +10,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { EXIF_MAX_JSON_BYTES, type ExifPayload } from '../routes/exif.js';
 
 export interface CreateSourceArgs {
   title?: string;
@@ -18,6 +19,8 @@ export interface CreateSourceArgs {
   external_image_url?: string;
   image_local_path?: string;
   ancestry_source_id?: string;
+  /** Story 6.2 — EXIF block extracted server-side at inbox ingest time. */
+  exif?: ExifPayload;
 }
 
 export interface CreateSourcePayload {
@@ -28,6 +31,7 @@ export interface CreateSourcePayload {
   external_image_url?: string;
   image_local_path?: string;
   ancestry_source_id?: string;
+  exif?: ExifPayload;
   created_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   created_at: string;
 }
@@ -41,9 +45,94 @@ const argsSchema: JsonSchemaFragment = {
     external_image_url: { type: 'string', format: 'uri' },
     image_local_path: { type: 'string', minLength: 1 },
     ancestry_source_id: { type: 'string', minLength: 1 },
+    // Story 6.2 — EXIF sub-object. additionalProperties: true mirrors
+    // source.schema.json's `exif:` sub-object for forward compatibility.
+    exif: { type: 'object', additionalProperties: true },
   },
   additionalProperties: false,
 };
+
+const ISO_DATE_TIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const STRING_FIELD_MAX = 200;
+
+/**
+ * Validate the `exif` block at the create_source boundary. Mirrors the
+ * shape produced by `routes/exif.ts:readExifSafe` but treats input as
+ * untrusted (the caller MAY be an AI peer or external client, not our
+ * server-side extractor).
+ *
+ * Returns null on success, a problem-detail message string on failure.
+ */
+function validateExif(input: unknown): string | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return 'exif must be an object';
+  }
+  // Cap total size — defense-in-depth against an adversarial caller trying
+  // to land a large payload in frontmatter. See exif.ts for the rationale.
+  const serialized = JSON.stringify(input);
+  if (serialized.length > EXIF_MAX_JSON_BYTES) {
+    return `exif JSON-serialized size exceeds ${EXIF_MAX_JSON_BYTES} bytes`;
+  }
+  const v = input as Record<string, unknown>;
+  if (v.datetime_original !== undefined) {
+    if (
+      typeof v.datetime_original !== 'string' ||
+      !ISO_DATE_TIME_PATTERN.test(v.datetime_original)
+    ) {
+      return 'exif.datetime_original must be an ISO 8601 UTC date-time';
+    }
+  }
+  if (v.gps_latitude !== undefined) {
+    if (
+      typeof v.gps_latitude !== 'number' ||
+      !Number.isFinite(v.gps_latitude) ||
+      v.gps_latitude < -90 ||
+      v.gps_latitude > 90
+    ) {
+      return 'exif.gps_latitude must be a finite number in [-90, 90]';
+    }
+  }
+  if (v.gps_longitude !== undefined) {
+    if (
+      typeof v.gps_longitude !== 'number' ||
+      !Number.isFinite(v.gps_longitude) ||
+      v.gps_longitude < -180 ||
+      v.gps_longitude > 180
+    ) {
+      return 'exif.gps_longitude must be a finite number in [-180, 180]';
+    }
+  }
+  if (v.make !== undefined) {
+    if (typeof v.make !== 'string' || v.make.length === 0 || v.make.length > STRING_FIELD_MAX) {
+      return `exif.make must be a non-empty string ≤${STRING_FIELD_MAX} chars`;
+    }
+  }
+  if (v.model !== undefined) {
+    if (typeof v.model !== 'string' || v.model.length === 0 || v.model.length > STRING_FIELD_MAX) {
+      return `exif.model must be a non-empty string ≤${STRING_FIELD_MAX} chars`;
+    }
+  }
+  if (v.iso_speed !== undefined) {
+    if (
+      typeof v.iso_speed !== 'number' ||
+      !Number.isInteger(v.iso_speed) ||
+      v.iso_speed < 0
+    ) {
+      return 'exif.iso_speed must be a non-negative integer';
+    }
+  }
+  if (v.focal_length_mm !== undefined) {
+    if (
+      typeof v.focal_length_mm !== 'number' ||
+      !Number.isFinite(v.focal_length_mm) ||
+      v.focal_length_mm < 0
+    ) {
+      return 'exif.focal_length_mm must be a non-negative finite number';
+    }
+  }
+  return null;
+}
 
 export const createSourceOperation: OperationDefinition<CreateSourceArgs, CreateSourcePayload> = {
   name: 'create_source',
@@ -91,6 +180,13 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       }
       out.ancestry_source_id = v.ancestry_source_id;
     }
+    if (v.exif !== undefined) {
+      const exifErr = validateExif(v.exif);
+      if (exifErr !== null) {
+        return validationProblem(requestId, `create_source: ${exifErr}`);
+      }
+      out.exif = v.exif as ExifPayload;
+    }
     return out;
   },
   buildPayload(args, ectx: OperationExecutionCtx): CreateSourcePayload {
@@ -108,6 +204,7 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       ...(args.ancestry_source_id !== undefined
         ? { ancestry_source_id: args.ancestry_source_id }
         : {}),
+      ...(args.exif !== undefined ? { exif: args.exif } : {}),
       created_by: ectx.provenance,
       created_at: ectx.ctx.now(),
     };
@@ -139,6 +236,7 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
         ...(payload.ancestry_source_id !== undefined
           ? { ancestry_source_id: payload.ancestry_source_id }
           : {}),
+        ...(payload.exif !== undefined ? { exif: payload.exif } : {}),
       },
       body: payload.title ? `# ${payload.title}\n` : '',
     });

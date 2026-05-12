@@ -124,4 +124,57 @@ describe('useInboxUploadQueue (Story 6.1 review patches)', () => {
     // D1 patch: the staged Source's target_entity is surfaced.
     expect(result.current.items[0]?.sourceId).toBe('S-01HX00000000000000000000000');
   });
+
+  it('Story 6.2: forwards `exif` from upload response into create_source args', async () => {
+    // Upload returns an exif block; create_source succeeds. Assert the
+    // request body sent to create_source contains the same exif verbatim.
+    const exifFromServer = {
+      datetime_original: '1962-04-01T12:00:00.000Z',
+      gps_latitude: 50.9375,
+      gps_longitude: 6.9603,
+      make: 'Canon',
+      model: 'EOS 5D',
+      iso_speed: 400,
+      focal_length_mm: 50,
+    };
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) {
+        return Promise.resolve(
+          jsonResponse({
+            image_local_path: 'attachments/img/x.jpg',
+            bytes_written: 4,
+            content_type: 'image/jpeg',
+            suggested_create_source_request_id: '01HXSTAGE0000000000000000A',
+            exif: exifFromServer,
+          }),
+        );
+      }
+      // Inspect the create_source request body — it must include exif.
+      const body = (init as RequestInit)?.body;
+      const parsed = typeof body === 'string' ? JSON.parse(body) : null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (globalThis as any).__lastCreateSourceBody = parsed;
+      return Promise.resolve(
+        jsonResponse({
+          request_id: '01HXREQ000000000000000000000',
+          status: 'staged',
+          target_entity: 'S-01HX00000000000000000000000',
+        }),
+      );
+    });
+
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('photo.jpg')]);
+    });
+    await waitFor(() => {
+      expect(result.current.items[0]?.status).toBe('staged');
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sentBody = (globalThis as any).__lastCreateSourceBody as { exif?: unknown };
+    expect(sentBody.exif).toEqual(exifFromServer);
+    // The item also caches the EXIF for retry-skip-upload (Story 6.2 + 6.1 P2).
+    expect(result.current.items[0]?.exif).toEqual(exifFromServer);
+  });
 });

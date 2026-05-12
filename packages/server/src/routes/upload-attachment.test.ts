@@ -1,9 +1,19 @@
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import FormData from 'form-data';
+
+// Story 6.2: mock `exifr.parse` so the upload-attachment route's EXIF
+// extraction step can be controlled per-test. Hoisted vi.mock + use of a
+// stub reference set in beforeEach is the standard vitest pattern.
+vi.mock('exifr', () => ({
+  default: {
+    parse: vi.fn(),
+  },
+}));
+import exifr from 'exifr';
 import {
   IndexDatabase,
   initializeDataRepo,
@@ -258,6 +268,107 @@ describe('POST /api/upload_attachment', () => {
     // Both files exist on disk.
     await stat(path.join(ctx.dataRepoRoot, aPath));
     await stat(path.join(ctx.dataRepoRoot, bPath));
+  });
+
+  // Story 6.2 — EXIF capture is wired into the upload route. Cover the
+  // happy path (response includes exif), the no-EXIF path (response omits
+  // exif), and the parse-error path (logged, response omits exif).
+
+  it('Story 6.2: response includes `exif` when the file carries it', async () => {
+    (exifr.parse as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      DateTimeOriginal: new Date('1962-04-01T12:00:00.000Z'),
+      GPSLatitude: 50.9375,
+      GPSLongitude: 6.9603,
+      Make: 'Canon',
+      Model: 'EOS 5D',
+      ISO: 400,
+      FocalLength: 50,
+    });
+    const m = makeMultipart({
+      filename: 'cologne.jpg',
+      contentType: 'image/jpeg',
+      body: TINY_PNG, // bytes don't matter — exifr.parse is mocked
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/upload_attachment',
+      payload: m.payload,
+      headers: m.headers,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as {
+      image_local_path: string;
+      exif?: Record<string, unknown>;
+    };
+    expect(body.exif).toEqual({
+      datetime_original: '1962-04-01T12:00:00.000Z',
+      gps_latitude: 50.9375,
+      gps_longitude: 6.9603,
+      make: 'Canon',
+      model: 'EOS 5D',
+      iso_speed: 400,
+      focal_length_mm: 50,
+    });
+  });
+
+  it('Story 6.2: response omits `exif` when the file carries none', async () => {
+    (exifr.parse as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+    const m = makeMultipart({
+      filename: 'stripped.jpg',
+      contentType: 'image/jpeg',
+      body: TINY_PNG,
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/upload_attachment',
+      payload: m.payload,
+      headers: m.headers,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as Record<string, unknown>;
+    expect('exif' in body).toBe(false);
+  });
+
+  it('Story 6.2: response omits `exif` and returns 200 when exifr throws (best-effort)', async () => {
+    (exifr.parse as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('corrupt EXIF segment'),
+    );
+    const m = makeMultipart({
+      filename: 'broken.jpg',
+      contentType: 'image/jpeg',
+      body: TINY_PNG,
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/upload_attachment',
+      payload: m.payload,
+      headers: m.headers,
+    });
+    // Upload still succeeds; the EXIF parse error never fails the upload.
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as Record<string, unknown>;
+    expect('exif' in body).toBe(false);
+  });
+
+  it('Story 6.2: PDF uploads skip EXIF parsing entirely (exifr.parse not called)', async () => {
+    const m = makeMultipart({
+      filename: 'document.pdf',
+      contentType: 'application/pdf',
+      body: TINY_PNG, // bytes don't matter
+    });
+    // Confirm exifr.parse is NEVER called for a PDF.
+    const parseSpy = exifr.parse as ReturnType<typeof vi.fn>;
+    const callsBefore = parseSpy.mock.calls.length;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/upload_attachment',
+      payload: m.payload,
+      headers: m.headers,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(parseSpy.mock.calls.length).toBe(callsBefore);
+    const body = res.json() as Record<string, unknown>;
+    expect('exif' in body).toBe(false);
   });
 
   it('rejects a filename containing a NUL byte', async () => {

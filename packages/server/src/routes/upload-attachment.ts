@@ -8,6 +8,7 @@ import type { ServerContext } from '../context.js';
 import { problem, validationProblem, ERROR_TYPES } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { UPLOAD_ATTACHMENT_MAX_BYTES } from '../app.js';
+import { readExifSafe, type ExifPayload } from './exif.js';
 
 /**
  * Story 6.1 — Inbox attachment upload.
@@ -104,6 +105,14 @@ export interface UploadAttachmentResult {
    * subsequent `create_source` call. The client may use its own.
    */
   suggested_create_source_request_id: string;
+  /**
+   * Story 6.2 — EXIF metadata extracted from the uploaded file's header.
+   * Omitted when the file format doesn't carry EXIF or when no allow-listed
+   * tags were found. Best-effort: parse errors never fail the upload.
+   * Forwarded verbatim by the client into the subsequent `create_source`
+   * call (which validates the same shape at its own boundary).
+   */
+  exif?: ExifPayload;
 }
 
 function unsupportedMediaTypeProblem(requestId: string, ct: string) {
@@ -332,11 +341,14 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
 
       // Stat the written file to report the actual bytes-written.
       const st = await stat(targetAbs);
+      // Story 6.2: extract EXIF (best-effort, never throws; null on miss).
+      const exif = await readExifSafe(targetAbs, contentType, request.log);
       const result: UploadAttachmentResult = {
         image_local_path: relativePath,
         bytes_written: st.size,
         content_type: contentType,
         suggested_create_source_request_id: newRequestId(),
+        ...(exif !== null ? { exif } : {}),
       };
       reply.code(200);
       reply.header('content-type', 'application/json; charset=utf-8');

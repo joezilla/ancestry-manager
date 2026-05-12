@@ -470,11 +470,28 @@ export function updateArtifactMetadata(
 
 // ── Story 6.1: inbox ingest ──
 
+/**
+ * Story 6.2 — EXIF metadata extracted server-side at inbox ingest. Shape
+ * mirrors the `exif:` sub-object in `source.schema.json`. All fields
+ * optional; missing fields are omitted (never zero-padded or guessed).
+ */
+export interface ExifPayload {
+  datetime_original?: string;
+  gps_latitude?: number;
+  gps_longitude?: number;
+  make?: string;
+  model?: string;
+  iso_speed?: number;
+  focal_length_mm?: number;
+}
+
 export interface UploadAttachmentResponse {
   image_local_path: string;
   bytes_written: number;
   content_type: string;
   suggested_create_source_request_id: string;
+  /** Story 6.2 — server-extracted EXIF; absent when the file carries none. */
+  exif?: ExifPayload;
 }
 
 /**
@@ -502,6 +519,11 @@ export interface CreateSourceArgs {
   external_image_url?: string;
   image_local_path?: string;
   ancestry_source_id?: string;
+  /**
+   * Story 6.2 — forwarded from the upload response. Validated again at the
+   * server's create_source boundary.
+   */
+  exif?: ExifPayload;
 }
 
 /**

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ulid } from 'ulid';
-import { createSource, uploadAttachment, type CreateSourceArgs } from '../../api/entities';
+import {
+  createSource,
+  uploadAttachment,
+  type CreateSourceArgs,
+  type ExifPayload,
+} from '../../api/entities';
 import { newRequestId, type RequestId } from '../../api';
 import type { ProblemDetails } from '../../api/problem-details';
 
@@ -43,6 +48,13 @@ export interface InboxItem {
    * `target_entity` field. Drives the post-stage EntityLink rendering.
    */
   sourceId?: string | undefined;
+  /**
+   * Story 6.2 — EXIF block extracted server-side during the upload step.
+   * Cached on the item so the retry-skip-upload path (Story 6.1 P2) doesn't
+   * lose the EXIF from the original upload and waste a re-extract on the
+   * server. Forwarded into the create_source `args.exif`.
+   */
+  exif?: ExifPayload | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
 }
@@ -149,9 +161,14 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
       // server-side bytes.
       let image_local_path: string;
       let stageReq: RequestId;
+      let exif: ExifPayload | undefined;
       if (startItem.imageLocalPath) {
+        // P2 retry-skip-upload path. Cached EXIF from the original upload
+        // attempt comes along for the ride (Story 6.2 lesson: don't lose
+        // EXIF when staging is the only step we're retrying).
         image_local_path = startItem.imageLocalPath;
         stageReq = newRequestId();
+        exif = startItem.exif;
         safeDispatch({ type: 'mark', id, patch: { status: 'staging' } });
       } else {
         const uploadReq = newRequestId();
@@ -159,6 +176,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
         if (dismissedRef.current.has(id)) return;
         image_local_path = uploadResult.data.image_local_path;
         stageReq = uploadResult.data.suggested_create_source_request_id as unknown as RequestId;
+        exif = uploadResult.data.exif;
         safeDispatch({
           type: 'mark',
           id,
@@ -166,10 +184,14 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
             status: 'staging',
             imageLocalPath: image_local_path,
             bytesUploaded: uploadResult.data.bytes_written,
+            ...(exif !== undefined ? { exif } : {}),
           },
         });
       }
-      const stageArgs: CreateSourceArgs = { image_local_path };
+      const stageArgs: CreateSourceArgs = {
+        image_local_path,
+        ...(exif !== undefined ? { exif } : {}),
+      };
       const stageResult = await createSource(stageArgs, stageReq);
       if (dismissedRef.current.has(id)) return;
       safeDispatch({
