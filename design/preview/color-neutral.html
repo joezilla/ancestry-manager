@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<style>
+  body { padding: 22px 24px; }
+  .strip { display: grid; grid-template-columns: repeat(11, 1fr); gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-1); }
+  .tone { height: 84px; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 8px; font-size: 11px; font-weight: 500; }
+  .tone .v { font-family: var(--font-mono); font-size: 9px; opacity: 0.85; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .head .t { font-weight: 600; font-size: 15px; }
+  .head .sub { color: var(--fg-3); font-size: 12px; }
+  .swatch-big { width: 28px; height: 28px; border-radius: 6px; background: var(--neutral-96); margin-right: 8px; border: 1px solid var(--border-2); }
+  .row { display: flex; align-items: center; }
+</style>
+</head><body>
+  <div class="head">
+    <div class="row"><div class="swatch-big"></div><div><div class="t">Neutral · Warm Paper</div><div class="sub">Surfaces · backgrounds · type · slightly warm gray</div></div></div>
+    <div class="sub">cream-leaning</div>
+  </div>
+  <div class="strip">
+    <div class="tone" style="background:var(--neutral-5);color:#fff">5<div class="v">#0e0e0c</div></div>
+    <div class="tone" style="background:var(--neutral-10);color:#fff">10<div class="v">#1a1a17</div></div>
+    <div class="tone" style="background:var(--neutral-20);color:#fff">20<div class="v">#2b2b27</div></div>
+    <div class="tone" style="background:var(--neutral-30);color:#fff">30<div class="v">#3d3d38</div></div>
+    <div class="tone" style="background:var(--neutral-40);color:#fff">40<div class="v">#54544e</div></div>
+    <div class="tone" style="background:var(--neutral-50);color:#fff">50<div class="v">#6e6e67</div></div>
+    <div class="tone" style="background:var(--neutral-70);color:#0e0e0c">70<div class="v">#a6a69e</div></div>
+    <div class="tone" style="background:var(--neutral-90);color:#0e0e0c">90<div class="v">#e3e2db</div></div>
+    <div class="tone" style="background:var(--neutral-96);color:#0e0e0c">96<div class="v">#f3f1ea</div></div>
+    <div class="tone" style="background:var(--neutral-98);color:#0e0e0c">98<div class="v">#f8f7f1</div></div>
+    <div class="tone" style="background:var(--neutral-100);color:#0e0e0c">100<div class="v">#ffffff</div></div>
+  </div>
+</body></html>

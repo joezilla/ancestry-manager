@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0"/>
+<style>
+  body { padding: 22px 24px; background: var(--neutral-96); }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+
+  .tree { background: var(--neutral-99); border-radius: 16px; padding: 24px 20px 18px; box-shadow: var(--elev-1); border: 1px solid var(--border-1); position: relative;}
+  .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; position: relative; }
+  .node { background: var(--neutral-99); border: 1px solid var(--border-2); border-radius: 12px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; box-shadow: var(--elev-1); }
+  .node.amber { border-color: var(--secondary-60); box-shadow: 0 0 0 2px var(--secondary-90), var(--elev-1);}
+  .av { width: 28px; height: 28px; border-radius: 50%; background: var(--primary-90); color: var(--primary-20); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 11px; flex-shrink: 0; }
+  .av.amber { background: var(--secondary-90); color: var(--secondary-20); }
+  .n-name { font-size: 12px; font-weight: 600; line-height: 1.1; }
+  .n-year { font-size: 10px; color: var(--fg-3); font-family: var(--font-mono); }
+  .lines { position: absolute; inset: 0; pointer-events: none; }
+  .gens { display: flex; flex-direction: column; gap: 36px; position: relative; }
+</style>
+</head><body>
+  <div class="head">Tree Node In Context<span class="sub">Generational layout · pedigree branches</span></div>
+  <div class="tree">
+    <div class="gens">
+      <div class="gen">
+        <div class="node"><div class="av">PO</div><div><div class="n-name">Patrick O'S.</div><div class="n-year">1862 – 1934</div></div></div>
+        <div class="node"><div class="av amber">EM</div><div><div class="n-name">Ellen Murphy</div><div class="n-year">1865 – 1928</div></div></div>
+        <div class="node"><div class="av">JK</div><div><div class="n-name">John Kelleher</div><div class="n-year">1858 – 1921</div></div></div>
+        <div class="node"><div class="av amber">MB</div><div><div class="n-name">Mary Burke</div><div class="n-year">1860 – 1939</div></div></div>
+      </div>
+      <div class="gen" style="grid-template-columns:1fr 1fr; padding: 0 12.5%;">
+        <div class="node"><div class="av">DO</div><div><div class="n-name">Daniel O'S.</div><div class="n-year">1890 – 1965</div></div></div>
+        <div class="node"><div class="av amber">CK</div><div><div class="n-name">Catherine K.</div><div class="n-year">1893 – 1971</div></div></div>
+      </div>
+      <div class="gen" style="grid-template-columns:1fr; padding: 0 37.5%;">
+        <div class="node amber"><div class="av amber">MO</div><div><div class="n-name">Margaret O'S.</div><div class="n-year">1894 – 1972</div></div></div>
+      </div>
+    </div>
+    <svg class="lines" viewBox="0 0 700 300" preserveAspectRatio="none">
+      <g stroke="rgba(31,107,74,0.35)" stroke-width="1.5" fill="none">
+        <path d="M110 36 L110 70 L262 70 L262 100" />
+        <path d="M262 36 L262 70" />
+        <path d="M438 36 L438 70 L588 70 L588 100" />
+        <path d="M588 36 L588 70" />
+        <path d="M262 138 L262 170 L350 170 L350 200" />
+        <path d="M588 138 L588 170 L350 170" />
+      </g>
+    </svg>
+  </div>
+</body></html>

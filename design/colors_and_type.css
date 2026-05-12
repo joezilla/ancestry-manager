@@ -1,0 +1,335 @@
+/* =========================================================
+   Rootline — Design Tokens
+   Material Design 3 inspired, warm archival palette
+   ========================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  /* -----------------------------------------------------
+     COLOR — Primary (Forest / Heritage Green)
+     A grounded, archival green — growth, lineage, paper-and-ink
+     ----------------------------------------------------- */
+  --primary-10: #04210f;
+  --primary-20: #093d1e;
+  --primary-30: #11572d;
+  --primary-40: #1f6b4a;   /* Primary brand */
+  --primary-50: #2f8560;
+  --primary-60: #4ea07c;
+  --primary-70: #74b89a;
+  --primary-80: #a0d0bb;
+  --primary-90: #cce6da;
+  --primary-95: #e3f1ea;
+  --primary-99: #f4faf6;
+
+  /* -----------------------------------------------------
+     COLOR — Secondary (Amber / Patina)
+     Warm accent — a brass-and-amber heirloom note
+     ----------------------------------------------------- */
+  --secondary-10: #2a1a02;
+  --secondary-20: #463008;
+  --secondary-30: #644714;
+  --secondary-40: #855f20;
+  --secondary-50: #a87b35;
+  --secondary-60: #c89858;
+  --secondary-70: #ddb380;
+  --secondary-80: #ecccab;
+  --secondary-90: #f6e3cf;
+  --secondary-95: #fbf1e6;
+
+  /* -----------------------------------------------------
+     COLOR — Tertiary (Slate Blue)
+     For info, links, secondary highlights
+     ----------------------------------------------------- */
+  --tertiary-10: #0c1d2e;
+  --tertiary-20: #1a3450;
+  --tertiary-30: #2a4c70;
+  --tertiary-40: #3d6691;
+  --tertiary-50: #5882ad;
+  --tertiary-60: #779dc4;
+  --tertiary-70: #9bb8d5;
+  --tertiary-80: #bfd2e6;
+  --tertiary-90: #dfeaf3;
+
+  /* -----------------------------------------------------
+     COLOR — Neutral (Warm Paper / Cream)
+     Backgrounds, surfaces, text. Slightly warm gray.
+     ----------------------------------------------------- */
+  --neutral-0:  #000000;
+  --neutral-5:  #0e0e0c;
+  --neutral-10: #1a1a17;
+  --neutral-20: #2b2b27;
+  --neutral-30: #3d3d38;
+  --neutral-40: #54544e;
+  --neutral-50: #6e6e67;
+  --neutral-60: #898982;
+  --neutral-70: #a6a69e;
+  --neutral-80: #c5c5bd;
+  --neutral-90: #e3e2db;
+  --neutral-94: #ecebe4;
+  --neutral-96: #f3f1ea;     /* App background */
+  --neutral-98: #f8f7f1;     /* Surface */
+  --neutral-99: #fcfbf5;     /* Elevated surface / paper */
+  --neutral-100: #ffffff;
+
+  /* -----------------------------------------------------
+     COLOR — Semantic
+     ----------------------------------------------------- */
+  --success: #2f8560;
+  --success-container: #cce6da;
+  --warning: #c89858;
+  --warning-container: #f6e3cf;
+  --error:   #b3261e;
+  --error-container: #f9dedc;
+  --info:    #3d6691;
+  --info-container: #dfeaf3;
+
+  /* -----------------------------------------------------
+     COLOR — Semantic Roles (Light mode default)
+     ----------------------------------------------------- */
+  --bg:               var(--neutral-96);
+  --surface:          var(--neutral-99);
+  --surface-variant:  var(--neutral-94);
+  --surface-raised:   var(--neutral-100);
+  --surface-sunken:   var(--neutral-94);
+
+  --fg-1:    var(--neutral-10);   /* primary text */
+  --fg-2:    var(--neutral-40);   /* secondary text */
+  --fg-3:    var(--neutral-50);   /* tertiary / hint */
+  --fg-4:    var(--neutral-70);   /* disabled */
+  --fg-on-primary: var(--neutral-100);
+  --fg-on-secondary: var(--neutral-10);
+
+  --border-1: rgba(26, 26, 23, 0.08);   /* subtle hairline */
+  --border-2: rgba(26, 26, 23, 0.14);   /* card / input outline */
+  --border-3: rgba(26, 26, 23, 0.22);   /* heavier divider */
+
+  --accent:   var(--primary-40);
+  --accent-hover: var(--primary-50);
+  --accent-press: var(--primary-30);
+  --accent-bg:    var(--primary-95);
+
+  /* -----------------------------------------------------
+     ELEVATION — Material 3 style, warmed
+     ----------------------------------------------------- */
+  --elev-0: none;
+  --elev-1: 0 1px 2px rgba(20, 30, 22, 0.06),
+            0 1px 3px rgba(20, 30, 22, 0.04);
+  --elev-2: 0 1px 2px rgba(20, 30, 22, 0.06),
+            0 2px 6px rgba(20, 30, 22, 0.06);
+  --elev-3: 0 2px 4px rgba(20, 30, 22, 0.05),
+            0 6px 14px rgba(20, 30, 22, 0.08);
+  --elev-4: 0 4px 8px rgba(20, 30, 22, 0.06),
+            0 12px 24px rgba(20, 30, 22, 0.10);
+  --elev-5: 0 8px 16px rgba(20, 30, 22, 0.08),
+            0 24px 48px rgba(20, 30, 22, 0.14);
+
+  --ring:   0 0 0 3px rgba(31, 107, 74, 0.28);   /* focus ring */
+  --ring-error: 0 0 0 3px rgba(179, 38, 30, 0.28);
+
+  /* -----------------------------------------------------
+     RADIUS — Material 3 shape scale (slightly softer)
+     ----------------------------------------------------- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-full: 999px;
+
+  /* -----------------------------------------------------
+     SPACING — 4px base
+     ----------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 80px;
+  --space-12: 96px;
+
+  /* -----------------------------------------------------
+     TYPE — Families
+     - Display: Instrument Serif (refined heritage)
+     - Body:    DM Sans (clean modern geometric)
+     - Mono:    JetBrains Mono
+     ----------------------------------------------------- */
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-sans:    "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* TYPE — Scale (M3 inspired) */
+  --text-display-lg: 56px;
+  --text-display:    44px;
+  --text-display-sm: 36px;
+  --text-headline:   28px;
+  --text-title-lg:   22px;
+  --text-title:      18px;
+  --text-title-sm:   16px;
+  --text-body-lg:    16px;
+  --text-body:       14px;
+  --text-body-sm:    13px;
+  --text-label:      12px;
+  --text-overline:   11px;
+
+  /* -----------------------------------------------------
+     MOTION — Material 3 standard easings
+     ----------------------------------------------------- */
+  --ease-standard:        cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard-decel:  cubic-bezier(0, 0, 0, 1);
+  --ease-standard-accel:  cubic-bezier(0.3, 0, 1, 1);
+  --ease-emphasized:      cubic-bezier(0.2, 0, 0, 1);
+  --dur-short:   150ms;
+  --dur-medium:  240ms;
+  --dur-long:    400ms;
+}
+
+/* ===========================================================
+   DARK MODE (optional, applied via .dark on root)
+   =========================================================== */
+.dark {
+  --bg:              var(--neutral-5);
+  --surface:         var(--neutral-10);
+  --surface-variant: var(--neutral-20);
+  --surface-raised:  var(--neutral-20);
+  --surface-sunken:  var(--neutral-5);
+
+  --fg-1: var(--neutral-99);
+  --fg-2: var(--neutral-80);
+  --fg-3: var(--neutral-70);
+  --fg-4: var(--neutral-50);
+
+  --border-1: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  --border-3: rgba(255, 255, 255, 0.22);
+
+  --accent:       var(--primary-70);
+  --accent-hover: var(--primary-80);
+  --accent-press: var(--primary-60);
+  --accent-bg:    rgba(78, 160, 124, 0.12);
+}
+
+/* ===========================================================
+   BASE / SEMANTIC TYPOGRAPHY
+   Use semantic classes wherever possible
+   =========================================================== */
+
+html, body {
+  background: var(--bg);
+  color: var(--fg-1);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-lg);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.display, h1.display, .display-lg {
+  font-family: var(--font-display);
+  font-size: var(--text-display-lg);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+.display-md {
+  font-family: var(--font-display);
+  font-size: var(--text-display);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+}
+.display-sm {
+  font-family: var(--font-display);
+  font-size: var(--text-display-sm);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+}
+
+h1, .h1, .headline {
+  font-family: var(--font-sans);
+  font-size: var(--text-headline);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--fg-1);
+}
+h2, .h2, .title-lg {
+  font-size: var(--text-title-lg);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  color: var(--fg-1);
+}
+h3, .h3, .title {
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--fg-1);
+}
+h4, .h4, .title-sm {
+  font-size: var(--text-title-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg-1);
+}
+
+p, .body, .body-lg {
+  font-size: var(--text-body-lg);
+  line-height: 1.55;
+  color: var(--fg-1);
+}
+.body-md, .text {
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--fg-1);
+}
+.body-sm, small {
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.label {
+  font-size: var(--text-label);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--fg-2);
+}
+.overline {
+  font-size: var(--text-overline);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+code, kbd, samp, pre, .mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border-1);
+  margin: var(--space-6) 0;
+}
+
+::selection {
+  background: var(--primary-90);
+  color: var(--primary-10);
+}

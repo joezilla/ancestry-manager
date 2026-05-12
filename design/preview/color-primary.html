@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<style>
+  body { padding: 22px 24px; }
+  .strip { display: grid; grid-template-columns: repeat(9, 1fr); gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-1); }
+  .tone { height: 84px; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; }
+  .tone .v { font-family: var(--font-mono); font-size: 10px; opacity: 0.85; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .head .t { font-weight: 600; font-size: 15px; }
+  .head .sub { color: var(--fg-3); font-size: 12px; }
+  .swatch-big { width: 28px; height: 28px; border-radius: 6px; background: var(--primary-40); margin-right: 8px; border: 1px solid var(--border-1); }
+  .row { display: flex; align-items: center; }
+</style>
+</head><body>
+  <div class="head">
+    <div class="row"><div class="swatch-big"></div><div><div class="t">Primary · Forest</div><div class="sub">Brand · accents · CTAs</div></div></div>
+    <div class="sub">var(--primary-40)</div>
+  </div>
+  <div class="strip">
+    <div class="tone" style="background:var(--primary-10);color:#fff">10<div class="v">#04210f</div></div>
+    <div class="tone" style="background:var(--primary-20);color:#fff">20<div class="v">#093d1e</div></div>
+    <div class="tone" style="background:var(--primary-30);color:#fff">30<div class="v">#11572d</div></div>
+    <div class="tone" style="background:var(--primary-40);color:#fff">40<div class="v">#1f6b4a</div></div>
+    <div class="tone" style="background:var(--primary-50);color:#fff">50<div class="v">#2f8560</div></div>
+    <div class="tone" style="background:var(--primary-60);color:#0e0e0c">60<div class="v">#4ea07c</div></div>
+    <div class="tone" style="background:var(--primary-70);color:#0e0e0c">70<div class="v">#74b89a</div></div>
+    <div class="tone" style="background:var(--primary-80);color:#0e0e0c">80<div class="v">#a0d0bb</div></div>
+    <div class="tone" style="background:var(--primary-95);color:#0e0e0c">95<div class="v">#e3f1ea</div></div>
+  </div>
+</body></html>

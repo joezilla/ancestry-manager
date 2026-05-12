@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<style>
+  body { padding: 22px 24px; }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+  .row { display: flex; gap: 16px; align-items: center; }
+
+  .av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--primary-90); color: var(--primary-20); font-weight: 600; overflow: hidden; flex-shrink: 0;}
+  .av-xs { width: 24px; height: 24px; font-size: 10px;}
+  .av-sm { width: 32px; height: 32px; font-size: 12px;}
+  .av-md { width: 44px; height: 44px; font-size: 15px;}
+  .av-lg { width: 64px; height: 64px; font-size: 22px;}
+  .av-xl { width: 88px; height: 88px; font-size: 30px; font-family: var(--font-display);}
+
+  .av-amber { background: var(--secondary-90); color: var(--secondary-20); }
+  .av-slate { background: var(--tertiary-90); color: var(--tertiary-20); }
+  .av-neutral { background: var(--neutral-90); color: var(--neutral-30); }
+
+  .stack { display: flex; align-items: center; }
+  .stack .av { border: 2px solid var(--neutral-99); margin-left: -10px; }
+  .stack .av:first-child { margin-left: 0; }
+
+  .live { position: relative; }
+  .live::after { content: ""; position: absolute; bottom: 0; right: 0; width: 12px; height: 12px; background: var(--success); border-radius: 50%; border: 2px solid var(--neutral-99);}
+</style>
+</head><body>
+  <div class="head">Avatars<span class="sub">Initials · 5 sizes · group stack</span></div>
+  <div class="row">
+    <div class="av av-xl av-amber">M</div>
+    <div class="av av-lg">JO</div>
+    <div class="av av-md av-slate">SK</div>
+    <div class="av av-sm av-amber">RT</div>
+    <div class="av av-xs av-neutral">+</div>
+    <div class="live"><div class="av av-md">DK</div></div>
+    <div class="stack">
+      <div class="av av-sm av-amber">M</div>
+      <div class="av av-sm">J</div>
+      <div class="av av-sm av-slate">S</div>
+      <div class="av av-sm av-neutral">+4</div>
+    </div>
+  </div>
+</body></html>

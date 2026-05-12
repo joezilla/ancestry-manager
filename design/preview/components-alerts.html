@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0"/>
+<style>
+  body { padding: 22px 24px; }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+  .row { display: flex; gap: 14px; }
+
+  .alert { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; flex: 1; align-items: flex-start; }
+  .alert .material-symbols-rounded { font-size: 22px; margin-top: 1px; }
+  .alert .t { font-weight: 600; font-size: 13px; margin-bottom: 2px; }
+  .alert .d { font-size: 13px; opacity: 0.9; }
+  .a-success { background: var(--success-container); color: var(--primary-20); }
+  .a-warn { background: var(--warning-container); color: var(--secondary-20); }
+  .a-error { background: var(--error-container); color: #7a1a14; }
+  .a-info  { background: var(--info-container); color: var(--tertiary-20); }
+
+  .toast { background: var(--neutral-10); color: var(--neutral-99); padding: 10px 14px; border-radius: 12px; display: inline-flex; align-items: center; gap: 12px; box-shadow: var(--elev-3); font-size: 13px; margin-top: 14px;}
+  .toast button { background: transparent; border: 0; color: var(--primary-70); font-weight: 600; cursor: pointer; padding: 0 4px; font-family: var(--font-sans); font-size: 13px;}
+</style>
+</head><body>
+  <div class="head">Alerts &amp; Toast<span class="sub">Banner · snackbar</span></div>
+  <div class="row">
+    <div class="alert a-success">
+      <span class="material-symbols-rounded">check_circle</span>
+      <div><div class="t">Tree saved</div><div class="d">Last synced just now.</div></div>
+    </div>
+    <div class="alert a-warn">
+      <span class="material-symbols-rounded">error</span>
+      <div><div class="t">Date conflict</div><div class="d">Census suggests 1893, record says 1894.</div></div>
+    </div>
+  </div>
+  <div class="toast">
+    <span class="material-symbols-rounded" style="font-size:18px">history</span>
+    Removed James Kelleher
+    <button>Undo</button>
+  </div>
+</body></html>

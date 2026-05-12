@@ -1,0 +1,18 @@
+/* Card-specific styles used across preview cards.
+   Each card is sized to ~700x<H> px and pads contents tightly. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--surface);
+  padding: 20px;
+  font-family: var(--font-sans);
+  color: var(--fg-1);
+}
+.card-stack { display: flex; flex-direction: column; gap: 14px; }
+.row { display: flex; align-items: center; gap: 12px; }
+.col { display: flex; flex-direction: column; }
+.muted { color: var(--fg-2); }
+.swatch {
+  border-radius: 8px;
+  border: 1px solid var(--border-1);
+}

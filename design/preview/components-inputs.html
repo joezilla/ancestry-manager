@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<style>
+  body { padding: 22px 24px; }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  .field { position: relative; }
+  .input { width: 100%; height: 52px; padding: 18px 14px 6px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--neutral-99); font-family: var(--font-sans); font-size: 14px; color: var(--fg-1); outline: none; transition: border-color var(--dur-short) var(--ease-standard), box-shadow var(--dur-short) var(--ease-standard); }
+  .input:focus { border-color: var(--primary-40); box-shadow: var(--ring); }
+  .lbl { position: absolute; left: 12px; top: 6px; font-size: 11px; color: var(--fg-2); letter-spacing: 0.02em; pointer-events: none; background: transparent; padding: 0 4px; font-weight: 500; }
+  .err .input { border-color: var(--error); }
+  .err .lbl { color: var(--error); }
+  .hint { font-size: 11px; color: var(--fg-3); margin-top: 4px; padding-left: 4px; }
+  .err .hint { color: var(--error); }
+</style>
+</head><body>
+  <div class="head">Text Inputs<span class="sub">Filled label · focus ring</span></div>
+  <div class="grid">
+    <div class="field">
+      <span class="lbl">Given name</span>
+      <input class="input" value="Margaret"/>
+    </div>
+    <div class="field">
+      <span class="lbl">Surname at birth</span>
+      <input class="input" value="O'Sullivan"/>
+    </div>
+    <div class="field">
+      <span class="lbl">Birth date</span>
+      <input class="input" value="1894-03-12"/>
+      <div class="hint">YYYY-MM-DD or approximate (c. 1894)</div>
+    </div>
+    <div class="field err">
+      <span class="lbl">Birth place</span>
+      <input class="input" value=""/>
+      <div class="hint">Required for source matching</div>
+    </div>
+  </div>
+</body></html>

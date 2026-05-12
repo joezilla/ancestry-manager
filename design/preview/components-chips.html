@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<style>
+  body { padding: 22px 24px; }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; border: 1px solid var(--border-2); background: var(--surface); color: var(--fg-1); cursor: pointer; transition: all var(--dur-short) var(--ease-standard); }
+  .chip:hover { background: var(--neutral-94); }
+  .chip.selected { background: var(--secondary-95); border-color: var(--secondary-60); color: var(--secondary-20); }
+  .chip.input { background: var(--primary-95); border-color: var(--primary-80); color: var(--primary-20); }
+  .badge { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+  .b-success { background: var(--success-container); color: var(--primary-20); }
+  .b-warn    { background: var(--warning-container); color: var(--secondary-20); }
+  .b-error   { background: var(--error-container); color: #7a1a14; }
+  .b-info    { background: var(--info-container); color: var(--tertiary-20); }
+  .b-neutral { background: var(--neutral-90); color: var(--fg-1); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary-40); }
+  .group { margin-top: 14px; }
+  .group-title { font-size: 11px; color: var(--fg-3); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 6px; }
+</style>
+</head><body>
+  <div class="head">Chips &amp; Badges<span class="sub">Filters · status</span></div>
+  <div class="group-title">Filter chips</div>
+  <div class="row">
+    <span class="chip selected"><span class="dot" style="background:var(--secondary-40)"></span>Direct ancestors</span>
+    <span class="chip">Spouses</span>
+    <span class="chip">Siblings</span>
+    <span class="chip">Unverified</span>
+    <span class="chip input">Cork, IE ×</span>
+  </div>
+  <div class="group">
+    <div class="group-title">Status badges</div>
+    <div class="row">
+      <span class="badge b-success">Verified</span>
+      <span class="badge b-info">Imported</span>
+      <span class="badge b-warn">Conflict</span>
+      <span class="badge b-error">Missing</span>
+      <span class="badge b-neutral">Draft</span>
+    </div>
+  </div>
+</body></html>

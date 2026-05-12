@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../colors_and_type.css"/>
+<link rel="stylesheet" href="_card.css"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0"/>
+<style>
+  body { padding: 22px 24px; }
+  .head { font-weight: 600; font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline;}
+  .sub { color: var(--fg-3); font-size: 12px; font-weight: 400; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+  /* Switch (Material 3) */
+  .switch { width: 52px; height: 32px; border-radius: 999px; background: var(--neutral-90); position: relative; border: 2px solid var(--neutral-80); cursor: pointer; transition: all var(--dur-short) var(--ease-standard); }
+  .switch::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--fg-2); top: 50%; left: 7px; transform: translateY(-50%); transition: all var(--dur-medium) var(--ease-emphasized); }
+  .switch.on { background: var(--primary-40); border-color: var(--primary-40); }
+  .switch.on::after { left: calc(100% - 31px); background: #fff; width: 24px; height: 24px; }
+
+  /* Checkbox */
+  .cb { width: 20px; height: 20px; border: 2px solid var(--fg-2); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: transparent; transition: all var(--dur-short) var(--ease-standard); }
+  .cb.on { background: var(--primary-40); border-color: var(--primary-40); color: #fff; }
+  .cb .material-symbols-rounded { font-size: 16px; font-variation-settings: 'wght' 700; }
+
+  /* Radio */
+  .rd { width: 20px; height: 20px; border: 2px solid var(--fg-2); border-radius: 50%; position: relative;}
+  .rd.on { border-color: var(--primary-40); }
+  .rd.on::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--primary-40); }
+
+  .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .lbl { font-size: 14px; color: var(--fg-1); }
+
+  .panel { background: var(--neutral-99); border: 1px solid var(--border-1); border-radius: 12px; padding: 6px 14px; }
+</style>
+</head><body>
+  <div class="head">Toggles · Checkbox · Radio<span class="sub">Selection controls</span></div>
+  <div class="grid">
+    <div class="panel">
+      <div class="row"><div class="switch on"></div><span class="lbl">Sync to cloud</span></div>
+      <div class="row"><div class="switch"></div><span class="lbl">Public tree</span></div>
+      <div class="row"><div class="switch on"></div><span class="lbl">Show living people</span></div>
+    </div>
+    <div class="panel">
+      <div class="row"><div class="cb on"><span class="material-symbols-rounded">check</span></div><span class="lbl">Direct ancestors</span></div>
+      <div class="row"><div class="cb"></div><span class="lbl">In‑laws</span></div>
+      <div class="row"><div class="rd on"></div><span class="lbl">Pedigree view</span></div>
+      <div class="row"><div class="rd"></div><span class="lbl">Descendants view</span></div>
+    </div>
+  </div>
+</body></html>
