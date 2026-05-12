@@ -2,6 +2,17 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of story 3-2-integrate-annotorious-for-image-region-annotation (2026-05-12)
+
+- **W1: Evidence-id existence check on claim attachments** — server validates `EVIDENCE_ID_PATTERN` grammar but doesn't verify the Evidence entity actually exists. Affects every claim-attached write path; Story 3.3 (region attachments) is the natural home for this fix.
+- **W2: Keyboard accessibility for annotate-mode** — Annotorious's canvas/SVG surface doesn't expose Tab/Shift+Tab nav by default. Need a separate a11y story to ship a keyboard-input region editor (numeric x/y/w/h fields) as a fallback, OR document as a known v0.5 limitation.
+- **W3: Client-side `MAX_REGIONS_PER_SOURCE` cap UI** — server enforces 1000; client doesn't surface count or block at the cap. Unrealistic to hit in v0.5 single-user mode; revisit with bulk-import (Epic 6).
+- **W4: Tooltip + aria-label double-announce on Annotate ToggleButton** — `<Tooltip describeChild>` + the button's `aria-label` cause sequential reads in screen readers. Same pattern across the app's MUI tooltips; project-wide cleanup.
+- **W5: Hand-rolled validator vs JSON Schema drift detection** — `update_source_regions` runs a hand-rolled validator while exporting a parallel JSON Schema fragment for MCP introspection. Need a cross-cutting test that asserts the two agree across all operations (not just this one).
+- **W6: Read-only region label always-rendered** — every region renders a truncated `REG-id` label even without an attachment, leading to clutter on dense images. Revisit when Story 3.3 lands attachments and labels become semantically meaningful.
+- **W7: `proposedReasoning` chip text for "0 regions" saves (destructive op messaging)** — when the user clears all regions, the chip displays "0 regions on this Source" — masks the destructive nature. Epic 7 review-queue rework should render a diff instead.
+- **W8: `validateAttachment` "got undefined" cosmetic** — when `attachment.kind` is missing, the error message reads "got undefined" rather than "kind is required". Cosmetic; rejection behavior is correct.
+
 ## Deferred from: code review of story 3-1-build-source-list-page-and-source-detail-page (2026-05-12)
 
 - **W1: No rate-limit or HTTP Range support on `/api/attachment`** — DoS surface for multi-tenant; out of v0.5 scope (single-user local-host). Revisit when v1.0 LAN-share or Docker mode lands.

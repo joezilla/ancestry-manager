@@ -4,6 +4,7 @@ import type {
   BacklinksResponse,
   PersonResponse,
   QueryResponse,
+  Region,
   SourceResponse,
 } from '../features/person/types';
 
@@ -157,15 +158,50 @@ export function updateConclusion(
  * Story 2.6 review patch P15: split approve and reject arg types. The shapes
  * are identical today but separating them prevents silent drift if a future
  * story adds e.g. `reject_reason_code` to the reject path.
+ *
+ * Story 3.2 review D2: `approval_request_id` / `rejection_request_id` are
+ * optional client-supplied ULIDs for retry-after-disconnect idempotency. The
+ * server's `processed_requests` table dedupes on this id so a re-click after
+ * a transport drop returns the original result instead of a terminal-state
+ * error. Server mints a fresh ULID if omitted (back-compat with v0.5 callers).
  */
 export interface ApproveStagedWriteArgs {
   staged_request_id: string;
   human_reasoning: string;
+  approval_request_id?: string;
 }
 
 export interface RejectStagedWriteArgs {
   staged_request_id: string;
   human_reasoning: string;
+  rejection_request_id?: string;
+}
+
+export interface UpdateSourceRegionsArgs {
+  entity_id: string; // S-<ULID>
+  regions: Region[];
+}
+
+/**
+ * Story 3.2 — replace a Source's regions[] array atomically.
+ *
+ * Caller is responsible for a stable `requestId` per debounce window so
+ * rapid Annotorious edits coalesce into one staged write via the server's
+ * `processed_requests` idempotency table (Top-10 Rule 8). The SPA mints a
+ * fresh ULID on each new debounce window; mid-window retries reuse it.
+ */
+export function updateSourceRegions(
+  args: UpdateSourceRegionsArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdateSourceRegionsArgs, StagedWriteResponse>(
+    '/api/update_source_regions',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
 }
 
 export function approveStagedWrite(

@@ -10,6 +10,7 @@ import {
   getSourcesList,
   rejectStagedWrite,
   updateConclusion,
+  updateSourceRegions,
   HUMAN_UI_PROVENANCE_HEADERS,
 } from './entities';
 import { newRequestId } from './types';
@@ -148,6 +149,20 @@ describe('api/entities typed wrappers', () => {
     });
   });
 
+  it('approveStagedWrite forwards approval_request_id when supplied (D2 idempotency)', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ status: 'approved' }, { 'x-request-id': newRequestId() }),
+    );
+    await approveStagedWrite({
+      staged_request_id: '01HXSTAGED0000000000000000',
+      human_reasoning: 'looks good',
+      approval_request_id: '01HXAPPROVAL0000000000000A',
+    });
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.approval_request_id).toBe('01HXAPPROVAL0000000000000A');
+  });
+
   // ── Story 2.7 ──
 
   it('getRecentEdits constructs /api/query?limit=20&order_by=updated_desc (no type filter)', async () => {
@@ -208,6 +223,30 @@ describe('api/entities typed wrappers', () => {
     expect(getAttachmentUrl('attachments/c++_notes.jpg')).toContain('c%2B%2B_notes');
   });
 
+  it('updateSourceRegions posts to /api/update_source_regions with human-ui headers + caller request_id (Story 3.2)', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: '01HXSTAGED0000000000000ABCD', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    const reqId = '01HXREQUEST00000000000000AB' as ReturnType<typeof newRequestId>;
+    await updateSourceRegions(
+      {
+        entity_id: 'S-01HXSOURCE00000000000000AB',
+        regions: [],
+      },
+      reqId,
+    );
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-ai-model']).toBe('human-ui');
+    expect(headers['x-request-id']).toBe(reqId);
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toBe('/api/update_source_regions');
+  });
+
   it('rejectStagedWrite posts to /api/reject_staged_write', async () => {
     fetchSpy.mockResolvedValueOnce(
       jsonResponse({ status: 'rejected' }, { 'x-request-id': newRequestId() }),
@@ -218,5 +257,19 @@ describe('api/entities typed wrappers', () => {
     });
     const url = fetchSpy.mock.calls[0]?.[0] as string;
     expect(url).toBe('/api/reject_staged_write');
+  });
+
+  it('rejectStagedWrite forwards rejection_request_id when supplied (D2 idempotency)', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ status: 'rejected' }, { 'x-request-id': newRequestId() }),
+    );
+    await rejectStagedWrite({
+      staged_request_id: '01HXSTAGED0000000000000000',
+      human_reasoning: 'wrong source',
+      rejection_request_id: '01HXREJECTION00000000000AB',
+    });
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.rejection_request_id).toBe('01HXREJECTION00000000000AB');
   });
 });

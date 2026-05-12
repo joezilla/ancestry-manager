@@ -49,8 +49,10 @@ function makeFrontmatter(overrides: Partial<SourceFrontmatter> = {}): SourceFron
   };
 }
 
-function renderWith(frontmatter: SourceFrontmatter | null, options: { backlinksError?: boolean } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderWith(_frontmatter: SourceFrontmatter | null, _options: { backlinksError?: boolean } = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -58,8 +60,8 @@ function renderWith(frontmatter: SourceFrontmatter | null, options: { backlinksE
     [{ path: '/sources/:id', element: <SourceView /> }],
     { initialEntries: [`/sources/${SOURCE_ID}`] },
   );
-  render(<RouterProvider router={router} />, { wrapper: Wrapper });
-  return { router };
+  const result = render(<RouterProvider router={router} />, { wrapper: Wrapper });
+  return { router, container: result.container };
 }
 
 describe('SourceView', () => {
@@ -187,6 +189,85 @@ describe('SourceView', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'X' })).toBeInTheDocument();
     // Backlinks panel surfaces the error independently
     await waitFor(() => expect(screen.getByText('Internal server error')).toBeInTheDocument());
+  });
+
+  it('Story 3.2: renders the Annotate toggle button when an image is present', async () => {
+    const fm = makeFrontmatter({
+      title: 'Letter, 1923',
+      image_local_path: 'attachments/img/letter-1923.jpg',
+    });
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.startsWith('/api/get_entity')) {
+        return Promise.resolve(
+          jsonResponse({ frontmatter: fm, body: '' }, { 'x-request-id': newRequestId() }),
+        );
+      }
+      if (url.startsWith('/api/get_backlinks')) {
+        return Promise.resolve(jsonResponse({ backlinks: [] }, { 'x-request-id': newRequestId() }));
+      }
+      return Promise.resolve(jsonResponse({}, { 'x-request-id': newRequestId() }));
+    });
+    renderWith(fm);
+    const toggle = await screen.findByRole('button', { name: 'enter annotate mode' });
+    expect(toggle).toBeInTheDocument();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Story 3.2: omits the Annotate toggle when the Source has no image', async () => {
+    const fm = makeFrontmatter({ title: 'Citation only' });
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.startsWith('/api/get_entity')) {
+        return Promise.resolve(
+          jsonResponse({ frontmatter: fm, body: '' }, { 'x-request-id': newRequestId() }),
+        );
+      }
+      if (url.startsWith('/api/get_backlinks')) {
+        return Promise.resolve(jsonResponse({ backlinks: [] }, { 'x-request-id': newRequestId() }));
+      }
+      return Promise.resolve(jsonResponse({}, { 'x-request-id': newRequestId() }));
+    });
+    renderWith(fm);
+    await screen.findByText('(no image attached)');
+    expect(screen.queryByRole('button', { name: /annotate/i })).not.toBeInTheDocument();
+  });
+
+  it('Story 3.2: renders existing regions as a read-only SVG overlay', async () => {
+    const fm = makeFrontmatter({
+      title: 'Letter, 1923',
+      image_local_path: 'attachments/img/letter-1923.jpg',
+      regions: [
+        {
+          id: 'REG-01HXREGN0000000000000AAAAB',
+          shape: { kind: 'rectangle', x: 0.1, y: 0.1, w: 0.2, h: 0.3 },
+          created: '2026-05-12T08:00:00.000Z',
+          created_by: { kind: 'human' },
+        },
+        {
+          id: 'REG-01HXREGN0000000000000BBBBC',
+          shape: { kind: 'rectangle', x: 0.5, y: 0.5, w: 0.1, h: 0.1 },
+          created: '2026-05-12T08:00:00.000Z',
+          created_by: { kind: 'human' },
+        },
+      ],
+    });
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.startsWith('/api/get_entity')) {
+        return Promise.resolve(
+          jsonResponse({ frontmatter: fm, body: '' }, { 'x-request-id': newRequestId() }),
+        );
+      }
+      if (url.startsWith('/api/get_backlinks')) {
+        return Promise.resolve(jsonResponse({ backlinks: [] }, { 'x-request-id': newRequestId() }));
+      }
+      return Promise.resolve(jsonResponse({}, { 'x-request-id': newRequestId() }));
+    });
+    const { container } = renderWith(fm);
+    await screen.findByRole('button', { name: 'enter annotate mode' });
+    // Two region <g> nodes rendered in the read-only SVG overlay.
+    await waitFor(() => {
+      const groups = container.querySelectorAll('g[data-region-id]');
+      expect(groups).toHaveLength(2);
+    });
   });
 
   it('fully-valid Source with only id + tags renders cleanly (AC7 — capture-without-classification)', async () => {

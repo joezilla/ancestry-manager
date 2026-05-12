@@ -34,7 +34,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="gravestone confirms"
       />,
     );
@@ -45,7 +45,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="gravestone confirms"
       />,
     );
@@ -62,7 +62,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="x"
       />,
     );
@@ -84,7 +84,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="x"
       />,
     );
@@ -103,7 +103,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="x"
         onResolved={onResolved}
       />,
@@ -121,7 +121,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="x"
         onResolved={onResolved}
       />,
@@ -137,7 +137,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
       <div onClick={parentClick}>
         <PendingReviewChip
           requestId="01HXSTAGED0000000000000000"
-          personId="P-01HXPERSON00000000000000A"
+          scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
           proposedReasoning="x"
         />
       </div>,
@@ -150,7 +150,7 @@ describe('PendingReviewChip (Story 2.6)', () => {
     renderWithProviders(
       <PendingReviewChip
         requestId="01HXSTAGED0000000000000000"
-        personId="P-01HXPERSON00000000000000A"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
         proposedReasoning="x"
       />,
     );
@@ -158,5 +158,76 @@ describe('PendingReviewChip (Story 2.6)', () => {
     expect(chip.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(chip);
     expect(chip.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  // Story 3.2 review D2 — approval_request_id idempotency
+  it('D2: includes a stable approval_request_id ULID on Approve; retry reuses the same id', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ type: 'https://ancestry-manager.dev/errors/internal', title: 'transient', status: 502, detail: 'gateway', instance: 'request:01HX' }),
+          {
+            status: 502,
+            headers: { 'content-type': 'application/problem+json', 'x-request-id': newRequestId() },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ status: 'approved' }, { 'x-request-id': newRequestId() }),
+      );
+    renderWithProviders(
+      <PendingReviewChip
+        requestId="01HXSTAGED0000000000000000"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
+        proposedReasoning="x"
+      />,
+    );
+    fireEvent.click(screen.getByText('Pending review'));
+    fireEvent.click(screen.getByRole('button', { name: 'approve staged write' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+    // First call sent an approval_request_id ULID.
+    const firstBody = JSON.parse((fetchSpy.mock.calls[0]?.[1] as RequestInit).body as string);
+    expect(firstBody.approval_request_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+
+    // Retry: click Approve again.
+    fireEvent.click(screen.getByRole('button', { name: 'approve staged write' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    const secondBody = JSON.parse((fetchSpy.mock.calls[1]?.[1] as RequestInit).body as string);
+    // Same ULID reused for retry — server's processed_requests dedupes.
+    expect(secondBody.approval_request_id).toBe(firstBody.approval_request_id);
+  });
+
+  it('D2: includes a stable rejection_request_id ULID on Reject; retry reuses the same id', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ type: 'https://ancestry-manager.dev/errors/internal', title: 'transient', status: 502, detail: 'gateway', instance: 'request:01HX' }),
+          {
+            status: 502,
+            headers: { 'content-type': 'application/problem+json', 'x-request-id': newRequestId() },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ status: 'rejected' }, { 'x-request-id': newRequestId() }),
+      );
+    renderWithProviders(
+      <PendingReviewChip
+        requestId="01HXSTAGED0000000000000000"
+        scope={{ entityType: 'person', entityId: 'P-01HXPERSN00000000000000AAB' }}
+        proposedReasoning="x"
+      />,
+    );
+    fireEvent.click(screen.getByText('Pending review'));
+    fireEvent.click(screen.getByRole('button', { name: 'reject staged write' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    const firstBody = JSON.parse((fetchSpy.mock.calls[0]?.[1] as RequestInit).body as string);
+    expect(firstBody.rejection_request_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'reject staged write' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    const secondBody = JSON.parse((fetchSpy.mock.calls[1]?.[1] as RequestInit).body as string);
+    expect(secondBody.rejection_request_id).toBe(firstBody.rejection_request_id);
   });
 });

@@ -12,6 +12,7 @@ import { registerCreateEvidenceRoute } from './create-evidence.js';
 import { registerCreateNoteRoute } from './create-note.js';
 import { registerAttachToEntityRoute } from './attach-to-entity.js';
 import { registerUpdateConclusionRoute } from './update-conclusion.js';
+import { registerUpdateSourceRegionsRoute } from './update-source-regions.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
 
@@ -39,6 +40,7 @@ export async function registerAllRoutes(
   registerCreateNoteRoute(app, ctx, registry);
   registerAttachToEntityRoute(app, ctx, registry);
   registerUpdateConclusionRoute(app, ctx, registry);
+  registerUpdateSourceRegionsRoute(app, ctx, registry);
 
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);

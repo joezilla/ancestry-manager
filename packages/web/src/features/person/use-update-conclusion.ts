@@ -1,13 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  approveStagedWrite,
-  rejectStagedWrite,
   updateConclusion,
   type UpdateConclusionArgs,
-  type ApproveStagedWriteArgs,
-  type RejectStagedWriteArgs,
 } from '../../api/entities';
 import type { RequestId } from '../../api';
+import { invalidatePersonQueries } from './person-query-keys';
 
 /**
  * Args shape for `mutate(...)` — wraps `UpdateConclusionArgs` with an
@@ -22,15 +19,12 @@ export interface UpdateConclusionMutateArgs extends UpdateConclusionArgs {
 /**
  * Story 2.6 — mutation hook for the reasoning-note edit path.
  *
- * On success, invalidates:
- *   - `['person', personId]` — so the Person page refetches and the
- *     pending-review chip / new reasoning surface (depending on approval).
- *   - `['people-list', ...]` — the Person's `updated` may have changed.
- *   - `['staged-writes', personId]` — the per-Person staged-write query
- *     `PendingReviewChip` consumes.
- *   - `['recent-edits']` — Story 2.6 review patch P1: Story 2.7's dashboard
- *     would otherwise show stale data for up to 30s (the project's
- *     staleTime) after every edit.
+ * On success, calls `invalidatePersonQueries(qc, entity_id)` which invalidates
+ * `['person', id]`, `['person-backlinks', id]`, `['staged-writes', id]`,
+ * `['people-list']`, and `['recent-edits']`. The centralized helper is
+ * Story 3.2 review D1 — the symmetric `invalidateSourceQueries` was already
+ * in place; this brings the Person side under the same contract so future
+ * Person-write surfaces have one place to call.
  *
  * The hook is parameterless; `mutate(args)` takes the full payload.
  */
@@ -39,50 +33,20 @@ export function useUpdateConclusion() {
   return useMutation({
     mutationFn: ({ requestId, ...args }: UpdateConclusionMutateArgs) =>
       updateConclusion(args, requestId),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['person', variables.entity_id] });
-      queryClient.invalidateQueries({ queryKey: ['people-list'] });
-      queryClient.invalidateQueries({ queryKey: ['staged-writes', variables.entity_id] });
-      queryClient.invalidateQueries({ queryKey: ['recent-edits'] });
-    },
+    onSuccess: (_data, variables) => invalidatePersonQueries(queryClient, variables.entity_id),
   });
 }
 
 /**
- * Story 2.6 — mutation hook for approving a staged write inline.
- * The caller passes the `personId` so the cache invalidation reaches the
- * right Person page.
+ * Story 3.2 review D1: approve/reject hooks moved to
+ * `features/staging/use-staged-write-resolution.ts` and generalized to
+ * accept an entity-scope discriminator. Re-exporting here for callers that
+ * import directly from this module via the older Story 2.6 path.
  */
-export function useApproveStagedWrite(personId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (args: ApproveStagedWriteArgs) => approveStagedWrite(args),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['person', personId] });
-      queryClient.invalidateQueries({ queryKey: ['staged-writes', personId] });
-      queryClient.invalidateQueries({ queryKey: ['people-list'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-edits'] });
-    },
-  });
-}
-
-/**
- * Story 2.6 review patches P2 + P15: symmetric with `useApproveStagedWrite`
- * — also invalidates `['people-list']` and `['recent-edits']` on success.
- * Arg type now uses `RejectStagedWriteArgs` (split from approve to prevent
- * future drift).
- */
-export function useRejectStagedWrite(personId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (args: RejectStagedWriteArgs) => rejectStagedWrite(args),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['person', personId] });
-      queryClient.invalidateQueries({ queryKey: ['staged-writes', personId] });
-      queryClient.invalidateQueries({ queryKey: ['people-list'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-edits'] });
-    },
-  });
-}
+export {
+  useApproveStagedWrite,
+  useRejectStagedWrite,
+  type StagedWriteScope,
+} from '../staging/use-staged-write-resolution';
 
 export type { UpdateConclusionArgs };

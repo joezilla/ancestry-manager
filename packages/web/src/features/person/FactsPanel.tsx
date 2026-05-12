@@ -186,7 +186,7 @@ export function FactsPanel({ conclusions, isLoading = false, personId }: FactsPa
                             {pending && personId && (
                               <PendingReviewChip
                                 requestId={pending.requestId}
-                                personId={personId}
+                                scope={{ entityType: 'person', entityId: personId }}
                                 proposedReasoning={pending.proposedReasoning}
                                 onResolved={() => {
                                   // Story 2.6 review patch P4: clear the

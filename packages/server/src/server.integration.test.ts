@@ -102,7 +102,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 11 expected tools via MCP tools/list', async () => {
+  it('lists exactly the 12 expected tools via MCP tools/list', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -118,6 +118,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'reject_staged_write',
         'search',
         'update_conclusion', // Story 2.6
+        'update_source_regions', // Story 3.2
       ].sort(),
     );
     // Every tool publishes a JSON Schema 2020-12 inputSchema (AC2).
@@ -132,6 +133,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'create_note',
       'attach_to_entity',
       'update_conclusion', // Story 2.6 — also a write tool
+      'update_source_regions', // Story 3.2 — also a write tool
     ];
     for (const wn of writeNames) {
       const tool = result.tools.find((t) => t.name === wn);

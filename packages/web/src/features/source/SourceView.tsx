@@ -1,13 +1,25 @@
-import { useState } from 'react';
-import { Box, Divider, Skeleton, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Box,
+  Divider,
+  Skeleton,
+  Stack,
+  ToggleButton,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import EditIcon from '@mui/icons-material/Edit';
 import { useParams } from 'react-router';
 import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
+import { RegionAnnotator } from './RegionAnnotator';
+import { useUpdateSourceRegions } from './use-update-source-regions';
 import { BacklinksPanel } from '../person/BacklinksPanel';
-import { ApiError, ERROR_TYPES } from '../../api';
+import { PendingReviewChip } from '../person/PendingReviewChip';
+import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
 import { ProblemDetailsDisplay } from '../../ui';
 import { getAttachmentUrl } from '../../api/entities';
-import type { SourceFrontmatter } from '../person/types';
+import type { Region, SourceFrontmatter } from '../person/types';
 
 /**
  * Story 3.1 review P5: only allow `http(s):` URLs for `external_image_url`.
@@ -24,15 +36,16 @@ function isSafeExternalImageUrl(url: string): boolean {
   }
 }
 
+const REGION_SAVE_DEBOUNCE_MS = 1000;
+
 /**
  * Story 3.1 — Source Detail page.
  *
- * Layout: title + stable id, image (or "no image" placeholder), metadata
- * panel, backlinks. The image takes layout precedence — it's why most users
- * visit a Source page. The metadata + backlinks sit below on narrow screens
- * and to the side on wide ones.
- *
- * Edits arrive in Story 3.4 (metadata) + 3.2/3.3 (regions + attachments).
+ * Story 3.2 wraps the image in `<RegionAnnotator>` so existing regions render
+ * as a static overlay (read mode) and the user can switch to Annotate mode to
+ * draw new rectangles. Saves debounce at 1s with one stable request_id per
+ * debounce window so the server dedupes mid-window retries via
+ * processed_requests (Top-10 Rule 8).
  */
 export function SourceView() {
   const { id } = useParams<{ id: string }>();
@@ -50,9 +63,7 @@ export function SourceView() {
   const source = entityQuery.data?.data.frontmatter;
   const isLoading = entityQuery.isLoading || !source;
   // P13: only render the spacer Divider before the backlinks panel when the
-  // panel will actually surface content. The panel renders nothing for an
-  // empty + non-loading + non-error state; a stray Divider above it looks
-  // like the page broke.
+  // panel will actually surface content.
   const showBacklinksDivider =
     backlinksQuery.isLoading ||
     backlinksQuery.isError ||
@@ -61,9 +72,6 @@ export function SourceView() {
   return (
     <Box>
       {isLoading ? (
-        // P10: accessibility — name the loading region so a screen reader
-        // announces it. role="status" + aria-busy=true is the standard
-        // pattern for a transient loading region.
         <Box role="status" aria-busy="true" aria-label="Loading source">
           <Skeleton variant="text" width="50%" height={56} />
         </Box>
@@ -80,7 +88,7 @@ export function SourceView() {
               <Skeleton variant="rectangular" width="100%" height={400} />
             </Box>
           ) : (
-            <SourceImage source={source!} />
+            <SourceImageWithAnnotation source={source!} />
           )}
         </Box>
         <Box>
@@ -132,77 +140,206 @@ function SourceHeading({ source }: HeadingProps) {
   );
 }
 
-function SourceImage({ source }: HeadingProps) {
-  // P16: treat whitespace-only or empty image_local_path as absent so a
-  // buggy migration doesn't produce `/api/attachment?path=` and a
-  // broken-image icon.
+/**
+ * Story 3.2 — image + Annotate toggle + RegionAnnotator + debounced save.
+ *
+ * Owns the region edit state (`regions`), the debounce timer (`saveTimerRef`),
+ * the current debounce-window request_id (`pendingRequestIdRef`), and the
+ * pending-review chip state (`pendingRequestId` once the server acknowledges
+ * the staged write).
+ *
+ * Debounce strategy:
+ *   - Every onChange from RegionAnnotator updates local `regions` and schedules
+ *     a save 1000ms later via `setTimeout`. New onChanges within that window
+ *     clear the timer and re-schedule.
+ *   - The window's `request_id` is allocated once at the FIRST onChange of the
+ *     window and reused for every retry inside the same window — so a flaky
+ *     network during a drag produces one staged write.
+ *   - When the save fires, the window is closed; the next onChange opens a
+ *     fresh window with a new ULID.
+ */
+function SourceImageWithAnnotation({ source }: HeadingProps) {
+  const updateRegions = useUpdateSourceRegions();
+
+  // Server-derived regions become the initial local state. We mutate `regions`
+  // locally on Annotorious events; cache invalidation re-derives this when the
+  // server approves the staged write.
+  const serverRegions = source.regions ?? [];
+  const [regions, setRegions] = useState<Region[]>(serverRegions);
+
+  // Story 3.2 review P15: keep a ref of regions for the toggle-off flush
+  // (which reads the latest value without going through the closure-captured
+  // `regions` snapshot).
+  const regionsRef = useRef<Region[]>(regions);
+  regionsRef.current = regions;
+
+  // Sync local state when the server regions change (e.g., after approval).
+  useEffect(() => {
+    setRegions(source.regions ?? []);
+  }, [source.regions]);
+
+  const [annotateMode, setAnnotateMode] = useState(false);
+  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
+
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Story 3.2 review P4: request_id lifecycle is bound to the DEBOUNCE WINDOW.
+  // Allocated when a new window opens (first onChange with no active window),
+  // captured by the timer callback, and nulled at mutation-issuance time —
+  // NOT in onSuccess. New edits arriving while a mutate is in flight DO mint
+  // a fresh window's id (preventing the silent-dedupe lost-update race the
+  // review HIGH flagged).
+  const pendingRequestIdRef = useRef<RequestId | null>(null);
+
+  // Story 3.2 review P15: clear any pending timer on unmount AND when source.id
+  // changes (defensive — if the parent ever reuses the component across IDs,
+  // a stale timer would otherwise fire against the wrong Source).
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [source.id]);
+
+  // Story 3.2 review P4 + P5: single allocation site. Called with the regions
+  // payload to flush AND the request_id allocated at handleRegionsChange time
+  // (passed explicitly so the timer's closure captures the right value).
+  const flushSave = useCallback(
+    (nextRegions: Region[], requestId: RequestId) => {
+      // Null the ref at issuance — the next onChange (during in-flight) will
+      // mint a fresh window id. Server's processed_requests dedupes this
+      // request_id specifically if a retry fires inside the same window.
+      pendingRequestIdRef.current = null;
+      updateRegions.mutate(
+        { args: { entity_id: source.id, regions: nextRegions }, requestId },
+        {
+          onSuccess: (data) => {
+            setPendingRequestId(data.data.request_id);
+          },
+          // No onError handler — surfacing via updateRegions.isError below.
+        },
+      );
+    },
+    [updateRegions, source.id],
+  );
+
+  const handleRegionsChange = useCallback(
+    (next: Region[]) => {
+      setRegions(next);
+      // Story 3.2 review P5: allocation happens here only. flushSave captures
+      // the id via closure into the timer callback.
+      if (!pendingRequestIdRef.current) {
+        pendingRequestIdRef.current = newRequestId();
+      }
+      const requestId = pendingRequestIdRef.current;
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        flushSave(next, requestId);
+      }, REGION_SAVE_DEBOUNCE_MS);
+    },
+    [flushSave],
+  );
+
+  // Story 3.2 review P6: toggle-off flushes any pending save AND clears
+  // request_id reservation. Reads regionsRef.current so it never sees a stale
+  // closure snapshot. Skip flush when there's no pending window (toggle without
+  // edits is a no-op — Story 2.6 doesn't fire pointless saves either).
+  const handleAnnotateToggle = useCallback(() => {
+    setAnnotateMode((prev) => {
+      const next = !prev;
+      if (prev) {
+        const hasPendingWindow = saveTimerRef.current !== null || pendingRequestIdRef.current !== null;
+        if (hasPendingWindow && saveTimerRef.current !== null) {
+          // Pending timer: cancel + flush immediately.
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+          const requestId = pendingRequestIdRef.current ?? newRequestId();
+          flushSave(regionsRef.current, requestId);
+        }
+        // If pendingRequestIdRef is set but no timer (mutation in-flight),
+        // we leave it — that mutate will resolve on its own.
+      }
+      return next;
+    });
+  }, [flushSave]);
+
+  const handleResolved = useCallback(() => {
+    // Story 3.2 review D1: PendingReviewChip now dispatches the right
+    // entity-type invalidation (via scope prop) — we only need to clear the
+    // local pending state here. The chip's mutation hook calls
+    // `invalidateSourceQueries(qc, source.id)` for us.
+    setPendingRequestId(null);
+  }, []);
+
+  // Image source resolution — same precedence as Story 3.1: local → external → none.
   const localPath = source.image_local_path?.trim() ? source.image_local_path : undefined;
   const externalRaw = source.external_image_url?.trim() ? source.external_image_url : undefined;
-  // P5: scheme-validate the external URL. Unsafe values fall through to the
-  // placeholder rather than rendering `data:`/`javascript:` URIs.
   const externalUrl =
     externalRaw && isSafeExternalImageUrl(externalRaw) ? externalRaw : undefined;
+  const imageUrl = localPath ? getAttachmentUrl(localPath) : externalUrl;
+  const alt = source.title ? `Image of ${source.title}` : `Image of Source ${source.id}`;
 
-  // P7: track <img> load failures so we can swap in the placeholder + caption
-  // instead of leaving the broken-image icon visible.
-  const [loadError, setLoadError] = useState(false);
-  const alt = source.title
-    ? `Image of ${source.title}`
-    : `Image of Source ${source.id}`;
-
-  const sxImage = {
-    maxWidth: '100%',
-    maxHeight: '70vh',
-    objectFit: 'contain',
-    display: 'block',
-  } as const;
-
-  if (localPath && !loadError) {
+  // No image → no Annotate toggle, no annotator. Preserve the Story 3.1
+  // "(no image attached)" placeholder behavior.
+  if (!imageUrl) {
     return (
       <Box
-        component="img"
-        src={getAttachmentUrl(localPath)}
-        alt={alt}
-        onError={() => setLoadError(true)}
-        sx={sxImage}
-      />
-    );
-  }
-  if (externalUrl && !loadError) {
-    return (
-      <Box
-        component="img"
-        src={externalUrl}
-        alt={alt}
-        onError={() => setLoadError(true)}
-        // P5: don't leak "user viewed Source X" to the external host.
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        sx={sxImage}
-      />
+        sx={{
+          py: 4,
+          px: 2,
+          border: 1,
+          borderColor: 'divider',
+          borderStyle: 'dashed',
+          textAlign: 'center',
+          color: 'text.secondary',
+        }}
+      >
+        <Typography variant="body2">(no image attached)</Typography>
+      </Box>
     );
   }
 
-  // P7: explicit caption when an image was specified but failed to load —
-  // avoids "did the page break?" ambiguity. The bare "(no image attached)"
-  // covers the genuinely-empty case.
-  const caption = loadError
-    ? 'Could not load image (broken or missing source)'
-    : '(no image attached)';
   return (
-    <Box
-      sx={{
-        py: 4,
-        px: 2,
-        border: 1,
-        borderColor: 'divider',
-        borderStyle: 'dashed',
-        textAlign: 'center',
-        color: 'text.secondary',
-      }}
-      role={loadError ? 'alert' : undefined}
-    >
-      <Typography variant="body2">{caption}</Typography>
+    <Box>
+      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Tooltip
+          title={annotateMode ? 'Click image to draw, drag to resize' : 'Enter annotate mode to draw regions'}
+          describeChild
+        >
+          <ToggleButton
+            value="annotate"
+            size="small"
+            selected={annotateMode}
+            onChange={handleAnnotateToggle}
+            aria-pressed={annotateMode}
+            aria-label={annotateMode ? 'exit annotate mode' : 'enter annotate mode'}
+          >
+            <EditIcon fontSize="small" sx={{ mr: 0.5 }} />
+            {annotateMode ? 'Annotating' : 'Annotate'}
+          </ToggleButton>
+        </Tooltip>
+        {pendingRequestId && (
+          <PendingReviewChip
+            requestId={pendingRequestId}
+            scope={{ entityType: 'source', entityId: source.id }}
+            proposedReasoning={`${regions.length} region${regions.length === 1 ? '' : 's'} on this Source`}
+            onResolved={handleResolved}
+          />
+        )}
+      </Stack>
+
+      <RegionAnnotator
+        imageUrl={imageUrl}
+        alt={alt}
+        regions={regions}
+        annotateMode={annotateMode}
+        onChange={handleRegionsChange}
+      />
+
+      {updateRegions.isError && (
+        <Box sx={{ mt: 1 }}>
+          <ProblemDetailsDisplay error={updateRegions.error} />
+        </Box>
+      )}
     </Box>
   );
 }
