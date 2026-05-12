@@ -30,10 +30,15 @@
         },
         "custody_chain": {
           "type": "array",
-          "description": "Provenance chain. Logical sequence: made-by → owned-by → inherited-by → currently-held-by. Order in the array represents chronological sequence. The current custodian is the LAST link with no `to` date (or with a `to` later than today).",
+          "description": "Provenance chain (Story 4.2). Logical sequence: made-by → owned-by → inherited-by → currently-held-by. Order in the array is metadata only — the UI renders chronologically by `from`. The current custodian is the entry with `kind: 'currently-held-by'` and no `to`.",
           "items": {
             "type": "object",
             "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^REL-[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "Stable relationship-link ULID. Survives edits to the chain entry; used by `acquisition_records[].custody_chain_link` (Story 4.3) to reference a specific transition."
+              },
               "kind": {
                 "type": "string",
                 "enum": ["made-by", "owned-by", "inherited-by", "currently-held-by", "loaned-to", "lost", "sold-to", "donated-to"]
@@ -61,7 +66,7 @@
               },
               "acquisition": {
                 "type": "object",
-                "description": "How this link in the chain came about. Empty for 'made-by' links (the original creation).",
+                "description": "How this link in the chain came about. Empty for 'made-by' links (the original creation). Story 4.3 supersedes this with the top-level `acquisition_records[]` array; this nested form remains for back-compat with chain-internal context.",
                 "properties": {
                   "method": {
                     "type": "string",
@@ -78,9 +83,53 @@
                   }
                 },
                 "additionalProperties": false
-              }
+              },
+              "created": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 UTC timestamp when this chain entry was added."
+              },
+              "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
             },
-            "required": ["kind", "surety"],
+            "required": ["id", "kind", "surety", "created", "created_by"],
+            "additionalProperties": false
+          },
+          "default": []
+        },
+        "acquisition_records": {
+          "type": "array",
+          "description": "Story 4.3. Top-level narrative records of how this artifact came into custody. Optionally linked to a `custody_chain[]` entry via `custody_chain_link`.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^ACQ-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "method": {
+                "type": "string",
+                "enum": ["gift", "inheritance", "purchase", "found", "loan", "commission", "unknown"]
+              },
+              "from_person_id": {
+                "type": "string",
+                "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "date": { "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json" },
+              "location": { "type": "string", "description": "Free-text location string. v0.5 does not promote this to a Place reference." },
+              "price": { "type": "string", "description": "Verbatim string (e.g. '$50 in 1923', '£200', '5 sheep'). No currency parsing in v0.5." },
+              "backstory": {
+                "type": "string",
+                "description": "Markdown free-text. Inline citations to Sources via `[[source:S-...]]` or Persons via `[[person:P-...]]` are valid."
+              },
+              "custody_chain_link": {
+                "type": "string",
+                "pattern": "^REL-[0-9A-HJKMNP-TV-Z]{26}$",
+                "description": "Optional link to a `custody_chain[].id` entry on this same artifact."
+              },
+              "created": { "type": "string", "format": "date-time" },
+              "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
+            },
+            "required": ["id", "method", "created", "created_by"],
             "additionalProperties": false
           },
           "default": []

@@ -30,6 +30,7 @@
 
 import { decodeTime as ulidDecodeTime, monotonicFactory } from 'ulid';
 import type {
+  AcquisitionRecordId,
   ArtifactId,
   BatchId,
   ConclusionId,
@@ -41,6 +42,7 @@ import type {
   PersonId,
   PlaceId,
   RegionId,
+  RelationId,
   RequestId,
   SourceId,
 } from '../types/id.js';
@@ -67,6 +69,8 @@ export const ID_PREFIXES = {
   conclusion: 'CO',
   region: 'REG',
   note: 'N',
+  relation: 'REL',
+  acquisition_record: 'ACQ',
   request: 'request',
   batch: 'batch',
 } as const;
@@ -161,6 +165,14 @@ export function newRegionId(): RegionId {
 
 export function newNoteId(): NoteId {
   return `${ID_PREFIXES.note}-${ulid()}` as NoteId;
+}
+
+export function newRelationId(): RelationId {
+  return `${ID_PREFIXES.relation}-${ulid()}` as RelationId;
+}
+
+export function newAcquisitionRecordId(): AcquisitionRecordId {
+  return `${ID_PREFIXES.acquisition_record}-${ulid()}` as AcquisitionRecordId;
 }
 
 // === Operation-scoped ID generators ===

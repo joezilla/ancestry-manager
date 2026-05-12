@@ -269,14 +269,20 @@ describe('SchemaValidator', () => {
         artifact_type: 'medal',
         custody_chain: [
           {
+            id: 'REL-01HX5K3J9P0E2VKQ8M2NWNZA0X',
             kind: 'made-by',
             surety: 'medium',
+            created: NOW,
+            created_by: { kind: 'human' },
           },
           {
+            id: 'REL-01HX5K3J9P0E2VKQ8M2NWNZA0Y',
             kind: 'owned-by',
             person_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
             surety: 'high',
             from: { precision: 'exact', value: '1914-08-01', surety: 'high' },
+            created: NOW,
+            created_by: { kind: 'human' },
           },
         ],
       };

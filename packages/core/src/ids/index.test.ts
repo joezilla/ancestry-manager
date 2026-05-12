@@ -3,6 +3,7 @@ import {
   decodeIdTime,
   entityTypeFromPrefix,
   isValidId,
+  newAcquisitionRecordId,
   newArtifactId,
   newBatchId,
   newConclusionId,
@@ -13,6 +14,7 @@ import {
   newPersonId,
   newPlaceId,
   newRegionId,
+  newRelationId,
   newRequestId,
   newSourceId,
   prefixOf,
@@ -50,6 +52,8 @@ describe('ULID stable ID generation', () => {
     expect(newConclusionId()).toMatch(/^CO-[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(newRegionId()).toMatch(/^REG-[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(newNoteId()).toMatch(/^N-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newRelationId()).toMatch(/^REL-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newAcquisitionRecordId()).toMatch(/^ACQ-[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 
   it('operation-scoped IDs are raw ULIDs (no prefix)', () => {

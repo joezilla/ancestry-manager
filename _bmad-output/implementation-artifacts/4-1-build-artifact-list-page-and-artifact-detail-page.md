@@ -1,6 +1,6 @@
 # Story 4.1: Build Artifact List Page and Artifact Detail Page
 
-Status: review
+Status: done
 
 ## Story
 

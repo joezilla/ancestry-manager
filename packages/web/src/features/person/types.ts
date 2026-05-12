@@ -255,6 +255,7 @@ export type CustodyChainKind =
   | 'donated-to';
 
 export interface CustodyChainEntry {
+  id: string;
   kind: CustodyChainKind;
   surety: Surety;
   person_id?: string;
@@ -268,6 +269,31 @@ export interface CustodyChainEntry {
     from_person_id?: string;
     backstory?: string;
   };
+  created: string;
+  created_by: Provenance;
+}
+
+/** Story 4.3 — Acquisition record. Mirrors `artifact.schema.json` `acquisition_records[]`. */
+export type AcquisitionMethod =
+  | 'gift'
+  | 'inheritance'
+  | 'purchase'
+  | 'found'
+  | 'loan'
+  | 'commission'
+  | 'unknown';
+
+export interface AcquisitionRecord {
+  id: string;
+  method: AcquisitionMethod;
+  from_person_id?: string;
+  date?: DateValue;
+  location?: string;
+  price?: string;
+  backstory?: string;
+  custody_chain_link?: string;
+  created: string;
+  created_by: Provenance;
 }
 
 /**
@@ -290,6 +316,7 @@ export interface ArtifactFrontmatter {
   current_custodian_id?: string;
   artifact_type?: string;
   custody_chain?: CustodyChainEntry[];
+  acquisition_records?: AcquisitionRecord[];
   condition_notes?: string;
   ancestry_record_id?: string;
   tags?: string[];

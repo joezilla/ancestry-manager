@@ -16,11 +16,13 @@ export type ArtifactId = Brand<string, 'ArtifactId'>;
 export type PlaceId = Brand<string, 'PlaceId'>;
 export type EventId = Brand<string, 'EventId'>;
 
-/** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note). */
+/** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
 export type ConclusionId = Brand<string, 'ConclusionId'>;
 export type RegionId = Brand<string, 'RegionId'>;
 export type NoteId = Brand<string, 'NoteId'>;
+export type RelationId = Brand<string, 'RelationId'>;
+export type AcquisitionRecordId = Brand<string, 'AcquisitionRecordId'>;
 
 /** Operation-scoped identifiers. */
 export type RequestId = Brand<string, 'RequestId'>;
