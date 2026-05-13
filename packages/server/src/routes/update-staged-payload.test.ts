@@ -244,7 +244,12 @@ describe('POST /api/update_staged_payload (Story 6.3)', () => {
     expect((res.json() as { detail: string }).detail).toMatch(/NUL|control/);
   });
 
-  it('idempotency: same x-request-id returns the same result without re-applying', async () => {
+  // P11 review patch: the original test name claimed "without re-applying"
+  // which was misleading — this route does NOT cache results by x-request-id
+  // (last-writer-wins is the documented v0.5 semantics). What's actually
+  // being asserted: repeating the same x-request-id keeps returning the same
+  // request_id in the response (no allocation of a new one) and stays 200.
+  it('replay-safety: same x-request-id always echoes the same request_id (last-writer-wins)', async () => {
     const stagedReqId = await stageCreateSource(app, {
       image_local_path: 'attachments/img/x.jpg',
     });
@@ -269,9 +274,72 @@ describe('POST /api/update_staged_payload (Story 6.3)', () => {
     const b = await send();
     expect(a.statusCode).toBe(200);
     expect(b.statusCode).toBe(200);
-    // Both responses carry the same request_id (idempotent replay).
+    // Both responses carry the same request_id from the caller's header.
     expect((a.json() as { request_id: string }).request_id).toBe(requestId);
     expect((b.json() as { request_id: string }).request_id).toBe(requestId);
+    // After two writes the tag still resolves to ['idem'] (replace-semantics
+    // with the same payload — no double-append, no [].length === 2).
+    const after = await readStagedPayload(ctx, stagedReqId);
+    expect(after.tags).toEqual(['idem']);
+  });
+
+  it('rejects with 409 when the staged write has already been approved', async () => {
+    // P5 review patch: documents the AC behavior that an already-committed
+    // staged write cannot be mutated. The route returns problem-details with
+    // status 409 and a detail mentioning the current state.
+    const stagedReqId = await stageCreateSource(app, {
+      image_local_path: 'attachments/img/x.jpg',
+    });
+    const approveRes = await app.inject({
+      method: 'POST',
+      url: '/api/approve_staged_write',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        staged_request_id: stagedReqId,
+        human_reasoning: 'approving so we can test the 409 branch',
+      },
+    });
+    expect(approveRes.statusCode).toBe(200);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/update_staged_payload',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        staged_request_id: stagedReqId,
+        op: 'create_source',
+        patch: { tags: ['too-late'] },
+      },
+    });
+    expect(res.statusCode).toBe(409);
+    const body = res.json() as { detail: string; status: number };
+    expect(body.status).toBe(409);
+    expect(body.detail).toMatch(/approved/);
+  });
+
+  it('accepts and echoes _batch_id (Story 6.3 P1)', async () => {
+    // P1 critical-bug regression test: the bulk-apply flow forwards a
+    // shared _batch_id; the route used to silently 400 on it because the
+    // top-level allow-list omitted the field.
+    const stagedReqId = await stageCreateSource(app, {
+      image_local_path: 'attachments/img/x.jpg',
+    });
+    const batchId = '01HXBATCH00000000000000ZYXW';
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/update_staged_payload',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        staged_request_id: stagedReqId,
+        op: 'create_source',
+        patch: { tags: ['batched'] },
+        _batch_id: batchId,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { status: string; batch_id?: string };
+    expect(body.status).toBe('updated');
+    expect(body.batch_id).toBe(batchId);
   });
 
   it('rejects when the target staged write does not exist', async () => {

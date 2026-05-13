@@ -215,6 +215,20 @@ export function InboxItemCard({
           ))}
         </Stack>
       )}
+      {/* Story 6.3 P2 review patch: per-row bulk-apply error chip. Stays
+          alongside an otherwise-successful staged row so users see WHICH
+          item in the batch failed without losing the rest of the work. */}
+      {item.bulkApplyError && (
+        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.75 }}>
+          <Chip
+            size="small"
+            color="error"
+            variant="outlined"
+            label={`Tag apply failed: ${item.bulkApplyError.detail || item.bulkApplyError.title}`}
+            aria-label={`bulk-tag failure on ${item.file.name}: ${item.bulkApplyError.detail || item.bulkApplyError.title}`}
+          />
+        </Stack>
+      )}
     </Box>
   );
 }

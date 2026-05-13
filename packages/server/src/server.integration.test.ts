@@ -124,10 +124,15 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
-        // Story 6.3's update_staged_payload is intentionally HTTP-only — it
-        // mutates staging state synchronously (no second-approval round-trip),
-        // which doesn't fit JSON-RPC over stdio cleanly. AI peers that want
-        // to bulk-tag would do so before staging via create_source.tags.
+        // Story 6.3 AC9 deviation (captured in Completion Notes): the spec
+        // said update_staged_payload should be registered as BOTH an HTTP
+        // route and an MCP tool. Implementation ships HTTP-only — the route
+        // mutates a still-`proposed` staging row synchronously WITHOUT going
+        // through staging itself (a second-approval round-trip on an action
+        // the human is already approving by clicking Apply is the wrong UX,
+        // FR60 notwithstanding). AI peers that want to bulk-tag should do so
+        // before staging, via create_source.tags. If a future story rejudges
+        // this trade-off, exposing the route as an MCP tool is mechanical.
       ].sort(),
     );
     // Every tool publishes a JSON Schema 2020-12 inputSchema (AC2).

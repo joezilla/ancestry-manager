@@ -8,10 +8,12 @@ import { useCallback, useRef, useState } from 'react';
  *
  * Range semantics: caller passes the ordered list of currently-visible ids
  * (typically `sortedItems.map(i => i.id)`) into `toggleRange(toId, list)`.
- * The hook computes the indices of `toId` and the last-toggled id and flips
- * every id in between to the SAME value as `toId`'s new state (so a range
- * select that lands on an unselected target adds the whole range; landing
- * on a selected target removes the whole range).
+ * The hook computes the indices of `toId` and the last-toggled id and ADDS
+ * every id in the contiguous range [min, max] to the selection (it does not
+ * toggle / deselect). Matches OS file-manager shift-click convention.
+ * Deselection happens via single click on a row or "Clear selection".
+ * P9 review patch: prior JSDoc described an older toggling behavior that
+ * never matched the implementation.
  */
 
 export interface InboxSelectionApi {

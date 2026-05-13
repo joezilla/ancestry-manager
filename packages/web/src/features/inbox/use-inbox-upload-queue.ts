@@ -62,6 +62,14 @@ export interface InboxItem {
    * operations can compute set differences.
    */
   tags?: string[] | undefined;
+  /**
+   * Story 6.3 review P2: per-item error from the most recent bulk-tag
+   * Apply. Distinct from `error` (which carries upload/staging failures
+   * for the `failed` status). A row can be `staged` and STILL have a
+   * `bulkApplyError` if a tag mutation rejected; the rest of the batch
+   * proceeded around it.
+   */
+  bulkApplyError?: ProblemDetails | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
 }
@@ -115,6 +123,12 @@ export interface InboxUploadQueueApi {
    * must match a staged item; no-op for missing ids.
    */
   setItemTags: (id: string, tags: string[]) => void;
+  /**
+   * Story 6.3 P2 review patch: record a bulk-tag failure on an item without
+   * changing its `status`. The row stays `staged` (the underlying create
+   * succeeded); only the tag mutation failed. Pass `null` to clear.
+   */
+  setItemError: (id: string, error: ProblemDetails | null) => void;
   /**
    * Test/observability hook — number of items currently in-flight (uploading
    * or staging). Used by the parallelism test.
@@ -294,7 +308,17 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   }, []);
 
   const setItemTags = useCallback((id: string, tags: string[]): void => {
-    dispatch({ type: 'mark', id, patch: { tags: [...tags] } });
+    // Tag update is a success path — also clears any prior bulkApplyError
+    // so a retry that succeeds wipes the inline chip.
+    dispatch({ type: 'mark', id, patch: { tags: [...tags], bulkApplyError: undefined } });
+  }, []);
+
+  const setItemError = useCallback((id: string, error: ProblemDetails | null): void => {
+    dispatch({
+      type: 'mark',
+      id,
+      patch: { bulkApplyError: error === null ? undefined : error },
+    });
   }, []);
 
   return {
@@ -304,6 +328,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
     dismiss,
     clearCompleted,
     setItemTags,
+    setItemError,
     inFlightCount: () => inFlightRef.current.size,
   };
 }

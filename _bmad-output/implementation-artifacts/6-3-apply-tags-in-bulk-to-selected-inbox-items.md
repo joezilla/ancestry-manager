@@ -1,6 +1,6 @@
 # Story 6.3: Apply Tags in Bulk to Selected Inbox Items
 
-Status: review
+Status: done
 
 ## Story
 
@@ -262,3 +262,33 @@ claude-opus-4-7 (1M context)
 |------|---------|-------------|--------|
 | 2026-05-12 | 0.1 | Story drafted as Epic 6 story 3 (after 6.2 ships). Ready for dev. | bmad-create-story |
 | 2026-05-12 | 1.0 | Implemented. All gates green; 31 new tests (7 create_source tags + 9 update_staged_payload + 7 selection + 7 bulk-toolbar + 1 InboxView); 995 workspace tests passing. | claude-opus-4-7 |
+| 2026-05-12 | 1.1 | Code-review patches applied (12 / 12). P1 critical bug fix: _batch_id allow-listed on the update_staged_payload route. P2 per-item error chip wired through queue → InboxItemCard. P3/P10 stable-ref fixes for selectedItems / handleBulkApply. P4 empty-list label gate. P5 409-on-approved test. P6 parallel-batch-id test. P7 per-item-failure UI test. P9 JSDoc fix. P11 idempotency test renamed + double-write assertion. P12 tool-count comment tightened. Gates: typecheck/build green; 987 web+server+core tests passing. | claude-opus-4-7 |
+
+### Review Findings
+
+- [x] [Review][Patch][Resolved 2026-05-12] **CRITICAL: `_batch_id` is rejected by the server route → bulk-apply is broken** [packages/server/src/routes/update-staged-payload.ts:parseBody] — Fixed: added `_batch_id` to `ALLOWED_BODY_FIELDS`; validated via `validateBatchId` from core; echoed in the response so future review-queue grouping can pick it up. Regression test added: "accepts and echoes _batch_id (Story 6.3 P1)".
+- [x] [Review][Patch][Resolved 2026-05-12] **AC6 + OQ4 deviation: per-item failure has no UI surface** [packages/web/src/features/inbox/InboxView.tsx:handleBulkApply] — Fixed: added `bulkApplyError?: ProblemDetails` to `InboxItem`; `setItemError` API on the queue hook; `handleBulkApply` walks `Promise.allSettled` results and dispatches per-item success/failure; `InboxItemCard` renders an error Chip below the tag chips. Successful retry clears the prior error via `setItemTags`. Test added (P7).
+- [x] [Review][Patch][Resolved 2026-05-12] **`selectedItems` memo identity churns on every parent render → toolbar's working-draft useEffect resets the user's typed tags** [packages/web/src/features/inbox/InboxView.tsx:selectedItems] — Fixed: `selectedItems` memo now depends on the stable `selection.selectedIds` Set ref instead of the wrapper object. Cluster with P10.
+- [x] [Review][Patch][Resolved 2026-05-12] **"Select all in view" / "Deselect all" label misbehaves on empty staged list** [packages/web/src/features/inbox/InboxView.tsx] — Fixed: button is now `disabled` when `stagedIds.length === 0` and the label gates on `length > 0 && every(...)`.
+- [x] [Review][Patch][Resolved 2026-05-12] **AC9 test gap: no test that `update_staged_payload` returns 409 when target is already approved** — Added test "rejects with 409 when the staged write has already been approved" exercising the conflict branch via real approve_staged_write flow.
+- [x] [Review][Patch][Resolved 2026-05-12] **AC10 test gap: no test asserting bulk-Apply fires N parallel calls with shared `_batch_id`** — Added test "Story 6.3 P6 review patch: bulk Apply fires N parallel calls all sharing one _batch_id" — drops 2 files, selects both, applies tag; asserts 2 update_staged_payload calls with one shared `_batch_id` and 2 distinct `staged_request_id`s.
+- [x] [Review][Patch][Resolved 2026-05-12] **AC10 test gap: no test that per-item failure surfaces an error chip without blocking the batch** — Added test "Story 6.3 P7 review patch: per-item bulk-apply failure renders an error chip; the rest of the batch succeeds" — mocks one of N to 409; asserts the other gets its tag chip AND a "Tag apply failed" chip renders on the failing row.
+- [x] [Review][Patch][Resolved 2026-05-12] **`updateStagedPayload` args type lacks `_batch_id` → caller uses `as unknown as` cast** [packages/web/src/api/entities.ts] — Fixed: `UpdateStagedPayloadArgs` now declares `_batch_id?: string`; `UpdateStagedPayloadResponse` declares the echoed `batch_id?: string`; `handleBulkApply` removed the cast.
+- [x] [Review][Patch][Resolved 2026-05-12] **Stale JSDoc on `toggleRange` in `use-inbox-selection.ts`** — Fixed: JSDoc now describes the additive AC2 behavior ("ADDS every id in the contiguous range") instead of the old toggling description.
+- [x] [Review][Patch][Resolved 2026-05-12] **`handleBulkApply` useCallback depends on the whole `queue` object** — Fixed: extracted `setItemTags = queue.setItemTags` and `setItemError = queue.setItemError` as stable refs; `handleBulkApply` deps are now `[selectedItems, setItemTags, setItemError]`.
+- [x] [Review][Patch][Resolved 2026-05-12] **Idempotency test name lies** [packages/server/src/routes/update-staged-payload.test.ts] — Renamed to "replay-safety: same x-request-id always echoes the same request_id (last-writer-wins)" and added an assertion that two replays still leave tags = ['idem'] (no double-append). Test now matches the documented v0.5 semantics.
+- [x] [Review][Patch][Resolved 2026-05-12] **Tool-count comment in `server.integration.test.ts` documents the HTTP-only design choice** — Tightened: the comment now explicitly calls out AC9 spec deviation, the second-approval UX rationale, FR60, and the future migration path.
+- [x] [Review][Defer] TOCTOU between `loadStagingFile` and `writeFile` (single-user MVP).
+- [x] [Review][Defer] No transactional guarantee between fs.writeFile + index row update.
+- [x] [Review][Defer] No authentication / user-id check (localhost-only).
+- [x] [Review][Defer] `proposed_by_agent` rewrite loses info when `frontmatter.proposed_by` is missing/malformed.
+- [x] [Review][Defer] Concurrent `update_staged_payload` + `approve_staged_write` race window.
+- [x] [Review][Defer] No rate limit / max-batch-size on the route.
+- [x] [Review][Defer] `frontmatter.payload` non-plain-object guards (Date, Map, class instances).
+- [x] [Review][Defer] Tag normalization (case-insensitive dedup, whitespace trim).
+- [x] [Review][Defer] React key collision when `item.tags` contains duplicates.
+- [x] [Review][Defer] IME composition: Enter mid-CJK fires before composition completes.
+- [x] [Review][Defer] Typed-but-uncommitted tag lost on popover-close-without-Enter.
+- [x] [Review][Defer] Selection state retains IDs of dismissed items.
+- [x] [Review][Defer] Stale closure on `selectedItems` if user changes selection mid-Apply.
+- [x] [Review][Defer] No on-disk auditability assertion in tests (updated / updated_by / proposed_by preservation).

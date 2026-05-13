@@ -9,6 +9,7 @@ import { InboxItemCard } from './InboxItemCard';
 import { InboxBulkToolbar } from './InboxBulkToolbar';
 import { updateStagedPayload } from '../../api/entities';
 import { newRequestId } from '../../api';
+import type { ProblemDetails } from '../../api/problem-details';
 
 /**
  * Story 6.1 — Inbox drag-drop ingest surface.
@@ -96,48 +97,82 @@ export function InboxView() {
   // Story 6.3: bulk-tag selection operates on the staged list. Compute the
   // ordered id-list for shift-range selection + "Select all in view".
   const stagedIds = useMemo(() => staged.map((i) => i.id), [staged]);
+  // P3 review patch: depend on `selection.selectedIds` (stable Set ref) not
+  // `selection` (the wrapper object — new identity every render). The old
+  // dep made `selectedItems` re-memo every render, which made the toolbar's
+  // working-draft useEffect blow away the user's typed tag on every parent
+  // re-render.
   const selectedItems = useMemo(
-    () => staged.filter((i) => selection.isSelected(i.id)),
-    [staged, selection],
+    () => staged.filter((i) => selection.selectedIds.has(i.id)),
+    [staged, selection.selectedIds],
   );
+
+  // P10 review patch: extract stable method refs so the useCallback deps
+  // don't include the whole queue object (which is re-created every render).
+  const setItemTags = queue.setItemTags;
+  const setItemError = queue.setItemError;
 
   // Story 6.3 bulk-apply: for each selected item, compute the new tag set
   // (existing tags ∪ adds) \ removals; issue update_staged_payload; update
   // the queue's optimistic cache on success. All calls share one batch_id
-  // so the review queue groups them.
+  // so the review queue (Story 7.3) can correlate the bulk operation.
+  // P2 review patch: per-item failures now dispatch setItemError so the
+  // row renders an error chip; the rest of the batch still proceeds.
   const handleBulkApply = useCallback(
     async (adds: string[], removals: string[]): Promise<void> => {
       const batchId = ulid();
       const addsSet = new Set(adds);
       const removalsSet = new Set(removals);
-      // Settle calls in parallel — per-item failure is independent.
-      await Promise.allSettled(
-        selectedItems.map(async (item) => {
-          if (!item.requestId) return; // shouldn't happen — checkbox is gated on staged
+      const tasks = selectedItems
+        .filter((item) => item.requestId !== undefined)
+        .map((item) => {
+          const requestId = item.requestId!;
           const current = new Set(item.tags ?? []);
           for (const t of addsSet) current.add(t);
           for (const t of removalsSet) current.delete(t);
           const nextTags = [...current];
+          return { item, requestId, nextTags };
+        });
+
+      const results = await Promise.allSettled(
+        tasks.map(async ({ requestId, nextTags }) => {
           const reqId = newRequestId();
           await updateStagedPayload(
             {
-              staged_request_id: item.requestId,
+              staged_request_id: requestId,
               op: 'create_source',
               patch: { tags: nextTags },
               _batch_id: batchId,
-              // _batch_id isn't part of the typed args but write-route-helper
-              // reads it from the body. Cast through unknown.
-            } as unknown as Parameters<typeof updateStagedPayload>[0],
+            },
             reqId,
           );
-          // Optimistic-on-success: only update the cache after the server
-          // accepts the patch. If the server rejected, the catch in
-          // allSettled traps and we leave the item's tags as-is.
-          queue.setItemTags(item.id, nextTags);
+          return nextTags;
         }),
       );
+
+      // Walk results and dispatch success / failure to each item.
+      results.forEach((result, idx) => {
+        const task = tasks[idx]!;
+        if (result.status === 'fulfilled') {
+          setItemTags(task.item.id, task.nextTags);
+        } else {
+          // Surface the failure on the row. The reason carries an ApiError
+          // (with `.problem`) or a synthetic Problem for non-API failures.
+          const err = result.reason as { problem?: ProblemDetails } | Error;
+          const fromApi = (err as { problem?: ProblemDetails }).problem;
+          const problem: ProblemDetails = fromApi ?? {
+            type: 'about:blank',
+            title: 'Bulk-tag failed',
+            status: 0,
+            detail:
+              err instanceof Error ? err.message : 'Unknown error from update_staged_payload',
+            instance: `request:${task.requestId}`,
+          };
+          setItemError(task.item.id, problem);
+        }
+      });
     },
-    [selectedItems, queue],
+    [selectedItems, setItemTags, setItemError],
   );
 
   const hasAnything = queue.items.length > 0;
@@ -242,11 +277,17 @@ export function InboxView() {
               Ingested this session
             </Typography>
             <Stack direction="row" spacing={1}>
+              {/* P4 review patch: `every()` on an empty array is vacuously
+                  true, so the button would lie about "Deselect all" when
+                  there were no staged items. Gate on length > 0; in the
+                  outer `staged.length > 0` branch this is always true at
+                  runtime, but the explicit check matches the intent. */}
               <Button
                 size="small"
+                disabled={stagedIds.length === 0}
                 onClick={() => selection.selectAllInView(stagedIds)}
               >
-                {stagedIds.every((id) => selection.isSelected(id))
+                {stagedIds.length > 0 && stagedIds.every((id) => selection.isSelected(id))
                   ? 'Deselect all'
                   : 'Select all in view'}
               </Button>

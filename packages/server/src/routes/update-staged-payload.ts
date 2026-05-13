@@ -5,6 +5,7 @@ import {
   loadStagingFile,
   serializeStagingFile,
   upsertStagedWriteRow,
+  validateBatchId,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
@@ -52,23 +53,53 @@ interface UpdateStagedPayloadBody {
   staged_request_id?: unknown;
   op?: unknown;
   patch?: unknown;
+  _batch_id?: unknown;
 }
 
 interface ParsedArgs {
   staged_request_id: string;
   op: 'create_source';
   patch: { tags?: string[] };
+  /**
+   * Story 6.3 review P1: caller-supplied batch_id grouping the bulk
+   * operation. Informational only in v0.5 — the underlying staging row's
+   * `batch_id` stays at its original value (the inbox-upload session's
+   * batch). When Story 7.3 ships the review-queue grouping surface, it
+   * can index this id via a separate audit log. Today: logged + echoed in
+   * the response for client correlation.
+   */
+  batch_id?: string;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+// Allowed top-level body fields. `_batch_id` is informational (the SPA
+// bulk-tag flow forwards one shared id across all N per-item calls so the
+// review-queue can group them when Story 7.3 lands). P1 review patch: this
+// used to be missing from the allow-list, which silently 400'd every
+// bulk-apply call and `Promise.allSettled` swallowed the failures.
+const ALLOWED_BODY_FIELDS = new Set([
+  'staged_request_id',
+  'op',
+  'patch',
+  '_batch_id',
+]);
+
 function parseBody(body: unknown, requestId: string): ParsedArgs | ProblemDetails {
   if (!isPlainObject(body)) {
     return validationProblem(requestId, 'update_staged_payload: body must be an object');
   }
   const v = body as UpdateStagedPayloadBody;
+  for (const k of Object.keys(v)) {
+    if (!ALLOWED_BODY_FIELDS.has(k)) {
+      return validationProblem(
+        requestId,
+        `update_staged_payload: unexpected property '${k}' (allowed: ${[...ALLOWED_BODY_FIELDS].join(', ')})`,
+      );
+    }
+  }
   if (typeof v.staged_request_id !== 'string' || !ULID_PATTERN.test(v.staged_request_id)) {
     return validationProblem(
       requestId,
@@ -102,10 +133,22 @@ function parseBody(body: unknown, requestId: string): ParsedArgs | ProblemDetail
     }
     patchOut.tags = tags as string[];
   }
+  let batchId: string | undefined;
+  if (v._batch_id !== undefined) {
+    if (typeof v._batch_id !== 'string') {
+      return validationProblem(requestId, 'update_staged_payload: _batch_id must be a string');
+    }
+    const batchErr = validateBatchId(v._batch_id);
+    if (batchErr) {
+      return validationProblem(requestId, `update_staged_payload: _batch_id ${batchErr}`);
+    }
+    batchId = v._batch_id;
+  }
   return {
     staged_request_id: v.staged_request_id,
     op: 'create_source',
     patch: patchOut,
+    ...(batchId !== undefined ? { batch_id: batchId } : {}),
   };
 }
 
@@ -247,12 +290,21 @@ export function registerUpdateStagedPayloadRoute(
         file_path: loaded.relativePath,
       });
 
+      if (parsed.batch_id !== undefined) {
+        // Log the bulk-apply correlation id alongside the request for ops
+        // visibility. Story 7.3 will surface it in the review queue.
+        request.log.info(
+          { batch_id: parsed.batch_id, staged_request_id: parsed.staged_request_id },
+          'update_staged_payload: bulk-apply correlation',
+        );
+      }
       reply.code(200);
       reply.header('content-type', 'application/json; charset=utf-8');
       return reply.send({
         request_id: request.requestId,
         staged_request_id: parsed.staged_request_id,
         status: 'updated',
+        ...(parsed.batch_id !== undefined ? { batch_id: parsed.batch_id } : {}),
       });
     },
   );

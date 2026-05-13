@@ -550,12 +550,20 @@ export interface UpdateStagedPayloadArgs {
   staged_request_id: string;
   op: 'create_source';
   patch: { tags?: string[] };
+  /**
+   * Story 6.3 P1 review patch: client-minted bulk-apply correlation id.
+   * Echoed back in the response so callers can stitch parallel calls into
+   * a single user-visible operation. Story 7.3's review queue will use it
+   * for grouping.
+   */
+  _batch_id?: string;
 }
 
 export interface UpdateStagedPayloadResponse {
   request_id: string;
   staged_request_id: string;
   status: 'updated';
+  batch_id?: string;
 }
 
 /**

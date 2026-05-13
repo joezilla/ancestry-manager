@@ -230,6 +230,191 @@ describe('InboxView (Story 6.1)', () => {
     expect(screen.getByText(/1 selected/)).toBeTruthy();
   });
 
+  // Helper for the bulk-apply tests below: returns the X-Request-ID header
+  // sent on a request. The client puts it on either Request or init.headers.
+  function readReqIdHeader(init: unknown): string | null {
+    const h = (init as { headers?: HeadersInit }).headers;
+    if (h instanceof Headers) return h.get('x-request-id');
+    if (Array.isArray(h)) {
+      const found = h.find(([k]) => k.toLowerCase() === 'x-request-id');
+      return found ? found[1] : null;
+    }
+    if (h && typeof h === 'object') {
+      const rec = h as Record<string, string>;
+      return rec['x-request-id'] ?? rec['X-Request-ID'] ?? null;
+    }
+    return null;
+  }
+
+  // Helper: mock that stages N items and returns a per-row request_id so
+  // each row in the queue carries a distinct `requestId`. Use this when the
+  // test needs to issue a bulk-tag operation against multiple staged items.
+  function mockTwoStagedItems(
+    onUpdate?: (body: Record<string, unknown>) => Response,
+  ): void {
+    let uploadCounter = 0;
+    let createCounter = 0;
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) {
+        uploadCounter += 1;
+        const stagedReqId = `01HXSTAGE0000000000000000${String(uploadCounter).padStart(2, '0')}`.slice(-26);
+        return Promise.resolve(
+          jsonResponse({
+            image_local_path: `attachments/img/p${uploadCounter}.jpg`,
+            bytes_written: 4,
+            content_type: 'image/jpeg',
+            suggested_create_source_request_id: stagedReqId,
+          }),
+        );
+      }
+      if (u.includes('/api/create_source')) {
+        createCounter += 1;
+        // The queue passes the staged_request_id as the X-Request-ID header
+        // so the server echoes it back as data.request_id. Mirror that.
+        const reqId = readReqIdHeader(init) ?? `01HXSTAGE0000000000000000${String(createCounter).padStart(2, '0')}`.slice(-26);
+        return Promise.resolve(
+          jsonResponse(
+            {
+              request_id: reqId,
+              status: 'staged',
+              target_entity: `S-${reqId.slice(-4)}`,
+            },
+            { 'x-request-id': reqId },
+          ),
+        );
+      }
+      if (u.includes('/api/update_staged_payload')) {
+        const body = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+        if (onUpdate) return Promise.resolve(onUpdate(body));
+        return Promise.resolve(jsonResponse({ status: 'updated', batch_id: body['_batch_id'] }));
+      }
+      throw new Error(`unexpected fetch: ${u}`);
+    });
+  }
+
+  it('Story 6.3 P6 review patch: bulk Apply fires N parallel calls all sharing one _batch_id', async () => {
+    // Two staged rows, then a bulk-apply: the test asserts the SPA dispatches
+    // 2 parallel calls to update_staged_payload, all with the SAME _batch_id
+    // and DIFFERENT staged_request_ids. The bug class this guards against:
+    // a regression where each per-item call allocates a fresh batch id, which
+    // would defeat the review-queue grouping that Story 7.3 builds on.
+    mockTwoStagedItems();
+
+    renderView();
+    const fileA = new File([new Uint8Array(4)], 'a.jpg', { type: 'image/jpeg' });
+    const fileB = new File([new Uint8Array(4)], 'b.jpg', { type: 'image/jpeg' });
+    const dropZone = screen.getByRole('region', { name: /inbox drop zone/i });
+    fireEvent.drop(dropZone, makeDropEvent([fileA, fileB]));
+
+    await waitFor(() => {
+      // Both rows reach the staged state.
+      expect(screen.getAllByText(/Staged/i).length).toBeGreaterThanOrEqual(2);
+    });
+
+    // Select both rows.
+    fireEvent.click(screen.getByRole('checkbox', { name: /a\.jpg/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /b\.jpg/i }));
+
+    // Apply a tag via the bulk toolbar. Open the "Add tag…" popover, type
+    // into the input, press Enter to queue the addition, then Escape to
+    // close the popover (otherwise the rest of the page is aria-hidden
+    // by MUI's Modal and findByRole can't see Apply), then click Apply.
+    fireEvent.click(screen.getByRole('button', { name: /add tag/i }));
+    const tagInput = await screen.findByPlaceholderText(/place:cologne/i);
+    fireEvent.change(tagInput, { target: { value: 'parallel-test' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter' });
+    fireEvent.keyDown(tagInput, { key: 'Escape' });
+    const applyBtn = await screen.findByRole('button', { name: /^Apply$/i });
+    fireEvent.click(applyBtn);
+
+    await waitFor(() => {
+      const updates = fetchSpy.mock.calls.filter((c) =>
+        String(c[0]).includes('/api/update_staged_payload'),
+      );
+      expect(updates.length).toBe(2);
+    });
+
+    const updates = fetchSpy.mock.calls.filter((c) =>
+      String(c[0]).includes('/api/update_staged_payload'),
+    );
+    const bodies = updates.map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+    // All calls share one _batch_id.
+    const batchIds = new Set(bodies.map((b) => b._batch_id));
+    expect(batchIds.size).toBe(1);
+    expect(bodies[0]._batch_id).toBeTruthy();
+    // But each call targets a different staged_request_id.
+    const stagedIds = new Set(bodies.map((b) => b.staged_request_id));
+    expect(stagedIds.size).toBe(2);
+  });
+
+  it('Story 6.3 P7 review patch: per-item bulk-apply failure renders an error chip; the rest of the batch succeeds', async () => {
+    // Two rows; the bulk-apply succeeds for one and fails for the other.
+    // The failing row keeps its `staged` status (the create succeeded) but
+    // also displays a "Tag apply failed: …" chip. The successful row gets
+    // the new tag chip.
+    let updateCount = 0;
+    mockTwoStagedItems((body) => {
+      updateCount += 1;
+      // Fail the second call only — order is deterministic because the SPA
+      // walks `selectedItems` in display order (same order as drop).
+      if (updateCount === 2) {
+        return new Response(
+          JSON.stringify({
+            type: 'https://ancestry-manager.dev/errors/conflict',
+            title: 'Staged write is in a terminal state',
+            status: 409,
+            detail: 'cannot modify approved staged write',
+          }),
+          {
+            status: 409,
+            headers: {
+              'content-type': 'application/problem+json',
+              'x-request-id': '01HXBULKFAIL000000000000ZZ',
+            },
+          },
+        );
+      }
+      return new Response(
+        JSON.stringify({ status: 'updated', batch_id: body['_batch_id'] }),
+        {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'x-request-id': '01HXBULKOK0000000000000000',
+          },
+        },
+      );
+    });
+
+    renderView();
+    const fileA = new File([new Uint8Array(4)], 'a.jpg', { type: 'image/jpeg' });
+    const fileB = new File([new Uint8Array(4)], 'b.jpg', { type: 'image/jpeg' });
+    const dropZone = screen.getByRole('region', { name: /inbox drop zone/i });
+    fireEvent.drop(dropZone, makeDropEvent([fileA, fileB]));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Staged/i).length).toBeGreaterThanOrEqual(2);
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /a\.jpg/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /b\.jpg/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /add tag/i }));
+    const tagInput = await screen.findByPlaceholderText(/place:cologne/i);
+    fireEvent.change(tagInput, { target: { value: 'mixed-result' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter' });
+    fireEvent.keyDown(tagInput, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply$/i }));
+
+    // The failing row's error chip should be visible.
+    await waitFor(() => {
+      expect(screen.getByText(/Tag apply failed/i)).toBeTruthy();
+    });
+    // The successful row got its tag chip.
+    expect(screen.getAllByText('mixed-result').length).toBeGreaterThanOrEqual(1);
+  });
+
   it('drops a file → upload fails with 415 → renders a failed-row with Retry button', async () => {
     // First fetch (upload) returns 415 — the queue must surface a failed row
     // and never proceed to the create_source step.
