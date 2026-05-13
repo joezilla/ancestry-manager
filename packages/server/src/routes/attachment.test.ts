@@ -7,6 +7,8 @@ import {
   IndexDatabase,
   initializeDataRepo,
   SchemaValidator,
+  BatchCommitBuffer,
+  StagedWritesEventHub,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -31,6 +33,8 @@ async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<v
     dataRepoRoot: dataRoot,
     index,
     validator,
+    eventHub: new StagedWritesEventHub(),
+    batchCommitBuffer: new BatchCommitBuffer(),
     logger: pino({ level: 'silent' }, process.stderr),
     port: 0,
     now: () => '2026-05-11T12:00:00.000Z',

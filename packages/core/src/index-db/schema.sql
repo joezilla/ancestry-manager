@@ -93,13 +93,22 @@ CREATE TABLE IF NOT EXISTS staged_writes (
   proposed_at TEXT NOT NULL,
   target_entity TEXT,
   operation TEXT NOT NULL,
-  file_path TEXT NOT NULL                 -- Path to the staging file in the data repo
+  file_path TEXT NOT NULL,                -- Path to the staging file in the data repo
+  -- Story 7.3: denormalized surety column for review-queue filter. Populated
+  -- from `payload.surety` at stage time when the op carries one (create_evidence,
+  -- update_conclusion). NULL for ops that don't have a surety field. Avoids
+  -- O(N) staging-file reads when the review queue filters by surety.
+  surety TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_staged_writes_status ON staged_writes (status);
 CREATE INDEX IF NOT EXISTS idx_staged_writes_batch ON staged_writes (batch_id)
   WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_staged_writes_target ON staged_writes (target_entity)
   WHERE target_entity IS NOT NULL;
+-- Story 7.3: partial index for the surety filter on the review queue.
+-- Created by applyAdditiveMigrations (database.ts) AFTER the column is
+-- guaranteed to exist; schema.sql can't reference the column before the
+-- migration has had a chance to add it on pre-7.3 DBs.
 
 -- === Story 7.1 reservation (batches) ===
 

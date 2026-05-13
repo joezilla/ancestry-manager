@@ -14,6 +14,13 @@ export interface StagedWriteRow {
   target_entity: string | null;
   operation: string;
   file_path: string;
+  /**
+   * Story 7.3: denormalized from `payload.surety` at stage time for review-
+   * queue filtering. NULL for operations without a surety field (e.g.,
+   * create_source, update_*_metadata). Populated by stage() in the staging
+   * pipeline; not user-settable directly on the row.
+   */
+  surety: string | null;
 }
 
 /**
@@ -26,8 +33,8 @@ export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): v
     .prepare(
       `INSERT INTO staged_writes (
          request_id, batch_id, status, proposed_by_agent, proposed_at,
-         target_entity, operation, file_path
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         target_entity, operation, file_path, surety
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(request_id) DO UPDATE SET
          batch_id = excluded.batch_id,
          status = excluded.status,
@@ -35,7 +42,8 @@ export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): v
          proposed_at = excluded.proposed_at,
          target_entity = excluded.target_entity,
          operation = excluded.operation,
-         file_path = excluded.file_path`,
+         file_path = excluded.file_path,
+         surety = excluded.surety`,
     )
     .run(
       row.request_id,
@@ -46,6 +54,7 @@ export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): v
       row.target_entity,
       row.operation,
       row.file_path,
+      row.surety,
     );
 }
 

@@ -9,6 +9,7 @@ import PlacesDetail from './routes/places-detail';
 import ArtifactsList from './routes/artifacts-list';
 import ArtifactsDetail from './routes/artifacts-detail';
 import ReviewQueue from './routes/review-queue';
+import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
 import NotFound from './routes/not-found';
@@ -34,6 +35,7 @@ const ROUTES: RouteObject[] = [
       { path: 'artifacts', element: <ArtifactsList /> },
       { path: 'artifacts/:id', element: <ArtifactsDetail /> },
       { path: 'review-queue', element: <ReviewQueue /> },
+      { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <Inbox /> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },
       { path: '*', element: <NotFound /> },

@@ -3,9 +3,11 @@ import pino from 'pino';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BatchCommitBuffer,
   IndexDatabase,
   indexDatabasePath,
   SchemaValidator,
+  StagedWritesEventHub,
 } from '@ancestry-manager/core';
 
 /**
@@ -25,6 +27,20 @@ export interface ServerContext {
   identity?: { name: string; email: string };
   port: number;
   now: () => string;
+  /**
+   * Story 7.1 — in-process event hub for batch lifecycle and staged-write
+   * notifications. Story 7.6 will subscribe a `text/event-stream` writer
+   * to deliver these events to the SPA's review queue.
+   */
+  eventHub: StagedWritesEventHub;
+  /**
+   * Story 7.2 — per-batch in-memory commit buffer for chunked git commits.
+   * Stages against an OPEN lifecycle-managed batch defer their git commit
+   * to a periodic flush (every CHUNK_SIZE writes) or on `end_batch`. The
+   * batches table is the gate — free-form `_batch_id` ids keep
+   * commit-per-write behavior.
+   */
+  batchCommitBuffer: BatchCommitBuffer;
 }
 
 export interface BuildServerContextOptions {
@@ -87,6 +103,42 @@ export async function buildServerContext(
   const validator = new SchemaValidator();
   await validator.init();
 
+  // Story 7.1: in-process event hub. Listener errors flow to the logger
+  // at warn-level so a broken downstream subscriber (e.g., a slow SSE
+  // consumer in Story 7.6) doesn't disrupt the write path.
+  const eventHub = new StagedWritesEventHub({
+    onListenerError: (err, event) => {
+      logger.warn(
+        { err, event_type: event.type, batch_id: 'batch_id' in event ? event.batch_id : undefined },
+        'staged-writes hub: listener threw',
+      );
+    },
+  });
+
+  // Story 7.2: per-batch chunked-commit buffer. Default chunk size 10;
+  // overridable via env var for operations tuning.
+  const chunkSizeEnv = process.env.ANCESTRY_BATCH_CHUNK_SIZE;
+  const chunkSize = chunkSizeEnv ? Number.parseInt(chunkSizeEnv, 10) : 10;
+  const batchCommitBuffer = new BatchCommitBuffer({
+    chunkSize: Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : 10,
+  });
+
+  // Story 7.2: startup-recovery for orphaned uncommitted staging files.
+  // If the previous server process crashed mid-batch (chunked-commit
+  // pending), the staging files are on disk but uncommitted. Rollup-
+  // commit them now so subsequent stages don't accidentally bundle them
+  // into an unrelated chunk.
+  try {
+    const { recoverOrphanStagingFiles } = await import('./recovery.js');
+    await recoverOrphanStagingFiles({
+      dataRepoRoot,
+      logger,
+      ...(identity ? { identity } : {}),
+    });
+  } catch (err) {
+    logger.warn({ err }, 'staging_recovery: deferred-import or run failed');
+  }
+
   return {
     dataRepoRoot,
     index,
@@ -95,6 +147,8 @@ export async function buildServerContext(
     ...(identity ? { identity } : {}),
     port,
     now: options.now ?? (() => new Date().toISOString()),
+    eventHub,
+    batchCommitBuffer,
   };
 }
 

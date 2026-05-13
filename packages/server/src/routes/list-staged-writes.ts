@@ -6,11 +6,22 @@ import { sendProblem } from '../plugins/error-handler.js';
 import { parseFiniteIntInRange } from './numeric-input.js';
 
 const STATUSES: ReadonlyArray<StagedWriteStatus> = ['proposed', 'approved', 'rejected'];
+// Story 7.3: AC2 surety filter — `'certain'` rejected per FR44 (Conclusion-
+// level surety can't surface on AI-staged writes), so the route exposes
+// only the four selectable values to the SPA.
+const SURETIES: ReadonlyArray<string> = ['negligible', 'low', 'medium', 'high'];
+const ENTITY_TYPES: ReadonlyArray<string> = ['person', 'source', 'artifact', 'place', 'event'];
 
 interface ListStagedInput {
   status?: string | string[];
   batch_id?: string;
   target_entity?: string;
+  /** Story 7.3: substring match on `proposed_by_agent`. */
+  proposed_by_agent?: string;
+  /** Story 7.3: translates to `target_entity LIKE '<prefix>-%'`. */
+  entity_type?: string;
+  /** Story 7.3: exact match on the denormalized surety column. */
+  surety?: string;
   limit?: number;
   offset?: number;
 }
@@ -57,10 +68,41 @@ export async function executeListStagedWrites(
   const offsetResult = parseFiniteIntInRange(input.offset, 'list_staged_writes.offset', requestId, 0, Number.MAX_SAFE_INTEGER);
   if (isProblemDetails(offsetResult)) return offsetResult;
 
+  // Story 7.3: validate the three new filter fields.
+  if (input.entity_type !== undefined) {
+    if (typeof input.entity_type !== 'string' || !ENTITY_TYPES.includes(input.entity_type)) {
+      return validationProblem(
+        requestId,
+        `list_staged_writes: entity_type must be one of ${ENTITY_TYPES.join(', ')}`,
+      );
+    }
+  }
+  if (input.surety !== undefined) {
+    if (typeof input.surety !== 'string' || !SURETIES.includes(input.surety)) {
+      return validationProblem(
+        requestId,
+        `list_staged_writes: surety must be one of ${SURETIES.join(', ')}`,
+      );
+    }
+  }
+  if (input.proposed_by_agent !== undefined && typeof input.proposed_by_agent !== 'string') {
+    return validationProblem(
+      requestId,
+      'list_staged_writes: proposed_by_agent must be a string',
+    );
+  }
+
   const result = list(ctx.index, {
     ...(status !== undefined ? { status } : {}),
     ...(input.batch_id !== undefined ? { batchId: input.batch_id } : {}),
     ...(input.target_entity !== undefined ? { targetEntity: input.target_entity } : {}),
+    ...(input.proposed_by_agent !== undefined ? { proposedByAgent: input.proposed_by_agent } : {}),
+    ...(input.entity_type !== undefined
+      ? { entityType: input.entity_type as 'person' | 'source' | 'artifact' | 'place' | 'event' }
+      : {}),
+    ...(input.surety !== undefined
+      ? { surety: input.surety as 'negligible' | 'low' | 'medium' | 'high' }
+      : {}),
     ...(limitResult !== undefined ? { limit: limitResult } : {}),
     ...(offsetResult !== undefined ? { offset: offsetResult } : {}),
   });

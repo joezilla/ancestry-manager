@@ -7,10 +7,38 @@ export interface ListFilter {
   status?: StagedWriteStatus | StagedWriteStatus[];
   batchId?: string;
   targetEntity?: string;
+  /**
+   * Story 7.3: substring match on `proposed_by_agent` (the
+   * `<model>@<version>/<prompt_template_id>` string). Case-sensitive —
+   * agent identities are deterministic.
+   */
+  proposedByAgent?: string;
+  /**
+   * Story 7.3: translates to a `target_entity LIKE '<PREFIX>-%'` filter.
+   * Prefix map: `person → P`, `source → S`, `artifact → A`, `place → PL`,
+   * `event → E`.
+   */
+  entityType?: 'person' | 'source' | 'artifact' | 'place' | 'event';
+  /**
+   * Story 7.3: exact match on the denormalized `surety` column. Rows
+   * without a surety in their payload (e.g., create_source) have NULL
+   * here and are excluded when a non-null filter is supplied. Story 7.3
+   * review patch P3: `'certain'` is no longer accepted — FR44 prohibits
+   * AI peers from creating Conclusion-level surety.
+   */
+  surety?: 'negligible' | 'low' | 'medium' | 'high';
   /** Pagination — default 50, clamped to [1, 500]. */
   limit?: number;
   offset?: number;
 }
+
+const ENTITY_TYPE_PREFIX: Record<NonNullable<ListFilter['entityType']>, string> = {
+  person: 'P',
+  source: 'S',
+  artifact: 'A',
+  place: 'PL',
+  event: 'E',
+};
 
 export interface ListResult {
   rows: StagedWriteRow[];
@@ -44,6 +72,29 @@ export function list(index: IndexDatabase, filter: ListFilter = {}): ListResult 
   if (filter.targetEntity) {
     clauses.push('target_entity = ?');
     params.push(filter.targetEntity);
+  }
+  // Story 7.3: new filters.
+  if (filter.proposedByAgent) {
+    // Story 7.3 review patch P5: escape LIKE wildcards (%, _, \) in the
+    // user-typed substring so a user typing '%' doesn't match every row.
+    const escaped = filter.proposedByAgent
+      .replace(/\\/g, '\\\\')
+      .replace(/%/g, '\\%')
+      .replace(/_/g, '\\_');
+    clauses.push("proposed_by_agent LIKE '%' || ? || '%' ESCAPE '\\'");
+    params.push(escaped);
+  }
+  if (filter.entityType) {
+    const prefix = ENTITY_TYPE_PREFIX[filter.entityType];
+    // Story 7.3 review patch P6: GLOB is case-sensitive in SQLite; LIKE is
+    // case-insensitive by default. Using GLOB protects against any
+    // lowercase ULIDs ever leaking in via import/migration.
+    clauses.push("target_entity GLOB ? || '-*'");
+    params.push(prefix);
+  }
+  if (filter.surety) {
+    clauses.push('surety = ?');
+    params.push(filter.surety);
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';

@@ -54,6 +54,38 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     ctx.logger.info({ signal }, 'shutting down');
     try {
+      // Story 7.2 P9: drain any pending chunked-commit buffers BEFORE
+      // closing Fastify/MCP/index. AC2 mandates shutdown as the third
+      // flush trigger. The recovery hook would catch missed ones on
+      // next boot, but draining now keeps the working tree clean.
+      const pendingBatches = ctx.batchCommitBuffer.batchesWithPending();
+      if (pendingBatches.length > 0) {
+        ctx.logger.info(
+          { signal, pending_batches: pendingBatches.length },
+          'shutdown: draining batched-commit buffer',
+        );
+        // Dynamic import to avoid circular dependency at module top.
+        const { flushBatchCommits } = await import('@ancestry-manager/core');
+        for (const batchId of pendingBatches) {
+          try {
+            await flushBatchCommits(
+              {
+                dataRepoRoot: ctx.dataRepoRoot,
+                buffer: ctx.batchCommitBuffer,
+                ...(ctx.identity ? { identity: ctx.identity } : {}),
+              },
+              batchId,
+            );
+          } catch (err) {
+            // Best-effort — log and continue. Recovery hook picks up
+            // anything left on next start.
+            ctx.logger.warn(
+              { err, batch_id: batchId },
+              'shutdown: flush failed for one batch; will be recovered on next start',
+            );
+          }
+        }
+      }
       await app.close();
       await mcp.close();
       ctx.index.close();

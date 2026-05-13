@@ -77,6 +77,11 @@ beforeEach(() => {
     if (url.startsWith('/api/get_backlinks')) {
       return Promise.resolve(jsonResponse({ backlinks: [] }));
     }
+    if (url.startsWith('/api/list_staged_writes')) {
+      // Story 7.3 — review queue list. Empty list is enough for the
+      // router resolver test (we just assert the heading renders).
+      return Promise.resolve(jsonResponse({ rows: [], total: 0 }));
+    }
     return Promise.resolve(jsonResponse({}));
   }) as unknown as typeof fetch;
 });
@@ -102,7 +107,9 @@ const ROUTES: Array<{ path: string; expectedHeading: string }> = [
   // display_name); the placeholder-shape assertion no longer applies.
   // /inbox covered separately below — Story 6.1 promoted InboxView (h1
   // "Inbox" + drop zone + upload queue). Placeholder-shape no longer applies.
-  { path: '/review-queue', expectedHeading: 'Review queue' },
+  // /review-queue covered separately below — Story 7.3 promoted
+  // ReviewQueueView (h1 "Review queue" + filter bar + paginated table).
+  // The placeholder-shape assertion no longer applies.
 ];
 
 describe('router', () => {
@@ -130,6 +137,17 @@ describe('router', () => {
     renderAt('/inbox');
     expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
     expect(screen.getByRole('region', { name: /inbox drop zone/i })).toBeDefined();
+  });
+
+  it('resolves /review-queue → ReviewQueueView (Story 7.3: h1 "Review queue" + filter bar region)', () => {
+    renderAt('/review-queue');
+    expect(screen.getByRole('heading', { level: 1, name: 'Review queue' })).toBeDefined();
+    expect(screen.getByRole('region', { name: /review queue filters/i })).toBeDefined();
+  });
+
+  it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.3 placeholder for Story 7.4)', () => {
+    renderAt('/review-queue/01HX73TESTREQUEST000000000A');
+    expect(screen.getByRole('heading', { level: 1, name: 'Staged write' })).toBeDefined();
   });
 
   it('resolves /people → PeopleListView (renders the People h2 heading)', () => {

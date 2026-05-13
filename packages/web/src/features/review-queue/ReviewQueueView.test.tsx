@@ -1,0 +1,189 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
+import { ReviewQueueView } from './ReviewQueueView';
+import { useReviewQueueFilterStore } from './use-review-queue-filter-store';
+
+/**
+ * Story 7.3 — ReviewQueueView happy path + empty state + URL ↔ store sync.
+ */
+
+function jsonResponse(body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json',
+      'x-request-id': '01HX73ROUTE0000000000000000',
+      ...headers,
+    },
+  });
+}
+
+// Story 7.3 review patch P10: a fetch-mock factory that returns a fresh
+// `Response` per call. `mockResolvedValue` reuses the same Response, which
+// breaks once any consumer reads `.body` / `.json()` (Response bodies are
+// one-shot streams).
+function fetchMockForBody(body: unknown, headers: Record<string, string> = {}) {
+  return vi.fn(() => Promise.resolve(jsonResponse(body, headers))) as unknown as typeof fetch;
+}
+
+// Story 7.3 review patch P16: location probe used to assert browser URL
+// updates (not just outgoing API URLs).
+function LocationProbe({ onChange }: { onChange: (search: string) => void }) {
+  const loc = useLocation();
+  onChange(loc.search);
+  return null;
+}
+
+function renderViewAt(
+  initialUrl = '/review-queue',
+  onLocation?: (search: string) => void,
+) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <MemoryRouter initialEntries={[initialUrl]}>
+      <QueryClientProvider client={qc}>
+        <Routes>
+          <Route
+            path="/review-queue"
+            element={
+              <>
+                <ReviewQueueView />
+                {onLocation ? <LocationProbe onChange={onLocation} /> : null}
+              </>
+            }
+          />
+        </Routes>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('ReviewQueueView (Story 7.3)', () => {
+  beforeEach(() => {
+    useReviewQueueFilterStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders the heading, filter bar, and table with rows from the server', async () => {
+    globalThis.fetch = fetchMockForBody({
+      rows: [
+        {
+          request_id: '01HX73REQ00000000000000ROW1',
+          batch_id: '01HX73BATCH00000000000ROW1A',
+          status: 'proposed',
+          proposed_by_agent: 'claude-sonnet-4-7@2026-04-30/research-v1',
+          proposed_at: '2026-05-13T12:00:00.000Z',
+          target_entity: 'S-01HX73SRC0000000000000ROW1',
+          operation: 'create_source',
+          file_path: 'staging/2026-05-13/01HX73REQ00000000000000ROW1.md',
+          surety: null,
+        },
+      ],
+      total: 1,
+    });
+
+    renderViewAt();
+    expect(screen.getByRole('heading', { level: 1, name: 'Review queue' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: /review queue filters/i })).toBeTruthy();
+    // Wait for the row to render.
+    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    // Story 7.3 review patch P13: scope the 'proposed' assertion to the
+    // data row — the filter bar chip also reads "proposed", so an
+    // unscoped getAllByText is over-permissive.
+    const row = screen.getByText('create_source').closest('tr');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText('proposed')).toBeTruthy();
+  });
+
+  it('shows the empty state when zero rows match', async () => {
+    globalThis.fetch = fetchMockForBody({ rows: [], total: 0 });
+    renderViewAt();
+    await waitFor(() =>
+      expect(screen.getByText(/No staged writes match these filters/i)).toBeTruthy(),
+    );
+    // "Clear all filters" button visible.
+    expect(screen.getByRole('button', { name: /clear all filters/i })).toBeTruthy();
+  });
+
+  it('hydrates the filter store from the URL query string on mount', async () => {
+    globalThis.fetch = fetchMockForBody({ rows: [], total: 0 });
+    renderViewAt('/review-queue?status=approved&entity_type=source&surety=high');
+    await waitFor(() => {
+      const filter = useReviewQueueFilterStore.getState().filter;
+      expect(filter.status).toEqual(['approved']);
+      expect(filter.entityType).toBe('source');
+      expect(filter.surety).toBe('high');
+    });
+  });
+
+  it('serializes filter changes to the API URL AND the browser URL (P16)', async () => {
+    const fetchSpy = vi.fn(() =>
+      Promise.resolve(jsonResponse({ rows: [], total: 0 })),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    let lastSearch = '';
+    renderViewAt('/review-queue', (s) => {
+      lastSearch = s;
+    });
+    // Wait for the initial fetch to settle.
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+    // Programmatically flip the store — simulates the filter bar firing
+    // a setter. The query key is the filter object, so a re-fetch should
+    // follow.
+    fetchSpy.mockClear();
+    useReviewQueueFilterStore.getState().setEntityType('source');
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    const lastUrl = String(fetchSpy.mock.calls.at(-1)?.[0] ?? '');
+    expect(lastUrl).toContain('entity_type=source');
+    // P16: also verify the *browser* URL got the new param.
+    await waitFor(() => expect(lastSearch).toContain('entity_type=source'));
+  });
+
+  it('renders a ProblemDetailsDisplay on fetch error', async () => {
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            type: 'https://ancestry-manager.dev/errors/internal',
+            title: 'Server failure',
+            status: 500,
+            detail: 'something went wrong',
+            instance: 'request:01HX73ERR0000000000000000A',
+          }),
+          {
+            status: 500,
+            headers: {
+              'content-type': 'application/problem+json',
+              'x-request-id': '01HX73ERR0000000000000000A',
+            },
+          },
+        ),
+      ),
+    ) as unknown as typeof fetch;
+    renderViewAt();
+    await waitFor(() => expect(screen.getByText('Server failure')).toBeTruthy());
+  });
+
+  it('initializes page from ?page=N in URL (P4)', async () => {
+    const fetchSpy = vi.fn(() =>
+      Promise.resolve(jsonResponse({ rows: [], total: 250 })),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    renderViewAt('/review-queue?page=3');
+    // Page 3 with PAGE_SIZE=50 means offset=100. Wait for the fetch
+    // that uses that offset (the URL→store sync may issue an offset=0
+    // request first before hydrating page).
+    await waitFor(() => {
+      const urls = fetchSpy.mock.calls.map((c) => String(c[0] ?? ''));
+      expect(urls.some((u) => u.includes('offset=100'))).toBe(true);
+    });
+  });
+});

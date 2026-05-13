@@ -7,6 +7,7 @@ import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { serializeStagingFile } from './serialize.js';
 import { loadStagingFile } from './load-staging-file.js';
+import { extractSuretyFromPayload } from './stage.js';
 import {
   proposedByAgentString,
   validateRequestId,
@@ -138,6 +139,8 @@ export async function reject(
         target_entity: target,
         operation,
         file_path: loaded.relativePath,
+        // Story 7.3: preserve surety across status flips.
+        surety: extractSuretyFromPayload(loaded.frontmatter.payload),
       });
       return {
         stagedRequestId: args.stagedRequestId,

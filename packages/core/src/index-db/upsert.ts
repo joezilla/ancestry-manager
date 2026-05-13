@@ -95,18 +95,62 @@ function replaceTags(idx: IndexDatabase, entityId: string, tags: string[]): void
   }
 }
 
+// Story 6.4 review P1: an entity ID prefix anchored at the start of the
+// id string. Used to filter raw subject_refs / target_source_id ids for
+// shape-validity before indexing them as explicit backlinks.
+const ENTITY_ID_RE = /^[A-Z]+-[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/**
+ * Story 6.4 review P1: gather explicit backlink targets from a Source's
+ * `frontmatter.evidence[]` array. Each evidence entry's `subject_refs`
+ * is a list of Person/Source/Artifact/etc. ids that the claim is about —
+ * these ARE explicit backlinks from the Source to each subject, even
+ * though they don't appear as `[[type:ID]]` syntax in the markdown body.
+ *
+ * Without this, the user-visible "promote tag-match → approve Evidence"
+ * flow never produced an explicit backlink row, and the originating
+ * tag_match row stayed visible forever (compounded by the user being able
+ * to re-promote indefinitely).
+ */
+function collectEvidenceSubjectRefs(fm: FrontmatterBase, out: Set<string>): void {
+  // Cast through unknown — `evidence` is a Source-only field, not on
+  // FrontmatterBase. Defensive checks: ignore non-arrays, ignore non-object
+  // entries, ignore malformed subject_refs entries.
+  const fmAny = fm as unknown as { evidence?: unknown };
+  if (!Array.isArray(fmAny.evidence)) return;
+  for (const ev of fmAny.evidence) {
+    if (ev === null || typeof ev !== 'object') continue;
+    const refs = (ev as { subject_refs?: unknown }).subject_refs;
+    if (!Array.isArray(refs)) continue;
+    for (const r of refs) {
+      if (typeof r === 'string' && ENTITY_ID_RE.test(r)) {
+        out.add(r);
+      }
+    }
+  }
+}
+
 /**
  * Recompute backlinks for an entity:
  *   - 'explicit' links from `[[type:ID]]` syntax in the body
- *   - 'tag_match' links from shared tags will be added by a later
- *     index-time pass (Story 6.4 / 8.4); this upsert handles only explicit
- *     refs for now.
+ *   - 'explicit' links from Source `frontmatter.evidence[].subject_refs`
+ *     (Story 6.4 review P1) — Evidence ties a Source to a Person/etc.
+ *     even when the markdown body has no `[[person:P-...]]` ref. Without
+ *     this, approving a promoted Evidence wouldn't suppress the
+ *     originating tag_match row, breaking 6.4's promote → row-vanishes
+ *     contract.
+ *   - 'tag_match' links are NOT stored — Story 6.4 computes them at query
+ *     time via UNION/JOIN in `getBacklinks` / `getBacklinksWithDisplayNames`.
+ *     Storing them would create a write-amplification problem (every tag
+ *     change rewrites N rows for every other tagged entity) and a stale-
+ *     state class of bugs. Reads are cheap enough at personal-corpus scale
+ *     that query-time computation wins.
  */
 function replaceBacklinks(
   idx: IndexDatabase,
   sourceId: string,
   body: string,
-  _fm: FrontmatterBase,
+  fm: FrontmatterBase,
 ): void {
   idx.db
     .prepare('DELETE FROM entity_backlinks WHERE source_id = ? AND link_kind = ?')
@@ -123,6 +167,10 @@ function replaceBacklinks(
     if (!targetId || targetId === sourceId) continue; // Skip self-refs
     targets.add(targetId);
   }
+
+  // Story 6.4 review P1: also harvest evidence.subject_refs for Sources.
+  collectEvidenceSubjectRefs(fm, targets);
+  targets.delete(sourceId); // Defensive self-skip after the merge.
 
   if (targets.size === 0) return;
   const insert = idx.db.prepare(

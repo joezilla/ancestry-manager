@@ -424,6 +424,17 @@ export interface Backlink {
    * `EntityLink` can render friendly names without N+1 fetches.
    */
   display_name: string | null;
+  /**
+   * Story 6.4: tag_match rows only — the source's full tag set (sorted).
+   * Empty array on `'explicit'` rows.
+   */
+  source_tags: string[];
+  /**
+   * Story 6.4: tag_match rows only — the intersection of the source's tags
+   * with the target entity's tags (categories excluded). Empty on
+   * `'explicit'` rows.
+   */
+  matched_tags: string[];
 }
 
 export interface BacklinksResponse {

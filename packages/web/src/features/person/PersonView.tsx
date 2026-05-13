@@ -61,6 +61,9 @@ export function PersonView() {
           backlinks={backlinksQuery.data?.data.backlinks}
           isLoading={backlinksQuery.isLoading}
           error={backlinksQuery.error}
+          targetId={id}
+          targetType="person"
+          targetDisplayName={person?.display_name ?? null}
         />
       </Box>
     </Box>

@@ -256,18 +256,63 @@ function orderClause(order: QueryOrderBy): string {
 }
 
 /**
+ * Story 6.4 — tags prefixed with `category:` are Categories (FR35), which are
+ * cross-cutting and would produce noisy tag-match backlinks ("every Person in
+ * category X tag-matches every Source in category X"). Excluded from
+ * tag-match computation.
+ *
+ * SQLite's `LIKE` is ASCII case-INSENSITIVE by default, so `Category:foo`
+ * and `CATEGORY:foo` are also excluded — intentional, since users may
+ * capitalize tag prefixes inconsistently. (Story 6.4 review P8 corrected
+ * an earlier comment that mistakenly claimed case-sensitive behavior.)
+ *
+ * The constant is anchored on `t1.tag` (the source side) — the JOIN already
+ * enforces `t1.tag = t2.tag`, so filtering one side suffices.
+ */
+const TAG_MATCH_CATEGORY_EXCLUSION = "t1.tag NOT LIKE 'category:%'";
+
+/**
  * Return all entities that reference the given entity via explicit
  * `[[type:ID]]` syntax or tag-match.
+ *
+ * Story 6.4: tag_match rows are computed at query time by intersecting
+ * `entity_tags` on the target side with `entity_tags` on every other side
+ * (minus self, minus rows already covered by an explicit backlink). The
+ * `'tag_match'` slot in `entity_backlinks` is never written.
  */
 export function getBacklinks(
   idx: IndexDatabase,
   targetId: string,
 ): Array<{ sourceId: string; linkKind: 'explicit' | 'tag_match' }> {
   return idx.db
-    .prepare<[string], { source_id: string; link_kind: 'explicit' | 'tag_match' }>(
-      'SELECT source_id, link_kind FROM entity_backlinks WHERE target_id = ? ORDER BY source_id',
+    .prepare<
+      [string, string, string, string],
+      { source_id: string; link_kind: 'explicit' | 'tag_match' }
+    >(
+      // P5 review patch: filter the first UNION half on `link_kind =
+      // 'explicit'` defensively. The schema PK allows tag_match rows in
+      // entity_backlinks; no code path writes them today (tag_match is
+      // computed via the second UNION half), but if any ever appears
+      // (manual insert, future migration, debug) it would surface twice
+      // — once stored, once computed — and the SPA's composite key
+      // `${source_id}|${link_kind}` would collide.
+      `SELECT source_id, link_kind FROM entity_backlinks
+        WHERE target_id = ? AND link_kind = 'explicit'
+       UNION ALL
+       SELECT DISTINCT t1.entity_id AS source_id, 'tag_match' AS link_kind
+         FROM entity_tags t1
+         JOIN entity_tags t2 ON t1.tag = t2.tag AND ${TAG_MATCH_CATEGORY_EXCLUSION}
+        WHERE t2.entity_id = ?
+          AND t1.entity_id <> ?
+          AND NOT EXISTS (
+            SELECT 1 FROM entity_backlinks b2
+             WHERE b2.source_id = t1.entity_id
+               AND b2.target_id = ?
+               AND b2.link_kind = 'explicit'
+          )
+        ORDER BY link_kind, source_id`,
     )
-    .all(targetId)
+    .all(targetId, targetId, targetId, targetId)
     .map((r) => ({ sourceId: r.source_id, linkKind: r.link_kind }));
 }
 
@@ -280,32 +325,130 @@ export function getBacklinks(
  *
  * Used by `GET /api/get_backlinks` (Story 2.4) to power the `EntityLink`
  * primitive's friendly-name rendering.
+ *
+ * Story 6.4 additions on tag_match rows:
+ *   - `sourceTags`: the source's full tag set (used by the SPA's promote-
+ *     to-Evidence dialog).
+ *   - `matchedTags`: the intersection (categories excluded) — the tags that
+ *     caused this tag-match. Server-computed so the dialog renders honest
+ *     "Matched on tag(s): …" copy even if the Person's tag set has rotated
+ *     between page load and dialog open.
+ * Both fields are empty on `'explicit'` rows.
  */
 export function getBacklinksWithDisplayNames(
   idx: IndexDatabase,
   targetId: string,
-): Array<{ sourceId: string; linkKind: 'explicit' | 'tag_match'; displayName: string | null }> {
+): Array<{
+  sourceId: string;
+  linkKind: 'explicit' | 'tag_match';
+  displayName: string | null;
+  sourceTags: string[];
+  matchedTags: string[];
+}> {
+  // Explicit rows: tag fields don't apply, so they ship empty.
+  // Tag-match rows: aggregate the source's full tag set + the intersection
+  // with the target's tags. The intersection is computed in two joins —
+  // one to confirm shared tags exist (filters source candidates), a second
+  // pass via json_group_array to materialize the *list* of shared tags.
+  // Categories are excluded from the matching, but a source's full tags
+  // list still includes them (so the SPA can render the canonical tag set).
   return idx.db
     .prepare<
-      [string],
+      [string, string, string, string, string],
       {
         source_id: string;
         link_kind: 'explicit' | 'tag_match';
         display_name: string | null;
+        source_tags_json: string | null;
+        matched_tags_json: string | null;
       }
     >(
-      `SELECT b.source_id, b.link_kind, e.display_name
+      // P5 review patch: filter the first UNION half on `link_kind =
+      // 'explicit'` (see getBacklinks comment for rationale).
+      `SELECT
+           b.source_id,
+           b.link_kind,
+           e.display_name,
+           NULL AS source_tags_json,
+           NULL AS matched_tags_json
          FROM entity_backlinks b
          LEFT JOIN entities e ON b.source_id = e.id
-        WHERE b.target_id = ?
-        ORDER BY b.source_id`,
+        WHERE b.target_id = ? AND b.link_kind = 'explicit'
+       UNION ALL
+       SELECT
+           src.entity_id AS source_id,
+           'tag_match' AS link_kind,
+           e.display_name,
+           (
+             SELECT json_group_array(tag)
+               FROM (
+                 SELECT tag FROM entity_tags
+                  WHERE entity_id = src.entity_id
+                  ORDER BY tag
+               )
+           ) AS source_tags_json,
+           (
+             SELECT json_group_array(tag)
+               FROM (
+                 SELECT DISTINCT t1.tag
+                   FROM entity_tags t1
+                   JOIN entity_tags t2 ON t1.tag = t2.tag
+                  WHERE t1.entity_id = src.entity_id
+                    AND t2.entity_id = ?
+                    AND ${TAG_MATCH_CATEGORY_EXCLUSION}
+                  ORDER BY t1.tag
+               )
+           ) AS matched_tags_json
+         FROM (
+           SELECT DISTINCT t1.entity_id
+             FROM entity_tags t1
+             JOIN entity_tags t2 ON t1.tag = t2.tag AND ${TAG_MATCH_CATEGORY_EXCLUSION}
+            WHERE t2.entity_id = ?
+              AND t1.entity_id <> ?
+              AND NOT EXISTS (
+                SELECT 1 FROM entity_backlinks b2
+                 WHERE b2.source_id = t1.entity_id
+                   AND b2.target_id = ?
+                   AND b2.link_kind = 'explicit'
+              )
+         ) AS src
+         LEFT JOIN entities e ON src.entity_id = e.id
+        ORDER BY link_kind, source_id`,
     )
-    .all(targetId)
+    // Five `?` placeholders, all bound to targetId:
+    //   1. explicit-rows WHERE target_id
+    //   2. matched_tags subquery: t2.entity_id
+    //   3. outer src subquery: t2.entity_id
+    //   4. outer src subquery: t1.entity_id <> ? (self-skip)
+    //   5. outer src subquery NOT EXISTS: b2.target_id
+    .all(targetId, targetId, targetId, targetId, targetId)
     .map((r) => ({
       sourceId: r.source_id,
       linkKind: r.link_kind,
       displayName: r.display_name,
+      // P9 review patch: defensive JSON parsing. `json_group_array` over
+      // an empty subquery returns the literal `'[]'` (parses fine), but
+      // a future SQLite build without JSON1 — or a corrupted tag value
+      // breaking the aggregate's escaping — would otherwise take out the
+      // entire endpoint with an unhandled throw. Default to `[]` and keep
+      // going. Mirrors the `decodeRow` pattern elsewhere in this file.
+      sourceTags: parseTagListJsonSafe(r.source_tags_json),
+      matchedTags: parseTagListJsonSafe(r.matched_tags_json),
     }));
+}
+
+/**
+ * Story 6.4 review P9: defensive JSON-array parse. Returns `[]` for null,
+ * empty string, or malformed JSON. Never throws.
+ */
+function parseTagListJsonSafe(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as string[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**

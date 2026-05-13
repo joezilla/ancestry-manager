@@ -1,5 +1,9 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { newRequestId, validateBatchId } from '@ancestry-manager/core';
+import {
+  getProcessedRequestRow,
+  newRequestId,
+  validateBatchId,
+} from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { stageOperation } from '../operations/execute.js';
@@ -60,6 +64,15 @@ export function registerWriteRoute(
     // Strip server-extension fields before handing to the operation.
     const args = body ? omit(body, ['_batch_id', '_provenance']) : {};
 
+    // Story 7.2: detect idempotent replays. If this request_id was
+    // already processed, `stageOperation` short-circuits (no counter
+    // bump, no event publish, returns the original response shape).
+    // Set `x-replayed: true` so the AI peer can detect dedup without
+    // parsing the body. Probe the processed_requests row BEFORE the
+    // call so we know with certainty whether the stage is a replay.
+    const priorRow = getProcessedRequestRow(ctx.index, request.requestId);
+    const isReplay = priorRow !== null;
+
     const result = await stageOperation({
       ctx,
       op,
@@ -71,6 +84,18 @@ export function registerWriteRoute(
     if (isProblemDetails(result)) {
       sendProblem(reply, result);
       return;
+    }
+    if (isReplay) {
+      reply.header('x-replayed', 'true');
+      request.log.info(
+        {
+          msg: 'idempotent_replay',
+          request_id: request.requestId,
+          original_processed_at: priorRow?.processed_at,
+          operation: opName,
+        },
+        'idempotent_replay',
+      );
     }
     return result;
   });

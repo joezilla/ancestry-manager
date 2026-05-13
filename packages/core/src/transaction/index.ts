@@ -6,6 +6,7 @@ export {
 } from './with-transaction.js';
 export {
   getProcessedRequest,
+  getProcessedRequestRow,
   recordProcessedRequest,
   type ProcessedRequestRow,
 } from './idempotency.js';

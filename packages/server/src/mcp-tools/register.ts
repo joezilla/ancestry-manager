@@ -26,7 +26,15 @@ import {
   parseApproveArgs,
   parseRejectArgs,
 } from '../operations/approve.js';
-import { newRequestId, validateBatchId } from '@ancestry-manager/core';
+import {
+  executeEndBatch,
+  executeListBatches,
+  executeStartBatch,
+  parseEndBatchArgs,
+  parseListBatchesArgs,
+  parseStartBatchArgs,
+} from '../operations/batch-lifecycle.js';
+import { DuplicateBatchError, newRequestId, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -95,6 +103,34 @@ const READ_TOOL_DEFS: Array<{
         },
         batch_id: { type: 'string' },
         target_entity: { type: 'string' },
+        // Story 7.3 — three new filters powering the review-queue page.
+        proposed_by_agent: { type: 'string', description: 'Substring match on the proposed_by_agent string.' },
+        entity_type: {
+          type: 'string',
+          enum: ['person', 'source', 'artifact', 'place', 'event'],
+          description: 'Filters by target_entity ID prefix.',
+        },
+        surety: {
+          type: 'string',
+          enum: ['negligible', 'low', 'medium', 'high'],
+          description: 'Exact match on the denormalized surety column. Only matches rows whose payload had a surety field.',
+        },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+  },
+  // Story 7.1 — read-only `list_batches`. start_batch + end_batch are in
+  // LIFECYCLE_TOOL_DEFS (write-ish — require AI provenance).
+  {
+    name: 'list_batches',
+    description:
+      'List AI-peer batches. Filter by status (open / closed / all). Returns paginated batch metadata for the review queue UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['open', 'closed', 'all'] },
         limit: { type: 'integer', minimum: 1, maximum: 500 },
         offset: { type: 'integer', minimum: 0 },
       },
@@ -167,6 +203,46 @@ const STAGING_TOOL_DEFS: Array<{
 ];
 
 /**
+ * Story 7.1 — batch lifecycle tools. `start_batch` and `end_batch` REQUIRE
+ * the `_provenance` envelope per Top-10 Rule 2 (write-ish: they mutate the
+ * `batches` table). `list_batches` is in READ_TOOL_DEFS — no provenance.
+ */
+const LIFECYCLE_TOOL_DEFS: Array<{
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}> = [
+  {
+    name: 'start_batch',
+    description:
+      'Open a new AI-peer batch. Returns a `batch_id` that subsequent write tool calls can pass as `_batch_id` to group their staged writes together. Close the batch with `end_batch` when done.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        description: { type: 'string', maxLength: 500 },
+        _provenance: PROVENANCE_SCHEMA,
+      },
+      required: ['_provenance'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'end_batch',
+    description:
+      'Close an open batch. After end_batch, no further write tool calls may stage against this batch_id (409 if attempted). Returns the final `total_writes` count.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        batch_id: { type: 'string', pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' },
+        _provenance: PROVENANCE_SCHEMA,
+      },
+      required: ['batch_id', '_provenance'],
+      additionalProperties: false,
+    },
+  },
+];
+
+/**
  * Register the 10-tool surface on a raw MCP `Server` (not McpServer).
  *
  * The raw Server class lets us set `setRequestHandler(CallToolRequestSchema, ...)`
@@ -188,7 +264,12 @@ export function registerAllTools(
   }));
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [...READ_TOOL_DEFS, ...writeTools, ...STAGING_TOOL_DEFS],
+    tools: [
+      ...READ_TOOL_DEFS,
+      ...writeTools,
+      ...STAGING_TOOL_DEFS,
+      ...LIFECYCLE_TOOL_DEFS,
+    ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -248,6 +329,12 @@ async function dispatchTool(
       return executeSearch(ctx, requestId, args);
     case 'list_staged_writes':
       return executeListStagedWrites(ctx, requestId, args);
+    case 'list_batches': {
+      // Story 7.1: read tool, no provenance required.
+      const parsed = parseListBatchesArgs(args, requestId);
+      if (isProblemDetails(parsed)) return parsed;
+      return executeListBatches(ctx, parsed);
+    }
   }
 
   // Staging tools — human-initiated, no provenance envelope.
@@ -260,6 +347,39 @@ async function dispatchTool(
     const parsed = parseRejectArgs(args, requestId);
     if (isProblemDetails(parsed)) return parsed;
     return executeRejectStagedWrite(ctx, requestId, parsed);
+  }
+
+  // Story 7.1 — batch lifecycle tools. Require `_provenance` envelope.
+  if (name === 'start_batch') {
+    const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+    if (isProblemDetails(envelope)) return envelope;
+    const stripped = omitMcpExtensions(args);
+    const parsed = parseStartBatchArgs(stripped, requestId);
+    if (isProblemDetails(parsed)) return parsed;
+    // P6 review patch: map DuplicateBatchError to a problem-details
+    // 409. Symmetric with the HTTP route.
+    try {
+      return executeStartBatch(ctx, parsed, envelope as ProvenanceEnvelope);
+    } catch (err) {
+      if (err instanceof DuplicateBatchError) {
+        return {
+          type: 'https://ancestry-manager.dev/errors/conflict',
+          title: 'Duplicate batch_id',
+          status: 409,
+          detail: `start_batch: a batch with id ${err.batchId} already exists`,
+          instance: `request:${requestId}`,
+        } satisfies ProblemDetails;
+      }
+      throw err;
+    }
+  }
+  if (name === 'end_batch') {
+    const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+    if (isProblemDetails(envelope)) return envelope;
+    const stripped = omitMcpExtensions(args);
+    const parsed = parseEndBatchArgs(stripped, requestId);
+    if (isProblemDetails(parsed)) return parsed;
+    return executeEndBatch(ctx, requestId, parsed);
   }
 
   // Write tools — registry-driven; require AI provenance.

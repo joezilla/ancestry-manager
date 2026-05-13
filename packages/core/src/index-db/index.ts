@@ -20,3 +20,16 @@ export {
   upsertStagedWriteRow,
   type StagedWriteRow,
 } from './staged-writes.js';
+export {
+  clearBatches,
+  createBatch,
+  DuplicateBatchError,
+  finishBatch,
+  getBatch,
+  incrementBatchWriteCount,
+  listBatches,
+  type BatchRow,
+  type CreateBatchArgs,
+  type ListBatchesArgs,
+  type ListBatchesResult,
+} from './batches.js';

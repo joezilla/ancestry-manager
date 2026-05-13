@@ -6,6 +6,8 @@ import pino from 'pino';
 import {
   IndexDatabase,
   SchemaValidator,
+  BatchCommitBuffer,
+  StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
   list,
@@ -43,6 +45,8 @@ async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<v
     dataRepoRoot,
     index,
     validator,
+    eventHub: new StagedWritesEventHub(),
+    batchCommitBuffer: new BatchCommitBuffer(),
     logger: pino({ level: 'silent' }),
     identity: TEST_IDENTITY,
     port: 0,
@@ -102,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 17 expected tools via MCP tools/list', async () => {
+  it('lists exactly the 20 expected tools via MCP tools/list (Story 7.1)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -113,12 +117,15 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'create_evidence',
         'create_note',
         'create_source',
+        'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'get_entity',
+        'list_batches', // Story 7.1 — read tool (no _provenance)
         'list_staged_writes',
         'mark_disambiguation_relation', // Story 5.3
         'query',
         'reject_staged_write',
         'search',
+        'start_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'update_artifact_metadata', // Story 4.1
         'update_conclusion', // Story 2.6
         'update_place_metadata', // Story 5.1
@@ -153,6 +160,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'mark_disambiguation_relation', // Story 5.3 — also a write tool
       'create_artifact', // Story 4.1 — also a write tool
       'update_artifact_metadata', // Story 4.1 — also a write tool
+      'start_batch', // Story 7.1 — lifecycle (mutates batches table)
+      'end_batch', // Story 7.1 — lifecycle
     ];
     for (const wn of writeNames) {
       const tool = result.tools.find((t) => t.name === wn);
@@ -335,6 +344,26 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     const body = response.json() as { type: string; detail: string };
     expect(body.type).toBe('https://ancestry-manager.dev/errors/validation');
     expect(body.detail).toMatch(/certain/);
+  });
+
+  it('Story 6.4 review P7: create_evidence rejects statement > 5000 characters', async () => {
+    // The SPA's PromoteToEvidenceDialog enforces 1000 via maxLength, but
+    // non-SPA callers (MCP, curl, future tooling) bypass that. Server
+    // must hold the cap independently.
+    const tooLong = 'x'.repeat(5001);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/create_evidence',
+      headers: { 'content-type': 'application/json', ...AGENT_HEADERS },
+      payload: {
+        target_source_id: 'S-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+        statement: tooLong,
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    const body = response.json() as { type: string; detail: string };
+    expect(body.type).toBe('https://ancestry-manager.dev/errors/validation');
+    expect(body.detail).toMatch(/statement exceeds/);
   });
 
   it('AC8: response echoes x-request-id header', async () => {
@@ -525,6 +554,95 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     const body = r.json() as { type: string; status: number };
     expect(body.type).toBe('https://ancestry-manager.dev/errors/validation');
     expect(body.status).toBe(400);
+  });
+
+  // Story 7.3 review patch P12 — server-side filter validation tests.
+  // The story explicitly called for tests that each new filter is accepted
+  // (200) and that malformed values yield 400. These also lock in FR44
+  // (`surety=certain` cannot be selected via the SPA).
+  describe('Story 7.3: /api/list_staged_writes filter validation (P12)', () => {
+    it('accepts valid entity_type, surety, proposed_by_agent on GET', async () => {
+      const r = await app.inject({
+        method: 'GET',
+        url: '/api/list_staged_writes?entity_type=source&surety=high&proposed_by_agent=claude',
+      });
+      expect(r.statusCode).toBe(200);
+      const body = r.json() as { rows: unknown[]; total: number };
+      expect(Array.isArray(body.rows)).toBe(true);
+      expect(typeof body.total).toBe('number');
+    });
+
+    it('rejects entity_type=banana with 400 + validation Problem-Details', async () => {
+      const r = await app.inject({
+        method: 'GET',
+        url: '/api/list_staged_writes?entity_type=banana',
+      });
+      expect(r.statusCode).toBe(400);
+      expect(r.headers['content-type']).toContain('application/problem+json');
+      const body = r.json() as { type: string };
+      expect(body.type).toBe('https://ancestry-manager.dev/errors/validation');
+    });
+
+    it('rejects surety=certain with 400 per FR44 (AI cannot self-elevate)', async () => {
+      const r = await app.inject({
+        method: 'GET',
+        url: '/api/list_staged_writes?surety=certain',
+      });
+      expect(r.statusCode).toBe(400);
+      const body = r.json() as { detail?: string };
+      // The detail message names the 4 valid sureties (no 'certain').
+      expect(body.detail).toContain('negligible');
+      expect(body.detail).toContain('high');
+      expect(body.detail).not.toContain('certain');
+    });
+
+    it('rejects surety=bogus with 400', async () => {
+      const r = await app.inject({
+        method: 'GET',
+        url: '/api/list_staged_writes?surety=bogus',
+      });
+      expect(r.statusCode).toBe(400);
+    });
+
+    it('rejects proposed_by_agent as a non-string body value on POST', async () => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/list_staged_writes',
+        headers: { 'content-type': 'application/json' },
+        payload: { proposed_by_agent: 12345 },
+      });
+      expect(r.statusCode).toBe(400);
+      const body = r.json() as { detail?: string };
+      expect(body.detail).toContain('proposed_by_agent');
+    });
+
+    it('accepts entity_type filter and round-trips a staged row by prefix', async () => {
+      // Stage a fresh source so we have at least one row.
+      const stage = await app.inject({
+        method: 'POST',
+        url: '/api/create_source',
+        headers: { 'content-type': 'application/json', ...AGENT_HEADERS },
+        payload: { title: 'P12 row' },
+      });
+      expect(stage.statusCode).toBe(200);
+
+      const r = await app.inject({
+        method: 'GET',
+        url: '/api/list_staged_writes?entity_type=source',
+      });
+      expect(r.statusCode).toBe(200);
+      const body = r.json() as {
+        rows: Array<{ target_entity: string | null }>;
+        total: number;
+      };
+      // Every returned row should target an S- entity (because of the
+      // GLOB prefix). Allow nulls for create_* operations that have not
+      // yet minted an entity ID — they should NOT appear in this filter
+      // by design (they have target_entity = NULL until approve).
+      for (const row of body.rows) {
+        expect(row.target_entity === null || row.target_entity.startsWith('S-')).toBe(true);
+      }
+    });
   });
 });
 

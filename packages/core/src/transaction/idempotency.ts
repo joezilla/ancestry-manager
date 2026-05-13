@@ -37,6 +37,23 @@ export function getProcessedRequest(
 }
 
 /**
+ * Story 7.2: same lookup but returns the row metadata too (no JSON parse).
+ * Used by the `onReplay` observability hook in `withTransaction` to
+ * surface `processed_at` to the caller without doing a second SELECT.
+ */
+export function getProcessedRequestRow(
+  idx: IndexDatabase,
+  requestId: string,
+): ProcessedRequestRow | null {
+  const row = idx.db
+    .prepare<[string], ProcessedRequestRow>(
+      'SELECT * FROM processed_requests WHERE request_id = ?',
+    )
+    .get(requestId);
+  return row ?? null;
+}
+
+/**
  * Record a processed request. Called at the end of every successful
  * withTransaction() invocation. Trims old entries when above the cap.
  */

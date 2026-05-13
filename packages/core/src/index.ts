@@ -35,6 +35,14 @@ export * from './staging/index.js';
 // === Story 5.3 ===
 export * from './slug/index.js';
 
+// === Story 7.1 ===
+export {
+  StagedWritesEventHub,
+  type StagedWriteEvent,
+  type StagedWriteEventListener,
+  type StagedWritesEventHubOptions,
+} from './events/staged-writes-hub.js';
+
 export type {
   FrontmatterBase,
   Provenance,

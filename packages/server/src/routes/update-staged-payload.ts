@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  extractSuretyFromPayload,
   loadStagingFile,
   serializeStagingFile,
   upsertStagedWriteRow,
@@ -288,6 +289,9 @@ export function registerUpdateStagedPayloadRoute(
         target_entity: loaded.rowTargetEntity,
         operation: loaded.rowOperation,
         file_path: loaded.relativePath,
+        // Story 7.3: re-extract surety from the patched payload — caller
+        // could have updated surety via the staged-payload mutation path.
+        surety: extractSuretyFromPayload(nextPayload),
       });
 
       if (parsed.batch_id !== undefined) {

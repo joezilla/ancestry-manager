@@ -2,6 +2,18 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of Story 7.3 (2026-05-13)
+
+- **D1: Convert review-queue filter store to provider-scoped (not module-singleton).** Today's tests `.reset()` in `beforeEach` so isolation works, but the pattern is one missed reset away from intermittent failure, and a second `<ReviewQueueView>` mounted elsewhere (sidebar badge, side-by-side queues in v0.2) would share state. Use Zustand's `createStore` + React Context provider. Source: Blind Hunter #7, Edge Case Hunter #6.
+- **D2: AC2 autocomplete + `list_batches` integration for Batch ID and AI peer fields.** Spec called for MUI `<Autocomplete>` with suggestions from the existing `list_batches` MCP tool (Story 7.1). v1.0 ships plain TextField with 300ms-debounced free-text. Bigger UX work; revisit for v0.5+ once review-queue usage patterns are observed. Source: Acceptance Auditor #1 / AC2.
+- **D3: `applyAdditiveMigrations` not transactional.** Today's migrations (`source_type`, `surety`) are independently idempotent so partial-state failure is recoverable. Introduce `schema_version` table or per-migration SAVEPOINT when migration count reaches 3+. Source: Edge Case Hunter #11.
+- **D4: `relativeTime` injectable `now()` for test determinism.** No current test asserts exact relative-time text. Inject when a text-assertion lands. Also consider `useMemo` to snapshot `Date.now()` once per render instead of 50× for a 50-row table. Source: Edge Case Hunter #10.
+- **D5: GET `?status[]=` array-syntax silently no-ops.** SPA uses comma-joined `?status=a,b` correctly; only third-party MCP/HTTP clients using axios with `arrayFormat: 'brackets'` would hit this. Document the canonical wire format in the route's OpenAPI when published. Source: Edge Case Hunter #12.
+- **D6: Per-filter clear affordances.** AC2 requested a per-filter clear button; v1.0 ships top-level "Clear all" + chip toggles + 'any' dropdown values which substitute functionally. Add per-filter ✕ icons when the SPA grows to ≥7 filters. Source: Acceptance Auditor #2 / AC2.
+- **D7: AC1 row-ordering assertion in `ReviewQueueTable.test.tsx`.** Server orders by `proposed_at DESC, request_id DESC`; test asserts row presence but not order. Coverage gap, no functional defect. Source: Acceptance Auditor #10 / AC1.
+- **D8: NFR7 500-row perf spot-check.** Spec explicitly permitted deferral; no current performance evidence. Add when bulk-staging workflows (Epic 8 search results, Story 7.5 bulk accept) push row counts up. Source: Acceptance Auditor #11.
+- **D9: Subtle URL-shape change on first render.** Explicit `/review-queue?status=proposed` (the URL the user shared) becomes `/review-queue` post-hydration because the serializer omits the default. Cosmetic; the resulting view is identical. Fix: track an "explicit URL" flag and preserve when it matches default. Source: Acceptance Auditor #9 / AC3.
+
 ## Deferred from: code review of story 3-2-integrate-annotorious-for-image-region-annotation (2026-05-12)
 
 - **W1: Evidence-id existence check on claim attachments** — server validates `EVIDENCE_ID_PATTERN` grammar but doesn't verify the Evidence entity actually exists. Affects every claim-attached write path; Story 3.3 (region attachments) is the natural home for this fix.
@@ -215,3 +227,49 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **AC9 test gap: no test that `update_staged_payload` returns 409 when target is already-approved** — Route handles it (the conflictProblem branch) but no test exercises the post-approval mutation rejection path.
 - **AC9 test gap: no test asserting `updated`, `updated_by`, or `proposed_by` end up correct on disk after a bulk-tag update** — The auditability claim is currently untested.
 - **`updateStagedPayload` client args type lacks `_batch_id`** [packages/web/src/api/entities.ts] — Caller uses `as unknown as` to smuggle it in. Either declare it in the type or stop sending it.
+
+## Deferred from: code review of Story 6.4 (2026-05-12)
+
+- **D1: `matched_tags` subquery missing `t1.entity_id <> t2.entity_id` defense-in-depth predicate** [packages/core/src/index-db/query.ts] — Outer src filter already excludes the self case, so today this is dead. Adding the predicate is zero-cost defense if outer filter is ever refactored.
+- **D2: Tag normalization (trim, lowercase, NFC)** [packages/core/src/index-db/upsert.ts:replaceTags] — `'place:cologne'` and `'Place:Cologne'` don't tag-match. Separate story to add a normalizer at upsert-time (and migrate existing tag rows).
+- **D3: No LIMIT on tag_match join — popular tag could explode the BacklinksPanel** [query.ts + BacklinksPanel.tsx] — Personal-scale corpus today; cap at 200 + "showing 200 of N — refine tags" hint when it bites.
+- **D4: `deleteEntity` doesn't clean `entity_backlinks WHERE target_id = ?`** [packages/core/src/index-db/upsert.ts:deleteEntity] — Pre-existing; already in this file under earlier deferred-work entries.
+- **D5: Two-tab / cross-session double-Stage creates duplicate Evidence** — Server-side `(target_source_id, sorted-subject_refs)` uniqueness check is a separate story.
+- **D6: Rejected Evidence allows infinite re-promote** — UX choice; surface a "rejected previously" marker on tag_match rows whose (source, target) pair has a recent rejected staged-write. Defer to Epic 7's review queue surface.
+- **D7: Branded `SourceId`/`PersonId` types not threaded through dialog props** [PromoteToEvidenceDialog.tsx, BacklinksPanel.tsx] — Project-wide convention violation; consistent with existing `CreateEvidenceArgs` boundary which already accepts plain strings. Address as a sweep.
+- **D8: DISTINCT effectiveness untested** — Add a regression test for "source with 5 shared tags returns exactly 1 row" — guards against accidentally removing DISTINCT.
+- **D9: Performance check for 5k-entity / 50-tag corpus not performed** — Verification step from Task 1 elided; queue a synthetic-bench story when corpus scale grows.
+- **D10: MUI Select test fragile to MUI minor upgrades** [packages/web/src/features/person/PromoteToEvidenceDialog.test.tsx] — Migrate to `userEvent.selectOptions` on next MUI bump.
+- **D11: `DELETE FROM entity_fts` in rebuild test may not clear FTS5 segments** [packages/core/src/index-db/index.test.ts] — Currently works because virtual table is content-less; switch to `INSERT INTO entity_fts(entity_fts) VALUES('delete-all')` when FTS becomes load-bearing.
+- **D12: Surety dropdown cast `as ClaimSurety` bypasses runtime validation** [PromoteToEvidenceDialog.tsx] — Hardcoded MenuItem values make this safe today; refactor to typed const array on next option add.
+
+## Deferred from: code review of Story 7.1 (2026-05-13)
+
+- **D1: No secondary index on `batches`(started_at)** [packages/core/src/index-db/schema.sql] — Sub-millisecond at MVP scale. Add `idx_batches_started_at` + partial index on `finished_at IS NULL` when batch counts grow.
+- **D2: `StagedWritesEventHub.publish()` is synchronous — slow listener blocks write path** [packages/core/src/events/staged-writes-hub.ts] — Header comment claims slow listeners must not block, but publish is sync. Story 7.6's SSE listener should buffer; address there with a queue.
+- **D3: `subscribe()` on closed hub returns a silent no-op thunk** [packages/core/src/events/staged-writes-hub.ts] — Late-binding subscribers silently miss events. Story 7.6 should validate hub state at subscription time.
+- **D4: `tx.batches.incrementWriteCount(batchId)` API never added to TransactionContext** [packages/core/src/transaction/with-transaction.ts] — Spec Task 7 prescribed it; implementation does the increment outside the staging transaction. Real transactional grouping of staging row + counter increment requires extending the TransactionContext surface and threading it through `stage()`. Separate story.
+- **D5: Test `now()` counter rolls over after 999 calls producing invalid `…1000Z` ISO timestamps** — Latent in 11 server test fixtures. Bump format when any test approaches the threshold.
+- **D6: TOCTOU on stage-vs-end_batch across multiple writer processes** — Real for HTTP + MCP-stdio binding the same data dir. With the P1 `finished_at IS NULL` increment guard, the worst symptom (counter inflation) is fixed. Remaining symptom (a staging row attached to a just-closed batch) is benign in single-user MVP.
+- **D7: `parseStartBatchArgs` silently drops unknown sibling body fields** [packages/server/src/operations/batch-lifecycle.ts] — No security risk. Defer to a strict-body sweep across all parsers.
+- **D8: Empty-string `description` persisted as `''` not NULL** [batch-lifecycle.ts] — Some callers may want to distinguish. Defer until UI surfaces the field.
+- **D9: `BatchId` brand declared but only `newBatchId()` returns it; CRUD + event types use bare `string`** [packages/core/src/index-db/batches.ts + packages/core/src/events/staged-writes-hub.ts] — Project-wide branded-ID sweep candidate.
+- **D10: `StartBatchResult` + `batch_started` event include `description` not in AC1/AC6** [batch-lifecycle.ts + staged-writes-hub.ts] — Backwards-compatible widening; harmless.
+- **D11: `AGENT_HEADERS` duplicated literally across 12+ test inject sites** — Test convention; extract shared fixture when a malformed-provenance hostility test is added.
+- **D12: Test fixtures don't call `eventHub.close()` in afterEach** — GC cleans up; no observed leak. Add as a hygiene pass.
+- **D13: No server-level duplicate-batch_id race test** — Astronomically improbable with server-minted ULIDs. Add alongside P6 if appetite is high.
+
+## Deferred from: code review of Story 7.2 (2026-05-13)
+
+- **D1: Multi-batch parallel git operations on the same working tree** [packages/core/src/staging/flush-batch-commits.ts] — Two `flushBatchCommits` calls for different batches could race on `git commit` + `git rev-parse HEAD`. Node single-threaded mitigates in v0.1 (synchronous git child-process calls); cross-process (HTTP + MCP-stdio sharing a data repo) could reach this. Add a repo-wide mutex if observed.
+- **D2: `gitResetHard` rollback in `withTransaction` wipes uncommitted batched stages** [packages/core/src/transaction/with-transaction.ts] — Any failing `withTransaction` discards in-flight batched files via `git reset --hard HEAD`. Fix is broad: per-tx scoped restore. Recovery hook catches orphans on next boot; defer.
+- **D3: TOCTOU on `useBatchedFlush` lookup not strictly inside the stage transaction** [packages/server/src/operations/execute.ts:75] — Same pattern as Story 7.1 P1. P2 patch handles the orphan case; structural fix is a TransactionContext extension. Defer.
+- **D4: Concurrent appends + auto-flush can produce a chunk of 11 entries** [execute.ts:216-242] — Mutex serializes the flush but two stages between append and flush can flip the bucket to 11. AC2's "≤10 commits per 100 writes" still holds; AC7's strict "no flip to 11" wording does not.
+- **D5: `request_ids` log field bloats at large chunk sizes** [execute.ts + batch-lifecycle.ts] — Default 10 is fine (~270 chars per line). Document the impact when operators tune `ANCESTRY_BATCH_CHUNK_SIZE` up.
+- **D6: `onFlush` observability callback is sync — async hooks silently broken** [flush-batch-commits.ts] — Widen the type to `void | Promise<void>` + await it when an async caller appears.
+- **D7: Recovery rollup bundles all `staging/` orphans into ONE commit regardless of batch** [recovery.ts] — Per-batch grouping requires parsing each staging file's frontmatter. Acknowledged in Completion Notes; defer.
+- **D8: Test bootstrap calls `gitInit` after `initializeDataRepo` redundantly** — Tests pass; audit when `initializeDataRepo`'s contract is formally documented.
+- **D9: No concurrent-stage / shutdown-drain / end_batch-flush-failure tests** [chunked-commits.test.ts] — Add when regressions catch real issues.
+- **D10: `appendPending` `requestId` dedup is undocumented + unsolicited** [batch-commit-buffer.ts:81] — Replay short-circuit means this never fires in normal paths. Document as contract or remove.
+- **D11: `nextChunkIndex` could be misused as a "peek"** [batch-commit-buffer.ts] — Rename or split into peek+reserve. Pairs with the P7 split if appetite is high.
+- **D12: Comment at execute.ts:198 ("staged write committed but batch was closed") could imply git-committed but file may be uncommitted** — Rephrase for clarity.

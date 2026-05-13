@@ -18,7 +18,7 @@ import {
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { getProcessedRequest, recordProcessedRequest } from './idempotency.js';
+import { getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
 
 /**
  * Context object passed to the user function inside withTransaction().
@@ -98,6 +98,21 @@ export interface WithTransactionOptions {
   identity?: { name: string; email: string };
   /** For deterministic tests. Defaults to new Date().toISOString(). */
   now?: () => string;
+  /**
+   * Story 7.2: when true, skip the `git add` + `git commit` step. The
+   * file writes + index updates still happen + are recorded in
+   * `processed_requests`. The returned `commitSha` will be undefined.
+   * Caller is responsible for producing a git commit later (e.g., via
+   * `flushBatchCommits` for chunked-commit grouping).
+   */
+  skipGitCommit?: boolean;
+  /**
+   * Story 7.2: observability hook for idempotent replays. When the
+   * request_id has already been processed, this callback fires BEFORE
+   * the cached result is returned. Used by HTTP write routes to set
+   * an `x-replayed: true` response header and emit a structured log.
+   */
+  onReplay?: (info: { requestId: string; originalProcessedAt: string }) => void;
 }
 
 export interface TransactionResult<T = unknown> {
@@ -138,6 +153,21 @@ export async function withTransaction<T>(
   const existing = getProcessedRequest(index, meta.requestId);
   if (existing !== null) {
     const stored = existing as TransactionResult<T>;
+    // Story 7.2: optional `onReplay` observability hook. Callers (HTTP
+    // write-route-helper) use it to set the `x-replayed: true` response
+    // header + emit a structured log line. The hook fires with the
+    // original `processed_at` for forensics.
+    if (opts.onReplay) {
+      const rowMeta = getProcessedRequestRow(index, meta.requestId);
+      try {
+        opts.onReplay({
+          requestId: meta.requestId,
+          originalProcessedAt: rowMeta?.processed_at ?? '',
+        });
+      } catch {
+        // Observability errors must not corrupt the replay path.
+      }
+    }
     return { ...stored, replayed: true };
   }
 
@@ -260,36 +290,45 @@ export async function withTransaction<T>(
   }
 
   // Stage + commit to git
-  let commitSha: string;
-  try {
-    const relPaths = writtenPaths.map((p) => path.relative(dataRepoRoot, p));
-    await gitAdd(dataRepoRoot, relPaths);
-    commitSha = await gitCommit(
-      dataRepoRoot,
-      {
-        ...meta,
-        requestId: meta.requestId,
-        provenance: meta.provenance,
-      },
-      opts.identity,
-    );
-  } catch (err) {
-    // Best-effort rollback. Index is harder to roll back from here without a
-    // full rebuild, so we record a pseudo-failure and recommend the operator
-    // run rebuildIndex. In practice git failures at this stage are rare:
-    // commit failures usually mean nothing staged (which means our writes
-    // already failed) or pre-commit-hook rejection (treated as transient).
+  // Story 7.2: `skipGitCommit` defers the git commit to a later flush
+  // (chunked-commit grouping via `flushBatchCommits`). The staging file
+  // remains uncommitted in the working tree until the chunk fires; the
+  // server-side recovery hook commits orphaned files on startup.
+  let commitSha: string | undefined;
+  if (!opts.skipGitCommit) {
     try {
-      await gitResetHard(dataRepoRoot);
-    } catch {
-      /* tolerate */
+      const relPaths = writtenPaths.map((p) => path.relative(dataRepoRoot, p));
+      await gitAdd(dataRepoRoot, relPaths);
+      commitSha = await gitCommit(
+        dataRepoRoot,
+        {
+          ...meta,
+          requestId: meta.requestId,
+          provenance: meta.provenance,
+        },
+        opts.identity,
+      );
+    } catch (err) {
+      // Best-effort rollback. Index is harder to roll back from here without a
+      // full rebuild, so we record a pseudo-failure and recommend the operator
+      // run rebuildIndex. In practice git failures at this stage are rare:
+      // commit failures usually mean nothing staged (which means our writes
+      // already failed) or pre-commit-hook rejection (treated as transient).
+      try {
+        await gitResetHard(dataRepoRoot);
+      } catch {
+        /* tolerate */
+      }
+      const e = err as Error;
+      return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
     }
-    const e = err as Error;
-    return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
   }
 
-  // Record idempotency entry
-  const result: TransactionResult<T> = { ok: true, commitSha, data: userResult };
+  // Record idempotency entry. When `skipGitCommit` is true, `commitSha`
+  // is undefined; the replay path returns this same undefined.
+  const result: TransactionResult<T> = commitSha
+    ? { ok: true, commitSha, data: userResult }
+    : { ok: true, data: userResult };
   recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
 
   return result;

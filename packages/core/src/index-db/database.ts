@@ -97,6 +97,26 @@ function applyAdditiveMigrations(db: DatabaseType): void {
   if (!entityCols.includes('source_type')) {
     db.exec('ALTER TABLE entities ADD COLUMN source_type TEXT');
   }
+
+  // Story 7.3: denormalized `surety` column on staged_writes for the
+  // review-queue filter (AC2/AC6). Populated from `payload.surety` at
+  // stage time when the op carries one (create_evidence, update_conclusion).
+  // NULL for ops without surety (create_source, update_*_metadata, etc.).
+  const stagedCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(staged_writes)')
+    .all()
+    .map((r) => r.name);
+  if (!stagedCols.includes('surety')) {
+    db.exec('ALTER TABLE staged_writes ADD COLUMN surety TEXT');
+  }
+  // Story 7.3: ALWAYS ensure the partial index exists (idempotent via IF NOT
+  // EXISTS). Schema.sql can't declare this — it would reference the
+  // `surety` column BEFORE the ALTER TABLE migration has had a chance to
+  // add it on pre-7.3 DBs. Run unconditionally here after the column
+  // is guaranteed present.
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_staged_writes_surety ON staged_writes (surety) WHERE surety IS NOT NULL',
+  );
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

@@ -89,7 +89,18 @@ describe('api/entities typed wrappers', () => {
     const id = 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X';
     fetchSpy.mockResolvedValueOnce(
       jsonResponse(
-        { backlinks: [{ source_id: 'S-01HXSOURCE00000000000000AB', link_kind: 'explicit' }] },
+        {
+          // P11 review patch: Story 6.4 added source_tags + matched_tags.
+          backlinks: [
+            {
+              source_id: 'S-01HXSOURCE00000000000000AB',
+              link_kind: 'explicit',
+              display_name: null,
+              source_tags: [],
+              matched_tags: [],
+            },
+          ],
+        },
         { 'x-request-id': newRequestId() },
       ),
     );

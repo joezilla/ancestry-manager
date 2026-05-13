@@ -9,10 +9,15 @@ import { newFrontmatterBase } from '../canonical-store/write.js';
 import {
   IndexDatabase,
   countByType,
+  createBatch,
+  finishBatch,
   getBacklinks,
+  getBatch,
   getEntityRow,
   countEntities,
   getBacklinksWithDisplayNames,
+  incrementBatchWriteCount,
+  listBatches,
   queryEntities,
   rebuildIndex,
   removeEntity,
@@ -361,6 +366,58 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     }
   });
 
+  // Story 7.3: surety column migrates onto pre-existing staged_writes DBs.
+  // Simulates a pre-7.3 DB by raw-creating the table without the column,
+  // then opens via the real path which runs applyAdditiveMigrations.
+  it('Story 7.3: additive migration adds surety column to staged_writes', async () => {
+    const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-7-3-migration-'));
+    try {
+      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      // First open creates the latest schema (with surety).
+      const first = await IndexDatabase.open(dbPath);
+      // Simulate pre-7.3: copy old data to a temp table, drop the index,
+      // drop the original table, re-create without surety, copy back.
+      first.db.exec('DROP INDEX IF EXISTS idx_staged_writes_surety');
+      first.db.exec(`
+        CREATE TABLE staged_writes_legacy (
+          request_id TEXT PRIMARY KEY,
+          batch_id TEXT,
+          status TEXT NOT NULL,
+          proposed_by_agent TEXT NOT NULL,
+          proposed_at TEXT NOT NULL,
+          target_entity TEXT,
+          operation TEXT NOT NULL,
+          file_path TEXT NOT NULL
+        );
+      `);
+      first.db.exec('DROP TABLE staged_writes');
+      first.db.exec('ALTER TABLE staged_writes_legacy RENAME TO staged_writes');
+      const colsAfterDowngrade = first.db
+        .prepare<[], { name: string }>('PRAGMA table_info(staged_writes)')
+        .all()
+        .map((r) => r.name);
+      expect(colsAfterDowngrade).not.toContain('surety');
+      first.close();
+
+      // Reopen: migration must re-add the column + the partial index.
+      const second = await IndexDatabase.open(dbPath);
+      const colsAfterReopen = second.db
+        .prepare<[], { name: string }>('PRAGMA table_info(staged_writes)')
+        .all()
+        .map((r) => r.name);
+      expect(colsAfterReopen).toContain('surety');
+      const idxRows = second.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_staged_writes_surety'",
+        )
+        .all();
+      expect(idxRows).toHaveLength(1);
+      second.close();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('queryEntities orderBy display_name_asc sorts case-insensitively with NULLs last', () => {
     upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('Charlie') });
     upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('bob') });
@@ -513,6 +570,317 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
       .all(id);
     expect(fts).toHaveLength(0);
   });
+
+  // ── Story 6.4: tag-match backlinks ──
+
+  it('Story 6.4: getBacklinks surfaces a tag_match row when two entities share a tag', () => {
+    const person = personFile('Otto', ['place:cologne']);
+    const source: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        tags: ['place:cologne'],
+      },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
+
+    const rows = getBacklinks(idx, person.frontmatter.id);
+    const tagMatch = rows.find((r) => r.linkKind === 'tag_match');
+    expect(tagMatch).toBeDefined();
+    expect(tagMatch?.sourceId).toBe(source.frontmatter.id);
+
+    // Symmetric: querying the source returns the person as a tag-match too.
+    const reverse = getBacklinks(idx, source.frontmatter.id);
+    expect(reverse.find((r) => r.linkKind === 'tag_match')?.sourceId).toBe(
+      person.frontmatter.id,
+    );
+  });
+
+  it('Story 6.4: explicit backlinks suppress tag_match for the same (source, target) pair', () => {
+    // Source S explicitly references Person P AND they share a tag. Only the
+    // explicit row should surface — never a duplicate tag_match.
+    const personId = newPersonId();
+    const personFm = newFrontmatterBase({
+      id: personId,
+      type: 'person',
+      schemaVersion: 1,
+      now: NOW,
+      by: { kind: 'human' },
+    });
+    const person: EntityFile = {
+      frontmatter: { ...personFm, display_name: 'Otto', tags: ['place:cologne'] },
+      body: '',
+    };
+    const source: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        tags: ['place:cologne'],
+      },
+      body: `Documenting [[person:${personId}]] — both tagged place:cologne.`,
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
+
+    const rows = getBacklinks(idx, personId);
+    const fromSource = rows.filter((r) => r.sourceId === source.frontmatter.id);
+    expect(fromSource).toHaveLength(1);
+    expect(fromSource[0].linkKind).toBe('explicit');
+  });
+
+  it('Story 6.4: tag_match never includes the entity itself', () => {
+    // An entity sharing a tag with itself trivially exists in entity_tags.
+    // The self-skip clause must keep it out of the backlinks for itself.
+    const person = personFile('Otto', ['family:reppot']);
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
+    const rows = getBacklinks(idx, person.frontmatter.id);
+    expect(rows.find((r) => r.sourceId === person.frontmatter.id)).toBeUndefined();
+  });
+
+  it('Story 6.4: category-prefixed tags are excluded from tag_match', () => {
+    // Two Persons sharing only a `category:` tag should NOT tag-match —
+    // categories are cross-cutting (FR35) and would produce excessive noise.
+    const personA = personFile('Anna', ['category:research-trip-2026']);
+    const personB = personFile('Otto', ['category:research-trip-2026']);
+    upsertEntity(idx, { type: 'person', filePath: 'a.md', file: personA });
+    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personB });
+
+    const rows = getBacklinks(idx, personA.frontmatter.id);
+    expect(rows.find((r) => r.linkKind === 'tag_match')).toBeUndefined();
+
+    // Adding a non-category tag should then surface a tag-match.
+    const personC = personFile('Carl', [
+      'category:research-trip-2026',
+      'place:cologne',
+    ]);
+    const personD = personFile('Dora', ['place:cologne']);
+    upsertEntity(idx, { type: 'person', filePath: 'c.md', file: personC });
+    upsertEntity(idx, { type: 'person', filePath: 'd.md', file: personD });
+    const cdRows = getBacklinks(idx, personC.frontmatter.id);
+    expect(cdRows.find((r) => r.sourceId === personD.frontmatter.id)?.linkKind).toBe(
+      'tag_match',
+    );
+  });
+
+  it('Story 6.4: tag updates immediately change tag_match output (no stale rows)', () => {
+    // Two persons sharing tag X. Remove the tag from one — tag_match must
+    // vanish on the next read. Guards against the precompute-stale-rows
+    // class of bug; the query-time implementation makes this property free.
+    const personA = personFile('Anna', ['place:berlin']);
+    const personB = personFile('Bob', ['place:berlin']);
+    upsertEntity(idx, { type: 'person', filePath: 'a.md', file: personA });
+    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personB });
+
+    let rows = getBacklinks(idx, personA.frontmatter.id);
+    expect(rows.find((r) => r.sourceId === personB.frontmatter.id)).toBeDefined();
+
+    // Rewrite B without the shared tag.
+    const personBUpdated: EntityFile = {
+      frontmatter: { ...personB.frontmatter, tags: [] },
+      body: personB.body,
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personBUpdated });
+    rows = getBacklinks(idx, personA.frontmatter.id);
+    expect(rows.find((r) => r.sourceId === personB.frontmatter.id)).toBeUndefined();
+  });
+
+  it('Story 6.4: getBacklinksWithDisplayNames returns source_tags + matched_tags on tag_match rows', () => {
+    const person = personFile('Otto', ['place:cologne', 'event:1900-census']);
+    const source: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Family Bible',
+        tags: ['place:cologne', 'event:1900-census', 'trip-2026'],
+      },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
+
+    const rows = getBacklinksWithDisplayNames(idx, person.frontmatter.id);
+    const row = rows.find((r) => r.linkKind === 'tag_match' && r.sourceId === source.frontmatter.id);
+    expect(row).toBeDefined();
+    expect(row?.displayName).toBe('Family Bible');
+    // source_tags: the source's full tag set, sorted.
+    expect(row?.sourceTags).toEqual(['event:1900-census', 'place:cologne', 'trip-2026']);
+    // matched_tags: the intersection, categories already filtered. The two
+    // shared non-category tags must appear; `trip-2026` is not on the
+    // person; categories never appear.
+    expect(row?.matchedTags?.sort()).toEqual(['event:1900-census', 'place:cologne']);
+  });
+
+  it('Story 6.4: getBacklinksWithDisplayNames returns empty source_tags/matched_tags on explicit rows', () => {
+    const personA = personFile('Otto');
+    const personB = personFile('Anna');
+    personB.body = `Sibling: [[person:${personA.frontmatter.id}]]`;
+    upsertEntity(idx, { type: 'person', filePath: 'a.md', file: personA });
+    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personB });
+
+    const rows = getBacklinksWithDisplayNames(idx, personA.frontmatter.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].linkKind).toBe('explicit');
+    expect(rows[0].sourceTags).toEqual([]);
+    expect(rows[0].matchedTags).toEqual([]);
+  });
+
+  it('Story 6.4 review P1: evidence.subject_refs are indexed as explicit backlinks and suppress tag_match', () => {
+    // Repro the broken promote-approve flow: Person + Source share a tag,
+    // tag_match surfaces; then Evidence is added linking the Source to the
+    // Person (in frontmatter.evidence[]); after re-upsert the tag_match
+    // row must vanish in favor of the explicit row.
+    const personId = newPersonId();
+    const sourceId = newSourceId();
+    const person: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: personId,
+          type: 'person',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Otto',
+        tags: ['place:cologne'],
+      },
+      body: '',
+    };
+    const source: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: sourceId,
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Family Bible',
+        tags: ['place:cologne'],
+      },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
+
+    // Before Evidence: tag_match only.
+    let rows = getBacklinks(idx, personId);
+    const fromSourceBefore = rows.filter((r) => r.sourceId === sourceId);
+    expect(fromSourceBefore).toHaveLength(1);
+    expect(fromSourceBefore[0].linkKind).toBe('tag_match');
+
+    // Stage an Evidence by mutating the frontmatter (simulating the
+    // approval of a `create_evidence` promote-to-Evidence write).
+    const sourceWithEvidence: EntityFile = {
+      frontmatter: {
+        ...source.frontmatter,
+        // Source frontmatter shape — evidence[] is allowed at type='source'.
+        evidence: [
+          {
+            id: 'EV-01HXEVIDENCE0000000000000A',
+            statement: 'Source depicts Otto Reppot ca. 1900 in Cologne.',
+            subject_refs: [personId],
+            surety: 'medium',
+            created: NOW,
+            created_by: { kind: 'human' },
+          },
+        ],
+      } as typeof source.frontmatter,
+      body: source.body,
+    };
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: sourceWithEvidence });
+
+    // After Evidence: exactly one row, link_kind=explicit. tag_match
+    // suppressed via NOT EXISTS on the new explicit row.
+    rows = getBacklinks(idx, personId);
+    const fromSourceAfter = rows.filter((r) => r.sourceId === sourceId);
+    expect(fromSourceAfter).toHaveLength(1);
+    expect(fromSourceAfter[0].linkKind).toBe('explicit');
+  });
+
+  it('Story 6.4: rebuildIndex agreement — incremental writes and rebuild produce the same tag_match graph', async () => {
+    // Bulk-insert 20 entities with overlapping tag sets, snapshot the
+    // tag_match graph, drop everything, rebuild from canonical files, then
+    // snapshot again. The two graphs must be identical.
+    const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-tagmatch-rebuild-'));
+    try {
+      await initializeDataRepo(dataRoot);
+      const ids: string[] = [];
+      const tagPalette = ['place:cologne', 'event:1900-census', 'event:1880-census', 'trip-2026'];
+
+      for (let i = 0; i < 20; i += 1) {
+        const id = newPersonId();
+        ids.push(id);
+        // Each entity picks a deterministic subset of the tag palette.
+        const tags = tagPalette.filter((_, j) => (i + j) % 3 === 0);
+        const file: EntityFile = {
+          frontmatter: {
+            ...newFrontmatterBase({
+              id,
+              type: 'person',
+              schemaVersion: 1,
+              now: NOW,
+              by: { kind: 'human' },
+            }),
+            display_name: `Person ${i}`,
+            tags,
+          },
+          body: '',
+        };
+        // Write to canonical store and upsert into the (incremental) index.
+        // writeEntityFile returns an absolute path; index rows store the
+        // path relative to the data-repo root.
+        const absPath = await writeEntityFile(dataRoot, 'person', id, file);
+        const relPath = path.relative(dataRoot, absPath);
+        upsertEntity(idx, { type: 'person', filePath: relPath, file });
+      }
+
+      // Snapshot the incremental tag_match graph.
+      function snapshot(): Map<string, string[]> {
+        const m = new Map<string, string[]>();
+        for (const id of ids) {
+          const rows = getBacklinks(idx, id)
+            .filter((r) => r.linkKind === 'tag_match')
+            .map((r) => r.sourceId)
+            .sort();
+          m.set(id, rows);
+        }
+        return m;
+      }
+      const beforeRebuild = snapshot();
+
+      // Clear the index and rebuild from canonical files.
+      idx.db.exec('DELETE FROM entities');
+      idx.db.exec('DELETE FROM entity_tags');
+      idx.db.exec('DELETE FROM entity_backlinks');
+      idx.db.exec('DELETE FROM entity_fts');
+      await rebuildIndex(idx, dataRoot);
+      const afterRebuild = snapshot();
+
+      // Equality across all 20 keys.
+      for (const id of ids) {
+        expect(afterRebuild.get(id)).toEqual(beforeRebuild.get(id));
+      }
+    } finally {
+      await rm(dataRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('FTS5 full-text search', () => {
@@ -654,5 +1022,155 @@ describe('rebuildIndex against real canonical store', () => {
     expect(result.indexed).toBe(1);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0].file).toContain('P-corrupted.md');
+  });
+});
+
+// ── Story 7.1: batches table CRUD ──
+
+describe('batches table CRUD (Story 7.1)', () => {
+  let idx: IndexDatabase;
+
+  beforeEach(async () => {
+    idx = await IndexDatabase.openInMemory();
+  });
+
+  afterEach(() => {
+    idx.close();
+  });
+
+  it('createBatch inserts a row with finished_at=NULL and total_writes=0', () => {
+    createBatch(idx, {
+      batch_id: '01HX710BATCH0000000000000A',
+      description: 'inbox import 2026-05-12',
+      started_by_agent: 'claude-sonnet-4-7@2026-04-30/research-v1',
+      started_at: NOW,
+    });
+    const row = getBatch(idx, '01HX710BATCH0000000000000A');
+    expect(row).toBeDefined();
+    expect(row?.description).toBe('inbox import 2026-05-12');
+    expect(row?.started_by_agent).toBe('claude-sonnet-4-7@2026-04-30/research-v1');
+    expect(row?.started_at).toBe(NOW);
+    expect(row?.finished_at).toBeNull();
+    expect(row?.total_writes).toBe(0);
+  });
+
+  it('createBatch rejects a duplicate batch_id with a typed error', () => {
+    createBatch(idx, {
+      batch_id: '01HX710BATCH0000000000000B',
+      description: null,
+      started_by_agent: 'agent',
+      started_at: NOW,
+    });
+    expect(() =>
+      createBatch(idx, {
+        batch_id: '01HX710BATCH0000000000000B',
+        description: 'second attempt',
+        started_by_agent: 'agent',
+        started_at: NOW,
+      }),
+    ).toThrow(/duplicate batch_id/);
+  });
+
+  it('finishBatch flips finished_at on an open batch and returns true; second call returns false', () => {
+    createBatch(idx, {
+      batch_id: '01HX710BATCH0000000000000C',
+      description: null,
+      started_by_agent: 'agent',
+      started_at: NOW,
+    });
+    const FINISHED = '2026-05-12T15:00:00.000Z';
+    expect(finishBatch(idx, '01HX710BATCH0000000000000C', FINISHED)).toBe(true);
+    const row = getBatch(idx, '01HX710BATCH0000000000000C');
+    expect(row?.finished_at).toBe(FINISHED);
+    // Re-finishing returns false (no-op).
+    expect(finishBatch(idx, '01HX710BATCH0000000000000C', '2026-05-12T16:00:00.000Z')).toBe(false);
+    // Original finished_at is preserved.
+    expect(getBatch(idx, '01HX710BATCH0000000000000C')?.finished_at).toBe(FINISHED);
+  });
+
+  it('finishBatch returns false for an unknown batch_id', () => {
+    expect(finishBatch(idx, '01HX710NONEXISTENT0000000A', NOW)).toBe(false);
+  });
+
+  it('incrementBatchWriteCount bumps the counter and returns 1; missing batch returns 0', () => {
+    createBatch(idx, {
+      batch_id: '01HX710BATCH0000000000000D',
+      description: null,
+      started_by_agent: 'agent',
+      started_at: NOW,
+    });
+    expect(incrementBatchWriteCount(idx, '01HX710BATCH0000000000000D')).toBe(1);
+    expect(incrementBatchWriteCount(idx, '01HX710BATCH0000000000000D')).toBe(1);
+    expect(getBatch(idx, '01HX710BATCH0000000000000D')?.total_writes).toBe(2);
+    // Missing id → benign 0 (legacy free-form _batch_id compat).
+    expect(incrementBatchWriteCount(idx, '01HX710MISSING000000000000')).toBe(0);
+  });
+
+  it('listBatches returns paginated rows sorted by started_at DESC', () => {
+    // Seed three batches with monotonically increasing timestamps.
+    for (let i = 0; i < 3; i += 1) {
+      createBatch(idx, {
+        batch_id: `01HX710BATCH00000000000000${i}`,
+        description: `batch ${i}`,
+        started_by_agent: 'agent',
+        // Pad to a valid ISO 8601 sortable timestamp.
+        started_at: `2026-05-12T1${i}:00:00.000Z`,
+      });
+    }
+    const result = listBatches(idx, {});
+    expect(result.total).toBe(3);
+    expect(result.rows).toHaveLength(3);
+    // Newest-first.
+    expect(result.rows[0]?.description).toBe('batch 2');
+    expect(result.rows[2]?.description).toBe('batch 0');
+  });
+
+  it('listBatches filters by status=open vs closed', () => {
+    createBatch(idx, {
+      batch_id: '01HX710OPEN0000000000000001',
+      description: 'still open',
+      started_by_agent: 'agent',
+      started_at: '2026-05-12T10:00:00.000Z',
+    });
+    createBatch(idx, {
+      batch_id: '01HX710CLOSED000000000000A',
+      description: 'closed one',
+      started_by_agent: 'agent',
+      started_at: '2026-05-12T11:00:00.000Z',
+    });
+    finishBatch(idx, '01HX710CLOSED000000000000A', '2026-05-12T12:00:00.000Z');
+
+    const open = listBatches(idx, { status: 'open' });
+    expect(open.total).toBe(1);
+    expect(open.rows[0]?.batch_id).toBe('01HX710OPEN0000000000000001');
+
+    const closed = listBatches(idx, { status: 'closed' });
+    expect(closed.total).toBe(1);
+    expect(closed.rows[0]?.batch_id).toBe('01HX710CLOSED000000000000A');
+
+    const all = listBatches(idx, { status: 'all' });
+    expect(all.total).toBe(2);
+
+    // Default = all.
+    const defaultAll = listBatches(idx, {});
+    expect(defaultAll.total).toBe(2);
+  });
+
+  it('listBatches respects limit + offset for pagination', () => {
+    for (let i = 0; i < 5; i += 1) {
+      createBatch(idx, {
+        batch_id: `01HX710PAG00000000000000${i.toString().padStart(2, '0')}`,
+        description: null,
+        started_by_agent: 'agent',
+        started_at: `2026-05-12T1${i}:00:00.000Z`,
+      });
+    }
+    const firstPage = listBatches(idx, { limit: 2, offset: 0 });
+    expect(firstPage.total).toBe(5);
+    expect(firstPage.rows).toHaveLength(2);
+    const secondPage = listBatches(idx, { limit: 2, offset: 2 });
+    expect(secondPage.rows).toHaveLength(2);
+    // No overlap between pages.
+    expect(firstPage.rows[0]?.batch_id).not.toBe(secondPage.rows[0]?.batch_id);
   });
 });

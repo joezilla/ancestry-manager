@@ -22,6 +22,9 @@ import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.
 import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
+import { registerStartBatchRoute } from './start-batch.js';
+import { registerEndBatchRoute } from './end-batch.js';
+import { registerListBatchesRoute } from './list-batches.js';
 
 /**
  * Wire all HTTP routes. Each route is `POST /api/<operation>` with JSON
@@ -63,4 +66,9 @@ export async function registerAllRoutes(
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);
   registerRejectStagedWriteRoute(app, ctx, registry);
+
+  // Story 7.1 — batch lifecycle (start/end require AI provenance; list does not).
+  registerStartBatchRoute(app, ctx);
+  registerEndBatchRoute(app, ctx);
+  registerListBatchesRoute(app, ctx);
 }

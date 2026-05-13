@@ -37,6 +37,21 @@ export interface StageOptions {
   identity?: { name: string; email: string };
   now?: () => string;
   args: StageArgs;
+  /**
+   * Story 7.2: control git-commit timing.
+   *   - 'immediate' (default): commit the staging file in its own git
+   *     commit immediately. Backward compatible with v0.1 callers.
+   *   - 'batched': write the file + index row, but SKIP the git commit.
+   *     Caller is responsible for flushing via `flushBatchCommits`. The
+   *     returned result has `commitSha: undefined`.
+   *
+   * P12 review patch: prior JSDoc mentioned an `'auto'` value that the
+   * type literally forbids. Auto-selection (lookup `batches` table, pick
+   * 'batched' for open lifecycle batches else 'immediate') happens in
+   * the server-layer `stageOperation` BEFORE this option is set; core
+   * stays unaware of the `batches` table.
+   */
+  flushStrategy?: 'immediate' | 'batched';
 }
 
 export interface StageResult {
@@ -93,7 +108,7 @@ export async function stage(
   const body = buildStagingBody(args.explanation);
   const serialized = serializeStagingFile(frontmatter, body);
 
-  return withTransaction<StageResult>(
+  const result = await withTransaction<StageResult>(
     {
       dataRepoRoot: opts.dataRepoRoot,
       index: opts.index,
@@ -109,6 +124,10 @@ export async function stage(
       },
       ...(opts.identity ? { identity: opts.identity } : {}),
       ...(opts.now ? { now: opts.now } : {}),
+      // Story 7.2: when flushStrategy is 'batched', defer the git commit
+      // to a later `flushBatchCommits` call. The staging file is written
+      // and indexed normally; only the git step is skipped.
+      ...(opts.flushStrategy === 'batched' ? { skipGitCommit: true } : {}),
     },
     (tx) => {
       tx.writeFile(filePath, serialized);
@@ -121,8 +140,43 @@ export async function stage(
         target_entity: args.targetEntity,
         operation: args.operation,
         file_path: filePath,
+        // Story 7.3: denormalize `surety` from the payload when present.
+        // Enables the review-queue surety filter without O(N) file reads.
+        surety: extractSuretyFromPayload(args.payload),
       });
       return { requestId: args.requestId, filePath, status: 'staged' as const };
     },
   );
+
+  // P10 review patch: the `onStaged` callback path was removed — the
+  // server's `stageOperation` does the buffer append inline using
+  // `result.data.filePath`, so the callback was unused dead code.
+
+  return result;
+}
+
+/**
+ * Story 7.3: shared helper for extracting `surety` from a staged-write
+ * payload. Used by `stage()` (fresh writes), `approve` / `reject` (status
+ * flips preserve surety from the loaded staging file's payload), and
+ * `rebuild` (reconstructs `staged_writes` rows from disk).
+ *
+ * Story 7.3 review patch P3: `'certain'` is REJECTED at this boundary per
+ * FR44 — Conclusion-level surety can't surface on AI-staged writes. If a
+ * payload sneaks `surety: 'certain'` past upstream validation, the staged
+ * write is indexed with NULL surety rather than persisting an unfilterable
+ * value (the SPA filter enum excludes 'certain' too).
+ */
+const VALID_SURETIES: ReadonlySet<string> = new Set([
+  'negligible',
+  'low',
+  'medium',
+  'high',
+]);
+
+export function extractSuretyFromPayload(payload: unknown): string | null {
+  if (payload === null || typeof payload !== 'object') return null;
+  const v = (payload as { surety?: unknown }).surety;
+  if (typeof v !== 'string') return null;
+  return VALID_SURETIES.has(v) ? v : null;
 }

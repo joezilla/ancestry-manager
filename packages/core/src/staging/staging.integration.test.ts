@@ -180,6 +180,134 @@ describe('staging integration: stage → list → approve/reject → rebuild →
     expect(list(idx, { status: 'rejected' }).total).toBe(1);
   });
 
+  // Story 7.3 — new list() filter coverage.
+  it('Story 7.3: list filters by surety (denormalized from payload at stage time)', async () => {
+    const sourceId = '01HX73SRC0000000000000000A';
+    // Stage one create_evidence with surety=medium and one create_source (no surety).
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T1,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-surety-test',
+        proposedBy: AGENT,
+        targetEntity: sourceId,
+        operation: 'create_evidence',
+        payload: { surety: 'medium', statement: 'b. 1850' },
+      },
+    });
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T2,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-surety-test',
+        proposedBy: AGENT,
+        targetEntity: '01HX73SRCSECOND00000000000',
+        operation: 'create_source',
+        payload: { title: 'no-surety op' },
+      },
+    });
+
+    // No filter: both rows.
+    expect(list(idx, {}).total).toBe(2);
+    // surety=medium → only the create_evidence.
+    const med = list(idx, { surety: 'medium' });
+    expect(med.total).toBe(1);
+    expect(med.rows[0]?.operation).toBe('create_evidence');
+    expect(med.rows[0]?.surety).toBe('medium');
+    // surety=high → no rows.
+    expect(list(idx, { surety: 'high' }).total).toBe(0);
+  });
+
+  it('Story 7.3: list filters by entityType (target_entity LIKE prefix)', async () => {
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T1,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-entity-type',
+        proposedBy: AGENT,
+        targetEntity: '01HX73PERS00000000000000A1', // not a real prefix; just for filter
+        operation: 'create_evidence',
+        payload: {},
+      },
+    });
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T2,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-entity-type',
+        proposedBy: AGENT,
+        targetEntity: 'S-01HX73SRC0000000000000A1',
+        operation: 'create_source',
+        payload: {},
+      },
+    });
+    // entityType=source → only the S- row.
+    const sources = list(idx, { entityType: 'source' });
+    expect(sources.total).toBe(1);
+    expect(sources.rows[0]?.target_entity).toMatch(/^S-/);
+  });
+
+  it('Story 7.3: list filters by proposedByAgent (substring match)', async () => {
+    const OTHER_AGENT = {
+      kind: 'agent' as const,
+      model: 'gpt-4',
+      version: '2025-01-01',
+      prompt_template_id: 'other-v1',
+    };
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T1,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-agent-filter',
+        proposedBy: AGENT,
+        targetEntity: 'S-01HX73AGT0000000000000A1',
+        operation: 'create_source',
+        payload: {},
+      },
+    });
+    await stage({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => T2,
+      args: {
+        requestId: newRequestId(),
+        batchId: 'batch-agent-filter',
+        proposedBy: OTHER_AGENT,
+        targetEntity: 'S-01HX73AGT0000000000000A2',
+        operation: 'create_source',
+        payload: {},
+      },
+    });
+    // substring "claude" → only Claude row.
+    const claude = list(idx, { proposedByAgent: 'claude' });
+    expect(claude.total).toBe(1);
+    expect(claude.rows[0]?.proposed_by_agent).toContain('claude');
+    // substring "gpt" → only GPT row.
+    expect(list(idx, { proposedByAgent: 'gpt' }).total).toBe(1);
+  });
+
   it('rebuild after deleting and re-opening the in-memory db reproduces the staged_writes table', async () => {
     // Stage one proposed write
     const stagedId = newRequestId();

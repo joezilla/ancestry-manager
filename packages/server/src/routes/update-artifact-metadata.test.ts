@@ -12,6 +12,8 @@ import {
   newPersonId,
   newRelationId,
   SchemaValidator,
+  BatchCommitBuffer,
+  StagedWritesEventHub,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -103,6 +105,8 @@ Iron Cross 2nd Class, ribbon present.
     dataRepoRoot: dataRoot,
     index,
     validator,
+    eventHub: new StagedWritesEventHub(),
+    batchCommitBuffer: new BatchCommitBuffer(),
     identity: { name: 'Test User', email: 'test@example.com' },
     port: 0,
     logger: pino({ level: 'silent' }, process.stderr),

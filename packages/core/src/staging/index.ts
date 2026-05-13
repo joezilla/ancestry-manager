@@ -8,7 +8,15 @@
 // `core/withTransaction()` so the staging-file write, the index row, and
 // (where applicable) the canonical entity writes share atomic boundaries.
 
-export { stage, type StageArgs, type StageOptions, type StageResult } from './stage.js';
+export {
+  stage,
+  // Story 7.3: surety extractor shared by stage/approve/reject/rebuild +
+  // update_staged_payload's payload mutation path.
+  extractSuretyFromPayload,
+  type StageArgs,
+  type StageOptions,
+  type StageResult,
+} from './stage.js';
 export {
   approve,
   type ApproveArgs,
@@ -40,3 +48,17 @@ export {
   validateStagedWriteFrontmatter,
 } from './serialize.js';
 export { loadStagingFile } from './load-staging-file.js';
+
+// Story 7.2 — chunked-commit infrastructure.
+export {
+  BatchCommitBuffer,
+  type AppendResult,
+  type BatchCommitBufferOptions,
+  type PendingStagingEntry,
+} from './batch-commit-buffer.js';
+export {
+  flushBatchCommits,
+  buildChunkCommitMessage,
+  type FlushBatchCommitsOptions,
+  type FlushSuccessInfo,
+} from './flush-batch-commits.js';

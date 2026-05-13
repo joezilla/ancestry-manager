@@ -204,4 +204,122 @@ describe('PersonView', () => {
     );
     expect(await screen.findByText('late, person')).toBeInTheDocument();
   });
+
+  // ── Story 6.4: tag-match backlinks integration ──
+
+  it('Story 6.4: a tag_match backlink renders a Promote button; clicking it opens the dialog with matched-tags caption', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    const personId = 'P-01HX6_4PERSONVIEW00000000A';
+    const sourceId = 'S-01HX6_4SOURCEMATCH00000000';
+
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/api/get_entity')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              frontmatter: {
+                id: personId,
+                type: 'person',
+                display_name: 'Otto',
+                tags: ['place:cologne'],
+                conclusions: [],
+              },
+              body: '',
+            },
+            { 'x-request-id': newRequestId() },
+          ),
+        );
+      }
+      if (url.includes('/api/get_backlinks')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              backlinks: [
+                {
+                  source_id: sourceId,
+                  link_kind: 'tag_match',
+                  display_name: 'Family Bible',
+                  source_tags: ['place:cologne', 'event:1900-census'],
+                  matched_tags: ['place:cologne'],
+                },
+              ],
+            },
+            { 'x-request-id': newRequestId() },
+          ),
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderPersonView(personId);
+    // Wait for backlinks to render — the tag_match row appears with caption.
+    expect(await screen.findByText('Family Bible')).toBeInTheDocument();
+    expect(screen.getByText('(tag match)')).toBeInTheDocument();
+
+    // Promote button visible — wired via PersonView → BacklinksPanel's
+    // targetId={id} + targetType="person" props.
+    const promote = screen.getByRole('button', { name: /Promote tag-match to Evidence/i });
+    expect(promote).toBeInTheDocument();
+
+    fireEvent.click(promote);
+    // Dialog opens with the matched-tags caption.
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Matched on:/i)).toBeInTheDocument();
+    // The matched tag chip renders inside the dialog (it also renders in
+    // the panel below — querying by length-≥1 is safe across both copies).
+    expect(screen.getAllByText('place:cologne').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Story 6.4: tag_match row with a non-Source source_id (e.g. Place) renders NO promote button', async () => {
+    // Per P2 review patch: only Sources can be promoted to Evidence
+    // (the server's SOURCE_ID_PATTERN enforces this). Tag_match rows
+    // where source_id is a Place must not show a button — clicking
+    // would 400.
+    const personId = 'P-01HX6_4PERSONPLACE000000AA';
+    const placeId = 'PL-01HX6_4PLACECOLOGNE000000';
+
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/api/get_entity')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              frontmatter: {
+                id: personId,
+                type: 'person',
+                display_name: 'Otto',
+                tags: ['place:cologne'],
+                conclusions: [],
+              },
+              body: '',
+            },
+            { 'x-request-id': newRequestId() },
+          ),
+        );
+      }
+      if (url.includes('/api/get_backlinks')) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              backlinks: [
+                {
+                  source_id: placeId,
+                  link_kind: 'tag_match',
+                  display_name: 'Cologne, Germany',
+                  source_tags: ['place:cologne'],
+                  matched_tags: ['place:cologne'],
+                },
+              ],
+            },
+            { 'x-request-id': newRequestId() },
+          ),
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderPersonView(personId);
+    expect(await screen.findByText('Cologne, Germany')).toBeInTheDocument();
+    expect(screen.getByText('(tag match)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Promote tag-match to Evidence/i })).toBeNull();
+  });
 });

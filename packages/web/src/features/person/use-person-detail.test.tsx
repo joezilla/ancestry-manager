@@ -48,7 +48,20 @@ describe('usePersonDetail', () => {
       if (url.includes('/api/get_backlinks')) {
         return Promise.resolve(
           jsonResponse(
-            { backlinks: [{ source_id: 'S-01HXSOURCE00000000000000AB', link_kind: 'explicit' }] },
+            // P11 review patch: Story 6.4 added required `source_tags` +
+            // `matched_tags` fields to `Backlink`. Include the empty
+            // arrays so the fixture matches the type shape.
+            {
+              backlinks: [
+                {
+                  source_id: 'S-01HXSOURCE00000000000000AB',
+                  link_kind: 'explicit',
+                  display_name: null,
+                  source_tags: [],
+                  matched_tags: [],
+                },
+              ],
+            },
             { 'x-request-id': newRequestId() },
           ),
         );

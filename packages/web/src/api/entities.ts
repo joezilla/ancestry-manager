@@ -106,6 +106,74 @@ export function getBacklinks(id: string): Promise<ApiResult<BacklinksResponse>> 
   return apiGet<BacklinksResponse>(`/api/get_backlinks?${params.toString()}`);
 }
 
+// ── Story 7.3: review queue list ────────────────────────────────────────
+
+export interface ListStagedWritesArgs {
+  status?: Array<'proposed' | 'approved' | 'rejected'> | undefined;
+  batch_id?: string | undefined;
+  target_entity?: string | undefined;
+  proposed_by_agent?: string | undefined;
+  entity_type?: 'person' | 'source' | 'artifact' | 'place' | 'event' | undefined;
+  surety?: 'negligible' | 'low' | 'medium' | 'high' | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface StagedWriteRowDto {
+  request_id: string;
+  batch_id: string;
+  status: 'proposed' | 'approved' | 'rejected';
+  proposed_by_agent: string;
+  proposed_at: string;
+  target_entity: string | null;
+  operation: string;
+  file_path: string;
+  surety: string | null;
+}
+
+export interface ListStagedWritesResponse {
+  rows: StagedWriteRowDto[];
+  total: number;
+}
+
+/**
+ * Story 7.3 — fetch the review queue list. Translates the SPA's camelCase
+ * args to the HTTP boundary's snake_case via URLSearchParams. Status array
+ * is comma-joined per the server's existing convention.
+ */
+export function listStagedWrites(
+  args: ListStagedWritesArgs,
+): Promise<ApiResult<ListStagedWritesResponse>> {
+  const params = new URLSearchParams();
+  if (args.status !== undefined && args.status.length > 0) {
+    params.set('status', args.status.join(','));
+  }
+  if (args.batch_id !== undefined && args.batch_id.length > 0) {
+    params.set('batch_id', args.batch_id);
+  }
+  if (args.target_entity !== undefined && args.target_entity.length > 0) {
+    params.set('target_entity', args.target_entity);
+  }
+  if (args.proposed_by_agent !== undefined && args.proposed_by_agent.length > 0) {
+    params.set('proposed_by_agent', args.proposed_by_agent);
+  }
+  if (args.entity_type !== undefined) {
+    params.set('entity_type', args.entity_type);
+  }
+  if (args.surety !== undefined) {
+    params.set('surety', args.surety);
+  }
+  if (args.limit !== undefined) {
+    params.set('limit', String(args.limit));
+  }
+  if (args.offset !== undefined) {
+    params.set('offset', String(args.offset));
+  }
+  const qs = params.toString();
+  const url = qs.length > 0 ? `/api/list_staged_writes?${qs}` : '/api/list_staged_writes';
+  return apiGet<ListStagedWritesResponse>(url);
+}
+
 /**
  * Story 2.6 — "human-shaped" agent provenance for SPA-initiated writes.
  * The operations layer requires agent provenance (model/version/template);

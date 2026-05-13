@@ -16,6 +16,12 @@ type SuretyLevel = (typeof SURETY_VALUES)[number];
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const SUBJECT_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
+// Story 6.4 review P7: server-side cap on the Evidence statement field.
+// The SPA's PromoteToEvidenceDialog enforces 1000 via maxLength on the
+// TextField, but non-SPA callers (MCP, curl, future tooling) have no
+// client-side bound and could land arbitrarily large strings on disk.
+// Generous cap (5000 chars) so legitimate long-form reasoning still fits.
+const STATEMENT_MAX_LENGTH = 5000;
 
 export interface CreateEvidenceArgs {
   target_source_id: string;        // the Source the Evidence lives on
@@ -83,6 +89,12 @@ export const createEvidenceOperation: OperationDefinition<
     }
     if (typeof v.statement !== 'string' || v.statement.length === 0) {
       return validationProblem(requestId, 'create_evidence: statement is required (non-empty string)');
+    }
+    if (v.statement.length > STATEMENT_MAX_LENGTH) {
+      return validationProblem(
+        requestId,
+        `create_evidence: statement exceeds maximum length of ${STATEMENT_MAX_LENGTH} characters (got ${v.statement.length})`,
+      );
     }
     let subject_refs: string[] = [];
     if (v.subject_refs !== undefined) {

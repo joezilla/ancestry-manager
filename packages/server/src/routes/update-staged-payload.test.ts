@@ -8,6 +8,8 @@ import {
   initializeDataRepo,
   gitInit,
   SchemaValidator,
+  BatchCommitBuffer,
+  StagedWritesEventHub,
   parseStagingFile,
   list,
 } from '@ancestry-manager/core';
@@ -49,6 +51,8 @@ async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<v
     dataRepoRoot: dataRoot,
     index,
     validator,
+    eventHub: new StagedWritesEventHub(),
+    batchCommitBuffer: new BatchCommitBuffer(),
     identity: { name: 'Test User', email: 'test@example.com' },
     port: 0,
     logger: pino({ level: 'silent' }, process.stderr),

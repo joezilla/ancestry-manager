@@ -8,6 +8,7 @@ import {
 } from '../index-db/staged-writes.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import { proposedByAgentString } from './types.js';
+import { extractSuretyFromPayload } from './stage.js';
 
 export interface RebuildResult {
   count: number;
@@ -71,6 +72,8 @@ export async function rebuild(
           target_entity: fm.target_entity ?? null,
           operation: fm.operation,
           file_path: relativePath,
+          // Story 7.3: reconstruct surety from the staging file's payload.
+          surety: extractSuretyFromPayload(fm.payload),
         });
       } catch (err) {
         const e = err as Error;

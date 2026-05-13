@@ -21,6 +21,20 @@ interface BacklinksResponse {
      * without N+1 fetches.
      */
     display_name: string | null;
+    /**
+     * Story 6.4: tag_match rows only — the source's full tag set (sorted),
+     * used by the SPA's Promote-to-Evidence dialog to render the source's
+     * canonical tags. Empty array on `'explicit'` rows.
+     */
+    source_tags: string[];
+    /**
+     * Story 6.4: tag_match rows only — the intersection of the source's
+     * tags with the target entity's tags (categories excluded). Server-
+     * computed so the dialog renders honest "Matched on tag(s): …" copy
+     * even if the target's tag set has rotated between page load and
+     * dialog open. Empty array on `'explicit'` rows.
+     */
+    matched_tags: string[];
   }>;
 }
 
@@ -47,6 +61,8 @@ export function executeGetBacklinks(
       source_id: r.sourceId,
       link_kind: r.linkKind,
       display_name: r.displayName,
+      source_tags: r.sourceTags,
+      matched_tags: r.matchedTags,
     })),
   };
 }

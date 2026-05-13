@@ -9,6 +9,8 @@ import {
   newPersonId,
   newSourceId,
   newFrontmatterBase,
+  BatchCommitBuffer,
+  StagedWritesEventHub,
   upsertEntity,
   type EntityFile,
 } from '@ancestry-manager/core';
@@ -27,6 +29,8 @@ async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<v
   const ctx: ServerContext = {
     dataRepoRoot: dataRoot,
     index,
+    eventHub: new StagedWritesEventHub(),
+    batchCommitBuffer: new BatchCommitBuffer(),
     logger: pino({ level: 'silent' }, process.stderr),
   };
   return {
@@ -154,5 +158,143 @@ describe('GET /api/get_backlinks', () => {
       headers: { 'x-request-id': '01HX5K3J9P0E2VKQ8M2NWNZA0X' },
     });
     expect(r.headers['x-request-id']).toBe('01HX5K3J9P0E2VKQ8M2NWNZA0X');
+  });
+
+  // ── Story 6.4: tag-match backlinks over HTTP ──
+
+  it('Story 6.4: surfaces a tag_match row with source_tags + matched_tags', async () => {
+    const personId = newPersonId();
+    const sourceId = newSourceId();
+    // Person tagged place:cologne; Source also tagged place:cologne plus extras.
+    upsertEntity(ctx.index, {
+      type: 'person',
+      filePath: 'people/p.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: personId,
+            type: 'person',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          display_name: 'Otto',
+          tags: ['place:cologne', 'event:1900-census'],
+        },
+        body: '',
+      },
+    });
+    upsertEntity(ctx.index, {
+      type: 'source',
+      filePath: 'sources/s.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: sourceId,
+            type: 'source',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          display_name: 'Family Bible',
+          tags: ['place:cologne', 'event:1900-census', 'trip-2026'],
+        },
+        body: '',
+      },
+    });
+
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/get_backlinks?id=${personId}`,
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as {
+      backlinks: Array<{
+        source_id: string;
+        link_kind: string;
+        display_name: string | null;
+        source_tags: string[];
+        matched_tags: string[];
+      }>;
+    };
+    const row = body.backlinks.find((b) => b.source_id === sourceId);
+    expect(row).toBeDefined();
+    expect(row?.link_kind).toBe('tag_match');
+    expect(row?.display_name).toBe('Family Bible');
+    expect(row?.source_tags).toEqual(['event:1900-census', 'place:cologne', 'trip-2026']);
+    expect(row?.matched_tags.sort()).toEqual(['event:1900-census', 'place:cologne']);
+  });
+
+  it('Story 6.4: explicit backlink suppresses tag_match for the same (source, target) pair', async () => {
+    const personId = newPersonId();
+    const sourceId = newSourceId();
+    upsertEntity(ctx.index, {
+      type: 'person',
+      filePath: 'people/p.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: personId,
+            type: 'person',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          display_name: 'Otto',
+          tags: ['place:cologne'],
+        },
+        body: '',
+      },
+    });
+    upsertEntity(ctx.index, {
+      type: 'source',
+      filePath: 'sources/s.md',
+      file: {
+        frontmatter: {
+          ...newFrontmatterBase({
+            id: sourceId,
+            type: 'source',
+            schemaVersion: 1,
+            now: NOW,
+            by: { kind: 'human' },
+          }),
+          display_name: 'Letter',
+          tags: ['place:cologne'],
+        },
+        // Explicit reference to the Person — should win over tag_match.
+        body: `Documenting [[person:${personId}]].`,
+      },
+    });
+
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/get_backlinks?id=${personId}`,
+    });
+    const body = r.json() as {
+      backlinks: Array<{ source_id: string; link_kind: string }>;
+    };
+    const fromSource = body.backlinks.filter((b) => b.source_id === sourceId);
+    expect(fromSource).toHaveLength(1);
+    expect(fromSource[0].link_kind).toBe('explicit');
+  });
+
+  it('Story 6.4: explicit rows ship empty source_tags + matched_tags', async () => {
+    const targetId = newPersonId();
+    upsertEntity(ctx.index, {
+      type: 'person',
+      filePath: 'people/p-source.md',
+      file: personFileWithBacklinks([targetId]),
+    });
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/get_backlinks?id=${targetId}`,
+    });
+    const body = r.json() as {
+      backlinks: Array<{ link_kind: string; source_tags: string[]; matched_tags: string[] }>;
+    };
+    expect(body.backlinks).toHaveLength(1);
+    expect(body.backlinks[0].link_kind).toBe('explicit');
+    expect(body.backlinks[0].source_tags).toEqual([]);
+    expect(body.backlinks[0].matched_tags).toEqual([]);
   });
 });
