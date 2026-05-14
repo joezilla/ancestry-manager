@@ -33,6 +33,21 @@ export interface ApproveArgs {
    * correctly).
    */
   applyFn: (tx: TransactionContext, payload: unknown) => void | Promise<void>;
+  /**
+   * Story 7.4 — optional human-supplied payload override applied at approve
+   * time. When set: (1) the staging file's `frontmatter.payload` is replaced
+   * with this value before the approved-state write so the staged file's
+   * permanent record reflects the edit, AND (2) `applyFn` receives this value
+   * instead of the original payload so the canonical-store write reflects the
+   * edit. Both happen inside the same `withTransaction` boundary — one git
+   * commit covers the canonical change AND the updated staging file
+   * (Top-10 Rule 5: atomic at the logical-operation boundary).
+   *
+   * Server-side validation lives at the operation boundary
+   * (`op.parseArgs(editPayload)`); core does not re-validate, it just
+   * substitutes.
+   */
+  editPayload?: unknown;
 }
 
 export interface ApproveOptions {
@@ -122,13 +137,19 @@ export async function approve(
     };
   }
 
-  const payload = loaded.frontmatter.payload;
+  // Story 7.4 — when the caller supplies `editPayload`, substitute it for
+  // both (1) the staging file's permanent record AND (2) the canonical
+  // applyFn input. The `payload` local thus reflects what's about to be
+  // applied, and the staging frontmatter records what the human edited to.
+  const editApplied = args.editPayload !== undefined;
+  const payload = editApplied ? args.editPayload : loaded.frontmatter.payload;
   const now = opts.now?.() ?? new Date().toISOString();
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
 
   const updatedFrontmatter: StagedWriteFrontmatter = {
     ...loaded.frontmatter,
+    ...(editApplied ? { payload } : {}),
     status: 'approved',
     human_decision: 'approve',
     human_reasoning: args.humanReasoning,
@@ -166,8 +187,10 @@ export async function approve(
         target_entity: target,
         operation,
         file_path: loaded.relativePath,
-        // Story 7.3: preserve surety across status flips.
-        surety: extractSuretyFromPayload(loaded.frontmatter.payload),
+        // Story 7.3: preserve surety across status flips. Story 7.4: when an
+        // edit_payload was supplied, the index row reflects the edited
+        // surety (consistent with the canonical-store write).
+        surety: extractSuretyFromPayload(payload),
       });
       return {
         stagedRequestId: args.stagedRequestId,

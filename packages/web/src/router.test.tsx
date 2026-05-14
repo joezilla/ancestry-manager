@@ -82,6 +82,41 @@ beforeEach(() => {
       // router resolver test (we just assert the heading renders).
       return Promise.resolve(jsonResponse({ rows: [], total: 0 }));
     }
+    if (url.startsWith('/api/get_staged_write')) {
+      // Story 7.4 — single staged-write detail. Return a minimal valid
+      // shape so the router resolver test's StagedWriteDetailView mounts
+      // without crashing on access to nested frontmatter fields.
+      const idMatch = /[?&]request_id=([0-9A-HJKMNP-TV-Z]{26})/.exec(url);
+      const requestId = idMatch?.[1] ?? '01HXROUTERSTAGED00000000A';
+      return Promise.resolve(
+        jsonResponse({
+          request_id: requestId,
+          batch_id: 'batch-router',
+          status: 'proposed',
+          proposed_by: {
+            kind: 'agent',
+            model: 'claude-sonnet-4-7',
+            version: '2026-04-30',
+            prompt_template_id: 'router-test',
+          },
+          proposed_at: '2026-05-13T00:00:00.000Z',
+          target_entity: null,
+          operation: 'create_source',
+          payload: { title: 'router test' },
+          human_decision: null,
+          human_reasoning: null,
+          updated: '2026-05-13T00:00:00.000Z',
+          updated_by: {
+            kind: 'agent',
+            model: 'claude-sonnet-4-7',
+            version: '2026-04-30',
+            prompt_template_id: 'router-test',
+          },
+          body: '',
+          file_path: `staging/batch-router/${requestId}.md`,
+        }),
+      );
+    }
     return Promise.resolve(jsonResponse({}));
   }) as unknown as typeof fetch;
 });
@@ -145,8 +180,9 @@ describe('router', () => {
     expect(screen.getByRole('region', { name: /review queue filters/i })).toBeDefined();
   });
 
-  it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.3 placeholder for Story 7.4)', () => {
-    renderAt('/review-queue/01HX73TESTREQUEST000000000A');
+  it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.4: real StagedWriteDetailView)', () => {
+    // ULID must be Crockford-base32 — no I/L/O/U; uppercase + digits only.
+    renderAt('/review-queue/01HX73TESTREQ0EST00000000AA');
     expect(screen.getByRole('heading', { level: 1, name: 'Staged write' })).toBeDefined();
   });
 

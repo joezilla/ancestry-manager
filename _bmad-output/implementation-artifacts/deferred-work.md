@@ -2,6 +2,18 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of Story 7.4 (2026-05-13)
+
+- **D1: Dead POST handler on `get_staged_write`.** Only GET is used by the SPA. Remove the POST branch when the route surface is next cleaned up. Source: Edge Case Hunter.
+- **D2: `ProposedDiff` doesn't render fields present on the entity but absent from the staged payload.** v0.5 only shows fields in the payload per spec. v1.0 expansion ground when "intentionally cleared vs. intentionally untouched" needs surfacing. Source: Edge Case Hunter.
+- **D3: `approve.edit.test.ts` shares `ctx` across tests via `beforeAll`.** Works for the current 5 tests; refactor to `beforeEach(makeCtx)` when adding cross-state interactions. Source: Blind Hunter.
+- **D4: `coreApprove` direct callers can bypass surety validation.** Server-side merge prevents this in the production flow, but anyone calling `coreApprove` directly (scripts, future tooling) bypasses `op.parseArgs`. Document the contract or move validation into core. Source: Blind Hunter.
+
+## Deferred from: code review of Story 7.4 — Round 2 (2026-05-13)
+
+- **D5: Edit-approve idempotency code path is asymmetric vs plain approve.** When `args.edit_payload !== undefined`, the server short-circuits to `processed_requests` lookup BEFORE calling `coreApprove` (added by the round-1 HIGH patch to fix "Replay with a different `edit_payload` returns 400"). Plain approve uses core's internal idempotency. Two effects: (a) a caller passing `edit_payload: {}` exercises the short-circuit branch even though the call carries no edits; (b) replay-after-edit silently returns the original commit instead of the requested re-edit (UX 9.6/9.7 wants this surfaced via a `replayed: true` field on the response so the dialog can render an info Alert). Within v0.5 acceptance. Source: Blind Hunter / Edge Case Hunter.
+- **D6: `<EditApproveDialog>` has no optimistic-concurrency detection.** When a TanStack Query refetch returns a fresh `originalPayload` reference while the dialog is open, the form state is NOT updated (the `wasOpenRef` guard correctly prevents the wipe), so the user submits edits against a payload that another tab may have modified. v1.0 concern — multi-tab editing is not a v0.5 use case but worth tracking. Source: Edge Case Hunter.
+
 ## Deferred from: code review of Story 7.3 (2026-05-13)
 
 - **D1: Convert review-queue filter store to provider-scoped (not module-singleton).** Today's tests `.reset()` in `beforeEach` so isolation works, but the pattern is one missed reset away from intermittent failure, and a second `<ReviewQueueView>` mounted elsewhere (sidebar badge, side-by-side queues in v0.2) would share state. Use Zustand's `createStore` + React Context provider. Source: Blind Hunter #7, Edge Case Hunter #6.

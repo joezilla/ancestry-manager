@@ -141,6 +141,43 @@ export interface ListStagedWritesResponse {
  * args to the HTTP boundary's snake_case via URLSearchParams. Status array
  * is comma-joined per the server's existing convention.
  */
+// ── Story 7.4: single staged-write detail fetch ────────────────────────
+
+/**
+ * Story 7.4 — full-detail shape for one staged write. Mirrors the server
+ * route `GET /api/get_staged_write` 1:1 (AC2). The `payload` is `unknown`
+ * because its shape varies per `operation`; per-op forms in the
+ * `<EditApproveDialog>` whitelist narrow it at use sites.
+ */
+export interface StagedWriteDetailDto {
+  request_id: string;
+  batch_id: string;
+  status: 'proposed' | 'approved' | 'rejected';
+  proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+  proposed_at: string;
+  target_entity: string | null;
+  operation: string;
+  payload: unknown;
+  human_decision: 'approve' | 'reject' | null;
+  human_reasoning: string | null;
+  updated: string;
+  updated_by:
+    | { kind: 'human' }
+    | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+  body: string;
+  file_path: string;
+}
+
+/**
+ * Story 7.4 — fetch the full detail for ONE staged write. The list endpoint
+ * returns row metadata only; the proposed payload + markdown body live on
+ * disk and are surfaced here for the detail page.
+ */
+export function getStagedWrite(requestId: string): Promise<ApiResult<StagedWriteDetailDto>> {
+  const params = new URLSearchParams({ request_id: requestId });
+  return apiGet<StagedWriteDetailDto>(`/api/get_staged_write?${params.toString()}`);
+}
+
 export function listStagedWrites(
   args: ListStagedWritesArgs,
 ): Promise<ApiResult<ListStagedWritesResponse>> {
@@ -249,6 +286,17 @@ export interface ApproveStagedWriteArgs {
   staged_request_id: string;
   human_reasoning: string;
   approval_request_id?: string;
+  /**
+   * Story 7.4 — when present, the server merges these fields into the
+   * staged payload and writes the merged version to the canonical store.
+   * Validated server-side via the operation's existing `parseArgs` (catches
+   * invariants like FR44's "AI cannot self-elevate to surety: certain").
+   *
+   * The dialog includes ONLY user-edited args-compatible fields here;
+   * system fields (`created_by`, `source_id`, ...) are preserved on the
+   * server side from the original staged payload.
+   */
+  edit_payload?: Record<string, unknown>;
 }
 
 export interface RejectStagedWriteArgs {

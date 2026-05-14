@@ -8,6 +8,7 @@ import {
   getRecentEdits,
   getSourceById,
   getSourcesList,
+  getStagedWrite,
   rejectStagedWrite,
   updateConclusion,
   updateSourceRegions,
@@ -172,6 +173,62 @@ describe('api/entities typed wrappers', () => {
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     const body = JSON.parse(init.body as string);
     expect(body.approval_request_id).toBe('01HXAPPROVAL0000000000000A');
+  });
+
+  // ── Story 7.4 — edit_payload + getStagedWrite ──
+
+  it('approveStagedWrite forwards edit_payload when supplied (Story 7.4 AC8)', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse({ status: 'approved' }, { 'x-request-id': newRequestId() }),
+    );
+    await approveStagedWrite({
+      staged_request_id: '01HXSTAGED0000000000000000',
+      human_reasoning: 'edited then approved',
+      approval_request_id: '01HXAPPROVAL0000000000000A',
+      edit_payload: { title: 'Edited Title', source_type: 'photo' },
+    });
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.edit_payload).toEqual({ title: 'Edited Title', source_type: 'photo' });
+    expect(body.approval_request_id).toBe('01HXAPPROVAL0000000000000A');
+    expect(body.human_reasoning).toBe('edited then approved');
+  });
+
+  it('getStagedWrite GETs /api/get_staged_write?request_id=<ULID> (Story 7.4 AC2)', async () => {
+    const stagedRequestId = '01HXSTAGED0000000000000000';
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          request_id: stagedRequestId,
+          batch_id: 'batch-test',
+          status: 'proposed',
+          proposed_by: {
+            kind: 'agent',
+            model: 'claude-sonnet-4-7',
+            version: '2026-04-30',
+            prompt_template_id: 'research-v1',
+          },
+          proposed_at: '2026-05-13T12:00:00.000Z',
+          target_entity: null,
+          operation: 'create_source',
+          payload: { title: 'detail' },
+          human_decision: null,
+          human_reasoning: null,
+          updated: '2026-05-13T12:00:00.000Z',
+          updated_by: { kind: 'agent', model: 'x', version: '1', prompt_template_id: 'y' },
+          body: '',
+          file_path: 'staging/batch-test/01HXSTAGED0000000000000000.md',
+        },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    const result = await getStagedWrite(stagedRequestId);
+    expect(result.data.request_id).toBe(stagedRequestId);
+    expect(result.data.operation).toBe('create_source');
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toBe(`/api/get_staged_write?request_id=${stagedRequestId}`);
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('GET');
   });
 
   // ── Story 2.7 ──

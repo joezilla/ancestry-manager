@@ -381,6 +381,115 @@ describe('staging.approve', () => {
     expect(rowB?.status).toBe('proposed');
   });
 
+  // ── Story 7.4: editPayload substitution ───────────────────────────────
+
+  it('Story 7.4: substitutes editPayload in BOTH the canonical applyFn and the staged file frontmatter', async () => {
+    const { stagedRequestId, personId } = await seedStaged();
+
+    const approvalRequestId = newRequestId();
+    const result = await approve({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      args: {
+        stagedRequestId,
+        approvalRequestId,
+        humanReasoning: 'edited then approved',
+        editPayload: {
+          id: personId,
+          display_name: 'Otto Reppot (edited)',
+        },
+        applyFn: (tx, payload) => {
+          // Verify applyFn receives the EDITED payload, not the original.
+          const p = payload as { id: string; display_name: string };
+          expect(p.display_name).toBe('Otto Reppot (edited)');
+          tx.writeEntity('person', {
+            frontmatter: {
+              ...newFrontmatterBase({
+                id: p.id,
+                type: 'person',
+                schemaVersion: 1,
+                now: LATER,
+                by: { kind: 'human' },
+              }),
+              display_name: p.display_name,
+            },
+            body: '# ' + p.display_name + '\n',
+          });
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+
+    // Canonical store reflects the EDITED display_name (not the original "Otto Reppot")
+    const entityRow = getEntityRow(idx, personId);
+    expect(entityRow?.display_name).toBe('Otto Reppot (edited)');
+
+    // Staging file frontmatter.payload reflects the EDIT — the permanent
+    // record matches what was actually applied.
+    const stagedPath = path.join(dataRoot, 'staging', 'batch-approve', `${stagedRequestId}.md`);
+    const staged = parseStagingFile(await readFile(stagedPath, 'utf8'));
+    expect(staged.frontmatter.status).toBe('approved');
+    expect(staged.frontmatter.human_decision).toBe('approve');
+    expect(staged.frontmatter.updated_by.kind).toBe('human');
+    expect(staged.frontmatter.human_reasoning).toBe('edited then approved');
+    const editedPayload = staged.frontmatter.payload as { id: string; display_name: string };
+    expect(editedPayload.display_name).toBe('Otto Reppot (edited)');
+    expect(editedPayload.id).toBe(personId);
+
+    // Single approve commit (not two) — the canonical write + staging-file
+    // flip + edited payload all land atomically. Top-10 Rule 5.
+    const log = await gitLog(dataRoot);
+    expect(log).toHaveLength(2); // 1 stage + 1 approve
+    expect(log[0].subject).toMatch(/^approved\(create_person\)/);
+  });
+
+  it('Story 7.4: editPayload omitted -> behavior identical to plain approve (no regression)', async () => {
+    const { stagedRequestId, personId } = await seedStaged();
+    const approvalRequestId = newRequestId();
+    const result = await approve({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      args: {
+        stagedRequestId,
+        approvalRequestId,
+        humanReasoning: 'plain approve',
+        // editPayload intentionally absent
+        applyFn: (tx, payload) => {
+          const p = payload as { id: string; display_name: string };
+          // applyFn receives the ORIGINAL staged payload
+          expect(p.display_name).toBe('Otto Reppot');
+          tx.writeEntity('person', {
+            frontmatter: {
+              ...newFrontmatterBase({
+                id: p.id,
+                type: 'person',
+                schemaVersion: 1,
+                now: LATER,
+                by: { kind: 'human' },
+              }),
+              display_name: p.display_name,
+            },
+            body: '',
+          });
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+
+    // Staged frontmatter.payload UNCHANGED from the original stage.
+    const stagedPath = path.join(dataRoot, 'staging', 'batch-approve', `${stagedRequestId}.md`);
+    const staged = parseStagingFile(await readFile(stagedPath, 'utf8'));
+    const payload = staged.frontmatter.payload as { id: string; display_name: string };
+    expect(payload.display_name).toBe('Otto Reppot');
+    expect(payload.id).toBe(personId);
+  });
+
   it('rejects an invalid approvalRequestId before opening a transaction', async () => {
     const { stagedRequestId } = await seedStaged();
     const result = await approve({

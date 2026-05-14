@@ -6,6 +6,7 @@ import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
+import { registerGetStagedWriteRoute } from './get-staged-write.js';
 import { registerAttachmentRoute } from './attachment.js';
 import { registerUploadAttachmentRoute } from './upload-attachment.js';
 import { registerCreateSourceRoute } from './create-source.js';
@@ -42,6 +43,8 @@ export async function registerAllRoutes(
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
+  // Story 7.4 — single-staged-write detail fetch (HTTP-only; not an MCP tool).
+  registerGetStagedWriteRoute(app, ctx);
   registerAttachmentRoute(app, ctx);
 
   // Binary uploads (Story 6.1 inbox).

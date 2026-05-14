@@ -1,0 +1,133 @@
+import { Alert, Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router';
+import { EntityLink, ProvenanceBadge } from '../../ui';
+import type { StagedWriteDetailDto } from '../../api/entities';
+
+/**
+ * Story 7.4 — provenance + status panel rendered above the proposed-change
+ * diff on the staged-write detail page (AC3).
+ *
+ * Layout (left-to-right): ProvenanceBadge → batch chip → proposed-at time →
+ * operation chip → target entity → status chip. When the staged write is in
+ * a terminal state (`approved`/`rejected`), an info Alert below summarizes
+ * the human decision + reasoning + when it was taken.
+ */
+export interface StagedWriteProvenancePanelProps {
+  readonly detail: StagedWriteDetailDto;
+}
+
+function relativeTime(isoString: string): string {
+  const t = new Date(isoString).getTime();
+  if (Number.isNaN(t)) return isoString;
+  // If the server clock is ahead of the client, `proposed_at` can be in the
+  // future; rendering "-3s ago" or a perpetual "0s ago" is worse than the
+  // honest "just now".
+  const diffMs = Date.now() - t;
+  if (diffMs <= 0) return 'just now';
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+const STATUS_COLOR: Record<
+  StagedWriteDetailDto['status'],
+  'default' | 'primary' | 'success' | 'error'
+> = {
+  proposed: 'primary',
+  approved: 'success',
+  rejected: 'error',
+};
+
+/**
+ * Story 7.3 P8 (DRY): the keyboard-accessible time pattern. Inlined here
+ * rather than centralized into a shared `<AccessibleTime>` because it's
+ * only used in two places (this panel + ReviewQueueTable). If a third
+ * site shows up, extract.
+ */
+function AccessibleTime({ iso }: { iso: string }) {
+  return (
+    <Tooltip title={iso}>
+      <Box
+        component="time"
+        dateTime={iso}
+        tabIndex={0}
+        aria-label={`proposed at ${iso}`}
+        sx={{ outline: 'none' }}
+      >
+        {relativeTime(iso)}
+      </Box>
+    </Tooltip>
+  );
+}
+
+export function StagedWriteProvenancePanel({ detail }: StagedWriteProvenancePanelProps) {
+  const isTerminal = detail.status !== 'proposed';
+
+  return (
+    <Box>
+      <Stack
+        direction="row"
+        spacing={2}
+        useFlexGap
+        sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+      >
+        <ProvenanceBadge by={detail.proposed_by} />
+        <Chip
+          component={RouterLink}
+          to={`/review-queue?batch_id=${encodeURIComponent(detail.batch_id)}`}
+          clickable
+          label={`batch: ${detail.batch_id}`}
+          size="small"
+          variant="outlined"
+          sx={{ fontFamily: 'monospace', fontSize: 12 }}
+          aria-label={`open review queue filtered to batch ${detail.batch_id}`}
+        />
+        <AccessibleTime iso={detail.proposed_at} />
+        <Chip
+          label={detail.operation}
+          size="small"
+          variant="outlined"
+          sx={{ fontFamily: 'monospace', fontSize: 12 }}
+        />
+        {detail.target_entity !== null ? (
+          <EntityLink id={detail.target_entity} />
+        ) : (
+          <Typography component="span" variant="caption" color="text.secondary">
+            (new entity)
+          </Typography>
+        )}
+        <Chip
+          label={detail.status}
+          color={STATUS_COLOR[detail.status]}
+          size="small"
+          variant={detail.status === 'proposed' ? 'filled' : 'outlined'}
+        />
+      </Stack>
+
+      {isTerminal && (
+        <Alert
+          severity={detail.status === 'approved' ? 'success' : 'warning'}
+          data-severity={detail.status === 'approved' ? 'success' : 'warning'}
+          sx={{ mt: 2 }}
+        >
+          <Typography variant="body2" component="div" gutterBottom>
+            <strong>Human decision:</strong> {detail.human_decision ?? '(unknown)'}
+          </Typography>
+          {detail.human_reasoning !== null && detail.human_reasoning.length > 0 && (
+            <Typography variant="body2" component="div" gutterBottom>
+              <strong>Reasoning:</strong> {detail.human_reasoning}
+            </Typography>
+          )}
+          <Typography variant="caption" color="text.secondary" component="div">
+            Updated <AccessibleTime iso={detail.updated} />
+          </Typography>
+        </Alert>
+      )}
+    </Box>
+  );
+}
