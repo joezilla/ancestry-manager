@@ -42,6 +42,7 @@ import {
 } from './use-review-queue-filter-store';
 import { useReviewQueueUrlSync } from './use-review-queue-url-sync';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
+import { useStagedWritesStream } from './use-staged-writes-stream';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -83,6 +84,12 @@ function extractFailedItems(toast: BulkToast): FailedItemForDrawer[] {
 }
 
 export function ReviewQueueView() {
+  // Story 7.6 — subscribe to the SSE stream for the lifetime of this view.
+  // staged / batch_started / batch_finished events invalidate the
+  // ['review-queue'] + ['batches'] caches, which triggers a refetch in
+  // the background. Selection state (Story 7.5) is unaffected.
+  useStagedWritesStream();
+
   const [searchParamsInitial] = useSearchParams();
   const [page, setPage] = useState(() => parsePageFromSearchParams(searchParamsInitial));
   useReviewQueueUrlSync(page, setPage);

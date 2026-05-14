@@ -16,6 +16,7 @@ import { buildApp } from './app.js';
 import { buildServerContext } from './context.js';
 import { buildMcpServer } from './mcp.js';
 import { buildDefaultRegistry } from './operations/index.js';
+import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
@@ -86,6 +87,10 @@ async function main(): Promise<void> {
           }
         }
       }
+      // Story 7.6 AC5: end all live SSE streams BEFORE app.close() so
+      // long-lived `/api/staged-writes/stream` connections don't block
+      // shutdown.
+      closeAllStreams();
       await app.close();
       await mcp.close();
       ctx.index.close();

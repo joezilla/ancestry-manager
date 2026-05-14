@@ -187,3 +187,105 @@ describe('ReviewQueueView (Story 7.3)', () => {
     });
   });
 });
+
+// ────────────────────────────────────────────────────────────────────────
+// Story 7.6 — SSE auto-refresh integration
+// ────────────────────────────────────────────────────────────────────────
+
+interface FakeESInstance {
+  url: string;
+  readyState: 0 | 1 | 2;
+  closed: boolean;
+  onerror: (() => void) | null;
+  listeners: Map<string, Array<(e: MessageEvent) => void>>;
+  addEventListener: (t: string, l: (e: MessageEvent) => void) => void;
+  close: () => void;
+  dispatch: (type: string, data: unknown) => void;
+}
+
+function makeFakeEventSourceCtor(): {
+  Ctor: typeof EventSource;
+  instances: FakeESInstance[];
+} {
+  const instances: FakeESInstance[] = [];
+
+  class FakeES {
+    static CONNECTING = 0 as const;
+    static OPEN = 1 as const;
+    static CLOSED = 2 as const;
+    readonly CONNECTING = 0 as const;
+    readonly OPEN = 1 as const;
+    readonly CLOSED = 2 as const;
+    url: string;
+    readyState: 0 | 1 | 2 = 1;
+    closed = false;
+    onerror: (() => void) | null = null;
+    listeners = new Map<string, Array<(e: MessageEvent) => void>>();
+    constructor(url: string) {
+      this.url = url;
+      instances.push(this as unknown as FakeESInstance);
+    }
+    addEventListener(type: string, listener: (e: MessageEvent) => void): void {
+      const arr = this.listeners.get(type) ?? [];
+      arr.push(listener);
+      this.listeners.set(type, arr);
+    }
+    close(): void {
+      this.closed = true;
+      this.readyState = 2;
+    }
+    dispatch(type: string, data: unknown): void {
+      const arr = this.listeners.get(type) ?? [];
+      const ev = { data: JSON.stringify(data) } as MessageEvent;
+      for (const l of arr) l(ev);
+    }
+  }
+  return { Ctor: FakeES as unknown as typeof EventSource, instances };
+}
+
+describe('ReviewQueueView — Story 7.6 SSE auto-refresh', () => {
+  beforeEach(() => {
+    useReviewQueueFilterStore.getState().reset();
+  });
+
+  afterEach(() => {
+    // F19 fix: unconditionally unstub globals so a test body that throws
+    // before reaching its assertions does not leak a stub into the next test.
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('AC12 — opens an SSE connection when the view mounts', async () => {
+    const { Ctor, instances } = makeFakeEventSourceCtor();
+    vi.stubGlobal('EventSource', Ctor);
+    globalThis.fetch = fetchMockForBody({ rows: [], total: 0 });
+    renderViewAt();
+    await waitFor(() => expect(instances.length).toBeGreaterThanOrEqual(1));
+    expect(instances[0]!.url).toBe('/api/staged-writes/stream');
+  });
+
+  it('AC12 — a `staged` SSE event triggers a refetch of list_staged_writes', async () => {
+    const { Ctor, instances } = makeFakeEventSourceCtor();
+    vi.stubGlobal('EventSource', Ctor);
+
+    const fetchSpy = vi.fn(() =>
+      Promise.resolve(jsonResponse({ rows: [], total: 0 })),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    renderViewAt();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    await waitFor(() => expect(instances.length).toBeGreaterThanOrEqual(1));
+
+    const initialCalls = fetchSpy.mock.calls.length;
+    instances[0]!.dispatch('staged', {
+      type: 'staged',
+      request_id: '01HX9999999999999999999991',
+      target_entity: 'S-01HX9999999999999999999992',
+      operation: 'create_source',
+      batch_id: '01HX9999999999999999999993',
+      proposed_by_agent: 'claude-sonnet-4-7@2026-04-30/research-v1',
+      proposed_at: '2026-05-14T13:00:00.000Z',
+    });
+    await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialCalls));
+  });
+});

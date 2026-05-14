@@ -291,3 +291,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **D10: `appendPending` `requestId` dedup is undocumented + unsolicited** [batch-commit-buffer.ts:81] — Replay short-circuit means this never fires in normal paths. Document as contract or remove.
 - **D11: `nextChunkIndex` could be misused as a "peek"** [batch-commit-buffer.ts] — Rename or split into peek+reserve. Pairs with the P7 split if appetite is high.
 - **D12: Comment at execute.ts:198 ("staged write committed but batch was closed") could imply git-committed but file may be uncommitted** — Rephrase for clarity.
+
+## Deferred from: code review of story-7.6 (2026-05-14)
+
+- **No max-connection guard / DoS by repeatedly opening SSE** [`packages/server/src/routes/staged-writes-stream.ts`] — Per Dev Notes "Connection count budget": v0.5 is single-user/localhost-only; multi-user/Docker mode is a v1.0 planning item. Add a per-IP cap when v1.0 ships.
+- **`activeStreams` registry is module-scoped (not per-`ctx`)** [`packages/server/src/routes/staged-writes-stream.ts:47`] — Spec D3 explicitly chose module-scope (single Fastify app per process). Revisit if/when multi-instance or worker mode is added.

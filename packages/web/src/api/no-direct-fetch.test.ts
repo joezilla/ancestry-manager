@@ -18,7 +18,16 @@ import { describe, expect, it } from 'vitest';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SRC_ROOT = path.resolve(__dirname, '..');
-const ALLOWED_FILE = path.join(SRC_ROOT, 'api', 'client.ts');
+// Files allowed to use raw network APIs. Each one is a tiny, focused wrapper:
+//   - api/client.ts  — fetch() for /api/<op> JSON request-response
+//   - api/sse.ts     — EventSource() for the SSE stream (Story 7.6)
+//
+// Stored as posix-style paths relative to SRC_ROOT so the lookup survives
+// symlinks, realpath canonicalization, or CI mounts (F18 fix).
+const ALLOWED_FILES: ReadonlySet<string> = new Set([
+  path.join('api', 'client.ts'),
+  path.join('api', 'sse.ts'),
+]);
 
 // Catch every common way to bypass the api/client wrapper:
 //   - bare `fetch(...)`
@@ -56,7 +65,7 @@ async function walk(dir: string): Promise<string[]> {
 }
 
 function isExcluded(filePath: string): boolean {
-  if (filePath === ALLOWED_FILE) return true;
+  if (ALLOWED_FILES.has(path.relative(SRC_ROOT, filePath))) return true;
   const ext = path.extname(filePath);
   if (ext !== '.ts' && ext !== '.tsx') return true;
   // Test files are allowed to reference fetch (mocking it).
@@ -66,8 +75,8 @@ function isExcluded(filePath: string): boolean {
   return false;
 }
 
-describe('no direct fetch() / XHR / EventSource / WebSocket / sendBeacon outside packages/web/src/api/client.ts', () => {
-  it('every src file routes through the api/client wrapper', async () => {
+describe('no direct fetch() / XHR / EventSource / WebSocket / sendBeacon outside the api wrappers', () => {
+  it('every src file routes through api/client.ts or api/sse.ts', async () => {
     const allFiles = await walk(SRC_ROOT);
     const offenders: { file: string; pattern: string }[] = [];
     for (const file of allFiles) {
@@ -81,5 +90,19 @@ describe('no direct fetch() / XHR / EventSource / WebSocket / sendBeacon outside
     }
     const summary = offenders.map((o) => `${o.file} → ${o.pattern}`).join('; ');
     expect(offenders, `Found bypass call(s): ${summary}`).toEqual([]);
+  });
+
+  it('Story 7.6 — api/sse.ts is allowed to instantiate EventSource', async () => {
+    const sseFile = path.join(SRC_ROOT, 'api', 'sse.ts');
+    const contents = await readFile(sseFile, 'utf8');
+    // The wrapper must actually use EventSource (otherwise the allowlist is
+    // pointless). Either a `new EventSource(...)` call or a constructor-typed
+    // reference (`new EventSourceCtor(...)`) satisfies this.
+    const usesEventSource =
+      /\bnew\s+EventSource\s*\(/.test(contents) || /\bnew\s+EventSourceCtor\s*\(/.test(contents);
+    expect(
+      usesEventSource,
+      'api/sse.ts is allowlisted but does not instantiate EventSource — remove from allowlist or wire it up',
+    ).toBe(true);
   });
 });

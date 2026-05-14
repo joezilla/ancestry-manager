@@ -28,6 +28,7 @@ import { registerBulkRejectStagedWritesRoute } from './bulk-reject-staged-writes
 import { registerStartBatchRoute } from './start-batch.js';
 import { registerEndBatchRoute } from './end-batch.js';
 import { registerListBatchesRoute } from './list-batches.js';
+import { registerStagedWritesStreamRoute } from './staged-writes-stream.js';
 
 /**
  * Wire all HTTP routes. Each route is `POST /api/<operation>` with JSON
@@ -47,6 +48,8 @@ export async function registerAllRoutes(
   registerListStagedWritesRoute(app, ctx);
   // Story 7.4 — single-staged-write detail fetch (HTTP-only; not an MCP tool).
   registerGetStagedWriteRoute(app, ctx);
+  // Story 7.6 — SSE auto-refresh of the review queue. HTTP-only (no MCP).
+  registerStagedWritesStreamRoute(app, ctx);
   registerAttachmentRoute(app, ctx);
 
   // Binary uploads (Story 6.1 inbox).
