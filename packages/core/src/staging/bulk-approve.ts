@@ -1,0 +1,509 @@
+import { newRequestId } from '../ids/index.js';
+import { git } from '../git/exec.js';
+import { gitResetHard } from '../git/commit.js';
+import type { IndexDatabase } from '../index-db/database.js';
+import type { SchemaValidator } from '../schema-validation/validator.js';
+import { getStagedWriteRow } from '../index-db/staged-writes.js';
+import { getProcessedRequest, recordProcessedRequest } from '../transaction/idempotency.js';
+import {
+  withTransaction,
+  type TransactionContext,
+} from '../transaction/with-transaction.js';
+import type { ProblemDetails } from '../types/problem-details.js';
+import { loadStagingFile } from './load-staging-file.js';
+import { serializeStagingFile } from './serialize.js';
+import { extractSuretyFromPayload } from './stage.js';
+import {
+  proposedByAgentString,
+  validateRequestId,
+  type StagedWriteFrontmatter,
+} from './types.js';
+
+/**
+ * Story 7.5 — bulk-approve a set of staged writes via chunked git commits.
+ *
+ * Each chunk runs inside one `withTransaction` (skipGitCommit) — N canonical
+ * writes + N staging-file flips + N index updates land atomically — and is
+ * then sealed with ONE git commit carrying a structured bulk-chunk message.
+ *
+ * Idempotency lives at the BULK level: `bulkRequestId` is the cache key.
+ * Per-item `approvalRequestId`s are returned for audit-trail clarity but are
+ * NOT individually idempotency-keyed (a bulk replay returns the original
+ * aggregate without re-running anything). The aggregate is only cached when
+ * EVERY chunk succeeded; if any chunk failed, the cache is skipped so a
+ * retry with the same bulkRequestId re-attempts the failed work.
+ */
+
+/** Tunable chunk size — matches Story 7.2's `flushBatchCommits` ceiling. */
+export const BULK_CHUNK_SIZE = 50;
+
+/** Hard upper bound on a single bulk-approve call (NFR7). */
+export const BULK_MAX_ITEMS = 500;
+
+export interface BulkApproveArgs {
+  /** 1..BULK_MAX_ITEMS ULIDs of the staged writes to approve. */
+  stagedRequestIds: string[];
+  /** Shared reasoning note applied to every approved write. Non-empty (trim). */
+  humanReasoning: string;
+  /** Bulk-level idempotency key. Server mints if absent at the route layer. */
+  bulkRequestId: string;
+}
+
+export interface BulkApproveOptions {
+  dataRepoRoot: string;
+  index: IndexDatabase;
+  validator: SchemaValidator;
+  identity?: { name: string; email: string };
+  now?: () => string;
+  args: BulkApproveArgs;
+  /**
+   * Factory supplied by the server layer. Given an operation name, returns
+   * the applyFn dispatcher (the per-operation handler from
+   * `OperationRegistry`). Returns `undefined` when the operation is unknown
+   * — pre-flight classifies that item as `failed_preflight`.
+   */
+  applyFnFactory: (
+    operation: string,
+  ) =>
+    | ((tx: TransactionContext, payload: unknown) => void | Promise<void>)
+    | undefined;
+}
+
+export type BulkApprovePerItemStatus = 'approved' | 'failed' | 'skipped_terminal';
+
+export interface BulkApprovePerItem {
+  staged_request_id: string;
+  status: BulkApprovePerItemStatus;
+  approval_request_id?: string;
+  commit_sha?: string;
+  problem?: ProblemDetails;
+}
+
+export interface BulkApproveResult {
+  bulk_request_id: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped_terminal: number;
+  chunks: number;
+  per_item: BulkApprovePerItem[];
+}
+
+interface PreflightClassification {
+  stagedRequestId: string;
+  kind: 'eligible' | 'skipped_terminal' | 'failed_preflight';
+  /** Row metadata cached for the eligible path; saves a duplicate index lookup later. */
+  cachedRow?:
+    | {
+        operation: string;
+        batch_id: string;
+        target_entity: string | null;
+      }
+    | undefined;
+  problem?: ProblemDetails | undefined;
+}
+
+function makeProblem(
+  status: number,
+  title: string,
+  detail: string,
+  type: string,
+): ProblemDetails {
+  return {
+    type,
+    title,
+    status,
+    detail,
+  };
+}
+
+const PROBLEM_TYPE_NOT_FOUND =
+  'https://ancestry-manager.dev/errors/not-found';
+const PROBLEM_TYPE_VALIDATION =
+  'https://ancestry-manager.dev/errors/validation';
+const PROBLEM_TYPE_INTERNAL =
+  'https://ancestry-manager.dev/errors/internal';
+
+/**
+ * Build the AC9 bulk-chunk commit message:
+ *
+ *   approve(bulk-chunk): N writes — bulk <bulk_request_id> chunk <chunk_index>
+ *
+ *   bulk_request_id: <ulid>
+ *   chunk_index: <n>
+ *   batch_id: <batch_id or "(mixed)">
+ *   provenance: human
+ *   reasoning: <human_reasoning>
+ *   staged_request_ids: <id1>, <id2>, …
+ */
+export function buildBulkChunkCommitMessage(opts: {
+  scope: 'approve' | 'reject';
+  bulkRequestId: string;
+  chunkIndex: number;
+  chunkSize: number;
+  batchId: string | '(mixed)';
+  humanReasoning: string;
+  stagedRequestIds: readonly string[];
+}): string {
+  // Strip ALL control chars including \n and \r — embedding raw newlines lets
+  // a user forge trailer lines (reasoning:, staged_request_ids:) in the
+  // commit message. Downstream `gitLog` parses by `reasoning:` prefix.
+  // eslint-disable-next-line no-control-regex
+  const reasoning = opts.humanReasoning.replace(/[\x00-\x1F\x7F]/g, ' ');
+  return [
+    `${opts.scope}(bulk-chunk): ${opts.chunkSize} writes — bulk ${opts.bulkRequestId} chunk ${opts.chunkIndex}`,
+    '',
+    `bulk_request_id: ${opts.bulkRequestId}`,
+    `chunk_index: ${opts.chunkIndex}`,
+    `batch_id: ${opts.batchId}`,
+    `provenance: human`,
+    `reasoning: ${reasoning}`,
+    `staged_request_ids: ${opts.stagedRequestIds.join(', ')}`,
+  ].join('\n');
+}
+
+/**
+ * Bulk-approve previously-staged writes. See module docstring.
+ */
+export async function bulkApprove(
+  opts: BulkApproveOptions,
+): Promise<BulkApproveResult> {
+  const { args } = opts;
+
+  // ── Bulk-level idempotency short-circuit ──────────────────────────────
+  const cached = getProcessedRequest(opts.index, args.bulkRequestId);
+  if (cached !== null) {
+    return cached as BulkApproveResult;
+  }
+
+  // ── Pre-flight (no commits) ───────────────────────────────────────────
+  const perItem: BulkApprovePerItem[] = [];
+  const classifications: PreflightClassification[] = [];
+
+  for (const id of args.stagedRequestIds) {
+    const idErr = validateRequestId(id);
+    if (idErr) {
+      const problem = makeProblem(
+        400,
+        'Validation failed',
+        idErr,
+        PROBLEM_TYPE_VALIDATION,
+      );
+      classifications.push({
+        stagedRequestId: id,
+        kind: 'failed_preflight',
+        problem,
+      });
+      perItem.push({ staged_request_id: id, status: 'failed', problem });
+      continue;
+    }
+
+    const row = getStagedWriteRow(opts.index, id);
+    if (!row) {
+      const problem = makeProblem(
+        404,
+        'Not found',
+        `no staged_writes row for ${id}`,
+        PROBLEM_TYPE_NOT_FOUND,
+      );
+      classifications.push({
+        stagedRequestId: id,
+        kind: 'failed_preflight',
+        problem,
+      });
+      perItem.push({ staged_request_id: id, status: 'failed', problem });
+      continue;
+    }
+    if (row.status !== 'proposed') {
+      classifications.push({
+        stagedRequestId: id,
+        kind: 'skipped_terminal',
+      });
+      perItem.push({ staged_request_id: id, status: 'skipped_terminal' });
+      continue;
+    }
+    if (!opts.applyFnFactory(row.operation)) {
+      const problem = makeProblem(
+        400,
+        'Unknown operation for approval',
+        `operation '${row.operation}' is not registered`,
+        PROBLEM_TYPE_VALIDATION,
+      );
+      classifications.push({
+        stagedRequestId: id,
+        kind: 'failed_preflight',
+        problem,
+      });
+      perItem.push({ staged_request_id: id, status: 'failed', problem });
+      continue;
+    }
+
+    classifications.push({
+      stagedRequestId: id,
+      kind: 'eligible',
+      cachedRow: {
+        operation: row.operation,
+        batch_id: row.batch_id,
+        target_entity: row.target_entity,
+      },
+    });
+  }
+
+  const eligible = classifications.filter((c) => c.kind === 'eligible');
+
+  // ── Chunk + commit ─────────────────────────────────────────────────────
+  let chunkCount = 0;
+  let hadChunkFailure = false;
+  for (let cursor = 0; cursor < eligible.length; cursor += BULK_CHUNK_SIZE) {
+    const chunkClassifications = eligible.slice(cursor, cursor + BULK_CHUNK_SIZE);
+    const chunkIndex = chunkCount;
+    chunkCount += 1;
+    const r = await processChunk(opts, chunkClassifications, chunkIndex, perItem);
+    if (!r.ok) hadChunkFailure = true;
+  }
+
+  const succeeded = perItem.filter((p) => p.status === 'approved').length;
+  const failed = perItem.filter((p) => p.status === 'failed').length;
+  const skippedTerminal = perItem.filter((p) => p.status === 'skipped_terminal').length;
+
+  const result: BulkApproveResult = {
+    bulk_request_id: args.bulkRequestId,
+    total: args.stagedRequestIds.length,
+    succeeded,
+    failed,
+    skipped_terminal: skippedTerminal,
+    chunks: chunkCount,
+    per_item: perItem,
+  };
+
+  // ── Bulk-level idempotency record ─────────────────────────────────────
+  // Cache aggregate so replays return the stored result. Skip caching the
+  // aggregate if any chunk failed — retries with the same bulk_request_id
+  // should re-attempt the failed chunks rather than return a cached failure.
+  if (!hadChunkFailure) {
+    recordProcessedRequest(
+      opts.index,
+      args.bulkRequestId,
+      result,
+      opts.now ? { now: opts.now() } : {},
+    );
+  }
+
+  return result;
+}
+
+async function processChunk(
+  opts: BulkApproveOptions,
+  chunkClassifications: PreflightClassification[],
+  chunkIndex: number,
+  perItem: BulkApprovePerItem[],
+): Promise<{ ok: boolean }> {
+  const { args, applyFnFactory } = opts;
+  const chunkSize = chunkClassifications.length;
+
+  // Determine batch identity for the commit message.
+  const batchIds = new Set<string>();
+  for (const c of chunkClassifications) {
+    if (c.cachedRow) batchIds.add(c.cachedRow.batch_id);
+  }
+  const batchIdForMessage: string =
+    batchIds.size === 1
+      ? [...batchIds][0] ?? '(mixed)'
+      : '(mixed)';
+
+  // Per-item approval_request_ids minted up-front so the per-item result
+  // shape is deterministic regardless of where in the transaction we are.
+  const perItemApprovalIds = new Map<string, string>();
+  for (const c of chunkClassifications) {
+    perItemApprovalIds.set(c.stagedRequestId, newRequestId());
+  }
+
+  const chunkTransactionRequestId = newRequestId();
+  const txResult = await withTransaction<{
+    perItem: Array<{ stagedRequestId: string; approvalRequestId: string }>;
+  }>(
+    {
+      dataRepoRoot: opts.dataRepoRoot,
+      index: opts.index,
+      validator: opts.validator,
+      meta: {
+        operation: 'approve_bulk_chunk',
+        scope: `chunk-${chunkIndex}`,
+        summary: `bulk-approve chunk ${chunkIndex} (${chunkSize} writes)`,
+        requestId: chunkTransactionRequestId,
+        provenance: { kind: 'human' },
+        reasoning: args.humanReasoning,
+        ...(batchIdForMessage !== '(mixed)' ? { batchId: batchIdForMessage } : {}),
+      },
+      ...(opts.identity ? { identity: opts.identity } : {}),
+      ...(opts.now ? { now: opts.now } : {}),
+      // Story 7.5 — we own the commit so we can stamp the bulk-chunk format
+      // (AC9). withTransaction handles file writes + index atomicity; we
+      // emit the git commit afterward.
+      skipGitCommit: true,
+    },
+    async (tx) => {
+      const now = opts.now?.() ?? new Date().toISOString();
+      const perItemDone: Array<{ stagedRequestId: string; approvalRequestId: string }> = [];
+      for (const c of chunkClassifications) {
+        const applyFn = applyFnFactory(c.cachedRow!.operation);
+        if (!applyFn) {
+          throw new Error(
+            `applyFnFactory returned undefined for operation '${c.cachedRow!.operation}' (regressed since pre-flight)`,
+          );
+        }
+        // Load + freshness check inside the transaction so concurrent
+        // approvals can't double-commit the same staging file.
+        const loaded = await loadStagingFile(
+          opts.index,
+          opts.dataRepoRoot,
+          c.stagedRequestId,
+        );
+        if (loaded.frontmatter.status !== 'proposed') {
+          throw new Error(
+            `staging row ${c.stagedRequestId} is already ${loaded.frontmatter.status}; terminal`,
+          );
+        }
+        const payload = loaded.frontmatter.payload;
+        await applyFn(tx, payload);
+
+        const updatedFrontmatter: StagedWriteFrontmatter = {
+          ...loaded.frontmatter,
+          status: 'approved',
+          human_decision: 'approve',
+          human_reasoning: args.humanReasoning,
+          updated: now,
+          updated_by: { kind: 'human' },
+        };
+        const updatedRaw = serializeStagingFile(updatedFrontmatter, loaded.body);
+        tx.writeFile(loaded.relativePath, updatedRaw);
+        tx.upsertStagedWrite({
+          request_id: c.stagedRequestId,
+          batch_id: loaded.rowBatchId,
+          status: 'approved',
+          proposed_by_agent: proposedByAgentString(loaded.frontmatter.proposed_by),
+          proposed_at: loaded.frontmatter.proposed_at,
+          target_entity: loaded.rowTargetEntity,
+          operation: loaded.rowOperation,
+          file_path: loaded.relativePath,
+          surety: extractSuretyFromPayload(payload),
+        });
+
+        perItemDone.push({
+          stagedRequestId: c.stagedRequestId,
+          approvalRequestId: perItemApprovalIds.get(c.stagedRequestId)!,
+        });
+      }
+      return { perItem: perItemDone };
+    },
+  );
+
+  if (!txResult.ok) {
+    // Chunk failed — mark every item in this chunk as failed with the
+    // transaction's error. Subsequent chunks continue.
+    const detail =
+      txResult.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ??
+      'bulk-chunk transaction failed';
+    const problem = makeProblem(
+      500,
+      'Bulk-chunk transaction failed',
+      detail,
+      PROBLEM_TYPE_INTERNAL,
+    );
+    for (const c of chunkClassifications) {
+      perItem.push({
+        staged_request_id: c.stagedRequestId,
+        status: 'failed',
+        problem,
+      });
+    }
+    return { ok: false };
+  }
+
+  // ── Manual commit with bulk-chunk message (AC9) ────────────────────────
+  const stagedRequestIds = chunkClassifications.map((c) => c.stagedRequestId);
+  const message = buildBulkChunkCommitMessage({
+    scope: 'approve',
+    bulkRequestId: args.bulkRequestId,
+    chunkIndex,
+    chunkSize,
+    batchId: batchIdForMessage,
+    humanReasoning: args.humanReasoning,
+    stagedRequestIds,
+  });
+
+  let commitSha: string | undefined;
+  try {
+    // Stage everything written during this transaction. The data repo is
+    // single-writer (the server); after withTransaction returns OK, the
+    // only dirty files are exactly what we just wrote.
+    await git(opts.dataRepoRoot, ['add', '-A']);
+
+    const commitArgs = ['commit', '-m', message];
+    if (opts.identity) {
+      commitArgs.unshift(
+        '-c',
+        `user.name=${opts.identity.name}`,
+        '-c',
+        `user.email=${opts.identity.email}`,
+      );
+    }
+    await git(opts.dataRepoRoot, commitArgs);
+    commitSha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
+  } catch (err) {
+    // The withTransaction succeeded (files + index written, per-chunk
+    // requestId recorded). Try to roll back the working-tree writes so a
+    // retry doesn't double-stage. The SQLite per-chunk-requestId record
+    // remains, but bulk-replay is keyed off bulkRequestId — which we
+    // have not yet recorded.
+    try {
+      await gitResetHard(opts.dataRepoRoot);
+    } catch {
+      // tolerate — recovery-on-startup picks up orphans
+    }
+    // Compensate SQLite: without this, the per-chunk withTransaction's
+    // SQLite commit leaves status='approved' but the file says 'proposed'
+    // after gitResetHard. Flip the rows back to 'proposed' so the bulk
+    // retry (and any rebuild) see consistent state.
+    try {
+      const stmt = opts.index.db.prepare(
+        "UPDATE staged_writes SET status = 'proposed' WHERE request_id = ?",
+      );
+      opts.index.transaction(() => {
+        for (const c of chunkClassifications) {
+          stmt.run(c.stagedRequestId);
+        }
+      });
+    } catch {
+      // tolerate — rebuildIndex can recover the row from the file
+    }
+    const detail = `git commit failed: ${(err as Error).message}`;
+    const problem = makeProblem(
+      500,
+      'Bulk-chunk commit failed',
+      detail,
+      PROBLEM_TYPE_INTERNAL,
+    );
+    for (const c of chunkClassifications) {
+      perItem.push({
+        staged_request_id: c.stagedRequestId,
+        status: 'failed',
+        problem,
+      });
+    }
+    return { ok: false };
+  }
+
+  // Per-item success records.
+  for (const c of chunkClassifications) {
+    const approvalRequestId = perItemApprovalIds.get(c.stagedRequestId)!;
+    perItem.push({
+      staged_request_id: c.stagedRequestId,
+      status: 'approved',
+      approval_request_id: approvalRequestId,
+      ...(commitSha ? { commit_sha: commitSha } : {}),
+    });
+  }
+
+  return { ok: true };
+}

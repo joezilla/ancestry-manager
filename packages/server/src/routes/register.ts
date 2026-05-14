@@ -23,6 +23,8 @@ import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.
 import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
+import { registerBulkApproveStagedWritesRoute } from './bulk-approve-staged-writes.js';
+import { registerBulkRejectStagedWritesRoute } from './bulk-reject-staged-writes.js';
 import { registerStartBatchRoute } from './start-batch.js';
 import { registerEndBatchRoute } from './end-batch.js';
 import { registerListBatchesRoute } from './list-batches.js';
@@ -69,6 +71,10 @@ export async function registerAllRoutes(
   // Staging
   registerApproveStagedWriteRoute(app, ctx, registry);
   registerRejectStagedWriteRoute(app, ctx, registry);
+
+  // Story 7.5 — bulk staging operations. HTTP-only (no MCP per AC16).
+  registerBulkApproveStagedWritesRoute(app, ctx, registry);
+  registerBulkRejectStagedWritesRoute(app, ctx);
 
   // Story 7.1 — batch lifecycle (start/end require AI provenance; list does not).
   registerStartBatchRoute(app, ctx);

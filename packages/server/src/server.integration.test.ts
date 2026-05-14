@@ -169,6 +169,37 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       const schema = tool!.inputSchema as { required?: string[] };
       expect(schema.required ?? []).toContain('_provenance');
     }
+
+    // Story 7.5 AC16: bulk operations MUST NOT appear in the MCP surface.
+    // They are HTTP-only — human-driven per PRD Journey 1D. AI peers stage
+    // writes; they don't bulk-approve their own pipeline.
+    expect(names).not.toContain('bulk_approve_staged_writes');
+    expect(names).not.toContain('bulk_reject_staged_writes');
+  });
+
+  it('Story 7.5: bulk-approve/reject HTTP routes are reachable, but NOT MCP tools (AC16)', async () => {
+    // Smoke-check the HTTP routes exist by hitting them with bad payloads —
+    // we expect 400 validation Problem-Details (route registered, parser
+    // ran) rather than 404 (route not found).
+    const badApprove = await app.inject({
+      method: 'POST',
+      url: '/api/bulk_approve_staged_writes',
+      headers: { 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(badApprove.statusCode).toBe(400);
+
+    const badReject = await app.inject({
+      method: 'POST',
+      url: '/api/bulk_reject_staged_writes',
+      headers: { 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(badReject.statusCode).toBe(400);
+
+    // And the MCP surface still has exactly 20 tools.
+    const mcpTools = await client.listTools();
+    expect(mcpTools.tools).toHaveLength(20);
   });
 
   it('produces identical staging-file frontmatter for HTTP vs MCP create_source (AC10)', async () => {

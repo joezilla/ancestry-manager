@@ -62,3 +62,24 @@ export {
   type FlushBatchCommitsOptions,
   type FlushSuccessInfo,
 } from './flush-batch-commits.js';
+
+// Story 7.5 — bulk-approve / bulk-reject (chunked git commits).
+export {
+  bulkApprove,
+  buildBulkChunkCommitMessage,
+  BULK_CHUNK_SIZE,
+  BULK_MAX_ITEMS,
+  type BulkApproveArgs,
+  type BulkApproveOptions,
+  type BulkApproveResult,
+  type BulkApprovePerItem,
+  type BulkApprovePerItemStatus,
+} from './bulk-approve.js';
+export {
+  bulkReject,
+  type BulkRejectArgs,
+  type BulkRejectOptions,
+  type BulkRejectResult,
+  type BulkRejectPerItem,
+  type BulkRejectPerItemStatus,
+} from './bulk-reject.js';

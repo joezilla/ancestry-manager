@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveStagedWrite,
+  bulkApproveStagedWrites,
+  bulkRejectStagedWrites,
   getAttachmentUrl,
   getBacklinks,
   getPeopleList,
@@ -339,5 +341,71 @@ describe('api/entities typed wrappers', () => {
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     const body = JSON.parse(init.body as string);
     expect(body.rejection_request_id).toBe('01HXREJECTION00000000000AB');
+  });
+
+  // ── Story 7.5: bulk approve/reject ──
+  it('bulkApproveStagedWrites posts to /api/bulk_approve_staged_writes with snake_case body', async () => {
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse(
+          {
+            bulk_request_id: '01HXBULK000000000000000000',
+            total: 2,
+            succeeded: 2,
+            failed: 0,
+            skipped_terminal: 0,
+            chunks: 1,
+            per_item: [],
+          },
+          { 'x-request-id': newRequestId() },
+        ),
+      ),
+    );
+    const result = await bulkApproveStagedWrites({
+      staged_request_ids: ['01HXSTAGED0000000000000001', '01HXSTAGED0000000000000002'],
+      human_reasoning: 'verified in spot-check',
+      bulk_request_id: '01HXBULK000000000000000000',
+    });
+    expect(result.data.succeeded).toBe(2);
+
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toBe('/api/bulk_approve_staged_writes');
+
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.staged_request_ids).toEqual([
+      '01HXSTAGED0000000000000001',
+      '01HXSTAGED0000000000000002',
+    ]);
+    expect(body.human_reasoning).toBe('verified in spot-check');
+    expect(body.bulk_request_id).toBe('01HXBULK000000000000000000');
+  });
+
+  it('bulkRejectStagedWrites posts to /api/bulk_reject_staged_writes', async () => {
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse(
+          {
+            bulk_request_id: '01HXBULK000000000000000001',
+            total: 1,
+            succeeded: 1,
+            failed: 0,
+            skipped_terminal: 0,
+            chunks: 1,
+            per_item: [],
+          },
+          { 'x-request-id': newRequestId() },
+        ),
+      ),
+    );
+    await bulkRejectStagedWrites({
+      staged_request_ids: ['01HXSTAGED0000000000000003'],
+      human_reasoning: 'duplicates',
+    });
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toBe('/api/bulk_reject_staged_writes');
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.human_reasoning).toBe('duplicates');
   });
 });

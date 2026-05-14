@@ -50,6 +50,9 @@ export type {
   AgentProvenance,
   EntityFile,
 } from './types/frontmatter.js';
+// Story 7.5 — ProblemDetails shape carried in bulk-op per-item results.
+export type { ProblemDetails } from './types/problem-details.js';
+
 export type {
   PersonId,
   SourceId,

@@ -350,6 +350,83 @@ export function rejectStagedWrite(
   );
 }
 
+// ── Story 7.5: bulk-approve / bulk-reject ──────────────────────────────
+
+export interface BulkProblemDetails {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance: string;
+  [extension: string]: unknown;
+}
+
+export interface BulkApproveStagedWritesArgs {
+  staged_request_ids: string[];
+  human_reasoning: string;
+  bulk_request_id?: string;
+}
+
+export interface BulkApprovePerItem {
+  staged_request_id: string;
+  status: 'approved' | 'failed' | 'skipped_terminal';
+  approval_request_id?: string;
+  commit_sha?: string;
+  problem?: BulkProblemDetails;
+}
+
+export interface BulkApproveStagedWritesResponse {
+  bulk_request_id: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped_terminal: number;
+  chunks: number;
+  per_item: BulkApprovePerItem[];
+}
+
+export function bulkApproveStagedWrites(
+  args: BulkApproveStagedWritesArgs,
+): Promise<ApiResult<BulkApproveStagedWritesResponse>> {
+  return apiPost<BulkApproveStagedWritesArgs, BulkApproveStagedWritesResponse>(
+    '/api/bulk_approve_staged_writes',
+    args,
+  );
+}
+
+export interface BulkRejectStagedWritesArgs {
+  staged_request_ids: string[];
+  human_reasoning: string;
+  bulk_request_id?: string;
+}
+
+export interface BulkRejectPerItem {
+  staged_request_id: string;
+  status: 'rejected' | 'failed' | 'skipped_terminal';
+  rejection_request_id?: string;
+  commit_sha?: string;
+  problem?: BulkProblemDetails;
+}
+
+export interface BulkRejectStagedWritesResponse {
+  bulk_request_id: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped_terminal: number;
+  chunks: number;
+  per_item: BulkRejectPerItem[];
+}
+
+export function bulkRejectStagedWrites(
+  args: BulkRejectStagedWritesArgs,
+): Promise<ApiResult<BulkRejectStagedWritesResponse>> {
+  return apiPost<BulkRejectStagedWritesArgs, BulkRejectStagedWritesResponse>(
+    '/api/bulk_reject_staged_writes',
+    args,
+  );
+}
+
 // ── Story 3.3 — create_evidence (claim attachment, step 1 of two) ────
 
 export type ClaimSurety = 'negligible' | 'low' | 'medium' | 'high';

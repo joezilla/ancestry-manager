@@ -2,6 +2,12 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of Story 7.5 (2026-05-13)
+
+- **D1: `gitResetHard` has no concurrency mutex.** If two bulk HTTP handlers ever interleave between `withTransaction` return and `gitResetHard`, the reset can clobber the other's working-tree writes. Codebase relies on a single-writer-by-convention assumption that isn't enforced anywhere. Per-repo write queue or repo-level advisory lock — architectural, deferred. Source: Blind Hunter #H4 / `packages/core/src/staging/bulk-approve.ts:455` and `bulk-reject.ts` mirror.
+- **D2: `relativeTime` not reactive; duplicated in two components.** Render-time string in `BatchHeader.tsx` and `SpotCheckModal.tsx`. Long-open pages show stale relative time forever until React re-renders. Extract into a shared hook with interval refresh — UX polish. Source: Blind Hunter #L2.
+- **D3: `<SpotCheckModal>` rows lack AC6's spec'd 3-field `<ProposedDiff>` payload preview.** AC6 wants the first 3 fields of the payload; implementation renders `${operation} → ${target_entity}` only because `list_staged_writes` doesn't carry the payload. Future API change (expand list endpoint or add `get_staged_write_preview`). Documented in code. Source: Acceptance Auditor / AC6.
+
 ## Deferred from: code review of Story 7.4 (2026-05-13)
 
 - **D1: Dead POST handler on `get_staged_write`.** Only GET is used by the SPA. Remove the POST branch when the route surface is next cleaned up. Source: Edge Case Hunter.

@@ -1,5 +1,6 @@
 import {
   Box,
+  Checkbox,
   Chip,
   Link as MuiLink,
   Skeleton,
@@ -15,6 +16,7 @@ import {
 import { Link as RouterLink } from 'react-router';
 import { EntityLink } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
+import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
 /**
  * Story 7.3 — review-queue table. Renders one row per staged write with
@@ -56,11 +58,40 @@ function relativeTime(isoString: string): string {
 }
 
 export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTableProps) {
+  const selectedIds = useReviewQueueSelectionStore((s) => s.selectedIds);
+  const toggle = useReviewQueueSelectionStore((s) => s.toggle);
+  const setMany = useReviewQueueSelectionStore((s) => s.setMany);
+
+  // Tri-state header math for the current page.
+  const pageIds = rows.map((r) => r.request_id);
+  const selectedOnPage = pageIds.filter((id) => selectedIds.has(id)).length;
+  const allOnPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length;
+  const someOnPageSelected = selectedOnPage > 0 && !allOnPageSelected;
+
+  function onHeaderToggle() {
+    if (allOnPageSelected) {
+      setMany(pageIds, false);
+    } else {
+      setMany(pageIds, true);
+    }
+  }
+
   return (
     <TableContainer component={Box}>
       <Table size="small" aria-label="review queue">
         <TableHead>
           <TableRow>
+            <TableCell padding="checkbox">
+              <Checkbox
+                size="small"
+                checked={allOnPageSelected}
+                indeterminate={someOnPageSelected}
+                onChange={onHeaderToggle}
+                slotProps={{
+                  input: { 'aria-label': 'select all rows on this page' },
+                }}
+              />
+            </TableCell>
             <TableCell>Request</TableCell>
             <TableCell>Operation</TableCell>
             <TableCell>Target</TableCell>
@@ -75,13 +106,33 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
           {isLoading
             ? Array.from({ length: 3 }).map((_, i) => (
                 <TableRow key={`skel-${i}`}>
-                  <TableCell colSpan={8}>
+                  <TableCell colSpan={9}>
                     <Skeleton variant="text" width="80%" />
                   </TableCell>
                 </TableRow>
               ))
             : rows.map((row) => (
-                <TableRow key={row.request_id} hover>
+                <TableRow
+                  key={row.request_id}
+                  hover
+                  sx={{
+                    backgroundColor: selectedIds.has(row.request_id)
+                      ? 'action.selected'
+                      : undefined,
+                  }}
+                >
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      size="small"
+                      checked={selectedIds.has(row.request_id)}
+                      onChange={() => toggle(row.request_id)}
+                      slotProps={{
+                        input: {
+                          'aria-label': `select staged write ${row.request_id}`,
+                        },
+                      }}
+                    />
+                  </TableCell>
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }} title={row.request_id}>
                     {shortId(row.request_id)}
                   </TableCell>
