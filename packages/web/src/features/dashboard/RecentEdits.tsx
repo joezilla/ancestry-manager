@@ -1,6 +1,7 @@
 import {
   Box,
   Chip,
+  Link,
   List,
   ListItem,
   Skeleton,
@@ -8,6 +9,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { Link as RouterLink } from 'react-router';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
 import { useRecentEdits } from './use-recent-edits';
 import { formatRelativeTime } from './format-relative-time';
@@ -74,6 +76,12 @@ export function RecentEdits() {
             ))}
           </List>
         )}
+      </Box>
+
+      <Box component="footer" sx={{ mt: 4 }}>
+        <Link component={RouterLink} to="/export">
+          Export GEDCOM 7
+        </Link>
       </Box>
     </Box>
   );

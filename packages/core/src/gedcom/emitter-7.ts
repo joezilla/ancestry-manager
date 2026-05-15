@@ -60,6 +60,18 @@ export interface EmitResult {
    * report). Identical to the records written into the export fidelity report.
    */
   fidelityRecords: FidelityRecord[];
+  /**
+   * Story 7.7 — entity counts walked by this export, by type. Surfaced so
+   * server callers can return them to clients without re-walking the
+   * filesystem. Always present (zero for types with no entities).
+   */
+  entityCounts: {
+    persons: number;
+    sources: number;
+    artifacts: number;
+    places: number;
+    events: number;
+  };
 }
 
 const AM_SOFTWARE_NAME = 'ancestry_manager';
@@ -184,6 +196,14 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
     },
   );
 
+  const entityCounts = {
+    persons: persons.length,
+    sources: sources.length,
+    artifacts: artifacts.length,
+    places: places.length,
+    events: events.length,
+  };
+
   if (!txResult.ok) {
     return {
       ok: false,
@@ -192,6 +212,7 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
       gedcomFilePath,
       errors: txResult.errors,
       fidelityRecords: fidelity,
+      entityCounts,
     };
   }
   return {
@@ -202,6 +223,7 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
     commitSha: txResult.commitSha,
     replayed: txResult.replayed,
     fidelityRecords: fidelity,
+    entityCounts,
   };
 }
 

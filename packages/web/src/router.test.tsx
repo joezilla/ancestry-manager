@@ -82,6 +82,23 @@ beforeEach(() => {
       // router resolver test (we just assert the heading renders).
       return Promise.resolve(jsonResponse({ rows: [], total: 0 }));
     }
+    if (url.startsWith('/api/search')) {
+      // Story 8.1 — search endpoint mock. Returns a single Person hit so
+      // the SearchResultsView renders a row instead of the empty-state.
+      return Promise.resolve(
+        jsonResponse({
+          hits: [
+            {
+              id: 'P-01HX73ROUTERTEST00000000AB',
+              type: 'person',
+              displayName: 'Router Test Person',
+              snippet: 'Router Test <mark>Person</mark>',
+              rank: -1,
+            },
+          ],
+        }),
+      );
+    }
     if (url.startsWith('/api/get_staged_write')) {
       // Story 7.4 — single staged-write detail. Return a minimal valid
       // shape so the router resolver test's StagedWriteDetailView mounts
@@ -218,6 +235,24 @@ describe('router', () => {
     );
     expect(calls.some((u) => u.includes('/api/get_entity?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
     expect(calls.some((u) => u.includes('/api/get_backlinks?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+  });
+
+  it('resolves /export → ExportGedcom7View (Story 7.7: h1 "Export GEDCOM 7")', () => {
+    renderAt('/export');
+    expect(screen.getByRole('heading', { level: 1, name: 'Export GEDCOM 7' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Export now' })).toBeDefined();
+  });
+
+  it('resolves /search → SearchResultsView (Story 8.1: h1 "Search results for …")', async () => {
+    renderAt('/search?q=john');
+    await screen.findByRole('heading', { level: 1, name: /Search results for/ });
+  });
+
+  it('renders the global search bar in the topbar at / (Story 8.1 AC18)', () => {
+    renderAt('/');
+    // GlobalSearchBar uses MUI TextField with type=search and aria-label=search,
+    // which combine to expose `role="searchbox"`.
+    expect(screen.getByRole('searchbox')).toBeDefined();
   });
 
   it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', () => {

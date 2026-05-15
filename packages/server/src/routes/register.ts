@@ -29,6 +29,7 @@ import { registerStartBatchRoute } from './start-batch.js';
 import { registerEndBatchRoute } from './end-batch.js';
 import { registerListBatchesRoute } from './list-batches.js';
 import { registerStagedWritesStreamRoute } from './staged-writes-stream.js';
+import { registerExportGedcom7Route } from './export-gedcom-7.js';
 
 /**
  * Wire all HTTP routes. Each route is `POST /api/<operation>` with JSON
@@ -83,4 +84,7 @@ export async function registerAllRoutes(
   registerStartBatchRoute(app, ctx);
   registerEndBatchRoute(app, ctx);
   registerListBatchesRoute(app, ctx);
+
+  // Story 7.7 — GEDCOM 7 export. Direct-execute op; commits as kind:'human'.
+  registerExportGedcom7Route(app, ctx);
 }

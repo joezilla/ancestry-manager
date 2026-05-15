@@ -34,6 +34,10 @@ import {
   parseListBatchesArgs,
   parseStartBatchArgs,
 } from '../operations/batch-lifecycle.js';
+import {
+  executeExportGedcom7,
+  parseExportGedcom7Args,
+} from '../operations/export-gedcom-7.js';
 import { DuplicateBatchError, newRequestId, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
@@ -243,6 +247,37 @@ const LIFECYCLE_TOOL_DEFS: Array<{
 ];
 
 /**
+ * Story 7.7 — `export_gedcom_7` tool. Direct-execute write committed as
+ * `kind:'human'`; no `_provenance` envelope required (parallel to
+ * approve_staged_write / reject_staged_write).
+ */
+const EXPORT_TOOL_DEFS: Array<{
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}> = [
+  {
+    name: 'export_gedcom_7',
+    description:
+      'Export the canonical archive as GEDCOM 7. Commits a .ged file under exports/ and a markdown fidelity report under reports/ in one atomic git commit. Returns paths + fidelity summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        output_relative_path: {
+          type: 'string',
+          // `exports/`, then at least one non-null/non-slash char (the stem),
+          // then `.ged`. Disallows `exports/.ged` and `exports/sub/.ged`.
+          pattern: '^exports/(?:[^/\\0]+/)*[^/\\0]+\\.ged$',
+          description:
+            'Optional. Path inside the data repo (must start with exports/, basename must be "<stem>.ged"). Defaults to exports/ancestry-manager-<iso>.ged.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+/**
  * Register the 10-tool surface on a raw MCP `Server` (not McpServer).
  *
  * The raw Server class lets us set `setRequestHandler(CallToolRequestSchema, ...)`
@@ -269,6 +304,7 @@ export function registerAllTools(
       ...writeTools,
       ...STAGING_TOOL_DEFS,
       ...LIFECYCLE_TOOL_DEFS,
+      ...EXPORT_TOOL_DEFS,
     ],
   }));
 
@@ -335,6 +371,14 @@ async function dispatchTool(
       if (isProblemDetails(parsed)) return parsed;
       return executeListBatches(ctx, parsed);
     }
+  }
+
+  // Story 7.7 — `export_gedcom_7` direct-execute tool. No `_provenance`
+  // envelope (parallel to approve/reject_staged_write); commits as kind:'human'.
+  if (name === 'export_gedcom_7') {
+    const parsed = parseExportGedcom7Args(args, requestId);
+    if (isProblemDetails(parsed)) return parsed;
+    return executeExportGedcom7(ctx, requestId, parsed);
   }
 
   // Staging tools — human-initiated, no provenance envelope.

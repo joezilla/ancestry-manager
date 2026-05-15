@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { ErrorBoundary } from './ui';
+import { GlobalSearchBar } from './features/search';
 import {
   AppBar,
   Box,
@@ -120,7 +121,9 @@ export function AppShell() {
             ancestry_manager
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
-          {/* Right-aligned slot reserved for future user menu / search (post-v0.5). */}
+          <Box sx={{ width: { xs: 180, md: 320 } }}>
+            <GlobalSearchBar />
+          </Box>
         </Toolbar>
       </AppBar>
 

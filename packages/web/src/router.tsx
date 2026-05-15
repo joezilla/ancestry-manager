@@ -12,6 +12,8 @@ import ReviewQueue from './routes/review-queue';
 import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
+import Export from './routes/export';
+import Search from './routes/search';
 import NotFound from './routes/not-found';
 
 /**
@@ -38,6 +40,8 @@ const ROUTES: RouteObject[] = [
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <Inbox /> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },
+      { path: 'export', element: <Export /> },
+      { path: 'search', element: <Search /> },
       { path: '*', element: <NotFound /> },
     ],
   },

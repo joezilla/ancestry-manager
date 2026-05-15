@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 20 expected tools via MCP tools/list (Story 7.1)', async () => {
+  it('lists exactly the 21 expected tools via MCP tools/list (Story 7.7 adds export_gedcom_7)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -118,6 +118,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'create_note',
         'create_source',
         'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
+        'export_gedcom_7', // Story 7.7 — direct-execute export, no _provenance
         'get_entity',
         'list_batches', // Story 7.1 — read tool (no _provenance)
         'list_staged_writes',
@@ -197,9 +198,46 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     });
     expect(badReject.statusCode).toBe(400);
 
-    // And the MCP surface still has exactly 20 tools.
+    // And the MCP surface still has exactly 21 tools (Story 7.7 adds export_gedcom_7).
     const mcpTools = await client.listTools();
-    expect(mcpTools.tools).toHaveLength(20);
+    expect(mcpTools.tools).toHaveLength(21);
+  });
+
+  it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {
+    const result = await client.callTool({
+      name: 'export_gedcom_7',
+      arguments: {},
+    });
+    // The MCP tool response wraps the JSON payload in a `content[0].text`
+    // field per the SDK convention (see formatToolResult in mcp-tools/register.ts).
+    expect(result.isError).toBeFalsy();
+    expect(Array.isArray(result.content)).toBe(true);
+    const content = result.content as Array<{ type: string; text: string }>;
+    const parsed = JSON.parse(content[0].text) as {
+      ok: true;
+      gedcom_file_path: string;
+      fidelity_report_path: string;
+      commit_sha: string;
+      entities_emitted: {
+        persons: number;
+        sources: number;
+        artifacts: number;
+        places: number;
+        events: number;
+      };
+      fidelity_summary: Record<string, number>;
+      replayed: boolean;
+    };
+    expect(parsed.ok).toBe(true);
+    expect(parsed.gedcom_file_path).toMatch(/^exports\/.*\.ged$/);
+    expect(parsed.fidelity_report_path).toMatch(/^reports\/.*\.md$/);
+    expect(parsed.commit_sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(parsed.entities_emitted.persons).toBe(0);
+    expect(parsed.entities_emitted.sources).toBe(0);
+    expect(parsed.entities_emitted.artifacts).toBe(0);
+    expect(parsed.entities_emitted.places).toBe(0);
+    expect(parsed.entities_emitted.events).toBe(0);
+    expect(parsed.replayed).toBe(false);
   });
 
   it('produces identical staging-file frontmatter for HTTP vs MCP create_source (AC10)', async () => {

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { ThemeProvider } from '@mui/material';
+import { theme } from '../../theme';
+import { SearchResultItem } from './SearchResultItem';
+import type { SearchHit } from '../../api/search';
+
+function renderItem(hit: SearchHit) {
+  return render(
+    <MemoryRouter>
+      <ThemeProvider theme={theme}>
+        <SearchResultItem hit={hit} />
+      </ThemeProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('SearchResultItem (Story 8.1 AC10)', () => {
+  it('person hit: renders a clickable row linking to /people/<id>', () => {
+    renderItem({
+      id: 'P-01HX73PERSONA0000000000AAA',
+      type: 'person',
+      displayName: 'Otto Reppot',
+      snippet: 'Otto <mark>Reppot</mark> was born',
+      rank: -1,
+    });
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/people/P-01HX73PERSONA0000000000AAA');
+    expect(screen.getByText('Person')).toBeDefined();
+  });
+
+  it('source hit: renders a clickable row linking to /sources/<id>', () => {
+    renderItem({
+      id: 'S-01HX73SOURCEA0000000000AAB',
+      type: 'source',
+      displayName: '1900 Census',
+      snippet: '1900 <mark>Census</mark>',
+      rank: -1,
+    });
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/sources/S-01HX73SOURCEA0000000000AAB');
+  });
+
+  it('event hit: non-clickable, shows (event) qualifier', () => {
+    renderItem({
+      id: 'E-01HX73EVENTAA0000000000AAC',
+      type: 'event',
+      displayName: 'Marriage of Otto',
+      snippet: '<mark>Marriage</mark> of Otto',
+      rank: -1,
+    });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('(event)')).toBeDefined();
+  });
+});
