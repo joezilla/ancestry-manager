@@ -10,7 +10,7 @@ import {
   Typography,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
-import { EntityLink, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, EntityTagList, ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
 import { getArtifactById, type ArtifactMetadataPatch } from '../../api/entities';
 import type {
@@ -260,11 +260,9 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
           <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
             Tags
           </Typography>
-          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-            {(frontmatter.tags ?? []).map((t) => (
-              <Chip key={t} label={t} size="small" variant="outlined" />
-            ))}
-          </Stack>
+          {/* Story 8.3 review patch — use shared <EntityTagList> so
+              category: tags render as clickable chips. */}
+          <EntityTagList tags={frontmatter.tags ?? []} />
         </Box>
       )}
     </Box>

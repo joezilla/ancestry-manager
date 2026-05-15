@@ -59,6 +59,7 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   artifact: 'artifact.schema.json',
   place: 'place.schema.json',
   event: 'event.schema.json',
+  smart_group: 'smart-group.schema.json',
 };
 
 /**

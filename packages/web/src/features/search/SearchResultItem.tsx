@@ -14,6 +14,10 @@ const TYPE_CHIP: Record<SearchHit['type'], TypeChipSpec> = {
   artifact: { label: 'Artifact', color: 'default' },
   place: { label: 'Place', color: 'info' },
   event: { label: 'Event', color: 'warning' },
+  // P2 review patch: Smart Groups are FTS-indexed via the upsertEntity
+  // `display_name` column (their `name` frontmatter field). Without this
+  // entry, `TYPE_CHIP[hit.type]` was undefined and `chip.label` threw.
+  smart_group: { label: 'Smart Group', color: 'default' },
 };
 
 /**
@@ -27,6 +31,8 @@ function routeForEntity(id: string): string | null {
   if (id.startsWith('P-')) return `/people/${id}`;
   if (id.startsWith('S-')) return `/sources/${id}`;
   if (id.startsWith('A-')) return `/artifacts/${id}`;
+  // P2 review patch: Smart Groups now have a detail route.
+  if (id.startsWith('SG-')) return `/smart-groups/${id}`;
   return null;
 }
 

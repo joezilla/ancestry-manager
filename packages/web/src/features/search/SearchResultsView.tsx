@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router';
 import { Box, List, Skeleton, Stack, Typography } from '@mui/material';
 import { ProblemDetailsDisplay } from '../../ui';
+import { SaveSmartGroupButton } from '../smart-groups';
 import { SearchResultItem } from './SearchResultItem';
 import { useSearchQuery } from './use-search-query';
 
@@ -38,9 +39,21 @@ export function SearchResultsView() {
 
   return (
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>
-        Search results for &ldquo;{q}&rdquo;
-      </Typography>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1}
+        sx={{
+          mb: 2,
+          justifyContent: 'space-between',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+        }}
+      >
+        <Typography variant="h5" component="h1">
+          Search results for &ldquo;{q}&rdquo;
+        </Typography>
+        {/* Story 8.2 — "Save as Smart Group" affordance. */}
+        <SaveSmartGroupButton query={trimmed} />
+      </Stack>
 
       {query.isLoading && (
         <Stack spacing={1}>

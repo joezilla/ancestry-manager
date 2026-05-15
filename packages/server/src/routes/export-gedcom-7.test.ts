@@ -414,4 +414,49 @@ describe('POST /api/export_gedcom_7', () => {
     expect(fields.duration_ms).toBeTypeOf('number');
     expect(fields.replayed).toBe(false);
   });
+
+  // Story 8.2 AC24 review patch: confirm Smart Groups are NOT exported as
+  // GEDCOM records. The exclusion is structural (no `loadEntitiesOfType('smart_group')`
+  // in emitter-7.ts), but the test guards against a future regression.
+  it('does NOT emit Smart Group entities into the .ged output (Story 8.2 AC24)', async () => {
+    const seedNow = '2026-05-14T14:00:00.000Z';
+    await seedOnePerson(ctx.dataRepoRoot, seedNow);
+    // Seed a smart_group file directly (the canonical-store writer doesn't
+    // know about types not in ENTITY_DIRECTORIES, but `smart_group` IS now
+    // there post-Story-8.2). Using newFrontmatterBase + writeEntityFile is
+    // the standard path — same as seedOnePerson.
+    const { newSmartGroupId, writeEntityFile, newFrontmatterBase } = await import(
+      '@ancestry-manager/core'
+    );
+    const sgId = newSmartGroupId();
+    await writeEntityFile(ctx.dataRepoRoot, 'smart_group', sgId, {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: sgId,
+          type: 'smart_group',
+          schemaVersion: 1,
+          now: seedNow,
+          by: { kind: 'human' },
+        }),
+        name: 'Cologne Reppots',
+        query: { text: 'Reppot AND Cologne' },
+      },
+      body: '',
+    });
+
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/export_gedcom_7',
+      headers: { 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { gedcom_file_path: string };
+    const ged = await readFile(path.join(ctx.dataRepoRoot, body.gedcom_file_path), 'utf8');
+    // The Smart Group's id (ULID body) must NOT appear in any xref or record.
+    const ulidBody = sgId.slice(sgId.indexOf('-') + 1);
+    expect(ged).not.toContain(ulidBody);
+    // The name must not appear as a TEXT/NOTE either.
+    expect(ged).not.toContain('Cologne Reppots');
+  });
 });

@@ -1,5 +1,5 @@
-import { Box, Chip, Stack, Typography } from '@mui/material';
-import { EntityLink } from '../../ui';
+import { Box, Stack, Typography } from '@mui/material';
+import { EntityLink, EntityTagList } from '../../ui';
 import { usePersonName } from './use-person-name';
 import type { DateValue, SourceFrontmatter } from '../person/types';
 
@@ -100,15 +100,7 @@ export function SourceMetadata({ frontmatter }: SourceMetadataProps) {
       <MetadataRow label="Repository">{fallback(frontmatter.repository)}</MetadataRow>
       <MetadataRow label="Visibility">{frontmatter.visibility}</MetadataRow>
       <MetadataRow label="Tags">
-        {tags.length === 0 ? (
-          '—'
-        ) : (
-          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-            {tags.map((t) => (
-              <Chip key={t} label={t} size="small" variant="outlined" />
-            ))}
-          </Stack>
-        )}
+        <EntityTagList tags={tags} />
       </MetadataRow>
       {frontmatter.ancestry_source_id && (
         <MetadataRow label="Ancestry ID">

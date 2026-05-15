@@ -30,6 +30,8 @@ import { registerEndBatchRoute } from './end-batch.js';
 import { registerListBatchesRoute } from './list-batches.js';
 import { registerStagedWritesStreamRoute } from './staged-writes-stream.js';
 import { registerExportGedcom7Route } from './export-gedcom-7.js';
+import { registerSmartGroupsRoutes } from './smart-groups.js';
+import { registerListCategoriesRoute } from './list-categories.js';
 
 /**
  * Wire all HTTP routes. Each route is `POST /api/<operation>` with JSON
@@ -87,4 +89,10 @@ export async function registerAllRoutes(
 
   // Story 7.7 — GEDCOM 7 export. Direct-execute op; commits as kind:'human'.
   registerExportGedcom7Route(app, ctx);
+
+  // Story 8.2 — Smart Groups CRUD. HTTP-only (no MCP per AC23); direct-execute.
+  registerSmartGroupsRoutes(app, ctx);
+
+  // Story 8.3 — Categories index (distinct `category:` tags + counts).
+  registerListCategoriesRoute(app, ctx);
 }

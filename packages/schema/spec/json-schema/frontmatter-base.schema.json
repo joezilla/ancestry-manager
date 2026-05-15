@@ -7,12 +7,12 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$",
-      "description": "Type-prefixed ULID. Five recognized top-level entity types: P (Person), S (Source), A (Artifact), E (Event), PL (Place). 26-character Crockford-base32 ULID after the prefix. IDs are stable forever (NFR13)."
+      "pattern": "^(P|S|A|E|PL|SG)-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Type-prefixed ULID. Six recognized top-level entity types: P (Person), S (Source), A (Artifact), E (Event), PL (Place), SG (SmartGroup). 26-character Crockford-base32 ULID after the prefix. IDs are stable forever (NFR13)."
     },
     "type": {
       "type": "string",
-      "enum": ["person", "source", "artifact", "event", "place"],
+      "enum": ["person", "source", "artifact", "event", "place", "smart_group"],
       "description": "Entity type discriminator. Must match the ID prefix and the directory it lives in."
     },
     "schema_version": {

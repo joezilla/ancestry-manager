@@ -15,6 +15,7 @@ export type SourceId = Brand<string, 'SourceId'>;
 export type ArtifactId = Brand<string, 'ArtifactId'>;
 export type PlaceId = Brand<string, 'PlaceId'>;
 export type EventId = Brand<string, 'EventId'>;
+export type SmartGroupId = Brand<string, 'SmartGroupId'>;
 
 /** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
@@ -29,7 +30,7 @@ export type RequestId = Brand<string, 'RequestId'>;
 export type BatchId = Brand<string, 'BatchId'>;
 
 /** Discriminated union of top-level entity types. */
-export type EntityType = 'person' | 'source' | 'artifact' | 'place' | 'event';
+export type EntityType = 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group';
 
 /** Discriminated union of top-level entity IDs. */
-export type EntityId = PersonId | SourceId | ArtifactId | PlaceId | EventId;
+export type EntityId = PersonId | SourceId | ArtifactId | PlaceId | EventId | SmartGroupId;

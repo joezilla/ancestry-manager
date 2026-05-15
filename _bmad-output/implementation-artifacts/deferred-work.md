@@ -2,6 +2,62 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of 8-3-implement-cross-cutting-categories (2026-05-15)
+
+- **D1: `router.test.tsx` extensions for `/categories` + `/categories/:tag`** — same pattern as Story 8.2 deferred router-test extensions. Mechanical route resolution covered by Story 8.1's existing `/search` test; navigation correctness verified by `CategoryBrowseView.test.tsx`. Source: Acceptance Auditor.
+- **D2: Diff includes Story 8.2 surface area** — Review-surface pollution from uncommitted Story 8.2 work, not a Story 8.3 defect. Will resolve when Story 8.2 is committed. Source: Acceptance Auditor.
+- **D3: AC11 (optional schema description update) not done** — Explicitly optional in spec. Source: Acceptance Auditor.
+- **D4: `useCategoryBrowse` cache-key on decoded tag** — Limited blast radius; only matters if a caller passes raw `tag` outside the route-derived path. Source: Edge Case Hunter.
+- **D5: `aggregateTopLevels` "phantom parent" UX issue** — Browse `/categories/family` works even when no exact `category:family` tag exists. Documented behaviour; consider a "no exact tag" hint chip in a future patch. Source: Edge Case Hunter.
+- **D6: `CategoryChip` raw-tag fallback for non-`category:` prefixes** — Unreachable from `EntityTagList` which gates the call. The test codifying the fallback is misleading; remove in cleanup pass. Source: Edge Case Hunter.
+- **D7: `LIKE 'category:%'` lacks an `ESCAPE` clause** — Hardcoded literal pattern; not user-controlled. Brittle if refactored. Source: Edge Case Hunter.
+- **D8: `CategoryBrowseView` breadcrumb fragility against literal `/` in tag names** — `/` is reserved as the separator; spec convention is documented. Source: Edge Case Hunter.
+- **D9: CategoryChip test mocks `useNavigate` at module level** — Standard project pattern; latent footgun for future tests in the same file. Source: Edge Case Hunter.
+- **D10: `/categories/` empty-string UX** — Same root cause as the empty-label bucket patch; will be fixed implicitly. Source: Edge Case Hunter.
+- **D11: AC10 test count gap (~25 delivered vs ~30 target) — if user defers** — Pending decision; if deferred, this becomes a documented gap. Source: Acceptance Auditor.
+- **D12: `use-categories.test.tsx` and `use-category-browse.test.tsx` not created** — Hook behavior tested transitively by Sidebar / IndexView / BrowseView component tests. Source: Acceptance Auditor.
+- **D13: `CategoriesIndexView.test.tsx` not created** — Three render states tested via CategorySidebar and CategoryBrowseView for the same hook + similar rendering logic. Source: Acceptance Auditor.
+- **D14: Inline `query.ts` / `routes/query.ts` test extensions live in `list-categories.test.ts`** — Same coverage achieved; tests would benefit from a future move pass. Source: Acceptance Auditor.
+- **D15: `useCategoryBrowse` AbortSignal propagation unverified** — `apiGet` honors signals (verified in Story 8.1); not a defect, just unverified in this diff. Source: Edge Case Hunter.
+
+## Deferred from: code review of 8-2-build-smart-groups-save-searches-as-auto-updating-folders (2026-05-15)
+
+- **D1: AC22 — Smart Groups performance benchmark file omitted.** Inheritance from Story 8.1's `search.bench.test.ts` (FTS5 p95 ≈ 1.7ms over 5k entities) covers the dominant cost; `loadSmartGroupSummary`'s per-row file-read for ≤50 saved groups is sub-ms by direct calc. Add the bench when SG count grows beyond several hundred or when 8.5 introduces embedded queries. Source: Acceptance Auditor.
+- **D2: AC17/Task 11.3 — `router.test.tsx` extensions skipped.** Story 8.1 already exercises the `/search` pattern this story mechanically copies; the two new routes route to thin one-liner re-exports. Add 2 navigation tests when the next router refactor touches this file. Source: Acceptance Auditor.
+- **D3: AC14 — `api/smart-groups.test.ts` file missing (~6 tests target).** Server-route tests cover the wire shape end-to-end; the api wrapper is a thin URL-encoder. Add when patterns drift from `api/search.test.ts`. Source: Acceptance Auditor.
+- **D4: `total` recomputed via second full index walk on every list call** [`routes/smart-groups.ts:151`]. Subsumed by the High-sev patch (use `countEntities` instead).
+- **D5: `update_smart_group` writes empty-string `query.text` when neither patch nor existing has a query** [`update-smart-group.ts:210-214`]. Only fires for hand-corrupted files; the next `tx.writeEntity` validate path catches it. Source: Blind Hunter + Acceptance Auditor + Edge Case Hunter.
+- **D6: `MAX_TEXT_LENGTH` re-check after `parseSearchQuery` is unreachable defensive code** [`create-smart-group.ts:139`, `update-smart-group.ts:137`]. Defensive belt-and-suspenders; cost is one comparison. Source: Blind Hunter.
+- **D7: `parseDeleteSmartGroupArgs` runs `isValidId` after the regex already matched** [`delete-smart-group.ts:55-66`]. Defensive duplicate. Source: Blind Hunter.
+- **D8: `isDirty` reports dirty for whitespace-only name edits** [`EditSmartGroupDialog.tsx:31`]. Triggers an unnecessary git commit with `fields_changed: ['name']` and no semantic change. Add trim-before-compare when noise becomes visible in `git log`. Source: Blind Hunter + Edge Case Hunter.
+- **D9: description length check uses UTF-16 code units, JSON schema uses code points.** Emoji-heavy descriptions of ~1900 visible chars could pass server but fail schema validation. Use `[...str].length` when this surfaces. Source: Blind Hunter.
+- **D10: `SaveSmartGroupDialog` silently rewrites trimmed query.** Button gates on `trimmed.length > 0`; dialog saves `query: { text: trimmed }`. Saved query may differ from typed query. UX papercut. Add an inline hint chip if it surfaces in user testing. Source: Blind Hunter.
+- **D11: `tx.deleteEntity` race against concurrent update.** Solo-user app; low probability. Two SPA tabs deleting+editing simultaneously can lose the edit. Per-repo advisory lock (also in D1 from Story 7.5 review) would close this. Source: Edge Case Hunter.
+- **D12: `parseSearchQuery` rewrites odd-quote input on save, irreversible.** User types `joh"n`, save normalizes to `"joh""n"`. Documented behaviour (degrade-to-phrase per 8.1 AC1). Add a UI warning when normalization triggers. Source: Edge Case Hunter.
+- **D13: `SmartGroupView` renders blank "Last updated  UTC" for hand-edited files with missing `updated`.** `loadSmartGroupSummary` coerces missing fields to `''`. Only via hand-edit / corruption flow. Source: Edge Case Hunter.
+- **D14: AC4 schema: no explicit `additionalProperties: true` at outer level.** JSON Schema default is `true`; matches spec intent. Cosmetic spec-vs-impl deviation. Source: Acceptance Auditor.
+- **D15: AC15 — `useListKeyboard` not applied to `SmartGroupSidebar`.** Spec wording was "if it fits"; clicking + browser tab-nav works. Add Up/Down keyboard nav when the sidebar grows or surfaces a complaint. Source: Acceptance Auditor.
+- **D16: AC18 — "Last updated <relative time>" rendered as absolute UTC.** Cosmetic spec deviation. Add `Intl.RelativeTimeFormat` when polish window opens. Source: Acceptance Auditor.
+- **D17: AC11 — list endpoint accepts unknown query-string params silently.** Minor strictness gap; Fastify-schema sweep would close this. Source: Acceptance Auditor.
+- **D18: AC3 — directory creation timing for older repos.** `writeEntityFile`'s `mkdir(..., { recursive: true })` lazily creates `smart-groups/` on first save. Verify with a test seeding a pre-Story-8.2 data repo when next touching this path. Source: Acceptance Auditor.
+- **D19: AC20 — `SaveSmartGroupDialog` omits empty-string description from POST body.** Spec said empty-string allowed; UI sends only when non-empty. Cosmetic divergence. Source: Acceptance Auditor.
+- **D20: PATCH cannot UNSET (remove) description.** Once set to non-empty, only patch-to-empty-string is possible. Add a `null` semantic if needed. Source: Edge Case Hunter.
+- **D21: `name` schema allows leading/trailing whitespace.** Only via direct-write path; create/update routes trim before persist. Tighten with a `pattern: "^\\S.*\\S$|^\\S$"` when ranges of data correctness matter. Source: Edge Case Hunter.
+- **D22: `parseSearchQuery` length check happens before trim.** Produces cosmetic double-"text" word in error messages. Cosmetic. Source: Edge Case Hunter.
+- **D23: SmartGroupView 404 flash for one frame on delete.** TanStack invalidation refetches detail before navigation. Use `queryClient.removeQueries({ queryKey: ['smart-groups', 'detail', id] })` instead of invalidate on delete to suppress the flash. Source: Edge Case Hunter.
+- **D24: `EditSmartGroupDialog` doesn't reset state on detail prop change.** Mitigated by parent unmount/remount on dialog open; latent for future callers. Source: Edge Case Hunter.
+- **D25: `SaveSmartGroupDialog` maxLength bypass on paste.** Browser-input maxLength enforces typing but not paste / programmatic set; server caps at 200/2000. Add a controlled `onChange` clamp if it surfaces. Source: Edge Case Hunter.
+- **D26: `replayed: true` flag never surfaces in SPA UX.** Once create-replay bug is fixed (High patch), this becomes moot — the cached result is the correct first-call result. Source: Edge Case Hunter.
+- **D27: `apiPatch` doesn't handle `BodyInit` callers like `apiPost` does.** Latent for FormData/Blob future callers. Source: Edge Case Hunter.
+- **D28: Smart Group's empty body preserved across updates verbatim.** If anyone hand-edits non-empty content into a SG body, FTS5 indexes it. Latent. Source: Edge Case Hunter.
+- **D29: PATCH `:id` defense-in-depth against body `smart_group_id`.** URL wins via spread order; sending a mismatched body id is not explicitly rejected. Trivial. Source: Edge Case Hunter.
+- **D30: `loadSmartGroupSummary` coerces missing `name` field to `''`.** Only via hand-edited files; sidebar shows empty primary text. Source: Edge Case Hunter.
+- **D31: `description: null` returns 400 'must be a string'.** Pedantic API edge — clients sending `JSON.stringify({...., description: null})` get a 400. Source: Edge Case Hunter.
+- **D32: FTS5-incompatible saved `query.text` (e.g., `AND foo` leading operator).** Save-time validation only structural; query errors at open with clear ProblemDetails. Add a dry-run FTS5 execution at save when the cost is justified. Source: Edge Case Hunter.
+- **D33: `useSearchQuery` re-runs on detail-reload.** Verified safe by Edge Case Hunter; key is on query.text not detail object. (Recorded for posterity.) Source: Edge Case Hunter.
+- **D34: AC6 — rebuild integration test deferred.** `display_name` fallback is exercised transitively by every list test. Add an explicit rebuild test when the index-rebuild pipeline next changes. Source: Acceptance Auditor.
+- **D35: AC21 round-trip — field-by-field assertions vs literal deep-equality.** Substance met. Source: Acceptance Auditor.
+
 ## Deferred from: code review of 8-1-implement-full-text-search-across-the-archive (2026-05-15)
 
 - **D1: `executeSearch` `limit` parameter silently coerces malformed values.** `Number(input.limit) || 50` maps `"abc"`, `0`, `null`, `false`, `""` all to 50; `-1` becomes 1; `500.5` survives as a float and is bound to FTS5's `LIMIT`. Pre-existing behaviour; AC1 said "limit cap unchanged." Add Zod / Fastify-schema validation across read routes in a single sweep. Source: Blind Hunter + Edge Case Hunter.

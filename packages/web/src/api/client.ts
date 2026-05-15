@@ -272,6 +272,63 @@ export async function apiPost<TBody, T>(
 }
 
 /**
+ * Story 8.2 — PATCH a JSON body to `path`. Shape mirrors apiPost; the only
+ * difference is `method: 'PATCH'`. Used by `update_smart_group` and any
+ * future partial-update routes.
+ */
+export async function apiPatch<TBody, T>(
+  path: string,
+  body: TBody,
+  opts?: ApiOptions,
+): Promise<ApiResult<T>> {
+  const requestId = opts?.request_id ?? newRequestId();
+  const defaultHeaders: Record<string, string> = {
+    accept: 'application/json',
+    'content-type': 'application/json',
+  };
+  const headers = mergeHeaders(defaultHeaders, opts?.headers, requestId);
+  let serialized: string;
+  try {
+    const stringified = JSON.stringify(body);
+    if (stringified === undefined) {
+      throw new Error('Body serialized to undefined (function, symbol, or undefined)');
+    }
+    serialized = stringified;
+  } catch (err) {
+    throw new ApiError({
+      problem: synthesizeProblem(
+        0,
+        'Invalid request body',
+        requestId,
+        err instanceof Error ? err.message : 'JSON.stringify failed on the request body',
+      ),
+      request_id: requestId,
+    });
+  }
+  const init: RequestInit = { method: 'PATCH', headers, body: serialized };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+  return executeFetch<T>(path, init, requestId);
+}
+
+/**
+ * Story 8.2 — DELETE `path`. No body. Mirrors apiGet's shape.
+ */
+export async function apiDelete<T>(
+  path: string,
+  opts?: ApiOptions,
+): Promise<ApiResult<T>> {
+  const requestId = opts?.request_id ?? newRequestId();
+  const headers = mergeHeaders(
+    { accept: 'application/json' },
+    opts?.headers,
+    requestId,
+  );
+  const init: RequestInit = { method: 'DELETE', headers };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+  return executeFetch<T>(path, init, requestId);
+}
+
+/**
  * Test-only — reset the `console.warn` suppression latch between tests.
  *
  * NOT re-exported from `./index` (the barrel) on purpose: production code

@@ -20,6 +20,9 @@ describe('SOURCE_QUERY_KEYS (Story 3.1 P9)', () => {
     expect(calls).toContainEqual(['source-backlinks', 'S-01HXSOURCE0000000000000ABC']);
     expect(calls).toContainEqual(['sources-list']);
     expect(calls).toContainEqual(['recent-edits']);
-    expect(spy).toHaveBeenCalledTimes(4);
+    // Story 8.3 P-MED-2 review patch — Source tag edits add/remove
+    // `category:` tags, so categories list+sidebar must refresh too.
+    expect(calls).toContainEqual(['categories']);
+    expect(spy).toHaveBeenCalledTimes(5);
   });
 });

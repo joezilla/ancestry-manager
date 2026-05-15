@@ -38,7 +38,7 @@ function upsertEntityRow(
   filePath: string,
   fm: FrontmatterBase,
 ): void {
-  const displayName = pickDisplayName(fm);
+  const displayName = pickDisplayName(fm, type);
   // Story 3.1: surface Source.source_type for list-page rendering. Only Sources
   // legitimately carry this field; for other entity types we store NULL so the
   // column stays a `type='source'` projection. The frontmatter index signature
@@ -190,7 +190,7 @@ function upsertFts(
 ): void {
   // Delete-then-insert because FTS5 virtual tables don't support ON CONFLICT.
   idx.db.prepare('DELETE FROM entity_fts WHERE id = ?').run(entityId);
-  const displayName = pickDisplayName(fm) ?? '';
+  const displayName = pickDisplayName(fm, type) ?? '';
   idx.db
     .prepare('INSERT INTO entity_fts (id, type, display_name, body) VALUES (?, ?, ?, ?)')
     .run(entityId, type, displayName, body);
@@ -208,9 +208,16 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
   });
 }
 
-function pickDisplayName(fm: FrontmatterBase): string | null {
+function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
   if (typeof fm.display_name === 'string') return fm.display_name;
   if (typeof fm.title === 'string') return fm.title;
+  // Story 8.2 — Smart Groups carry `name` instead of `title`/`display_name`.
+  // The fallthrough is gated on `type === 'smart_group'` (P8 review patch) so
+  // a stray `name` field on a non-SG entity does NOT silently change its
+  // indexed display name.
+  if (type === 'smart_group' && typeof (fm as Record<string, unknown>)['name'] === 'string') {
+    return (fm as Record<string, unknown>)['name'] as string;
+  }
   return null;
 }
 

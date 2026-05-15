@@ -246,6 +246,26 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(tagged.map((r) => r.display_name).sort()).toEqual(['A', 'C']);
   });
 
+  // Story 8.3 AC3 — categoryPrefix exact + nested matching.
+  it('queryEntities filters by categoryPrefix (exact match)', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('A', ['category:family']) });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('B', ['category:war-veteran']) });
+
+    const family = queryEntities(idx, { categoryPrefix: 'category:family' });
+    expect(family).toHaveLength(1);
+    expect(family[0]?.display_name).toBe('A');
+  });
+
+  it('queryEntities filters by categoryPrefix (descendant match via /)', () => {
+    upsertEntity(idx, { type: 'person', filePath: 'p1.md', file: personFile('A', ['category:family']) });
+    upsertEntity(idx, { type: 'person', filePath: 'p2.md', file: personFile('B', ['category:family/reppot']) });
+    upsertEntity(idx, { type: 'person', filePath: 'p3.md', file: personFile('C', ['category:war-veteran']) });
+
+    const family = queryEntities(idx, { categoryPrefix: 'category:family' });
+    expect(family).toHaveLength(2);
+    expect(family.map((r) => r.display_name).sort()).toEqual(['A', 'B']);
+  });
+
   // Story 3.1 D2: source_type + tags surfaced on EntityRow.
   it('queryEntities returns source_type for Source rows (Story 3.1)', () => {
     const sourceId = newSourceId();

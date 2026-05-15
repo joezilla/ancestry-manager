@@ -1,4 +1,4 @@
-export { apiGet, apiPost, type ApiOptions, type ApiResult } from './client';
+export { apiDelete, apiGet, apiPatch, apiPost, type ApiOptions, type ApiResult } from './client';
 export { queryClient } from './query-client';
 export {
   ERROR_TYPES,
@@ -18,3 +18,28 @@ export {
   type SearchHitsResponse,
   type SearchArgs,
 } from './search';
+export {
+  createSmartGroup,
+  deleteSmartGroup,
+  getSmartGroup,
+  listSmartGroups,
+  updateSmartGroup,
+  type CreateSmartGroupArgs,
+  type CreateSmartGroupResponse,
+  type DeleteSmartGroupResponse,
+  type ListSmartGroupsArgs,
+  type ListSmartGroupsResponse,
+  type SmartGroupDetail,
+  type SmartGroupSummary,
+  type UpdateSmartGroupArgs,
+  type UpdateSmartGroupResponse,
+} from './smart-groups';
+export {
+  listCategories,
+  queryEntitiesByCategory,
+  type CategoriesResponse,
+  type CategoryRow,
+  type EntityQueryResponse,
+  type EntityQueryRow,
+  type QueryEntitiesByCategoryArgs,
+} from './categories';

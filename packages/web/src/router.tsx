@@ -14,6 +14,10 @@ import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
 import Export from './routes/export';
 import Search from './routes/search';
+import SmartGroupsRoute from './routes/smart-groups';
+import SmartGroupsDetailRoute from './routes/smart-groups-detail';
+import CategoriesRoute from './routes/categories';
+import CategoriesBrowseRoute from './routes/categories-browse';
 import NotFound from './routes/not-found';
 
 /**
@@ -42,6 +46,10 @@ const ROUTES: RouteObject[] = [
       { path: 'disambiguation/:slug', element: <Disambiguation /> },
       { path: 'export', element: <Export /> },
       { path: 'search', element: <Search /> },
+      { path: 'smart-groups', element: <SmartGroupsRoute /> },
+      { path: 'smart-groups/:id', element: <SmartGroupsDetailRoute /> },
+      { path: 'categories', element: <CategoriesRoute /> },
+      { path: 'categories/:tag', element: <CategoriesBrowseRoute /> },
       { path: '*', element: <NotFound /> },
     ],
   },

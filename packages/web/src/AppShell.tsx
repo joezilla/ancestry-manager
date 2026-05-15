@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { ErrorBoundary } from './ui';
 import { GlobalSearchBar } from './features/search';
+import { SmartGroupSidebar, useToastStore } from './features/smart-groups';
+import { CategorySidebar } from './features/categories';
 import {
   AppBar,
   Box,
@@ -11,6 +13,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Snackbar,
   Toolbar,
   Typography,
   useMediaQuery,
@@ -64,6 +67,11 @@ export function AppShell() {
   // sticky (the user gets the Reload button, not a render loop). The outer
   // boundary in App.tsx still catches catastrophic errors above the router.
   const { pathname } = useLocation();
+  // Story 8.2 P6 — global toast surface shared by Smart Group dialogs (and
+  // any future writer). Lives at the AppShell level so navigation after a
+  // mutation doesn't dismiss the message.
+  const toastMessage = useToastStore((s) => s.message);
+  const dismissToast = useToastStore((s) => s.dismiss);
 
   const drawerContent = (
     <Box>
@@ -94,6 +102,10 @@ export function AppShell() {
           </ListItemButton>
         ))}
       </List>
+      {/* Story 8.2 — left-rail "Saved Groups" section. */}
+      <SmartGroupSidebar />
+      {/* Story 8.3 — left-rail "Categories" section. */}
+      <CategorySidebar />
     </Box>
   );
 
@@ -166,6 +178,18 @@ export function AppShell() {
           <Outlet />
         </ErrorBoundary>
       </Box>
+      <Snackbar
+        open={toastMessage !== null}
+        autoHideDuration={3000}
+        onClose={(_event, reason) => {
+          // Story 8.3 P-LOW review patch — ignore `clickaway` per MUI docs
+          // so clicking anywhere on the page doesn't dismiss the toast
+          // before its `autoHideDuration` expires.
+          if (reason !== 'clickaway') dismissToast();
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        message={toastMessage}
+      />
     </Box>
   );
 }

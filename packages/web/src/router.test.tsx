@@ -134,6 +134,19 @@ beforeEach(() => {
         }),
       );
     }
+    if (url.startsWith('/api/categories')) {
+      // Story 8.3 — categories list endpoint mock. Returns two rows so
+      // the sidebar + index page have content to render.
+      return Promise.resolve(
+        jsonResponse({
+          rows: [
+            { tag: 'category:family/reppot', label: 'family/reppot', count: 2 },
+            { tag: 'category:war-veteran', label: 'war-veteran', count: 1 },
+          ],
+          total: 2,
+        }),
+      );
+    }
     return Promise.resolve(jsonResponse({}));
   }) as unknown as typeof fetch;
 });
@@ -253,6 +266,22 @@ describe('router', () => {
     // GlobalSearchBar uses MUI TextField with type=search and aria-label=search,
     // which combine to expose `role="searchbox"`.
     expect(screen.getByRole('searchbox')).toBeDefined();
+  });
+
+  it('resolves /categories → CategoriesIndexView (Story 8.3: h1 "Categories")', async () => {
+    renderAt('/categories');
+    await screen.findByRole('heading', { level: 1, name: 'Categories' });
+  });
+
+  it('resolves /categories/:tag → CategoryBrowseView (Story 8.3: heading reflects decoded label + fires category_prefix query)', async () => {
+    renderAt(`/categories/${encodeURIComponent('category:family/reppot')}`);
+    await screen.findByRole('heading', { level: 1, name: 'family/reppot' });
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => c[0] as string,
+    );
+    expect(
+      calls.some((u) => u.includes('category_prefix=category%3Afamily%2Freppot')),
+    ).toBe(true);
   });
 
   it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', () => {

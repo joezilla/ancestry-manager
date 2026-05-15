@@ -11,7 +11,7 @@ import { apiGet, type ApiOptions, type ApiResult } from './client';
 
 export interface SearchHit {
   id: string;
-  type: 'person' | 'source' | 'artifact' | 'place' | 'event';
+  type: 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group';
   displayName: string | null;
   /** FTS5 snippet around the matched text; contains `<mark>…</mark>` highlights. */
   snippet: string;

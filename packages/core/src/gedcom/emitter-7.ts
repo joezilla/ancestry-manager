@@ -112,6 +112,10 @@ export async function emitGedcom7(opts: EmitOptions): Promise<EmitResult> {
   const fidelity: FidelityRecord[] = [];
 
   // Load all entities by type.
+  // Story 8.2 AC24: Smart Groups are user-config (saved searches), not
+  // genealogy data — they are intentionally excluded from GEDCOM export.
+  // The structural exclusion is by absence from this load list, NOT by a
+  // filter; future top-level entity types must opt in explicitly here.
   const persons = await loadEntitiesOfType(opts.dataRepoRoot, 'person');
   const sources = await loadEntitiesOfType(opts.dataRepoRoot, 'source');
   const places = await loadEntitiesOfType(opts.dataRepoRoot, 'place');

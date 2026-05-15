@@ -9,7 +9,10 @@ interface SearchInput {
   limit?: number;
 }
 
-const MAX_TEXT_LENGTH = 1024;
+/** Story 8.1 — FTS5 query length cap. Exported in Story 8.2 so the
+ * `create_smart_group` validator can use the same number when checking
+ * `query.text` saved on a Smart Group entity. */
+export const MAX_TEXT_LENGTH = 1024;
 
 /**
  * Story 8.1 AC1 — parse and validate raw user search input.

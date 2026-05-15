@@ -59,6 +59,7 @@ export type {
   ArtifactId,
   PlaceId,
   EventId,
+  SmartGroupId,
   EvidenceId,
   ConclusionId,
   RegionId,

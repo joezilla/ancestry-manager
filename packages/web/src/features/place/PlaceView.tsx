@@ -10,6 +10,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
   EntityLink,
+  EntityTagList,
   Icon,
   ProblemDetailsDisplay,
   formatPreciseDate,
@@ -266,11 +267,9 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
           <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
             Tags
           </Typography>
-          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-            {(frontmatter.tags ?? []).map((t) => (
-              <Chip key={t} label={t} size="small" variant="outlined" />
-            ))}
-          </Stack>
+          {/* Story 8.3 review patch — use shared <EntityTagList> so
+              category: tags render as clickable chips. */}
+          <EntityTagList tags={frontmatter.tags ?? []} />
         </Box>
       )}
     </Box>

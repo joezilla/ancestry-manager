@@ -120,6 +120,14 @@ export interface QueryFilter {
    * which expects ≤O(matching-names) rows.
    */
   slug?: string;
+  /**
+   * Story 8.3 — match entities carrying a `category:`-prefixed tag that
+   * either exactly equals this prefix OR is a nested descendant under it
+   * (e.g., `category:family` matches both `category:family` and
+   * `category:family/reppot`). Caller MUST pre-validate that the value
+   * starts with `category:`.
+   */
+  categoryPrefix?: string;
   limit?: number;
   offset?: number;
   /** Sort order. */
@@ -152,6 +160,20 @@ function buildWhere(filter: QueryFilter): { sql: string; params: unknown[] } {
       `entities.id IN (SELECT entity_id FROM entity_tags WHERE tag IN (${placeholders}))`,
     );
     params.push(...filter.tags);
+  }
+  if (filter.categoryPrefix) {
+    // Story 8.3 — match entities tagged with `category:foo` exactly OR with
+    // any nested descendant under it (`category:foo/bar`). The descendant
+    // match uses a LIKE clause with the `/` separator; we escape `%`, `_`,
+    // and the escape char itself so user input can't smuggle wildcards.
+    const escaped = filter.categoryPrefix
+      .replace(/\\/g, '\\\\')
+      .replace(/%/g, '\\%')
+      .replace(/_/g, '\\_');
+    clauses.push(
+      "entities.id IN (SELECT entity_id FROM entity_tags WHERE tag = ? OR tag LIKE ? || '/%' ESCAPE '\\')",
+    );
+    params.push(filter.categoryPrefix, escaped);
   }
 
   const sql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -466,6 +488,7 @@ export function countByType(idx: IndexDatabase): Record<EntityType, number> {
     artifact: 0,
     place: 0,
     event: 0,
+    smart_group: 0,
   };
   for (const row of rows) {
     result[row.type] = row.count;

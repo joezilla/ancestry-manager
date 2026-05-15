@@ -10,7 +10,7 @@ import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { parseFiniteIntInRange } from './numeric-input.js';
 
-const ENTITY_TYPES: ReadonlyArray<EntityType> = ['person', 'source', 'artifact', 'place', 'event'];
+const ENTITY_TYPES: ReadonlyArray<EntityType> = ['person', 'source', 'artifact', 'place', 'event', 'smart_group'];
 
 interface QueryInput {
   type?: string;
@@ -19,6 +19,11 @@ interface QueryInput {
   ancestry_record_id?: string;
   /** Story 5.3 — slug filter for the disambiguation flow. */
   slug?: string;
+  /**
+   * Story 8.3 — `category:`-prefixed tag matching (exact + nested via `/`).
+   * Must start with `category:`; rejects SQL wildcards and control chars.
+   */
+  category_prefix?: string;
   limit?: number;
   offset?: number;
   order_by?: string;
@@ -26,6 +31,15 @@ interface QueryInput {
 
 const SLUG_MAX_LENGTH = 200;
 const SLUG_PATTERN = /^[a-z0-9-]+$/;
+
+const CATEGORY_PREFIX_MAX_LENGTH = 200;
+// Story 8.3 review P-HIGH-1 — `%` and `_` are legitimate in tag values
+// (frontmatter `tags: ['category:family_reppot']` is legal per the schema).
+// The SQL `buildWhere` layer escapes them via `.replace(/%/g, '\\%')` and
+// `.replace(/_/g, '\\_')` before binding, so wildcards are neutralized
+// downstream. The validator only rejects NUL/control chars + backslash
+// (SQL ESCAPE char — would mis-escape if passed through verbatim).
+const CATEGORY_PREFIX_FORBIDDEN = /[\x00-\x1f\\]/;
 
 const VALID_ORDER_BY: ReadonlyArray<QueryOrderBy> = [
   'updated_desc',
@@ -96,6 +110,53 @@ export async function executeQuery(
     slug = input.slug;
   }
 
+  // Story 8.3 — category_prefix filter (validation matches AC3).
+  let categoryPrefix: string | undefined;
+  if (input.category_prefix !== undefined) {
+    if (typeof input.category_prefix !== 'string') {
+      return validationProblem(requestId, 'query: category_prefix must be a string');
+    }
+    if (input.category_prefix.length === 0) {
+      return validationProblem(requestId, 'query: category_prefix must be non-empty');
+    }
+    if (input.category_prefix.length > CATEGORY_PREFIX_MAX_LENGTH) {
+      return validationProblem(
+        requestId,
+        `query: category_prefix exceeds ${CATEGORY_PREFIX_MAX_LENGTH} chars`,
+      );
+    }
+    // Story 8.3 P-LOW review patch — SQLite's `LIKE` is ASCII-case-
+    // insensitive by default, so `listCategories` can surface tags like
+    // `Category:Family`. Match the prefix case-insensitively at the
+    // boundary; the SQL `tag = ?` exact-match clause is case-sensitive but
+    // the `tag LIKE ? || '/%'` descendant clause is case-insensitive (same
+    // SQLite default), so callers can navigate to whatever-case the chip
+    // surfaced.
+    if (!input.category_prefix.toLowerCase().startsWith('category:')) {
+      return validationProblem(
+        requestId,
+        "query: category_prefix must start with 'category:'",
+      );
+    }
+    // Story 8.3 review P-HIGH-3: require at least one char AFTER `category:`.
+    // Otherwise the LIKE clause becomes `'category:/%'` which matches any
+    // `category:/foo` tag — almost certainly unintended. Aligns with the MCP
+    // tool's `minLength: 'category:'.length + 1`.
+    if (input.category_prefix.length <= 'category:'.length) {
+      return validationProblem(
+        requestId,
+        "query: category_prefix must have at least one character after 'category:'",
+      );
+    }
+    if (CATEGORY_PREFIX_FORBIDDEN.test(input.category_prefix)) {
+      return validationProblem(
+        requestId,
+        "query: category_prefix must not contain NUL, control chars, or backslash",
+      );
+    }
+    categoryPrefix = input.category_prefix;
+  }
+
   // F7: validate numeric inputs (HTTP GET strings like ?limit=foo would
   // otherwise yield NaN, which crashes the SQLite bind).
   const limitResult = parseFiniteIntInRange(input.limit, 'query.limit', requestId, 1, 500);
@@ -113,6 +174,7 @@ export async function executeQuery(
       ? { ancestryRecordId: input.ancestry_record_id }
       : {}),
     ...(slug !== undefined ? { slug } : {}),
+    ...(categoryPrefix !== undefined ? { categoryPrefix } : {}),
   };
 
   // Count over the WHERE clause only (no LIMIT/OFFSET) so the UI can render

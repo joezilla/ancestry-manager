@@ -10,6 +10,10 @@ const STATUSES: ReadonlyArray<StagedWriteStatus> = ['proposed', 'approved', 'rej
 // level surety can't surface on AI-staged writes), so the route exposes
 // only the four selectable values to the SPA.
 const SURETIES: ReadonlyArray<string> = ['negligible', 'low', 'medium', 'high'];
+// Story 8.2 AC23: `smart_group` is intentionally NOT included here.
+// Smart Groups are direct-execute writes (user-config from the SPA), not part
+// of the AI-peer staging surface — they never appear as `target_entity` in
+// the staged_writes table, so filtering by them would always return zero.
 const ENTITY_TYPES: ReadonlyArray<string> = ['person', 'source', 'artifact', 'place', 'event'];
 
 interface ListStagedInput {

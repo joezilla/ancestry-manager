@@ -10,6 +10,7 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   artifact: 'artifacts',
   place: 'places',
   event: 'events',
+  smart_group: 'smart-groups',
 };
 
 /**

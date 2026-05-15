@@ -51,7 +51,7 @@ const READ_TOOL_DEFS: Array<{
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', pattern: '^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$' },
+        id: { type: 'string', pattern: '^(P|S|A|E|PL|SG)-[0-9A-HJKMNP-TV-Z]{26}$' },
       },
       required: ['id'],
       additionalProperties: false,
@@ -63,10 +63,22 @@ const READ_TOOL_DEFS: Array<{
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['person', 'source', 'artifact', 'place', 'event'] },
+        type: { type: 'string', enum: ['person', 'source', 'artifact', 'place', 'event', 'smart_group'] },
         tags: { type: 'array', items: { type: 'string' } },
         updated_since: { type: 'string', format: 'date-time' },
         ancestry_record_id: { type: 'string' },
+        // Story 8.3 — category_prefix filter. Must start with `category:`.
+        // Forbidden chars: NUL/control + backslash (SQL ESCAPE char).
+        // `%` and `_` are escaped at the buildWhere layer (P-HIGH-1 review
+        // patch — they're legitimate in tag values like `category:family_reppot`).
+        category_prefix: {
+          type: 'string',
+          minLength: 'category:'.length + 1,
+          maxLength: 200,
+          pattern: '^category:[^\\x00-\\x1f\\\\]+$',
+          description:
+            "Match entities tagged with this `category:`-prefixed tag (exact or nested via `/`). E.g., 'category:family' matches 'category:family' AND 'category:family/reppot'.",
+        },
         limit: { type: 'integer', minimum: 1, maximum: 500 },
         offset: { type: 'integer', minimum: 0 },
         order_by: {

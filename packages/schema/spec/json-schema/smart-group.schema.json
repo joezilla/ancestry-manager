@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/smart-group.json",
+  "title": "SmartGroup",
+  "description": "User-saved search query, persisted in the canonical store. FR34 (Epic 8). Renders as an auto-updating folder in the left-rail sidebar.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "smart_group" },
+        "id": { "pattern": "^SG-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Display name shown in the sidebar and on the /smart-groups page. Required."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional free-form description of what this Smart Group represents."
+        },
+        "query": {
+          "type": "object",
+          "description": "Query definition that resolves to the live results. v1.0 uses only `text` (an FTS5 free-text query); the object shape leaves room for `filters` in Story 8.5 without a schema migration.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "FTS5 query string. Same syntax as POST /api/search — phrase (`\"…\"`), boolean (AND/OR/NOT), prefix (`*`), grouping (`(…)`)."
+            }
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "query"]
+    }
+  ]
+}

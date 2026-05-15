@@ -44,4 +44,7 @@ export function invalidateSourceQueries(qc: QueryClient, id: string): void {
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.list });
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.recentEdits });
+  // Story 8.3 P-MED-2 review patch — Source metadata edits can add/remove
+  // `category:` tags, so the sidebar + index page must refresh.
+  void qc.invalidateQueries({ queryKey: ['categories'], exact: false });
 }

@@ -3,22 +3,28 @@ import { Link as RouterLink } from 'react-router';
 
 /**
  * Centralized prefix → detail-route map. Adding a new entity type means
- * updating one place. Multi-char prefixes (`PL-`) must be tried before
- * single-char (`P-`) to avoid false matches.
+ * updating one place. Multi-char prefixes (`PL-`, `SG-`) must be tried
+ * before single-char (`P-`, `S-`) to avoid false matches.
  *
  * `E-` (Event) is deliberately omitted: events don't have a dedicated
  * detail page in v0.5 (they're embedded in their participating Person
  * pages). EntityLink renders Event IDs as plain text + an "(event)"
  * qualifier to make the entity legible without dead links.
+ *
+ * `SG-` (Story 8.2) routes to `/smart-groups`. Story 8.3 review P-HIGH-2:
+ * smart_group entities can surface in CategoryBrowseView's results when
+ * a Smart Group itself carries a `category:` tag; without this entry the
+ * EntityLink fell through to non-clickable Typography.
  */
 const ROUTE_FOR_PREFIX: Record<string, string> = {
   PL: '/places',
+  SG: '/smart-groups',
   P: '/people',
   S: '/sources',
   A: '/artifacts',
 };
 
-const PREFIX_ORDER = ['PL', 'P', 'S', 'A', 'E'] as const;
+const PREFIX_ORDER = ['PL', 'SG', 'P', 'S', 'A', 'E'] as const;
 
 interface PrefixInfo {
   prefix: string;

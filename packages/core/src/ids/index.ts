@@ -44,6 +44,7 @@ import type {
   RegionId,
   RelationId,
   RequestId,
+  SmartGroupId,
   SourceId,
 } from '../types/id.js';
 
@@ -65,6 +66,7 @@ export const ID_PREFIXES = {
   artifact: 'A',
   place: 'PL',
   event: 'E',
+  smart_group: 'SG',
   evidence: 'EV',
   conclusion: 'CO',
   region: 'REG',
@@ -130,6 +132,10 @@ export function newEventId(): EventId {
   return `${ID_PREFIXES.event}-${ulid()}` as EventId;
 }
 
+export function newSmartGroupId(): SmartGroupId {
+  return `${ID_PREFIXES.smart_group}-${ulid()}` as SmartGroupId;
+}
+
 /**
  * Generate a top-level entity ID by type discriminator. Useful for code paths
  * that work generically over entity types (importers, validators).
@@ -146,6 +152,8 @@ export function newEntityId(type: EntityType): EntityId {
       return newPlaceId();
     case 'event':
       return newEventId();
+    case 'smart_group':
+      return newSmartGroupId();
   }
 }
 
@@ -204,6 +212,8 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'place';
     case 'E':
       return 'event';
+    case 'SG':
+      return 'smart_group';
     default:
       return null;
   }

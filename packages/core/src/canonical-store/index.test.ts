@@ -58,9 +58,9 @@ describe('canonical-store paths', () => {
     expect(entityTypeFromPath('/somewhere/random.md')).toBeNull();
   });
 
-  it('ENTITY_DIRECTORIES covers all 5 entity types', () => {
+  it('ENTITY_DIRECTORIES covers all 6 entity types', () => {
     expect(Object.keys(ENTITY_DIRECTORIES).sort()).toEqual(
-      ['artifact', 'event', 'person', 'place', 'source'].sort(),
+      ['artifact', 'event', 'person', 'place', 'smart_group', 'source'].sort(),
     );
   });
 });
