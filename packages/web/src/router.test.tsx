@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { buildRouteTree } from './router';
-import { theme } from './theme';
+import { rootlineTheme as theme } from './theme/rootlineTheme';
 
 function renderAt(path: string): void {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

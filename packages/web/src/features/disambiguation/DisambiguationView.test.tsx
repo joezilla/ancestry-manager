@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { MemoryRouter } from 'react-router';
 import { DisambiguationView } from './DisambiguationView';
-import { theme } from '../../theme';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {

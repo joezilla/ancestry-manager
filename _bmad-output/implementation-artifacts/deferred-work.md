@@ -382,3 +382,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **Windows-reserved filenames (CON/PRN/NUL)** [`packages/server/src/operations/export-gedcom-7.ts`] — Writes fine on POSIX server but breaks if the data repo is later cloned to Windows. Defer to Epic 11 OSS release cross-platform sweep.
 - **AC5 bench wall-clock not actually measured** [`packages/core/src/gedcom/emitter-7.bench.test.ts`] — Skipped by default; needs one local run via `SKIP_BENCH=0 pnpm --filter @ancestry-manager/core test emitter-7.bench` before final close. Manual gate.
 - **Task 13 manual browser smoke** — Explicit human-only gate; dev agent cannot drive a browser.
+
+## Deferred from: code review of 12-1-visual-scaffold (2026-05-15)
+
+- **Google Fonts CDN failure leaves Material Symbols rendering as literal text** [`packages/web/index.html:9-10`] — No system-font fallback in CSS for Instrument Serif / DM Sans / JetBrains Mono / Material Symbols Rounded; ligature requires the font. When offline or behind a CDN-blocking firewall, icon spans render as visible words ("photo_camera", "edit") and serif headings fall back to browser default. Per architecture.md, post-v0.5 share-link rollout is the natural home for self-hosted fonts.

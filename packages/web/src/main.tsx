@@ -1,9 +1,16 @@
+// Story 12.1 — must be the first import so the Rootline CSS custom
+// properties (`--primary-40`, `--font-display`, etc.) are mounted on
+// `:root` before any component constructs a theme or reads `var(--…)`.
+// Resolved through the `@rootline/css` Vite alias to the canonical
+// `design/colors_and_type.css` file. Mirror alias in vitest.config.ts.
+import '@rootline/css';
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
-import { theme } from './theme';
+import { rootlineTheme } from './theme/rootlineTheme';
 import { queryClient } from './api';
 
 const root = document.getElementById('root');
@@ -13,7 +20,7 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={rootlineTheme}>
       <CssBaseline />
       <QueryClientProvider client={queryClient}>
         <App />

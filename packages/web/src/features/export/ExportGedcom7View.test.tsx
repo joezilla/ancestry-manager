@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
 import { ExportGedcom7View } from './ExportGedcom7View';
-import { theme } from '../../theme';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import type { ProblemDetails } from '../../api/problem-details';
 
 function jsonResponse(body: unknown, headers: Record<string, string> = {}): Response {

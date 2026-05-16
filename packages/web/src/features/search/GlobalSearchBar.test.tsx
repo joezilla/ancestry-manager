@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
-import { theme } from '../../theme';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import { GlobalSearchBar } from './GlobalSearchBar';
 
 const mockNavigate = vi.fn();

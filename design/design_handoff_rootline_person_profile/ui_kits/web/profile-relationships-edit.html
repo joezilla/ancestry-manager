@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Edit relationships — Margaret O'Sullivan — Rootline</title>
+  <link rel="stylesheet" href="../../colors_and_type.css"/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-25..200"/>
+  <link rel="stylesheet" href="app.css"/>
+  <link rel="stylesheet" href="layout.css"/>
+  <link rel="stylesheet" href="profile.css"/>
+  <link rel="stylesheet" href="profile-v2.css"/>
+  <link rel="stylesheet" href="profile-edit.css"/>
+  <link rel="stylesheet" href="profile-rel-edit.css"/>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" src="Primitives.jsx"></script>
+  <script type="text/babel" src="Layout.jsx"></script>
+  <script type="text/babel" src="profileData-v2.jsx"></script>
+  <script type="text/babel" src="PersonProfile-v2.jsx"></script>
+  <script type="text/babel" src="PersonProfileEdit.jsx"></script>
+  <script type="text/babel" src="PersonRelationshipsEdit.jsx"></script>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const INITIAL = {
+      parents: [
+        { id: "R-FATHER", kind: "parent", other: "P-DANIEL", surety: "certain", evidence: [], mirror: true,
+          qualifier_obj: { start_time: "1894", end_time: "1939", end_reason: "his death" },
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+        { id: "R-MOTHER", kind: "parent", other: "P-BRIGID", surety: "high", evidence: [], mirror: true,
+          qualifier_obj: { start_time: "1894", end_time: "1941", end_reason: "her death" }, asymmetric: true,
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" }, reasoning: "Census + parish — reverse link not yet recorded on Brigid's record." },
+      ],
+      spouses: [
+        { id: "R-SPOUSE", kind: "spouse", other: "P-JAMES", surety: "certain", evidence: ["S-MAR1916#EV-MR-1","S-CEN1930#EV-US1-1"], mirror: true,
+          qualifier_obj: { start_time: "1916-09-04", end_time: "1956", end_reason: "his death" },
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+      ],
+      children: [
+        { id: "R-C1", kind: "child", other: "P-CATHERINE", surety: "certain", evidence: [], mirror: true,
+          qualifier_obj: { start_time: "1918", end_time: "1972", end_reason: "Margaret's death" },
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+        { id: "R-C2", kind: "child", other: "P-PATRICKJR", surety: "high", evidence: [], mirror: true,
+          qualifier_obj: { start_time: "1921", end_time: "1972", end_reason: "Margaret's death" },
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+        { id: "R-C3", kind: "child", other: "P-EILEEN", surety: "medium", evidence: [], mirror: true,
+          qualifier_obj: { start_time: "1924", end_time: "1972", end_reason: "Margaret's death" },
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+      ],
+      siblings: [
+        { id: "R-S1", kind: "sibling", other: "P-THOMAS", surety: "high", evidence: [], mirror: true,
+          qualifier_obj: {},
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+        { id: "R-S2", kind: "sibling", other: "P-MARYW", surety: "high", evidence: [], mirror: true,
+          qualifier_obj: {},
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" } },
+        { id: "R-S3", kind: "sibling", other: "P-JOHNW", surety: "medium", evidence: [], mirror: true, staged: true,
+          qualifier_obj: {}, reasoning: "1901 Census shows additional child 'John, age 1' in Walsh household.",
+          created: { by: PROVENANCE.CLAUDE, when: "2026-05-11" } },
+      ],
+      others: [],
+    };
+
+    function newRow(kind) {
+      return {
+        id: "R-" + Date.now().toString(36).slice(-4),
+        kind, other: "",
+        surety: "medium", evidence: [],
+        qualifier_obj: {},
+        mirror: true,
+        reasoning: "",
+        created: { by: PROVENANCE.HUMAN, when: new Date().toISOString().slice(0,10) },
+      };
+    }
+
+    function RelEditPage() {
+      const [draft, setDraft] = useState(INITIAL);
+      const [changeCount, setChangeCount] = useState(0);
+      const [saveStatus, setSaveStatus] = useState("saved");
+
+      const touch = (group, list) => {
+        setDraft((d) => ({ ...d, [group]: list }));
+        setChangeCount((n) => n + 1);
+        setSaveStatus("dirty");
+      };
+
+      const upsert = (group) => (id, next) =>
+        touch(group, draft[group].map(r => r.id === id ? next : r));
+      const remove = (group) => (id) =>
+        touch(group, draft[group].filter(r => r.id !== id));
+      const add = (group, kind) => () =>
+        touch(group, [...draft[group], newRow(kind)]);
+
+      const onSave = () => { setSaveStatus("saved"); setChangeCount(0); };
+      const onDiscard = () => { setDraft(INITIAL); setChangeCount(0); setSaveStatus("saved"); };
+      const onPreview = () => window.open("profile-v2.html", "_blank");
+
+      return (
+        <div className="pe-shell">
+          <Header active="tree" onNav={() => {}}/>
+          <EditHeader
+            person={{ ...PERSON_V2 }}
+            saveStatus={saveStatus}
+          />
+
+          <main className="pe-main">
+            <div className="pe-hero">
+              <div className="pe-portrait">
+                <Avatar initials={PERSON_V2.initials} size="xl" tone={PERSON_V2.tone}/>
+              </div>
+              <div>
+                <h1>Edit relationships</h1>
+                <p>Every link is a <b>Relation</b> Conclusion — citations, surety, and qualifier dates live with the relationship. Auto-mirror keeps both directions in sync, each with their own provenance.</p>
+              </div>
+            </div>
+
+            <RelEditSection
+              icon="family_restroom"
+              title="Parents"
+              sub="Margaret's biological or adoptive parents. Each link points to a person who is the parent of Margaret."
+              kind="parent"
+              entries={draft.parents}
+              onAdd={add("parents", "parent")}
+              onChange={upsert("parents")}
+              onDelete={remove("parents")}
+              locked={true}
+            />
+
+            <RelEditSection
+              icon="favorite"
+              title="Spouses &amp; partners"
+              sub="Marriages, civil unions, and long-term partners. Qualifier dates capture when the union held — even if it ended."
+              kind="spouse"
+              entries={draft.spouses}
+              onAdd={add("spouses", "spouse")}
+              onChange={upsert("spouses")}
+              onDelete={remove("spouses")}
+              kinds={REL_KINDS.filter(k => k.id === "spouse" || k.id === "partner")}
+            />
+
+            <RelEditSection
+              icon="child_care"
+              title="Children"
+              sub="Biological, adopted, or step-children. Each will be cross-linked as 'parent' on Margaret's record on the child's profile."
+              kind="child"
+              entries={draft.children}
+              onAdd={add("children", "child")}
+              onChange={upsert("children")}
+              onDelete={remove("children")}
+              locked={true}
+            />
+
+            <RelEditSection
+              icon="groups"
+              title="Siblings"
+              sub="Brothers and sisters, half-siblings, step-siblings. Qualifiers are optional here — surety + citations matter most."
+              kind="sibling"
+              entries={draft.siblings}
+              onAdd={add("siblings", "sibling")}
+              onChange={upsert("siblings")}
+              onDelete={remove("siblings")}
+              locked={true}
+            />
+
+            <RelEditSection
+              icon="diversity_1"
+              title="Extended relationships"
+              sub="Guardians, wards, godparents, godchildren. Less common in the historical record but the schema supports them — surface where you have evidence."
+              kind="guardian"
+              entries={draft.others}
+              onAdd={add("others", "guardian")}
+              onChange={upsert("others")}
+              onDelete={remove("others")}
+              kinds={REL_KINDS.filter(k => ["guardian","ward","godparent","godchild"].includes(k.id))}
+            />
+          </main>
+
+          <SaveBar
+            changeCount={changeCount}
+            onSave={onSave}
+            onDiscard={onDiscard}
+            onPreview={onPreview}
+          />
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<RelEditPage/>);
+  </script>
+</body>
+</html>

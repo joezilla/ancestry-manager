@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
-import { theme } from '../../theme';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import { SearchResultItem } from './SearchResultItem';
 import type { SearchHit } from '../../api/search';
 

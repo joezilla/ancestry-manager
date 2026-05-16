@@ -1,41 +1,5 @@
-import type { Conclusion, DateValue } from './types';
-
-// Match a 4-digit year at the START of a string. Refuses 3-digit and
-// 5+digit cases by requiring exactly 4 digits before a non-digit boundary
-// (or end-of-string). Non-numeric leading characters reject.
-const LEADING_YEAR_PATTERN = /^(\d{4})(?:\D|$)/;
-
-/**
- * Extract the year (YYYY) from a DateValue or a bare string value.
- * Returns null if no valid 4-digit year can be derived.
- */
-function extractYear(value: Conclusion['value']): string | null {
-  if (typeof value === 'string') {
-    // Bare-string values: first try to match a 4-digit year at the start,
-    // else fall back to "any 4-digit year anywhere" (handles "Born 1857").
-    const m = LEADING_YEAR_PATTERN.exec(value) ?? value.match(/\b(\d{4})\b/);
-    return m ? m[1]! : null;
-  }
-  if (value && typeof value === 'object' && 'precision' in value) {
-    const dv = value as DateValue;
-    let raw: string;
-    switch (dv.precision) {
-      case 'exact':
-      case 'circa':
-      case 'before':
-      case 'after':
-        raw = dv.value;
-        break;
-      case 'between':
-        // Use the earlier bound for the lifespan range presentation.
-        raw = dv.from;
-        break;
-    }
-    const m = LEADING_YEAR_PATTERN.exec(raw);
-    return m ? m[1]! : null;
-  }
-  return null;
-}
+import type { Conclusion } from './types';
+import { extractYear } from './extract-year';
 
 /**
  * Pick the "best" Conclusion for a given fact: preferred=true wins; else the
@@ -52,6 +16,19 @@ function pickConclusion(
   return preferred ?? matches[0];
 }
 
+// Story 12.1 P-DATA2 (post-review): GEDCOM importer emits `birth/death`,
+// the schema doc suggests `born/died`. Read path accepts both.
+function pickAcross(
+  conclusions: Conclusion[] | undefined,
+  candidates: string[],
+): Conclusion | undefined {
+  for (const f of candidates) {
+    const found = pickConclusion(conclusions, f);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Render a Person's lifespan from their `conclusions[]` array.
  *
@@ -61,8 +38,8 @@ function pickConclusion(
  *   ""             — neither — caller should hide the lifespan element
  */
 export function formatLifespan(conclusions: Conclusion[] | undefined): string {
-  const born = pickConclusion(conclusions, 'born');
-  const died = pickConclusion(conclusions, 'died');
+  const born = pickAcross(conclusions, ['born', 'birth']);
+  const died = pickAcross(conclusions, ['died', 'death']);
   const bornYear = born ? extractYear(born.value) : null;
   const diedYear = died ? extractYear(died.value) : null;
 
@@ -71,3 +48,7 @@ export function formatLifespan(conclusions: Conclusion[] | undefined): string {
   if (bornYear) return `(${bornYear}– )`;
   return `( –${diedYear})`;
 }
+
+// Re-export so callers that previously imported via format-lifespan can
+// keep working without churn (Story 12.1 migration).
+export { extractYear } from './extract-year';

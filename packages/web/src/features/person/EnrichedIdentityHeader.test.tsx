@@ -1,0 +1,187 @@
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { ThemeProvider } from '@mui/material/styles';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
+import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
+import type { Conclusion, DateValue, PersonFrontmatter } from './types';
+
+function freshClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: 0 } },
+  });
+}
+
+function renderWith(ui: React.ReactElement) {
+  return render(
+    <MemoryRouter>
+      <ThemeProvider theme={theme}>
+        <QueryClientProvider client={freshClient()}>{ui}</QueryClientProvider>
+      </ThemeProvider>
+    </MemoryRouter>,
+  );
+}
+
+const exact = (value: string): DateValue => ({ precision: 'exact', value, surety: 'medium' });
+
+function person(over: Partial<PersonFrontmatter> = {}): PersonFrontmatter {
+  return {
+    id: 'P-FOCAL',
+    type: 'person',
+    schema_version: 1,
+    display_name: 'Margaret O’Sullivan',
+    visibility: 'private',
+    created: '2026-01-01T00:00:00Z',
+    updated: '2026-01-01T00:00:00Z',
+    conclusions: [
+      {
+        id: 'CO-BORN',
+        fact: 'born',
+        value: exact('1894-03-14'),
+        surety: 'high',
+        preferred: true,
+      } as Conclusion,
+      {
+        id: 'CO-DIED',
+        fact: 'died',
+        value: exact('1972-11-08'),
+        surety: 'high',
+        preferred: true,
+      } as Conclusion,
+    ],
+    ...over,
+  };
+}
+
+describe('EnrichedIdentityHeader', () => {
+  it('renders skeleton state when isLoading=true', () => {
+    renderWith(
+      <EnrichedIdentityHeader person={undefined} isLoading={true} onEditProfile={() => {}} />,
+    );
+    // No name, no Edit profile button should render in skeleton state.
+    expect(screen.queryByRole('button', { name: /edit profile/i })).toBeNull();
+  });
+
+  it('renders the display name with surname italicized in primary-30', () => {
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person()}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/margaret/i)).toBeInTheDocument();
+    // Surname is rendered as <em>; assert by element role.
+    expect(screen.getByText('O’Sullivan').tagName.toLowerCase()).toBe('em');
+  });
+
+  // Story 12.1 P4 (review): lock in the comma-form fix that was missing
+  // before review. "Reppot, Otto" must italicize "Reppot" (the surname,
+  // left of the comma), NOT "Otto" as the prior whitespace-only split did.
+  // Story 12.1 P-DATA1+DATA2 (post-review): real canonical-store data
+  // (1,804/1,804 person files) uses `fact: 'birth' / 'death'` and a
+  // `value: { date, place_ref, place_text }` shape — NOT the schema
+  // doc's `born/died` + structured DateValue. The new layout silently
+  // dropped BORN/DIED renders for all real persons; these tests lock
+  // in the fix.
+  it('renders BORN/DIED from GEDCOM-shape data (fact: birth/death + value: {date,...})', () => {
+    const p = person({
+      conclusions: [
+        {
+          id: 'CO-G1',
+          fact: 'birth',
+          value: { date: '13 Aug 1872', place_ref: 'PL-X', place_text: 'Danzig' },
+          surety: 'medium',
+          preferred: true,
+        } as unknown as Conclusion,
+        {
+          id: 'CO-G2',
+          fact: 'death',
+          value: { date: '13 Jan 1951', place_ref: 'PL-Y' },
+          surety: 'medium',
+          preferred: true,
+        } as unknown as Conclusion,
+      ],
+    });
+    renderWith(
+      <EnrichedIdentityHeader person={p} isLoading={false} onEditProfile={() => {}} />,
+    );
+    expect(screen.getByText(/born/i)).toBeInTheDocument();
+    expect(screen.getByText(/died/i)).toBeInTheDocument();
+    expect(screen.getByText('13 Aug 1872')).toBeInTheDocument();
+    expect(screen.getByText('13 Jan 1951')).toBeInTheDocument();
+    expect(screen.getByText(/age 78/)).toBeInTheDocument();
+  });
+
+  it('parses "Last, First" form so the surname (not the given) is italicized', () => {
+    const p = person({ display_name: 'Reppot, Otto' });
+    renderWith(
+      <EnrichedIdentityHeader person={p} isLoading={false} onEditProfile={() => {}} />,
+    );
+    const surnameEl = screen.getByText('Reppot');
+    expect(surnameEl.tagName.toLowerCase()).toBe('em');
+    // The given "Otto" should appear OUTSIDE the <em>.
+    const otto = screen.getByText('Otto');
+    expect(otto.tagName.toLowerCase()).not.toBe('em');
+  });
+
+  it('renders BORN and DIED labels in the vitals strip', () => {
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person()}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    expect(screen.getByText(/born/i)).toBeInTheDocument();
+    expect(screen.getByText(/died/i)).toBeInTheDocument();
+    expect(screen.getByText('1894-03-14')).toBeInTheDocument();
+    expect(screen.getByText('1972-11-08')).toBeInTheDocument();
+    expect(screen.getByText(/age 78/)).toBeInTheDocument();
+  });
+
+  it('shows "living" pill when person has born but no died conclusion', () => {
+    const p = person({
+      conclusions: [
+        {
+          id: 'CO-BORN',
+          fact: 'born',
+          value: exact('1990-01-01'),
+          surety: 'high',
+          preferred: true,
+        } as Conclusion,
+      ],
+    });
+    renderWith(
+      <EnrichedIdentityHeader person={p} isLoading={false} onEditProfile={() => {}} />,
+    );
+    expect(screen.getByText('living')).toBeInTheDocument();
+  });
+
+  it('fires onEditProfile when the Edit profile button is clicked', () => {
+    const onEdit = vi.fn();
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person()}
+        isLoading={false}
+        onEditProfile={onEdit}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the photo-upload camera-icon (Story 12.7 placeholder)', () => {
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person()}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    const cam = screen.getByRole('button', { name: /upload portrait photo/i });
+    expect(cam).toBeDisabled();
+  });
+});

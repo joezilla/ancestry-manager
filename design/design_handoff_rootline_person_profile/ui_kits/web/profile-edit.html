@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Edit Margaret O'Sullivan — Rootline</title>
+  <link rel="stylesheet" href="../../colors_and_type.css"/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-25..200"/>
+  <link rel="stylesheet" href="app.css"/>
+  <link rel="stylesheet" href="layout.css"/>
+  <link rel="stylesheet" href="profile.css"/>
+  <link rel="stylesheet" href="profile-v2.css"/>
+  <link rel="stylesheet" href="profile-edit.css"/>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" src="Primitives.jsx"></script>
+  <script type="text/babel" src="Layout.jsx"></script>
+  <script type="text/babel" src="profileData-v2.jsx"></script>
+  <script type="text/babel" src="PersonProfile-v2.jsx"></script>
+  <script type="text/babel" src="PersonProfileEdit.jsx"></script>
+  <script type="text/babel" src="PhotoUploadModal.jsx"></script>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+
+    /* ====== INITIAL DRAFT ====== */
+    const INITIAL_DRAFT = {
+      names: [
+        {
+          id: "CO-NAME-1",
+          form: "maiden",
+          value: "Margaret Walsh",
+          date: { precision: "between", from: "1894", to: "1916" },
+          preferred: false,
+          surety: "certain",
+          evidence: ["S-PAR1894#EV-PA-1", "S-CEN1901#EV-CN1-1"],
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+        },
+        {
+          id: "CO-NAME-2",
+          form: "anglicized",
+          value: "Margaret O'Sullivan",
+          date: { precision: "between", from: "1914", to: "1916" },
+          preferred: false,
+          surety: "high",
+          evidence: ["S-SHIP1914#EV-SH-1"],
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+        },
+        {
+          id: "CO-NAME-3",
+          form: "married",
+          value: "Margaret Kelleher",
+          date: { precision: "after", value: "1916" },
+          preferred: true,
+          surety: "certain",
+          evidence: ["S-MAR1916#EV-MR-1", "S-DTH1972#EV-DT-1"],
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+        },
+        {
+          id: "CO-NAME-4",
+          form: "diminutive",
+          value: "Maggie",
+          date: { precision: "between", from: "1894", to: "1914" },
+          preferred: false,
+          surety: "low",
+          evidence: [],
+          created: { by: PROVENANCE.HUMAN, when: "2024-05-11" },
+        },
+      ],
+      sex: {
+        value: "female",
+        as_recorded: 'F · "daughter" (1894 Parish Register)',
+        surety: "certain",
+        evidence: ["S-PAR1894#EV-PA-1"],
+        created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+      },
+      born: [
+        {
+          id: "CO-BORN-1",
+          source: "Parish register",
+          date: { precision: "exact", value: "1894-03-14" },
+          place: "PL-SKIB",
+          preferred: true,
+          surety: "high",
+          evidence: ["S-PAR1894#EV-PA-1"],
+          reasoning: "Closest to event — parish entry recorded five days after birth.",
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+        },
+        {
+          id: "CO-BORN-2",
+          source: "1901 Census · age-inferred",
+          date: { precision: "exact", value: "1894-03-12" },
+          place: "PL-SKIB",
+          preferred: false,
+          surety: "medium",
+          evidence: ["S-CEN1901#EV-CN1-1"],
+          reasoning: "Census enumeration ages are often rounded; this date is inferred from age 7 at enumeration.",
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-04" },
+        },
+      ],
+      died: [
+        {
+          id: "CO-DIED-1",
+          source: "Massachusetts Death Index",
+          date: { precision: "exact", value: "1972-11-08" },
+          place: "PL-DORCHESTER",
+          note: "Carney Hospital · age 78",
+          preferred: true,
+          surety: "certain",
+          evidence: ["S-DTH1972#EV-DT-1"],
+          reasoning: "",
+          created: { by: PROVENANCE.HUMAN, when: "2024-04-02" },
+        },
+      ],
+      living: false,
+    };
+
+    function ProfileEditPage() {
+      const [draft, setDraft] = useState(INITIAL_DRAFT);
+      const [changeCount, setChangeCount] = useState(0);
+      const [saveStatus, setSaveStatus] = useState("saved");
+      const [photoOpen, setPhotoOpen] = useState(false);
+      const [photo, setPhoto] = useState(null);
+
+      const touch = (patch) => {
+        setDraft((d) => ({ ...d, ...patch }));
+        setChangeCount((n) => n + 1);
+        setSaveStatus("dirty");
+      };
+
+      /* ---- name handlers ---- */
+      const updateName = (id, next) =>
+        touch({ names: draft.names.map(n => n.id === id ? next : n) });
+      const togglePreferredName = (id) =>
+        touch({ names: draft.names.map(n => ({ ...n, preferred: n.id === id })) });
+      const deleteName = (id) =>
+        touch({ names: draft.names.filter(n => n.id !== id) });
+      const addName = () => {
+        const id = `CO-NAME-${Date.now().toString(36).slice(-4)}`;
+        touch({
+          names: [...draft.names, {
+            id, form: "other", value: "", date: { precision: "exact" },
+            preferred: false, surety: "medium", evidence: [],
+            created: { by: PROVENANCE.HUMAN, when: new Date().toISOString().slice(0,10) },
+          }],
+        });
+      };
+
+      /* ---- sex handler ---- */
+      const updateSex = (next) => touch({ sex: next });
+
+      /* ---- born handlers ---- */
+      const updateBorn = (id, next) =>
+        touch({ born: draft.born.map(b => b.id === id ? next : b) });
+      const togglePreferredBorn = (id) =>
+        touch({ born: draft.born.map(b => ({ ...b, preferred: b.id === id })) });
+      const deleteBorn = (id) =>
+        touch({ born: draft.born.filter(b => b.id !== id) });
+      const addBornConflict = () => {
+        const id = `CO-BORN-${Date.now().toString(36).slice(-4)}`;
+        touch({
+          born: [...draft.born, {
+            id, source: "New interpretation",
+            date: { precision: "exact" }, place: "",
+            preferred: false, surety: "medium", evidence: [],
+            reasoning: "",
+            created: { by: PROVENANCE.HUMAN, when: new Date().toISOString().slice(0,10) },
+          }],
+        });
+      };
+
+      /* ---- died handlers ---- */
+      const updateDied = (id, next) =>
+        touch({ died: draft.died.map(d => d.id === id ? next : d) });
+      const togglePreferredDied = (id) =>
+        touch({ died: draft.died.map(d => ({ ...d, preferred: d.id === id })) });
+      const deleteDied = (id) =>
+        touch({ died: draft.died.filter(d => d.id !== id) });
+      const addDiedConflict = () => {
+        const id = `CO-DIED-${Date.now().toString(36).slice(-4)}`;
+        touch({
+          died: [...draft.died, {
+            id, source: "New interpretation",
+            date: { precision: "exact" }, place: "",
+            note: "", preferred: false, surety: "medium", evidence: [],
+            reasoning: "",
+            created: { by: PROVENANCE.HUMAN, when: new Date().toISOString().slice(0,10) },
+          }],
+        });
+      };
+
+      const toggleLiving = (v) => touch({ living: v });
+
+      const onSave = () => {
+        setSaveStatus("saved");
+        setChangeCount(0);
+      };
+      const onDiscard = () => {
+        setDraft(INITIAL_DRAFT);
+        setChangeCount(0);
+        setSaveStatus("saved");
+      };
+      const onPreview = () => {
+        window.open("profile-v2.html", "_blank");
+      };
+
+      return (
+        <div className="pe-shell">
+          <Header active="tree" onNav={() => {}}/>
+          <EditHeader person={PERSON_V2} saveStatus={saveStatus}/>
+
+          <main className="pe-main">
+            <div className="pe-hero">
+              <div className="pe-portrait">
+                {photo?.dataUrl ? (
+                  <img className="pe-photo" src={photo.dataUrl} alt={`${PERSON_V2.given} ${PERSON_V2.surname}`}/>
+                ) : (
+                  <Avatar initials={PERSON_V2.initials} size="xl" tone={PERSON_V2.tone}/>
+                )}
+                <button className="pe-photo-edit" type="button" onClick={() => setPhotoOpen(true)} title="Change portrait">
+                  <span className="material-symbols-rounded">photo_camera</span>
+                  <span>{photo ? "Replace photo" : "Add photo"}</span>
+                </button>
+              </div>
+              <div>
+                <h1>Edit core profile</h1>
+                <p>Identity facts shape the entire archive — they cite sources, anchor relationships, and ride on every export. Each field here is a <b>Conclusion</b>: edits keep the source citations, surety, and your provenance attached.</p>
+              </div>
+            </div>
+
+            {/* ============== NAME ============== */}
+            <EditSection
+              icon="badge"
+              title="How we say her name"
+              sub="Add every form Margaret was known by. Mark one as preferred — that's what appears throughout Rootline. Others stay one click away."
+              action={<Button variant="tonal" size="sm" icon="add" onClick={addName}>Add name form</Button>}
+            >
+              {draft.names.map(n => (
+                <NameFormCard
+                  key={n.id}
+                  entry={n}
+                  isOnly={draft.names.length === 1}
+                  onChange={(next) => updateName(n.id, next)}
+                  onDelete={() => deleteName(n.id)}
+                  onTogglePreferred={() => togglePreferredName(n.id)}
+                />
+              ))}
+            </EditSection>
+
+            {/* ============== SEX ============== */}
+            <EditSection
+              icon="wc"
+              title="Sex"
+              sub="Recorded sex is preserved verbatim — Rootline never silently autocorrects. Keep the original transcription alongside the normalized value."
+            >
+              <SexEditor value={draft.sex} onChange={updateSex}/>
+            </EditSection>
+
+            {/* ============== BORN ============== */}
+            <EditSection
+              icon="child_care"
+              title="Born"
+              sub="Multiple interpretations are normal. The preferred one displays prominently — alternates show as 'competing conclusions' on her profile."
+              action={<Button variant="tonal" size="sm" icon="compare_arrows" onClick={addBornConflict}>Add competing interpretation</Button>}
+            >
+              {draft.born.map(b => (
+                <VitalConclusionCard
+                  key={b.id}
+                  kind="born"
+                  entry={b}
+                  isOnly={draft.born.length === 1}
+                  onChange={(next) => updateBorn(b.id, next)}
+                  onDelete={() => deleteBorn(b.id)}
+                  onTogglePreferred={() => togglePreferredBorn(b.id)}
+                />
+              ))}
+            </EditSection>
+
+            {/* ============== DIED ============== */}
+            <EditSection
+              icon="local_florist"
+              title="Died"
+              sub={draft.living
+                ? "Margaret is marked as living. Death fields are hidden until you toggle this off."
+                : "Death is a Conclusion too — add competing interpretations if sources disagree on date or place."}
+              action={
+                !draft.living && draft.died.length > 0 && (
+                  <Button variant="tonal" size="sm" icon="compare_arrows" onClick={addDiedConflict}>Add competing interpretation</Button>
+                )
+              }
+            >
+              <LivingToggle checked={draft.living} onChange={toggleLiving}/>
+              {!draft.living && draft.died.map(d => (
+                <VitalConclusionCard
+                  key={d.id}
+                  kind="died"
+                  entry={d}
+                  isOnly={draft.died.length === 1}
+                  onChange={(next) => updateDied(d.id, next)}
+                  onDelete={() => deleteDied(d.id)}
+                  onTogglePreferred={() => togglePreferredDied(d.id)}
+                />
+              ))}
+              {!draft.living && draft.died.length === 0 && (
+                <button type="button" className="es-add-btn" onClick={addDiedConflict}>
+                  <span className="material-symbols-rounded">add</span>
+                  Add a death record
+                </button>
+              )}
+            </EditSection>
+          </main>
+
+          <SaveBar
+            changeCount={changeCount}
+            onSave={onSave}
+            onDiscard={onDiscard}
+            onPreview={onPreview}
+          />
+
+          <PhotoUploadModal
+            open={photoOpen}
+            onClose={() => setPhotoOpen(false)}
+            onSave={(p) => { setPhoto(p); setPhotoOpen(false); setChangeCount(n => n + 1); setSaveStatus("dirty"); }}
+            person={PERSON_V2}
+          />
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<ProfileEditPage/>);
+  </script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { theme } from '../../theme';
+import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import { DeleteSmartGroupConfirm } from './DeleteSmartGroupConfirm';
 
 const SG_ID = 'SG-01HX5K3J9P0E2VKQ8M2NWNZA0X';

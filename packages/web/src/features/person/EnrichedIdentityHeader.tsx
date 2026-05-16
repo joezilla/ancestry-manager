@@ -1,0 +1,459 @@
+import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
+import { useLineagePath } from './use-lineage-path';
+import { extractYear } from './extract-year';
+import { computeAge } from './compute-age';
+import { formatPreciseDate, Icon, PlacePill } from '../../ui';
+import type { Conclusion, DateValue, PersonFrontmatter } from './types';
+
+/**
+ * Story 12.1 — Identity header for the Person page.
+ *
+ * Layout (per design/design_handoff_rootline_person_profile/profile-v2.html):
+ *   ┌─ portrait (140×140 circular, initials placeholder) ── name + kicker + vitals ──┐
+ *   └────── camera-icon overlap (disabled until 12.7) ──────── share/print/more ─ Edit ─┘
+ *
+ * Photo upload (camera-icon overlap) is rendered as a disabled MUI IconButton
+ * with a tooltip. Story 12.7 wires the modal.
+ */
+
+interface EnrichedIdentityHeaderProps {
+  person: PersonFrontmatter | undefined;
+  isLoading: boolean;
+  onEditProfile: () => void;
+  // Story 12.1 P-AC2 (review): documented in AC2 as the photo-upload
+  // callback. Camera-icon overlap is currently disabled; Story 12.7
+  // wires the modal and starts passing this prop. Optional and unused
+  // in 12.1.
+  onOpenPhotoUpload?: undefined;
+}
+
+const SURETY_RANK: Record<string, number> = {
+  certain: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  negligible: 1,
+};
+
+// Story 12.1 P-LOW2 (review): deterministic conflict resolution. When
+// no `preferred:true` exists among multiple Conclusions for the same
+// fact, sort by `(surety desc, id asc)` so a re-write or merge that
+// re-orders the array can't silently flip which "born" the page shows.
+function pickPreferred(conclusions: Conclusion[] | undefined, fact: string): Conclusion | undefined {
+  if (!conclusions) return undefined;
+  const matches = conclusions.filter((c) => c.fact === fact);
+  if (matches.length === 0) return undefined;
+  const explicit = matches.find((c) => c.preferred === true);
+  if (explicit) return explicit;
+  const sorted = [...matches].sort((a, b) => {
+    const sa = SURETY_RANK[a.surety] ?? 0;
+    const sb = SURETY_RANK[b.surety] ?? 0;
+    if (sa !== sb) return sb - sa;
+    return a.id.localeCompare(b.id);
+  });
+  return sorted[0];
+}
+
+function asDateValue(value: Conclusion['value']): DateValue | null {
+  if (!value || typeof value !== 'object') return null;
+  if ('precision' in value) return value as DateValue;
+  // Story 12.1 P-DATA1 (post-review): GEDCOM-imported `{date, place_ref,
+  // place_text}` shape — synthesize an `exact` DateValue from the date
+  // string so downstream `formatPreciseDate` and `computeAge` work.
+  const v = value as Record<string, unknown>;
+  if (typeof v['date'] === 'string') {
+    return {
+      precision: 'exact',
+      value: v['date'] as string,
+      surety: 'medium',
+    };
+  }
+  return null;
+}
+
+// Story 12.1 P-DATA2 (post-review): the GEDCOM importer emits
+// `fact: 'birth' / 'death'` (not 'born' / 'died' as the schema doc
+// suggests). 1,804 of 1,804 real-data person files use 'birth'/'death'.
+// Read path accepts both for backward compat; future canonical-store
+// migrations may rename to one canonical form.
+const BORN_FACTS = ['born', 'birth'];
+const DIED_FACTS = ['died', 'death'];
+
+function pickPreferredAcrossFacts(
+  conclusions: Conclusion[] | undefined,
+  candidates: string[],
+): Conclusion | undefined {
+  if (!conclusions) return undefined;
+  for (const fact of candidates) {
+    const found = pickPreferred(conclusions, fact);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function readPlaceRef(value: Conclusion['value']): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  const ref = v['place_ref'];
+  return typeof ref === 'string' ? ref : undefined;
+}
+
+/**
+ * Initials from a display name: first letter of first and (when present) last token.
+ */
+function initials(displayName: string | undefined | null): string {
+  if (!displayName) return '?';
+  const parts = displayName.trim().split(/\s+/);
+  if (parts.length === 0 || parts[0]!.length === 0) return '?';
+  const first = parts[0]![0]!.toUpperCase();
+  if (parts.length === 1) return first;
+  const last = parts[parts.length - 1]![0]!.toUpperCase();
+  return `${first}${last}`;
+}
+
+/**
+ * Split a display name into "given" and "surname" so we can italicize the
+ * surname per the design (`<em style="color: var(--primary-30)">`).
+ *
+ * Story 12.1 P4 (review): handles two canonical forms:
+ *   "First [Middle…] Last"           → surname = last whitespace token
+ *   "Last, First [Middle…] [Suffix]" → surname = text left of first comma
+ *
+ * The comma form is the conventional genealogy presentation and the
+ * format used in test fixtures + likely in real archive data. The prior
+ * impl whitespace-split "Reppot, Otto" into given="Reppot," surname="Otto",
+ * italicizing the wrong word.
+ */
+export function splitName(displayName: string): { given: string; surname: string | null } {
+  const trimmed = displayName.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx > 0) {
+    const surname = trimmed.slice(0, commaIdx).trim();
+    const given = trimmed.slice(commaIdx + 1).trim();
+    return { given, surname: surname.length > 0 ? surname : null };
+  }
+  const parts = trimmed.split(/\s+/);
+  if (parts.length <= 1) return { given: trimmed, surname: null };
+  return { given: parts.slice(0, -1).join(' '), surname: parts[parts.length - 1]! };
+}
+
+/**
+ * Find a maiden-name Conclusion (for the `(née …)` annotation).
+ *
+ * Story 12.1 P12 (review): only matches the structured `{form: 'maiden',
+ * name}` object form. The prior string-regex fallback (`(née …)` anywhere
+ * in the string) had no length cap and treated arbitrary parenthesized
+ * text as a maiden name, which was a layout/safety risk on user-controlled
+ * inputs. AI-peer writes already use the structured form; legacy
+ * free-form strings (rare) lose the (née …) annotation, which is a fair
+ * tradeoff for the safety/correctness gain.
+ */
+function findMaidenName(conclusions: Conclusion[] | undefined): string | null {
+  if (!conclusions) return null;
+  for (const c of conclusions) {
+    if (c.fact !== 'name') continue;
+    if (typeof c.value === 'object' && c.value !== null && !('precision' in c.value)) {
+      const v = c.value as Record<string, unknown>;
+      if (v.form === 'maiden' && typeof v.name === 'string' && v.name.length > 0) {
+        return v.name;
+      }
+    }
+  }
+  return null;
+}
+
+export function EnrichedIdentityHeader({
+  person,
+  isLoading,
+  onEditProfile,
+}: EnrichedIdentityHeaderProps) {
+  const focalId = person?.id;
+  const { label: kickerLabel } = useLineagePath(focalId);
+
+  if (isLoading || !person) {
+    return (
+      <Box sx={{ display: 'flex', gap: 4, alignItems: 'center', mb: 4 }}>
+        <Skeleton variant="circular" width={140} height={140} />
+        <Box sx={{ flex: 1 }}>
+          <Skeleton variant="text" width="50%" height={56} />
+          <Skeleton variant="text" width="30%" height={24} />
+        </Box>
+      </Box>
+    );
+  }
+
+  const { display_name, conclusions } = person;
+  const { given, surname } = splitName(display_name);
+  const maiden = findMaidenName(conclusions);
+
+  // Story 12.1 P-DATA2 (post-review): accept both schema-doc convention
+  // ('born'/'died') and GEDCOM-importer convention ('birth'/'death').
+  const bornC = pickPreferredAcrossFacts(conclusions, BORN_FACTS);
+  const diedC = pickPreferredAcrossFacts(conclusions, DIED_FACTS);
+  const bornDV = bornC ? asDateValue(bornC.value) : null;
+  const diedDV = diedC ? asDateValue(diedC.value) : null;
+  const bornYear = bornC ? extractYear(bornC.value) : null;
+  const diedYear = diedC ? extractYear(diedC.value) : null;
+  // Story 12.1 P2 (review): use shared full-Date computeAge — was off by
+  // one year for ~half of all real birthdays under prior year-only impl.
+  const age = computeAge(bornDV, diedDV);
+
+  // Place reference can live in either:
+  //   - qualifiers.place_id (DateValue/structured shape)
+  //   - value.place_ref (GEDCOM-imported {date, place_ref, place_text} shape)
+  // Story 12.1 P-DATA3 (post-review): read both and prefer qualifiers.
+  // Story 12.1 P-LOW4 (review): typeof guard prevents `[object Object]`
+  // from leaking into PlacePill's `to=/places/...`.
+  const bornPlaceQ = (bornC?.qualifiers as Record<string, unknown> | undefined)?.['place_id'];
+  const bornPlaceId =
+    (typeof bornPlaceQ === 'string' ? bornPlaceQ : undefined) ??
+    (bornC ? readPlaceRef(bornC.value) : undefined);
+  const diedPlaceQ = (diedC?.qualifiers as Record<string, unknown> | undefined)?.['place_id'];
+  const diedPlaceId =
+    (typeof diedPlaceQ === 'string' ? diedPlaceQ : undefined) ??
+    (diedC ? readPlaceRef(diedC.value) : undefined);
+
+  return (
+    <Box
+      component="header"
+      data-testid="enriched-identity-header"
+      sx={{
+        display: 'flex',
+        gap: 4,
+        alignItems: 'flex-start',
+        mb: 4,
+        py: 3,
+        px: 0,
+      }}
+    >
+      <Box sx={{ position: 'relative', flexShrink: 0 }}>
+        <Avatar
+          sx={{
+            width: 140,
+            height: 140,
+            backgroundColor: 'var(--primary-95)',
+            color: 'var(--primary-30)',
+            fontSize: 56,
+            fontFamily: 'var(--font-display)',
+            border: '4px solid var(--neutral-100)',
+            boxShadow: 'var(--elev-3)',
+          }}
+        >
+          {initials(display_name)}
+        </Avatar>
+        <Tooltip title="Photo upload coming in Story 12.7" placement="bottom">
+          <span>
+            <IconButton
+              disabled
+              aria-label="Upload portrait photo"
+              sx={{
+                position: 'absolute',
+                bottom: 4,
+                right: 4,
+                backgroundColor: 'var(--neutral-100)',
+                boxShadow: 'var(--elev-2)',
+                width: 36,
+                height: 36,
+                '&.Mui-disabled': {
+                  backgroundColor: 'var(--neutral-100)',
+                  opacity: 0.6,
+                },
+              }}
+            >
+              <Icon name="photo_camera" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Box>
+
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        {kickerLabel && (
+          <Typography
+            variant="overline"
+            component="div"
+            data-testid="lineage-kicker"
+            sx={{ color: 'var(--fg-3)', mb: 0.5 }}
+          >
+            {kickerLabel}
+          </Typography>
+        )}
+        <Typography
+          variant="h1"
+          component="h1"
+          sx={{
+            fontFamily: 'var(--font-display)',
+            fontSize: 'var(--text-display-lg)',
+            lineHeight: 1.05,
+            letterSpacing: '-0.02em',
+            color: 'var(--fg-1)',
+            display: 'flex',
+            alignItems: 'baseline',
+            flexWrap: 'wrap',
+            gap: 1.5,
+          }}
+        >
+          <span>{given}</span>
+          {surname && (
+            <Box
+              component="em"
+              sx={{ color: 'var(--primary-30)', fontStyle: 'italic' }}
+            >
+              {surname}
+            </Box>
+          )}
+        </Typography>
+        {/* Story 12.1 P-AC2 (review): per AC2, maiden-name + favorite
+            star sit BELOW the name on their own line, not nested inside
+            the h1 (the prior layout) and not in the right-side action
+            cluster (where the star previously lived). */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+            {maiden && (
+              <Typography
+                component="span"
+                sx={{
+                  fontFamily: 'var(--font-sans)',
+                  fontSize: 'var(--text-title)',
+                  color: 'var(--fg-3)',
+                }}
+              >
+                (née {maiden})
+              </Typography>
+            )}
+            <Tooltip title="Favorite (coming soon)" placement="bottom">
+              <span>
+                <IconButton aria-label="Favorite this person" disabled size="small">
+                  <Icon name="star" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Box>
+
+        <Box
+          data-testid="vitals-strip"
+          sx={{
+            display: 'flex',
+            gap: 1.5,
+            alignItems: 'center',
+            mt: 1.5,
+            color: 'var(--fg-2)',
+            flexWrap: 'wrap',
+          }}
+        >
+          {bornDV && (
+            <>
+              <Typography variant="overline" sx={{ color: 'var(--fg-3)' }}>
+                Born
+              </Typography>
+              <Typography
+                component="span"
+                sx={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body-sm)' }}
+              >
+                {formatPreciseDate(bornDV)}
+              </Typography>
+              {bornPlaceId && <PlacePill placeId={bornPlaceId} year={bornYear ?? undefined} />}
+            </>
+          )}
+          {diedDV && (
+            <>
+              <Box component="span" sx={{ color: 'var(--fg-4)', mx: 0.5 }}>
+                ·
+              </Box>
+              <Typography variant="overline" sx={{ color: 'var(--fg-3)' }}>
+                Died
+              </Typography>
+              <Typography
+                component="span"
+                sx={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body-sm)' }}
+              >
+                {formatPreciseDate(diedDV)}
+              </Typography>
+              {diedPlaceId && <PlacePill placeId={diedPlaceId} year={diedYear ?? undefined} />}
+              {age !== null && (
+                <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
+                  · age {age}
+                </Typography>
+              )}
+            </>
+          )}
+          {bornDV && !diedDV && age !== null && (
+            <>
+              <Box component="span" sx={{ color: 'var(--fg-4)', mx: 0.5 }}>
+                ·
+              </Box>
+              <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
+                age {age}
+              </Typography>
+              <Typography
+                component="span"
+                sx={{
+                  ml: 1,
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 999,
+                  backgroundColor: 'var(--success-container)',
+                  color: 'var(--primary-30)',
+                  fontSize: 'var(--text-label)',
+                }}
+              >
+                living
+              </Typography>
+            </>
+          )}
+        </Box>
+      </Box>
+
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexShrink: 0 }}>
+        {/* Story 12.1 P-AC2 (review): tag-count hint pill (success-container
+            background) per AC2 — surfaces total tags including categories. */}
+        {(person.tags?.length ?? 0) > 0 && (
+          <Box
+            data-testid="tag-count-pill"
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.5,
+              px: 1.5,
+              py: 0.5,
+              borderRadius: 999,
+              backgroundColor: 'var(--success-container)',
+              color: 'var(--primary-30)',
+              fontSize: 'var(--text-label)',
+            }}
+          >
+            <Icon name="label" />
+            {person.tags?.length} {person.tags?.length === 1 ? 'tag' : 'tags'}
+          </Box>
+        )}
+        <Tooltip title="Share (coming soon)" placement="bottom">
+          <span>
+            <IconButton aria-label="Share" disabled>
+              <Icon name="share" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title="Print (coming soon)" placement="bottom">
+          <span>
+            <IconButton aria-label="Print" disabled>
+              <Icon name="print" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title="More actions (coming soon)" placement="bottom">
+          <span>
+            <IconButton aria-label="More actions" disabled>
+              <Icon name="more_vert" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Button
+          variant="contained"
+          color="primary"
+          onClick={onEditProfile}
+          startIcon={<Icon name="edit" />}
+        >
+          Edit profile
+        </Button>
+      </Box>
+    </Box>
+  );
+}

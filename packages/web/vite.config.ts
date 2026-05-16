@@ -15,6 +15,11 @@ export default defineConfig({
       // Rollup can resolve the import; tree-shaking handles the rest.
       // The same alias is mirrored in `vitest.config.ts` for the test runtime.
       { find: 'openseadragon', replacement: path.resolve(__dirname, 'src/test-stubs/openseadragon.ts') },
+      // Story 12.1 — single source of truth for Rootline tokens. The CSS file
+      // lives in the repo's `design/` directory (the canonical home of the
+      // design system). The web SPA imports it via this alias so we don't
+      // duplicate the file under packages/web. Mirrored in vitest.config.ts.
+      { find: '@rootline/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
     ],
   },
   server: {

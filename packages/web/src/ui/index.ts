@@ -16,3 +16,5 @@ export { validatePreciseDate } from './validate-precise-date';
 export { useListKeyboard } from './useListKeyboard';
 // Story 8.3 — shared tag-list renderer (category vs plain tag split).
 export { EntityTagList } from './EntityTagList';
+// Story 12.1 — Place pill with historical-name resolution per year.
+export { PlacePill, type PlacePillProps } from './PlacePill';

@@ -1142,6 +1142,147 @@ So that aggregating entities don't require static manual maintenance.
 
 ---
 
+## Epic 12: Person Profile Redesign & Editing (v0.5 / v1.0 interim)
+
+Inserted 2026-05-15 as an interim epic between Story 8.3 (done) and Story 8.4 (backlog). Drives implementation of the Rootline Person Profile design package (`design/design_handoff_rootline_person_profile/`) — a pixel-perfect, high-fidelity person-centric experience with 7 tabs (Overview / Facts / Family / Evidence / Heirlooms / Notes / Review queue / Life story locked), full edit flows for core profile and relationships, and 4 modal upload/add flows. Source roadmap: `_bmad-output/planning-artifacts/epic-12-person-profile-redesign-roadmap.md`.
+
+The user can read a fully-realized Person page, edit core profile (name forms / sex / born / died with conflict preservation), edit the relationship graph (parents / spouses / children / siblings / extended), and add new persons, photos, sources, and artifacts via dedicated modals — all wired to the existing canonical-store schema with two small additive Person fields (`portrait_attachment_id?`, `living?`).
+
+### Story 12.1: Visual scaffold + Identity header + tab bar + Overview tab
+
+As the user,
+I want the Person page to land on a polished Overview with portrait, lifespan, lineage kicker, vitals card row, three-pillar mini-cards, archive snapshot, and a staged-writes banner,
+So that opening a person gives me an immediate, legible picture of who they are and what the archive knows about them.
+
+**Acceptance Criteria:**
+
+**Given** the Rootline design tokens, fonts (Instrument Serif / DM Sans / JetBrains Mono), and Material Symbols Rounded
+**When** I open `/people/:id`
+**Then** the page renders the new `<EnrichedIdentityHeader>` (140×140 portrait placeholder, relationship kicker, serif name, vitals strip, action buttons including Edit profile)
+**And** the `<TabBarV2>` shows 7 tabs (Overview · Facts · Family · Evidence · Heirlooms · Notes · Review queue) plus Life story locked, with count badges
+**And** the Overview tab renders "At a glance" header with "Show as recorded" toggle, 3 vital cards (Born / Died / Surety profile), 3 mini-pillar cards (MiniTimeline / MiniSources / MiniRelations), and a 5-card archive snapshot
+**And** a `<StagedWritesBanner>` filtered by `target_entity=P-<id>` is rendered (collapsed by default) when staged writes exist
+**And** a `useLineagePath` helper resolves "Your great-grandmother" relationship kicker by traversing `Person.relations[]`
+**And** Place pills resolve historical names via `Place.historical[]` temporal validity
+
+### Story 12.2: Facts tab — LifeArc + Timeline + ConflictCard + Evidence Peek
+
+As the user,
+I want a Facts tab with a gradient LifeArc surety-saturation visualization, a vertical timeline of fact cards with citation pills that summon an Evidence Peek floating panel,
+So that I can see at a glance which periods of a person's life are well-cited and dig into the three-layer evidence chain on demand.
+
+**Acceptance Criteria:**
+
+**Given** a Person with at least 12 Conclusions covering birth to death
+**When** I open the Facts tab
+**Then** `<LifeArcV2>` renders a gradient lifeline from earliest to latest year with 5-year bucket surety-saturation wash (opacity 0.08–0.78)
+**And** decade ticks and colored event dots (birth/death green, marriage amber, emigration slate, residence/other neutral) appear on the arc
+**And** `<TimelineV2>` renders each Conclusion as a `FactCard` with surety-tinted 3px left edge, citation pills, family-event dashed border, AI-staged tertiary tint, conflict split layout
+**And** hovering a citation pill summons `<EvidencePeek>` (fixed top-right) with the source thumbnail, dashed Region rectangle overlay, transcribed Evidence statement, and S-…#EV-…#REG-… mono IDs
+**And** ConflictCard renders side-by-side competing Conclusions with preferred-flag emphasis (per Story 2.6 precedent)
+**And** "Add fact" button is present but disabled until Story 12.5 ships (tooltip explains)
+
+### Story 12.3: Family + Evidence + Heirlooms + Notes + Review queue tabs
+
+As the user,
+I want the remaining 5 tabs (Family / Evidence / Heirlooms / Notes / Review queue) to surface every entity that touches this person — relations, sources mentioning them, artifacts in their custody, notes about them, and AI-staged proposals,
+So that the Person page becomes the canonical hub of the archive for this individual.
+
+**Acceptance Criteria:**
+
+**Given** a Person with relations, sources, artifacts, notes, and staged writes
+**When** I switch to the Family tab
+**Then** sections render: Parents (3-col + Add), Spouse (1-col + Add), Children (3-col + Add), Siblings (3-col + Add), Extended (empty-state callout)
+**And** each `FamilyCard` shows avatar, role kicker, lifespan, qualifier, surety meter, citation count, asymmetric flag, AI-staged badge, merge-candidate warning
+**And** a Data Quality panel renders asymmetric / merge-candidate / AI-staged / DND / average-surety counters
+
+**When** I switch to the Evidence tab
+**Then** source cards group by `Source.id`, each card has delete + inline confirmation, each evidence row has delete + inline confirmation
+**And** the "Sources that mention but aren't yet wired to a conclusion" callout renders with "Extract facts" CTA
+
+**When** I switch to the Heirlooms tab
+**Then** an `<ArtifactCard>` renders for each artifact where this Person appears in `custody_chain[]`, with horizontal custody ribbon (avatars + year ranges + arrows)
+
+**When** I switch to the Notes tab
+**Then** the Person body is parsed for `## Note (timestamp, provenance)` sections and renders as a feed
+**And** inline citation pills (`[[type:ID]]`, `[[type:ID|alias]]`) render as entity-tinted clickable chips for all 7 citation forms
+
+**When** I switch to the Review queue tab
+**Then** person-scoped staged writes render with surety meter, before→after diff, reasoning, prompt-template metadata, and Spot-check / Reject / Accept buttons
+
+### Story 12.4: Backend operations + schema additions (load-bearing)
+
+As an AI-peer client (via MCP) and as the SPA's edit pages (via HTTP),
+I want operations to create new persons, patch person metadata, add new conclusions, manage relations, and attach a portrait photo,
+So that the edit-page UI of Stories 12.5/12.6/12.7 has a write surface and AI peers can autonomously build the tree.
+
+**Acceptance Criteria:**
+
+**Given** the existing op registry, schema, and MCP tool surface
+**When** Story 12.4 lands
+**Then** `person.schema.json` adds two additive optional fields: `portrait_attachment_id?: string` (ULID) and `living?: boolean` (default false)
+**And** new operation `create_person` is registered (both MCP-staged with `_provenance` envelope AND HTTP-direct as `kind:'human'`), accepts `display_name` (required) + optional `sex`, `ancestry_record_id`, `visibility`, `tags`, `living`
+**And** new operation `update_person_metadata` patches the same fields plus `living` toggle; mirrors `update_source_metadata` shape
+**And** new operation `create_conclusion` appends to `target.conclusions[]` with atomic preferred-flip (sibling Conclusions with same `fact` get `preferred:false` when this one is `preferred:true`)
+**And** new operation `update_person_relations` supports `action: 'add' | 'update' | 'delete'` plus optional `auto_mirror:boolean` flag (default ON per spec) that queues a paired reverse-direction write in the same transaction
+**And** new operation `attach_portrait_to_person` validates an attachment exists under `attachments/img/`, is an image MIME (jpg/png/heic/tiff), and is ≤25MB; patches `Person.portrait_attachment_id`
+**And** MCP tool count grows from 21 to 26 (`server.integration.test.ts` assertion updated)
+**And** surety-divergence rule: `create_conclusion`/`update_conclusion` REQUIRE `reasoning` when surety differs from cited evidence by >1 step
+
+### Story 12.5: Edit core profile page (`/people/:id/edit`)
+
+As the user,
+I want a focused full-page editor for name forms, sex, born, and died — with surety controls, citation chips, conflict preservation, and reasoning requirements,
+So that I can edit the structured facts about a person without flattening their Conclusion shape.
+
+**Acceptance Criteria:**
+
+**Given** the operations from Story 12.4
+**When** I click "Edit profile" on `/people/:id`
+**Then** `/people/:id/edit` renders with sticky `<EditHeader>` (breadcrumb + dirty/saved pill) and sticky `<SaveBar>` (pending-change count, attribution, Preview / Discard / Save)
+**And** four sections render as paper cards: How we say her name (NameFormCard list per name Conclusion + "Add name form") · Sex (4-tile chooser + "as recorded" preserve) · Born (VitalConclusionCard list + "Add competing interpretation") · Died (gated by LivingToggle)
+**And** `<DateValueEditor>` shared primitive supports all 5 precisions (exact / circa / before / after / between) with segmented control + dynamic fields
+**And** `<PlaceEditor>` shared primitive surfaces a searchable Place picker via `/api/query?type=place`
+**And** `<SuretyControl>` (clickable 5-bar) writes the surety field
+**And** Preferred toggle is exclusive within a `fact` (one preferred per fact)
+**And** reasoning textarea becomes required when surety diverges >1 step from cited evidence
+**And** Save fires `update_person_metadata` + `create_conclusion`/`update_conclusion` batched logically; Discard reverts; Preview shows the read-view diff
+
+### Story 12.6: Edit relationships page (`/people/:id/edit-relationships`)
+
+As the user,
+I want to add, edit, or delete every relation (parent / spouse / child / sibling / extended) with its own surety, qualifiers, evidence chips, reasoning, and reverse-link auto-mirroring,
+So that the relationship graph stays clean and well-cited as I build it.
+
+**Acceptance Criteria:**
+
+**Given** `update_person_relations` from Story 12.4
+**When** I click "Edit relationships" from the Family tab
+**Then** `/people/:id/edit-relationships` renders with the same `<EditHeader>` + `<SaveBar>` chrome as 12.5
+**And** five sections render: Parents · Spouses & partners · Children · Siblings · Extended (guardian/ward/godparent/godchild)
+**And** each `<RelationEditCard>` includes `<PersonPicker>` (searchable via `/api/search?text=&type=person`), `<RelationKindPicker>` (locked per section in primary kinds, selectable in Extended), `<QualifierEditor>` ({start_time, end_time, reason_ended}), reasoning textarea, `<SuretyControl>`, `<EvidenceChips>`, auto-mirror checkbox card (default ON, names the reverse direction explicitly), and `<ProvenanceFooter>`
+**And** Save fires `update_person_relations` with the appropriate action mode; auto-mirror enqueues both directions in one transaction
+**And** AI-staged relations render with tertiary-90 gradient + "AI-staged" pill
+**And** asymmetric relations surface a warning chip when one direction is missing
+
+### Story 12.7: Person-centric modals (Photo + Source v2 + Artifact v2 + Add relative)
+
+As the user,
+I want to add a portrait photo, a source with optional first evidence (2-step), an artifact with its custody chain, and a relative (existing or newly created),
+So that adding a person, photo, source, or artifact happens in-context without leaving the Person page.
+
+**Acceptance Criteria:**
+
+**Given** the operations from Story 12.4 and existing `create_source` / `create_evidence` / `create_artifact` / `upload_attachment`
+**When** I trigger any of the 4 modals
+**Then** `<PhotoUploadModal>` validates image MIME + ≤25MB, uploads via existing `upload_attachment`, then fires `attach_portrait_to_person` if "Use as primary portrait" is checked
+**And** `<SourceUploadModal>` (2-step) renders Step 1 (drop zone + 9-tile source-type picker + classify fields) then Step 2 (optional first evidence textarea + subject chips pre-seeded with focal person), with footer primary button morphing per step ("Continue →" → "Save source & evidence" / "Save source")
+**And** `<ArtifactUploadModal>` renders 200×200 dropzone tinted by selected kind + 9-tile kind picker + description + inscription + vertical custody-chain timeline rail (3 nodes: Origin / Margaret's hold span / Destination)
+**And** `<AddRelativeModal>` parameterized by `kind` (parent/child/sibling/spouse/extended), 2-tile mode toggle (From your tree vs Create new); "From your tree" → `update_person_relations(action:'add')` with auto-mirror; "Create new" → `create_person` then `update_person_relations(action:'add')`
+**And** all modals use shared `.scrim` + `.pum` pattern, close on click-outside / Cancel / X, fire `onSave` then close
+
+---
+
 ## Epic 9: Dashboard & Mobile Capture (v1.0)
 
 The user sees a light dashboard with inbox triage queue + recent edits as the home page, and can capture material remotely via email or iOS Shortcut.

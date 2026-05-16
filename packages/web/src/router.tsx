@@ -3,6 +3,7 @@ import { AppShell } from './AppShell';
 import Dashboard from './routes/dashboard';
 import PeopleList from './routes/people-list';
 import PeopleDetail from './routes/people-detail';
+import PeopleDetailEdit from './routes/people-detail-edit';
 import SourcesList from './routes/sources-list';
 import SourcesDetail from './routes/sources-detail';
 import PlacesDetail from './routes/places-detail';
@@ -35,6 +36,8 @@ const ROUTES: RouteObject[] = [
       { index: true, element: <Dashboard /> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },
+      // Story 12.1 placeholder — Story 12.5 wires the real edit page.
+      { path: 'people/:id/edit', element: <PeopleDetailEdit /> },
       { path: 'sources', element: <SourcesList /> },
       { path: 'sources/:id', element: <SourcesDetail /> },
       { path: 'places/:id', element: <PlacesDetail /> },
