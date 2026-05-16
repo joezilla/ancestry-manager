@@ -23,13 +23,23 @@ import { EntityLink } from './EntityLink';
 export function renderCitations(text: string): ReactNode {
   if (text.length === 0) return null;
 
-  // Match `[[<type>:<ID>]]`. Type and ID are conservatively scoped to the
-  // characters we expect (lowercase type word + ULID alphabet, with the type
-  // prefix letters like `S` / `P` / `PL` / `A` allowed before the `-`).
-  // We don't validate the entity-type word against the ID prefix here —
-  // EntityLink's detectPrefix handles unknown prefixes gracefully by
-  // rendering plain text.
-  const TOKEN = /\[\[([a-z_]+):([A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26})\]\]/g;
+  // Story 12.3 AC9 extension: match `[[<type>:<ID>[#<EVID>][|<alias>]]]`.
+  //
+  // Type:   lowercase word characters.
+  // ID:     `<PREFIX>-<ULID>` optionally followed by `#<PREFIX>-<ULID>`
+  //         for composite refs (e.g. `[[evidence:S-…#EV-…]]`).
+  // Alias:  optional `|<text>` after the ID — when present, the alias
+  //         becomes the visible chip text (e.g.
+  //         `[[person:P-…|Otto Reppot]]` renders as "Otto Reppot").
+  //
+  // EntityLink handles unknown prefixes by rendering plain text.
+  //
+  // Story 12.3 review patch: alias group restored to `[^\]]+` per the
+  // spec — the prior `[^\]|]+` form silently dropped aliases that
+  // contained a `|` (e.g. titles, math notation) by failing the whole
+  // match.
+  const TOKEN =
+    /\[\[([a-z_]+):([A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26}(?:#[A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26})?)(?:\|([^\]]+))?\]\]/g;
 
   const out: ReactNode[] = [];
   let lastIdx = 0;
@@ -39,12 +49,25 @@ export function renderCitations(text: string): ReactNode {
   while ((m = TOKEN.exec(text)) !== null) {
     const matchStart = m.index;
     const matchEnd = matchStart + m[0].length;
-    const id = m[2];
+    const fullId = m[2] ?? '';
+    const alias = m[3];
     if (matchStart > lastIdx) {
       out.push(<Fragment key={`t${matchKey}`}>{text.slice(lastIdx, matchStart)}</Fragment>);
     }
+    // For composite IDs (`S-…#EV-…`) split the source id off as the
+    // primary EntityLink target; the `#EV-…` portion becomes the
+    // `anchor` so EntityLink renders e.g. `/sources/S-…#EV-…`.
+    const hashIdx = fullId.indexOf('#');
+    const linkId = hashIdx === -1 ? fullId : fullId.slice(0, hashIdx);
+    const anchor = hashIdx === -1 ? undefined : fullId.slice(hashIdx + 1);
     out.push(
-      <EntityLink key={`l${matchKey}`} id={id ?? ''} showQualifier={false} />,
+      <EntityLink
+        key={`l${matchKey}`}
+        id={linkId}
+        displayName={alias ?? null}
+        showQualifier={false}
+        anchor={anchor}
+      />,
     );
     lastIdx = matchEnd;
     matchKey += 1;

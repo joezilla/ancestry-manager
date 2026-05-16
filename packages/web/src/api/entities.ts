@@ -661,6 +661,34 @@ export function updateArtifactMetadata(
   );
 }
 
+// ── Story 12.3 — create_note (NotesTab "Add note") ──
+
+export interface CreateNoteArgs {
+  target_id: string;
+  body: string;
+}
+
+/**
+ * Story 12.3 — Wrap the existing `create_note` operation (Story 1.x)
+ * for the Person profile NotesTab. Staged via MCP boundary — the
+ * server's create_note requires AI provenance; the SPA forwards
+ * the human-shaped HUMAN_UI_PROVENANCE_HEADERS that round-trip as the
+ * proposer (per Story 2.6's `updateConclusion` pattern).
+ *
+ * The note appears in the Review queue tab until approved; on
+ * approval, the entity body is appended with a `## Note (timestamp,
+ * provenance)` section per the server's create-note.ts impl.
+ */
+export function createNote(
+  args: CreateNoteArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateNoteArgs, StagedWriteResponse>('/api/create_note', args, {
+    headers: HUMAN_UI_PROVENANCE_HEADERS,
+    ...(requestId !== undefined ? { request_id: requestId } : {}),
+  });
+}
+
 // ── Story 6.1: inbox ingest ──
 
 /**

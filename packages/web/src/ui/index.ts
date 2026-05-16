@@ -1,4 +1,5 @@
 export { SuretyBadge, type SuretyBadgeProps } from './SuretyBadge';
+export { SuretyMeter, type SuretyMeterProps } from './SuretyMeter';
 export { ProvenanceBadge, type ProvenanceBadgeProps, type Provenance } from './ProvenanceBadge';
 export { EntityLink, type EntityLinkProps } from './EntityLink';
 export {

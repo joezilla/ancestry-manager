@@ -3,6 +3,7 @@ import {
   approveStagedWrite,
   bulkApproveStagedWrites,
   bulkRejectStagedWrites,
+  createNote,
   getAttachmentUrl,
   getBacklinks,
   getPeopleList,
@@ -143,6 +144,30 @@ describe('api/entities typed wrappers', () => {
 
   it('HUMAN_UI_PROVENANCE_HEADERS exposes the constants for callers', () => {
     expect(HUMAN_UI_PROVENANCE_HEADERS['x-ai-model']).toBe('human-ui');
+  });
+
+  // Story 12.3 — createNote
+  it('createNote posts to /api/create_note with HUMAN_UI_PROVENANCE_HEADERS', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: '01HXNOTE000000000000000000', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await createNote({
+      target_id: 'P-01HXPERSON00000000000000A',
+      body: 'A note about this person.',
+    });
+    const url = fetchSpy.mock.calls[0]?.[0] as string;
+    expect(url).toBe('/api/create_note');
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-ai-model']).toBe('human-ui');
+    expect(JSON.parse(init.body as string)).toEqual({
+      target_id: 'P-01HXPERSON00000000000000A',
+      body: 'A note about this person.',
+    });
   });
 
   it('approveStagedWrite posts to /api/approve_staged_write with staged_request_id + human_reasoning', async () => {

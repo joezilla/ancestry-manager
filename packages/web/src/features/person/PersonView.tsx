@@ -7,8 +7,12 @@ import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
 import { TabBarV2, type PersonTabId } from './TabBarV2';
 import { OverviewTab } from './OverviewTab';
 import { FactsTab } from './FactsTab';
+import { FamilyTab, FAMILY_KIND_WHITELIST } from './FamilyTab';
+import { EvidenceTab } from './EvidenceTab';
+import { HeirloomsTab } from './HeirloomsTab';
+import { NotesTab, countParsedNotes } from './NotesTab';
+import { ReviewQueueTab } from './ReviewQueueTab';
 import { StagedWritesBanner } from './StagedWritesBanner';
-import { BacklinksPanel } from './BacklinksPanel';
 import { ApiError, ERROR_TYPES } from '../../api';
 import { listStagedWrites } from '../../api/entities';
 import { ProblemDetailsDisplay } from '../../ui';
@@ -19,12 +23,11 @@ import type { Backlink, PersonFrontmatter } from './types';
  * Story 12.1 — Person page surface.
  *
  * Layout: identity header → staged-writes banner → sticky tab bar → tab body.
- * The OverviewTab is wired; the other six tabs render placeholder cards
- * pointing at their owning future stories (12.2 / 12.3).
+ * Story 12.2 wired the Facts tab. Story 12.3 wires the remaining 5 tabs
+ * (Family / Evidence / Heirlooms / Notes / Review queue).
  *
  * `FactsPanel` and `BacklinksPanel` are intentionally not rendered here —
- * Story 12.2 replaces FactsPanel with `<TimelineV2>`, and Story 12.3 absorbs
- * BacklinksPanel content into the Evidence tab.
+ * the new tab components replace them.
  */
 export function PersonView() {
   const { id } = useParams<{ id: string }>();
@@ -33,10 +36,8 @@ export function PersonView() {
   const [tab, setTab] = useState<PersonTabId>('overview');
 
   // Story 12.1 P10 (review): wire the Review queue tab badge to the
-  // staged-writes query result. Uses the SAME cache key as
-  // `<StagedWritesBanner>`, so this read is free (TanStack Query
-  // deduplicates by key). Hook MUST be called before the error
-  // early-return below to satisfy React's rules-of-hooks.
+  // staged-writes query result. Same cache key as <StagedWritesBanner>
+  // and Story 12.3's <ReviewQueueTab>, so this read is free.
   const stagedWritesQuery = useQuery({
     queryKey: ['staged-writes', 'by-target', id, 'proposed'] as const,
     queryFn: () =>
@@ -60,12 +61,17 @@ export function PersonView() {
 
   const person = entityQuery.data?.data.frontmatter;
   const backlinks = backlinksQuery.data?.data.backlinks;
+  const body = entityQuery.data?.data.body ?? '';
 
   const isLoading = entityQuery.isLoading;
   const factsCount = person?.conclusions?.length ?? 0;
-  const familyCount = person?.relations?.length ?? 0;
+  // Review patch: only count relation kinds that FamilyTab renders, so
+  // the badge agrees with the on-tab section count.
+  const familyCount = (person?.relations ?? []).filter((r) =>
+    FAMILY_KIND_WHITELIST.includes(r.kind),
+  ).length;
   const evidenceCount = countDistinctSources(person?.conclusions);
-  const notesCount = countNoteSections(entityQuery.data?.data.body ?? '');
+  const notesCount = countParsedNotes(body);
   const reviewCount = stagedWritesQuery.data?.data.total ?? 0;
 
   return (
@@ -83,7 +89,11 @@ export function PersonView() {
           facts: factsCount,
           family: familyCount,
           evidence: evidenceCount,
-          // Story 12.3 wires custody-chain reverse lookup; 0 for 12.1.
+          // Story 12.3: heirlooms count remains 0 in the tab badge — the
+          // client-side reverse-walk happens inside <HeirloomsTab> only
+          // when that tab is active. A future server-side
+          // get_artifacts_by_custodian helper would let us surface the
+          // count up here without paying the fetch on every page load.
           heirlooms: 0,
           notes: notesCount,
           review: reviewCount,
@@ -96,6 +106,7 @@ export function PersonView() {
         backlinks={backlinks}
         backlinksQuery={backlinksQuery}
         personDisplayName={person?.display_name ?? null}
+        body={body}
         isLoading={isLoading}
         onJumpToTab={(t) => setTab(t)}
       />
@@ -114,6 +125,7 @@ interface TabBodyProps {
   backlinks: Backlink[] | undefined;
   backlinksQuery: UseQueryResult<{ data: { backlinks: Backlink[] } }>;
   personDisplayName: string | null;
+  body: string;
   isLoading: boolean;
   onJumpToTab: (id: Exclude<PersonTabId, 'overview' | 'lifestory'>) => void;
 }
@@ -125,6 +137,7 @@ function TabBody({
   backlinks,
   backlinksQuery,
   personDisplayName,
+  body,
   isLoading,
   onJumpToTab,
 }: TabBodyProps) {
@@ -138,37 +151,31 @@ function TabBody({
       />
     );
   }
-  // Story 12.2: Facts tab replaces the prior placeholder.
   if (tab === 'facts') {
     return <FactsTab person={person} isLoading={isLoading} />;
   }
-  // Story 12.1 P6 (review): Evidence tab temporarily renders the existing
-  // BacklinksPanel inside the placeholder so Story 6.4's tag-match →
-  // Promote integration tests keep their assertion targets. Story 12.3
-  // replaces this with the full Source-grouped Evidence view.
-  if (tab === 'evidence') {
+  if (tab === 'family') {
+    return <FamilyTab person={person} isLoading={isLoading} />;
+  }
+  if (tab === 'evidence' && personId) {
     return (
-      <Paper
-        variant="outlined"
-        data-testid="tab-placeholder-evidence"
-        sx={{ p: 4, backgroundColor: 'var(--surface)' }}
-      >
-        <Typography variant="overline" sx={{ color: 'var(--fg-3)', display: 'block', mb: 2 }}>
-          Coming in Story 12.3 — interim backlinks panel below
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--fg-2)', mb: 3 }}>
-          Three-layer evidence chain (Source → Evidence rows → conclusions) arrives in Story 12.3.
-        </Typography>
-        <BacklinksPanel
-          backlinks={backlinks}
-          isLoading={backlinksQuery.isLoading}
-          error={backlinksQuery.error}
-          targetId={personId}
-          targetType="person"
-          targetDisplayName={personDisplayName}
-        />
-      </Paper>
+      <EvidenceTab
+        personId={personId}
+        backlinks={backlinks}
+        backlinksError={backlinksQuery.error}
+        personDisplayName={personDisplayName}
+        isLoading={isLoading || backlinksQuery.isLoading}
+      />
     );
+  }
+  if (tab === 'heirlooms' && personId) {
+    return <HeirloomsTab personId={personId} isLoading={isLoading} />;
+  }
+  if (tab === 'notes') {
+    return <NotesTab person={person} body={body} isLoading={isLoading} />;
+  }
+  if (tab === 'review' && personId) {
+    return <ReviewQueueTab personId={personId} isLoading={isLoading} />;
   }
   return <PlaceholderCard tab={tab} />;
 }
@@ -242,10 +249,3 @@ function countDistinctSources(
   return distinctSourceIds(conclusions).size;
 }
 
-// Story 12.1 P-MED5 (review): match `## Note`, `## Notes`, `## Note 1`,
-// `##  Note` (extra whitespace), but NOT `## Notebook`. Trailing word
-// chars before a non-word boundary are allowed for plurals/numbering.
-function countNoteSections(body: string): number {
-  const matches = body.match(/^##\s+Notes?(?:\b|$)/gm);
-  return matches ? matches.length : 0;
-}

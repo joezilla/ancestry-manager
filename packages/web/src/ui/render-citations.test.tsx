@@ -65,4 +65,62 @@ describe('renderCitations (Story 4.3)', () => {
     );
     expect(screen.getByText(/— and the trailing prose\./)).toBeTruthy();
   });
+
+  // Story 12.3 AC9 extensions ------------------------------------------------
+
+  it('renders aliased [[person:P-…|Otto Reppot]] using the alias as the visible chip text', () => {
+    wrap(
+      <>
+        {renderCitations(
+          'Inherited from [[person:P-01HX5K3J9P0E2VKQ8M2NWNZA0X|Otto Reppot]].',
+        )}
+      </>,
+    );
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/people/P-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+    expect(link.textContent).toBe('Otto Reppot');
+  });
+
+  it('renders composite [[evidence:S-…#EV-…]] with the anchor on the source route', () => {
+    wrap(
+      <>
+        {renderCitations(
+          'See [[evidence:S-01HX5K3J9P0E2VKQ8M2NWNZA01#EV-01HY5K3J9P0E2VKQ8M2NWNZA02]].',
+        )}
+      </>,
+    );
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe(
+      '/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA01#EV-01HY5K3J9P0E2VKQ8M2NWNZA02',
+    );
+  });
+
+  it('renders aliased composite [[evidence:S-…#EV-…|cite-1]]', () => {
+    wrap(
+      <>
+        {renderCitations(
+          'See [[evidence:S-01HX5K3J9P0E2VKQ8M2NWNZA01#EV-01HY5K3J9P0E2VKQ8M2NWNZA02|cite-1]].',
+        )}
+      </>,
+    );
+    const link = screen.getByRole('link');
+    expect(link.textContent).toBe('cite-1');
+    expect(link.getAttribute('href')).toBe(
+      '/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA01#EV-01HY5K3J9P0E2VKQ8M2NWNZA02',
+    );
+  });
+
+  it('renders place + artifact + conclusion citation types', () => {
+    wrap(
+      <>
+        {renderCitations(
+          'At [[place:PL-01HX5K3J9P0E2VKQ8M2NWNZA01]] she owned [[artifact:A-01HX5K3J9P0E2VKQ8M2NWNZA02]].',
+        )}
+      </>,
+    );
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute('href')).toBe('/places/PL-01HX5K3J9P0E2VKQ8M2NWNZA01');
+    expect(links[1]?.getAttribute('href')).toBe('/artifacts/A-01HX5K3J9P0E2VKQ8M2NWNZA02');
+  });
 });
