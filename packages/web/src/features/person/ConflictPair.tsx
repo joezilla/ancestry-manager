@@ -53,10 +53,17 @@ export function ConflictPair({ fact, statements, preferredId, children }: Confli
   // single-statement facts go through the existing `<EvidenceClaim>` path.
   if (statements.length < 2) return <>{children}</>;
 
+  // Story 12.2 P5 (review): for exactly 2 statements, render the
+  // children in a side-by-side flex row per the Rootline design's
+  // split-card form (AC3). For 3+ statements (rare conflict) we keep
+  // the vertical stack to avoid squishing.
+  const isSplitForm = statements.length === 2;
+
   return (
     <Box
       data-testid="conflict-pair"
       data-fact={fact}
+      data-split={isSplitForm ? 'true' : undefined}
       sx={{
         // The visual emphasis rule lives at this level so every child statement
         // row that carries `data-conclusion-id="${preferredId}"` is bolder
@@ -78,7 +85,17 @@ export function ConflictPair({ fact, statements, preferredId, children }: Confli
           Two views of this fact ({statements.length} statements)
         </Typography>
       </Stack>
-      {children}
+      {isSplitForm ? (
+        <Stack
+          direction="row"
+          spacing={2}
+          sx={{ alignItems: 'stretch', '& > *': { flex: 1, minWidth: 0 } }}
+        >
+          {children}
+        </Stack>
+      ) : (
+        children
+      )}
     </Box>
   );
 }

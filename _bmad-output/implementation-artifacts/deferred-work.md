@@ -386,3 +386,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 12-1-visual-scaffold (2026-05-15)
 
 - **Google Fonts CDN failure leaves Material Symbols rendering as literal text** [`packages/web/index.html:9-10`] — No system-font fallback in CSS for Instrument Serif / DM Sans / JetBrains Mono / Material Symbols Rounded; ligature requires the font. When offline or behind a CDN-blocking firewall, icon spans render as visible words ("photo_camera", "edit") and serif headings fall back to browser default. Per architecture.md, post-v0.5 share-link rollout is the natural home for self-hosted fonts.
+
+## Deferred from: code review of 12-2-facts-tab (2026-05-16)
+
+- **CitationPill timeout cleanup doesn't refresh on `refId` prop change** [`packages/web/src/features/person/CitationPill.tsx:47-54`] — Theoretical: if a CitationPill stays mounted while `refId` swaps mid-flight, the pending 200ms timeout fires `onHover(null)` for the OLD refId binding. Today FactCard always keys by `c.id` so React unmounts/remounts and the cleanup fires correctly — invariant not enforced but not currently violated. Add a `useEffect([refId])`-scoped cleanup if the keying convention ever changes.
+- **EvidencePeek Escape listener at window scope conflicts with future modals** [`packages/web/src/features/person/EvidencePeek.tsx:47-48,61`] — Escape currently dismisses the peek globally. Once Story 12.7 ships modals, Escape needs proper layering (modal closes first, then peek). Scope the listener via panelRef or stop propagation after dismiss.

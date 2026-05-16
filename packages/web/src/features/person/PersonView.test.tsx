@@ -121,17 +121,16 @@ describe('PersonView (Story 12.1 layout)', () => {
     expect(await screen.findByTestId('vital-born')).toBeInTheDocument();
   });
 
-  it('switches to the Facts tab placeholder when the Facts tab is clicked', async () => {
+  it('switches to the Facts tab content when the Facts tab is clicked', async () => {
     const id = 'P-01HXTABSWITCH00000000000A';
     mockHappyPath(id);
 
     renderPersonView(id);
     await screen.findByTestId('tab-bar-v2');
     fireEvent.click(screen.getByTestId('tab-facts'));
-    expect(await screen.findByTestId('tab-placeholder-facts')).toBeInTheDocument();
-    // Placeholder body mentions Story 12.2 (intentional in two places —
-    // the overline and the body copy), so test the structure not the text.
-    expect(screen.getByTestId('tab-placeholder-facts').textContent).toMatch(/Story 12\.2/);
+    // Story 12.2: placeholder replaced with real <FactsTab>.
+    expect(await screen.findByTestId('tab-content-facts')).toBeInTheDocument();
+    expect(screen.getByText('Life arc · facts')).toBeInTheDocument();
   });
 
   it('does NOT render the legacy FactsPanel "born:" / "died:" labels (FactsPanel removed from PersonView)', async () => {

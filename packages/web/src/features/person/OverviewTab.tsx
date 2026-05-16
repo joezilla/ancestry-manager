@@ -2,6 +2,11 @@ import { Box, Card, CardContent, Paper, Skeleton, Typography } from '@mui/materi
 import { Icon, SuretyBadge, formatPreciseDate } from '../../ui';
 import { extractYear } from './extract-year';
 import { computeAge } from './compute-age';
+import {
+  BORN_FACTS,
+  DIED_FACTS,
+  pickPreferredAcrossFacts,
+} from './conclusion-helpers';
 import { MiniTimeline } from './MiniTimeline';
 import { MiniSources } from './MiniSources';
 import { MiniRelations } from './MiniRelations';
@@ -15,30 +20,7 @@ export interface OverviewTabProps {
   onJumpToTab: (id: Exclude<PersonTabId, 'overview' | 'lifestory'>) => void;
 }
 
-// Story 12.1 P-LOW2 (review): mirror the deterministic pickPreferred
-// from EnrichedIdentityHeader so both surfaces agree on which
-// Conclusion is "preferred" when no explicit flag exists.
-const SURETY_RANK: Record<string, number> = {
-  certain: 5,
-  high: 4,
-  medium: 3,
-  low: 2,
-  negligible: 1,
-};
-function pickPreferred(conclusions: Conclusion[] | undefined, fact: string): Conclusion | undefined {
-  if (!conclusions) return undefined;
-  const matches = conclusions.filter((c) => c.fact === fact);
-  if (matches.length === 0) return undefined;
-  const explicit = matches.find((c) => c.preferred === true);
-  if (explicit) return explicit;
-  const sorted = [...matches].sort((a, b) => {
-    const sa = SURETY_RANK[a.surety] ?? 0;
-    const sb = SURETY_RANK[b.surety] ?? 0;
-    if (sa !== sb) return sb - sa;
-    return a.id.localeCompare(b.id);
-  });
-  return sorted[0];
-}
+// Story 12.2: pickPreferred consolidated to conclusion-helpers.
 
 function asDateValue(value: Conclusion['value']): DateValue | null {
   if (!value || typeof value !== 'object') return null;
@@ -52,22 +34,8 @@ function asDateValue(value: Conclusion['value']): DateValue | null {
   return null;
 }
 
-// Story 12.1 P-DATA2 (post-review): the GEDCOM importer emits
-// `fact: 'birth' / 'death'`. Read path accepts both.
-const BORN_FACTS = ['born', 'birth'];
-const DIED_FACTS = ['died', 'death'];
-
-function pickPreferredAcrossFacts(
-  conclusions: Conclusion[] | undefined,
-  candidates: string[],
-): Conclusion | undefined {
-  if (!conclusions) return undefined;
-  for (const fact of candidates) {
-    const found = pickPreferred(conclusions, fact);
-    if (found) return found;
-  }
-  return undefined;
-}
+// Story 12.2: BORN_FACTS / DIED_FACTS / pickPreferredAcrossFacts
+// imported from conclusion-helpers.
 
 function suretyCounts(conclusions: Conclusion[] | undefined): Record<Surety, number> {
   const counts: Record<Surety, number> = {

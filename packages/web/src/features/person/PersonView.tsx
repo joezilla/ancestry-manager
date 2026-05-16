@@ -6,6 +6,7 @@ import { usePersonDetail } from './use-person-detail';
 import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
 import { TabBarV2, type PersonTabId } from './TabBarV2';
 import { OverviewTab } from './OverviewTab';
+import { FactsTab } from './FactsTab';
 import { StagedWritesBanner } from './StagedWritesBanner';
 import { BacklinksPanel } from './BacklinksPanel';
 import { ApiError, ERROR_TYPES } from '../../api';
@@ -136,6 +137,10 @@ function TabBody({
         onJumpToTab={onJumpToTab}
       />
     );
+  }
+  // Story 12.2: Facts tab replaces the prior placeholder.
+  if (tab === 'facts') {
+    return <FactsTab person={person} isLoading={isLoading} />;
   }
   // Story 12.1 P6 (review): Evidence tab temporarily renders the existing
   // BacklinksPanel inside the placeholder so Story 6.4's tag-match →

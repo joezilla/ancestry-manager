@@ -1,0 +1,182 @@
+import { Box, Card, Typography } from '@mui/material';
+import { Icon, PlacePill, SuretyBadge, formatPreciseDate } from '../../ui';
+import { extractYear } from './extract-year';
+import { MARKER_COLOR, MARKER_ICON, markerTone } from './conclusion-helpers';
+import { CitationPill } from './CitationPill';
+import type { Conclusion, DateValue, Surety } from './types';
+
+/**
+ * Story 12.2 — `<FactCard>`.
+ *
+ * Renders one Conclusion as a paper-surface card with:
+ *   - Surety-tinted 3px left edge
+ *   - Type label (overline) + Material Symbols icon per markerTone
+ *   - Value (date or fallback) + PlacePill when value carries a place_ref
+ *   - Citation pills for each evidence_ref
+ *   - AI-staged tertiary tint when created_by.kind === 'agent'
+ *   - Family-event variant when conclusion.family === true (forward-prep)
+ *
+ * Emits `data-conclusion-id={conclusion.id}` so the existing `<ConflictPair>`
+ * (Story 3.5.4) wrapper can apply preferred-emphasis CSS.
+ */
+
+const SURETY_EDGE_COLOR: Record<Surety, string> = {
+  certain: 'var(--primary-40)',
+  high: 'var(--primary-60)',
+  medium: 'var(--secondary-60)',
+  low: 'var(--secondary-70)',
+  negligible: 'var(--neutral-70)',
+};
+
+export interface FactCardProps {
+  conclusion: Conclusion;
+  /** Hover handler for citation pills, lifted from FactsTab. */
+  onHoverCitation: (refId: string | null) => void;
+}
+
+function asDateValue(value: Conclusion['value']): DateValue | null {
+  if (!value || typeof value !== 'object') return null;
+  if ('precision' in value) return value as DateValue;
+  const v = value as Record<string, unknown>;
+  if (typeof v['date'] === 'string') {
+    return { precision: 'exact', value: v['date'] as string, surety: 'medium' };
+  }
+  return null;
+}
+
+function readPlaceRef(value: Conclusion['value']): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  const ref = v['place_ref'];
+  return typeof ref === 'string' ? ref : undefined;
+}
+
+function isAiStaged(c: Conclusion): boolean {
+  // The Conclusion type doesn't carry created_by directly in our local
+  // mirror — read defensively.
+  const cb = (c as unknown as { created_by?: { kind?: string } }).created_by;
+  return cb?.kind === 'agent';
+}
+
+function isFamilyEvent(c: Conclusion): boolean {
+  // Story 12.2 P-Edge (review): drop the redundant `'family' in c`
+  // guard — property access alone returns undefined safely.
+  return (c as unknown as { family?: boolean }).family === true;
+}
+
+export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
+  const tone = markerTone(conclusion.fact);
+  const dv = asDateValue(conclusion.value);
+  const placeRef = readPlaceRef(conclusion.value);
+  const dateYear = dv ? extractYear(dv) : null;
+  const aiStaged = isAiStaged(conclusion);
+  const familyEvent = isFamilyEvent(conclusion);
+
+  // Story 12.2 P-Edge (review): when the value carries only a place
+  // (GEDCOM `{place_ref, place_text}` with no `date`), render '—' for
+  // the text so we don't leak `{"place_ref":...,"place_text":...}`
+  // JSON next to a correctly-rendered PlacePill. The place info is
+  // already conveyed by the pill.
+  const hasDateLikeShape =
+    dv !== null ||
+    typeof conclusion.value === 'string' ||
+    (conclusion.value &&
+      typeof conclusion.value === 'object' &&
+      'precision' in conclusion.value);
+  const valueText = dv
+    ? formatPreciseDate(dv)
+    : placeRef && !hasDateLikeShape
+      ? '—'
+      : valueFallback(conclusion.value);
+
+  return (
+    <Card
+      data-testid={`fact-card-${conclusion.id}`}
+      data-conclusion-id={conclusion.id}
+      data-tone={tone}
+      data-surety={conclusion.surety}
+      data-ai-staged={aiStaged ? 'true' : undefined}
+      data-family-event={familyEvent ? 'true' : undefined}
+      variant="outlined"
+      sx={{
+        borderLeft: `3px solid ${SURETY_EDGE_COLOR[conclusion.surety]}`,
+        borderTopLeftRadius: 0,
+        borderBottomLeftRadius: 0,
+        p: 1.5,
+        mb: 1,
+        background: aiStaged
+          ? 'linear-gradient(135deg, var(--tertiary-90), var(--tertiary-95, var(--tertiary-90)))'
+          : 'var(--surface)',
+        ...(familyEvent && { borderStyle: 'dashed' }),
+      }}
+    >
+      {/* Type label + icon */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
+        <Box sx={{ color: MARKER_COLOR[tone], display: 'inline-flex' }}>
+          <Icon name={MARKER_ICON[tone]} />
+        </Box>
+        <Typography variant="overline" sx={{ color: 'var(--fg-3)' }}>
+          {conclusion.fact}
+        </Typography>
+        {aiStaged && (
+          <Box
+            data-testid="fact-card-ai-staged-pill"
+            component="span"
+            sx={{
+              ml: 1,
+              px: 0.75,
+              py: 0.25,
+              borderRadius: 999,
+              backgroundColor: 'var(--tertiary-80)',
+              color: 'var(--tertiary-30)',
+              fontSize: 'var(--text-overline)',
+            }}
+          >
+            AI-staged
+          </Box>
+        )}
+        {familyEvent && (
+          <Box
+            data-testid="fact-card-family-tag"
+            component="span"
+            sx={{
+              ml: 1,
+              px: 0.75,
+              py: 0.25,
+              borderRadius: 999,
+              backgroundColor: 'var(--neutral-94)',
+              color: 'var(--fg-2)',
+              fontSize: 'var(--text-overline)',
+            }}
+          >
+            Family event
+          </Box>
+        )}
+      </Box>
+
+      {/* Value + place */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Typography sx={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body)' }}>
+          {valueText}
+        </Typography>
+        {placeRef && <PlacePill placeId={placeRef} year={dateYear ?? undefined} />}
+      </Box>
+
+      {/* Surety + citations */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, flexWrap: 'wrap' }}>
+        <SuretyBadge surety={conclusion.surety} size="small" />
+        {(conclusion.evidence_refs ?? []).map((ref) => (
+          <CitationPill key={ref} refId={ref} onHover={onHoverCitation} />
+        ))}
+      </Box>
+    </Card>
+  );
+}
+
+// Story 12.2 P-Blind (review): no JSON.stringify leak of raw object
+// payloads into the user-facing value slot — render a dash instead.
+function valueFallback(value: Conclusion['value']): string {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '—';
+  return '—';
+}
