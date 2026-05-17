@@ -57,6 +57,14 @@ export interface DateInputProps {
   readonly required?: boolean;
   readonly disabled?: boolean;
   readonly size?: 'small' | 'medium';
+  /**
+   * Story 12.5 AC6 — when true, hide the embedded surety picker. The
+   * Story 12.5 edit page embeds DateInput inside a ConclusionCard whose
+   * footer has its own SuretyControl, so showing two surety pickers
+   * would be confusing. Defaults to false (current Story 5.2 behavior
+   * preserved).
+   */
+  readonly hideSuretyPicker?: boolean;
 }
 
 /**
@@ -98,6 +106,7 @@ export function DateInput({
   required = false,
   disabled = false,
   size = 'small',
+  hideSuretyPicker = false,
 }: DateInputProps) {
   const precision: Precision = value?.precision ?? 'exact';
   const surety = getSurety(value);
@@ -242,36 +251,38 @@ export function DateInput({
         )}
       </Stack>
 
-      <Box sx={{ mt: 1 }}>
-        <FormHelperText component="div" sx={{ mb: 0.5 }}>
-          Surety
-        </FormHelperText>
-        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-          {SURETY_VALUES.map((s) => (
-            <Box
-              key={s}
-              role="button"
-              aria-pressed={surety === s}
-              aria-label={`set surety ${s}`}
-              tabIndex={0}
-              onClick={() => handleSuretyChange(s)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleSuretyChange(s);
-                }
-              }}
-              sx={{
-                cursor: 'pointer',
-                outline: surety === s ? '2px solid var(--primary-40)' : 'none',
-                borderRadius: 999,
-              }}
-            >
-              <SuretyBadge surety={s} />
-            </Box>
-          ))}
-        </Stack>
-      </Box>
+      {!hideSuretyPicker && (
+        <Box sx={{ mt: 1 }}>
+          <FormHelperText component="div" sx={{ mb: 0.5 }}>
+            Surety
+          </FormHelperText>
+          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+            {SURETY_VALUES.map((s) => (
+              <Box
+                key={s}
+                role="button"
+                aria-pressed={surety === s}
+                aria-label={`set surety ${s}`}
+                tabIndex={0}
+                onClick={() => handleSuretyChange(s)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSuretyChange(s);
+                  }
+                }}
+                sx={{
+                  cursor: 'pointer',
+                  outline: surety === s ? '2px solid var(--primary-40)' : 'none',
+                  borderRadius: 999,
+                }}
+              >
+                <SuretyBadge surety={s} />
+              </Box>
+            ))}
+          </Stack>
+        </Box>
+      )}
 
       {validationError && (
         <FormHelperText error sx={{ mt: 0.5 }} role="alert">

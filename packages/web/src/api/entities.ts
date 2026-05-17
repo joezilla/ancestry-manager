@@ -230,7 +230,19 @@ export const HUMAN_UI_PROVENANCE_HEADERS: Record<string, string> = {
 export interface UpdateConclusionArgs {
   entity_id: string;
   conclusion_id: string;
-  reasoning: string;
+  /**
+   * Optional new reasoning text. At least one of `reasoning` / `preferred`
+   * must be supplied per Story 12.5 AC12 (the original Story 2.6 contract
+   * was reasoning-only; the field is now optional but at-least-one-of is
+   * enforced server-side).
+   */
+  reasoning?: string;
+  /**
+   * Story 12.5 AC12 — optional preferred toggle. When `true`, the server
+   * atomically demotes sibling conclusions on the same `fact` to
+   * `preferred: false` in the same write transaction.
+   */
+  preferred?: boolean;
 }
 
 export interface StagedWriteResponse {

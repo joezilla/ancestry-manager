@@ -276,3 +276,183 @@ describe('POST /api/update_conclusion (Story 2.6)', () => {
     expect(body2.request_id).toBe(body1.request_id);
   });
 });
+
+// ─── Story 12.5 AC12 — `preferred` toggle extension ───
+describe('POST /api/update_conclusion — Story 12.5 AC12 preferred toggle', () => {
+  let ctx: ServerContext;
+  let personId: string;
+  let conclusionId: string;
+  let cleanup: () => Promise<void>;
+  let app: FastifyInstance;
+
+  beforeEach(async () => {
+    const r = await makeCtxWithSeededPerson();
+    ctx = r.ctx;
+    personId = r.personId;
+    conclusionId = r.conclusionId;
+    cleanup = r.cleanup;
+    const registry = buildDefaultRegistry();
+    app = await buildApp({ ctx, registry });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await cleanup();
+  });
+
+  it('accepts preferred-only patch (no reasoning)', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_conclusion',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        entity_id: personId,
+        conclusion_id: conclusionId,
+        preferred: true,
+      },
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { status: string };
+    expect(body.status).toBe('staged');
+  });
+
+  it('accepts both reasoning and preferred in one call', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_conclusion',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        entity_id: personId,
+        conclusion_id: conclusionId,
+        reasoning: 'updated reasoning + flip',
+        preferred: true,
+      },
+    });
+    expect(r.statusCode).toBe(200);
+  });
+
+  it('rejects when neither reasoning nor preferred is supplied', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_conclusion',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        entity_id: personId,
+        conclusion_id: conclusionId,
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    const body = r.json() as { detail: string };
+    expect(body.detail).toContain('at least one of');
+  });
+
+  it('rejects non-boolean preferred', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_conclusion',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        entity_id: personId,
+        conclusion_id: conclusionId,
+        preferred: 'yes',
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    const body = r.json() as { detail: string };
+    expect(body.detail).toContain('preferred');
+  });
+
+  it(
+    'AC12 atomic-flip: approve preferred-toggle demotes existing preferred sibling on same fact',
+    async () => {
+      // Seed a two-conclusion person from scratch with the same shape the
+      // schema validates: one `born` conclusion preferred:true + one
+      // preferred:false. The flip-target is the second one.
+      const { writeFile } = await import('node:fs/promises');
+      const path = await import('node:path');
+      const FIRST_ID = 'CO-' + 'A'.padEnd(26, 'A').slice(0, 26).replace(/A/g, 'A');
+      const SECOND_ID = 'CO-' + 'B'.padEnd(26, 'B').slice(0, 26).replace(/B/g, 'B');
+      const personFilePath = path.join(ctx.dataRepoRoot, 'people', `${personId}.md`);
+      const seedMd = `---
+id: ${personId}
+type: person
+schema_version: 1
+display_name: 'Reppot, Otto'
+visibility: private
+created: '2026-05-01T00:00:00.000Z'
+updated: '2026-05-01T00:00:00.000Z'
+created_by:
+  kind: human
+updated_by:
+  kind: human
+conclusions:
+  - id: ${FIRST_ID}
+    fact: born
+    value: '1857-03-15'
+    surety: medium
+    preferred: true
+    reasoning: 'initial guess'
+    created: '2026-05-01T00:00:00.000Z'
+    updated: '2026-05-01T00:00:00.000Z'
+    created_by:
+      kind: human
+    updated_by:
+      kind: human
+  - id: ${SECOND_ID}
+    fact: born
+    value: '1858-04-15'
+    surety: high
+    preferred: false
+    reasoning: 'gravestone reading'
+    created: '2026-05-01T00:00:00.000Z'
+    updated: '2026-05-01T00:00:00.000Z'
+    created_by:
+      kind: human
+    updated_by:
+      kind: human
+---
+
+# Otto Reppot
+`;
+      await writeFile(personFilePath, seedMd, 'utf8');
+      const { rebuildIndex } = await import('@ancestry-manager/core');
+      await rebuildIndex(ctx.index, ctx.dataRepoRoot);
+
+      // Stage update_conclusion to flip the SECOND conclusion to preferred:true.
+      const stageR = await app.inject({
+        method: 'POST',
+        url: '/api/update_conclusion',
+        headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+        payload: {
+          entity_id: personId,
+          conclusion_id: SECOND_ID,
+          preferred: true,
+        },
+      });
+      expect(stageR.statusCode).toBe(200);
+      const stageBody = stageR.json() as { request_id: string };
+
+      // Approve the staged write.
+      const approveR = await app.inject({
+        method: 'POST',
+        url: '/api/approve_staged_write',
+        headers: { 'content-type': 'application/json' },
+        payload: {
+          staged_request_id: stageBody.request_id,
+          human_reasoning: 'flip-preferred test',
+        },
+      });
+      expect(approveR.statusCode).toBe(200);
+
+      // Read the file back — the SECOND conclusion is now preferred:true,
+      // the FIRST has been demoted to preferred:false.
+      const { readFile } = await import('node:fs/promises');
+      const after = await readFile(personFilePath, 'utf8');
+      const preferredTrueCount = (after.match(/preferred: true/g) ?? []).length;
+      const preferredFalseCount = (after.match(/preferred: false/g) ?? []).length;
+      expect(preferredTrueCount).toBe(1);
+      expect(preferredFalseCount).toBe(1);
+    },
+    30_000,
+  );
+});

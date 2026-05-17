@@ -19,3 +19,9 @@ export { useListKeyboard } from './useListKeyboard';
 export { EntityTagList } from './EntityTagList';
 // Story 12.1 — Place pill with historical-name resolution per year.
 export { PlacePill, type PlacePillProps } from './PlacePill';
+// Story 12.5 — edit-page shared primitives.
+export { DateValueEditor, type DateValueEditorProps } from './DateValueEditor';
+export { PlaceEditor, type PlaceEditorProps, type PlaceRef } from './PlaceEditor';
+export { SuretyControl, type SuretyControlProps } from './SuretyControl';
+export { LivingToggle, type LivingToggleProps } from './LivingToggle';
+export { useNavigationGuard } from './use-navigation-guard';

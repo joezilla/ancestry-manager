@@ -6,7 +6,8 @@ import Import from './import';
 import ImportReportsDetail from './import-reports-detail';
 import Backup from './backup';
 import Settings from './settings';
-import PeopleDetailEdit from './people-detail-edit';
+// Story 12.5 — PeopleDetailEdit no longer a placeholder; full editor at
+// features/person/edit/EditCoreProfilePage.tsx.
 
 /**
  * Story 3.5.5 — Smoke tests for the placeholder routes scaffolded by this
@@ -55,15 +56,18 @@ describe('Story 3.5.5 placeholder routes', () => {
   // <DisambiguationView> renders the route. Coverage lives in
   // `features/disambiguation/DisambiguationView.test.tsx`.
 
-  it('renders PeopleDetailEdit placeholder with the id param in the heading (Story 12.1)', () => {
-    const router = createMemoryRouter(
-      [{ path: '/people/:id/edit', element: <PeopleDetailEdit /> }],
-      { initialEntries: ['/people/P-FAKEID/edit'] },
-    );
-    render(<RouterProvider router={router} />);
-    expect(
-      screen.getByRole('heading', { level: 2, name: /Edit profile — P-FAKEID/ }),
-    ).toBeDefined();
-    expect(screen.getByText(/Story 12\.5/)).toBeDefined();
+  // Story 12.5 — PeopleDetailEdit is no longer a placeholder; full
+  // `<EditCoreProfilePage>` renders the route. Full integration coverage
+  // lives in `features/person/edit/EditCoreProfilePage.test.tsx`. The
+  // smoke assertion here guards against re-introducing the placeholder
+  // (which is what happened during Story 12.5 implementation and was
+  // caught only at code-review time).
+  it('Story 12.5 — PeopleDetailEdit route re-exports EditCoreProfilePage (not the Story 12.1 placeholder)', async () => {
+    const mod = await import('./people-detail-edit');
+    expect(typeof mod.default).toBe('function');
+    // The placeholder's function name was 'PersonEditPlaceholder'. If
+    // the route ever reverts to it, this assertion fails loud.
+    expect(mod.default.name).not.toBe('PersonEditPlaceholder');
+    expect(mod.default.name).toBe('EditCoreProfilePage');
   });
 });
