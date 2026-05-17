@@ -10,6 +10,12 @@ import { updatePlaceMetadataOperation } from './update-place-metadata.js';
 import { markDisambiguationRelationOperation } from './mark-disambiguation-relation.js';
 import { createArtifactOperation } from './create-artifact.js';
 import { updateArtifactMetadataOperation } from './update-artifact-metadata.js';
+// Story 12.4 — Person editing backend.
+import { createPersonOperation } from './create-person.js';
+import { updatePersonMetadataOperation } from './update-person-metadata.js';
+import { createConclusionOperation } from './create-conclusion.js';
+import { updatePersonRelationsOperation } from './update-person-relations.js';
+import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
 
 export { OperationRegistry } from './registry.js';
 export type {
@@ -29,6 +35,12 @@ export { updatePlaceMetadataOperation } from './update-place-metadata.js';
 export { markDisambiguationRelationOperation } from './mark-disambiguation-relation.js';
 export { createArtifactOperation } from './create-artifact.js';
 export { updateArtifactMetadataOperation } from './update-artifact-metadata.js';
+// Story 12.4
+export { createPersonOperation } from './create-person.js';
+export { updatePersonMetadataOperation } from './update-person-metadata.js';
+export { createConclusionOperation } from './create-conclusion.js';
+export { updatePersonRelationsOperation } from './update-person-relations.js';
+export { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
 export type { CreateSourceArgs, CreateSourcePayload } from './create-source.js';
 export type { CreateEvidenceArgs, CreateEvidencePayload } from './create-evidence.js';
 export type { CreateNoteArgs, CreateNotePayload } from './create-note.js';
@@ -61,6 +73,24 @@ export type {
   UpdateArtifactMetadataPayload,
   ArtifactMetadataPatch,
 } from './update-artifact-metadata.js';
+export type { CreatePersonArgs, CreatePersonPayload } from './create-person.js';
+export type {
+  UpdatePersonMetadataArgs,
+  UpdatePersonMetadataPayload,
+  PersonMetadataPatch,
+} from './update-person-metadata.js';
+export type {
+  CreateConclusionArgs,
+  CreateConclusionPayload,
+} from './create-conclusion.js';
+export type {
+  UpdatePersonRelationsArgs,
+  UpdatePersonRelationsPayload,
+} from './update-person-relations.js';
+export type {
+  AttachPortraitToPersonArgs,
+  AttachPortraitToPersonPayload,
+} from './attach-portrait-to-person.js';
 
 /**
  * Build the default registry containing all v0.1 write operations.
@@ -79,5 +109,11 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(markDisambiguationRelationOperation);
   r.register(createArtifactOperation);
   r.register(updateArtifactMetadataOperation);
+  // Story 12.4 — 5 Person-editing operations.
+  r.register(createPersonOperation);
+  r.register(updatePersonMetadataOperation);
+  r.register(createConclusionOperation);
+  r.register(updatePersonRelationsOperation);
+  r.register(attachPortraitToPersonOperation);
   return r;
 }

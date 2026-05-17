@@ -11,18 +11,9 @@ import { getPersonById } from '../../api/entities';
  */
 
 import type { AsymmetricState } from './asymmetric-state';
+import { RECIPROCAL_KIND } from './reciprocal';
 
-const RECIPROCAL: Record<string, string> = {
-  parent: 'child',
-  child: 'parent',
-  spouse: 'spouse',
-  partner: 'partner',
-  sibling: 'sibling',
-  guardian: 'ward',
-  ward: 'guardian',
-  godparent: 'godchild',
-  godchild: 'godparent',
-};
+const RECIPROCAL = RECIPROCAL_KIND;
 
 export function useAsymmetricCheck(
   focalPersonId: string | undefined,

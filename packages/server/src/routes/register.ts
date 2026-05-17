@@ -20,6 +20,12 @@ import { registerUpdatePlaceMetadataRoute } from './update-place-metadata.js';
 import { registerMarkDisambiguationRelationRoute } from './mark-disambiguation-relation.js';
 import { registerCreateArtifactRoute } from './create-artifact.js';
 import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.js';
+// Story 12.4 — Person editing routes.
+import { registerCreatePersonRoute } from './create-person.js';
+import { registerUpdatePersonMetadataRoute } from './update-person-metadata.js';
+import { registerCreateConclusionRoute } from './create-conclusion.js';
+import { registerUpdatePersonRelationsRoute } from './update-person-relations.js';
+import { registerAttachPortraitToPersonRoute } from './attach-portrait-to-person.js';
 import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
@@ -70,6 +76,15 @@ export async function registerAllRoutes(
   registerMarkDisambiguationRelationRoute(app, ctx, registry);
   registerCreateArtifactRoute(app, ctx, registry);
   registerUpdateArtifactMetadataRoute(app, ctx, registry);
+  // Story 12.4 — Person editing routes. create_person has a custom route
+  // wrapper (dual-mode: standard stage + direct-execute). The other 4
+  // Person-editing operations are standard staged routes via
+  // registerWriteRoute (registered below as they're added).
+  registerCreatePersonRoute(app, ctx, registry);
+  registerUpdatePersonMetadataRoute(app, ctx, registry);
+  registerCreateConclusionRoute(app, ctx, registry);
+  registerUpdatePersonRelationsRoute(app, ctx, registry);
+  registerAttachPortraitToPersonRoute(app, ctx, registry);
 
   // Story 6.3 — HTTP-only mutation of staged payloads. Not an MCP tool.
   registerUpdateStagedPayloadRoute(app, ctx);

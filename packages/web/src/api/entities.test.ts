@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveStagedWrite,
+  attachPortraitToPerson,
   bulkApproveStagedWrites,
   bulkRejectStagedWrites,
+  createConclusion,
   createNote,
+  createPerson,
   getAttachmentUrl,
   getBacklinks,
   getPeopleList,
@@ -14,6 +17,8 @@ import {
   getStagedWrite,
   rejectStagedWrite,
   updateConclusion,
+  updatePersonMetadata,
+  updatePersonRelations,
   updateSourceRegions,
   HUMAN_UI_PROVENANCE_HEADERS,
 } from './entities';
@@ -432,5 +437,158 @@ describe('api/entities typed wrappers', () => {
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     const body = JSON.parse(init.body as string);
     expect(body.human_reasoning).toBe('duplicates');
+  });
+});
+
+// Story 12.4 AC10 — wrapper tests for the 5 new Person-editing operations.
+describe('Story 12.4 — Person editing wrappers', () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('createPerson posts to /api/create_person with HUMAN_UI provenance headers', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: 'R-1', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await createPerson({ display_name: 'Otto Reppot', sex: 'male' });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/create_person');
+    expect(init.method).toBe('POST');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-ai-model']).toBe(HUMAN_UI_PROVENANCE_HEADERS['x-ai-model']);
+    const body = JSON.parse(init.body as string);
+    expect(body.display_name).toBe('Otto Reppot');
+    expect(body.sex).toBe('male');
+  });
+
+  it('createPerson with direct_execute: true sends the flag through', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { person_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X', status: 'created' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await createPerson({ display_name: 'New Person', direct_execute: true });
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.direct_execute).toBe(true);
+  });
+
+  it('updatePersonMetadata posts to /api/update_person_metadata', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: 'R-1', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await updatePersonMetadata({
+      entity_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+      frontmatter: { display_name: 'Otto R.', living: false },
+    });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/update_person_metadata');
+    const body = JSON.parse(init.body as string);
+    expect(body.frontmatter.living).toBe(false);
+  });
+
+  it('createConclusion posts to /api/create_conclusion with the full args', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: 'R-1', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await createConclusion({
+      target_entity: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+      fact: 'born',
+      value: { precision: 'exact', value: '1857-03-15' },
+      surety: 'high',
+      preferred: true,
+    });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/create_conclusion');
+    const body = JSON.parse(init.body as string);
+    expect(body.fact).toBe('born');
+    expect(body.preferred).toBe(true);
+  });
+
+  it('updatePersonRelations posts the discriminated action shape', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: 'R-1', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await updatePersonRelations({
+      entity_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+      action: 'add',
+      kind: 'spouse',
+      other_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0Y',
+      surety: 'high',
+      auto_mirror: true,
+    });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/update_person_relations');
+    const body = JSON.parse(init.body as string);
+    expect(body.action).toBe('add');
+    expect(body.kind).toBe('spouse');
+    expect(body.auto_mirror).toBe(true);
+  });
+
+  it('attachPortraitToPerson posts to /api/attach_portrait_to_person', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      jsonResponse(
+        { request_id: 'R-1', status: 'staged' },
+        { 'x-request-id': newRequestId() },
+      ),
+    );
+    await attachPortraitToPerson({
+      person_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+      attachment_id: '01HX2YZ3AB04-otto.jpg',
+    });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/attach_portrait_to_person');
+    const body = JSON.parse(init.body as string);
+    expect(body.attachment_id).toBe('01HX2YZ3AB04-otto.jpg');
+  });
+});
+
+// Story 12.4 AC11 — drift-detection assertion: the web-side RECIPROCAL_KIND
+// map must stay structurally equal to the spec-defined 9-entry mapping.
+// Two copies exist (core + web) because the package topology forbids web
+// from importing core at runtime; this test is the canary that catches
+// divergence in the web copy. The core copy is asserted in
+// `packages/core/src/relations/reciprocal.test.ts`.
+//
+// Review patch (MED) — use Vitest's structural `toEqual` rather than
+// `JSON.stringify` so key-reordering doesn't false-positive.
+describe('Story 12.4 — RECIPROCAL_KIND drift detection', () => {
+  it('web mirror equals the spec-defined 9-entry map (structural)', async () => {
+    const { RECIPROCAL_KIND: webMap } = await import('../features/person/reciprocal');
+    const EXPECTED = {
+      parent: 'child',
+      child: 'parent',
+      spouse: 'spouse',
+      partner: 'partner',
+      sibling: 'sibling',
+      guardian: 'ward',
+      ward: 'guardian',
+      godparent: 'godchild',
+      godchild: 'godparent',
+    };
+    // toEqual ignores key order and compares deep structural equality.
+    expect({ ...webMap }).toEqual(EXPECTED);
+    // Also assert the set of keys matches exactly (no missing / extra).
+    expect(Object.keys(webMap).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 });

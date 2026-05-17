@@ -108,6 +108,47 @@ describe('SchemaValidator', () => {
       expect(result.ok).toBe(true);
     });
 
+    // Story 12.4 AC1 — schema additions: portrait_attachment_id + living.
+    it('accepts a Person with portrait_attachment_id set', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        portrait_attachment_id: '01HX2YZ3AB04-otto-portrait.jpg',
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects a Person with non-string portrait_attachment_id', () => {
+      const fm = {
+        ...validPersonFrontmatter(),
+        portrait_attachment_id: 42,
+      };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+      expect(
+        result.errors?.some((e) => e.path.includes('portrait_attachment_id')),
+      ).toBe(true);
+    });
+
+    it('accepts a Person with living: true', () => {
+      const fm = { ...validPersonFrontmatter(), living: true };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a Person with living: false', () => {
+      const fm = { ...validPersonFrontmatter(), living: false };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects a Person with non-boolean living', () => {
+      const fm = { ...validPersonFrontmatter(), living: 'yes' };
+      const result = validator.validate('person', fm);
+      expect(result.ok).toBe(false);
+      expect(result.errors?.some((e) => e.path.includes('living'))).toBe(true);
+    });
+
     it('rejects a Conclusion with surety outside the enum', () => {
       const fm = {
         ...validPersonFrontmatter(),

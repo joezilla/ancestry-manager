@@ -808,3 +808,219 @@ export function updateStagedPayload(
     },
   );
 }
+
+// ── Story 12.4 — Person editing backend wrappers ──
+
+export type PersonSex = 'male' | 'female' | 'unknown' | 'other';
+export type Visibility = 'private' | 'family_only' | 'public';
+export type Surety = 'negligible' | 'low' | 'medium' | 'high' | 'certain';
+export type RelationKind =
+  | 'parent'
+  | 'child'
+  | 'spouse'
+  | 'partner'
+  | 'sibling'
+  | 'guardian'
+  | 'ward'
+  | 'godparent'
+  | 'godchild';
+
+export interface CreatePersonArgs {
+  display_name: string;
+  sex?: PersonSex;
+  ancestry_record_id?: string;
+  visibility?: Visibility;
+  tags?: string[];
+  living?: boolean;
+  /**
+   * Story 12.4 Task 4: when true, the route bypasses staging and creates
+   * the Person immediately with HumanProvenance. Response shape becomes
+   * `{person_id, status: 'created'}` instead of `{request_id, status: 'staged'}`.
+   * Used by AddRelativeModal (Story 12.7) "Create new" mode where the
+   * chained update_person_relations(action:'add') needs the new id back.
+   */
+  direct_execute?: boolean;
+}
+
+export interface CreatedPersonResponse {
+  person_id: string;
+  status: 'created';
+}
+
+/**
+ * Story 12.4 — Mint a new Person entity. Standard mode stages the write;
+ * `direct_execute: true` creates immediately with HumanProvenance.
+ */
+export function createPerson(
+  args: CreatePersonArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse | CreatedPersonResponse>> {
+  return apiPost<CreatePersonArgs, StagedWriteResponse | CreatedPersonResponse>(
+    '/api/create_person',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+export interface PersonMetadataPatch {
+  display_name?: string;
+  sex?: PersonSex;
+  ancestry_record_id?: string;
+  visibility?: Visibility;
+  tags?: string[];
+  living?: boolean;
+}
+
+export interface UpdatePersonMetadataArgs {
+  entity_id: string;
+  frontmatter: PersonMetadataPatch;
+}
+
+/**
+ * Story 12.4 — Patch a Person's editable metadata fields. Mirrors the
+ * `update_source_metadata` wrapper. Staged write (FR60); curator
+ * approves via the Review queue tab.
+ */
+export function updatePersonMetadata(
+  args: UpdatePersonMetadataArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdatePersonMetadataArgs, StagedWriteResponse>(
+    '/api/update_person_metadata',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+export interface ConclusionQualifiers {
+  start_time?: string;
+  end_time?: string;
+}
+
+export interface CreateConclusionArgs {
+  target_entity: string;
+  fact: string;
+  value: unknown;
+  surety: Surety;
+  evidence_refs?: string[];
+  reasoning?: string;
+  qualifiers?: ConclusionQualifiers;
+  preferred?: boolean;
+}
+
+/**
+ * Story 12.4 — Append a new Conclusion to a Person's conclusions[].
+ * When `preferred: true`, the server atomically demotes sibling
+ * Conclusions on the same fact. Surety-divergence rule: when
+ * `evidence_refs` is non-empty and surety differs from cited evidence
+ * by >1 step, `reasoning` becomes required (server enforces).
+ */
+export function createConclusion(
+  args: CreateConclusionArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateConclusionArgs, StagedWriteResponse>(
+    '/api/create_conclusion',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+export interface UpdatePersonRelationsAddArgs {
+  entity_id: string;
+  action: 'add';
+  kind: RelationKind;
+  other_id: string;
+  surety: Surety;
+  evidence_refs?: string[];
+  qualifiers?: ConclusionQualifiers;
+  reasoning?: string;
+  auto_mirror?: boolean;
+}
+
+export interface UpdatePersonRelationsUpdateArgs {
+  entity_id: string;
+  action: 'update';
+  relation_index?: number;
+  kind?: RelationKind;
+  other_id?: string;
+  patch: Partial<{
+    kind: RelationKind;
+    other_id: string;
+    surety: Surety;
+    evidence_refs: string[];
+    qualifiers: ConclusionQualifiers;
+    reasoning: string;
+  }>;
+  auto_mirror?: boolean;
+}
+
+export interface UpdatePersonRelationsDeleteArgs {
+  entity_id: string;
+  action: 'delete';
+  relation_index?: number;
+  kind?: RelationKind;
+  other_id?: string;
+  auto_mirror?: boolean;
+}
+
+export type UpdatePersonRelationsArgs =
+  | UpdatePersonRelationsAddArgs
+  | UpdatePersonRelationsUpdateArgs
+  | UpdatePersonRelationsDeleteArgs;
+
+/**
+ * Story 12.4 — Add / update / delete a relation on a Person. The
+ * `auto_mirror` flag (default ON) queues a paired write on the other
+ * person in the same transaction so both directions land atomically.
+ * Mirror failure for update/delete is best-effort (server logs warning,
+ * completes primary).
+ */
+export function updatePersonRelations(
+  args: UpdatePersonRelationsArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<UpdatePersonRelationsArgs, StagedWriteResponse>(
+    '/api/update_person_relations',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+export interface AttachPortraitToPersonArgs {
+  person_id: string;
+  /** Relative basename under `attachments/img/` (e.g. '01HX2YZ3AB04-otto-portrait.jpg'). */
+  attachment_id: string;
+}
+
+/**
+ * Story 12.4 — Link an existing attachment as a Person's portrait.
+ * The image must be a jpg/png/heic/tiff ≤25 MB stored under
+ * `attachments/img/` (uploaded via the existing `upload-attachment`
+ * route). Server validates file existence + MIME + size cap on apply.
+ */
+export function attachPortraitToPerson(
+  args: AttachPortraitToPersonArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<AttachPortraitToPersonArgs, StagedWriteResponse>(
+    '/api/attach_portrait_to_person',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}

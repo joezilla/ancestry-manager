@@ -35,6 +35,9 @@ export * from './staging/index.js';
 // === Story 5.3 ===
 export * from './slug/index.js';
 
+// === Story 12.4 ===
+export * from './relations/reciprocal.js';
+
 // === Story 7.1 ===
 export {
   StagedWritesEventHub,

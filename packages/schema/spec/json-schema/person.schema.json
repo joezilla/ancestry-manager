@@ -63,6 +63,15 @@
         "ancestry_record_id": {
           "type": "string",
           "description": "Original Ancestry.com record ID (e.g., '@I1234@') preserved on GEDCOM 5.5.1 import for re-reconciliation (FR31)."
+        },
+        "portrait_attachment_id": {
+          "type": "string",
+          "description": "Relative path under `attachments/img/` of the Person's portrait image (e.g., '01HX2YZ3AB04-otto-portrait.jpg'). Linked via `attach_portrait_to_person`. Story 12.4.",
+          "minLength": 1
+        },
+        "living": {
+          "type": "boolean",
+          "description": "Explicit living status. Absence means unknown; true means known living (hides death section in UI); false means known dead but no death conclusion yet. Story 12.4."
         }
       },
       "required": ["display_name"]

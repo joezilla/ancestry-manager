@@ -106,16 +106,19 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 21 expected tools via MCP tools/list (Story 7.7 adds export_gedcom_7)', async () => {
+  it('lists exactly the 26 expected tools via MCP tools/list (Story 12.4 adds 5 Person-editing ops)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         'approve_staged_write',
+        'attach_portrait_to_person', // Story 12.4
         'attach_to_entity',
         'create_artifact', // Story 4.1
+        'create_conclusion', // Story 12.4
         'create_evidence',
         'create_note',
+        'create_person', // Story 12.4
         'create_source',
         'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'export_gedcom_7', // Story 7.7 — direct-execute export, no _provenance
@@ -129,6 +132,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'start_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'update_artifact_metadata', // Story 4.1
         'update_conclusion', // Story 2.6
+        'update_person_metadata', // Story 12.4
+        'update_person_relations', // Story 12.4
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
@@ -163,6 +168,11 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'update_artifact_metadata', // Story 4.1 — also a write tool
       'start_batch', // Story 7.1 — lifecycle (mutates batches table)
       'end_batch', // Story 7.1 — lifecycle
+      'create_person', // Story 12.4 — also a write tool
+      'update_person_metadata', // Story 12.4
+      'create_conclusion', // Story 12.4
+      'update_person_relations', // Story 12.4
+      'attach_portrait_to_person', // Story 12.4
     ];
     for (const wn of writeNames) {
       const tool = result.tools.find((t) => t.name === wn);
@@ -198,9 +208,9 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     });
     expect(badReject.statusCode).toBe(400);
 
-    // And the MCP surface still has exactly 21 tools (Story 7.7 adds export_gedcom_7).
+    // And the MCP surface still has exactly 26 tools (Story 12.4 adds 5 Person-editing ops).
     const mcpTools = await client.listTools();
-    expect(mcpTools.tools).toHaveLength(21);
+    expect(mcpTools.tools).toHaveLength(26);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {
