@@ -70,4 +70,15 @@ describe('Story 3.5.5 placeholder routes', () => {
     expect(mod.default.name).not.toBe('PersonEditPlaceholder');
     expect(mod.default.name).toBe('EditCoreProfilePage');
   });
+
+  // Story 12.6 — PeopleDetailEditRelationships re-exports the full
+  // edit-relationships page. The same regression risk as 12.5's H1
+  // applies here: if a future story reverts the route to a placeholder
+  // (or the file is accidentally removed from router.tsx), this
+  // assertion fails loud at test time rather than at user-click time.
+  it('Story 12.6 — PeopleDetailEditRelationships route re-exports EditRelationshipsPage', async () => {
+    const mod = await import('./people-detail-edit-relationships');
+    expect(typeof mod.default).toBe('function');
+    expect(mod.default.name).toBe('EditRelationshipsPage');
+  });
 });

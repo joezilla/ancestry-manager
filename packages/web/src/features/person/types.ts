@@ -348,8 +348,17 @@ export interface PersonFrontmatter {
     other_id: string;
     evidence_refs?: string[];
     surety: Surety;
-    qualifiers?: { start_time?: string; end_time?: string };
+    qualifiers?: { start_time?: string; end_time?: string; end_reason?: string };
     reasoning?: string;
+    /** Story 12.6 review P7 — per-relation provenance. */
+    created_by?: {
+      kind: 'human' | 'agent';
+      model?: string;
+      version?: string;
+      prompt_template_id?: string;
+    };
+    /** Story 12.6 review P7 — ISO-8601 timestamp when first written. */
+    created_at?: string;
   }>;
   ancestry_record_id?: string;
   visibility: 'private' | 'family_only' | 'public';

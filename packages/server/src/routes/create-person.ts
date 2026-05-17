@@ -107,6 +107,7 @@ export function registerCreatePersonRoute(
             requestId: request.requestId,
             provenance: { kind: 'human' },
             operation: 'create_person',
+            summary: payload.display_name,
           },
           now: ctx.now,
         },

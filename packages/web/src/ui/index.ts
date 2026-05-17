@@ -25,3 +25,16 @@ export { PlaceEditor, type PlaceEditorProps, type PlaceRef } from './PlaceEditor
 export { SuretyControl, type SuretyControlProps } from './SuretyControl';
 export { LivingToggle, type LivingToggleProps } from './LivingToggle';
 export { useNavigationGuard } from './use-navigation-guard';
+// Story 12.6 — edit-relationships shared primitives.
+export { PersonPicker, type PersonPickerProps } from './PersonPicker';
+export {
+  RelationKindPicker,
+  REL_KINDS,
+  type RelationKindPickerProps,
+  type RelationKindOption,
+} from './RelationKindPicker';
+export {
+  QualifierEditor,
+  type QualifierEditorProps,
+  type RelationQualifiersValue,
+} from './QualifierEditor';

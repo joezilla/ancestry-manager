@@ -2,6 +2,17 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of 12-6-edit-relationships-page (2026-05-17)
+
+- **ProvenanceFooter coarse-fallback timestamps**: uses Person-level frontmatter timestamps for every relation row. Acknowledged in spec Pitfall 9 as v0.5 fallback; per-relation provenance requires schema work outside Story 12.6 scope. Source: Blind Hunter.
+- **No re-hydration on `person` refetch**: multi-tab edge case where another tab invalidates the focal Person while edit page is open; user submits stale patch. Needs a "reset to server state" UX affordance. Source: Edge Case Hunter.
+- **kindLockedTo `disabled` heuristic brittle**: conflates "primary single-kind section" with "whole picker disabled". Will dissolve once the draft-section-migration patch lands. Source: Blind Hunter.
+- **schema_version not bumped for `end_reason` field**: additive, doesn't break old readers. Needs project-wide versioning policy review, not 12.6 scope. Source: Blind Hunter.
+- **AutoMirrorCheckbox ULID → name flicker on first paint**: same loading-state class as PersonPicker pill. Address in a polish pass together with the PersonPicker '?'-skeleton patch. Source: Blind Hunter.
+- **`computeInitials` duplicated between EditRelationshipsPage and PersonPicker**: minor duplication; spec acknowledges the "extract or duplicate" tradeoff. Source: Blind Hunter.
+- **EditRelationshipsPage testid uses first 12 chars of OTHER id**: brittle to fixture collisions; not affecting current tests. Source: Blind Hunter.
+- **RelEditSection key uses `relationIndex` — loses focus/scroll on rehydration after save error**: papercut; rehydration is rare. Source: Blind Hunter.
+
 ## Deferred from: code review of 8-3-implement-cross-cutting-categories (2026-05-15)
 
 - **D1: `router.test.tsx` extensions for `/categories` + `/categories/:tag`** — same pattern as Story 8.2 deferred router-test extensions. Mechanical route resolution covered by Story 8.1's existing `/search` test; navigation correctness verified by `CategoryBrowseView.test.tsx`. Source: Acceptance Auditor.

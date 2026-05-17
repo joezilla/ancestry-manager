@@ -41,7 +41,7 @@ interface RelationShape {
   other_id: string;
   surety: Surety;
   evidence_refs?: string[];
-  qualifiers?: { start_time?: string; end_time?: string };
+  qualifiers?: { start_time?: string; end_time?: string; end_reason?: string };
   reasoning?: string;
 }
 
@@ -90,6 +90,7 @@ const argsSchema: JsonSchemaFragment = {
       properties: {
         start_time: { type: 'string' },
         end_time: { type: 'string' },
+        end_reason: { type: 'string' },
       },
       additionalProperties: false,
     },
@@ -154,7 +155,7 @@ function validateRelationShape(
       return validationProblem(requestId, `${opPrefix}: qualifiers must be an object`);
     }
     const q = v.qualifiers;
-    const ALLOWED_Q = new Set(['start_time', 'end_time']);
+    const ALLOWED_Q = new Set(['start_time', 'end_time', 'end_reason']);
     for (const k of Object.keys(q)) {
       if (!ALLOWED_Q.has(k)) {
         return validationProblem(requestId, `${opPrefix}: qualifiers.${k} is not allowed`);
@@ -178,6 +179,15 @@ function validateRelationShape(
         );
       }
       out.qualifiers.end_time = q.end_time;
+    }
+    if (q.end_reason !== undefined) {
+      if (typeof q.end_reason !== 'string') {
+        return validationProblem(
+          requestId,
+          `${opPrefix}: qualifiers.end_reason must be a string`,
+        );
+      }
+      out.qualifiers.end_reason = q.end_reason;
     }
   }
   if (v.reasoning !== undefined) {
@@ -279,7 +289,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
       }
       return {
         entity_id: v.entity_id,
-        action: 'add',
+        action: 'add' as const,
         auto_mirror: autoMirror,
         ...shape,
       };
@@ -438,16 +448,16 @@ export const updatePersonRelationsOperation: OperationDefinition<
         // Without this, a malicious caller could smuggle prototype-
         // polluting keys (`__proto__`, `constructor`) or arbitrary
         // nested objects into the staged payload.
-        const ALLOWED_Q = new Set(['start_time', 'end_time']);
+        const ALLOWED_Q = new Set(['start_time', 'end_time', 'end_reason']);
         for (const k of Object.keys(p.qualifiers)) {
           if (!ALLOWED_Q.has(k)) {
             return validationProblem(
               requestId,
-              `update_person_relations.update.patch.qualifiers.${k} is not allowed (only start_time, end_time)`,
+              `update_person_relations.update.patch.qualifiers.${k} is not allowed (only start_time, end_time, end_reason)`,
             );
           }
         }
-        const cleanQualifiers: { start_time?: string; end_time?: string } = {};
+        const cleanQualifiers: { start_time?: string; end_time?: string; end_reason?: string } = {};
         const pq = p.qualifiers as Record<string, unknown>;
         if (pq.start_time !== undefined) {
           if (typeof pq.start_time !== 'string') {
@@ -466,6 +476,15 @@ export const updatePersonRelationsOperation: OperationDefinition<
             );
           }
           cleanQualifiers.end_time = pq.end_time;
+        }
+        if (pq.end_reason !== undefined) {
+          if (typeof pq.end_reason !== 'string') {
+            return validationProblem(
+              requestId,
+              'update_person_relations.update.patch.qualifiers.end_reason must be a string',
+            );
+          }
+          cleanQualifiers.end_reason = pq.end_reason;
         }
         if (
           cleanQualifiers.start_time &&
@@ -570,6 +589,12 @@ export const updatePersonRelationsOperation: OperationDefinition<
     let updatedRelations: Array<Record<string, unknown>>;
 
     if (args.action === 'add') {
+      // Story 12.6 review patch (MED-P7): persist `created_by` onto the
+      // new relation sub-entity so the read-side AI-staged detection
+      // (Story 12.3 FamilyCard + Story 12.6 RelationEditCard's gradient/
+      // pill) actually works against real server data. Without this,
+      // every relation read back from the canonical store falsely looks
+      // human-authored and the AI-staged visual treatment is dead code.
       const newRelation: Record<string, unknown> = {
         kind: args.kind,
         other_id: args.other_id,
@@ -577,6 +602,8 @@ export const updatePersonRelationsOperation: OperationDefinition<
         ...(args.evidence_refs ? { evidence_refs: [...args.evidence_refs] } : {}),
         ...(args.qualifiers ? { qualifiers: { ...args.qualifiers } } : {}),
         ...(args.reasoning ? { reasoning: args.reasoning } : {}),
+        created_by: payload.proposed_by,
+        created_at: payload.proposed_at,
       };
       updatedRelations = [...relations, newRelation];
       if (args.auto_mirror) {
@@ -596,6 +623,8 @@ export const updatePersonRelationsOperation: OperationDefinition<
             ...(args.evidence_refs ? { evidence_refs: [...args.evidence_refs] } : {}),
             ...(args.qualifiers ? { qualifiers: { ...args.qualifiers } } : {}),
             ...(args.reasoning ? { reasoning: args.reasoning } : {}),
+            created_by: payload.proposed_by,
+            created_at: payload.proposed_at,
           },
         });
       }

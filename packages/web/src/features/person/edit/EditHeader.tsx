@@ -20,6 +20,12 @@ export interface EditHeaderProps {
   initials: string;
   saveStatus: SaveStatus;
   changeCount: number;
+  /**
+   * Story 12.6 — context label rendered under the person name. Defaults to
+   * 'Edit core profile' so Story 12.5 callers stay unchanged; Story 12.6's
+   * EditRelationshipsPage passes 'Edit relationships'.
+   */
+  contextLabel?: string;
 }
 
 export function EditHeader({
@@ -28,6 +34,7 @@ export function EditHeader({
   initials,
   saveStatus,
   changeCount,
+  contextLabel = 'Edit core profile',
 }: EditHeaderProps) {
   const navigate = useNavigate();
   return (
@@ -72,7 +79,7 @@ export function EditHeader({
           {personName ?? personId}
         </Typography>
         <Typography variant="caption" sx={{ color: 'var(--fg-3)', fontStyle: 'italic' }}>
-          Edit core profile
+          {contextLabel}
         </Typography>
       </Box>
       <SaveStatusPill saveStatus={saveStatus} changeCount={changeCount} />

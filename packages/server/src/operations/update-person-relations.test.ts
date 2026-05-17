@@ -253,14 +253,47 @@ describe('update_person_relations.parseArgs — boundary', () => {
   });
 
   it('H5: update.patch.qualifiers with arbitrary extra key is rejected', () => {
+    // Use a clearly-bogus key — NOT `reason_ended` (which used to be the
+    // example here, but is now confusingly close to the real `end_reason`
+    // qualifier added in Story 12.6). Use `started_when` instead.
     const r = parseArgs({
       entity_id: P1,
       action: 'update',
       relation_index: 0,
-      patch: { qualifiers: { reason_ended: 'divorce' } as unknown as Record<string, string> },
+      patch: { qualifiers: { started_when: 'never' } as unknown as Record<string, string> },
     });
     expect(isProblem(r)).toBe(true);
     if (isProblem(r)) expect(r.detail).toContain('qualifiers');
+  });
+
+  it('Story 12.6: add accepts qualifiers.end_reason free-text', () => {
+    const r = parseArgs({
+      entity_id: P1,
+      action: 'add',
+      kind: 'spouse',
+      other_id: P2,
+      surety: 'high',
+      qualifiers: { start_time: '1972', end_time: '1989', end_reason: 'divorced' },
+    });
+    expect(isProblem(r)).toBe(false);
+    if (!isProblem(r)) {
+      const args = r as { qualifiers?: { end_reason?: string } };
+      expect(args.qualifiers?.end_reason).toBe('divorced');
+    }
+  });
+
+  it('Story 12.6: update.patch.qualifiers.end_reason is allowlisted (round-trip)', () => {
+    const r = parseArgs({
+      entity_id: P1,
+      action: 'update',
+      relation_index: 0,
+      patch: { qualifiers: { end_reason: 'his death' } },
+    });
+    expect(isProblem(r)).toBe(false);
+    if (!isProblem(r)) {
+      const args = r as { patch?: { qualifiers?: { end_reason?: string } } };
+      expect(args.patch?.qualifiers?.end_reason).toBe('his death');
+    }
   });
 
   it('H5: update.patch.qualifiers with inverted time range is rejected', () => {

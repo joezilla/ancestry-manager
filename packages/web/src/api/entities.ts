@@ -947,6 +947,15 @@ export function createConclusion(
   );
 }
 
+/**
+ * Story 12.6 — Relation qualifiers extend conclusion qualifiers with
+ * `end_reason` (free-text context for why the relation ended, e.g.
+ * "divorced", "his death"). Schema-allowlisted on the server.
+ */
+export interface RelationQualifiers extends ConclusionQualifiers {
+  end_reason?: string;
+}
+
 export interface UpdatePersonRelationsAddArgs {
   entity_id: string;
   action: 'add';
@@ -954,7 +963,7 @@ export interface UpdatePersonRelationsAddArgs {
   other_id: string;
   surety: Surety;
   evidence_refs?: string[];
-  qualifiers?: ConclusionQualifiers;
+  qualifiers?: RelationQualifiers;
   reasoning?: string;
   auto_mirror?: boolean;
 }
@@ -970,7 +979,7 @@ export interface UpdatePersonRelationsUpdateArgs {
     other_id: string;
     surety: Surety;
     evidence_refs: string[];
-    qualifiers: ConclusionQualifiers;
+    qualifiers: RelationQualifiers;
     reasoning: string;
   }>;
   auto_mirror?: boolean;

@@ -56,4 +56,19 @@ describe('EditHeader (Story 12.5)', () => {
     );
     expect(screen.queryByTestId('save-status-pill')).toBeNull();
   });
+
+  it('Story 12.6: renders the contextLabel prop in place of "Edit core profile"', () => {
+    mountAtEdit(
+      <EditHeader
+        personId="P-X"
+        personName="Otto"
+        initials="OR"
+        saveStatus="idle"
+        changeCount={0}
+        contextLabel="Edit relationships"
+      />,
+    );
+    expect(screen.getByText('Edit relationships')).toBeInTheDocument();
+    expect(screen.queryByText('Edit core profile')).toBeNull();
+  });
 });

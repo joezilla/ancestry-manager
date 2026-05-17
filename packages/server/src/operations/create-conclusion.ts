@@ -4,7 +4,6 @@ import {
   type TransactionContext,
 } from '@ancestry-manager/core';
 import {
-  isProblemDetails,
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';

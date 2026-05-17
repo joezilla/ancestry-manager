@@ -46,13 +46,29 @@
               "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" },
               "qualifiers": {
                 "type": "object",
-                "description": "Time-bounded qualifiers — e.g., a spouse relation with start_time of marriage and end_time of divorce or death.",
+                "description": "Time-bounded qualifiers — e.g., a spouse relation with start_time of marriage and end_time of divorce or death. Optional end_reason captures free-text context for why the relation ended (e.g., 'divorced', 'his death'). Story 12.6.",
                 "properties": {
                   "start_time": { "type": "string" },
-                  "end_time": { "type": "string" }
+                  "end_time": { "type": "string" },
+                  "end_reason": { "type": "string" }
                 }
               },
-              "reasoning": { "type": "string" }
+              "reasoning": { "type": "string" },
+              "created_by": {
+                "type": "object",
+                "description": "Per-relation provenance — who staged this relation. Story 12.6 (review patch P7) enables AI-staged detection in the edit UI.",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["human", "agent"] },
+                  "model": { "type": "string" },
+                  "version": { "type": "string" },
+                  "prompt_template_id": { "type": "string" }
+                },
+                "required": ["kind"]
+              },
+              "created_at": {
+                "type": "string",
+                "description": "ISO-8601 timestamp when this relation was first written. Story 12.6 (review patch P7)."
+              }
             },
             "required": ["kind", "other_id", "surety"],
             "additionalProperties": false
