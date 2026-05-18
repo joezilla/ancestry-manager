@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +17,14 @@ import { stage } from './stage.js';
 import { approve } from './approve.js';
 import { bulkApprove, BULK_CHUNK_SIZE } from './bulk-approve.js';
 import { parseStagingFile } from './serialize.js';
+import { getStagedWriteRow } from '../index-db/staged-writes.js';
+
+async function installFailingPreCommitHook(dataRoot: string): Promise<void> {
+  const hookPath = path.join(dataRoot, '.git', 'hooks', 'pre-commit');
+  await mkdir(path.dirname(hookPath), { recursive: true });
+  await writeFile(hookPath, '#!/bin/sh\necho "pre-commit refused" >&2\nexit 1\n', 'utf8');
+  await chmod(hookPath, 0o755);
+}
 
 const NOW = '2026-05-13T10:00:00.000Z';
 const LATER = '2026-05-13T11:00:00.000Z';
@@ -386,5 +394,125 @@ describe('staging.bulkApprove', () => {
     const ghost = result.per_item.find((p) => p.staged_request_id === ghostId);
     expect(ghost?.status).toBe('failed');
     expect(ghost?.problem?.status).toBe(404);
+  });
+
+  // Regression: a git-commit failure in the bulk-chunk seal step used to
+  // swallow recovery-step errors via `catch { /* tolerate */ }`, leaving the
+  // staging row's SQLite status='approved' while the file said 'proposed'.
+  // Pre-flight then treated the row as terminal, locking it out of retries
+  // forever. These tests pin down that recovery now leaves consistent state
+  // and surfaces every step that failed.
+  it('git commit fails → recovery flips SQLite + files back to proposed for staged_writes', async () => {
+    const seeded = await seedN(3);
+    await installFailingPreCommitHook(dataRoot);
+
+    const bulkRequestId = newRequestId();
+    const result = await bulkApprove({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      applyFnFactory: makeApplyFactory(),
+      args: {
+        stagedRequestIds: seeded.map((s) => s.stagedRequestId),
+        humanReasoning: 'commit-fail recovery',
+        bulkRequestId,
+      },
+    });
+
+    expect(result.failed).toBe(3);
+    expect(result.succeeded).toBe(0);
+    for (const item of result.per_item) {
+      expect(item.status).toBe('failed');
+      expect(item.problem?.title).toBe('Bulk-chunk commit failed');
+      expect(item.problem?.detail).toMatch(/git commit failed/);
+      // No recovery-step failures expected on the happy recovery path.
+      expect(item.problem?.detail).not.toMatch(/recovery errors:/);
+    }
+
+    // Staging file + SQLite staged_writes row must both be back to
+    // 'proposed' so a retry isn't blocked by pre-flight's terminal check.
+    // (Entity-index vs working-tree consistency is a separate concern;
+    // this test pins the staging-row half that was previously zombieing.)
+    for (const s of seeded) {
+      const stagedPath = path.join(
+        dataRoot,
+        'staging',
+        'batch-bulk',
+        `${s.stagedRequestId}.md`,
+      );
+      const parsed = parseStagingFile(await readFile(stagedPath, 'utf8'));
+      expect(parsed.frontmatter.status).toBe('proposed');
+
+      const row = getStagedWriteRow(idx, s.stagedRequestId);
+      expect(row?.status).toBe('proposed');
+    }
+  });
+
+  it('git commit fails + sqlite revert throws → rebuild from disk resyncs SQLite; problem.detail surfaces the failure', async () => {
+    const seeded = await seedN(2);
+    await installFailingPreCommitHook(dataRoot);
+
+    // Force the compensating UPDATE to throw. The wrap is scoped to that
+    // exact statement so the rest of SQLite (including the rebuild's
+    // clearStagedWrites + upsertStagedWriteRow path) still works.
+    const originalPrepare = idx.db.prepare.bind(idx.db);
+    (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare = (
+      sql: string,
+    ) => {
+      if (sql.includes("UPDATE staged_writes SET status = 'proposed'")) {
+        return {
+          run: () => {
+            throw new Error('forced sqlite revert failure');
+          },
+        };
+      }
+      return originalPrepare(sql);
+    };
+
+    const bulkRequestId = newRequestId();
+    const result = await bulkApprove({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      applyFnFactory: makeApplyFactory(),
+      args: {
+        stagedRequestIds: seeded.map((s) => s.stagedRequestId),
+        humanReasoning: 'revert-fail recovery',
+        bulkRequestId,
+      },
+    });
+
+    expect(result.failed).toBe(2);
+    for (const item of result.per_item) {
+      expect(item.problem?.detail).toMatch(/git commit failed/);
+      expect(item.problem?.detail).toMatch(/recovery errors:/);
+      expect(item.problem?.detail).toMatch(
+        /sqliteRevert: forced sqlite revert failure/,
+      );
+    }
+
+    // Restore prepare so the assertions below read real state.
+    (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare =
+      originalPrepare;
+
+    // Files are 'proposed' (gitResetHard reverted them), and rebuild from
+    // disk has resynced SQLite to match — no zombie row.
+    for (const s of seeded) {
+      const stagedPath = path.join(
+        dataRoot,
+        'staging',
+        'batch-bulk',
+        `${s.stagedRequestId}.md`,
+      );
+      const parsed = parseStagingFile(await readFile(stagedPath, 'utf8'));
+      expect(parsed.frontmatter.status).toBe('proposed');
+
+      const row = getStagedWriteRow(idx, s.stagedRequestId);
+      expect(row?.status).toBe('proposed');
+    }
   });
 });

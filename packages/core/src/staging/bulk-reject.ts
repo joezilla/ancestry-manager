@@ -11,6 +11,7 @@ import {
 import type { ProblemDetails } from '../types/problem-details.js';
 import { buildBulkChunkCommitMessage, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
 import { loadStagingFile } from './load-staging-file.js';
+import { rebuild as rebuildStagingIndex } from './rebuild.js';
 import { serializeStagingFile } from './serialize.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
@@ -329,15 +330,19 @@ async function processChunk(
     await git(opts.dataRepoRoot, commitArgs);
     commitSha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
   } catch (err) {
+    // Mirrors bulk-approve's recovery path: capture every step's error so
+    // problem.detail surfaces the full picture instead of silently leaving
+    // a zombie staging row (SQLite=rejected, file=proposed) that pre-flight
+    // would skip as terminal on retry.
+    const recoveryErrors: Array<{ step: string; message: string }> = [];
     try {
       await gitResetHard(opts.dataRepoRoot);
-    } catch {
-      // tolerate
+    } catch (resetErr) {
+      recoveryErrors.push({
+        step: 'gitResetHard',
+        message: (resetErr as Error).message,
+      });
     }
-    // Compensate SQLite: without this, the per-chunk withTransaction's
-    // SQLite commit leaves status='rejected' but the file says 'proposed'
-    // after gitResetHard. Flip the rows back to 'proposed' so the bulk
-    // retry (and any rebuild) see consistent state.
     try {
       const stmt = opts.index.db.prepare(
         "UPDATE staged_writes SET status = 'proposed' WHERE request_id = ?",
@@ -347,10 +352,31 @@ async function processChunk(
           stmt.run(c.stagedRequestId);
         }
       });
-    } catch {
-      // tolerate — rebuildIndex can recover the row from the file
+    } catch (sqlErr) {
+      recoveryErrors.push({
+        step: 'sqliteRevert',
+        message: (sqlErr as Error).message,
+      });
     }
-    const detail = `git commit failed: ${(err as Error).message}`;
+    if (recoveryErrors.length > 0) {
+      try {
+        await rebuildStagingIndex(opts.index, opts.dataRepoRoot);
+      } catch (rebuildErr) {
+        recoveryErrors.push({
+          step: 'rebuildStagingIndex',
+          message: (rebuildErr as Error).message,
+        });
+      }
+    }
+    const detailParts = [`git commit failed: ${(err as Error).message}`];
+    if (recoveryErrors.length > 0) {
+      detailParts.push(
+        `recovery errors: ${recoveryErrors
+          .map((r) => `${r.step}: ${r.message}`)
+          .join('; ')}`,
+      );
+    }
+    const detail = detailParts.join(' | ');
     const problem = makeProblem(
       500,
       'Bulk-chunk commit failed',

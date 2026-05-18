@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -15,6 +15,14 @@ import { stage } from './stage.js';
 import { reject } from './reject.js';
 import { bulkReject } from './bulk-reject.js';
 import { parseStagingFile } from './serialize.js';
+import { getStagedWriteRow } from '../index-db/staged-writes.js';
+
+async function installFailingPreCommitHook(dataRoot: string): Promise<void> {
+  const hookPath = path.join(dataRoot, '.git', 'hooks', 'pre-commit');
+  await mkdir(path.dirname(hookPath), { recursive: true });
+  await writeFile(hookPath, '#!/bin/sh\necho "pre-commit refused" >&2\nexit 1\n', 'utf8');
+  await chmod(hookPath, 0o755);
+}
 
 const NOW = '2026-05-13T10:00:00.000Z';
 const LATER = '2026-05-13T11:00:00.000Z';
@@ -201,5 +209,110 @@ describe('staging.bulkReject', () => {
 
     expect(second).toEqual(first);
     expect(logAfter.length).toBe(logBefore.length);
+  });
+
+  // Regression: mirrors the bulk-approve recovery tests — the prior
+  // `catch { /* tolerate */ }` blocks could leave SQLite='rejected' while
+  // the file said 'proposed', locking the row out of any retry. See
+  // bulk-approve.test.ts for the matching cases.
+  it('git commit fails → recovery flips SQLite + files back to proposed', async () => {
+    const seeded = await seedN(3);
+    await installFailingPreCommitHook(dataRoot);
+
+    const bulkRequestId = newRequestId();
+    const result = await bulkReject({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      args: {
+        stagedRequestIds: seeded.map((s) => s.stagedRequestId),
+        humanReasoning: 'commit-fail recovery',
+        bulkRequestId,
+      },
+    });
+
+    expect(result.failed).toBe(3);
+    expect(result.succeeded).toBe(0);
+    for (const item of result.per_item) {
+      expect(item.status).toBe('failed');
+      expect(item.problem?.title).toBe('Bulk-chunk commit failed');
+      expect(item.problem?.detail).toMatch(/git commit failed/);
+      expect(item.problem?.detail).not.toMatch(/recovery errors:/);
+    }
+
+    for (const s of seeded) {
+      const stagedPath = path.join(
+        dataRoot,
+        'staging',
+        'batch-bulk-rej',
+        `${s.stagedRequestId}.md`,
+      );
+      const parsed = parseStagingFile(await readFile(stagedPath, 'utf8'));
+      expect(parsed.frontmatter.status).toBe('proposed');
+
+      const row = getStagedWriteRow(idx, s.stagedRequestId);
+      expect(row?.status).toBe('proposed');
+    }
+  });
+
+  it('git commit fails + sqlite revert throws → rebuild from disk resyncs SQLite; problem.detail surfaces the failure', async () => {
+    const seeded = await seedN(2);
+    await installFailingPreCommitHook(dataRoot);
+
+    const originalPrepare = idx.db.prepare.bind(idx.db);
+    (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare = (
+      sql: string,
+    ) => {
+      if (sql.includes("UPDATE staged_writes SET status = 'proposed'")) {
+        return {
+          run: () => {
+            throw new Error('forced sqlite revert failure');
+          },
+        };
+      }
+      return originalPrepare(sql);
+    };
+
+    const bulkRequestId = newRequestId();
+    const result = await bulkReject({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: TEST_IDENTITY,
+      now: () => LATER,
+      args: {
+        stagedRequestIds: seeded.map((s) => s.stagedRequestId),
+        humanReasoning: 'revert-fail recovery',
+        bulkRequestId,
+      },
+    });
+
+    expect(result.failed).toBe(2);
+    for (const item of result.per_item) {
+      expect(item.problem?.detail).toMatch(/git commit failed/);
+      expect(item.problem?.detail).toMatch(/recovery errors:/);
+      expect(item.problem?.detail).toMatch(
+        /sqliteRevert: forced sqlite revert failure/,
+      );
+    }
+
+    (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare =
+      originalPrepare;
+
+    for (const s of seeded) {
+      const stagedPath = path.join(
+        dataRoot,
+        'staging',
+        'batch-bulk-rej',
+        `${s.stagedRequestId}.md`,
+      );
+      const parsed = parseStagingFile(await readFile(stagedPath, 'utf8'));
+      expect(parsed.frontmatter.status).toBe('proposed');
+
+      const row = getStagedWriteRow(idx, s.stagedRequestId);
+      expect(row?.status).toBe('proposed');
+    }
   });
 });

@@ -11,6 +11,7 @@ import {
 } from '../transaction/with-transaction.js';
 import type { ProblemDetails } from '../types/problem-details.js';
 import { loadStagingFile } from './load-staging-file.js';
+import { rebuild as rebuildStagingIndex } from './rebuild.js';
 import { serializeStagingFile } from './serialize.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
@@ -456,15 +457,20 @@ async function processChunk(
     // retry doesn't double-stage. The SQLite per-chunk-requestId record
     // remains, but bulk-replay is keyed off bulkRequestId — which we
     // have not yet recorded.
+    //
+    // Capture every recovery-step error explicitly so the caller sees the
+    // full picture in problem.detail. Prior silent swallowing left the
+    // staging row terminal in SQLite while the file said 'proposed' —
+    // an unrecoverable zombie because pre-flight skips terminal rows.
+    const recoveryErrors: Array<{ step: string; message: string }> = [];
     try {
       await gitResetHard(opts.dataRepoRoot);
-    } catch {
-      // tolerate — recovery-on-startup picks up orphans
+    } catch (resetErr) {
+      recoveryErrors.push({
+        step: 'gitResetHard',
+        message: (resetErr as Error).message,
+      });
     }
-    // Compensate SQLite: without this, the per-chunk withTransaction's
-    // SQLite commit leaves status='approved' but the file says 'proposed'
-    // after gitResetHard. Flip the rows back to 'proposed' so the bulk
-    // retry (and any rebuild) see consistent state.
     try {
       const stmt = opts.index.db.prepare(
         "UPDATE staged_writes SET status = 'proposed' WHERE request_id = ?",
@@ -474,10 +480,36 @@ async function processChunk(
           stmt.run(c.stagedRequestId);
         }
       });
-    } catch {
-      // tolerate — rebuildIndex can recover the row from the file
+    } catch (sqlErr) {
+      recoveryErrors.push({
+        step: 'sqliteRevert',
+        message: (sqlErr as Error).message,
+      });
     }
-    const detail = `git commit failed: ${(err as Error).message}`;
+    // If any recovery step failed, resync SQLite from staging files on
+    // disk so the row's SQLite status matches its file. Without this, the
+    // pre-flight check at the top of bulkApprove treats SQLite-side
+    // terminal status as "skipped_terminal" and the row can never be
+    // retried.
+    if (recoveryErrors.length > 0) {
+      try {
+        await rebuildStagingIndex(opts.index, opts.dataRepoRoot);
+      } catch (rebuildErr) {
+        recoveryErrors.push({
+          step: 'rebuildStagingIndex',
+          message: (rebuildErr as Error).message,
+        });
+      }
+    }
+    const detailParts = [`git commit failed: ${(err as Error).message}`];
+    if (recoveryErrors.length > 0) {
+      detailParts.push(
+        `recovery errors: ${recoveryErrors
+          .map((r) => `${r.step}: ${r.message}`)
+          .join('; ')}`,
+      );
+    }
+    const detail = detailParts.join(' | ');
     const problem = makeProblem(
       500,
       'Bulk-chunk commit failed',
