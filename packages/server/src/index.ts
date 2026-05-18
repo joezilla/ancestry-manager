@@ -37,7 +37,16 @@ async function main(): Promise<void> {
   const app = await buildApp({ ctx, registry });
   const mcp = await buildMcpServer({ ctx, registry });
 
-  await app.listen({ port: ctx.port, host: '127.0.0.1' });
+  try {
+    await app.listen({ port: ctx.port, host: '127.0.0.1' });
+  } catch (err) {
+    // Port-bind failure (or any other listen failure) — release the
+    // single-writer lock before propagating so a second bootstrap
+    // attempt isn't blocked by a stale lockfile.
+    ctx.releaseLock?.();
+    ctx.index.close();
+    throw err;
+  }
   ctx.logger.info({ port: ctx.port }, 'http server listening on 127.0.0.1');
 
   const transport = process.env.MCP_TRANSPORT ?? 'stdio';
@@ -94,6 +103,7 @@ async function main(): Promise<void> {
       await app.close();
       await mcp.close();
       ctx.index.close();
+      ctx.releaseLock?.();
       process.exit(0);
     } catch (err) {
       ctx.logger.error({ err }, 'shutdown failed');

@@ -250,6 +250,42 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     expect(parsed.replayed).toBe(false);
   });
 
+  it('MCP start_batch returns a valid batch handle sub-second (regression for stdio write-deadlock)', async () => {
+    // Regression test for the Claude Desktop "MCP can read but not write —
+    // start_batch timed out" failure: a second MCP process attached to the
+    // same data repo silently blocked on the SQLite reserved lock. The fix
+    // (PID lockfile in buildServerContext) prevents that at bootstrap.
+    // This test guards the happy path — a single MCP client calling
+    // start_batch must complete sub-second and return the expected shape.
+    const t0 = Date.now();
+    const result = await client.callTool({
+      name: 'start_batch',
+      arguments: {
+        _provenance: {
+          model: 'claude-sonnet-4-7',
+          version: '2026-04-30',
+          prompt_template_id: 'research-v1',
+        },
+        _request_id: newRequestId(),
+        description: 'lockfile regression smoke',
+      },
+    });
+    const elapsedMs = Date.now() - t0;
+    expect(result.isError).toBeFalsy();
+    const content = result.content as Array<{ type: string; text: string }>;
+    const parsed = JSON.parse(content[0].text) as {
+      batch_id: string;
+      started_at: string;
+      description: string;
+    };
+    expect(parsed.batch_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(parsed.started_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    expect(parsed.description).toBe('lockfile regression smoke');
+    // Sub-second on the in-memory transport — anything slower means we've
+    // regressed back into a lock-contention class of bug.
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+
   it('produces identical staging-file frontmatter for HTTP vs MCP create_source (AC10)', async () => {
     // HTTP create_source
     const httpRequestId = newRequestId();

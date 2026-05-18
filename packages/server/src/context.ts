@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import pino from 'pino';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { unlinkSync } from 'node:fs';
 import path from 'node:path';
 import {
   BatchCommitBuffer,
@@ -41,6 +42,20 @@ export interface ServerContext {
    * commit-per-write behavior.
    */
   batchCommitBuffer: BatchCommitBuffer;
+  /**
+   * Single-writer enforcement — releases the per-process PID lockfile at
+   * `<data_repo_root>/.ancestry-manager-state/server.lock`. Wired into the
+   * graceful-shutdown handler in `index.ts`. Tests that build a context
+   * via `buildServerContext` get this auto-populated; tests that
+   * construct a `ServerContext` literal can omit it (treated as no-op).
+   *
+   * The lockfile prevents two MCP server processes from opening the same
+   * canonical store simultaneously — better-sqlite3 in WAL mode allows
+   * multi-reader / single-writer, so a second writer would silently hang
+   * on the SQLite reserved lock (the Claude Desktop `start_batch` timeout
+   * symptom this fix addresses).
+   */
+  releaseLock?: () => void;
 }
 
 export interface BuildServerContextOptions {
@@ -96,6 +111,17 @@ export async function buildServerContext(
       process.stderr,
     );
 
+  // Single-writer enforcement via PID lockfile. Two MCP servers opening
+  // the same data repo would silently deadlock on the next write (WAL
+  // single-writer); fail fast at bootstrap with a clear remediation
+  // message instead. In-memory test mode bypasses (each test has its
+  // own context). Returns a release function the caller wires into the
+  // shutdown path.
+  let releaseLock: () => void = () => {};
+  if (!options.useInMemoryIndex) {
+    releaseLock = await acquireServerLock(dataRepoRoot);
+  }
+
   const index = options.useInMemoryIndex
     ? await IndexDatabase.openInMemory()
     : await IndexDatabase.open(indexDatabasePath(dataRepoRoot));
@@ -149,7 +175,116 @@ export async function buildServerContext(
     now: options.now ?? (() => new Date().toISOString()),
     eventHub,
     batchCommitBuffer,
+    releaseLock,
   };
+}
+
+/**
+ * Acquire the per-process PID lockfile under
+ * `<data_repo_root>/.ancestry-manager-state/server.lock`.
+ *
+ * Behavior:
+ *   - If the lockfile doesn't exist: create it exclusively (O_EXCL) with
+ *     the current PID and return a release function that unlinks it on
+ *     shutdown.
+ *   - If the lockfile exists AND the recorded PID is alive: throw a
+ *     typed error with the offending PID, the data_repo_root, and the
+ *     remediation. This is the fast-fail path that turns a 30-second
+ *     opaque MCP timeout into an immediate "stop the other process"
+ *     diagnostic.
+ *   - If the lockfile exists but the recorded PID is dead (process.kill
+ *     throws ESRCH) OR the lockfile is unparseable: auto-recover —
+ *     overwrite with the current PID and continue. Standard Unix idiom
+ *     (pidfile after a crash). The rare false-positive (PID recycled to
+ *     an unrelated process between check and overwrite) is acceptable
+ *     vs. the worst-after-every-crash UX of requiring manual cleanup.
+ *
+ * Exported for direct testing.
+ */
+export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
+  const lockDir = path.join(dataRepoRoot, '.ancestry-manager-state');
+  await mkdir(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, 'server.lock');
+  const myPid = process.pid;
+
+  while (true) {
+    try {
+      await writeFile(lockPath, String(myPid), { flag: 'wx' });
+      break;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') throw err;
+      // Lockfile exists — read it and decide.
+      let existingPid: number;
+      try {
+        const raw = (await readFile(lockPath, 'utf8')).trim();
+        existingPid = Number.parseInt(raw, 10);
+        if (!Number.isFinite(existingPid) || existingPid <= 0) {
+          // Unparseable — treat as stale.
+          throw new Error('unparseable PID in server.lock');
+        }
+      } catch {
+        // Unreadable or unparseable lockfile → treat as stale; unlink + retry.
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // ignore — concurrent unlink race; retry the wx-create.
+        }
+        continue;
+      }
+      // Check if the recorded PID is alive.
+      let alive = false;
+      try {
+        process.kill(existingPid, 0);
+        alive = true;
+      } catch (probeErr) {
+        // ESRCH → process is dead; EPERM → process exists (different
+        // owner). Treat EPERM as alive to be safe.
+        const probeCode = (probeErr as NodeJS.ErrnoException).code;
+        if (probeCode === 'EPERM') alive = true;
+      }
+      if (alive) {
+        throw new Error(
+          `ancestry-manager server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
+        );
+      }
+      // Stale: silently overwrite and continue (standard Unix pidfile
+      // recovery after a crash).
+      try {
+        unlinkSync(lockPath);
+      } catch {
+        // Concurrent removal — retry the wx-create.
+      }
+      // loop back to retry
+    }
+  }
+
+  // Register process-exit cleanup. Using sync unlink because exit
+  // handlers can't await; the tests' release function below performs
+  // the same operation deterministically.
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // Already gone — fine.
+    }
+  };
+  // process.on returns the EventEmitter; attach once-style guards.
+  const onExit = (): void => release();
+  const onSignal = (sig: NodeJS.Signals): void => {
+    release();
+    // Re-raise the default behavior so the parent's exit signal isn't
+    // swallowed. Using process.kill(process.pid, sig) restores the
+    // default disposition.
+    process.kill(process.pid, sig);
+  };
+  process.once('exit', onExit);
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+  return release;
 }
 
 /**
