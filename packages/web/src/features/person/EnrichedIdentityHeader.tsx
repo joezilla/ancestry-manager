@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
 import { extractYear } from './extract-year';
@@ -7,8 +8,10 @@ import {
   DIED_FACTS,
   pickPreferredAcrossFacts,
 } from './conclusion-helpers';
+import { getAttachmentUrl } from '../../api/entities';
 import { formatPreciseDate, Icon, PlacePill } from '../../ui';
 import type { Conclusion, DateValue, PersonFrontmatter } from './types';
+import { PhotoUploadModal } from './modals';
 
 /**
  * Story 12.1 — Identity header for the Person page.
@@ -132,6 +135,8 @@ export function EnrichedIdentityHeader({
 }: EnrichedIdentityHeaderProps) {
   const focalId = person?.id;
   const { label: kickerLabel } = useLineagePath(focalId);
+  // Story 12.7 — PhotoUploadModal trigger.
+  const [photoOpen, setPhotoOpen] = useState(false);
 
   if (isLoading || !person) {
     return (
@@ -148,6 +153,15 @@ export function EnrichedIdentityHeader({
   const { display_name, conclusions } = person;
   const { given, surname } = splitName(display_name);
   const maiden = findMaidenName(conclusions);
+  // Story 12.7 portrait-fix — render the uploaded portrait when set.
+  // `portrait_attachment_id` is stored as a basename only; prefix with
+  // `attachments/img/` to form the path the /api/attachment endpoint
+  // expects. MUI Avatar auto-falls-back to the initials child when src
+  // is undefined OR fails to load.
+  const portraitUrl =
+    typeof person.portrait_attachment_id === 'string' && person.portrait_attachment_id.length > 0
+      ? getAttachmentUrl(`attachments/img/${person.portrait_attachment_id}`)
+      : undefined;
 
   // Story 12.1 P-DATA2 (post-review): accept both schema-doc convention
   // ('born'/'died') and GEDCOM-importer convention ('birth'/'death').
@@ -191,6 +205,8 @@ export function EnrichedIdentityHeader({
     >
       <Box sx={{ position: 'relative', flexShrink: 0 }}>
         <Avatar
+          {...(portraitUrl !== undefined ? { src: portraitUrl, alt: display_name } : {})}
+          data-testid="identity-header-portrait"
           sx={{
             width: 140,
             height: 140,
@@ -204,28 +220,24 @@ export function EnrichedIdentityHeader({
         >
           {initials(display_name)}
         </Avatar>
-        <Tooltip title="Photo upload coming in Story 12.7" placement="bottom">
-          <span>
-            <IconButton
-              disabled
-              aria-label="Upload portrait photo"
-              sx={{
-                position: 'absolute',
-                bottom: 4,
-                right: 4,
-                backgroundColor: 'var(--neutral-100)',
-                boxShadow: 'var(--elev-2)',
-                width: 36,
-                height: 36,
-                '&.Mui-disabled': {
-                  backgroundColor: 'var(--neutral-100)',
-                  opacity: 0.6,
-                },
-              }}
-            >
-              <Icon name="photo_camera" />
-            </IconButton>
-          </span>
+        <Tooltip title="Upload portrait photo" placement="bottom">
+          <IconButton
+            onClick={() => setPhotoOpen(true)}
+            data-testid="identity-header-photo-trigger"
+            aria-label="Upload portrait photo"
+            sx={{
+              position: 'absolute',
+              bottom: 4,
+              right: 4,
+              backgroundColor: 'var(--neutral-100)',
+              boxShadow: 'var(--elev-2)',
+              width: 36,
+              height: 36,
+              '&:hover': { backgroundColor: 'var(--neutral-94)' },
+            }}
+          >
+            <Icon name="photo_camera" />
+          </IconButton>
         </Tooltip>
       </Box>
 
@@ -417,6 +429,15 @@ export function EnrichedIdentityHeader({
           Edit profile
         </Button>
       </Box>
+
+      {focalId !== undefined && (
+        <PhotoUploadModal
+          open={photoOpen}
+          onClose={() => setPhotoOpen(false)}
+          focalPersonId={focalId}
+          focalPersonName={display_name}
+        />
+      )}
     </Box>
   );
 }

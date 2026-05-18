@@ -87,6 +87,10 @@ const EDITABLE_FIELDS = [
   'condition_notes',
   'custody_chain',
   'acquisition_records',
+  // Story 12.7 review patch — link a primary photo to the artifact.
+  // Mirrors Person.portrait_attachment_id (Story 12.4). The value is the
+  // relative basename under `attachments/img/`.
+  'attachment_id',
 ] as const;
 type EditableField = (typeof EDITABLE_FIELDS)[number];
 const EDITABLE_FIELD_SET: ReadonlySet<string> = new Set<string>(EDITABLE_FIELDS);
@@ -540,6 +544,21 @@ function validatePatch(
       );
     }
     out.condition_notes = v;
+  }
+
+  // Story 12.7 review patch — `attachment_id` is the relative basename
+  // under `attachments/img/` (e.g., `01HX2YZ3AB04-photo.jpg`). Reject
+  // anything with a slash so callers can't smuggle a path outside the
+  // attachments dir. Length cap matches Person.portrait_attachment_id.
+  if ('attachment_id' in patch) {
+    const v = patch.attachment_id;
+    if (typeof v !== 'string' || v.length === 0 || v.length > 255 || v.includes('/') || v.includes('\\')) {
+      return validationProblem(
+        requestId,
+        'update_artifact_metadata: attachment_id must be a non-empty basename (no slashes) ≤255 chars',
+      );
+    }
+    out.attachment_id = v;
   }
 
   if ('custody_chain' in patch) {

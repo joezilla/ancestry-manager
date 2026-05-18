@@ -317,3 +317,35 @@ describe('create_source.parseArgs — Story 6.2 EXIF boundary validation', () =>
     if (isProblem(r)) expect(r.detail).toContain('not JSON-serializable');
   });
 });
+
+describe('create_source.parseArgs — Story 12.7 review patch (client-minted source_id)', () => {
+  it('accepts a valid client-minted source_id', () => {
+    const r = parseArgs({
+      title: 'Test source',
+      source_id: 'S-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+    });
+    expect(isProblem(r)).toBe(false);
+    if (!isProblem(r)) {
+      const args = r as { source_id?: string };
+      expect(args.source_id).toBe('S-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+    }
+  });
+
+  it('rejects malformed source_id (wrong prefix)', () => {
+    const r = parseArgs({
+      title: 'Test',
+      source_id: 'X-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('source_id');
+  });
+
+  it('rejects malformed source_id (too short)', () => {
+    const r = parseArgs({
+      title: 'Test',
+      source_id: 'S-01HX',
+    });
+    expect(isProblem(r)).toBe(true);
+    if (isProblem(r)) expect(r.detail).toContain('source_id');
+  });
+});

@@ -137,6 +137,11 @@
         "condition_notes": {
           "type": "string",
           "description": "Current physical condition; damage; conservation history."
+        },
+        "attachment_id": {
+          "type": "string",
+          "description": "Relative basename under `attachments/img/` of the artifact's primary photo (e.g., '01HX2YZ3AB04-bible-cover.jpg'). Linked via `update_artifact_metadata`. Story 12.7.",
+          "minLength": 1
         }
       },
       "required": ["display_name"]

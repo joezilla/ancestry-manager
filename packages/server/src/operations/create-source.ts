@@ -23,6 +23,14 @@ export interface CreateSourceArgs {
   exif?: ExifPayload;
   /** Story 6.3 — tags applied at create time (set by the bulk-tag flow). */
   tags?: string[];
+  /**
+   * Story 12.7 review patch — client-minted `S-<ULID>` for post-save
+   * navigation + cross-op linkage (e.g., SourceUploadModal's chained
+   * createEvidence references this id as `target_source_id`). When
+   * omitted, the server mints one. Matches Story 4.1's `artifact_id`
+   * pattern on createArtifact.
+   */
+  source_id?: string;
 }
 
 export interface CreateSourcePayload {
@@ -48,6 +56,7 @@ const argsSchema: JsonSchemaFragment = {
     external_image_url: { type: 'string', format: 'uri' },
     image_local_path: { type: 'string', minLength: 1 },
     ancestry_source_id: { type: 'string', minLength: 1 },
+    source_id: { type: 'string', pattern: '^S-[0-9A-HJKMNP-TV-Z]{26}$' },
     // Story 6.2 — EXIF sub-object. additionalProperties: true mirrors
     // source.schema.json's `exif:` sub-object for forward compatibility.
     exif: { type: 'object', additionalProperties: true },
@@ -288,11 +297,20 @@ export const createSourceOperation: OperationDefinition<CreateSourceArgs, Create
       }
       out.tags = v.tags as string[];
     }
+    if (v.source_id !== undefined) {
+      if (typeof v.source_id !== 'string' || !/^S-[0-9A-HJKMNP-TV-Z]{26}$/.test(v.source_id)) {
+        return validationProblem(
+          requestId,
+          'create_source: source_id must match S-<ULID> when supplied',
+        );
+      }
+      out.source_id = v.source_id;
+    }
     return out;
   },
   buildPayload(args, ectx: OperationExecutionCtx): CreateSourcePayload {
     return {
-      source_id: newSourceId(),
+      source_id: args.source_id ?? newSourceId(),
       ...(args.title !== undefined ? { title: args.title } : {}),
       ...(args.source_type !== undefined ? { source_type: args.source_type } : {}),
       ...(args.author !== undefined ? { author: args.author } : {}),

@@ -70,10 +70,11 @@ describe('FamilyTab', () => {
     expect(screen.getByText('No children recorded yet.')).toBeInTheDocument();
   });
 
-  it('renders "Add" buttons disabled with Story 12.7 tooltip', () => {
+  // Story 12.7 — Add buttons now enabled + open AddRelativeModal.
+  it('renders "Add" buttons ENABLED (Story 12.7 wired the AddRelativeModal trigger)', () => {
     renderWith(<FamilyTab person={person()} isLoading={false} />);
     const addBtn = screen.getByTestId('family-section-parents-add');
-    expect(addBtn).toBeDisabled();
+    expect(addBtn).not.toBeDisabled();
   });
 
   it('computes Data Quality counters (AI-staged + merge-candidates + DND + avg surety)', () => {

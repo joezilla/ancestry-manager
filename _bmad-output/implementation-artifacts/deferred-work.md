@@ -2,6 +2,16 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of 12-7-person-centric-modals (2026-05-18)
+
+- **`PERSON_QUERY_KEYS.stagedWrites` returns 2-element key but consumers expect 4-element shape**: invalidatePersonQueries invalidates `['staged-writes', id]` but StagedWritesBanner consumes `['staged-writes', 'by-target', id, 'proposed']`. The 4 12.7 modals add an explicit second invalidation to compensate. Pre-existing across Stories 3.2/12.x; refactor candidate. Source: Edge Case Hunter cross-cutting concern.
+- **Modal state stale when focal-person query refetches mid-modal**: Cross-tab edge case where another tab approves a staged write affecting the focal person while a 12.7 modal is open. The modal captures focalPersonId/focalPersonName at mount; doesn't react to prop changes. Acknowledged in spec Pitfall 13; future story. Source: Edge Case Hunter L1.
+- **`as unknown as typeof fetch` test cast — project-wide pattern**: Used across all existing test files (not just 12.7's). Bypasses type-checking on mock shape. Real refactor requires migrating to `vi.stubGlobal('fetch', ...)` + `vi.unstubAllGlobals()` project-wide. Source: Blind Hunter TS abuse #1.
+- **`vi.restoreAllMocks` doesn't restore `globalThis.fetch`**: Direct global assignment isn't tracked by Vitest's mock registry. Every `beforeEach` overrides fetch in current test files, so leak is latent. Refactor candidate paired with the above. Source: Blind Hunter test quality.
+- **Orphan `upload_attachment` files when chained create fails**: All 3 upload-modal flows can leave orphan binaries in `attachments/img/` if the staged create later fails on apply or is rejected by the curator. Needs server-side `temp/` + reaper OR deferred-binary-write pattern. Partially mitigated by AbortController patch but not eliminated. Source: Edge Case Hunter M10.
+- **`_batch_id` chaining for SourceUploadModal + ArtifactUploadModal staged writes**: AC2/AC3 + Pitfall 3 require Story 6.3 `_batch_id` linkage so the review queue groups chained writes (createSource+createEvidence, createArtifact+updateArtifactMetadata) as one operation. Adding it requires extending 4 wrappers + 4 server-side parseArgs + the staged-writes apply-time correlation logic (~60 lines cross-package). Deferred from the Story 12.7 review fix pass; idempotency tracking (HIGH P5/P6/P7) addresses the worst symptom (duplicate ops on retry). Source: Acceptance Auditor #1 + Edge Case Hunter H5.
+- **AbortController on `uploadAttachment`**: Modal close mid-upload orphans the in-flight request (consumes bandwidth, eventually completes, orphan attachment on disk). Identified by Blind+Edge in Story 12.7 review; fix is straightforward but requires plumbing AbortController.signal through the wrapper and integrating with the modal cleanup. Pairs naturally with the "orphan attachments when chained create fails" entry above. Source: Blind Hunter + Edge Case Hunter M1.
+
 ## Deferred from: code review of 12-6-edit-relationships-page (2026-05-17)
 
 - **ProvenanceFooter coarse-fallback timestamps**: uses Person-level frontmatter timestamps for every relation row. Acknowledged in spec Pitfall 9 as v0.5 fallback; per-relation provenance requires schema work outside Story 12.6 scope. Source: Blind Hunter.

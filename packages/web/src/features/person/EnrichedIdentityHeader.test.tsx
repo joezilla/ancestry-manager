@@ -173,7 +173,8 @@ describe('EnrichedIdentityHeader', () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the photo-upload camera-icon (Story 12.7 placeholder)', () => {
+  // Story 12.7 — camera button now ENABLED + opens PhotoUploadModal.
+  it('renders the camera-icon ENABLED (Story 12.7 wired the PhotoUploadModal trigger)', () => {
     renderWith(
       <EnrichedIdentityHeader
         person={person()}
@@ -182,6 +183,39 @@ describe('EnrichedIdentityHeader', () => {
       />,
     );
     const cam = screen.getByRole('button', { name: /upload portrait photo/i });
-    expect(cam).toBeDisabled();
+    expect(cam).not.toBeDisabled();
+  });
+
+  // Story 12.7 portrait-fix — renders the uploaded portrait when
+  // `portrait_attachment_id` is set.
+  it('portrait-fix: renders the Avatar with src from portrait_attachment_id', () => {
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person({ portrait_attachment_id: '01HX2YZ3AB04-otto.jpg' })}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    const portrait = screen.getByTestId('identity-header-portrait');
+    const img = portrait.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img!.getAttribute('src')).toContain('/api/attachment?path=');
+    expect(img!.getAttribute('src')).toContain(
+      encodeURIComponent('attachments/img/01HX2YZ3AB04-otto.jpg'),
+    );
+  });
+
+  it('portrait-fix: falls back to initials when portrait_attachment_id is unset', () => {
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person({ display_name: 'Otto Reppot' })}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    const portrait = screen.getByTestId('identity-header-portrait');
+    expect(portrait.querySelector('img')).toBeNull();
+    // Initials "OR" render as the Avatar's child text content.
+    expect(portrait.textContent).toContain('OR');
   });
 });

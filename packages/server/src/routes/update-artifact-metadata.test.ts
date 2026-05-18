@@ -624,4 +624,32 @@ updated_by:
     });
     expect(r.statusCode).toBe(200);
   });
+
+  // Story 12.7 review patch — attachment_id field for artifact photos.
+  it('Story 12.7: accepts a valid attachment_id basename', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: { attachment_id: '01HX2YZ3AB04-bible.jpg' },
+      },
+    });
+    expect(r.statusCode).toBe(200);
+  });
+
+  it('Story 12.7: rejects attachment_id with a slash (path-traversal guard)', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/update_artifact_metadata',
+      headers: { 'content-type': 'application/json', ...HUMAN_UI_HEADERS },
+      payload: {
+        artifact_id: artifactId,
+        frontmatter: { attachment_id: 'attachments/img/foo.jpg' },
+      },
+    });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { detail: string }).detail).toContain('attachment_id');
+  });
 });

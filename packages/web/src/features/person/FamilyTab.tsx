@@ -1,7 +1,10 @@
-import { Box, Button, Paper, Skeleton, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Box, Button, Paper, Skeleton, Typography } from '@mui/material';
 import { useNavigate } from 'react-router';
+import type { RelationKind } from '../../api/entities';
 import { Icon, SuretyBadge } from '../../ui';
 import { FamilyCard } from './FamilyCard';
+import { AddRelativeModal } from './modals';
 import type { PersonFrontmatter, Surety } from './types';
 
 /**
@@ -41,6 +44,10 @@ const SECTIONS: ReadonlyArray<{
   match: (kind: string) => boolean;
   addLabel: string;
   emptyCopy: string;
+  /** Story 12.7 — defaultKind opens AddRelativeModal pre-set to this kind. */
+  defaultKind: RelationKind;
+  /** Story 12.7 review (HIGH-AC15) — lockedTo for the in-modal RelationKindPicker. */
+  lockedTo: ReadonlyArray<RelationKind>;
 }> = [
   {
     key: 'parents',
@@ -48,6 +55,8 @@ const SECTIONS: ReadonlyArray<{
     match: (k) => k === 'parent',
     addLabel: 'Add parent',
     emptyCopy: 'No parents recorded yet.',
+    defaultKind: 'parent',
+    lockedTo: ['parent'],
   },
   {
     key: 'spouses-partners',
@@ -55,6 +64,8 @@ const SECTIONS: ReadonlyArray<{
     match: (k) => k === 'spouse' || k === 'partner',
     addLabel: 'Add spouse',
     emptyCopy: 'No spouses or partners recorded yet.',
+    defaultKind: 'spouse',
+    lockedTo: ['spouse', 'partner'],
   },
   {
     key: 'children',
@@ -62,6 +73,8 @@ const SECTIONS: ReadonlyArray<{
     match: (k) => k === 'child',
     addLabel: 'Add child',
     emptyCopy: 'No children recorded yet.',
+    defaultKind: 'child',
+    lockedTo: ['child'],
   },
   {
     key: 'siblings',
@@ -69,6 +82,8 @@ const SECTIONS: ReadonlyArray<{
     match: (k) => k === 'sibling',
     addLabel: 'Add sibling',
     emptyCopy: 'No siblings recorded yet.',
+    defaultKind: 'sibling',
+    lockedTo: ['sibling'],
   },
   {
     key: 'extended',
@@ -76,6 +91,8 @@ const SECTIONS: ReadonlyArray<{
     match: (k) => ['guardian', 'ward', 'godparent', 'godchild'].includes(k),
     addLabel: 'Add extended relation',
     emptyCopy: 'No extended relationships recorded yet.',
+    defaultKind: 'guardian',
+    lockedTo: ['guardian', 'ward', 'godparent', 'godchild'],
   },
 ];
 
@@ -101,6 +118,15 @@ export interface FamilyTabProps {
 
 export function FamilyTab({ person, isLoading }: FamilyTabProps) {
   const navigate = useNavigate();
+  // Story 12.7 — AddRelativeModal trigger state: kind + lockedTo from the
+  // section that opened it. Review patch (MED-P17): the addRelativeKind
+  // value is used as a React `key` on the modal so switching kinds
+  // forces a remount + state reset (no stale form data leaking across
+  // sections).
+  const [addRelativeKind, setAddRelativeKind] = useState<RelationKind | null>(null);
+  const [addRelativeLockedTo, setAddRelativeLockedTo] = useState<
+    ReadonlyArray<RelationKind> | undefined
+  >(undefined);
 
   if (isLoading || !person) {
     return (
@@ -195,19 +221,18 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
                 ))}
               </Box>
             )}
-            <Tooltip title="Adding relations arrives in Story 12.7 (modals) + Story 12.4 (backend ops)">
-              <span>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  disabled
-                  startIcon={<Icon name="add" />}
-                  data-testid={`family-section-${section.key}-add`}
-                >
-                  {section.addLabel}
-                </Button>
-              </span>
-            </Tooltip>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<Icon name="add" />}
+              onClick={() => {
+                setAddRelativeKind(section.defaultKind);
+                setAddRelativeLockedTo(section.lockedTo);
+              }}
+              data-testid={`family-section-${section.key}-add`}
+            >
+              {section.addLabel}
+            </Button>
           </Box>
         );
       })}
@@ -238,6 +263,21 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
           )}
         </Box>
       </Paper>
+
+      {addRelativeKind !== null && (
+        <AddRelativeModal
+          key={addRelativeKind}
+          open
+          onClose={() => {
+            setAddRelativeKind(null);
+            setAddRelativeLockedTo(undefined);
+          }}
+          focalPersonId={person.id}
+          focalPersonName={person.display_name}
+          kind={addRelativeKind}
+          {...(addRelativeLockedTo !== undefined ? { lockedTo: addRelativeLockedTo } : {})}
+        />
+      )}
     </Box>
   );
 }

@@ -652,6 +652,8 @@ export type ArtifactMetadataPatch = {
   custody_chain?: import('../features/person/types').CustodyChainEntry[];
   // Story 4.3 — full-array replace.
   acquisition_records?: import('../features/person/types').AcquisitionRecord[];
+  /** Story 12.7 review patch — primary photo basename under `attachments/img/`. */
+  attachment_id?: string;
 };
 
 export interface UpdateArtifactMetadataArgs {
@@ -759,6 +761,12 @@ export interface CreateSourceArgs {
   exif?: ExifPayload;
   /** Story 6.3 — initial tag set at create time. */
   tags?: string[];
+  /**
+   * Story 12.7 review patch — client-minted `S-<ULID>` for post-save
+   * navigation + chained createEvidence linkage. Server validates the
+   * pattern; when omitted, the server mints one.
+   */
+  source_id?: string;
 }
 
 /**
@@ -1024,6 +1032,20 @@ export interface AttachPortraitToPersonArgs {
   person_id: string;
   /** Relative basename under `attachments/img/` (e.g. '01HX2YZ3AB04-otto-portrait.jpg'). */
   attachment_id: string;
+  /**
+   * Story 12.7 portrait-fix — when true, the server bypasses staging
+   * and applies the patch immediately with HumanProvenance. Used by
+   * `PhotoUploadModal` so the curator's own portrait pick lands on the
+   * page without a review-queue round-trip. The route-only field is
+   * NOT in the operation's argsSchema; MCP callers cannot trigger this
+   * path. Response shape becomes `{status: 'attached'}` instead of
+   * `{request_id, status: 'staged'}`.
+   */
+  direct_execute?: boolean;
+}
+
+export interface AttachedPortraitResponse {
+  status: 'attached';
 }
 
 /**
@@ -1031,12 +1053,15 @@ export interface AttachPortraitToPersonArgs {
  * The image must be a jpg/png/heic/tiff ≤25 MB stored under
  * `attachments/img/` (uploaded via the existing `upload-attachment`
  * route). Server validates file existence + MIME + size cap on apply.
+ *
+ * Story 12.7 portrait-fix — Pass `direct_execute: true` to bypass the
+ * review queue (SPA-initiated, human-driven). Server requires HumanProvenance.
  */
 export function attachPortraitToPerson(
   args: AttachPortraitToPersonArgs,
   requestId?: RequestId,
-): Promise<ApiResult<StagedWriteResponse>> {
-  return apiPost<AttachPortraitToPersonArgs, StagedWriteResponse>(
+): Promise<ApiResult<StagedWriteResponse | AttachedPortraitResponse>> {
+  return apiPost<AttachPortraitToPersonArgs, StagedWriteResponse | AttachedPortraitResponse>(
     '/api/attach_portrait_to_person',
     args,
     {

@@ -18,6 +18,7 @@ import type { ApiResult } from '../../api';
 import { PromoteToEvidenceDialog } from './PromoteToEvidenceDialog';
 import { PendingReviewChip } from './PendingReviewChip';
 import { usePersonName } from '../source/use-person-name';
+import { SourceUploadModal } from './modals';
 import type { Backlink, SourceResponse } from './types';
 
 /**
@@ -55,6 +56,8 @@ export function EvidenceTab({
 }: EvidenceTabProps) {
   const [openFor, setOpenFor] = useState<Backlink | null>(null);
   const [stagedEvidenceByRow, setStagedEvidenceByRow] = useState<Record<string, string>>({});
+  // Story 12.7 — SourceUploadModal trigger state.
+  const [addSourceOpen, setAddSourceOpen] = useState(false);
 
   // Group explicit-link Sources (S- prefix only).
   const explicitSources = (backlinks ?? []).filter(
@@ -99,14 +102,39 @@ export function EvidenceTab({
   return (
     <Box data-testid="tab-content-evidence">
       {/* Header */}
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 2 }}>
-        <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
-          Evidence
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-          {uniqueSourceIds.length} source{uniqueSourceIds.length === 1 ? '' : 's'}
-        </Typography>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          mb: 2,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
+          <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+            Evidence
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+            {uniqueSourceIds.length} source{uniqueSourceIds.length === 1 ? '' : 's'}
+          </Typography>
+        </Box>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<Icon name="add" />}
+          onClick={() => setAddSourceOpen(true)}
+          data-testid="evidence-add-source"
+        >
+          Add source
+        </Button>
       </Box>
+
+      <SourceUploadModal
+        open={addSourceOpen}
+        onClose={() => setAddSourceOpen(false)}
+        focalPersonId={personId}
+        focalPersonName={personDisplayName}
+      />
 
       {/* Source cards (explicit links only — these are the "wired" sources) */}
       {uniqueSourceIds.length === 0 && tagMatches.length === 0 && (

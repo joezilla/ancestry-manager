@@ -6,6 +6,7 @@ import { EntityLink, Icon } from '../../ui';
 import { getArtifactById, getArtifactsList } from '../../api/entities';
 import type { ApiResult } from '../../api';
 import { usePersonName } from '../source/use-person-name';
+import { ArtifactUploadModal } from './modals';
 import type { ArtifactFrontmatter, ArtifactResponse, CustodyChainEntry } from './types';
 
 /**
@@ -42,12 +43,32 @@ function artifactTypeIcon(type: string | undefined): string {
   return ARTIFACT_TYPE_ICON[type.toLowerCase()] ?? 'inventory_2';
 }
 
+// Story 12.7 review patch (LOW-P24): derive 2-letter initials for the
+// ArtifactUploadModal hold-span avatar.
+function initialsFromName(name: string | null | undefined): string {
+  if (!name) return '?';
+  const t = name.trim();
+  const commaIdx = t.indexOf(',');
+  if (commaIdx > 0) {
+    const last = t.slice(0, commaIdx).trim();
+    const firstPart = t.slice(commaIdx + 1).trim().split(/\s+/)[0] ?? '';
+    return `${firstPart[0] ?? ''}${last[0] ?? ''}`.toUpperCase();
+  }
+  const parts = t.split(/\s+/);
+  if (parts.length === 1) return parts[0]!.charAt(0).toUpperCase();
+  return `${parts[0]!.charAt(0)}${parts[parts.length - 1]!.charAt(0)}`.toUpperCase();
+}
+
 export interface HeirloomsTabProps {
   personId: string;
   isLoading: boolean;
 }
 
 export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
+  // Story 12.7 — ArtifactUploadModal trigger state.
+  const [addArtifactOpen, setAddArtifactOpen] = useState(false);
+  const focalNameResolved = usePersonName(personId);
+
   const listQuery = useQuery({
     queryKey: ['artifacts-list', { limit: ARTIFACT_LIST_LIMIT }] as const,
     queryFn: () => getArtifactsList({ limit: ARTIFACT_LIST_LIMIT }),
@@ -107,13 +128,14 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
             {matching.length} artifact{matching.length === 1 ? '' : 's'} in custody
           </Typography>
         </Box>
-        <Tooltip title="Adding artifacts arrives in Story 12.7 (modals)">
-          <span>
-            <Button variant="outlined" disabled startIcon={<Icon name="add" />}>
-              Add artifact
-            </Button>
-          </span>
-        </Tooltip>
+        <Button
+          variant="outlined"
+          startIcon={<Icon name="add" />}
+          onClick={() => setAddArtifactOpen(true)}
+          data-testid="heirlooms-add-artifact"
+        >
+          Add artifact
+        </Button>
       </Box>
 
       {archiveWindowFull && (
@@ -128,6 +150,14 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
           window.
         </Alert>
       )}
+      <ArtifactUploadModal
+        open={addArtifactOpen}
+        onClose={() => setAddArtifactOpen(false)}
+        focalPersonId={personId}
+        focalPersonName={focalNameResolved}
+        focalPersonInitials={initialsFromName(focalNameResolved)}
+      />
+
       {matching.length === 0 ? (
         <Typography color="text.secondary">
           This person holds no recorded heirlooms.

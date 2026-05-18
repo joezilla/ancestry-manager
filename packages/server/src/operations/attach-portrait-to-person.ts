@@ -1,6 +1,10 @@
 import { lstat, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import {
+  readEntity,
+  type Provenance,
+  type TransactionContext,
+} from '@ancestry-manager/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -31,7 +35,13 @@ export interface AttachPortraitToPersonArgs {
 export interface AttachPortraitToPersonPayload {
   person_id: string;
   portrait_attachment_id: string;
-  proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+  /**
+   * Direct-execute mode (Story 12.7 portrait-fix) constructs the payload
+   * with HumanProvenance; the staged path receives AgentProvenance from
+   * the operation registry. Widened to the union to support both modes
+   * (mirrors create-person.ts's `created_by: Provenance`).
+   */
+  proposed_by: Provenance;
   proposed_at: string;
 }
 

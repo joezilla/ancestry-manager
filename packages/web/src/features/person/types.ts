@@ -361,6 +361,13 @@ export interface PersonFrontmatter {
     created_at?: string;
   }>;
   ancestry_record_id?: string;
+  /**
+   * Story 12.4 — relative basename under `attachments/img/` of the
+   * Person's portrait image (e.g., `01HX2YZ3AB04-otto.jpg`). Written by
+   * `attach_portrait_to_person`. Rendered by EnrichedIdentityHeader
+   * (Story 12.7 portrait-fix).
+   */
+  portrait_attachment_id?: string;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;
