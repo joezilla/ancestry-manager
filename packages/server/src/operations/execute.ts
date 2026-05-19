@@ -84,6 +84,29 @@ export async function stageOperation(
     batchId,
   };
 
+  // Story 13.4 — optional async validation hook (file I/O, SHA-256, etc.).
+  // Existing ops leave `validateAsync` undefined and skip this entirely.
+  if (op.validateAsync) {
+    try {
+      const asyncProblem = await op.validateAsync(parsed, ectx);
+      if (asyncProblem !== null) return asyncProblem;
+    } catch (err) {
+      // Story 13.4 review P8: log the raw error for forensics but do NOT
+      // leak the stderr-style message to the client. The op-level mapFsError
+      // helper already converts common errno codes to 4xx; anything reaching
+      // here is genuinely unexpected.
+      ctx.logger.error(
+        {
+          err,
+          operation: op.name,
+          request_id: requestId,
+        },
+        'validateAsync_unhandled_throw',
+      );
+      return internalProblem(requestId, `${op.name}: validation failed`);
+    }
+  }
+
   let payload: unknown;
   try {
     payload = op.buildPayload(parsed, ectx);

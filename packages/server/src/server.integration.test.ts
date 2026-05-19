@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 26 expected tools via MCP tools/list (Story 12.4 adds 5 Person-editing ops)', async () => {
+  it('lists exactly the 27 expected tools via MCP tools/list (Story 13.4 adds create_attachment)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -115,6 +115,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'attach_portrait_to_person', // Story 12.4
         'attach_to_entity',
         'create_artifact', // Story 4.1
+        'create_attachment', // Story 13.4
         'create_conclusion', // Story 12.4
         'create_evidence',
         'create_note',
@@ -159,6 +160,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'create_evidence',
       'create_note',
       'attach_to_entity',
+      'create_attachment', // Story 13.4 — also a write tool
       'update_conclusion', // Story 2.6 — also a write tool
       'update_source_regions', // Story 3.2 — also a write tool
       'update_source_metadata', // Story 3.4 — also a write tool

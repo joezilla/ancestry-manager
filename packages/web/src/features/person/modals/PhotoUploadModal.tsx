@@ -150,7 +150,9 @@ export function PhotoUploadModal({
       // Review patch (HIGH-P5): persist imagePath across retries.
       if (imagePathRef.current === null && !stagedOpsRef.current.has('upload')) {
         const uploadResult = await uploadAttachment(file, newRequestId());
-        imagePathRef.current = uploadResult.data.image_local_path;
+        // Story 13.3: prefer canonical `local_path` over the optional
+        // back-compat `image_local_path` alias.
+        imagePathRef.current = uploadResult.data.local_path;
         stagedOpsRef.current.add('upload');
       }
       if (primary && !stagedOpsRef.current.has('attach')) {

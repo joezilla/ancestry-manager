@@ -10,10 +10,22 @@ import {
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
+// Story 13.7 review patch — web-side mirror of core's KIND_RULES (the web
+// bundle cannot depend on `@ancestry-manager/core` at runtime; see
+// `attachment-rules.ts` for the rationale and `attachment-rules.test.ts`
+// for the structural parity guard).
 import {
+  KIND_RULES,
+  kindForMime,
+  type AttachmentKind,
+} from './attachment-rules';
+import {
+  attachToEntity,
+  createAttachment,
   createEvidence,
   createSource,
   uploadAttachment,
+  type AttachmentRole,
 } from '../../../api/entities';
 import { newRequestId } from '../../../api';
 import { Icon, PersonPicker, ProblemDetailsDisplay } from '../../../ui';
@@ -46,7 +58,78 @@ import { ModalShell } from './ModalShell';
  *      ReviewQueueTab.
  */
 
-const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
+// Story 13.7 AC #1: <input accept> attribute is derived from KIND_RULES so
+// the modal advertises every supported MIME without a hardcoded duplicate
+// list. Server validates the actual content via magic-byte sniff (Story 13.3).
+const ACCEPT_ATTR = Object.values(KIND_RULES)
+  .flatMap((r) => r.mimes)
+  .join(',');
+
+// Story 13.7 AC #4: role assigned by attach_to_entity for a Source target,
+// keyed by the detected file kind. Source's allowlist (Story 13.5):
+// primary_scan / supporting_scan / transcript / audio_clip / video_clip /
+// gedcom_export / other.
+const ROLE_FOR_SOURCE: Record<AttachmentKind, AttachmentRole> = {
+  img: 'primary_scan',
+  doc: 'primary_scan',
+  audio: 'audio_clip',
+  video: 'video_clip',
+  text: 'transcript',
+  gedcom: 'gedcom_export',
+  bin: 'other',
+};
+
+// Story 13.7 AC #2: kind-specific icon for the non-image filename preview.
+const ICON_FOR_KIND: Record<AttachmentKind, string> = {
+  img: 'photo', // unused (img uses dataUrl preview), kept for completeness
+  doc: 'picture_as_pdf',
+  audio: 'audiotrack',
+  video: 'videocam',
+  text: 'description',
+  gedcom: 'style',
+  bin: 'insert_drive_file',
+};
+
+const KIND_LABEL: Record<AttachmentKind, string> = {
+  img: 'image',
+  doc: 'PDF / document',
+  audio: 'audio',
+  video: 'video',
+  text: 'text / transcript',
+  gedcom: 'GEDCOM',
+  bin: 'binary',
+};
+
+// Review patch (P15): drag-dropped .ged / .txt / .md files often arrive with
+// `file.type === ''` because browsers don't register vendor-specific MIMEs by
+// default. Derive an extension → kind map from KIND_RULES.exts so the
+// fallback chain is MIME → extension → 'bin' instead of MIME → 'bin'.
+const KIND_FOR_EXT: Record<string, AttachmentKind> = Object.fromEntries(
+  (Object.entries(KIND_RULES) as Array<[AttachmentKind, (typeof KIND_RULES)[AttachmentKind]]>)
+    .flatMap(([kind, rule]) => rule.exts.map((ext) => [ext.toLowerCase(), kind])),
+);
+
+function kindForExt(name: string): AttachmentKind | null {
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  const ext = name.slice(dot).toLowerCase();
+  return KIND_FOR_EXT[ext] ?? null;
+}
+
+/** Story 13.7 AC #4: detect AttachmentKind from a browser File. */
+function kindForFile(file: File): AttachmentKind {
+  if (file.type) {
+    const k = kindForMime(file.type);
+    if (k) return k;
+  }
+  // Browser couldn't (or didn't bother to) determine a type — fall back to
+  // extension-based detection so drag-dropped .ged / .txt / .md / .pdf files
+  // get the correct kind, cap, and preview label. Server's magic-byte sniff
+  // still has final say.
+  const fromExt = kindForExt(file.name);
+  if (fromExt) return fromExt;
+  return 'bin';
+}
 
 interface SourceKindOption {
   id: string;
@@ -84,6 +167,9 @@ export function SourceUploadModal({
 
   const [step, setStep] = useState<1 | 2>(1);
   const [file, setFile] = useState<File | null>(null);
+  // Review patch (P4): cache the detected kind in state instead of calling
+  // `kindForFile(file)` three times per render. Set during `handleFile`.
+  const [detectedKind, setDetectedKind] = useState<AttachmentKind | null>(null);
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [collection, setCollection] = useState('');
@@ -103,17 +189,51 @@ export function SourceUploadModal({
   // Review patch (HIGH-P5/P6): idempotency tracking — persist sourceId,
   // imagePath, per-op success across retries so partial-failure retry
   // doesn't duplicate upload/source/evidence ops.
+  // Story 13.7 AC #9: extended set covers the chained pipeline:
+  // 'upload' | 'createAttachment' | 'createSource' | 'attachToEntity' | 'createEvidence'.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const sourceIdRef = useRef<string | null>(null);
   const imagePathRef = useRef<string | null>(null);
+  // Story 13.7 AC #4 + AC #9: persist upload-response fields across retries.
+  const attachmentIdRef = useRef<string | null>(null);
+  const uploadKindRef = useRef<AttachmentKind | null>(null);
+  const uploadMimeRef = useRef<string | null>(null);
+  const uploadShaRef = useRef<string | null>(null);
+  const uploadSizeRef = useRef<number | null>(null);
+  const uploadOriginalFilenameRef = useRef<string | null>(null);
+  const batchIdRef = useRef<string | null>(null);
+  // Story 13.7 AC #6: AbortController for in-flight upload cancellation.
+  const abortControllerRef = useRef<AbortController | null>(null);
   const latestReadRef = useRef(0);
   useEffect(() => () => {
     latestReadRef.current = -1;
   }, []);
 
+  // Review patch (P3): when the user replaces or removes the selected file,
+  // all upload-pipeline refs must be cleared and the matching `stagedOpsRef`
+  // entries dropped — otherwise a retry-after-partial-failure stages the new
+  // file under the OLD upload's attachment_id / kind / path / sha. Source IDs
+  // and batch IDs are also cleared so the new file gets a fresh chain.
+  const clearUploadRefs = useCallback(() => {
+    stagedOpsRef.current.delete('upload');
+    stagedOpsRef.current.delete('createAttachment');
+    stagedOpsRef.current.delete('createSource');
+    stagedOpsRef.current.delete('attachToEntity');
+    sourceIdRef.current = null;
+    imagePathRef.current = null;
+    attachmentIdRef.current = null;
+    uploadKindRef.current = null;
+    uploadMimeRef.current = null;
+    uploadShaRef.current = null;
+    uploadSizeRef.current = null;
+    uploadOriginalFilenameRef.current = null;
+    batchIdRef.current = null;
+  }, []);
+
   const reset = useCallback(() => {
     setStep(1);
     setFile(null);
+    setDetectedKind(null);
     setDataUrl(null);
     setTitle('');
     setCollection('');
@@ -130,12 +250,18 @@ export function SourceUploadModal({
     setSubmitError(null);
     setDragOver(false);
     stagedOpsRef.current = new Set();
-    sourceIdRef.current = null;
-    imagePathRef.current = null;
-  }, [focalPersonId]);
+    clearUploadRefs();
+    abortControllerRef.current = null;
+  }, [focalPersonId, clearUploadRefs]);
 
+  // Story 13.7 AC #6: closing the modal during an in-flight upload aborts the
+  // request. Previously, closing was BLOCKED while `submitting` — that left
+  // the user stuck waiting on slow uploads with no escape. The new behavior
+  // lets them cancel; the AbortController unwinds the fetch.
   const handleClose = useCallback(() => {
-    if (submitting) return;
+    if (submitting && abortControllerRef.current !== null) {
+      abortControllerRef.current.abort();
+    }
     reset();
     onClose();
   }, [submitting, reset, onClose]);
@@ -143,20 +269,36 @@ export function SourceUploadModal({
   const handleFile = useCallback(
     (next: File | undefined | null) => {
       if (!next) return;
-      if (next.size > MAX_SOURCE_BYTES) {
+      // Story 13.7 AC #10: per-kind upload cap. Sniff the kind from MIME (or
+      // filename extension when MIME is empty), check size against that
+      // kind's `KIND_RULES.hard_max`. Server re-enforces; this is fail-fast
+      // before bytes go on the wire.
+      const nextKind = kindForFile(next);
+      const perKindMax = KIND_RULES[nextKind].hard_max;
+      if (next.size > perKindMax) {
+        // KIND_RULES uses MiB (1024*1024), so display MiB to match the
+        // underlying constant (100 MB cap displays as "100 MB", not "105 MB").
+        const mb = (perKindMax / (1024 * 1024)).toFixed(0);
         setValidationError(
-          'That file is over 50 MB. Try compressing or splitting into parts.',
+          `That file is over the ${mb} MB cap for ${KIND_LABEL[nextKind]} uploads. Try compressing or splitting into parts.`,
         );
+        // Review patch (P10): clear the input value so re-selecting the same
+        // file (after the user shrinks / replaces it) re-fires `onChange`.
+        if (inputRef.current) inputRef.current.value = '';
         return;
       }
       setValidationError(null);
+      // Review patch (P3): a new file invalidates the previous upload's
+      // pipeline. Drop the old refs + stagedOps so Step 1 re-uploads.
+      clearUploadRefs();
       setFile(next);
+      setDetectedKind(nextKind);
       // Best-effort: prefill title from filename.
       if (!title) {
         const guess = next.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         setTitle(guess.charAt(0).toUpperCase() + guess.slice(1));
       }
-      if (next.type.startsWith('image/')) {
+      if (nextKind === 'img') {
         const readId = ++latestReadRef.current;
         const reader = new FileReader();
         reader.onload = (e) => {
@@ -169,7 +311,7 @@ export function SourceUploadModal({
         setDataUrl(null);
       }
     },
-    [title],
+    [title, clearUploadRefs],
   );
 
   const handleDrop = useCallback(
@@ -184,36 +326,122 @@ export function SourceUploadModal({
   const canContinue = title.trim().length > 0;
 
   async function handleSave() {
+    // Review patch (P2): assign the AbortController BEFORE flipping
+    // `submitting` so handleClose never observes `submitting === true` with a
+    // null controller ref. Trivial reorder; closes the only "tiny" race we
+    // could construct between the two setters.
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // Review patch (HIGH-P5/P6): persist imagePath + sourceId across
-      // retries; skip already-staged ops.
-      if (file && imagePathRef.current === null && !stagedOpsRef.current.has('upload')) {
-        const uploadResult = await uploadAttachment(file, newRequestId());
-        imagePathRef.current = uploadResult.data.image_local_path;
+      // Story 13.7 AC #4 — mint a stable batch_id at submit start so all
+      // chained staged writes share it. Held in a ref for retry idempotency.
+      if (batchIdRef.current === null) {
+        batchIdRef.current = ulid(); // BATCH_ID_PATTERN accepts any 1-100 alnum
+      }
+      const batchId = batchIdRef.current;
+
+      // Story 13.7 AC #4 Step 1 — uploadAttachment (binary side-channel; not
+      // a staged write but the binary write requires the batch_id so
+      // downstream chained staged writes can claim the same batch).
+      if (
+        file &&
+        attachmentIdRef.current === null &&
+        !stagedOpsRef.current.has('upload')
+      ) {
+        const uploadResult = await uploadAttachment(
+          file,
+          newRequestId(),
+          batchId,
+          controller.signal,
+        );
+        attachmentIdRef.current = uploadResult.data.attachment_id;
+        uploadKindRef.current = uploadResult.data.kind;
+        uploadMimeRef.current = uploadResult.data.mime;
+        uploadShaRef.current = uploadResult.data.sha256;
+        uploadSizeRef.current = uploadResult.data.size_bytes;
+        uploadOriginalFilenameRef.current = uploadResult.data.original_filename;
+        imagePathRef.current = uploadResult.data.local_path;
         stagedOpsRef.current.add('upload');
       }
+
+      // Mint S-<ULID> client-side; create_source accepts source_id
+      // (Story 12.7 review HIGH patch).
       if (sourceIdRef.current === null) {
-        // Mint S-<ULID> client-side; create_source now accepts source_id
-        // (Story 12.7 review HIGH patch — extends entities.ts +
-        // create-source.ts server-side). The chained createEvidence's
-        // target_source_id references this same id, fixing the orphan
-        // evidence Pitfall 5 in spec.
         sourceIdRef.current = `S-${ulid()}`;
       }
       const sourceId = sourceIdRef.current;
+
+      // Story 13.7 AC #4 Step 2 — createAttachment (staged write).
+      if (
+        file &&
+        attachmentIdRef.current !== null &&
+        !stagedOpsRef.current.has('createAttachment')
+      ) {
+        await createAttachment(
+          {
+            attachment_id: attachmentIdRef.current,
+            kind: uploadKindRef.current!,
+            mime: uploadMimeRef.current!,
+            local_path: imagePathRef.current!,
+            sha256: uploadShaRef.current!,
+            size_bytes: uploadSizeRef.current!,
+            ...(uploadOriginalFilenameRef.current !== null
+              ? { original_filename: uploadOriginalFilenameRef.current }
+              : {}),
+            _batch_id: batchId,
+          },
+          newRequestId(),
+          controller.signal,
+        );
+        stagedOpsRef.current.add('createAttachment');
+      }
+
+      // Story 13.7 AC #4 Step 3 — createSource. For img kinds we also set
+      // `image_local_path` for back-compat with EvidencePeek's existing
+      // reader (Story 14.x migrates EvidencePeek to consume attachments[]).
+      // Dual-population triggers a dual-write WARNING (not error) per
+      // Story 13.1's dual-write-check; that's accepted during the migration.
       if (!stagedOpsRef.current.has('createSource')) {
+        const includeLegacyImagePath =
+          uploadKindRef.current === 'img' && imagePathRef.current !== null;
         const sourceArgs: Parameters<typeof createSource>[0] = {
           title: title.trim(),
           source_type: kind,
           source_id: sourceId,
-          ...(imagePathRef.current !== null ? { image_local_path: imagePathRef.current } : {}),
+          ...(includeLegacyImagePath
+            ? { image_local_path: imagePathRef.current! }
+            : {}),
           ...(repo.trim() ? { author: repo.trim() } : {}),
         };
         await createSource(sourceArgs, newRequestId());
         stagedOpsRef.current.add('createSource');
       }
+
+      // Story 13.7 AC #4 Step 4 — attachToEntity binds the Attachment to
+      // the Source's attachments[] frontmatter array. Skipped when no
+      // file was uploaded (Source-only flow).
+      if (
+        attachmentIdRef.current !== null &&
+        uploadKindRef.current !== null &&
+        !stagedOpsRef.current.has('attachToEntity')
+      ) {
+        await attachToEntity(
+          {
+            target_entity: sourceId,
+            attachment_id: attachmentIdRef.current,
+            role: ROLE_FOR_SOURCE[uploadKindRef.current],
+            _batch_id: batchId,
+          },
+          newRequestId(),
+          controller.signal,
+        );
+        stagedOpsRef.current.add('attachToEntity');
+      }
+
+      // Step 5 (existing) — optional createEvidence. Not part of the
+      // chained pipeline; uses its own request_id and no batch_id.
       if (evStatement.trim().length > 0 && !stagedOpsRef.current.has('createEvidence')) {
         await createEvidence(
           {
@@ -236,6 +464,21 @@ export function SourceUploadModal({
       reset();
       onClose();
     } catch (err) {
+      // Story 13.7 AC #6: if the upload/chain was aborted (typically via
+      // handleClose), swallow the rejection silently. Detect by either error
+      // name OR the controller's `signal.aborted` flag — `apiPost` may wrap
+      // the native AbortError in an `ApiError`, so a `DOMException` check
+      // alone is too narrow (review patch P6). Either way, reset `submitting`
+      // explicitly so the modal isn't stuck spinning if the abort came from
+      // somewhere other than handleClose (e.g., a programmatic cancel)
+      // (review patch P4).
+      const isAbort =
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (isAbort) {
+        setSubmitting(false);
+        return;
+      }
       setSubmitError(err);
       setSubmitting(false);
     }
@@ -266,11 +509,11 @@ export function SourceUploadModal({
               ← Back
             </Button>
           )}
-          <Button
-            onClick={handleClose}
-            disabled={submitting}
-            data-testid="source-upload-cancel"
-          >
+          {/* Review patch (P6 sibling): Cancel is intentionally NOT disabled
+              during submit. handleClose aborts the in-flight upload via the
+              AbortController so the user can escape a slow multi-format
+              upload (audio / video / large PDF) without being blocked. */}
+          <Button onClick={handleClose} data-testid="source-upload-cancel">
             Cancel
           </Button>
           {step === 1 ? (
@@ -385,7 +628,7 @@ export function SourceUploadModal({
                 Choose a file
               </Button>
               <Typography variant="caption" sx={{ color: 'var(--fg-3)', fontSize: 11 }}>
-                JPG, PNG, PDF, TIFF · up to 50 MB · multi-page scans welcome
+                Images, PDFs, audio, video, transcripts, GEDCOM · per-kind size caps · multi-page scans welcome
               </Typography>
             </Box>
           ) : (
@@ -422,12 +665,18 @@ export function SourceUploadModal({
                     sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  <Icon
-                    name={file.type.includes('pdf') ? 'picture_as_pdf' : 'description'}
-                  />
+                  // Story 13.7 AC #2: non-image preview icon picked from the
+                  // detected AttachmentKind (PDF → picture_as_pdf, audio →
+                  // audiotrack, …). `detectedKind` is set during handleFile
+                  // (review patch P4 — cached in state instead of recomputing).
+                  <Icon name={ICON_FOR_KIND[detectedKind ?? 'bin']} />
                 )}
               </Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Box
+                sx={{ flex: 1, minWidth: 0 }}
+                data-testid="source-upload-file-preview"
+                data-kind={detectedKind ?? 'bin'}
+              >
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {file.name}
                 </Typography>
@@ -435,7 +684,8 @@ export function SourceUploadModal({
                   variant="caption"
                   sx={{ color: 'var(--fg-3)', fontFamily: 'var(--font-mono)' }}
                 >
-                  {sizeKB.toLocaleString()} KB · {file.type || 'unknown'}
+                  {sizeKB.toLocaleString()} KB · {KIND_LABEL[detectedKind ?? 'bin']}
+                  {file.type ? ` · ${file.type}` : ''}
                 </Typography>
               </Box>
               <Button
@@ -448,8 +698,15 @@ export function SourceUploadModal({
               <IconButton
                 size="small"
                 onClick={() => {
+                  // Review patch (P3 + P10): wipe upload-pipeline refs AND
+                  // clear the input value so re-selecting the same file
+                  // fires a fresh `onChange` event.
                   setFile(null);
+                  setDetectedKind(null);
                   setDataUrl(null);
+                  setValidationError(null);
+                  clearUploadRefs();
+                  if (inputRef.current) inputRef.current.value = '';
                 }}
                 aria-label="Remove file"
               >
@@ -713,7 +970,7 @@ export function SourceUploadModal({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,application/pdf,.tiff"
+        accept={ACCEPT_ATTR}
         style={{ display: 'none' }}
         data-testid="source-upload-file-input"
         onChange={(e) => handleFile(e.target.files?.[0])}

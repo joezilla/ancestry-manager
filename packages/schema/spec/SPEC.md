@@ -395,6 +395,60 @@ External implementations are welcome and encouraged. Compatible implementations 
 
 MCP tool input/output JSON Schemas are deferred to Stories 1.9 and 7.x (when the tool surface is implemented) and will live in `json-schema/mcp-tools/`.
 
+### `attach_to_entity` — post-Story-13.5 shape
+
+Story 13.5 refines the `attach_to_entity` MCP write tool from its v0.1 inline-binary shape to a stable-ID reference shape. The tool now binds an existing Attachment entity (registered via Story 13.4's `create_attachment`) to a parent entity by ID:
+
+```jsonc
+// MCP tool input (additionalProperties: false)
+{
+  "target_entity": "P-01HX5K3J9P0E2VKQ8M2NWNZA0X",
+  "attachment_id": "AT-01HX5K3J9P0E2VKQ8M2NWNZA5T",
+  "role": "portrait",           // optional, AttachmentRole enum
+  "caption": "Cropped headshot", // optional, ≤500 chars, no NUL/control/Unicode-format chars
+  "_provenance": { "model": "...", "version": "...", "prompt_template_id": "..." },
+  "_batch_id": "..."             // optional, Story 13.6
+}
+```
+
+**Role correlation by target type** (enforced by the operation, not the schema):
+
+| Target type | Allowed roles |
+|---|---|
+| Person   | `portrait`, `primary_scan`, `supporting_scan`, `other` |
+| Source   | `primary_scan`, `supporting_scan`, `transcript`, `audio_clip`, `video_clip`, `gedcom_export`, `other` |
+| Artifact | `primary_scan`, `supporting_scan`, `other` |
+| Event    | `primary_scan`, `supporting_scan`, `other` |
+| Place    | `primary_scan`, `supporting_scan`, `other` |
+
+**Apply behavior**: the operation mutates the parent entity's frontmatter `attachments[]` array (appends an `AttachmentRef`); the entity body is untouched. Legacy `[[<type>:<id>]]` body references from v0.1 callers stay in place — a future cleanup story may sweep them.
+
+**v0.1 args removed** (callers see Problem Details 400 with redirects): `target_id` → use `target_entity`; `attachment_kind` (free-string label) → use `role` (enum); inline `attachment` (binary bytes in MCP) → use the two-step pattern (`POST /api/upload_attachment` + `create_attachment` + `attach_to_entity`).
+
+### `_batch_id` chaining (post-Story-13.6)
+
+The full attachment flow is three steps, optionally grouped under a single `_batch_id`:
+
+```
+1. POST /api/upload_attachment (HTTP, multipart)
+   form fields: file=<binary>, _batch_id=<ULID>?  ← optional
+   response: { attachment_id, sha256, kind, mime, size_bytes, local_path, batch_id, ... }
+
+2. MCP create_attachment
+   args: { attachment_id, kind, mime, local_path, sha256, size_bytes, ..., _batch_id, _provenance }
+   stages: attachment-records/AT-<ULID>.md  (proposed)
+
+3. MCP attach_to_entity
+   args: { target_entity, attachment_id, role?, caption?, _batch_id, _provenance }
+   stages: target entity's attachments[] gain a new entry  (proposed)
+```
+
+When all three carry the same `_batch_id`:
+- **`attach_to_entity.validateAsync`** accepts the chained `attachment_id` even though it doesn't yet exist in the canonical store, by detecting a sibling `create_attachment` proposal with `status: proposed` in the same batch.
+- **bulk-approve** of the batch applies `create_attachment` before `attach_to_entity` regardless of `staged_request_ids` order (within-batch operation-priority sort).
+- **bulk-reject** of the batch deletes the orphaned binary at `attachments/<kind>/<filename>` (best-effort; ENOENT logged as `binary_unlinked: "missing"`, other errors as `false`).
+- **Partial reject** (e.g. rejecting the `create_attachment` while leaving `attach_to_entity` `proposed`) is permitted but the server logs `partial_reject_orphan_risk` at `warn` so operators can audit. UI confirmation prompts for partial rejects belong to a future review-queue surface (Story 7.x extension).
+
 ---
 
 ## 16. Open Questions

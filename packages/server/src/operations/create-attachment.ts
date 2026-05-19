@@ -1,0 +1,699 @@
+/**
+ * Story 13.4 — `create_attachment` operation.
+ *
+ * Staged-write operation that registers an already-uploaded binary (Story
+ * 13.3's `POST /api/upload_attachment`) as a first-class Attachment entity
+ * (`attachment-records/AT-<ULID>.md`). The AI peer's expected flow:
+ *
+ *   1. HTTP side-channel: upload the binary → receives
+ *      `{attachment_id, sha256, kind, mime, local_path, size_bytes, ...}`.
+ *   2. MCP: call `create_attachment` with those fields verbatim.
+ *   3. (Story 13.6) atomic `_batch_id` chain to `attach_to_entity` so the
+ *      review queue can bulk-approve/reject the upload + attachment-creation
+ *      + parent-entity binding as one logical operation.
+ *
+ * Story 13.4 stays narrowly scoped: it does NOT implement the chained
+ * `attach_to_entity` write referenced in the epic's AC. If a caller passes
+ * `target_entity` or `role`, the operation rejects with 400 and points at
+ * Story 13.6 (see AC #11 in the story spec).
+ *
+ * Validation layers (parseArgs → validateAsync):
+ *   - parseArgs: shape, regex patterns, cross-table consistency between
+ *     `kind` and `mime` (via `KIND_RULES`), `kind` and `local_path`
+ *     directory, `kind` and extension. Lexical containment defense.
+ *   - validateAsync: file at `local_path` exists; `size_bytes` matches
+ *     `stat().size`; declared `sha256` matches a stream-hashed digest of
+ *     the on-disk content. SHA verification is streamed (does not
+ *     `readFileSync`) so a 500 MB video doesn't pin the event loop.
+ *
+ * On approve, `apply()` calls `tx.writeEntity('attachment', ...)` so the
+ * canonical-store write path + git commit + index update + schema
+ * validation all run through the existing `withTransaction` infrastructure.
+ */
+
+import { lstat, open, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import {
+  KIND_RULES,
+  getEntityRow,
+  isAllowedExt,
+  isAllowedMime,
+  isAttachmentKind,
+  newFrontmatterBase,
+  type AttachmentKind,
+  type TransactionContext,
+} from '@ancestry-manager/core';
+import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
+import type { ServerContext } from '../context.js';
+import type { JsonSchemaFragment, OperationDefinition } from './types.js';
+
+const AT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const LOCAL_PATH_PATTERN =
+  /^attachments\/(img|doc|audio|video|text|gedcom|bin)\/[A-Za-z0-9._-]+\.[A-Za-z0-9]+$/;
+const ORIGINAL_FILENAME_MAX_LENGTH = 255;
+// Story 13.4 review P7: extend rejection to Unicode format/control category code points
+// (catches RTL override U+202E, ZWJ U+200D, bidi formatting, etc.) in addition to ASCII controls.
+const UNSAFE_FILENAME_CHARS_PATTERN = /[\p{C}]/u;
+// Story 13.4 review P11: reject hidden-dotfile basenames (e.g. `.hidden.png`, `..png`).
+const HIDDEN_DOTFILE_PATTERN = /^\./;
+
+/** Per-kind correlation rules for optional metadata fields (Story 13.4 review P5). */
+const KIND_PAGE_COUNT_VALID: ReadonlySet<AttachmentKind> = new Set(['doc']);
+const KIND_DURATION_VALID: ReadonlySet<AttachmentKind> = new Set(['audio', 'video']);
+const KIND_DIMENSIONS_VALID: ReadonlySet<AttachmentKind> = new Set(['img', 'video']);
+
+/**
+ * Canonicalize a MIME string before storage (Story 13.4 review P6). Strips
+ * RFC 6838 parameters (`; charset=…`), trims whitespace, and lowercases.
+ * Story 13.3's upload route emits canonical MIMEs already; this normalizes
+ * hand-crafted MCP-tool calls that might forward a `Content-Type` header
+ * value verbatim.
+ */
+function canonicalizeMime(mime: string): string {
+  return mime.split(';', 1)[0]!.trim().toLowerCase();
+}
+
+export interface CreateAttachmentArgs {
+  attachment_id: string;
+  kind: AttachmentKind;
+  mime: string;
+  local_path: string;
+  sha256: string;
+  size_bytes: number;
+  original_filename?: string;
+  page_count?: number;
+  duration_seconds?: number;
+  width_px?: number;
+  height_px?: number;
+  extracted_text_sha256?: string;
+}
+
+export interface CreateAttachmentPayload extends CreateAttachmentArgs {
+  created_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+  created_at: string;
+}
+
+const argsSchema: JsonSchemaFragment = {
+  type: 'object',
+  properties: {
+    attachment_id: { type: 'string', pattern: AT_ID_PATTERN.source },
+    kind: { type: 'string', enum: ['img', 'doc', 'audio', 'video', 'text', 'gedcom', 'bin'] },
+    mime: { type: 'string', minLength: 1 },
+    local_path: { type: 'string', pattern: LOCAL_PATH_PATTERN.source },
+    sha256: { type: 'string', pattern: SHA256_PATTERN.source },
+    size_bytes: { type: 'integer', minimum: 1 },
+    original_filename: {
+      type: 'string',
+      maxLength: ORIGINAL_FILENAME_MAX_LENGTH,
+    },
+    page_count: { type: 'integer', minimum: 1 },
+    duration_seconds: { type: 'number', minimum: 0 },
+    width_px: { type: 'integer', minimum: 1 },
+    height_px: { type: 'integer', minimum: 1 },
+    extracted_text_sha256: { type: 'string', pattern: SHA256_PATTERN.source },
+  },
+  required: ['attachment_id', 'kind', 'mime', 'local_path', 'sha256', 'size_bytes'],
+  additionalProperties: false,
+};
+
+/**
+ * Stream-hash a file's content and return the hex SHA-256 digest. Streamed
+ * so very large attachments (videos) don't pin the event loop.
+ *
+ * Used at TWO points in the lifecycle:
+ *   - `validateAsync` (propose time, via fd reuse for the in-validate race)
+ *   - `apply` (approve time, to close the propose→approve TOCTOU window)
+ *
+ * Story 13.4 review D1+P13.
+ */
+async function computeFileSha256(absPath: string): Promise<string> {
+  const fh = await open(absPath, 'r');
+  try {
+    const hash = createHash('sha256');
+    await pipeline(fh.createReadStream({ autoClose: false }), hash);
+    return hash.digest('hex');
+  } finally {
+    try {
+      await fh.close();
+    } catch {
+      // ignore — best-effort handle release
+    }
+  }
+}
+
+/**
+ * Story 13.4 review P8: map common filesystem errno codes to 4xx Problem
+ * Details instead of letting them surface as 500 with raw stderr-style
+ * messages. Anything not in the allowlist re-throws so `stageOperation`'s
+ * catch can convert it to `internalProblem` (which logs but does not leak).
+ */
+function mapFsError(
+  err: NodeJS.ErrnoException,
+  ectx: {
+    ctx: ServerContext;
+    requestId: string;
+    provenance: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+  },
+): ProblemDetails {
+  const code = err.code;
+  const knownCodes: ReadonlySet<string> = new Set([
+    'EACCES',
+    'EPERM',
+    'EMFILE',
+    'ENFILE',
+    'EIO',
+    'ENAMETOOLONG',
+    'EISDIR',
+    'ENOTDIR',
+    'ELOOP',
+  ]);
+  ectx.ctx.logger.warn(
+    {
+      request_id: ectx.requestId,
+      errno_code: code,
+      raw_message: err.message,
+      provenance: provenanceLogString(ectx.provenance),
+    },
+    'create_attachment_validate_failed: fs_error',
+  );
+  if (code !== undefined && knownCodes.has(code)) {
+    return problem({
+      type: ERROR_TYPES.validation,
+      title: 'Attachment binary unreadable',
+      status: 400,
+      detail: `create_attachment: filesystem rejected the read (${code}). Verify the binary at local_path is readable and not a directory or special file.`,
+      requestId: ectx.requestId,
+    });
+  }
+  // Unknown errno — let stageOperation's catch convert to internalProblem.
+  throw err;
+}
+
+/** Pino-friendly provenance string for log lines (avoids dumping the full envelope). */
+function provenanceLogString(p: {
+  kind: 'agent';
+  model: string;
+  version: string;
+  prompt_template_id: string;
+}): string {
+  return `agent:${p.model}@${p.version}/${p.prompt_template_id}`;
+}
+
+export const createAttachmentOperation: OperationDefinition<
+  CreateAttachmentArgs,
+  CreateAttachmentPayload
+> = {
+  name: 'create_attachment',
+  description:
+    'Story 13.4 — Register an already-uploaded binary as a first-class Attachment entity. Pair with `POST /api/upload_attachment` (HTTP side-channel for the binary). `target_entity` chaining lands in Story 13.6.',
+  argsSchema,
+
+  parseArgs(input, requestId): CreateAttachmentArgs | ProblemDetails {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return validationProblem(requestId, 'create_attachment: args must be an object');
+    }
+    const v = input as Record<string, unknown>;
+
+    // Story 13.4 AC #11 + review P10: forward-compat — reject target_entity
+    // and role with stable language (no Story-number leakage into API surface).
+    if (v.target_entity !== undefined) {
+      return validationProblem(
+        requestId,
+        'create_attachment: target_entity chaining is not supported in this release. Call create_attachment, then attach_to_entity separately.',
+      );
+    }
+    if (v.role !== undefined) {
+      return validationProblem(
+        requestId,
+        'create_attachment: role belongs to attach_to_entity, not create_attachment. Pass `role` when calling attach_to_entity.',
+      );
+    }
+
+    // Required: attachment_id
+    if (typeof v.attachment_id !== 'string' || !AT_ID_PATTERN.test(v.attachment_id)) {
+      return validationProblem(
+        requestId,
+        'create_attachment: attachment_id must match AT-<ULID> (the value returned by POST /api/upload_attachment)',
+      );
+    }
+    // Required: kind
+    if (typeof v.kind !== 'string' || !isAttachmentKind(v.kind)) {
+      return validationProblem(
+        requestId,
+        "create_attachment: kind must be one of 'img', 'doc', 'audio', 'video', 'text', 'gedcom', 'bin'",
+      );
+    }
+    const kind = v.kind;
+    // Required: mime
+    if (typeof v.mime !== 'string' || v.mime.length === 0) {
+      return validationProblem(
+        requestId,
+        'create_attachment: mime must be a non-empty string',
+      );
+    }
+    if (!isAllowedMime(kind, v.mime)) {
+      return validationProblem(
+        requestId,
+        `create_attachment: mime '${v.mime}' is not in the allowlist for kind '${kind}' (KIND_RULES.${kind}.mimes)`,
+      );
+    }
+    // Story 13.4 review P6: canonicalize mime before storage.
+    const canonicalMime = canonicalizeMime(v.mime);
+    // Required: local_path
+    if (typeof v.local_path !== 'string' || !LOCAL_PATH_PATTERN.test(v.local_path)) {
+      return validationProblem(
+        requestId,
+        "create_attachment: local_path must match 'attachments/<kind>/<basename>.<ext>' with kind in {img,doc,audio,video,text,gedcom,bin}",
+      );
+    }
+    const local_path = v.local_path;
+    // local_path's directory segment must match the declared kind.
+    const expectedDirPrefix = `attachments/${kind}/`;
+    if (!local_path.startsWith(expectedDirPrefix)) {
+      return validationProblem(
+        requestId,
+        `create_attachment: local_path directory '${local_path.split('/').slice(0, 2).join('/')}/' does not match declared kind '${kind}' (expected '${expectedDirPrefix}')`,
+      );
+    }
+    // Story 13.4 review P11: reject hidden-dotfile basenames.
+    const basename = path.basename(local_path);
+    if (HIDDEN_DOTFILE_PATTERN.test(basename)) {
+      return validationProblem(
+        requestId,
+        `create_attachment: local_path basename '${basename}' is a hidden dotfile (leading '.'). Hidden files are not permitted as Attachment binaries.`,
+      );
+    }
+    // Extension must be in the kind's allowlist (or kind is 'bin' — accepts any).
+    const ext = path.extname(local_path).toLowerCase();
+    if (!isAllowedExt(kind, ext)) {
+      return validationProblem(
+        requestId,
+        `create_attachment: local_path extension '${ext}' is not in the allowlist for kind '${kind}' (KIND_RULES.${kind}.exts)`,
+      );
+    }
+    // Required: sha256
+    if (typeof v.sha256 !== 'string' || !SHA256_PATTERN.test(v.sha256)) {
+      return validationProblem(
+        requestId,
+        'create_attachment: sha256 must be 64 lowercase hex chars',
+      );
+    }
+    // Required: size_bytes
+    if (
+      typeof v.size_bytes !== 'number' ||
+      !Number.isInteger(v.size_bytes) ||
+      v.size_bytes < 1
+    ) {
+      return validationProblem(
+        requestId,
+        'create_attachment: size_bytes must be a positive integer',
+      );
+    }
+    // Story 13.4 review P2: enforce per-kind hard cap so an AI peer can't
+    // hand-craft args with `size_bytes` above the upload route's ceiling.
+    const hardCap = KIND_RULES[kind].hard_max;
+    if (v.size_bytes > hardCap) {
+      return validationProblem(
+        requestId,
+        `create_attachment: size_bytes=${v.size_bytes} exceeds the ${kind} hard cap of ${hardCap} bytes (KIND_RULES.${kind}.hard_max)`,
+      );
+    }
+
+    const out: CreateAttachmentArgs = {
+      attachment_id: v.attachment_id,
+      kind,
+      mime: canonicalMime,
+      local_path,
+      sha256: v.sha256,
+      size_bytes: v.size_bytes,
+    };
+
+    // Optional: original_filename
+    if (v.original_filename !== undefined) {
+      if (typeof v.original_filename !== 'string') {
+        return validationProblem(
+          requestId,
+          'create_attachment: original_filename must be a string',
+        );
+      }
+      if (v.original_filename.length === 0) {
+        return validationProblem(
+          requestId,
+          'create_attachment: original_filename must be a non-empty string',
+        );
+      }
+      if (v.original_filename.length > ORIGINAL_FILENAME_MAX_LENGTH) {
+        return validationProblem(
+          requestId,
+          `create_attachment: original_filename must be ≤${ORIGINAL_FILENAME_MAX_LENGTH} chars`,
+        );
+      }
+      // Story 13.4 review P7: reject Unicode format/control category code points
+      // (RTL override U+202E, ZWJ U+200D, bidi formatting, etc.) — closes
+      // filename-spoofing surface beyond what an ASCII control-char check covers.
+      if (UNSAFE_FILENAME_CHARS_PATTERN.test(v.original_filename)) {
+        return validationProblem(
+          requestId,
+          'create_attachment: original_filename must not contain NUL, ASCII controls, or Unicode format/control code points (e.g., U+202E RTL override, U+200D ZWJ)',
+        );
+      }
+      out.original_filename = v.original_filename;
+    }
+    // Optional: page_count — only valid for kind: 'doc' (Story 13.4 review P5).
+    if (v.page_count !== undefined) {
+      if (typeof v.page_count !== 'number' || !Number.isInteger(v.page_count) || v.page_count < 1) {
+        return validationProblem(
+          requestId,
+          'create_attachment: page_count must be a positive integer',
+        );
+      }
+      if (!KIND_PAGE_COUNT_VALID.has(kind)) {
+        return validationProblem(
+          requestId,
+          `create_attachment: page_count is only valid for kind 'doc' (got '${kind}')`,
+        );
+      }
+      out.page_count = v.page_count;
+    }
+    // Optional: duration_seconds — only valid for kind: 'audio' or 'video'.
+    if (v.duration_seconds !== undefined) {
+      if (
+        typeof v.duration_seconds !== 'number' ||
+        !Number.isFinite(v.duration_seconds) ||
+        v.duration_seconds < 0
+      ) {
+        return validationProblem(
+          requestId,
+          'create_attachment: duration_seconds must be a non-negative finite number',
+        );
+      }
+      if (!KIND_DURATION_VALID.has(kind)) {
+        return validationProblem(
+          requestId,
+          `create_attachment: duration_seconds is only valid for kinds 'audio' and 'video' (got '${kind}')`,
+        );
+      }
+      out.duration_seconds = v.duration_seconds;
+    }
+    // Optional: width_px — only valid for kind: 'img' or 'video'.
+    if (v.width_px !== undefined) {
+      if (typeof v.width_px !== 'number' || !Number.isInteger(v.width_px) || v.width_px < 1) {
+        return validationProblem(
+          requestId,
+          'create_attachment: width_px must be a positive integer',
+        );
+      }
+      if (!KIND_DIMENSIONS_VALID.has(kind)) {
+        return validationProblem(
+          requestId,
+          `create_attachment: width_px is only valid for kinds 'img' and 'video' (got '${kind}')`,
+        );
+      }
+      out.width_px = v.width_px;
+    }
+    // Optional: height_px — only valid for kind: 'img' or 'video'.
+    if (v.height_px !== undefined) {
+      if (typeof v.height_px !== 'number' || !Number.isInteger(v.height_px) || v.height_px < 1) {
+        return validationProblem(
+          requestId,
+          'create_attachment: height_px must be a positive integer',
+        );
+      }
+      if (!KIND_DIMENSIONS_VALID.has(kind)) {
+        return validationProblem(
+          requestId,
+          `create_attachment: height_px is only valid for kinds 'img' and 'video' (got '${kind}')`,
+        );
+      }
+      out.height_px = v.height_px;
+    }
+    // Optional: extracted_text_sha256
+    if (v.extracted_text_sha256 !== undefined) {
+      if (
+        typeof v.extracted_text_sha256 !== 'string' ||
+        !SHA256_PATTERN.test(v.extracted_text_sha256)
+      ) {
+        return validationProblem(
+          requestId,
+          'create_attachment: extracted_text_sha256 must be 64 lowercase hex chars',
+        );
+      }
+      out.extracted_text_sha256 = v.extracted_text_sha256;
+    }
+
+    return out;
+  },
+
+  async validateAsync(args, ectx): Promise<ProblemDetails | null> {
+    // Story 13.4 review P4: reject caller-supplied AT-ULID collisions with
+    // existing Attachment entities. Catches the case where a peer
+    // verbatim-forwards a stale attachment_id from a previous upload.
+    const existing = getEntityRow(ectx.ctx.index, args.attachment_id);
+    if (existing) {
+      ectx.ctx.logger.warn(
+        {
+          request_id: ectx.requestId,
+          attachment_id: args.attachment_id,
+          provenance: provenanceLogString(ectx.provenance),
+        },
+        'create_attachment_validate_failed: id_collision',
+      );
+      return problem({
+        type: ERROR_TYPES.conflict,
+        title: 'Attachment ID already in use',
+        status: 409,
+        detail: `create_attachment: attachment_id '${args.attachment_id}' already names an existing entity. Mint a fresh upload via POST /api/upload_attachment.`,
+        requestId: ectx.requestId,
+      });
+    }
+
+    // Story 13.4 review P1: resolve realpath on BOTH the data root and the
+    // target path so symlinked subtrees (or a symlinked data_repo_root)
+    // can't bypass the lexical containment check. Then use lstat to detect
+    // any symlink at local_path itself and reject it before stat() would
+    // follow it.
+    let realDataRoot: string;
+    try {
+      realDataRoot = await realpath(ectx.ctx.dataRepoRoot);
+    } catch {
+      realDataRoot = path.resolve(ectx.ctx.dataRepoRoot);
+    }
+    const declaredAbsPath = path.resolve(realDataRoot, args.local_path);
+    const attachmentsRoot =
+      path.join(realDataRoot, 'attachments') + path.sep;
+    if (!declaredAbsPath.startsWith(attachmentsRoot)) {
+      return validationProblem(
+        ectx.requestId,
+        'create_attachment: resolved local_path escapes the attachments/ subtree',
+      );
+    }
+    // Symlink rejection — lstat does NOT follow symlinks.
+    try {
+      const linkStat = await lstat(declaredAbsPath);
+      if (linkStat.isSymbolicLink()) {
+        ectx.ctx.logger.warn(
+          {
+            request_id: ectx.requestId,
+            attachment_id: args.attachment_id,
+            local_path: args.local_path,
+            provenance: provenanceLogString(ectx.provenance),
+          },
+          'create_attachment_validate_failed: symlink_rejected',
+        );
+        return validationProblem(
+          ectx.requestId,
+          `create_attachment: local_path '${args.local_path}' is a symbolic link; symlinks are not permitted as Attachment binaries`,
+        );
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        ectx.ctx.logger.warn(
+          {
+            request_id: ectx.requestId,
+            attachment_id: args.attachment_id,
+            local_path: args.local_path,
+            provenance: provenanceLogString(ectx.provenance),
+          },
+          'create_attachment_validate_failed: file_not_found',
+        );
+        return problem({
+          type: ERROR_TYPES.validation,
+          title: 'Attachment binary not found',
+          status: 400,
+          detail: `create_attachment: no file at '${args.local_path}'. Did POST /api/upload_attachment succeed?`,
+          requestId: ectx.requestId,
+        });
+      }
+      return mapFsError(err as NodeJS.ErrnoException, ectx);
+    }
+
+    // Story 13.4 review P3: open ONCE, then stat-via-fd and stream-hash-via-fd.
+    // Closes the in-validateAsync race where the file could be replaced
+    // between a separate stat() call and createReadStream() open.
+    let fh: import('node:fs/promises').FileHandle | null = null;
+    let actualSha: string;
+    let statsSize: number;
+    try {
+      fh = await open(declaredAbsPath, 'r');
+      const fdStats = await fh.stat();
+      if (!fdStats.isFile()) {
+        return validationProblem(
+          ectx.requestId,
+          `create_attachment: local_path '${args.local_path}' is not a regular file`,
+        );
+      }
+      statsSize = fdStats.size;
+      const hash = createHash('sha256');
+      await pipeline(fh.createReadStream({ autoClose: false }), hash);
+      actualSha = hash.digest('hex');
+    } catch (err) {
+      return mapFsError(err as NodeJS.ErrnoException, ectx);
+    } finally {
+      if (fh !== null) {
+        try {
+          await fh.close();
+        } catch {
+          // ignore — best-effort handle release
+        }
+      }
+    }
+
+    if (statsSize !== args.size_bytes) {
+      ectx.ctx.logger.warn(
+        {
+          request_id: ectx.requestId,
+          attachment_id: args.attachment_id,
+          declared_size: args.size_bytes,
+          actual_size: statsSize,
+          provenance: provenanceLogString(ectx.provenance),
+        },
+        'create_attachment_validate_failed: size_mismatch',
+      );
+      return problem({
+        type: ERROR_TYPES.validation,
+        title: 'size_bytes mismatch',
+        status: 400,
+        detail: `create_attachment: declared size_bytes=${args.size_bytes} but file on disk is ${statsSize} bytes`,
+        requestId: ectx.requestId,
+      });
+    }
+
+    if (actualSha !== args.sha256) {
+      ectx.ctx.logger.warn(
+        {
+          request_id: ectx.requestId,
+          attachment_id: args.attachment_id,
+          declared_sha: args.sha256,
+          actual_sha: actualSha,
+          provenance: provenanceLogString(ectx.provenance),
+        },
+        'create_attachment_validate_failed: sha_mismatch',
+      );
+      return problem({
+        type: ERROR_TYPES.validation,
+        title: 'SHA-256 mismatch',
+        status: 400,
+        detail: `create_attachment: ${args.sha256} declared, ${actualSha} actual`,
+        requestId: ectx.requestId,
+      });
+    }
+    return null;
+  },
+
+  buildPayload(args, ectx): CreateAttachmentPayload {
+    return {
+      attachment_id: args.attachment_id,
+      kind: args.kind,
+      mime: args.mime,
+      local_path: args.local_path,
+      sha256: args.sha256,
+      size_bytes: args.size_bytes,
+      ...(args.original_filename !== undefined
+        ? { original_filename: args.original_filename }
+        : {}),
+      ...(args.page_count !== undefined ? { page_count: args.page_count } : {}),
+      ...(args.duration_seconds !== undefined ? { duration_seconds: args.duration_seconds } : {}),
+      ...(args.width_px !== undefined ? { width_px: args.width_px } : {}),
+      ...(args.height_px !== undefined ? { height_px: args.height_px } : {}),
+      ...(args.extracted_text_sha256 !== undefined
+        ? { extracted_text_sha256: args.extracted_text_sha256 }
+        : {}),
+      created_by: ectx.provenance,
+      created_at: ectx.ctx.now(),
+    };
+  },
+
+  targetEntity(): string | null {
+    // create_attachment creates a new entity; no pre-existing target.
+    return null;
+  },
+
+  async apply(
+    tx: TransactionContext,
+    payload: CreateAttachmentPayload,
+    ctx: ServerContext,
+  ): Promise<void> {
+    // Story 13.4 review D1/P13: re-verify SHA-256 at apply time. Closes the
+    // propose→approve TOCTOU window — the file on disk may have been
+    // replaced, truncated, or symlink-redirected during the (potentially
+    // long) review-queue dwell. Throwing here causes withTransaction to
+    // roll back the canonical-store commit + SQLite update; the staged
+    // write remains in `proposed` so the curator can re-evaluate.
+    const dataRoot = await realpath(ctx.dataRepoRoot).catch(() =>
+      path.resolve(ctx.dataRepoRoot),
+    );
+    const absPath = path.resolve(dataRoot, payload.local_path);
+    // Defense-in-depth: a symlink swap during the review window must not
+    // hash an arbitrary external file. Reject any symlink at apply time
+    // (validateAsync already rejected at propose time; this is the second
+    // check across the TOCTOU window).
+    const linkStat = await lstat(absPath);
+    if (linkStat.isSymbolicLink()) {
+      throw new Error(
+        `create_attachment.apply: local_path '${payload.local_path}' became a symlink between propose and approve; refusing to commit`,
+      );
+    }
+    const actualSha = await computeFileSha256(absPath);
+    if (actualSha !== payload.sha256) {
+      throw new Error(
+        `create_attachment.apply: SHA-256 mismatch — file at '${payload.local_path}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
+      );
+    }
+
+    const fm = newFrontmatterBase({
+      id: payload.attachment_id,
+      type: 'attachment',
+      schemaVersion: 1,
+      now: ctx.now(),
+      by: payload.created_by,
+    });
+    tx.writeEntity('attachment', {
+      frontmatter: {
+        ...fm,
+        kind: payload.kind,
+        mime: payload.mime,
+        local_path: payload.local_path,
+        sha256: payload.sha256,
+        size_bytes: payload.size_bytes,
+        ...(payload.original_filename !== undefined
+          ? { original_filename: payload.original_filename }
+          : {}),
+        ...(payload.page_count !== undefined ? { page_count: payload.page_count } : {}),
+        ...(payload.duration_seconds !== undefined
+          ? { duration_seconds: payload.duration_seconds }
+          : {}),
+        ...(payload.width_px !== undefined ? { width_px: payload.width_px } : {}),
+        ...(payload.height_px !== undefined ? { height_px: payload.height_px } : {}),
+        ...(payload.extracted_text_sha256 !== undefined
+          ? { extracted_text_sha256: payload.extracted_text_sha256 }
+          : {}),
+      },
+      body: '',
+    });
+  },
+};
+

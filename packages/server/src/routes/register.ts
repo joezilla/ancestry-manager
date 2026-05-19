@@ -26,6 +26,8 @@ import { registerUpdatePersonMetadataRoute } from './update-person-metadata.js';
 import { registerCreateConclusionRoute } from './create-conclusion.js';
 import { registerUpdatePersonRelationsRoute } from './update-person-relations.js';
 import { registerAttachPortraitToPersonRoute } from './attach-portrait-to-person.js';
+// Story 13.4 — Attachment-entity creation route.
+import { registerCreateAttachmentRoute } from './create-attachment.js';
 import { registerUpdateStagedPayloadRoute } from './update-staged-payload.js';
 import { registerApproveStagedWriteRoute } from './approve-staged-write.js';
 import { registerRejectStagedWriteRoute } from './reject-staged-write.js';
@@ -85,6 +87,9 @@ export async function registerAllRoutes(
   registerCreateConclusionRoute(app, ctx, registry);
   registerUpdatePersonRelationsRoute(app, ctx, registry);
   registerAttachPortraitToPersonRoute(app, ctx, registry);
+
+  // Story 13.4 — Attachment-entity creation. Pairs with POST /api/upload_attachment.
+  registerCreateAttachmentRoute(app, ctx, registry);
 
   // Story 6.3 — HTTP-only mutation of staged payloads. Not an MCP tool.
   registerUpdateStagedPayloadRoute(app, ctx);

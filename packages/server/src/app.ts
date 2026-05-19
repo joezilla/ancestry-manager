@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
+import { KIND_RULES } from '@ancestry-manager/core';
 import type { ServerContext } from './context.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
@@ -8,8 +9,24 @@ import { registerStaticSpaPlugin } from './plugins/static-spa.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 
-/** Story 6.1 — inbox-attachment upload size cap (50 MiB per file). */
-export const UPLOAD_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+/**
+ * Story 13.3 — multipart plugin-level upload cap.
+ *
+ * Set to the maximum hard_max across all AttachmentKinds in KIND_RULES so
+ * that any kind's largest legitimate file (video at 500 MB) can flow through
+ * the parser. The PER-KIND hard cap is then enforced inside the upload route
+ * after magic-byte detection has classified the upload's kind.
+ */
+export const UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES = Math.max(
+  ...Object.values(KIND_RULES).map((r) => r.hard_max),
+);
+
+/**
+ * @deprecated Story 13.3 replaced the global 50 MiB cap with per-kind
+ * caps sourced from KIND_RULES. Kept as an alias of the plugin-level
+ * ceiling for any test or doc reference that still imports it.
+ */
+export const UPLOAD_ATTACHMENT_MAX_BYTES = UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES;
 
 export interface BuildAppOptions {
   ctx: ServerContext;
@@ -55,14 +72,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerLoggingPlugin(app);
   await registerErrorHandlerPlugin(app);
 
-  // Story 6.1 — multipart parser for `/api/upload_attachment`. Limit to one
-  // file per request; cap each file at UPLOAD_ATTACHMENT_MAX_BYTES. Field
-  // sizes are kept tight too since we don't expect rich form payloads here.
+  // Story 6.1 + 13.3 + 13.6 — multipart parser for `/api/upload_attachment`.
+  // Limit to one file per request; cap each file at UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES
+  // (the maximum across all kinds). Per-kind hard caps are enforced inside
+  // the route after magic-byte detection classifies the upload's kind.
+  // Story 13.6 raises `fields` to 1 so the upload route can accept an optional
+  // `_batch_id` form field alongside the file. `fieldSize` caps the value at
+  // 200 bytes — a ULID is 26 chars; the budget leaves room for future shape
+  // extension while bounding the buffer.
   await app.register(fastifyMultipart, {
     limits: {
-      fileSize: UPLOAD_ATTACHMENT_MAX_BYTES,
+      fileSize: UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES,
       files: 1,
-      fields: 0,
+      fields: 1,
+      fieldSize: 200,
       headerPairs: 32,
     },
   });

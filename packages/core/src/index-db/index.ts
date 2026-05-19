@@ -18,6 +18,7 @@ export {
   clearStagedWrites,
   deleteStagedWriteRow,
   getStagedWriteRow,
+  getStagedWritesByBatchAndOperation,
   upsertStagedWriteRow,
   type StagedWriteRow,
 } from './staged-writes.js';

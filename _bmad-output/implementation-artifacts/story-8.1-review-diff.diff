@@ -1,0 +1,1679 @@
+diff --git a/packages/server/src/routes/search.ts b/packages/server/src/routes/search.ts
+index 71dc1ed..a08fccf 100644
+--- a/packages/server/src/routes/search.ts
++++ b/packages/server/src/routes/search.ts
+@@ -1,7 +1,7 @@
+ import type { FastifyInstance, FastifyRequest } from 'fastify';
+ import { search } from '@ancestry-manager/core';
+ import type { ServerContext } from '../context.js';
+-import { isProblemDetails, validationProblem } from '../problem-details.js';
++import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
+ import { sendProblem } from '../plugins/error-handler.js';
+ 
+ interface SearchInput {
+@@ -9,25 +9,123 @@ interface SearchInput {
+   limit?: number;
+ }
+ 
++const MAX_TEXT_LENGTH = 1024;
++
++/**
++ * Story 8.1 AC1 — parse and validate raw user search input.
++ *
++ * Replaces the prior force-quote behaviour (which broke FTS5 operators per
++ * AC4). The trimmed text is passed straight through to FTS5 so phrase
++ * (`"…"`), boolean (`AND`/`OR`/`NOT`), prefix (`*`), and grouping (`()`)
++ * all work as users expect. The helper only enforces safety floors:
++ * non-empty, no NUL byte, length cap, and an unbalanced-quote degradation
++ * to phrase mode (so a stray `"unclosed` doesn't blow up the FTS5 parser).
++ */
++export function parseSearchQuery(
++  rawText: unknown,
++  requestId: string,
++): { text: string } | ProblemDetails {
++  if (typeof rawText !== 'string' || rawText.length === 0) {
++    return validationProblem(requestId, 'search: text is required (non-empty string)');
++  }
++  if (rawText.includes('\0')) {
++    return validationProblem(requestId, 'search: text must not contain a NUL byte');
++  }
++  if (rawText.length > MAX_TEXT_LENGTH) {
++    return validationProblem(
++      requestId,
++      `search: text must be ${MAX_TEXT_LENGTH} chars or fewer`,
++    );
++  }
++  const trimmed = rawText.trim();
++  if (trimmed.length === 0) {
++    return validationProblem(requestId, 'search: text is required (non-empty string)');
++  }
++
++  // AC1 unbalanced-quote rule: an odd number of unescaped `"` makes FTS5's
++  // parser throw. Rather than reject, degrade to phrase-mode: escape internal
++  // `"` to `""` and wrap the whole string in `"…"`. This treats the malformed
++  // input as a literal phrase match — strictly more permissive than rejecting.
++  const quoteCount = (trimmed.match(/"/g) ?? []).length;
++  if (quoteCount % 2 === 1) {
++    const escaped = trimmed.replace(/"/g, '""');
++    return { text: `"${escaped}"` };
++  }
++
++  return { text: trimmed };
++}
++
++function isFts5SyntaxError(err: unknown): boolean {
++  if (err === null || typeof err !== 'object') return false;
++  const message = (err as { message?: unknown }).message;
++  return typeof message === 'string' && message.startsWith('fts5: ');
++}
++
+ export async function executeSearch(
+   ctx: ServerContext,
+   requestId: string,
+   input: SearchInput,
+-): Promise<{ hits: unknown[] } | ReturnType<typeof validationProblem>> {
+-  if (typeof input.text !== 'string' || input.text.length === 0) {
+-    return validationProblem(requestId, 'search: text is required (non-empty string)');
++): Promise<{ hits: unknown[] } | ProblemDetails> {
++  // Story 8.1 AC19 — logs flow through ctx.logger (not request.log) so tests
++  // can attach a `vi.spyOn(ctx.logger, 'info' | 'warn')` to verify the field
++  // shape. Each line carries `request_id` explicitly, matching the structured-
++  // field discipline used elsewhere in the project.
++  const log = ctx.logger;
++  const inputTextLength = typeof input.text === 'string' ? input.text.length : 0;
++
++  const parsed = parseSearchQuery(input.text, requestId);
++  if (isProblemDetails(parsed)) {
++    log.warn(
++      {
++        msg: 'search_invalid_query',
++        request_id: requestId,
++        text_length: inputTextLength,
++        error_class: 'validation',
++      },
++      'search_invalid_query',
++    );
++    return parsed;
+   }
+   const limit =
+     input.limit !== undefined
+       ? Math.min(Math.max(Number(input.limit) || 50, 1), 500)
+       : 50;
+-  // F9: escape FTS5 operators by wrapping the user text in phrase-match
+-  // quotes. FTS5 inside `"..."` treats the contents as a literal phrase;
+-  // embedded `"` are escaped by doubling. Without this, callers can use
+-  // FTS5 operators (AND/OR/NEAR/*/parens) to alter query semantics or
+-  // crash the engine with malformed grammar.
+-  const escapedText = `"${input.text.replace(/"/g, '""')}"`;
+-  const hits = search(ctx.index, escapedText, { limit });
++
++  const started = performance.now();
++  let hits: unknown[];
++  try {
++    hits = search(ctx.index, parsed.text, { limit });
++  } catch (err) {
++    if (isFts5SyntaxError(err)) {
++      log.warn(
++        {
++          msg: 'search_invalid_query',
++          request_id: requestId,
++          text_length: inputTextLength,
++          error_class: 'fts5_syntax',
++        },
++        'search_invalid_query',
++      );
++      return validationProblem(
++        requestId,
++        'search: invalid FTS5 query syntax — see https://sqlite.org/fts5.html#full_text_query_syntax',
++      );
++    }
++    throw err;
++  }
++
++  const durationMs = performance.now() - started;
++  log.info(
++    {
++      msg: 'search',
++      request_id: requestId,
++      text_length: inputTextLength,
++      hit_count: hits.length,
++      duration_ms: durationMs,
++    },
++    'search',
++  );
++
+   return { hits };
+ }
+ 
+diff --git a/packages/web/src/AppShell.tsx b/packages/web/src/AppShell.tsx
+index e67460b..11a68bc 100644
+--- a/packages/web/src/AppShell.tsx
++++ b/packages/web/src/AppShell.tsx
+@@ -1,6 +1,7 @@
+ import { useState, type ReactNode } from 'react';
+ import { NavLink, Outlet, useLocation } from 'react-router';
+ import { ErrorBoundary } from './ui';
++import { GlobalSearchBar } from './features/search';
+ import {
+   AppBar,
+   Box,
+@@ -120,7 +121,9 @@ export function AppShell() {
+             ancestry_manager
+           </Typography>
+           <Box sx={{ flexGrow: 1 }} />
+-          {/* Right-aligned slot reserved for future user menu / search (post-v0.5). */}
++          <Box sx={{ width: { xs: 180, md: 320 } }}>
++            <GlobalSearchBar />
++          </Box>
+         </Toolbar>
+       </AppBar>
+ 
+diff --git a/packages/web/src/api/index.ts b/packages/web/src/api/index.ts
+index 1ab4334..90cabb7 100644
+--- a/packages/web/src/api/index.ts
++++ b/packages/web/src/api/index.ts
+@@ -6,3 +6,15 @@ export {
+   type ProblemDetails,
+ } from './problem-details';
+ export { ApiError, newRequestId, type RequestId } from './types';
++export {
++  exportGedcom7,
++  type ExportGedcom7Args,
++  type ExportGedcom7Result,
++  type ExportGedcom7EntityCounts,
++} from './export-gedcom-7';
++export {
++  searchEntities,
++  type SearchHit,
++  type SearchHitsResponse,
++  type SearchArgs,
++} from './search';
+diff --git a/packages/web/src/router.test.tsx b/packages/web/src/router.test.tsx
+index 5d984b0..11a44a6 100644
+--- a/packages/web/src/router.test.tsx
++++ b/packages/web/src/router.test.tsx
+@@ -82,6 +82,23 @@ beforeEach(() => {
+       // router resolver test (we just assert the heading renders).
+       return Promise.resolve(jsonResponse({ rows: [], total: 0 }));
+     }
++    if (url.startsWith('/api/search')) {
++      // Story 8.1 — search endpoint mock. Returns a single Person hit so
++      // the SearchResultsView renders a row instead of the empty-state.
++      return Promise.resolve(
++        jsonResponse({
++          hits: [
++            {
++              id: 'P-01HX73ROUTERTEST00000000AB',
++              type: 'person',
++              displayName: 'Router Test Person',
++              snippet: 'Router Test <mark>Person</mark>',
++              rank: -1,
++            },
++          ],
++        }),
++      );
++    }
+     if (url.startsWith('/api/get_staged_write')) {
+       // Story 7.4 — single staged-write detail. Return a minimal valid
+       // shape so the router resolver test's StagedWriteDetailView mounts
+@@ -220,6 +237,24 @@ describe('router', () => {
+     expect(calls.some((u) => u.includes('/api/get_backlinks?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+   });
+ 
++  it('resolves /export → ExportGedcom7View (Story 7.7: h1 "Export GEDCOM 7")', () => {
++    renderAt('/export');
++    expect(screen.getByRole('heading', { level: 1, name: 'Export GEDCOM 7' })).toBeDefined();
++    expect(screen.getByRole('button', { name: 'Export now' })).toBeDefined();
++  });
++
++  it('resolves /search → SearchResultsView (Story 8.1: h1 "Search results for …")', async () => {
++    renderAt('/search?q=john');
++    await screen.findByRole('heading', { level: 1, name: /Search results for/ });
++  });
++
++  it('renders the global search bar in the topbar at / (Story 8.1 AC18)', () => {
++    renderAt('/');
++    // GlobalSearchBar uses MUI TextField with type=search and aria-label=search,
++    // which combine to expose `role="searchbox"`.
++    expect(screen.getByRole('searchbox')).toBeDefined();
++  });
++
+   it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', () => {
+     renderAt('/people/P-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+     const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+diff --git a/packages/web/src/router.tsx b/packages/web/src/router.tsx
+index ac61394..6f14218 100644
+--- a/packages/web/src/router.tsx
++++ b/packages/web/src/router.tsx
+@@ -12,6 +12,8 @@ import ReviewQueue from './routes/review-queue';
+ import ReviewQueueDetail from './routes/review-queue-detail';
+ import Inbox from './routes/inbox';
+ import Disambiguation from './routes/disambiguation';
++import Export from './routes/export';
++import Search from './routes/search';
+ import NotFound from './routes/not-found';
+ 
+ /**
+@@ -38,6 +40,8 @@ const ROUTES: RouteObject[] = [
+       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
+       { path: 'inbox', element: <Inbox /> },
+       { path: 'disambiguation/:slug', element: <Disambiguation /> },
++      { path: 'export', element: <Export /> },
++      { path: 'search', element: <Search /> },
+       { path: '*', element: <NotFound /> },
+     ],
+   },
+diff --git a/packages/server/src/routes/search.test.ts b/packages/server/src/routes/search.test.ts
+new file mode 100644
+index 0000000..d645e61
+--- /dev/null
++++ b/packages/server/src/routes/search.test.ts
+@@ -0,0 +1,369 @@
++import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import pino from 'pino';
++import type { FastifyInstance } from 'fastify';
++import {
++  BatchCommitBuffer,
++  IndexDatabase,
++  SchemaValidator,
++  StagedWritesEventHub,
++  gitInit,
++  initializeDataRepo,
++  newPersonId,
++  rebuildIndex,
++} from '@ancestry-manager/core';
++import { buildApp } from '../app.js';
++import { buildDefaultRegistry } from '../operations/index.js';
++import type { ServerContext } from '../context.js';
++
++/**
++ * Story 8.1 — `POST /api/search` + `GET /api/search` route tests.
++ *
++ * Each test seeds three Person markdown files into an ephemeral data repo,
++ * rebuilds the FTS5 index, and exercises one query case. The bodies are
++ * chosen to exercise phrase, AND/NOT, prefix, and disjoint-result paths
++ * with the smallest possible corpus.
++ */
++
++const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };
++// Crockford-base32 ULIDs (no I, L, O, U). 26 chars exactly so the
++// request-id plugin's ULID_PATTERN accepts them and echoes them back.
++const REQUEST_ID_OTTO = '01HXSEARCHAAAAAAAAAAAAAAAA';
++const REQUEST_ID_JOHN = '01HXSEARCHBBBBBBBBBBBBBBBB';
++const REQUEST_ID_MARIA = '01HXSEARCHCCCCCCCCCCCCCCCC';
++const NUL = String.fromCharCode(0);
++
++async function writePersonFile(
++  dataRoot: string,
++  displayName: string,
++  body: string,
++): Promise<string> {
++  const personId = newPersonId();
++  const peopleDir = path.join(dataRoot, 'people');
++  await mkdir(peopleDir, { recursive: true });
++  // YAML parses unquoted ISO 8601 timestamps as Date objects, which
++  // better-sqlite3 cannot bind. Quote them to keep the value as a string.
++  const md = `---
++id: ${personId}
++type: person
++schema_version: 1
++display_name: ${displayName}
++visibility: private
++created: "2026-05-01T00:00:00.000Z"
++updated: "2026-05-01T00:00:00.000Z"
++created_by:
++  kind: human
++updated_by:
++  kind: human
++---
++
++${body}
++`;
++  await writeFile(path.join(peopleDir, `${personId}.md`), md, 'utf8');
++  return personId;
++}
++
++interface Seeded {
++  app: FastifyInstance;
++  ctx: ServerContext;
++  otto: string;
++  john: string;
++  maria: string;
++  cleanup: () => Promise<void>;
++}
++
++async function makeAppWithSeeds(): Promise<Seeded> {
++  const dataRepoRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-search-test-'));
++  await initializeDataRepo(dataRepoRoot);
++  await gitInit(dataRepoRoot);
++  const index = await IndexDatabase.openInMemory();
++
++  // Otto's body mentions BOTH john (his brother) and maria so that the
++  // `john AND maria` boolean test has a single both-mentioned hit.
++  const otto = await writePersonFile(
++    dataRepoRoot,
++    'Reppot, Otto',
++    'Otto Reppot was born in Cologne. Brother of John. Married Maria.',
++  );
++  const john = await writePersonFile(
++    dataRepoRoot,
++    'Reppot, John',
++    'John Reppot worked in Cologne. No marriage record.',
++  );
++  const maria = await writePersonFile(
++    dataRepoRoot,
++    'Schmidt, Maria',
++    'Maria Schmidt lived in Berlin.',
++  );
++
++  await rebuildIndex(index, dataRepoRoot);
++
++  const validator = new SchemaValidator();
++  await validator.init();
++  const ctx: ServerContext = {
++    dataRepoRoot,
++    index,
++    validator,
++    eventHub: new StagedWritesEventHub(),
++    batchCommitBuffer: new BatchCommitBuffer(),
++    logger: pino({ level: 'silent' }, process.stderr),
++    identity: TEST_IDENTITY,
++    port: 0,
++    now: () => '2026-05-14T15:00:00.000Z',
++  };
++  const app = await buildApp({ ctx, registry: buildDefaultRegistry() });
++
++  return {
++    app,
++    ctx,
++    otto,
++    john,
++    maria,
++    cleanup: async () => {
++      await app.close();
++      index.close();
++      await rm(dataRepoRoot, { recursive: true, force: true });
++    },
++  };
++}
++
++interface SearchHitWire {
++  id: string;
++  type: string;
++  displayName: string | null;
++  snippet: string;
++  rank: number;
++}
++
++describe('POST /api/search', () => {
++  let seeded: Seeded;
++  beforeEach(async () => {
++    seeded = await makeAppWithSeeds();
++  });
++  afterEach(async () => {
++    await seeded.cleanup();
++  });
++
++  it('returns hits with the documented shape for a single-word query', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: {
++        'content-type': 'application/json',
++        'x-request-id': REQUEST_ID_OTTO,
++      },
++      payload: { text: 'john', limit: 50 },
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    expect(Array.isArray(body.hits)).toBe(true);
++    expect(body.hits.length).toBeGreaterThan(0);
++    const hit = body.hits[0]!;
++    expect(typeof hit.id).toBe('string');
++    expect(typeof hit.type).toBe('string');
++    expect(typeof hit.snippet).toBe('string');
++    expect(typeof hit.rank).toBe('number');
++    expect(body.hits.some((h) => /<mark>/.test(h.snippet))).toBe(true);
++  });
++
++  it('phrase match: `"john reppot"` returns only the John row', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: '"john reppot"', limit: 50 },
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    const ids = body.hits.map((h) => h.id);
++    expect(ids).toContain(seeded.john);
++    expect(ids).not.toContain(seeded.maria);
++  });
++
++  it('boolean AND: `john AND maria` returns only Otto (mentions both names)', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: 'john AND maria', limit: 50 },
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    const ids = body.hits.map((h) => h.id);
++    expect(ids).toContain(seeded.otto);
++    expect(ids).not.toContain(seeded.john);
++    expect(ids).not.toContain(seeded.maria);
++  });
++
++  it('prefix match: `joh*` matches John (but excludes the maria-only row)', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: 'joh*', limit: 50 },
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    const ids = body.hits.map((h) => h.id);
++    expect(ids).toContain(seeded.john);
++    expect(ids).not.toContain(seeded.maria);
++  });
++
++  it('400 ProblemDetails on empty text', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: '' },
++    });
++    expect(r.statusCode).toBe(400);
++    const body = r.json() as { type: string; status: number; detail: string };
++    expect(body.status).toBe(400);
++    expect(body.detail).toMatch(/text is required/);
++  });
++
++  it('400 ProblemDetails on whitespace-only text', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: '   ' },
++    });
++    expect(r.statusCode).toBe(400);
++    const body = r.json() as { detail: string };
++    expect(body.detail).toMatch(/text is required/);
++  });
++
++  it('400 ProblemDetails when text contains a NUL byte', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: `john${NUL}maria` },
++    });
++    expect(r.statusCode).toBe(400);
++    const body = r.json() as { detail: string };
++    expect(body.detail).toMatch(/NUL byte/);
++  });
++
++  it('400 ProblemDetails when text exceeds 1024 chars', async () => {
++    const longText = 'a'.repeat(2000);
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: longText },
++    });
++    expect(r.statusCode).toBe(400);
++    const body = r.json() as { detail: string };
++    expect(body.detail).toMatch(/1024 chars or fewer/);
++  });
++
++  it('degrades to phrase mode for unbalanced quotes (does not throw FTS5 syntax error)', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: '"unclosed' },
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    expect(Array.isArray(body.hits)).toBe(true);
++  });
++
++  it('400 ProblemDetails on FTS5 syntax error (and never leaks SqliteError)', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: { 'content-type': 'application/json' },
++      payload: { text: '((' },
++    });
++    expect(r.statusCode).toBe(400);
++    const body = r.json() as { detail: string };
++    expect(body.detail).toMatch(/invalid FTS5 query syntax/);
++    expect(body.detail).not.toMatch(/SqliteError/);
++    expect(body.detail).not.toMatch(/better-sqlite3/);
++  });
++
++  it('GET form: /api/search?text=…&limit=… returns the same shape', async () => {
++    const r = await seeded.app.inject({
++      method: 'GET',
++      url: '/api/search?text=john&limit=10',
++    });
++    expect(r.statusCode).toBe(200);
++    const body = r.json() as { hits: SearchHitWire[] };
++    expect(Array.isArray(body.hits)).toBe(true);
++    expect(body.hits.length).toBeLessThanOrEqual(10);
++  });
++
++  it('echoes a client-supplied x-request-id back in the response header', async () => {
++    const r = await seeded.app.inject({
++      method: 'POST',
++      url: '/api/search',
++      headers: {
++        'content-type': 'application/json',
++        'x-request-id': REQUEST_ID_MARIA,
++      },
++      payload: { text: 'maria', limit: 50 },
++    });
++    expect(r.statusCode).toBe(200);
++    expect(r.headers['x-request-id']).toBe(REQUEST_ID_MARIA);
++  });
++
++  describe('structured logs (AC19)', () => {
++    it('emits a `search` info log with field whitelist (no raw query text)', async () => {
++      const infoSpy = vi.spyOn(seeded.ctx.logger, 'info');
++      const queryText = 'maria';
++      const r = await seeded.app.inject({
++        method: 'POST',
++        url: '/api/search',
++        headers: {
++          'content-type': 'application/json',
++          'x-request-id': REQUEST_ID_JOHN,
++        },
++        payload: { text: queryText, limit: 50 },
++      });
++      expect(r.statusCode).toBe(200);
++      const found = infoSpy.mock.calls.find(
++        (call) =>
++          typeof call[0] === 'object' &&
++          call[0] !== null &&
++          (call[0] as { msg?: string }).msg === 'search',
++      );
++      expect(found).toBeDefined();
++      const fields = found![0] as Record<string, unknown>;
++      expect(fields.request_id).toBe(REQUEST_ID_JOHN);
++      expect(fields.text_length).toBe(queryText.length);
++      expect(typeof fields.hit_count).toBe('number');
++      expect(typeof fields.duration_ms).toBe('number');
++      const serialized = JSON.stringify(fields);
++      expect(serialized.includes(queryText)).toBe(false);
++    });
++
++    it('emits a `search_invalid_query` warn log with error_class=fts5_syntax on FTS5 error', async () => {
++      const warnSpy = vi.spyOn(seeded.ctx.logger, 'warn');
++      const badQuery = '((';
++      const r = await seeded.app.inject({
++        method: 'POST',
++        url: '/api/search',
++        headers: { 'content-type': 'application/json' },
++        payload: { text: badQuery },
++      });
++      expect(r.statusCode).toBe(400);
++      const found = warnSpy.mock.calls.find(
++        (call) =>
++          typeof call[0] === 'object' &&
++          call[0] !== null &&
++          (call[0] as { msg?: string }).msg === 'search_invalid_query',
++      );
++      expect(found).toBeDefined();
++      const fields = found![0] as Record<string, unknown>;
++      expect(fields.error_class).toBe('fts5_syntax');
++      expect(fields.text_length).toBe(badQuery.length);
++      const serialized = JSON.stringify(fields);
++      expect(serialized.includes(badQuery)).toBe(false);
++    });
++  });
++});
+diff --git a/packages/core/src/index-db/search.bench.test.ts b/packages/core/src/index-db/search.bench.test.ts
+new file mode 100644
+index 0000000..f18ea38
+--- /dev/null
++++ b/packages/core/src/index-db/search.bench.test.ts
+@@ -0,0 +1,183 @@
++/**
++ * NFR3 / Story 8.1 AC5 — FTS5 search p95 budget.
++ *
++ * Story 8.1 AC5 budget: a 5,000-entity index returns search hits with a
++ * p95 latency under 500 ms. This bench seeds an in-memory index with
++ * 4,000 persons + 500 sources + 300 artifacts + 200 places (each with a
++ * ~500-char templated body), times 100 sequential `search(idx, 'john*',
++ * { limit: 50 })` calls, and asserts the 95th-percentile call duration
++ * is below 500 ms.
++ *
++ * Skipped by default so `pnpm test` stays fast. Runnable via:
++ *   SKIP_BENCH=0 pnpm --filter @ancestry-manager/core test search.bench
++ *
++ * Local-only — no CI gate (matches Story 7.7 AC5).
++ */
++
++import { afterAll, beforeAll, describe, expect, it } from 'vitest';
++import { IndexDatabase } from './database.js';
++import { upsertEntity } from './upsert.js';
++import { search } from './search.js';
++import { newPersonId, newSourceId, newArtifactId, newPlaceId } from '../ids/index.js';
++import type { EntityType } from '../types/id.js';
++import type { EntityFile } from '../types/frontmatter.js';
++
++const RUN_BENCH = process.env.SKIP_BENCH === '0';
++
++const FIRST_NAMES = [
++  'Otto',
++  'John',
++  'Maria',
++  'Anna',
++  'Friedrich',
++  'Wilhelm',
++  'Karl',
++  'Heinrich',
++  'Margaret',
++  'Elise',
++  'Johanna',
++  'Klaus',
++  'Hermann',
++  'Greta',
++  'Ingrid',
++  'Lukas',
++];
++const SURNAMES = [
++  'Reppot',
++  'Schmidt',
++  'Meyer',
++  'Mueller',
++  'Becker',
++  'Fischer',
++  'Koch',
++  'Weber',
++  'Wagner',
++  'Hoffmann',
++];
++const PLACES = [
++  'Cologne',
++  'Berlin',
++  'Hamburg',
++  'Munich',
++  'Frankfurt',
++  'Dresden',
++  'Stuttgart',
++  'Leipzig',
++];
++const EVENTS = ['born', 'married', 'died', 'emigrated', 'baptized', 'arrived'];
++
++function pick<T>(arr: readonly T[], seed: number): T {
++  return arr[seed % arr.length]!;
++}
++
++function templateBody(seed: number): string {
++  const parts: string[] = [];
++  // ~500-1000 chars: 8-10 short sentences referencing names/places/events.
++  for (let i = 0; i < 10; i++) {
++    const k = seed + i * 13;
++    parts.push(
++      `${pick(FIRST_NAMES, k)} ${pick(SURNAMES, k + 1)} was ${pick(EVENTS, k + 2)} in ${pick(PLACES, k + 3)}.`,
++    );
++  }
++  return parts.join(' ');
++}
++
++function entityFile(id: string, type: EntityType, displayName: string, body: string): EntityFile {
++  return {
++    frontmatter: {
++      id,
++      type,
++      schema_version: 1,
++      visibility: 'private',
++      created: '2026-05-01T00:00:00.000Z',
++      updated: '2026-05-01T00:00:00.000Z',
++      created_by: { kind: 'human' },
++      updated_by: { kind: 'human' },
++      display_name: displayName,
++    },
++    body,
++  };
++}
++
++describe.skipIf(!RUN_BENCH)('search NFR3/AC5 benchmark (gated by SKIP_BENCH=0)', () => {
++  let idx: IndexDatabase;
++
++  beforeAll(async () => {
++    idx = await IndexDatabase.openInMemory();
++    // Seed: 4,000 P + 500 S + 300 A + 200 PL = 5,000 entities. Bodies use a
++    // deterministic templated vocabulary so multi-word and prefix matches
++    // have realistic hit counts.
++    let seed = 0;
++    idx.transaction(() => {
++      for (let i = 0; i < 4000; i++) {
++        const pid = newPersonId();
++        const displayName = `${pick(SURNAMES, seed + 7)}, ${pick(FIRST_NAMES, seed + 11)}`;
++        upsertEntity(idx, {
++          type: 'person',
++          filePath: `people/${pid}.md`,
++          file: entityFile(pid, 'person', displayName, templateBody(seed)),
++        });
++        seed += 1;
++      }
++      for (let i = 0; i < 500; i++) {
++        const sid = newSourceId();
++        const displayName = `${pick(PLACES, seed)} ${pick(EVENTS, seed)} record`;
++        upsertEntity(idx, {
++          type: 'source',
++          filePath: `sources/${sid}.md`,
++          file: entityFile(sid, 'source', displayName, templateBody(seed)),
++        });
++        seed += 1;
++      }
++      for (let i = 0; i < 300; i++) {
++        const aid = newArtifactId();
++        upsertEntity(idx, {
++          type: 'artifact',
++          filePath: `artifacts/${aid}.md`,
++          file: entityFile(aid, 'artifact', `Artifact ${i}`, templateBody(seed)),
++        });
++        seed += 1;
++      }
++      for (let i = 0; i < 200; i++) {
++        const plid = newPlaceId();
++        upsertEntity(idx, {
++          type: 'place',
++          filePath: `places/${plid}.md`,
++          file: entityFile(plid, 'place', `${pick(PLACES, seed)}`, templateBody(seed)),
++        });
++        seed += 1;
++      }
++    });
++  });
++
++  afterAll(() => {
++    idx.close();
++  });
++
++  it('p95 over 100 prefix-search calls is under 500 ms (AC5)', () => {
++    const N = 100;
++    const times: number[] = [];
++    for (let i = 0; i < N; i++) {
++      const t0 = performance.now();
++      const hits = search(idx, 'john*', { limit: 50 });
++      const dt = performance.now() - t0;
++      times.push(dt);
++      // Sanity: ensure the bench actually hits something so the SQL plan
++      // matches a production workload (no shortcut for empty rows).
++      expect(hits.length).toBeGreaterThan(0);
++    }
++    times.sort((a, b) => a - b);
++    const p50 = times[Math.floor(times.length * 0.5)]!;
++    const p95 = times[Math.floor(times.length * 0.95)]!;
++    const p99 = times[Math.floor(times.length * 0.99)]!;
++    const min = times[0]!;
++    const max = times[times.length - 1]!;
++
++    // eslint-disable-next-line no-console
++    console.log(
++      `[bench/search] N=${N}  min=${min.toFixed(2)}ms  p50=${p50.toFixed(2)}ms  p95=${p95.toFixed(2)}ms  p99=${p99.toFixed(2)}ms  max=${max.toFixed(2)}ms`,
++    );
++
++    expect(p95).toBeLessThan(500);
++  }, 60_000);
++});
+diff --git a/packages/web/src/api/search.ts b/packages/web/src/api/search.ts
+new file mode 100644
+index 0000000..ab9c7d5
+--- /dev/null
++++ b/packages/web/src/api/search.ts
+@@ -0,0 +1,43 @@
++import { apiGet, type ApiOptions, type ApiResult } from './client';
++
++/**
++ * Story 8.1 — typed wrapper for `GET /api/search`.
++ *
++ * Mirrors the core/index-db/search.ts return shape verbatim — `displayName`
++ * is camelCase on the wire (pre-snake_case-discipline; see Dev Notes /
++ * Completion Notes for the rationale). If/when the wire shape is normalized
++ * to snake_case, this file becomes a one-line rename plus the core wrapper.
++ */
++
++export interface SearchHit {
++  id: string;
++  type: 'person' | 'source' | 'artifact' | 'place' | 'event';
++  displayName: string | null;
++  /** FTS5 snippet around the matched text; contains `<mark>…</mark>` highlights. */
++  snippet: string;
++  /** FTS5 relevance score; lower = more relevant by default ranking. */
++  rank: number;
++}
++
++export interface SearchHitsResponse {
++  hits: SearchHit[];
++}
++
++export interface SearchArgs {
++  text: string;
++  limit?: number | undefined;
++}
++
++/**
++ * Fire one search request. `opts.signal` is plumbed through to `apiGet` so
++ * TanStack Query's stale-query cancellation (Story 8.1 AC11) actually aborts
++ * the underlying `fetch`.
++ */
++export function searchEntities(
++  args: SearchArgs,
++  opts?: ApiOptions,
++): Promise<ApiResult<SearchHitsResponse>> {
++  const params = new URLSearchParams({ text: args.text });
++  if (args.limit !== undefined) params.set('limit', String(args.limit));
++  return apiGet<SearchHitsResponse>(`/api/search?${params.toString()}`, opts);
++}
+diff --git a/packages/web/src/routes/search.tsx b/packages/web/src/routes/search.tsx
+new file mode 100644
+index 0000000..b8ed663
+--- /dev/null
++++ b/packages/web/src/routes/search.tsx
+@@ -0,0 +1 @@
++export { SearchResultsView as default } from '../features/search/SearchResultsView';
+diff --git a/packages/web/src/features/search/index.ts b/packages/web/src/features/search/index.ts
+new file mode 100644
+index 0000000..2e4fa0f
+--- /dev/null
++++ b/packages/web/src/features/search/index.ts
+@@ -0,0 +1,6 @@
++export { GlobalSearchBar } from './GlobalSearchBar';
++export { SearchResultsView } from './SearchResultsView';
++export { SearchResultItem } from './SearchResultItem';
++export { sanitizeSnippet } from './sanitize-snippet';
++export { useSearchQuery } from './use-search-query';
++export { useSearchKeyboard } from './use-search-keyboard';
+diff --git a/packages/web/src/features/search/sanitize-snippet.ts b/packages/web/src/features/search/sanitize-snippet.ts
+new file mode 100644
+index 0000000..0c2e694
+--- /dev/null
++++ b/packages/web/src/features/search/sanitize-snippet.ts
+@@ -0,0 +1,22 @@
++/**
++ * Story 8.1 AC3 — sanitize an FTS5 snippet for `dangerouslySetInnerHTML`.
++ *
++ * FTS5's `snippet()` SQL function inserts literal `<mark>` / `</mark>` tags
++ * around matches. The body text fed to FTS5, however, comes from user-
++ * authored markdown — which may contain `<script>` tags or other HTML.
++ * Defense in depth: HTML-encode everything, then selectively decode just
++ * the `<mark>` pair the FTS5 engine generated.
++ *
++ * This matches the GitHub markdown-renderer idiom: never trust a snippet,
++ * even when its immediate source is your own SQLite engine.
++ */
++export function sanitizeSnippet(html: string): string {
++  const escaped = html
++    .replace(/&/g, '&amp;')
++    .replace(/</g, '&lt;')
++    .replace(/>/g, '&gt;')
++    .replace(/"/g, '&quot;')
++    .replace(/'/g, '&#39;');
++  // Re-introduce ONLY the FTS5-generated `<mark>` / `</mark>` markers.
++  return escaped.replace(/&lt;mark&gt;/g, '<mark>').replace(/&lt;\/mark&gt;/g, '</mark>');
++}
+diff --git a/packages/web/src/features/search/sanitize-snippet.test.ts b/packages/web/src/features/search/sanitize-snippet.test.ts
+new file mode 100644
+index 0000000..e017aea
+--- /dev/null
++++ b/packages/web/src/features/search/sanitize-snippet.test.ts
+@@ -0,0 +1,39 @@
++import { describe, expect, it } from 'vitest';
++import { sanitizeSnippet } from './sanitize-snippet';
++
++describe('sanitizeSnippet', () => {
++  it('escapes plain text with no markup', () => {
++    expect(sanitizeSnippet('hello world')).toBe('hello world');
++  });
++
++  it('preserves FTS5-generated <mark>…</mark> pair', () => {
++    expect(sanitizeSnippet('Otto <mark>Reppot</mark> was born')).toBe(
++      'Otto <mark>Reppot</mark> was born',
++    );
++  });
++
++  it('escapes <script> tags inside the snippet body', () => {
++    const dirty = '<script>alert(1)</script> matched <mark>foo</mark>';
++    const clean = sanitizeSnippet(dirty);
++    expect(clean).not.toMatch(/<script>/);
++    expect(clean).toContain('&lt;script&gt;');
++    expect(clean).toContain('<mark>foo</mark>');
++  });
++
++  it('escapes ampersands, quotes, and apostrophes', () => {
++    expect(sanitizeSnippet('A & B "C" D\'E')).toBe('A &amp; B &quot;C&quot; D&#39;E');
++  });
++
++  it('does not double-decode literal `&lt;mark&gt;` from the source', () => {
++    // The FTS5 snippet always produces literal `<mark>` `</mark>`, never the
++    // already-escaped form. If a user typed the literal text `&lt;mark&gt;`
++    // into a note, it should stay escaped.
++    const out = sanitizeSnippet('source had &lt;mark&gt; in it');
++    expect(out).toBe('source had &amp;lt;mark&amp;gt; in it');
++  });
++
++  it('handles snippet with both mark and escapable chars', () => {
++    const out = sanitizeSnippet('Köln & <mark>Reppot</mark> "1900"');
++    expect(out).toBe('Köln &amp; <mark>Reppot</mark> &quot;1900&quot;');
++  });
++});
+diff --git a/packages/web/src/features/search/use-search-keyboard.ts b/packages/web/src/features/search/use-search-keyboard.ts
+new file mode 100644
+index 0000000..4dedc23
+--- /dev/null
++++ b/packages/web/src/features/search/use-search-keyboard.ts
+@@ -0,0 +1,30 @@
++import { useEffect, type RefObject } from 'react';
++
++/**
++ * Story 8.1 AC13 — install a global `cmd+k` / `ctrl+k` keyboard shortcut
++ * that focuses the search input.
++ *
++ * Per AC13 the shortcut fires even when the focused element is an input or
++ * contenteditable (matches Linear / GitHub / Notion). `preventDefault()`
++ * suppresses browser defaults (Mac Safari's "Clear console" etc.).
++ *
++ * Intentionally tightly scoped to a single ref — NOT a generic
++ * keyboard-hook utility. The list-row hook is a different surface
++ * (`useListKeyboard`); don't try to merge them.
++ */
++export function useSearchKeyboard(ref: RefObject<HTMLInputElement | null>): void {
++  useEffect(() => {
++    function handler(event: KeyboardEvent): void {
++      if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
++        event.preventDefault();
++        const input = ref.current;
++        if (input) {
++          input.focus();
++          input.select();
++        }
++      }
++    }
++    document.addEventListener('keydown', handler);
++    return () => document.removeEventListener('keydown', handler);
++  }, [ref]);
++}
+diff --git a/packages/web/src/features/search/use-search-keyboard.test.tsx b/packages/web/src/features/search/use-search-keyboard.test.tsx
+new file mode 100644
+index 0000000..47e7f79
+--- /dev/null
++++ b/packages/web/src/features/search/use-search-keyboard.test.tsx
+@@ -0,0 +1,51 @@
++import { useRef } from 'react';
++import { afterEach, describe, expect, it } from 'vitest';
++import { cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { useSearchKeyboard } from './use-search-keyboard';
++
++function Harness() {
++  const ref = useRef<HTMLInputElement>(null);
++  useSearchKeyboard(ref);
++  return <input ref={ref} data-testid="target" />;
++}
++
++function UnmountableHarness({ mounted }: { mounted: boolean }) {
++  return mounted ? <Harness /> : <input data-testid="target" />;
++}
++
++describe('useSearchKeyboard (Story 8.1 AC13)', () => {
++  afterEach(() => {
++    cleanup();
++  });
++
++  it('focuses the input when cmd+k is pressed', () => {
++    render(<Harness />);
++    const input = screen.getByTestId('target') as HTMLInputElement;
++    expect(document.activeElement).not.toBe(input);
++    fireEvent.keyDown(document, { key: 'k', metaKey: true });
++    expect(document.activeElement).toBe(input);
++  });
++
++  it('focuses the input when ctrl+k is pressed', () => {
++    render(<Harness />);
++    const input = screen.getByTestId('target') as HTMLInputElement;
++    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
++    expect(document.activeElement).toBe(input);
++  });
++
++  it('does not focus the input for plain `k` keypress', () => {
++    render(<Harness />);
++    const input = screen.getByTestId('target') as HTMLInputElement;
++    fireEvent.keyDown(document, { key: 'k' });
++    expect(document.activeElement).not.toBe(input);
++  });
++
++  it('cleans up its listener on unmount (no leftover focus on cmd+k)', () => {
++    const { rerender } = render(<UnmountableHarness mounted={true} />);
++    // Unmount the hook-bearing component.
++    rerender(<UnmountableHarness mounted={false} />);
++    const input = screen.getByTestId('target') as HTMLInputElement;
++    fireEvent.keyDown(document, { key: 'k', metaKey: true });
++    expect(document.activeElement).not.toBe(input);
++  });
++});
+diff --git a/packages/web/src/features/search/use-search-query.ts b/packages/web/src/features/search/use-search-query.ts
+new file mode 100644
+index 0000000..8119e6a
+--- /dev/null
++++ b/packages/web/src/features/search/use-search-query.ts
+@@ -0,0 +1,32 @@
++import { useQuery, type UseQueryResult } from '@tanstack/react-query';
++import { searchEntities, type SearchHitsResponse } from '../../api/search';
++import { ApiError } from '../../api';
++
++const SEARCH_LIMIT = 50;
++const STALE_TIME_MS = 30_000;
++
++/**
++ * Story 8.1 — fetch search hits for the given query string.
++ *
++ * The hook is disabled for empty/whitespace queries (no wasted server call).
++ * `staleTime: 30s` is the v1.0 baseline; finer cache invalidation after
++ * writes is deferred per AC16.
++ *
++ * The `signal` argument from TanStack's `queryFn` is plumbed through to
++ * `apiGet` so a fast follow-up query aborts the in-flight slow request
++ * (AC11).
++ */
++export function useSearchQuery(
++  q: string,
++): UseQueryResult<SearchHitsResponse, ApiError> {
++  const trimmed = q.trim();
++  return useQuery<SearchHitsResponse, ApiError>({
++    queryKey: ['search', trimmed],
++    queryFn: async ({ signal }) => {
++      const result = await searchEntities({ text: trimmed, limit: SEARCH_LIMIT }, { signal });
++      return result.data;
++    },
++    enabled: trimmed.length > 0,
++    staleTime: STALE_TIME_MS,
++  });
++}
+diff --git a/packages/web/src/features/search/use-search-query.test.tsx b/packages/web/src/features/search/use-search-query.test.tsx
+new file mode 100644
+index 0000000..864c853
+--- /dev/null
++++ b/packages/web/src/features/search/use-search-query.test.tsx
+@@ -0,0 +1,69 @@
++import type { ReactNode } from 'react';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { renderHook, waitFor } from '@testing-library/react';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import { useSearchQuery } from './use-search-query';
++
++function jsonResponse(body: unknown): Response {
++  return new Response(JSON.stringify(body), {
++    status: 200,
++    headers: {
++      'content-type': 'application/json',
++      'x-request-id': '01HX73TESTREQUEST7TESTREQU',
++    },
++  });
++}
++
++function makeWrapper() {
++  const qc = new QueryClient({
++    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
++  });
++  return ({ children }: { children: ReactNode }) => (
++    <QueryClientProvider client={qc}>{children}</QueryClientProvider>
++  );
++}
++
++describe('useSearchQuery (Story 8.1)', () => {
++  let fetchSpy: ReturnType<typeof vi.fn>;
++
++  beforeEach(() => {
++    fetchSpy = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ hits: [] })));
++    vi.stubGlobal('fetch', fetchSpy);
++  });
++
++  afterEach(() => {
++    vi.unstubAllGlobals();
++  });
++
++  it('is disabled (no fetch) when the query is empty', () => {
++    const Wrapper = makeWrapper();
++    renderHook(() => useSearchQuery(''), { wrapper: Wrapper });
++    expect(fetchSpy).not.toHaveBeenCalled();
++  });
++
++  it('is disabled (no fetch) when the query is whitespace-only', () => {
++    const Wrapper = makeWrapper();
++    renderHook(() => useSearchQuery('   '), { wrapper: Wrapper });
++    expect(fetchSpy).not.toHaveBeenCalled();
++  });
++
++  it('fires GET /api/search?text=… when the query is non-empty', async () => {
++    const Wrapper = makeWrapper();
++    const { result } = renderHook(() => useSearchQuery('john'), { wrapper: Wrapper });
++    await waitFor(() => expect(result.current.isSuccess).toBe(true));
++    expect(fetchSpy).toHaveBeenCalled();
++    const [url, init] = fetchSpy.mock.calls[0]!;
++    expect(url).toMatch(/\/api\/search\?/);
++    expect(url).toMatch(/text=john/);
++    expect((init as RequestInit).method).toBe('GET');
++  });
++
++  it('passes an AbortSignal through to fetch (AC11 stale-query cancellation)', async () => {
++    const Wrapper = makeWrapper();
++    const { result } = renderHook(() => useSearchQuery('john'), { wrapper: Wrapper });
++    await waitFor(() => expect(result.current.isSuccess).toBe(true));
++    const [, init] = fetchSpy.mock.calls[0]!;
++    expect((init as RequestInit).signal).toBeDefined();
++    expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
++  });
++});
+diff --git a/packages/web/src/features/search/GlobalSearchBar.tsx b/packages/web/src/features/search/GlobalSearchBar.tsx
+new file mode 100644
+index 0000000..af18ac1
+--- /dev/null
++++ b/packages/web/src/features/search/GlobalSearchBar.tsx
+@@ -0,0 +1,95 @@
++import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
++import { useLocation, useNavigate } from 'react-router';
++import { Chip, InputAdornment, TextField } from '@mui/material';
++import SearchIcon from '@mui/icons-material/Search';
++import { useSearchKeyboard } from './use-search-keyboard';
++
++const DEBOUNCE_MS = 200;
++
++function isMacPlatform(): boolean {
++  // `navigator.platform` is deprecated but still the most reliable signal in
++  // current browsers. `userAgentData.platform` is gated behind a permissions
++  // prompt on some platforms; not safe-to-use yet.
++  if (typeof navigator === 'undefined') return false;
++  return navigator.platform.startsWith('Mac');
++}
++
++/**
++ * Story 8.1 — global search bar in the AppShell topbar.
++ *
++ * Enter navigates to `/search?q=<value>` immediately. On `/search`,
++ * idle typing for 200 ms replaces the URL so live results update without
++ * spamming the history stack (AC12). The `⌘K` / `Ctrl+K` chip is a
++ * keyboard-shortcut hint, not a clickable control.
++ */
++export function GlobalSearchBar() {
++  const [value, setValue] = useState('');
++  const [isFocused, setIsFocused] = useState(false);
++  const inputRef = useRef<HTMLInputElement | null>(null);
++  const navigate = useNavigate();
++  const { pathname } = useLocation();
++  useSearchKeyboard(inputRef);
++
++  // AC12 — when already on `/search`, debounce typed input by 200 ms then
++  // replace the URL. On other pages, typing only updates local state; the
++  // user must press Enter to navigate.
++  useEffect(() => {
++    if (pathname !== '/search') return;
++    const handle = window.setTimeout(() => {
++      const trimmed = value.trim();
++      if (trimmed.length === 0) return;
++      navigate(`/search?q=${encodeURIComponent(trimmed)}`, { replace: true });
++    }, DEBOUNCE_MS);
++    return () => window.clearTimeout(handle);
++  }, [value, pathname, navigate]);
++
++  function onSubmit(e: KeyboardEvent<HTMLInputElement>): void {
++    if (e.key !== 'Enter') return;
++    e.preventDefault();
++    const trimmed = value.trim();
++    if (trimmed.length === 0) return;
++    navigate(`/search?q=${encodeURIComponent(trimmed)}`);
++  }
++
++  function onChange(e: ChangeEvent<HTMLInputElement>): void {
++    setValue(e.target.value);
++  }
++
++  const hintLabel = isMacPlatform() ? '⌘K' : 'Ctrl+K';
++
++  return (
++    <TextField
++      inputRef={inputRef}
++      size="small"
++      variant="outlined"
++      value={value}
++      onChange={onChange}
++      onKeyDown={onSubmit}
++      onFocus={() => setIsFocused(true)}
++      onBlur={() => setIsFocused(false)}
++      placeholder="Search"
++      slotProps={{
++        htmlInput: { 'aria-label': 'search', type: 'search' },
++        input: {
++          startAdornment: (
++            <InputAdornment position="start">
++              <SearchIcon fontSize="small" />
++            </InputAdornment>
++          ),
++          endAdornment: !isFocused ? (
++            <InputAdornment position="end">
++              <Chip label={hintLabel} size="small" variant="outlined" />
++            </InputAdornment>
++          ) : null,
++        },
++      }}
++      sx={{
++        backgroundColor: 'background.paper',
++        borderRadius: 1,
++        '& .MuiInputBase-root': { color: 'text.primary' },
++      }}
++    />
++  );
++}
++
++export default GlobalSearchBar;
+diff --git a/packages/web/src/features/search/GlobalSearchBar.test.tsx b/packages/web/src/features/search/GlobalSearchBar.test.tsx
+new file mode 100644
+index 0000000..db47097
+--- /dev/null
++++ b/packages/web/src/features/search/GlobalSearchBar.test.tsx
+@@ -0,0 +1,79 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { MemoryRouter } from 'react-router';
++import { ThemeProvider } from '@mui/material';
++import { theme } from '../../theme';
++import { GlobalSearchBar } from './GlobalSearchBar';
++
++const mockNavigate = vi.fn();
++
++vi.mock('react-router', async () => {
++  const actual = await vi.importActual<typeof import('react-router')>('react-router');
++  return { ...actual, useNavigate: () => mockNavigate };
++});
++
++function renderAt(path: string) {
++  return render(
++    <MemoryRouter initialEntries={[path]}>
++      <ThemeProvider theme={theme}>
++        <GlobalSearchBar />
++      </ThemeProvider>
++    </MemoryRouter>,
++  );
++}
++
++describe('GlobalSearchBar (Story 8.1)', () => {
++  beforeEach(() => {
++    mockNavigate.mockReset();
++    vi.useFakeTimers();
++  });
++
++  afterEach(() => {
++    vi.useRealTimers();
++    cleanup();
++  });
++
++  it('navigates to /search?q=<value> on Enter (AC12)', () => {
++    renderAt('/');
++    const input = screen.getByRole('searchbox') as HTMLInputElement;
++    fireEvent.change(input, { target: { value: 'joh' } });
++    fireEvent.keyDown(input, { key: 'Enter' });
++    expect(mockNavigate).toHaveBeenCalledWith('/search?q=joh');
++  });
++
++  it('on non-`/search` pages, typing without Enter does NOT navigate (AC12)', () => {
++    renderAt('/');
++    const input = screen.getByRole('searchbox') as HTMLInputElement;
++    fireEvent.change(input, { target: { value: 'x' } });
++    act(() => {
++      vi.advanceTimersByTime(250);
++    });
++    expect(mockNavigate).not.toHaveBeenCalled();
++  });
++
++  it('on `/search`, typing debounces (200ms) into a replace navigation (AC12)', () => {
++    renderAt('/search?q=x');
++    const input = screen.getByRole('searchbox') as HTMLInputElement;
++    fireEvent.change(input, { target: { value: 'y' } });
++    act(() => {
++      vi.advanceTimersByTime(250);
++    });
++    expect(mockNavigate).toHaveBeenCalledWith('/search?q=y', { replace: true });
++  });
++
++  it('shows the cmd/ctrl-K hint chip when blurred and hides it on focus', () => {
++    renderAt('/');
++    expect(screen.queryAllByText(/⌘K|Ctrl\+K/).length).toBeGreaterThan(0);
++    const input = screen.getByRole('searchbox') as HTMLInputElement;
++    fireEvent.focus(input);
++    // After focus, chip should be hidden.
++    expect(screen.queryAllByText(/⌘K|Ctrl\+K/).length).toBe(0);
++  });
++
++  it('Enter on empty input does NOT navigate', () => {
++    renderAt('/');
++    const input = screen.getByRole('searchbox') as HTMLInputElement;
++    fireEvent.keyDown(input, { key: 'Enter' });
++    expect(mockNavigate).not.toHaveBeenCalled();
++  });
++});
+diff --git a/packages/web/src/features/search/SearchResultItem.tsx b/packages/web/src/features/search/SearchResultItem.tsx
+new file mode 100644
+index 0000000..6d291a0
+--- /dev/null
++++ b/packages/web/src/features/search/SearchResultItem.tsx
+@@ -0,0 +1,86 @@
++import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
++import { Link as RouterLink } from 'react-router';
++import { sanitizeSnippet } from './sanitize-snippet';
++import type { SearchHit } from '../../api/search';
++
++interface TypeChipSpec {
++  label: string;
++  color: 'primary' | 'secondary' | 'default' | 'info' | 'warning';
++}
++
++const TYPE_CHIP: Record<SearchHit['type'], TypeChipSpec> = {
++  person: { label: 'Person', color: 'primary' },
++  source: { label: 'Source', color: 'secondary' },
++  artifact: { label: 'Artifact', color: 'default' },
++  place: { label: 'Place', color: 'info' },
++  event: { label: 'Event', color: 'warning' },
++};
++
++/**
++ * Centralized prefix → detail-route map. Mirrors the table in `EntityLink.tsx`
++ * (PL- before P- to disambiguate). Inlined intentionally rather than exported
++ * from `EntityLink` — search and EntityLink have different surface needs and
++ * an `index` extraction would broaden the public surface for one consumer.
++ */
++function routeForEntity(id: string): string | null {
++  if (id.startsWith('PL-')) return `/places/${id}`;
++  if (id.startsWith('P-')) return `/people/${id}`;
++  if (id.startsWith('S-')) return `/sources/${id}`;
++  if (id.startsWith('A-')) return `/artifacts/${id}`;
++  return null;
++}
++
++interface SearchResultItemProps {
++  hit: SearchHit;
++}
++
++/**
++ * Story 8.1 AC6/AC10 — one search-result row.
++ *
++ * Type chip + entity name + sanitized snippet. The whole row navigates to
++ * the entity detail page on click (Enter key works too via ListItemButton's
++ * default keyboard handling). Event IDs are non-clickable (no detail page
++ * in v0.5 — matches `EntityLink`'s event behaviour).
++ */
++export function SearchResultItem({ hit }: SearchResultItemProps) {
++  const chip = TYPE_CHIP[hit.type];
++  const route = routeForEntity(hit.id);
++  const sanitized = sanitizeSnippet(hit.snippet);
++
++  const visibleName = hit.displayName || hit.id;
++  const content = (
++    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
++      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
++        <Chip label={chip.label} size="small" color={chip.color} variant="outlined" />
++        <Typography variant="body1" component="span">
++          {visibleName}
++        </Typography>
++        {hit.type === 'event' && (
++          <Typography variant="caption" color="text.secondary">
++            (event)
++          </Typography>
++        )}
++      </Box>
++      <Typography
++        variant="body2"
++        color="text.secondary"
++        component="span"
++        sx={{ '& mark': { backgroundColor: 'warning.light', color: 'inherit', px: 0.25 } }}
++        dangerouslySetInnerHTML={{ __html: sanitized }}
++      />
++    </Box>
++  );
++
++  if (route) {
++    return (
++      <ListItemButton component={RouterLink} to={route} role="link">
++        <ListItemText primary={content} />
++      </ListItemButton>
++    );
++  }
++  return (
++    <ListItem>
++      <ListItemText primary={content} />
++    </ListItem>
++  );
++}
+diff --git a/packages/web/src/features/search/SearchResultItem.test.tsx b/packages/web/src/features/search/SearchResultItem.test.tsx
+new file mode 100644
+index 0000000..870f42b
+--- /dev/null
++++ b/packages/web/src/features/search/SearchResultItem.test.tsx
+@@ -0,0 +1,56 @@
++import { describe, expect, it } from 'vitest';
++import { render, screen } from '@testing-library/react';
++import { MemoryRouter } from 'react-router';
++import { ThemeProvider } from '@mui/material';
++import { theme } from '../../theme';
++import { SearchResultItem } from './SearchResultItem';
++import type { SearchHit } from '../../api/search';
++
++function renderItem(hit: SearchHit) {
++  return render(
++    <MemoryRouter>
++      <ThemeProvider theme={theme}>
++        <SearchResultItem hit={hit} />
++      </ThemeProvider>
++    </MemoryRouter>,
++  );
++}
++
++describe('SearchResultItem (Story 8.1 AC10)', () => {
++  it('person hit: renders a clickable row linking to /people/<id>', () => {
++    renderItem({
++      id: 'P-01HX73PERSONA0000000000AAA',
++      type: 'person',
++      displayName: 'Otto Reppot',
++      snippet: 'Otto <mark>Reppot</mark> was born',
++      rank: -1,
++    });
++    const link = screen.getByRole('link');
++    expect(link.getAttribute('href')).toBe('/people/P-01HX73PERSONA0000000000AAA');
++    expect(screen.getByText('Person')).toBeDefined();
++  });
++
++  it('source hit: renders a clickable row linking to /sources/<id>', () => {
++    renderItem({
++      id: 'S-01HX73SOURCEA0000000000AAB',
++      type: 'source',
++      displayName: '1900 Census',
++      snippet: '1900 <mark>Census</mark>',
++      rank: -1,
++    });
++    const link = screen.getByRole('link');
++    expect(link.getAttribute('href')).toBe('/sources/S-01HX73SOURCEA0000000000AAB');
++  });
++
++  it('event hit: non-clickable, shows (event) qualifier', () => {
++    renderItem({
++      id: 'E-01HX73EVENTAA0000000000AAC',
++      type: 'event',
++      displayName: 'Marriage of Otto',
++      snippet: '<mark>Marriage</mark> of Otto',
++      rank: -1,
++    });
++    expect(screen.queryByRole('link')).toBeNull();
++    expect(screen.getByText('(event)')).toBeDefined();
++  });
++});
+diff --git a/packages/web/src/features/search/SearchResultsView.tsx b/packages/web/src/features/search/SearchResultsView.tsx
+new file mode 100644
+index 0000000..6fdd32c
+--- /dev/null
++++ b/packages/web/src/features/search/SearchResultsView.tsx
+@@ -0,0 +1,74 @@
++import { useSearchParams } from 'react-router';
++import { Box, List, Skeleton, Stack, Typography } from '@mui/material';
++import { ProblemDetailsDisplay } from '../../ui';
++import { SearchResultItem } from './SearchResultItem';
++import { useSearchQuery } from './use-search-query';
++
++/**
++ * Story 8.1 — `/search` results page.
++ *
++ * Three states per AC14:
++ *   1. Empty query → prompt copy ("Type a term to search.").
++ *   2. Loading → 5 skeleton rows.
++ *   3. Resolved → list of `<SearchResultItem>` rows, or a "no matches" copy
++ *      if zero hits.
++ */
++export function SearchResultsView() {
++  const [params] = useSearchParams();
++  const q = params.get('q') ?? '';
++  const trimmed = q.trim();
++  const query = useSearchQuery(trimmed);
++
++  if (trimmed.length === 0) {
++    return (
++      <Box>
++        <Typography variant="h5" component="h1" gutterBottom>
++          Search
++        </Typography>
++        <Typography variant="body1" color="text.secondary">
++          Type a term in the search bar above. Phrase matching, AND/OR/NOT, and{' '}
++          <Typography component="code" sx={{ fontFamily: 'var(--font-mono)' }}>
++            joh*
++          </Typography>{' '}
++          prefix all work.
++        </Typography>
++      </Box>
++    );
++  }
++
++  return (
++    <Box>
++      <Typography variant="h5" component="h1" gutterBottom>
++        Search results for &ldquo;{q}&rdquo;
++      </Typography>
++
++      {query.isLoading && (
++        <Stack spacing={1}>
++          {Array.from({ length: 5 }).map((_, i) => (
++            <Skeleton key={i} variant="rectangular" height={56} />
++          ))}
++        </Stack>
++      )}
++
++      {query.isError && <ProblemDetailsDisplay error={query.error} />}
++
++      {query.isSuccess && query.data.hits.length === 0 && (
++        <Typography variant="body1" color="text.secondary">
++          No matches for &ldquo;{q}&rdquo;. Try a broader term, a prefix like{' '}
++          <Typography component="code" sx={{ fontFamily: 'var(--font-mono)' }}>
++            joh*
++          </Typography>
++          , or remove operators.
++        </Typography>
++      )}
++
++      {query.isSuccess && query.data.hits.length > 0 && (
++        <List>
++          {query.data.hits.map((hit) => (
++            <SearchResultItem key={hit.id} hit={hit} />
++          ))}
++        </List>
++      )}
++    </Box>
++  );
++}
+diff --git a/packages/web/src/features/search/SearchResultsView.test.tsx b/packages/web/src/features/search/SearchResultsView.test.tsx
+new file mode 100644
+index 0000000..5995ea5
+--- /dev/null
++++ b/packages/web/src/features/search/SearchResultsView.test.tsx
+@@ -0,0 +1,77 @@
++import type { ReactNode } from 'react';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { render, screen, waitFor } from '@testing-library/react';
++import { MemoryRouter } from 'react-router';
++import { ThemeProvider } from '@mui/material';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import { theme } from '../../theme';
++import { SearchResultsView } from './SearchResultsView';
++
++function jsonResponse(body: unknown): Response {
++  return new Response(JSON.stringify(body), {
++    status: 200,
++    headers: {
++      'content-type': 'application/json',
++      'x-request-id': '01HX73TESTSEARCH00000000AA',
++    },
++  });
++}
++
++function renderAt(path: string, children: ReactNode = <SearchResultsView />) {
++  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
++  return render(
++    <QueryClientProvider client={qc}>
++      <MemoryRouter initialEntries={[path]}>
++        <ThemeProvider theme={theme}>{children}</ThemeProvider>
++      </MemoryRouter>
++    </QueryClientProvider>,
++  );
++}
++
++describe('SearchResultsView (Story 8.1 AC14)', () => {
++  let fetchSpy: ReturnType<typeof vi.fn>;
++
++  beforeEach(() => {
++    fetchSpy = vi.fn();
++    vi.stubGlobal('fetch', fetchSpy);
++  });
++
++  afterEach(() => {
++    vi.unstubAllGlobals();
++  });
++
++  it('empty query: renders the prompt copy', () => {
++    renderAt('/search');
++    expect(screen.getByText(/Type a term in the search bar/)).toBeDefined();
++    expect(fetchSpy).not.toHaveBeenCalled();
++  });
++
++  it('non-empty query with hits: renders one row per hit', async () => {
++    fetchSpy.mockResolvedValue(
++      jsonResponse({
++        hits: [
++          {
++            id: 'P-01HX73PERSONA0000000000AAA',
++            type: 'person',
++            displayName: 'Otto Reppot',
++            snippet: 'Otto <mark>Reppot</mark> was born',
++            rank: -1,
++          },
++        ],
++      }),
++    );
++    renderAt('/search?q=otto');
++    await waitFor(() => {
++      expect(screen.getByText('Otto Reppot')).toBeDefined();
++    });
++    expect(screen.getByText(/Search results for/)).toBeDefined();
++  });
++
++  it('non-empty query with zero hits: renders the no-matches copy', async () => {
++    fetchSpy.mockResolvedValue(jsonResponse({ hits: [] }));
++    renderAt('/search?q=zzzzz');
++    await waitFor(() => {
++      expect(screen.getByText(/No matches for/)).toBeDefined();
++    });
++  });
++});

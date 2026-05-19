@@ -721,8 +721,32 @@ export interface ExifPayload {
 }
 
 export interface UploadAttachmentResponse {
-  image_local_path: string;
+  // ── Story 13.3 + 13.6 primary fields ──
+  /** Fresh AT-<ULID> minted by the upload route. */
+  attachment_id: string;
+  /** Hex SHA-256 of the full file content. */
+  sha256: string;
+  /** Detected AttachmentKind classification. */
+  kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
+  /** Detected MIME (post-parameter-strip). */
+  mime: string;
+  /** Bytes actually written to disk. */
+  size_bytes: number;
+  /** Relative path under data-repo root. */
+  local_path: string;
+  /** Sanitized filename (basename only). */
+  original_filename: string;
+  /** Story 13.6 — batch_id (caller-supplied or server-minted). Always populated. */
+  batch_id: string;
+  /** Soft warnings (e.g., size above practical_max). */
+  warnings?: readonly string[];
+
+  // ── Back-compat fields (Story 6.x consumers) ──
+  /** Set ONLY when `kind === 'img'`; omitted for non-image uploads. */
+  image_local_path?: string;
+  /** @deprecated — alias of `size_bytes`. */
   bytes_written: number;
+  /** @deprecated — alias of `mime` (detected, not declared). */
   content_type: string;
   suggested_create_source_request_id: string;
   /** Story 6.2 — server-extracted EXIF; absent when the file carries none. */
@@ -730,20 +754,109 @@ export interface UploadAttachmentResponse {
 }
 
 /**
- * Story 6.1 — Upload one binary file to `attachments/img/`. Multipart POST.
- * Returns the relative path which the caller then passes into `createSource`
- * to stage the Source-stub markdown. This call is NOT a staged write — the
- * binary bytes live outside the canonical/staging pipeline.
+ * Story 6.1 / 13.3 / 13.6 — Upload one binary file. Multipart POST.
+ *
+ * Story 13.6: optional `batchId` is sent as the `_batch_id` form field
+ * BEFORE the file part (busboy stalls on undrained file streams; the
+ * server's parts() iterator requires field-before-file ordering).
+ *
+ * Optional `signal` (AbortSignal) is threaded into `apiPost` so the modal
+ * can cancel an in-flight upload when the user closes the dialog (closes
+ * the Story 12.7 deferred-work "AbortController on uploadAttachment" item).
+ *
+ * Story 13.4 + 13.5 still see this call as NOT a staged write — the
+ * binary lives in `attachments/<kind>/` outside the staging pipeline.
  */
 export function uploadAttachment(
   file: File,
   requestId?: RequestId,
+  batchId?: string,
+  signal?: AbortSignal,
 ): Promise<ApiResult<UploadAttachmentResponse>> {
   const form = new FormData();
-  // Field name must be `file` to match the server's `req.file()` accessor.
+  // Story 13.6 — field FIRST so the parts() iterator captures it before
+  // hitting the file part (which it breaks on).
+  if (batchId !== undefined) form.append('_batch_id', batchId);
+  // Field name must be `file` to match the server's accessor.
   form.append('file', file, file.name);
   return apiPost<FormData, UploadAttachmentResponse>('/api/upload_attachment', form, {
     ...(requestId !== undefined ? { request_id: requestId } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Story 13.4 — `create_attachment` staged write (binary → entity)
+// Story 13.5 — `attach_to_entity` staged write (binds Attachment to parent)
+// ──────────────────────────────────────────────────────────────────────
+
+export interface CreateAttachmentArgs {
+  attachment_id: string;
+  kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
+  mime: string;
+  local_path: string;
+  sha256: string;
+  size_bytes: number;
+  original_filename?: string;
+  page_count?: number;
+  duration_seconds?: number;
+  width_px?: number;
+  height_px?: number;
+  extracted_text_sha256?: string;
+  /** Story 13.6 — chain to upload + attach_to_entity via shared batch. */
+  _batch_id?: string;
+}
+
+/**
+ * Story 13.4 — Stage a `create_attachment` op via the HTTP route.
+ * The matching MCP tool is auto-published via the registry. SPA uses
+ * HUMAN provenance headers (the human curator is initiating).
+ */
+export function createAttachment(
+  args: CreateAttachmentArgs,
+  requestId?: RequestId,
+  signal?: AbortSignal,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<CreateAttachmentArgs, StagedWriteResponse>('/api/create_attachment', args, {
+    headers: HUMAN_UI_PROVENANCE_HEADERS,
+    ...(requestId !== undefined ? { request_id: requestId } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+}
+
+export type AttachmentRole =
+  | 'primary_scan'
+  | 'supporting_scan'
+  | 'transcript'
+  | 'audio_clip'
+  | 'video_clip'
+  | 'gedcom_export'
+  | 'portrait'
+  | 'other';
+
+export interface AttachToEntityArgs {
+  target_entity: string;
+  attachment_id: string;
+  role?: AttachmentRole;
+  caption?: string;
+  /** Story 13.6 — chain to upload + create_attachment via shared batch. */
+  _batch_id?: string;
+}
+
+/**
+ * Story 13.5 — Stage an `attach_to_entity` op (post-Story-13.5 shape:
+ * stable AT-ULID, no inline binary). Appends `{attachment_id, role?, caption?}`
+ * to the target entity's `attachments[]` frontmatter array.
+ */
+export function attachToEntity(
+  args: AttachToEntityArgs,
+  requestId?: RequestId,
+  signal?: AbortSignal,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<AttachToEntityArgs, StagedWriteResponse>('/api/attach_to_entity', args, {
+    headers: HUMAN_UI_PROVENANCE_HEADERS,
+    ...(requestId !== undefined ? { request_id: requestId } : {}),
+    ...(signal !== undefined ? { signal } : {}),
   });
 }
 

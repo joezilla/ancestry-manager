@@ -201,7 +201,11 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
         const uploadReq = newRequestId();
         const uploadResult = await uploadAttachment(startItem.file, uploadReq);
         if (dismissedRef.current.has(id)) return;
-        image_local_path = uploadResult.data.image_local_path;
+        // Story 13.3: `image_local_path` is now an optional back-compat alias
+        // of `local_path` (set only when `kind === 'img'`). Inbox uploads here
+        // are image-only by design, so prefer the canonical `local_path` which
+        // is always populated.
+        image_local_path = uploadResult.data.local_path;
         stageReq = uploadResult.data.suggested_create_source_request_id as unknown as RequestId;
         exif = uploadResult.data.exif;
         safeDispatch({

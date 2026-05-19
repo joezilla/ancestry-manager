@@ -44,6 +44,20 @@ export interface OperationDefinition<TArgs, TPayload> {
   argsSchema: JsonSchemaFragment;
   /** Parse + validate raw input into typed args. Errors → ProblemDetails. */
   parseArgs: (input: unknown, requestId: string) => TArgs | ProblemDetails;
+  /**
+   * Story 13.4 — optional async validation hook. Runs AFTER `parseArgs`
+   * succeeds and BEFORE `buildPayload`. Use this when validation requires
+   * I/O (file existence checks, hash verification, etc.) that doesn't
+   * belong in pure-sync `parseArgs`.
+   *
+   * Return `null` on success; a `ProblemDetails` to short-circuit the
+   * stage with that response. Existing operations leave this undefined
+   * and behave unchanged.
+   */
+  validateAsync?: (
+    args: TArgs,
+    ectx: OperationExecutionCtx,
+  ) => Promise<ProblemDetails | null>;
   /** Build the staging payload from typed args. Pure function (no I/O). */
   buildPayload: (args: TArgs, ectx: OperationExecutionCtx) => TPayload;
   /** Derive the target entity ID (or null) from typed args. */

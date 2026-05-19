@@ -7,6 +7,8 @@ import {
   BatchCommitBuffer,
   IndexDatabase,
   indexDatabasePath,
+  type KindRule,
+  type AttachmentKind,
   SchemaValidator,
   StagedWritesEventHub,
 } from '@ancestry-manager/core';
@@ -56,6 +58,16 @@ export interface ServerContext {
    * symptom this fix addresses).
    */
   releaseLock?: () => void;
+  /**
+   * Story 13.3 — test-only override for per-kind validation rules in the
+   * `upload_attachment` route. Production always uses `KIND_RULES` from
+   * `@ancestry-manager/core`. Tests inject a shrunken table here (e.g.,
+   * `doc.hard_max = 200` bytes) so they can exercise the per-kind size-cap
+   * + practical-cap-warning paths without uploading megabytes.
+   *
+   * Undefined in production. Mirrors the `now()` override pattern.
+   */
+  kindRulesOverride?: { readonly [K in AttachmentKind]: KindRule };
 }
 
 export interface BuildServerContextOptions {

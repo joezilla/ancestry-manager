@@ -1,6 +1,7 @@
 import {
   bulkApprove as coreBulkApprove,
   BULK_MAX_ITEMS,
+  getStagedWriteRow,
   newRequestId,
   type BulkApproveResult,
   type TransactionContext,
@@ -97,6 +98,56 @@ export function parseBulkApproveArgs(
   };
 }
 
+/**
+ * Story 13.6 AC #4 — operation priority for chained-batch ordering.
+ *
+ * Within a single `batch_id`, `create_attachment` MUST apply before
+ * `attach_to_entity` (which references the Attachment by `attachment_id`).
+ * Other operations have no dependency relationship; they keep priority 0
+ * and are sorted via stable ordering.
+ *
+ * Cross-batch ordering is preserved: the comparator returns 0 when batch_ids
+ * differ, and `Array.prototype.sort` in V8 is stable.
+ */
+const OPERATION_PRIORITY: Record<string, number> = {
+  create_attachment: 1,
+  attach_to_entity: 2,
+};
+
+/**
+ * Story 13.6 AC #4 — reorder the input staged_request_ids so that within
+ * each batch, `create_attachment` ops apply before `attach_to_entity` ops.
+ * IDs that can't be resolved to a staged_writes row (legacy or already
+ * rejected/approved) keep their original position via priority 0.
+ */
+function reorderForChainedFlow(
+  ctx: ServerContext,
+  stagedRequestIds: string[],
+): string[] {
+  // Story 13.6 review P4: unresolved rows (legacy IDs, already-rejected,
+  // races) MUST NOT collapse into a single empty-string cohort and then
+  // get reordered against each other by operation priority. Each unresolved
+  // row gets a UNIQUE sentinel batch_id so the comparator's "different
+  // batch → preserve originalIndex" branch fires for every pair.
+  const rows = stagedRequestIds.map((id) => ({
+    id,
+    row: getStagedWriteRow(ctx.index, id),
+  }));
+  return [...rows]
+    .map((entry, originalIndex) => ({
+      id: entry.id,
+      batchId: entry.row?.batch_id ?? `__unresolved-${originalIndex}__`,
+      priority: entry.row ? (OPERATION_PRIORITY[entry.row.operation] ?? 0) : 0,
+      originalIndex,
+    }))
+    .sort((a, b) => {
+      if (a.batchId !== b.batchId) return a.originalIndex - b.originalIndex;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.originalIndex - b.originalIndex;
+    })
+    .map((entry) => entry.id);
+}
+
 export async function executeBulkApproveStagedWrites(
   ctx: ServerContext,
   registry: OperationRegistry,
@@ -105,6 +156,11 @@ export async function executeBulkApproveStagedWrites(
 ): Promise<BulkApproveResult | ProblemDetails> {
   void requestId;
   const bulkRequestId = args.bulk_request_id ?? newRequestId();
+
+  // Story 13.6 AC #4: reorder the staged_request_ids so chained Attachment
+  // dependencies apply in the correct order (create_attachment before
+  // attach_to_entity within the same batch). Cross-batch order preserved.
+  const orderedIds = reorderForChainedFlow(ctx, args.staged_request_ids);
 
   const result = await coreBulkApprove({
     dataRepoRoot: ctx.dataRepoRoot,
@@ -120,7 +176,7 @@ export async function executeBulkApproveStagedWrites(
       };
     },
     args: {
-      stagedRequestIds: args.staged_request_ids,
+      stagedRequestIds: orderedIds,
       humanReasoning: args.human_reasoning,
       bulkRequestId,
     },

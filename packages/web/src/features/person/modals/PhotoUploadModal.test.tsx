@@ -17,6 +17,17 @@ function renderWith(ui: React.ReactElement) {
 function uploadResponse(imagePath: string) {
   return new Response(
     JSON.stringify({
+      // Story 13.3 response shape: canonical `local_path` + legacy
+      // `image_local_path` alias (the latter set only for `kind === 'img'`).
+      // The modal now reads `local_path`.
+      attachment_id: '01HXATTACH00000000000000Z',
+      sha256: 'a'.repeat(64),
+      kind: 'img',
+      mime: 'image/jpeg',
+      size_bytes: 1024,
+      local_path: imagePath,
+      original_filename: 'photo.jpg',
+      batch_id: '01HXBATCH00000000000000000',
       image_local_path: imagePath,
       bytes_written: 1024,
       content_type: 'image/jpeg',

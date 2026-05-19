@@ -205,7 +205,9 @@ export function ArtifactUploadModal({
       // upload/createArtifact ops.
       if (file && imagePathRef.current === null && !stagedOpsRef.current.has('upload')) {
         const r = await uploadAttachment(file, newRequestId());
-        imagePathRef.current = r.data.image_local_path;
+        // Story 13.3: prefer canonical `local_path` over the optional
+        // back-compat `image_local_path` alias.
+        imagePathRef.current = r.data.local_path;
         stagedOpsRef.current.add('upload');
       }
       if (artifactIdRef.current === null) {

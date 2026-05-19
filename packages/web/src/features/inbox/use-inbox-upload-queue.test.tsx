@@ -78,6 +78,17 @@ describe('useInboxUploadQueue (Story 6.1 review patches)', () => {
         uploadCalls += 1;
         return Promise.resolve(
           jsonResponse({
+            // Story 13.3 shape: `local_path` is canonical; `image_local_path`
+            // is a back-compat alias kept for img kinds. Inbox now reads
+            // `local_path` directly.
+            attachment_id: '01HXATTACH00000000000000Z',
+            sha256: 'a'.repeat(64),
+            kind: 'img',
+            mime: 'image/png',
+            size_bytes: 4,
+            local_path: 'attachments/img/retry-test.png',
+            original_filename: 'retry-test.png',
+            batch_id: '01HXBATCH00000000000000000',
             image_local_path: 'attachments/img/retry-test.png',
             bytes_written: 4,
             content_type: 'image/png',
@@ -142,6 +153,14 @@ describe('useInboxUploadQueue (Story 6.1 review patches)', () => {
       if (u.includes('/api/upload_attachment')) {
         return Promise.resolve(
           jsonResponse({
+            attachment_id: '01HXATTACH00000000000000Z',
+            sha256: 'a'.repeat(64),
+            kind: 'img',
+            mime: 'image/jpeg',
+            size_bytes: 4,
+            local_path: 'attachments/img/x.jpg',
+            original_filename: 'x.jpg',
+            batch_id: '01HXBATCH00000000000000000',
             image_local_path: 'attachments/img/x.jpg',
             bytes_written: 4,
             content_type: 'image/jpeg',

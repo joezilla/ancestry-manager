@@ -16,6 +16,8 @@ import { updatePersonMetadataOperation } from './update-person-metadata.js';
 import { createConclusionOperation } from './create-conclusion.js';
 import { updatePersonRelationsOperation } from './update-person-relations.js';
 import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
+// Story 13.4 — Attachment-entity creation.
+import { createAttachmentOperation } from './create-attachment.js';
 
 export { OperationRegistry } from './registry.js';
 export type {
@@ -41,6 +43,12 @@ export { updatePersonMetadataOperation } from './update-person-metadata.js';
 export { createConclusionOperation } from './create-conclusion.js';
 export { updatePersonRelationsOperation } from './update-person-relations.js';
 export { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
+// Story 13.4
+export { createAttachmentOperation } from './create-attachment.js';
+export type {
+  CreateAttachmentArgs,
+  CreateAttachmentPayload,
+} from './create-attachment.js';
 export type { CreateSourceArgs, CreateSourcePayload } from './create-source.js';
 export type { CreateEvidenceArgs, CreateEvidencePayload } from './create-evidence.js';
 export type { CreateNoteArgs, CreateNotePayload } from './create-note.js';
@@ -115,5 +123,7 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(createConclusionOperation);
   r.register(updatePersonRelationsOperation);
   r.register(attachPortraitToPersonOperation);
+  // Story 13.4 — Attachment-entity creation.
+  r.register(createAttachmentOperation);
   return r;
 }

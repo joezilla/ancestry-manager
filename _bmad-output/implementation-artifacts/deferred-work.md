@@ -2,6 +2,49 @@
 
 Tracks items intentionally deferred from code reviews. Each entry has a one-line description and a pointer to the source review.
 
+## Deferred from: code review of 13-6-batch-id-chaining (2026-05-19)
+
+- **Chained-bulk-approve atomicity (the SHOULD of Story 13.6 AC #4)**: within a single bulk-approve chunk, item N's `tx.writeEntity` is not visible to item N+1's `getEntityRow` because the chunk runs under one shared transaction. Result: a batch containing both `create_attachment` and chained `attach_to_entity` cannot be atomically approved in a single `bulk_approve_staged_writes` call — `attach_to_entity.apply` throws on the missing canonical Attachment. `reorderForChainedFlow` is necessary but not sufficient. Workaround: callers must approve in two sequential bulk-approve calls (create_attachment first, then attach_to_entity). True atomicity requires chunk-boundary surgery in core's bulk-approve (force one item per chunk for chained ops, or relax apply-time `getEntityRow` to consult pending tx writes). Tracked here; pick up in a follow-up story.
+- **Bulk-reject unlink racing concurrent re-upload at the same `local_path`**: cross-cutting hardening — affects any future delete operation. Mitigation requires inode/sha guard or namespacing stored filenames to the proposal's `request_id`.
+- **`(batch_id, operation)` SQL index on `staged_writes`**: performance optimization; defer until benchmarks justify on a large backlog.
+- **O(N×M) file-reads in `find-staged` + bulk-reject orphan-risk loops**: realistic batches are small today; revisit when usage justifies.
+- **`BulkRejectResultAugmented` shape not in a published JSON Schema**: project-wide MCP-tool-schema gap. Same defer as Story 13.5.
+- **`batch_id` field in `UploadAttachmentResult` undocumented in published JSON Schema**: same MCP-tool-schema gap.
+- **Multi-tenant authentication on `batch_id`**: v0.5 is single-user. Revisit when multi-tenant lands.
+- **`validateBatchId` accepts non-distinguishing strings like `----`**: project-wide validator; tightening is a separate decision affecting every consumer.
+
+## Deferred from: code review of 13-5-attach-to-entity-refinement (2026-05-19)
+
+- **Concurrent staged-write read-modify-write race against the same target**: `apply()` does `readEntity → mutate frontmatter → tx.writeEntity` without an optimistic-concurrency check. Established project-wide pattern across every read-modify-write op (create-conclusion, update-conclusion, update-source-metadata, attach-portrait-to-person, etc.). Mitigated in practice by `withTransaction`'s SQLite-write-lock serialization at the canonical store and bulk-approve's sequential apply. Real concern but not a Story 13.5 regression.
+- **Parent entity missing on disk → `readEntity` throws raw ENOENT → 500 instead of typed 404**: project-wide pattern across every apply that calls `readEntity`. Belongs to a server-wide error-mapping hardening pass.
+- **`targetTypeFromId` fragility**: hardcoded `AR-` two-char branch with single-char fallback. If a future entity gains a two-char prefix starting with `P`/`S`/`E`, the dispatcher would mis-route. Defensive concern with no current bug; revisit when adding any new two-char prefix.
+- **`tx.writeEntity` throwing a schema-validator error inside `apply()` surfaces as a raw 500**: project-wide pattern; the schema validator IS the canary.
+- **`as any` / `as unknown as Record<string, unknown>` casts in apply + tests**: project-wide pattern across every op's apply that touches the loosely-typed per-entity frontmatter slots. Same defer as Story 13.4.
+- **`additionalProperties: false` in argsSchema but not in `parseArgs`**: documented contract — MCP layer's Ajv path filters unknown keys; HTTP route via `registerWriteRoute` does the same. Established pattern.
+- **Tool-count assertion in `server.integration.test.ts` is a brittle global**: requires touching whenever a tool is added (already churned in Story 13.5 to add `create_attachment`). Project-wide test-hygiene concern.
+- **SPEC.md "redirects" wording**: not HTTP-protocol-level redirects (no 3xx, no `Location` header). Acceptable usage today; could be sharpened in a future SPEC.md polish pass.
+
+## Deferred from: code review of 13-4-create-attachment-op (2026-05-19)
+
+- **Slowloris / unbounded streamed-hash in `validateAsync` and `apply()`**: no `AbortSignal`, no timeout, no max-bytes guard on the stream-hash path. A slow disk, stalled NFS mount, or 50 GB pathological file ties up the handler for minutes. Same cross-cutting concern flagged by Story 13.3's review for the upload route; belongs to a server-wide hardening story.
+- **Concurrent `create_attachment` calls amplify CPU + IO**: N AI peers concurrently calling create_attachment with 500 MB files = N×500 MB simultaneous hash + I/O work. No request-level semaphore. Pairs with the timeout/cancellation hardening above.
+- **`tx.writeEntity` throwing inside `apply()` propagates raw stacks**: pre-existing pattern across all create-* ops. apply errors flow through the approve handler's error path today. Not a 13.4 regression.
+- **Round-trip instability between `omitted` and `undefined`** for optional payload fields. Project-wide JSON/YAML serialization convention; affects every staged-write op's payload.
+- **`as Record<string, unknown>` widening + field-by-field narrowing in parseArgs**: established project-wide pattern. Belongs to a type-cleanup pass.
+- **`CreateAttachmentPayload.created_by` declared narrower than `OperationExecutionCtx.provenance`**: cosmetic typing nit; runtime is unaffected (write ops never carry `kind: 'human'` provenance).
+
+## Deferred from: code review of 13-3-upload-attachment-magic-byte-sniff (2026-05-19)
+
+- **Slow-stream / Slowloris timeout on `fileTypeStream` and the upload pipeline**: a malicious client can stall mid-stream and hold a handler indefinitely. Cross-cutting concern — every long-running route needs `AbortSignal` / idle-timeout policy, not just `upload_attachment`. Source: Blind Hunter F6 + Edge Case Hunter E13.
+- **ZIP-as-GEDCOM acceptance**: a generic ZIP (DOCX, JAR, XLSX) classifies as `kind: gedcom` because `application/zip` lives in the gedcom allowlist for GEDZip bundles. Real defense requires GEDCOM-structure parsing — belongs to Story 15.1 / 15.3. Source: Blind Hunter F8.
+- **Cross-validation gap between sniff/hash/EXIF**: hash runs over streamed bytes; EXIF re-reads from disk; file-type sniffs only the first 4 KB. Nothing asserts the on-disk file matches the hash. Defense-in-depth — Story 13.X future could `crypto.createHash` over the finalized file. Source: Blind Hunter F3.
+- **`UPLOAD_ATTACHMENT_MAX_BYTES` deprecated-alias semantic change**: legacy constant went from 50 MiB literal to 500 MB (`Math.max(...KIND_RULES.hard_max)`). Only the route consumed it; no other code path affected today. Logged for awareness. Source: Blind Hunter F9.
+- **TypeScript `any` and unchecked casts in the route**: `req as any` for file accessor, `input as Readable` in helper, `err as { code?: string }` everywhere. Plus missing exhaustiveness on `AttachmentKind` consumers (`TEXT_FALLBACK_KINDS`, `fallbackExtFor`). Belongs to a type-cleanup pass across the server package. Source: Blind Hunter F10.
+- **Silent unlink on error paths drops the forensic trail**: failed-upload SHA + partial bytes vanish without logging. Belongs to observability story; Problem Details + `request.log` already cover most layers. Source: Blind Hunter F11.
+- **Specific OS errors surface as generic 500**: ENOSPC, EROFS, EACCES, EMFILE all collapse to "Upload write failed". Operational quality — consistent with other server routes today. Source: Edge Case Hunter E8.
+- **No startup-time check that `practical_max <= hard_max` per kind**: KIND_RULES is hand-curated and the invariant holds; a config-validator at bootstrap would catch future drift. Source: Edge Case Hunter E10.
+- **Zero-byte uploads accepted with no specific guard**: semantically valid in the canonical store today; Story 13.4 schema may add `size_bytes: { minimum: 1 }`. Not a Story 13.3 concern. Source: Edge Case Hunter E12.
+
 ## Deferred from: code review of 12-7-person-centric-modals (2026-05-18)
 
 - **`PERSON_QUERY_KEYS.stagedWrites` returns 2-element key but consumers expect 4-element shape**: invalidatePersonQueries invalidates `['staged-writes', id]` but StagedWritesBanner consumes `['staged-writes', 'by-target', id, 'proposed']`. The 4 12.7 modals add an explicit second invalidation to compensate. Pre-existing across Stories 3.2/12.x; refactor candidate. Source: Edge Case Hunter cross-cutting concern.
@@ -434,3 +477,18 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **Non-deterministic `readdir` ordering** propagates into Attachment ID allocation + dedup-winner selection. Attachment IDs differ across machines for the same input data. Acceptable for one-shot migrations; would matter for repeatable build artifacts.
 - **Symlinks to `.md` files in entity directories silently skipped** by `Dirent.isFile()` check. Undocumented but likely correct (canonical store doesn't expect symlinks). Add a `report.skipped[]` entry if symlinks are ever encountered, OR document the convention.
 - **Phase 3 citation regex doesn't walk `attachment-records/`.** No realistic citations there today; future Attachment-body citation support would need the dir added to the walk list.
+
+## Deferred from: code review of story-13.7 (2026-05-19)
+
+10 items deferred from the Story 13.7 code review (`bmad-code-review`, 3-layer adversarial). Web-side modal — most are refactor opportunities or accepted noise per the spec's completion notes.
+
+- **`createSource` not in shared `_batch_id`** — Acknowledged in Story 13.7 Completion Notes (Subtask 5.6). The Source's staged write lands in its own batch; review-queue grouping is one batch off. Future cleanup once `createSource` wrapper gains a batch param.
+- **`image_local_path` dual-write on img Sources** — Intentional back-compat with EvidencePeek. Triggers a dual-write WARNING (not error). Will be retired by Epic 14 when EvidencePeek migrates to consume `attachments[]`.
+- **`!` non-null assertions on sibling upload refs** (SourceUploadModal.tsx Step 2 createAttachment block) — Safe given co-set guarantee in Step 1, but the outer guard only narrows `attachmentIdRef`. Refactor to store the upload result as a single typed bundle in one ref.
+- **`AttachmentRole` union includes `portrait` with no Source mapping** — The role union is shared across all entity targets; Source's allowlist (Story 13.5) doesn't include `portrait`. Per-target narrowing would require a discriminated union — defer to a typed-API refactor.
+- **`supporting_scan` role never assigned** — `ROLE_FOR_SOURCE` maps `doc → primary_scan` whether the file is the primary or a supporting scan. A future multi-page-scan UX would let the user pick `supporting_scan` explicitly.
+- **`original_filename` round-tripped from server → client → server in `createAttachment`** — The server already has the filename from upload-attachment; sending it back in `create_attachment` allows the client to lie. Server-side trust review of `create_attachment` validation should ensure the route prefers its own recorded value.
+- **`_batch_id` underscore-prefix leaks "private" naming into public TS interfaces** — Convention says `_`-prefix = internal, but it's part of the on-wire JSON body. Rename to `batch_id` or wrap in `meta: { batch_id }` envelope. Defer until cross-cutting on-wire convention is decided.
+- **AbortController + `submitting` state interplay during `reset()`** — Race-window concerns where `reset()` nulls `abortControllerRef.current` while a previous controller may still be propagating abort, or focal-person changes mid-pipeline. Narrow edges; full modal-lifecycle audit better as a dedicated cleanup pass.
+- **No CSP / data-URL sandbox on `<img src={dataUrl}>`** — The img-only `<input accept>` and `KIND_RULES.img.mimes` don't include SVG, so data URLs are safe image bytes. Defense-in-depth belongs at the CSP layer, not the modal.
+- **Test coupling to user-facing copy and vendor MIMEs** — Tests assert on `KIND_LABEL[doc]` ('PDF / document') and on third-party tokens (`text/vnd.familysearch.gedcom`). Any copy/MIME refinement breaks tests. Acceptable while Epic 13 is the source of truth for both.

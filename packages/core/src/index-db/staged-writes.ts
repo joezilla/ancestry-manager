@@ -73,6 +73,38 @@ export function getStagedWriteRow(
     .get(requestId);
 }
 
+/**
+ * Story 13.6 — fetch all staged_writes rows for a given batch + operation.
+ * Used by `attach_to_entity.validateAsync` to detect a sibling
+ * `create_attachment` proposal in the same batch (so a chained
+ * upload → create_attachment → attach_to_entity flow can validate
+ * before the Attachment is in the canonical store). Also used by
+ * bulk-reject to find binary-cleanup targets and orphan-risk siblings.
+ *
+ * Story 13.6 review P8: optional `status` filter pushed into the SQL so
+ * callers that want only `proposed` rows don't pay for terminal-status
+ * row reads + their staged-file follow-ups.
+ */
+export function getStagedWritesByBatchAndOperation(
+  idx: IndexDatabase,
+  batchId: string,
+  operation: string,
+  status?: 'proposed' | 'approved' | 'rejected',
+): StagedWriteRow[] {
+  if (status !== undefined) {
+    return idx.db
+      .prepare<[string, string, string], StagedWriteRow>(
+        'SELECT * FROM staged_writes WHERE batch_id = ? AND operation = ? AND status = ?',
+      )
+      .all(batchId, operation, status);
+  }
+  return idx.db
+    .prepare<[string, string], StagedWriteRow>(
+      'SELECT * FROM staged_writes WHERE batch_id = ? AND operation = ?',
+    )
+    .all(batchId, operation);
+}
+
 /** Clear the entire staged_writes table. Used by rebuild(). */
 export function clearStagedWrites(idx: IndexDatabase): void {
   idx.db.prepare('DELETE FROM staged_writes').run();

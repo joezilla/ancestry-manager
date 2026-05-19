@@ -1,75 +1,115 @@
-import { mkdir, realpath, stat, unlink } from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
+import { copyFile, link, mkdir, realpath, unlink } from 'node:fs/promises';
+import { constants as fsConstants, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { newRequestId } from '@ancestry-manager/core';
+import {
+  KIND_RULES,
+  type AttachmentKind,
+  type AttachmentId,
+  type KindRule,
+  kindForMime,
+  newAttachmentId,
+  newBatchId,
+  newRequestId,
+  validateBatchId,
+} from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { problem, validationProblem, ERROR_TYPES } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { UPLOAD_ATTACHMENT_MAX_BYTES } from '../app.js';
 import { readExifSafe, type ExifPayload } from './exif.js';
+import {
+  createByteCountingPassthrough,
+  createHashingPassthrough,
+  createTextValidatingPassthrough,
+  detectMimeFromStream,
+  INVALID_TEXT_PAYLOAD,
+  PAYLOAD_OVER_HARD_MAX,
+} from './upload-attachment-validate.js';
 
 /**
- * Story 6.1 — Inbox attachment upload.
+ * Story 6.1 / 13.3 — Inbox attachment upload.
  *
  * `POST /api/upload_attachment`  (multipart/form-data; one `file` field)
  *
- * Writes a single uploaded file under `attachments/img/<stored-filename>` and
- * returns the relative path. The Source-stub markdown is created in a separate
- * follow-up call to `create_source` (Story 1.8 op) keyed by `image_local_path`.
+ * Story 13.3 rewrites the route around a four-layer validation pipeline:
+ *
+ *   1. **Magic-byte detection** via `file-type` against the first ~4 KB of
+ *      the upload stream (before the binary is written to its final path).
+ *      Plain-text formats (text/plain, GEDCOM, SRT) have no magic bytes —
+ *      for those, the declared Content-Type is trusted if it maps to the
+ *      `text` or `gedcom` kind.
+ *   2. **Declared-vs-detected MIME match**. On mismatch → `415` Problem
+ *      Details with title "Content-type mismatch".
+ *   3. **Per-kind MIME allowlist** via `kindForMime()` from the shared
+ *      `KIND_RULES` table (`packages/core/src/attachments/rules.ts`).
+ *   4. **Per-kind hard size cap**. The plugin-level `fileSize` limit is the
+ *      maximum across all kinds; the route enforces the per-kind cap after
+ *      detection has classified the upload's kind.
+ *
+ * Storage path: `attachments/<detected-kind>/<ULID-prefix>-<sanitized-filename>.<ext>`
+ * — preserves the existing convention from `attachments/img/`. The route
+ * mints a fresh `AT-<ULID>` per upload (returned as `attachment_id`); Story
+ * 13.4's `create_attachment` MCP op will register the matching first-class
+ * Attachment entity in `attachment-records/`.
+ *
+ * Atomic write: bytes stream into a `.<filename>.uploading` temp under the
+ * detected-kind subdir, then `rename()` to the final path only after the
+ * stream completes AND per-kind size + sniff checks pass. On any error the
+ * temp file is best-effort unlinked, never leaving an orphan in the kind dir.
+ *
+ * Response shape is ADDITIVE — existing fields (`image_local_path`,
+ * `bytes_written`, `content_type`, `suggested_create_source_request_id`,
+ * `exif`) stay populated for back-compat with Stories 6.x, 7.x, 11.x. New
+ * Story-13.3 fields (`attachment_id`, `sha256`, `kind`, `mime`, `size_bytes`,
+ * `local_path`, `original_filename`, `warnings?`, `batch_id?`) are added.
+ * `image_local_path` is set ONLY for `kind === 'img'`; non-image uploads omit
+ * it (callers must consume `local_path` instead).
  *
  * NOT a staged write: binary bytes live outside the canonical-markdown +
- * staging pipeline. Mirrors the existing `/api/attachment` GET path-prefix
- * convention from Story 3.1.
+ * staging pipeline (documented binary-side-channel exception to Critical
+ * Rule 1 in `project-context.md`). The matching Attachment ENTITY (markdown
+ * record in `attachment-records/`) IS staged — that happens in Story 13.4.
  *
- * Defense-in-depth (mirrors Story 3.1 P1/P2):
+ * Defense-in-depth (mirrors Story 6.1 P1/P2 — all preserved):
  *   - filename sanitized to a strict POSIX-safe allowlist before storage
- *   - reject NUL byte, backslash, and `..` segments in any user-provided text
- *   - resolved write path must remain inside `attachments/img/` (lexical
+ *   - reject NUL byte in any user-provided text
+ *   - resolved write path must remain inside `attachments/<kind>/` (lexical
  *     containment); realpath check after `mkdir -p` rejects symlink escapes
- *   - content-type allow-list (image/* + pdf) — anything else → 415
- *   - file-size cap enforced by `@fastify/multipart` (config in app.ts);
- *     stream truncation surfaces as `FST_REQ_FILE_TOO_LARGE` → 413
+ *   - per-kind MIME allowlist enforced via `KIND_RULES` (no drift)
+ *   - per-kind size cap enforced explicitly inside the handler
  */
 
-/** Allowed MIME types for inbox upload. Tighter than `attachment.ts`'s GET twin. */
-const UPLOAD_MIME_ALLOWLIST: ReadonlySet<string> = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-  'image/tiff',
-  'image/heic',
-  'image/heif',
-  'application/pdf',
-]);
+/** Fallback when no detected extension exists (text/gedcom kinds). First entry of each kind's `exts[]` is the canonical extension. For `bin` use `.bin`. */
+function fallbackExtFor(kind: AttachmentKind, rules: typeof KIND_RULES): string {
+  const exts = rules[kind].exts;
+  return exts[0] ?? '.bin';
+}
 
-const MIME_TO_EXTENSION: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-  'image/tiff': '.tiff',
-  'image/heic': '.heic',
-  'image/heif': '.heif',
-  'application/pdf': '.pdf',
-};
-
-const ATTACHMENTS_IMG_RELATIVE = 'attachments/img';
 const SANITIZED_BASENAME_MAX = 80;
 const ULID_PREFIX_LENGTH = 12;
+
+/**
+ * Kinds whose accepted formats have no magic bytes — `file-type` will return
+ * null for them, so the declared Content-Type is the only signal.
+ */
+const TEXT_FALLBACK_KINDS: ReadonlySet<AttachmentKind> = new Set(['text', 'gedcom']);
 
 /**
  * Reduce a user-supplied filename to a POSIX-safe form. Replace anything
  * outside `[A-Za-z0-9._-]` with `_`. Strip leading dots so the result can't
  * become a dotfile. Cap base length at 80 chars. Lowercase the extension and
- * fall back to the MIME-derived extension if the user-supplied one isn't on
- * the allowlist. The original filename is captured nowhere — recovery is via
- * the user's drop folder.
+ * fall back to `enforcedExt` (derived from the DETECTED MIME or kind) when
+ * the user-supplied extension isn't on the kind's allowlist.
+ *
+ * `enforcedExt` MUST be lowercase and include the leading dot (e.g., `.pdf`).
  */
-export function sanitizeUploadFilename(rawName: string, contentType: string): string {
-  const fallback = MIME_TO_EXTENSION[contentType] ?? '';
+export function sanitizeUploadFilename(
+  rawName: string,
+  kind: AttachmentKind,
+  enforcedExt: string,
+  rules: typeof KIND_RULES = KIND_RULES,
+): string {
   // Trim, drop directory separators (defensive — multipart names shouldn't
   // contain them, but a hostile client could try).
   const name = rawName
@@ -81,69 +121,137 @@ export function sanitizeUploadFilename(rawName: string, contentType: string): st
   const lastDot = name.lastIndexOf('.');
   const base = lastDot > 0 ? name.slice(0, lastDot) : name;
   const supplied = lastDot > 0 ? name.slice(lastDot).toLowerCase() : '';
-  const ext = MIME_TO_EXTENSION[contentType] === supplied ? supplied : fallback;
+  // Accept the user-supplied extension only if the kind's allowlist contains
+  // it (or kind is `bin` — its allowlist is empty/any). Otherwise fall back
+  // to the enforced extension.
+  const allowedExts = rules[kind].exts;
+  const ext =
+    kind === 'bin' || (supplied.length > 0 && allowedExts.includes(supplied))
+      ? supplied
+      : enforcedExt;
 
   const safeBase = base
     .replace(/[^A-Za-z0-9._-]/g, '_')
     .replace(/_+/g, '_') // collapse runs of underscores from the replace
     .replace(/^[._-]+|[._-]+$/g, '') // trim leading/trailing punctuation
     .slice(0, SANITIZED_BASENAME_MAX);
-  // Empty / all-punctuation base after sanitization — fall back to 'upload'.
-  // Guarantees the assembled filename is never the bare extension and not a
-  // string of meaningless separator characters.
   const finalBase = safeBase.length > 0 ? safeBase : 'upload';
 
   return `${finalBase}${ext}`;
 }
 
 export interface UploadAttachmentResult {
-  image_local_path: string;
+  // ── Story 13.3 — primary fields ──
+  /** Fresh AT-<ULID> minted at the route. Story 13.4's create_attachment consumes this. */
+  attachment_id: AttachmentId;
+  /** Hex SHA-256 of the full file content (computed during the stream). */
+  sha256: string;
+  /** AttachmentKind classified from the detected MIME. */
+  kind: AttachmentKind;
+  /** Detected MIME (post-parameter-stripping). For text/gedcom uploads this falls back to the declared MIME. */
+  mime: string;
+  /** Bytes actually written to disk. */
+  size_bytes: number;
+  /** Relative path under data-repo root, e.g. `attachments/doc/AB12-deed.pdf`. Required by Story 13.4. */
+  local_path: string;
+  /** Sanitized filename (basename only). Required by Story 13.4 frontmatter. */
+  original_filename: string;
+  /** Soft warnings; omitted when none (e.g., size at/above kind's practical_max but below hard_max). */
+  warnings?: readonly string[];
+  /** Reserved for Story 13.6 `_batch_id` chaining. Always undefined in Story 13.3. */
+  batch_id?: string;
+
+  // ── Back-compat fields (Stories 6.x, 7.x, 11.x consume these) ──
+  /** Set to `local_path` only when `kind === 'img'`; omitted otherwise. */
+  image_local_path?: string;
+  /**
+   * Alias of `size_bytes` (older field name).
+   * @deprecated Story 13.6 review P11 — use `size_bytes`. Both fields are
+   * always populated with the same value; this duplicate exists for
+   * Story 6.x/7.x/11.x consumer back-compat and may be removed in a
+   * future epic.
+   */
   bytes_written: number;
+  /**
+   * Detected MIME (post-parameter-strip). Stops trusting the declared header.
+   * @deprecated Story 13.6 review P11 — use `mime`. Both fields are
+   * always populated with the same value; this duplicate exists for
+   * Story 6.x/7.x/11.x consumer back-compat and may be removed in a
+   * future epic.
+   */
   content_type: string;
-  /**
-   * Convenience: the suggested request-id the client should pass into the
-   * subsequent `create_source` call. The client may use its own.
-   */
+  /** Convenience: the suggested request-id the client should pass into the subsequent `create_source` call. */
   suggested_create_source_request_id: string;
-  /**
-   * Story 6.2 — EXIF metadata extracted from the uploaded file's header.
-   * Omitted when the file format doesn't carry EXIF or when no allow-listed
-   * tags were found. Best-effort: parse errors never fail the upload.
-   * Forwarded verbatim by the client into the subsequent `create_source`
-   * call (which validates the same shape at its own boundary).
-   */
+  /** Story 6.2 — EXIF metadata (image kinds only; best-effort). */
   exif?: ExifPayload;
 }
 
-function unsupportedMediaTypeProblem(requestId: string, ct: string) {
+function unsupportedMediaTypeProblem(requestId: string, ct: string, allowed: readonly string[]) {
   return problem({
     type: ERROR_TYPES.validation,
     title: 'Unsupported media type',
     status: 415,
-    detail: `upload_attachment: content type '${ct}' is not in the allow-list (${[...UPLOAD_MIME_ALLOWLIST].join(', ')})`,
+    detail: `upload_attachment: content type '${ct}' is not in the allow-list (${allowed.join(', ')})`,
     requestId,
   });
 }
 
-function payloadTooLargeProblem(requestId: string) {
+function contentTypeMismatchProblem(requestId: string, declared: string, detected: string) {
+  return problem({
+    type: ERROR_TYPES.validation,
+    title: 'Content-type mismatch',
+    status: 415,
+    detail: `${declared} declared, ${detected} detected`,
+    requestId,
+  });
+}
+
+function payloadTooLargeProblem(requestId: string, detail?: string) {
   return problem({
     type: ERROR_TYPES.validation,
     title: 'Payload too large',
     status: 413,
-    detail: `upload_attachment: file exceeds ${UPLOAD_ATTACHMENT_MAX_BYTES} bytes`,
+    detail: detail ?? 'upload_attachment: file exceeds permitted size',
     requestId,
   });
+}
+
+/**
+ * Effective KIND_RULES for this request. Production always uses the imported
+ * `KIND_RULES`; tests inject a shrunken table via `ServerContext.kindRulesOverride`
+ * so they can exercise the size-cap + warning paths without uploading megabytes.
+ */
+function effectiveRules(ctx: ServerContext): { readonly [K in AttachmentKind]: KindRule } {
+  return ctx.kindRulesOverride ?? KIND_RULES;
+}
+
+/** Build the allowlist of every MIME across every kind, for the unsupported-MIME error message. */
+function allKnownMimes(rules: { readonly [K in AttachmentKind]: KindRule }): string[] {
+  const out: string[] = [];
+  for (const k of Object.keys(rules) as AttachmentKind[]) {
+    for (const m of rules[k].mimes) out.push(m);
+  }
+  return out;
 }
 
 export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.post(
     '/api/upload_attachment',
     async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-      // `req.file()` is the @fastify/multipart accessor. Returns undefined
-      // when the request isn't multipart — guarded below.
+      const rules = effectiveRules(ctx);
+
+      // Story 13.6: switch from `req.file()` to `req.parts()` so the route
+      // can also consume an optional `_batch_id` form field alongside the
+      // file. Order constraint: clients MUST send `_batch_id` BEFORE the
+      // file part. busboy stalls when a file part's stream isn't drained;
+      // we capture the file part and break out of the iterator to process
+      // it. Any field arriving AFTER the file is silently dropped — the
+      // `batch_id` defaults to a freshly-minted ULID in that case.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const fileGetter = (request as any).file as undefined | ((opts?: unknown) => Promise<unknown>);
-      if (typeof fileGetter !== 'function') {
+      const partsGetter = (request as any).parts as
+        | undefined
+        | (() => AsyncIterableIterator<unknown>);
+      if (typeof partsGetter !== 'function') {
         sendProblem(
           reply,
           validationProblem(
@@ -154,20 +262,61 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         return;
       }
 
-      let part: unknown;
+      let part: unknown = null;
+      let batchIdField: string | undefined;
+      let duplicateBatchIdSeen = false;
       try {
-        part = await fileGetter.call(request);
+        for await (const p of partsGetter.call(request)) {
+          const partAny = p as { type?: string; fieldname?: string; value?: unknown };
+          if (partAny.type === 'file' && partAny.fieldname === 'file') {
+            part = p;
+            // busboy stalls if a file stream isn't drained; break here and
+            // process the file below. Any trailing field parts are dropped.
+            break;
+          }
+          if (partAny.type === 'field' && partAny.fieldname === '_batch_id') {
+            // Story 13.6 review P9: reject a second `_batch_id` field — silent
+            // last-wins hides ambiguity from the caller.
+            if (batchIdField !== undefined) {
+              duplicateBatchIdSeen = true;
+              continue;
+            }
+            const v = partAny.value;
+            if (typeof v === 'string') batchIdField = v;
+          }
+          // Other fields are ignored (multipart limits.fields=1 enforces a
+          // single field anyway).
+        }
       } catch (err) {
         const e = err as { code?: string; message?: string };
         if (e?.code === 'FST_REQ_FILE_TOO_LARGE') {
           sendProblem(reply, payloadTooLargeProblem(request.requestId));
           return;
         }
+        // Story 13.6 review P10: distinguish "no file part arrived" vs
+        // "stream truncated mid-multipart" so the client can decide whether
+        // to retry with the same _batch_id.
+        const detail =
+          part === null && batchIdField !== undefined
+            ? `upload_attachment: multipart truncated after _batch_id field; no file part received (${e?.message ?? 'unknown error'}). Retry with the same _batch_id is safe.`
+            : `upload_attachment: failed to read multipart payload (${e?.message ?? 'unknown error'})`;
         sendProblem(
           reply,
           validationProblem(
             request.requestId,
-            `upload_attachment: failed to read multipart payload (${e?.message ?? 'unknown error'})`,
+            detail,
+          ),
+        );
+        return;
+      }
+
+      // Story 13.6 review P9: reject duplicate `_batch_id` fields.
+      if (duplicateBatchIdSeen) {
+        sendProblem(
+          reply,
+          validationProblem(
+            request.requestId,
+            'upload_attachment: duplicate `_batch_id` form field; supply exactly one',
           ),
         );
         return;
@@ -192,13 +341,11 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
       const rawFilename = typeof filePart.filename === 'string' ? filePart.filename : '';
       // Strip MIME parameters (charset, boundary, etc.) before allow-list
       // check. Browsers and some clients append `; charset=utf-8` or
-      // `; name=foo` to image content-types — exact-match against the Set
-      // would 415 a legitimate upload. P3 review patch.
+      // `; name=foo` to image content-types.
       const rawMimetype = typeof filePart.mimetype === 'string' ? filePart.mimetype : '';
-      const contentType = rawMimetype.split(';')[0]!.trim().toLowerCase();
+      const declaredMime = rawMimetype.split(';')[0]!.trim().toLowerCase();
 
       if (rawFilename.length === 0) {
-        // Drain the stream so the socket isn't left half-consumed.
         filePart.file.resume();
         sendProblem(
           reply,
@@ -220,54 +367,141 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         );
         return;
       }
-      if (!UPLOAD_MIME_ALLOWLIST.has(contentType)) {
-        filePart.file.resume();
-        sendProblem(reply, unsupportedMediaTypeProblem(request.requestId, contentType));
-        return;
-      }
 
-      const safeFilename = sanitizeUploadFilename(rawFilename, contentType);
-      // Disambiguation: short tail of a fresh ULID. Crockford-base32 alphabet
-      // is already filename-safe.
-      const disambig = newRequestId().slice(-ULID_PREFIX_LENGTH);
-      const storedFilename = `${disambig}-${safeFilename}`;
-      const relativePath = `${ATTACHMENTS_IMG_RELATIVE}/${storedFilename}`;
-
-      const dataRoot = path.resolve(ctx.dataRepoRoot);
-      const imgDir = path.resolve(dataRoot, ATTACHMENTS_IMG_RELATIVE);
-      const targetAbs = path.resolve(dataRoot, relativePath);
-      const imgDirWithSep = imgDir.endsWith(path.sep) ? imgDir : imgDir + path.sep;
-
-      // Lexical containment — defense-in-depth even though we control the
-      // assembled path. If a future refactor lets a `..` slip into the
-      // sanitization helper, this still catches it.
-      if (!targetAbs.startsWith(imgDirWithSep)) {
+      // ── Layer 1: magic-byte detection ──
+      let sniffed: Awaited<ReturnType<typeof detectMimeFromStream>>;
+      try {
+        sniffed = await detectMimeFromStream(filePart.file);
+      } catch (err) {
+        const e = err as { code?: string; message?: string };
+        if (e?.code === 'FST_REQ_FILE_TOO_LARGE') {
+          sendProblem(reply, payloadTooLargeProblem(request.requestId));
+          return;
+        }
         sendProblem(
           reply,
-          validationProblem(
-            request.requestId,
-            'upload_attachment: resolved write path escapes the attachments/img/ subtree',
-          ),
+          problem({
+            type: ERROR_TYPES.internal,
+            title: 'Upload sniff failed',
+            status: 500,
+            detail: `upload_attachment: magic-byte detection failed (${e?.message ?? 'unknown error'})`,
+            requestId: request.requestId,
+          }),
         );
         return;
       }
 
-      // `mkdir -p` for first-ever upload. attachments/img/ may not exist.
-      await mkdir(imgDir, { recursive: true });
-
-      // Symlink-escape check on the destination directory after mkdir.
-      // Note we realpath the *directory*, not the target file — the file
-      // doesn't exist yet. If the realpath of the dir is outside the data
-      // repo (i.e., attachments/img/ is a symlink elsewhere), reject before
-      // writing.
-      let realImgDir: string;
-      try {
-        realImgDir = await realpath(imgDir);
-      } catch {
-        realImgDir = imgDir;
+      // ── Layer 2 + 3: classify into a kind ──
+      // Two paths: (a) detection succeeded → kindForMime(detected.mime) → must
+      // be non-null; declared MIME must match (empty declared counts as a
+      // mismatch per Story 13.3 review P6). (b) detection returned null → fall
+      // back to declared MIME, but ONLY if declared maps to a text/gedcom kind
+      // (other formats with no magic bytes are not a thing we accept). For the
+      // text-fallback path, a validating Transform later checks UTF-8 + NUL.
+      let kind: AttachmentKind;
+      let effectiveMime: string;
+      let enforcedExt: string;
+      if (sniffed.detected !== null) {
+        const detectedMime = sniffed.detected.mime;
+        const detectedKind = kindForMime(detectedMime);
+        if (detectedKind === null) {
+          // Detected a real format, but none of our kinds claim it.
+          sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+          sendProblem(
+            reply,
+            unsupportedMediaTypeProblem(request.requestId, detectedMime, allKnownMimes(rules)),
+          );
+          return;
+        }
+        // Story 13.3 review P6: empty declared falls into the mismatch path
+        // (rendered as "(absent) declared, X detected"). No silent autocorrect.
+        if (declaredMime !== detectedMime) {
+          sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+          sendProblem(
+            reply,
+            contentTypeMismatchProblem(
+              request.requestId,
+              declaredMime.length > 0 ? declaredMime : '(absent)',
+              detectedMime,
+            ),
+          );
+          return;
+        }
+        kind = detectedKind;
+        effectiveMime = detectedMime;
+        // file-type returns the canonical extension WITHOUT a leading dot
+        // (e.g., "jpg"). Normalize to ".jpg" for sanitizer + filename use.
+        enforcedExt = `.${sniffed.detected.ext.toLowerCase()}`;
+      } else {
+        // Undetected → fall back to declared, but only for text/gedcom kinds.
+        const fallbackKind = declaredMime.length > 0 ? kindForMime(declaredMime) : null;
+        if (fallbackKind === null || !TEXT_FALLBACK_KINDS.has(fallbackKind)) {
+          sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+          sendProblem(
+            reply,
+            unsupportedMediaTypeProblem(
+              request.requestId,
+              declaredMime.length > 0 ? declaredMime : '(absent)',
+              allKnownMimes(rules),
+            ),
+          );
+          return;
+        }
+        kind = fallbackKind;
+        effectiveMime = declaredMime;
+        enforcedExt = fallbackExtFor(kind, rules);
       }
-      const realImgDirWithSep = realImgDir.endsWith(path.sep) ? realImgDir : realImgDir + path.sep;
-      // Real path must still resolve inside the (real) data root.
+
+      // ── Compose destination ──
+      const dataRoot = path.resolve(ctx.dataRepoRoot);
+      const kindDirRel = path.join('attachments', kind);
+      const kindDirAbs = path.resolve(dataRoot, kindDirRel);
+
+      // Story 13.6 AC #1: resolve batch_id. If the client supplied
+      // `_batch_id` as a form field, validate it via core's `validateBatchId`;
+      // otherwise mint a fresh ULID. The response always carries a non-null
+      // `batch_id` so the client can pass it to subsequent create_attachment
+      // + attach_to_entity MCP calls for chained-flow detection.
+      let batchId: string;
+      if (batchIdField !== undefined) {
+        const batchErr = validateBatchId(batchIdField);
+        if (batchErr) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              `upload_attachment: _batch_id: ${batchErr}`,
+            ),
+          );
+          return;
+        }
+        batchId = batchIdField;
+      } else {
+        batchId = newBatchId();
+      }
+
+      const attachmentId = newAttachmentId();
+      const disambig = newRequestId().slice(-ULID_PREFIX_LENGTH);
+      const safeFilename = sanitizeUploadFilename(rawFilename, kind, enforcedExt, rules);
+      const storedFilename = `${disambig}-${safeFilename}`;
+      const finalRelPath = path.join(kindDirRel, storedFilename);
+
+      // `mkdir -p` for first-ever upload of this kind.
+      await mkdir(kindDirAbs, { recursive: true });
+
+      // Symlink-escape check on the kind directory after mkdir.
+      // Story 13.3 review P3: compute the final and temp ABSOLUTE paths from
+      // `realKindDir` (the realpath result), not from the pre-realpath
+      // `kindDirAbs`. This narrows the TOCTOU window — if the kind dir was
+      // a symlink, the write follows the verified canonical path, not the
+      // attacker-controlled link target.
+      let realKindDir: string;
+      try {
+        realKindDir = await realpath(kindDirAbs);
+      } catch {
+        realKindDir = kindDirAbs;
+      }
+      const realKindDirWithSep = realKindDir.endsWith(path.sep) ? realKindDir : realKindDir + path.sep;
       let realDataRoot: string;
       try {
         realDataRoot = await realpath(dataRoot);
@@ -277,39 +511,97 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
       const realDataRootWithSep = realDataRoot.endsWith(path.sep)
         ? realDataRoot
         : realDataRoot + path.sep;
-      if (!realImgDirWithSep.startsWith(realDataRootWithSep)) {
+      if (!realKindDirWithSep.startsWith(realDataRootWithSep)) {
+        sniffed.passthrough.resume(); // Story 13.3 review P2: drain
         sendProblem(
           reply,
           validationProblem(
             request.requestId,
-            'upload_attachment: attachments/img/ symlink target escapes the data repo (rejected)',
+            `upload_attachment: attachments/${kind}/ symlink target escapes the data repo (rejected)`,
           ),
         );
         return;
       }
 
-      // Stream to disk. `pipeline()` propagates errors from either side and
-      // closes the file handle whether the stream completes or errors.
-      // P4 review patch: `flags: 'wx'` fails fast on the (astronomically
-      // unlikely) ULID-prefix collision instead of silently overwriting an
-      // existing attachment.
+      const finalAbsPath = path.join(realKindDir, storedFilename);
+      const tempAbsPath = path.join(realKindDir, `.${storedFilename}.uploading`);
+
+      // Lexical containment — defense-in-depth. Final + temp must both stay
+      // inside the verified canonical kind subdir.
+      if (
+        !finalAbsPath.startsWith(realKindDirWithSep) ||
+        !tempAbsPath.startsWith(realKindDirWithSep)
+      ) {
+        sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+        sendProblem(
+          reply,
+          validationProblem(
+            request.requestId,
+            `upload_attachment: resolved write path escapes the attachments/${kind}/ subtree`,
+          ),
+        );
+        return;
+      }
+
+      // ── Stream to temp, hashing + counting bytes ──
+      // P4 review patch carry-over: `flags: 'wx'` fails fast on collision.
+      // Story 13.3 review P1: byte-counter aborts the pipeline as soon as
+      // bytes exceed the per-kind hardCap — defense against DoS via a
+      // 500-MB plugin ceiling allowing oversize writes for small-cap kinds.
+      // Story 13.3 review P12: for text-fallback uploads, insert a UTF-8 +
+      // NUL validating Transform ahead of the write so a binary payload
+      // disguised as text/plain is rejected before it lands on disk.
+      const { hard_max: hardCap, practical_max: practicalCap } = rules[kind];
+      const hasher = createHashingPassthrough();
+      const counter = createByteCountingPassthrough({ hardMax: hardCap });
+      const useTextValidator = sniffed.detected === null && TEXT_FALLBACK_KINDS.has(kind);
+
       try {
-        await pipeline(filePart.file, createWriteStream(targetAbs, { flags: 'wx' }));
+        const stages: NodeJS.ReadWriteStream[] = [counter.stream, hasher.stream];
+        if (useTextValidator) stages.unshift(createTextValidatingPassthrough());
+        await pipeline(
+          sniffed.passthrough,
+          ...(stages as [NodeJS.ReadWriteStream, ...NodeJS.ReadWriteStream[]]),
+          createWriteStream(tempAbsPath, { flags: 'wx' }),
+        );
       } catch (err) {
-        // Best-effort cleanup: the file may have been partially written.
+        // Story 13.3 review P8: explicitly destroy the sniff wrapper so any
+        // residual buffer is released and back-pressure on the source socket
+        // is broken.
+        sniffed.passthrough.destroy();
         try {
-          await unlink(targetAbs);
+          await unlink(tempAbsPath);
         } catch {
-          // ignore — file may not exist if pipeline errored before opening it
+          // ignore — temp may not exist if pipeline errored before opening it
         }
         const e = err as { code?: string; message?: string };
+        if (e?.code === PAYLOAD_OVER_HARD_MAX) {
+          sendProblem(
+            reply,
+            payloadTooLargeProblem(
+              request.requestId,
+              `upload_attachment: ${counter.total()} bytes; ${kind} hard cap is ${hardCap} bytes`,
+            ),
+          );
+          return;
+        }
+        if (e?.code === INVALID_TEXT_PAYLOAD) {
+          sendProblem(
+            reply,
+            problem({
+              type: ERROR_TYPES.validation,
+              title: 'Invalid text payload',
+              status: 415,
+              detail: `upload_attachment: ${e.message ?? 'invalid text payload'}`,
+              requestId: request.requestId,
+            }),
+          );
+          return;
+        }
         if (e?.code === 'FST_REQ_FILE_TOO_LARGE') {
           sendProblem(reply, payloadTooLargeProblem(request.requestId));
           return;
         }
-        // multipart enforces fileSize via stream-side truncation that emits
-        // an error AFTER bytes flow — when we see `bytesRead === limit + 1`
-        // OR the part exposes a `truncated` flag, treat as 413.
         if (filePart.file.truncated === true) {
           sendProblem(reply, payloadTooLargeProblem(request.requestId));
           return;
@@ -327,11 +619,10 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         return;
       }
 
-      // Post-write check: did multipart truncate mid-stream? The flag is set
-      // after the stream ends if the file exceeded `limits.fileSize`.
+      // Post-write: plugin-level truncation flag.
       if (filePart.file.truncated === true) {
         try {
-          await unlink(targetAbs);
+          await unlink(tempAbsPath);
         } catch {
           // ignore
         }
@@ -339,14 +630,138 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         return;
       }
 
-      // Stat the written file to report the actual bytes-written.
-      const st = await stat(targetAbs);
-      // Story 6.2: extract EXIF (best-effort, never throws; null on miss).
-      const exif = await readExifSafe(targetAbs, contentType, request.log);
+      // ── Layer 4: per-kind hard cap (belt-and-suspenders) ──
+      // The counter Transform already aborts at hardMax. This post-pipeline
+      // check stays as a defense-in-depth invariant.
+      const bytesWritten = counter.total();
+      if (bytesWritten > hardCap) {
+        try {
+          await unlink(tempAbsPath);
+        } catch {
+          // ignore
+        }
+        sendProblem(
+          reply,
+          payloadTooLargeProblem(
+            request.requestId,
+            `upload_attachment: ${bytesWritten} bytes; ${kind} hard cap is ${hardCap} bytes`,
+          ),
+        );
+        return;
+      }
+
+      // ── Atomic finalize: link(temp, final) + unlink(temp) ──
+      // Story 13.3 review P5: `link()` creates the final atomically with
+      // O_EXCL-like semantics — fails with EEXIST if the final already
+      // exists (vs. `rename()` which silently overwrites). Story 13.3 review
+      // P7: on `EXDEV` (cross-device), fall back to `copyFile(..., COPYFILE_EXCL)`.
+      try {
+        await link(tempAbsPath, finalAbsPath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'EXDEV') {
+          try {
+            await copyFile(tempAbsPath, finalAbsPath, fsConstants.COPYFILE_EXCL);
+          } catch (copyErr) {
+            try {
+              await unlink(tempAbsPath);
+            } catch {
+              // ignore
+            }
+            const ce = copyErr as { code?: string; message?: string };
+            const status = ce?.code === 'EEXIST' ? 500 : 500;
+            sendProblem(
+              reply,
+              problem({
+                type: ERROR_TYPES.internal,
+                title: 'Upload finalize failed',
+                status,
+                detail: `upload_attachment: cross-device copyFile failed (${ce?.message ?? 'unknown error'})`,
+                requestId: request.requestId,
+              }),
+            );
+            return;
+          }
+        } else if (code === 'EEXIST') {
+          // Astronomically rare ULID-prefix collision. Surface as 500 so the
+          // client retries; the new request will mint a fresh disambig.
+          try {
+            await unlink(tempAbsPath);
+          } catch {
+            // ignore
+          }
+          sendProblem(
+            reply,
+            problem({
+              type: ERROR_TYPES.internal,
+              title: 'Upload finalize failed',
+              status: 500,
+              detail: `upload_attachment: filename collision (rare ULID-prefix clash); please retry.`,
+              requestId: request.requestId,
+            }),
+          );
+          return;
+        } else {
+          try {
+            await unlink(tempAbsPath);
+          } catch {
+            // ignore
+          }
+          const e = err as { code?: string; message?: string };
+          sendProblem(
+            reply,
+            problem({
+              type: ERROR_TYPES.internal,
+              title: 'Upload finalize failed',
+              status: 500,
+              detail: `upload_attachment: link failed (${e?.message ?? 'unknown error'})`,
+              requestId: request.requestId,
+            }),
+          );
+          return;
+        }
+      }
+      // Remove the temp link/copy regardless of which finalize path succeeded.
+      try {
+        await unlink(tempAbsPath);
+      } catch {
+        // ignore — best-effort cleanup
+      }
+
+      const sha256 = hasher.finalize();
+
+      // Story 6.2: EXIF best-effort. Helper itself early-returns on
+      // non-image content types, so non-image kinds get null.
+      const exif = await readExifSafe(finalAbsPath, effectiveMime, request.log);
+
+      // Story 13.3 review P9: only emit the warning when the kind actually
+      // has a non-zero practical_max (a 0 override would otherwise spam
+      // every upload — including empty payloads — with a "large file" warning).
+      const warnings: string[] = [];
+      if (practicalCap > 0 && bytesWritten >= practicalCap) {
+        warnings.push(
+          `large file: ${bytesWritten} bytes exceeds ${kind} practical max of ${practicalCap} bytes`,
+        );
+      }
+
       const result: UploadAttachmentResult = {
-        image_local_path: relativePath,
-        bytes_written: st.size,
-        content_type: contentType,
+        // Story 13.3 primary fields. P4: use counter.total() as the authoritative
+        // bytes_written / size_bytes value (captured during the pipeline) instead
+        // of a post-rename stat().size which could race with external mutators.
+        attachment_id: attachmentId,
+        sha256,
+        kind,
+        mime: effectiveMime,
+        size_bytes: bytesWritten,
+        local_path: finalRelPath,
+        original_filename: safeFilename,
+        ...(warnings.length > 0 ? { warnings } : {}),
+        // Story 13.6: batch_id is always populated (caller-supplied or minted).
+        batch_id: batchId,
+        // Back-compat fields
+        ...(kind === 'img' ? { image_local_path: finalRelPath } : {}),
+        bytes_written: bytesWritten,
+        content_type: effectiveMime,
         suggested_create_source_request_id: newRequestId(),
         ...(exif !== null ? { exif } : {}),
       };
