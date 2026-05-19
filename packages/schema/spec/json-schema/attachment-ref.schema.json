@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/attachment-ref.json",
+  "title": "AttachmentRef",
+  "description": "Reference object stored in a parent entity's `attachments[]` array. Binds an Attachment entity (Story 13.1) to its parent (Source / Artifact / Person / Event) by stable ID with optional role + caption. Many parents can reference the same Attachment ID — that is the central property of the first-class-Attachment design.",
+  "type": "object",
+  "properties": {
+    "attachment_id": {
+      "type": "string",
+      "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Stable ID of the referenced Attachment entity. The Attachment lives at `attachment-records/AT-<ULID>.md`."
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "primary_scan",
+        "supporting_scan",
+        "transcript",
+        "audio_clip",
+        "video_clip",
+        "gedcom_export",
+        "portrait",
+        "other"
+      ],
+      "description": "How this Attachment relates to its parent. 'primary_scan' for the Source's main image; 'portrait' for a Person's portrait image; 'transcript' for a separate text rendering of an audio/video/scan; etc. Role validation against parent-entity-type compatibility is enforced at the API layer (`attach_to_entity`), not at the schema layer."
+    },
+    "caption": {
+      "type": "string",
+      "description": "Free-text caption displayed under the Attachment in the parent entity's UI."
+    }
+  },
+  "required": ["attachment_id"],
+  "additionalProperties": false
+}

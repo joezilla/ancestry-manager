@@ -10,7 +10,7 @@ import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { parseFiniteIntInRange } from './numeric-input.js';
 
-const ENTITY_TYPES: ReadonlyArray<EntityType> = ['person', 'source', 'artifact', 'place', 'event', 'smart_group'];
+const ENTITY_TYPES: ReadonlyArray<EntityType> = ['person', 'source', 'artifact', 'place', 'event', 'smart_group', 'attachment'];
 
 interface QueryInput {
   type?: string;

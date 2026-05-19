@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/attachment.json",
+  "title": "Attachment",
+  "description": "First-class file-attachment entity (Story 13.1). An Attachment records the existence, kind, MIME, on-disk location, and integrity hash of a single binary file referenced by one or more parent entities (Source / Artifact / Person / Event). Many-to-many: the same scan can be referenced by multiple parents without on-disk duplication. File lives at `attachment-records/AT-<ULID>.md`; the binary it references lives at `attachments/<kind>/<basename>` per the per-format subdirectory layout. See `architecture.md` § 'Attachment entity & multi-format file storage' for the design rationale.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "attachment" },
+        "id": { "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "kind": {
+          "type": "string",
+          "enum": ["img", "doc", "audio", "video", "text", "gedcom", "bin"],
+          "description": "Format family. Drives the on-disk subdirectory ('img' → 'attachments/img/', 'doc' → 'attachments/doc/', etc.), the MIME allowlist (see `packages/core/src/attachments/rules.ts` KIND_RULES), and the per-kind size cap (NFR15a). 'bin' is the generic fallback for kinds outside the named buckets."
+        },
+        "mime": {
+          "type": "string",
+          "minLength": 1,
+          "description": "RFC 6838 MIME type detected at upload via `file-type` magic-byte sniffing (NFR29a). Must be a member of KIND_RULES[kind].mimes; the upload route rejects declared/detected mismatches before this entity is ever created."
+        },
+        "local_path": {
+          "type": "string",
+          "pattern": "^attachments/(img|doc|audio|video|text|gedcom|bin)/[A-Za-z0-9._-]+\\.[A-Za-z0-9]+$",
+          "description": "Relative path from data-repo root to the binary. Must be `attachments/<kind>/<basename>.<ext>` with no nested subdirectories under `<kind>/`. Basename character set is restricted to alphanumeric + `._-` (no path-traversal sequences, no backslashes, no control chars, no spaces). Extension is required (alphanumeric only). Naming follows the existing `<ULID-prefix>-<sanitized-filename>.<ext>` convention from Story 6.1's upload route. Story 13.1 D2: tightened from `[^/]+` to defend at schema layer; upload-route (Story 13.3) additionally sanitizes for defense-in-depth."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 hex digest of the binary's full content, computed at upload (NFR15c). Used for integrity verification, Story 15.5 dedup-detection, and as a stable identity check independent of `local_path` (which can change if the file is moved between repos)."
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Exact byte count of the binary at upload. Drives the per-kind size-cap enforcement (NFR15a) and the storage-growth dashboard (NFR15b). Empty (0-byte) files are rejected; minimum is 1."
+        },
+        "original_filename": {
+          "type": "string",
+          "description": "Original filename as uploaded (before sanitization for `local_path`). Preserved for display in the UI and for GEDCOM 7 OBJE export (`TITL` field, Story 15.1)."
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of pages. Populated for `kind: doc` only (PDFs); null/absent for other kinds. Used by the page-deep-linking search results in Story 14.6."
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Duration in seconds. Populated for `kind: audio` and `kind: video` via `fluent-ffmpeg`/`ffprobe` when available (NFR29b — gated on host binary; field stays absent if `ffprobe` not in PATH)."
+        },
+        "width_px": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Pixel width. Populated for `kind: img` (extends the existing EXIF-capture pattern from Story 6.2) and `kind: video` (via ffprobe). Absent otherwise."
+        },
+        "height_px": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Pixel height. Same population rules as width_px."
+        },
+        "extracted_text_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the text extracted from this Attachment (PDF text via `unpdf` Story 14.3, transcript content native, etc.). Joins this Attachment to its row in the `attachment_text` FTS5 virtual table. Absent until Epic 14's extraction pipeline populates it."
+        }
+      },
+      "required": ["kind", "mime", "local_path", "sha256", "size_bytes"]
+    }
+  ]
+}

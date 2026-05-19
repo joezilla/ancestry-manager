@@ -31,12 +31,20 @@
         },
         "image_local_path": {
           "type": "string",
-          "description": "Relative path within the data repo to the locally-stored image (e.g., 'attachments/img/2026-05-trip-cologne/parish-001.jpg'). Mutually exclusive with external_image_url at the persistence level (one or both — never expected absence)."
+          "deprecated": true,
+          "description": "DEPRECATED in Story 13.1; migrated to `attachments[]` by Story 13.2's data migration. Reader-fallback for entities not yet migrated. Originally: relative path within the data repo to the locally-stored image (e.g., 'attachments/img/2026-05-trip-cologne/parish-001.jpg')."
         },
         "external_image_url": {
           "type": "string",
           "format": "uri",
-          "description": "URL of an externally-hosted image (e.g., an Ancestry-hosted source image). Per architecture decision, default strategy is (B) hybrid link + (A') selective-local-pull via AI peer (Story 7.x)."
+          "deprecated": true,
+          "description": "DEPRECATED in Story 13.1; will move into the Attachment entity's `local_path` model (or a future external-store manifest) once selective-local-pull (option A') ships fully. Originally: URL of an externally-hosted image (Ancestry-hosted source image)."
+        },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/attachment-ref.json" },
+          "default": [],
+          "description": "References to first-class Attachment entities. Each entry binds an Attachment (by stable ID) to this Source with an optional role (primary_scan / supporting_scan / transcript / etc.) and caption. Added in Story 13.1; population begins in Story 13.4 (`create_attachment`) and the data migration in Story 13.2."
         },
         "exif": {
           "type": "object",

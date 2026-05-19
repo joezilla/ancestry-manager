@@ -16,6 +16,8 @@ export type ArtifactId = Brand<string, 'ArtifactId'>;
 export type PlaceId = Brand<string, 'PlaceId'>;
 export type EventId = Brand<string, 'EventId'>;
 export type SmartGroupId = Brand<string, 'SmartGroupId'>;
+/** Story 13.1: first-class file-attachment entity. ID format: `AT-<26-char-ULID>`. */
+export type AttachmentId = Brand<string, 'AttachmentId'>;
 
 /** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
@@ -29,8 +31,22 @@ export type AcquisitionRecordId = Brand<string, 'AcquisitionRecordId'>;
 export type RequestId = Brand<string, 'RequestId'>;
 export type BatchId = Brand<string, 'BatchId'>;
 
-/** Discriminated union of top-level entity types. */
-export type EntityType = 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group';
+/** Discriminated union of top-level entity types. ('attachment' added in Story 13.1.) */
+export type EntityType =
+  | 'person'
+  | 'source'
+  | 'artifact'
+  | 'place'
+  | 'event'
+  | 'smart_group'
+  | 'attachment';
 
 /** Discriminated union of top-level entity IDs. */
-export type EntityId = PersonId | SourceId | ArtifactId | PlaceId | EventId | SmartGroupId;
+export type EntityId =
+  | PersonId
+  | SourceId
+  | ArtifactId
+  | PlaceId
+  | EventId
+  | SmartGroupId
+  | AttachmentId;

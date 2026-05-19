@@ -412,3 +412,25 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - **CitationPill timeout cleanup doesn't refresh on `refId` prop change** [`packages/web/src/features/person/CitationPill.tsx:47-54`] — Theoretical: if a CitationPill stays mounted while `refId` swaps mid-flight, the pending 200ms timeout fires `onHover(null)` for the OLD refId binding. Today FactCard always keys by `c.id` so React unmounts/remounts and the cleanup fires correctly — invariant not enforced but not currently violated. Add a `useEffect([refId])`-scoped cleanup if the keying convention ever changes.
 - **EvidencePeek Escape listener at window scope conflicts with future modals** [`packages/web/src/features/person/EvidencePeek.tsx:47-48,61`] — Escape currently dismisses the peek globally. Once Story 12.7 ships modals, Escape needs proper layering (modal closes first, then peek). Scope the listener via panelRef or stop propagation after dismiss.
+
+## Deferred from: code review of story-13.1 (2026-05-18)
+
+7 items deferred from the Story 13.1 code review (`bmad-code-review`, 3-layer adversarial). All low-impact; logged for future-vigilance / follow-up stories.
+
+- **`AttachmentRef` strictness inconsistent with parent `attachments[]` arrays.** Ref schema is `additionalProperties: false` but parent array entries aren't. Consistent with existing schema-package convention (other parent schemas don't seal `additionalProperties` either); minor consistency issue not introduced by Story 13.1.
+- **`external_image_url` deprecation message inconsistent with siblings.** Doesn't name Story 13.2 (other 3 deprecated fields do). Defensible — `external_image_url` has a different deprecation trajectory via the selective-local-pull mechanism (option A'), but worth standardizing language in a future SPEC.md pass.
+- **`types/attachment.ts` imports from `attachments/rules.js` (non-types path).** No cycle today but `attachments/index.ts` re-exports both runtime and types. If a future story makes `attachments/index.ts` import from `types/attachment.ts`, a cycle appears. Vigilance flag.
+- **`width_px` and `height_px` independently optional.** Schema permits one without the other despite being meaningless individually. JSON Schema `dependentRequired` could tighten this — minor, defer to a schema-polish pass.
+- **`isAllowedMime` and `kindForMime` don't whitespace-trim input.** Defensive only — Story 13.3 route layer should normalize before calling these helpers. Add to Story 13.3's responsibilities.
+- **`kindForMime` silent first-match-wins on MIME-allowlist collisions.** Documented in the function's docstring; not a bug today (no overlaps in `KIND_RULES`). Future kind additions should add a collision-detection test.
+- **Missing `rules.test.ts` cases for Unicode / very-long MIMEs / multi-dot extensions.** Edge-Case Hunter flagged these. Will come naturally with Story 13.3 (real upload validation tests).
+
+## Deferred from: code review of story-13.2 (2026-05-18)
+
+5 items deferred from the Story 13.2 code review (`bmad-code-review`, 3-layer adversarial). Low-impact; logged for follow-up vigilance.
+
+- **Hand-rolled YAML serializer in test fixture (`fmYaml` in `2026-05-18-attachments-as-entities.test.ts`).** Convenient but risks divergence from gray-matter's parse behavior. Consider using gray-matter to serialize fixtures in a follow-up.
+- **Type-unsafe bracket writes** in migration code (`parsed.frontmatter['id'] = newId`). Works but bypasses TypeScript shape-checking. Refactor when `parseFrontmatter` gains a stricter return type.
+- **Non-deterministic `readdir` ordering** propagates into Attachment ID allocation + dedup-winner selection. Attachment IDs differ across machines for the same input data. Acceptable for one-shot migrations; would matter for repeatable build artifacts.
+- **Symlinks to `.md` files in entity directories silently skipped** by `Dirent.isFile()` check. Undocumented but likely correct (canonical store doesn't expect symlinks). Add a `report.skipped[]` entry if symlinks are ever encountered, OR document the convention.
+- **Phase 3 citation regex doesn't walk `attachment-records/`.** No realistic citations there today; future Attachment-body citation support would need the dir added to the walk list.

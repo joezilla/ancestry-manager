@@ -32,6 +32,7 @@ import { decodeTime as ulidDecodeTime, monotonicFactory } from 'ulid';
 import type {
   AcquisitionRecordId,
   ArtifactId,
+  AttachmentId,
   BatchId,
   ConclusionId,
   EntityId,
@@ -67,6 +68,8 @@ export const ID_PREFIXES = {
   place: 'PL',
   event: 'E',
   smart_group: 'SG',
+  /** Story 13.1: first-class file-attachment entity. */
+  attachment: 'AT',
   evidence: 'EV',
   conclusion: 'CO',
   region: 'REG',
@@ -136,6 +139,11 @@ export function newSmartGroupId(): SmartGroupId {
   return `${ID_PREFIXES.smart_group}-${ulid()}` as SmartGroupId;
 }
 
+/** Story 13.1: first-class file-attachment entity (`AT-<ULID>`). */
+export function newAttachmentId(): AttachmentId {
+  return `${ID_PREFIXES.attachment}-${ulid()}` as AttachmentId;
+}
+
 /**
  * Generate a top-level entity ID by type discriminator. Useful for code paths
  * that work generically over entity types (importers, validators).
@@ -154,6 +162,8 @@ export function newEntityId(type: EntityType): EntityId {
       return newEventId();
     case 'smart_group':
       return newSmartGroupId();
+    case 'attachment':
+      return newAttachmentId();
   }
 }
 
@@ -214,6 +224,8 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'event';
     case 'SG':
       return 'smart_group';
+    case 'AT':
+      return 'attachment';
     default:
       return null;
   }

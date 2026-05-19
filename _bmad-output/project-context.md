@@ -170,7 +170,16 @@ These are the rules most likely to be violated. Treat them as non-negotiable.
 
 ### 1. Single-Write-Path Discipline (highest priority)
 
-**Every write to the canonical store goes through `core/withTransaction()`. No exceptions.** Direct `fs.writeFile`, direct git CLI invocations, direct SQLite writes are all forbidden outside `core`. If a feature needs a capability the data-access library doesn't expose, *add it to `core`, write tests, then call it.*
+**Every write to the canonical store goes through `core/withTransaction()`. No exceptions** — except for the one narrow case below.
+
+Direct `fs.writeFile`, direct git CLI invocations, direct SQLite writes are all forbidden outside `core`. If a feature needs a capability the data-access library doesn't expose, *add it to `core`, write tests, then call it.*
+
+**Documented exception — schema migrations under `core/migrations/`.** `withTransaction()` models a per-entity write boundary; a forward-only migration is a multi-entity sweep across the whole canonical store and does not fit. Migration files are allowed direct `fs`/`git` access inside `core/migrations/` provided they:
+1. Capture pre-migration HEAD and `git reset --hard` on any error (atomic-on-failure).
+2. End with a single `git commit` containing a structured reasoning note (atomic-on-success).
+3. Emit a fidelity report at `reports/migrations/<id>.md` listing every change.
+4. Are idempotent — re-running on already-migrated data is a no-op.
+Story 13.2's `2026-05-18-attachments-as-entities.ts` is the canonical reference implementation.
 
 ```ts
 // ✅ CORRECT

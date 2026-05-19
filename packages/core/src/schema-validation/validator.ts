@@ -60,6 +60,8 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   place: 'place.schema.json',
   event: 'event.schema.json',
   smart_group: 'smart-group.schema.json',
+  /** Story 13.1: first-class Attachment entity. */
+  attachment: 'attachment.schema.json',
 };
 
 /**

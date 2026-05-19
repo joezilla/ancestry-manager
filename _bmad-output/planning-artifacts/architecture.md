@@ -1,18 +1,27 @@
 ---
-stepsCompleted: ['step-01-init', 'step-02-context', 'step-03-starter', 'step-04-decisions', 'step-05-patterns', 'step-06-structure', 'step-07-validation', 'step-08-complete']
+stepsCompleted: ['step-01-init', 'step-02-context', 'step-03-starter', 'step-04-decisions', 'step-05-patterns', 'step-06-structure', 'step-07-validation', 'step-08-complete', 'step-01b-continue-extend-attachments']
 status: complete
 completedAt: '2026-05-10'
+lastEdited: '2026-05-18'
+editHistory:
+  - date: '2026-05-18'
+    mode: 'targeted-extend'
+    changes: 'Folded findings from technical-non-image-attachments-research-2026-05-18.md and PRD edits (FR16a-e, FR32a, FR54a, NFR15a-c, NFR29a-b) into the architecture. (1) Added "Attachment entity & multi-format file storage" decision section under Data Architecture: AT-<ULID> prefix, attachments[] reference array shape, on-disk per-format subdirs, validation pipeline, library selections (react-pdf, unpdf, fluent-ffmpeg, file-type), three-phase rollout, migration story. (2) Renamed Artifact ID prefix from A- to AR- to free A- prefix space; documented as a bundled migration step. (3) Added new AT- row to stable ID table with collision-rename note. (4) Updated canonical-store + private-data-repo directory trees with attachment-records/ entity dir + per-format attachments/<kind>/ subdirs. (5) Refined attach_to_entity MCP tool signature (now references attachment_id by stable ID, not inline binary); added create_attachment, download_to_attachment, find_unreferenced_attachments tools. (6) Added Cross-Cutting Strategies subsections: upload validation pipeline (4 layers) and orphan-attachment cleanup discipline. (7) Updated Decision-by-Requirement Matrix FR15-24 row.'
+    inputResearch: '_bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md'
+    inputPRD: '_bmad-output/planning-artifacts/prd.md (edited same day with FR/NFR additions for attachments)'
+    inputValidationReport: '_bmad-output/planning-artifacts/validation-report-prd-2026-05-18.md'
 inputDocuments:
   - _bmad-output/planning-artifacts/prd.md
   - _bmad-output/planning-artifacts/product-brief-ancestry_manager.md
   - _bmad-output/planning-artifacts/product-brief-ancestry_manager-distillate.md
   - _bmad-output/brainstorming/brainstorming-session-2026-05-10-1013.md
+  - _bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md
 documentCounts:
   prd: 1
   brief: 2
   brainstorming: 1
   ux: 0
-  research: 0
+  research: 1
   projectDocs: 0
   projectContext: 0
 workflowType: 'architecture'
@@ -307,11 +316,12 @@ Deferred to step 4+:
 ├── people/         (P-<ULID>.md)
 ├── sources/        (S-<ULID>.md)
 ├── places/         (PL-<ULID>.md)
-├── artifacts/      (A-<ULID>.md)
+├── artifacts/      (AR-<ULID>.md)        (custody-chained heirlooms)
+├── attachment-records/  (AT-<ULID>.md)   (first-class Attachment entity files)
 ├── events/         (E-<ULID>.md)
 ├── inbox/          (untriaged Source files + attached scans)
 ├── staging/        (AI-peer staged writes, git-tracked — see below)
-├── attachments/    (binary files: scan images, photos)
+├── attachments/    (binary files, per-format subdirs — see Attachment-entity decision)
 ├── .ancestry-manager.toml   (runtime config)
 └── .git/
 ```
@@ -352,9 +362,12 @@ visibility: private                       # private | family-only | public (FR68
 |---|---|---|
 | Person | `P-` | `P-01HX5K3J9P0E2VKQ8M2NWNZA0X` |
 | Source | `S-` | `S-01HX5K3J9P0E2VKQ8M2NWNZA1Y` |
-| Artifact | `A-` | `A-01HX5K3J9P0E2VKQ8M2NWNZA2Z` |
+| Artifact | `AR-` | `AR-01HX5K3J9P0E2VKQ8M2NWNZA2Z` (custody-chained heirloom) |
+| Attachment | `AT-` | `AT-01HX5K3J9P0E2VKQ8M2NWNZA5U` (first-class file-attachment entity) |
 | Place | `PL-` | `PL-01HX5K3J9P0E2VKQ8M2NWNZA3W` |
 | Event | `E-` | `E-01HX5K3J9P0E2VKQ8M2NWNZA4V` |
+
+**Note on prefix collision.** The 2026-05-18 attachment-architecture edit pass introduced the `Attachment` entity and renamed the `Artifact` prefix from `A-` to `AR-` to avoid collision. Pre-2026-05-18 Artifact IDs (`A-<ULID>`) must migrate to `AR-<ULID>` as part of the schema migration that introduces Attachments — bundled into a single forward-only migration in `packages/core/src/migrations/`. The original brainstorming-session-2026-05-10 used `A-` for Artifact; this rename is the only break-glass move in the attachment work and is contained inside the migration boundary.
 
 **Rationale.**
 
@@ -471,6 +484,123 @@ GEDCOM 5.5.1 import: hosted images stay as URL references in Source frontmatter 
 
 **Pinned version:** `gray-matter@^4.x`.
 
+#### Attachment entity & multi-format file storage
+
+**Added:** 2026-05-18 edit pass, folding research findings from `research/technical-non-image-attachments-research-2026-05-18.md` and committed in PRD FR16-FR16e, FR32a, FR54a, NFR15a-c, NFR29a-b.
+
+**Decision:** **First-class `Attachment` entity (`AT-<ULID>`)** referenced by Source/Artifact/Person/Event via an `attachments[]` array of `{attachment_id, role?, caption?}`. Files live under `attachments/<kind>/` (per-format subdirectories). Schema-modeling alternatives — per-format scalar fields per entity, or generic `attachments[]` embedded in each parent's frontmatter — were rejected for the reasons documented in the research doc's Architectural Patterns section.
+
+**`Attachment` entity frontmatter shape:**
+
+```yaml
+---
+id: AT-01HX5K3J9P0E2VKQ8M2NWNZA5U
+type: attachment
+schema_version: 1
+kind: doc                                 # img | doc | audio | video | text | gedcom | bin
+mime: application/pdf
+local_path: attachments/doc/01HX...-parish-001.pdf
+sha256: 7e2a...d6f4                        # 64-char hex; integrity audit
+size_bytes: 4823100
+original_filename: parish-001.pdf
+page_count: 12                             # doc-only
+duration_seconds: null                     # audio/video-only
+width_px: null                             # img-only
+height_px: null
+extracted_text_sha256: a1b2...c3d4         # joins to attachment_text FTS5 table
+ingest_provenance:
+  source: upload                           # upload | gedcom-import | path-b-extraction
+  uploaded_at: 2026-05-18T14:30:00Z
+  uploaded_by: human
+created: 2026-05-18T14:30:00Z
+created_by: human
+updated: 2026-05-18T14:30:00Z
+updated_by: human
+visibility: private
+---
+
+# parish-001.pdf
+
+(optional body: human-or-AI-authored notes about this attachment)
+```
+
+**Parent-entity reference shape (added to Source/Artifact/Person/Event):**
+
+```yaml
+attachments:
+  - attachment_id: AT-01HX5K3J9P0E2VKQ8M2NWNZA5U
+    role: primary_scan                     # primary_scan | supporting_scan | transcript |
+                                            #   audio_clip | video_clip | gedcom_export |
+                                            #   portrait | other
+    caption: "Baptism register, page 1"
+```
+
+**Rationale (compressed; full case in research doc):**
+
+- **Many-to-many naturally.** One parish-register scan referenced by 14 baptism Sources lives on disk once. Reference-count is queryable via the SQLite index.
+- **Independent staging history per attachment.** AI-suggested transcript revisions, AI-extracted PDF text, human verification — all flow through the same review-queue + bulk-approve discipline that governs entity edits. Embedded-in-parent would force AI workflows to either bypass the queue (breaks AI-as-peer mechanism) or churn every parent on each attachment revision (breaks audit-trail clarity).
+- **Clean GEDCOM-7 OBJE round-trip.** 1 Attachment ↔ 1 OBJE record. Grouping flows through cross-entity references, not invented at export time. Preserves the GEDCOM-7-superset commitment (NFR9, NFR27).
+- **Aligns with existing first-class-entity pattern.** Mirrors the choice already made for Artifact (FR19), Place (FR22), Event.
+
+**On-disk layout — per-format subdirectories (not content-addressable):**
+
+```
+attachments/
+├── img/      jpg, png, heic, heif, tiff, webp
+├── doc/      pdf
+├── audio/    mp3, wav, m4a, ogg
+├── video/    mp4, webm, mov
+├── text/     txt, md, srt
+├── gedcom/   ged, gedcom, gdz (GEDZip)
+└── bin/      generic binary fallback
+```
+
+Files use `<ULID-prefix>-<sanitized-filename>.<ext>` naming (consistent with existing `attachments/img/` convention). Content-addressable layout (CAS) was evaluated and rejected — its hash-named files break NFR8 (canonical store readable in a text editor without `ancestry_manager` installed). SHA-256 is recorded in the Attachment frontmatter for integrity audit + future opportunistic dedup detection, not for naming.
+
+**Per-kind size caps and validation** (cross-referenced from PRD NFR15a + NFR29a-b):
+
+| Kind | Practical | Hard cap | MIME allowlist |
+|---|---|---|---|
+| `img` | 25 MB | 50 MB | image/jpeg, image/png, image/heic, image/heif, image/tiff, image/webp |
+| `doc` | 25 MB | 100 MB | application/pdf |
+| `audio` | 50 MB | 200 MB | audio/mpeg, audio/wav, audio/x-wav, audio/mp4, audio/ogg |
+| `video` | 200 MB | 500 MB | video/mp4, video/webm, video/quicktime |
+| `text` | 5 MB | 25 MB | text/plain, text/markdown, application/x-subrip |
+| `gedcom` | 25 MB | 100 MB | text/vnd.familysearch.gedcom, application/gedcom+zip, application/zip |
+| `bin` | 25 MB | 100 MB | application/octet-stream |
+
+Validation layers (executed at the upload route in order):
+1. Magic-byte content sniffing via `file-type` library — hard-reject on declared-vs-detected MIME mismatch.
+2. Per-kind MIME allowlist lookup against the table above.
+3. Per-kind size cap enforcement.
+4. JSON Schema validation of the resulting Attachment entity on write.
+
+`KIND_RULES` is exported from `packages/core/src/attachments/rules.ts` so both server (upload route + MCP tools) and web (modals) import the same authoritative table — no allowlist drift.
+
+**Library selections** (deliberately excluded from PRD per its WHAT-not-HOW principle; specified here):
+
+| Concern | Library | Pinned at v0.5 ship |
+|---|---|---|
+| PDF preview (web) | `react-pdf` (wraps `pdfjs-dist`) | `react-pdf@^9.x` + matching `pdfjs-dist` |
+| PDF text extraction (server) | `unpdf` (modern; supersedes `pdf-parse`) | `unpdf@^2.x` |
+| Audio/video metadata (optional) | `fluent-ffmpeg` + system `ffprobe` | `fluent-ffmpeg@^2.x`; ffprobe is a host-system dep documented in setup |
+| Content-type sniffing | `file-type` | `file-type@^19.x` |
+| Annotation (v2 — out of v0.5 scope) | `react-pdf-highlighter-plus` (PDF only; image annotation stays on Annotorious) | Deferred to v2 epic; not pinned at v0.5 |
+
+Apache Tika was evaluated and rejected — its Node bridges require JDK 17 on the host, breaking the "single developer, `pnpm start`" local-first story.
+
+**Three-phase rollout** (positioned within v0.5/v1.0 per PRD Project Scoping):
+
+- **Phase 1 — Foundation (v0.5):** Attachment entity schema; `attachments/<kind>/` subdirs; `file-type` magic-byte sniff on upload; `create_attachment` + `attach_to_entity` ops with `_batch_id` chaining (closes orphan risk from `deferred-work.md:5-12`); migration script for legacy `image_local_path` / `attachment_id` / `portrait_attachment_id` fields.
+- **Phase 2 — Preview + non-image kinds (v0.5):** `react-pdf` for PDF preview; HTML5 `<audio>`/`<video>` rendering; inline transcript text; `unpdf` server-side text extraction → `attachment_text` FTS5 virtual table; `fluent-ffmpeg` (optional, gated on `ffprobe`) for audio/video metadata.
+- **Phase 3 — GEDCOM + maintenance (v1.0):** OBJE round-trip; GEDZip support; `find_unreferenced_attachments` GC sweep; opportunistic dedup-detection (audit-only).
+
+**Backwards compatibility / migration:** Existing `image_local_path`, `external_image_url`, `attachment_id`, `portrait_attachment_id` fields stay (deprecated) until the migration finishes. Forward-only migration in `packages/core/src/migrations/<date>-attachments-as-entities.ts` per the existing migration pattern. Readers prefer the new `attachments[]` reference when present, fall back to legacy fields when absent. Bundles the Artifact ID prefix rename (`A-` → `AR-`) so the cutover is a single migration step.
+
+**Git-binary handling.** Stays inside the "no LFS, no submodules" constraint per `project-context.md`. Per-kind size caps (above) keep the data repo within git's comfortable range. Monitor total repo size; warn at 2 GB (NFR15b), stronger recommendation at 5 GB. `Attachment.local_path` indirection means a future external-store migration is a manifest update, not a redesign.
+
+**Affects:** FR16, FR16a, FR16b, FR16c, FR16d, FR16e, FR17, FR19, FR32a, FR54a, NFR8, NFR9, NFR15a, NFR15b, NFR15c, NFR27, NFR29a, NFR29b.
+
 ---
 
 ### API & Communication Patterns
@@ -521,14 +651,17 @@ The MCP server's tool catalog and behavior are identical across both transports 
 - `create_source(...)` — propose a new Source entity
 - `create_evidence(...)` — propose new Evidence on an existing entity
 - `create_note(...)` — propose a Note attached to an entity
-- `attach_to_entity(target_id, attachment)` — propose an attachment
+- `attach_to_entity(target_id, attachment_id, role?, caption?)` — propose attaching an existing Attachment to a target entity. *Updated 2026-05-18: now references an Attachment entity by stable ID instead of taking inline binary data; binary upload goes through the HTTP `upload_attachment` route (not MCP), which returns an `attachment_id` for use here.*
 
 **Write tools (v0.5, scaled migration):**
 
 - `start_batch(batch_id, description)` / `end_batch(batch_id)`
 - `create_entity(type, ...)` — generic entity creation
 - `update_entity(id, patch)` — propose updates
-- `download_source_image(source_id, url)` — selective-local-pull (option A')
+- `create_attachment(kind, mime, local_path, sha256, size_bytes, original_filename, ...)` — *Added 2026-05-18.* Stage a new Attachment entity referencing a file the HTTP upload route has already written to `attachments/<kind>/`. AI peer does NOT pass binary bytes through this tool; bytes travel through the HTTP side channel per MCP-side-channel pattern (cf. SEP-1306).
+- `download_source_image(source_id, url)` — selective-local-pull (option A'). *Note 2026-05-18: superseded by the more general `download_to_attachment(url, kind?)` for non-image kinds; the original tool is preserved for backwards compatibility with v0.1 Path B paths.*
+- `download_to_attachment(url, kind?)` — *Added 2026-05-18.* Generalized form of `download_source_image` for any attachment kind. AI peer fetches a URL, server detects kind via `file-type`, writes to `attachments/<kind>/`, returns `attachment_id`.
+- `find_unreferenced_attachments(filter?)` — *Added 2026-05-18.* Read-only maintenance tool listing Attachment files on disk not referenced by any entity. Output drives the human-gated `delete_unreferenced_attachments(attachment_ids[])` deletion command (separate explicit operation).
 - `approve_staged_write(request_id, edit?, reasoning)` — programmatically approve a staged write (rare; usually human-driven via UI)
 - `reject_staged_write(request_id, reasoning)`
 
@@ -774,6 +907,34 @@ The Fastify request handler and the MCP tool handler both call into `withTransac
 
 **Affects:** FR68, NFR22.
 
+#### Attachment upload validation pipeline
+
+*Added 2026-05-18. Cross-references the Attachment entity & multi-format file storage decision under Data Architecture.*
+
+**Decision:** Every uploaded file passes through four validation layers, in order, at the HTTP `upload_attachment` route:
+
+1. **Content sniffing** via `file-type` library (magic-byte detection). Hard-reject if declared `Content-Type` and detected MIME disagree. Closes the spoofing gap where a `.pdf` file could be relabeled as `.jpg` and bypass extension checks.
+2. **Per-kind MIME allowlist lookup** against `KIND_RULES` (single authoritative table in `packages/core/src/attachments/rules.ts`, imported by both server and web).
+3. **Per-kind size cap enforcement** (practical + hard caps per the Attachment-entity decision table). Practical caps surface warnings; hard caps reject.
+4. **JSON Schema validation** of the resulting Attachment entity on write (existing Ajv path via `core/withTransaction`).
+
+Files failing any layer are rejected at upload time — no partial write to `attachments/<kind>/`, no orphan binary. The route returns Problem Details (RFC 9457) per the existing error-handling pattern.
+
+The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the hood) streams uploads rather than buffering — essential for the 500MB video case. Default `fileSize=1MB` plugin limit is raised explicitly per the route's per-kind cap.
+
+**Affects:** FR16e, NFR29a, NFR29b.
+
+#### Orphan-attachment cleanup discipline
+
+*Added 2026-05-18.*
+
+**Decision:** Two layers of orphan defense for the attachment pipeline:
+
+1. **`_batch_id` chaining at staging time.** Upload returns `{attachment_id, batch_id}`; the chained `attach_to_entity` staged write claims the same `batch_id`. Bulk-approve groups them; bulk-reject of any item in the batch triggers deletion of the orphaned binary file. This closes the orphan risk flagged in `_bmad-output/implementation-artifacts/deferred-work.md:5-12`.
+2. **`find_unreferenced_attachments` maintenance command.** Periodic (manual) sweep walks `attachments/`, checks each file's `sha256` against the Attachment entity index, lists orphans. Deletion is human-gated via `delete_unreferenced_attachments(attachment_ids[])` — never automatic. Same discipline as bulk-reject (no silent autocorrect — FR60).
+
+**Affects:** FR54a, FR60.
+
 ---
 
 ### Decision Impact Analysis
@@ -806,7 +967,7 @@ The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec be
 |---|---|
 | FR1–7 (Canonical Storage & Identity) | Flat dir layout, YAML frontmatter shape, ULID stable IDs, JSON Schema spec, `core` data-access library, SQLite index |
 | FR8–14 (Evidence & Provenance) | Schema spec defines three-layer model + surety enum + multi-statement-with-rank; `core` validates |
-| FR15–24 (Sources & Artifacts) | Schema spec defines per-type fields; Annotorious for region annotation; place hierarchy in schema |
+| FR15–24 (Sources & Artifacts) | Schema spec defines per-type fields; Annotorious for image-region annotation; place hierarchy in schema; **first-class `Attachment` entity (`AT-<ULID>`) with `attachments[]` reference array on Source/Artifact/Person/Event for multi-format files; per-kind `attachments/<kind>/` storage; `react-pdf` viewer; `unpdf` text extraction; `file-type` magic-byte sniff** (2026-05-18 edit) |
 | FR25–32 (Capture & Ingest) | Universal inbox dir, EXIF capture in core, custom GEDCOM parser, `gray-matter` frontmatter |
 | FR33–38 (Search & Discovery) | SQLite FTS5, smart-groups in derived index, backlinks via tag-match query |
 | FR39–53 (MCP / AI-Peer) | `@modelcontextprotocol/sdk@^1.29` over stdio (native) or Streamable HTTP (Docker), RPC tool surface, hybrid staging dir + SQLite, ULID request_id idempotency |
@@ -1401,9 +1562,17 @@ ancestry-manager-data/                      (user's private GitHub repo)
 │   │   ├── 01HXFK....md                    (one file per staged write)
 │   │   └── ...
 │   └── batch-.../
-├── attachments/                            (binary files)
-│   ├── img/                                (scan images, photos)
-│   └── doc/                                (PDFs, etc.)
+├── attachment-records/                     (AT-<ULID>.md — first-class Attachment entities)
+│   ├── AT-01HX....md                       (frontmatter: kind, mime, local_path, sha256, …)
+│   └── ...
+├── attachments/                            (binary files referenced by Attachment entities)
+│   ├── img/                                (scan images, photos: jpg, png, heic, tiff, webp)
+│   ├── doc/                                (PDFs)
+│   ├── audio/                              (mp3, wav, m4a, ogg)
+│   ├── video/                              (mp4, webm, mov)
+│   ├── text/                               (transcripts: txt, md, srt)
+│   ├── gedcom/                             (ged, gedcom, gdz)
+│   └── bin/                                (generic binary fallback)
 ├── reports/                                (generated artifacts)
 │   ├── gedcom-roundtrip-2026-05-15.md      (Path A fidelity report)
 │   ├── backup-restore-test-2026-09-01.md

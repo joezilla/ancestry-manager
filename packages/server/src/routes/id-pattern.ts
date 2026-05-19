@@ -7,10 +7,10 @@ import type { EntityType } from '@ancestry-manager/core';
  *
  * Format: `<TYPE_PREFIX>-<ULID>` per Top-10 Rule 3.
  */
-export const ENTITY_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+export const ENTITY_ID_PATTERN = /^(P|S|A|E|PL|AT)-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** User-facing label for the validation error message. */
-export const ENTITY_ID_PREFIX_HELP = 'P-, S-, A-, E-, PL- prefix';
+export const ENTITY_ID_PREFIX_HELP = 'P-, S-, A-, E-, PL-, AT- prefix';
 
 /** Map an entity-ID prefix string to its EntityType. */
 export const PREFIX_TO_TYPE: Record<string, EntityType> = {
@@ -19,6 +19,8 @@ export const PREFIX_TO_TYPE: Record<string, EntityType> = {
   A: 'artifact',
   E: 'event',
   PL: 'place',
+  /** Story 13.1: first-class file-attachment entity. */
+  AT: 'attachment',
 };
 
 /**

@@ -5,6 +5,7 @@ import {
   isValidId,
   newAcquisitionRecordId,
   newArtifactId,
+  newAttachmentId,
   newBatchId,
   newConclusionId,
   newEntityId,
@@ -45,6 +46,20 @@ describe('ULID stable ID generation', () => {
   it('newEventId produces E-prefixed ULID', () => {
     const id = newEventId();
     expect(id).toMatch(/^E-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newAttachmentId produces AT-prefixed ULID (Story 13.1)', () => {
+    const id = newAttachmentId();
+    expect(id).toMatch(/^AT-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('newEntityId("attachment") produces AT-prefixed ULID (Story 13.1)', () => {
+    const id = newEntityId('attachment');
+    expect(id).toMatch(/^AT-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('entityTypeFromPrefix maps AT to attachment (Story 13.1)', () => {
+    expect(entityTypeFromPrefix('AT')).toBe('attachment');
   });
 
   it('sub-entity ID prefixes are correct', () => {

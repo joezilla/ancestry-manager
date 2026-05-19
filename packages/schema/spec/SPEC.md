@@ -53,15 +53,16 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 
 ## 3. Entity Types
 
-Five top-level entity types are recognized. Each has its own ID prefix, its own directory, and its own JSON Schema.
+Six top-level entity types are recognized (seven counting `SmartGroup`, which is metadata-only). Each has its own ID prefix, its own directory, and its own JSON Schema.
 
 | Type | Prefix | Directory | Schema | Description |
 |---|---|---|---|---|
 | **Person** | `P-` | `people/` | `person.schema.json` | A human; the primary unit of genealogy. |
 | **Source** | `S-` | `sources/` | `source.schema.json` | A photographed or scanned document, or a digital citation. First-class. |
 | **Place** | `PL-` | `places/` | `place.schema.json` | A location with temporal validity (names + borders change over history). |
-| **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. |
+| **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. Story 13.2 migrates this prefix to `AR-`. |
 | **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
+| **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>`; the entity record lives at `attachment-records/AT-<ULID>.md`. Story 13.1. |
 
 **Sub-entity types** (embedded within their parent's frontmatter, not separate files):
 
@@ -320,14 +321,29 @@ This means: if you assert "Person P-A is parent of Person P-B" in P-A's frontmat
 
 ## 12. Migration Strategy
 
-Schema changes advance `schema_version` and require a migration script:
+Schema changes advance `schema_version` and require a migration script.
 
-- Migrations live in `packages/core/src/migrations/<version>.ts`.
-- Migrations are **idempotent and forward-only**.
-- A migration rewrites every affected entity file in a single atomic git commit per file-batch, with commit message structure `migrate: <from> -> <to> (<scope>)`.
-- The `withTransaction()` wrapper does not run migrations; migrations are a separate command-line operation.
+### Migration file convention (established by Story 13.2)
 
-The current schema is version 1. Future versions document their delta in `packages/schema/spec/changelog.md` (when there is one).
+The project's first migration (`2026-05-18-attachments-as-entities.ts`) sets the convention that every subsequent schema-version-bump migration follows:
+
+- **Location:** `packages/core/src/migrations/`
+- **Filename:** `<ISO-date>-<kebab-case-slug>.ts` where `<ISO-date>` is the calendar date the migration was authored. ISO date order doubles as schema-version-bump order; the slug is a short human-readable description.
+- **Shape:** Each migration file exports a default-shaped value of the `Migration` interface declared in `packages/core/src/migrations/types.ts`:
+  - `id: string` — stable migration ID (filename without `.ts`)
+  - `description: string` — one-line human-readable description
+  - `run(opts: MigrationOptions): Promise<MigrationReport>` — the actual migration logic
+- **Idempotency:** Re-running a migration on already-migrated data must be a no-op. The convention is to detect per-entity migration state via either `schema_version` bumps OR a structural marker (e.g., the presence of an `attachments[]` array post-Story-13.2). The returned `MigrationReport.no_op: true` signals "already migrated."
+- **Forward-only:** Migrations never roll back schema. Once a data repo advances to schema_version N, it cannot return to N-1 without restoring from git history. This is intentional — the migration's git commit is the audit trail (Critical Rule 10), and `git revert` is the rollback mechanism if needed.
+- **Atomic commit:** A migration writes all affected files, emits a structured fidelity report at `reports/migrations/<id>.md`, then commits the entire change set as a single git commit via `core/git/commit.ts:gitCommit` with a structured `CommitMeta`. Commit message subject format: `migrate(<story-id>): <one-line summary>`.
+- **Fidelity report:** Every migration emits a markdown report covering: per-entity-type counts of changes made, items intentionally skipped with reasons, errors encountered, and (where meaningful) pre/post entity counts as a sanity check. The report is committed alongside the migration.
+- **`withTransaction()` does NOT run migrations** — migrations are sweep operations across many entities at once; `withTransaction`'s per-entity boundary is the wrong shape. Migrations operate at the canonical-store sweep level and own their own atomic-commit discipline.
+
+### Schema-version policy
+
+- The current schema is version **2** (post-Story-13.2; was version 1 before).
+- Entities created or edited under schema_version N continue to validate against the same JSON Schemas; deprecated fields are marked `deprecated: true` in their schema definitions but still accepted.
+- Future schema-version bumps document their delta in `packages/schema/spec/changelog.md` (created when the second migration ships).
 
 ---
 
@@ -374,6 +390,8 @@ External implementations are welcome and encouraged. Compatible implementations 
 | `place.schema.json` | Place entity with temporal validity. |
 | `artifact.schema.json` | Artifact entity with custody chain. |
 | `event.schema.json` | Event entity. |
+| `attachment.schema.json` | Attachment entity (Story 13.1) — first-class file attachment with `kind`, `mime`, `local_path`, `sha256`, `size_bytes` + kind-specific optional fields (`page_count`, `duration_seconds`, `width_px`, `height_px`, `extracted_text_sha256`). |
+| `attachment-ref.schema.json` | Reference object stored in parent entities' `attachments[]` arrays (Story 13.1) — `{attachment_id, role?, caption?}` with role enum: `primary_scan \| supporting_scan \| transcript \| audio_clip \| video_clip \| gedcom_export \| portrait \| other`. |
 
 MCP tool input/output JSON Schemas are deferred to Stories 1.9 and 7.x (when the tool surface is implemented) and will live in `json-schema/mcp-tools/`.
 

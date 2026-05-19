@@ -9,7 +9,7 @@
       "type": "object",
       "properties": {
         "type": { "const": "artifact" },
-        "id": { "pattern": "^A-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "id": { "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$" },
         "display_name": {
           "type": "string",
           "minLength": 1,
@@ -140,8 +140,15 @@
         },
         "attachment_id": {
           "type": "string",
-          "description": "Relative basename under `attachments/img/` of the artifact's primary photo (e.g., '01HX2YZ3AB04-bible-cover.jpg'). Linked via `update_artifact_metadata`. Story 12.7.",
+          "deprecated": true,
+          "description": "DEPRECATED in Story 13.1; migrated to `attachments[]` by Story 13.2's data migration. Reader-fallback for Artifacts not yet migrated. Originally: relative basename under `attachments/img/` of the artifact's primary photo (e.g., '01HX2YZ3AB04-bible-cover.jpg').",
           "minLength": 1
+        },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/attachment-ref.json" },
+          "default": [],
+          "description": "References to first-class Attachment entities (Story 13.1). Each entry binds an Attachment by stable ID with optional role and caption. Population begins in Story 13.4 (`create_attachment`) and the data migration in Story 13.2."
         }
       },
       "required": ["display_name"]

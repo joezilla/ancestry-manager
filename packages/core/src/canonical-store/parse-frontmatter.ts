@@ -35,8 +35,13 @@ export function parseFrontmatter(raw: string): EntityFile {
     );
   }
 
+  // gray-matter returns the SAME `parsed.data` object reference for identical input
+  // strings (internal cache). Without this clone, in-place mutation by one caller
+  // (e.g. the data migration writing `frontmatter['id'] = ...`) leaks into every
+  // subsequent parse of the same content. Deep-clone so each call yields an
+  // independently mutable object.
   return {
-    frontmatter: parsed.data as FrontmatterBase,
+    frontmatter: structuredClone(parsed.data) as FrontmatterBase,
     body: parsed.content,
   };
 }

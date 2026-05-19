@@ -38,6 +38,29 @@ export * from './slug/index.js';
 // === Story 12.4 ===
 export * from './relations/reciprocal.js';
 
+// === Story 13.1 (Attachments Foundation) ===
+export * from './attachments/index.js';
+export type {
+  AttachmentRole,
+  AttachmentRef,
+  AttachmentFrontmatter,
+} from './types/attachment.js';
+export { isAttachment } from './types/attachment.js';
+export {
+  checkDualAttachmentWrite,
+  type DualWriteWarning,
+} from './schema-validation/dual-write-check.js';
+
+// === Story 13.2 (Attachments Migration) ===
+export type {
+  Migration,
+  MigrationOptions,
+  MigrationReport,
+  MigrationCounts,
+  MigrationSkip,
+} from './migrations/index.js';
+export { migration_2026_05_18_attachments_as_entities } from './migrations/index.js';
+
 // === Story 7.1 ===
 export {
   StagedWritesEventHub,
@@ -63,6 +86,7 @@ export type {
   PlaceId,
   EventId,
   SmartGroupId,
+  AttachmentId,
   EvidenceId,
   ConclusionId,
   RegionId,

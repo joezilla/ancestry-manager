@@ -1,10 +1,19 @@
 ---
-stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step-03-create-stories', 'step-04-final-validation']
+stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step-03-create-stories', 'step-04-final-validation', 'step-extend-attachments-2026-05-18']
 status: complete
 completedAt: '2026-05-10'
+lastEdited: '2026-05-18'
+editHistory:
+  - date: '2026-05-18'
+    mode: 'targeted-extend'
+    changes: 'Added three new epics for the non-image-attachments three-phase rollout, fully detailed with stories and acceptance criteria following the existing Epic 1-11 conventions. (1) Epic 13 Attachments Foundation (v0.5) with 7 stories (13.1 schema + KIND_RULES, 13.2 directory + Artifact AR- migration, 13.3 magic-byte validation, 13.4 create_attachment op, 13.5 attach_to_entity refinement, 13.6 _batch_id chaining, 13.7 SourceUploadModal accepts PDF). (2) Epic 14 Attachments Preview + non-image kinds (v0.5) with 6 stories (14.1 react-pdf, 14.2 audio/video/transcript renderers, 14.3 unpdf text extraction to FTS, 14.4 fluent-ffmpeg gated on ffprobe, 14.5 ArtifactUploadModal accepts all kinds, 14.6 search hits PDF/transcript content). (3) Epic 15 Attachments GEDCOM + maintenance (v1.0) with 5 stories (15.1 GEDCOM 7 OBJE export, 15.2 OBJE import, 15.3 GEDZip bundles, 15.4 find_unreferenced_attachments, 15.5 dedup-detection audit-only). Updated Epic 3 cross-reference (FR16/FR16a-e now handled by Epic 13; Epic 3 retains image-region annotation work). Added Epic 13/14 to v0.5 phase list and Epic 15 to v1.0 phase list in Epic List section. Total: 18 new stories across 3 new epics.'
+    inputResearch: '_bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md'
+    inputPRD: '_bmad-output/planning-artifacts/prd.md (edited same day with FR/NFR additions)'
+    inputArchitecture: '_bmad-output/planning-artifacts/architecture.md (extended same day with Attachment-entity design)'
 inputDocuments:
   - _bmad-output/planning-artifacts/prd.md
   - _bmad-output/planning-artifacts/architecture.md
+  - _bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md
 workflowType: 'epics-and-stories'
 project_name: 'ancestry_manager'
 user_name: 'Mreppot'
@@ -347,7 +356,9 @@ The user can open the web app, browse all imported people via React Router, view
 
 The user can navigate to any Source page, see the attached photo or scan, draw rectangular regions on the image, attach transcriptions or claims to each region, edit Source-level metadata (title, author, date, surety), and retain a Source with only a tag (no transcription, no person assignment) as a fully valid state.
 
-**FRs covered:** FR15, FR16, FR17, FR18
+**FRs covered:** FR15, FR17 (image-region annotation portion), FR18
+
+**Cross-reference:** FR16 multi-format attachment broadening and FR16a-e (first-class Attachment entity + cross-entity refs + per-kind validation) are handled by **Epic 13** (Attachments Foundation). Epic 3 retains the image-region annotation work; the broader attachment model is independent. FR17's "PDF page+region annotation out of MVP scope" qualifier is enforced in Epic 13; PDF annotation is deferred to v2 per the research doc.
 
 #### Epic 4: Artifacts First-Class — Custody Chains & Acquisition Records (v0.5)
 
@@ -373,6 +384,24 @@ MCP write-quality reaches production grade: batch operations with shared batch I
 
 **FRs covered:** FR45, FR46, FR47, FR48, FR49, FR50, FR51, FR52, FR32
 
+#### Epic 13: Attachments Foundation — First-Class Entity, Per-Format Storage, Validation Pipeline (v0.5)
+
+*Added 2026-05-18. Phase 1 of the three-phase attachment rollout per the technical research doc and `architecture.md` § "Attachment entity & multi-format file storage."*
+
+The user can upload any supported file kind (image, PDF, audio, video, plain-text transcript, GEDCOM, generic binary) and attach it to any Source, Artifact, Person (as portrait), or Event without PDF orphaning. Attachments are first-class entities (`AT-<ULID>`) referenced via an `attachments[]` array on parent entities, supporting many-to-many references without on-disk duplication. The Artifact ID prefix renames `A-` → `AR-` as a bundled migration step to free the `A-` namespace ambiguity. `_batch_id` chaining groups upload + binding writes so the review queue treats them as one logical operation, closing the orphan risk in `deferred-work.md:5-12`. No user-visible preview UI changes for non-images yet — that's Epic 14.
+
+**FRs covered:** FR16, FR16a, FR16b, FR16e, FR17 (out-of-MVP-scope qualifier)
+**NFRs primary:** NFR8, NFR11, NFR13, NFR15a, NFR15c, NFR29a
+
+#### Epic 14: Attachments Preview & Non-Image Kinds — react-pdf, Audio/Video, FTS Extraction (v0.5)
+
+*Added 2026-05-18. Phase 2 of the attachment rollout.*
+
+The user can open any Source detail page and see a PDF rendered inline via `react-pdf`, play audio/video attachments through HTML5 `<audio>`/`<video>`, read transcripts rendered inline as text, and find PDF body content or transcript text in full-text search results. Server-side text extraction via `unpdf` populates the `attachment_text` FTS5 virtual table at upload time. `fluent-ffmpeg` captures audio/video duration + codec metadata if `ffprobe` is in PATH (graceful degradation if absent — file remains uploadable and playable, metadata fields stay null). ArtifactUploadModal drops its image-only restriction.
+
+**FRs covered:** FR16c, FR16d, FR33 (extended to attachment content)
+**NFRs primary:** NFR3 (FTS performance preserved), NFR15a, NFR29b
+
 ### Phase v1.0 — Full MVP
 
 #### Epic 8: Search, Smart Groups & Backlinks (v1.0)
@@ -396,6 +425,15 @@ The user can push the canonical store to a private remote git repository for off
 **FRs covered:** FR56, FR57, FR58, FR59
 
 **NFRs primary:** NFR12 (restore-tested encrypted backup)
+
+#### Epic 15: Attachments GEDCOM-7 OBJE Round-Trip & Maintenance Tooling (v1.0)
+
+*Added 2026-05-18. Phase 3 (final) of the attachment rollout.*
+
+The user can export the canonical archive to GEDCOM 7 and have every Attachment preserved as an OBJE multimedia record; import a third-party GEDCOM 7 file containing OBJE records and have them ingested as Attachment entities with proper parent-entity grouping; export/import a portable GEDZip (`.gdz`) bundle of GEDCOM + binaries; and run human-gated maintenance commands to find orphan Attachment files (`find_unreferenced_attachments`) and detect duplicate files by SHA-256 hash (audit-only, no automatic merge). Round-trip is lossless for the Attachment shape and preserves the GEDCOM-7-superset commitment.
+
+**FRs covered:** FR32a, FR54a
+**NFRs primary:** NFR9 (schema spec sufficient for independent re-implementation), NFR27 (GEDCOM 7 export compliance)
 
 #### Epic 11: Open-Source Release & Docker Deployment (v1.0)
 
@@ -1487,3 +1525,331 @@ So that "pull image + docker compose up" is a one-command path to a running inst
 **And** the image is signed (or has a published SBOM) for supply-chain trust (best-effort, not blocking)
 **And** `docs/operating/` contains: `running-natively.md`, `running-with-docker.md`, `backup-restore-procedure.md`, `email-to-inbox-setup.md`, `connecting-claude-desktop.md`
 **And** the public README links to all operating procedures
+
+---
+
+## Epic 13: Attachments Foundation — First-Class Entity, Per-Format Storage, Validation Pipeline (v0.5)
+
+*Added 2026-05-18. Phase 1 of the three-phase attachment rollout from `research/technical-non-image-attachments-research-2026-05-18.md`. Establishes the Attachment-as-first-class-entity substrate; no user-visible preview UI changes yet (those are Epic 14).*
+
+### Story 13.1: Author Attachment Entity JSON Schema and Shared `KIND_RULES` Table
+
+As a developer,
+I want a published Attachment entity schema and a shared `KIND_RULES` table for per-kind validation,
+So that the server, web modals, and migration script all enforce the same MIME allowlist + size caps with no drift.
+
+**Acceptance Criteria:**
+
+**Given** the existing schema spec convention at `packages/schema/spec/json-schema/`
+**When** Story 13.1 ships
+**Then** `packages/schema/spec/json-schema/attachment.schema.json` defines the Attachment entity with required fields `id` (pattern `^AT-[0-9A-HJKMNP-TV-Z]{26}$`), `type: attachment`, `kind` (enum: `img|doc|audio|video|text|gedcom|bin`), `mime`, `local_path`, `sha256`, `size_bytes`, plus optional kind-specific fields (`page_count`, `duration_seconds`, `width_px`, `height_px`, `extracted_text_sha256`)
+**And** `packages/core/src/attachments/rules.ts` exports a `KIND_RULES` constant mapping each kind to `{mimes[], practical_max, hard_max, exts[]}` per the architecture decision table
+**And** Source/Artifact/Person/Event schemas gain an `attachments[]` array of `{attachment_id, role?, caption?}` references (role enum: `primary_scan | supporting_scan | transcript | audio_clip | video_clip | gedcom_export | portrait | other`)
+**And** existing `image_local_path`, `external_image_url`, `attachment_id`, `portrait_attachment_id` fields stay (deprecated, removed in a later schema bump after migration completes)
+**And** Ajv validates the new schema against fixture Attachment files including each `kind`
+**And** TypeScript types are regenerated via `json-schema-to-typescript` for all four packages
+**And** the published schema spec narrative in `packages/schema/spec/SPEC.md` documents the Attachment-as-first-class-entity decision with reference to `architecture.md`
+
+### Story 13.2: Set Up Per-Format Attachment Directories and Migrate Artifact ID Prefix
+
+As a developer,
+I want the data repo to grow per-format attachment subdirectories and have all existing Artifact IDs rename from `A-<ULID>` to `AR-<ULID>` in a single migration,
+So that the Attachment namespace `AT-<ULID>` is unambiguous and existing image attachments are preserved.
+
+**Acceptance Criteria:**
+
+**Given** an existing data repo with attachments under `attachments/img/` and Artifact files under `artifacts/A-*.md`
+**When** the migration `packages/core/src/migrations/<date>-attachments-as-entities.ts` runs (forward-only, idempotent)
+**Then** new subdirectories `attachments/{doc,audio,video,text,gedcom,bin}/` are created (`img/` keeps its existing files)
+**And** every existing Artifact file renames `A-<ULID>.md` → `AR-<ULID>.md` and every inline citation `[[artifact:A-<ULID>]]` rewrites to `[[artifact:AR-<ULID>]]`
+**And** every Person's `portrait_attachment_id`, every Source's `image_local_path`, and every Artifact's `attachment_id` produces a new `attachment-records/AT-<ULID>.md` Attachment entity file referencing the same on-disk binary (no binary moved, just indirected)
+**And** the originating entity gains a corresponding `attachments[]` array entry referencing the new Attachment ID with appropriate `role` (`portrait` for Person, `primary_scan` for Source, etc.)
+**And** the migration is bundled as a single git commit with structured reasoning note
+**And** running `pnpm test` validates that every entity still resolves and the derived index rebuilds cleanly post-migration
+
+### Story 13.3: Add Magic-Byte Content Sniffing and Per-Kind Validation to `upload_attachment`
+
+As the user,
+I want the upload route to detect content type from the file's actual bytes and reject mismatched declarations,
+So that a `.pdf` file mislabeled as an image (browser quirk, copy-paste from chat tool, malicious spoofing) is rejected at the route rather than corrupting the canonical store.
+
+**Acceptance Criteria:**
+
+**Given** the existing `POST /api/upload_attachment` Fastify route accepting multipart uploads
+**When** Story 13.3 ships
+**Then** the route runs `file-type` magic-byte detection on the first 4KB of the upload stream before writing to disk
+**And** if the declared `Content-Type` and detected MIME disagree, the request is rejected with Problem Details (RFC 9457) `status: 415`, `title: 'Content-type mismatch'`, `detail: '<declared> declared, <detected> detected'`
+**And** the route looks up the detected kind in `KIND_RULES` (from Story 13.1) and rejects any MIME outside the per-kind allowlist
+**And** the route enforces the per-kind hard size cap; soft warnings (at ~50% of hard cap) are surfaced as a `warnings[]` field in the success response
+**And** valid uploads write the binary to `attachments/<detected-kind>/<ULID-prefix>-<sanitized-filename>.<ext>` and return `{attachment_id: 'AT-<ULID>', sha256, kind, mime, size_bytes, batch_id?}`
+**And** `@fastify/multipart` streaming (busboy) is used for uploads; the route does not buffer the full upload in memory
+**And** tests include: matching declared+detected (pass), spoofed PDF declared as JPEG (reject), oversized PDF (reject), unsupported MIME (reject)
+
+### Story 13.4: Implement `create_attachment` Server Operation and MCP Tool
+
+As an AI peer,
+I want a staged-write `create_attachment` operation that registers an already-uploaded file as a first-class Attachment entity,
+So that I can stage attachment metadata edits through the same review queue + bulk-approve discipline that governs entity edits.
+
+**Acceptance Criteria:**
+
+**Given** Story 13.3 has written a binary to `attachments/<kind>/` and returned an `attachment_id`
+**When** an MCP client calls `create_attachment(attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename, ...optional-kind-fields..., role?, target_entity?)`
+**Then** the server validates the args against the Attachment JSON Schema (Story 13.1)
+**And** validates that the binary at `local_path` exists and its actual SHA-256 matches the declared `sha256`
+**And** stages a new Attachment entity file at `staging/<batch-id>/<request-id>.md` with `status: proposed`
+**And** writes provenance fields (`model`, `version`, `prompt_template_id`) to the staged frontmatter; fails closed if any are missing
+**And** if `target_entity` is provided, the operation chains an `attach_to_entity` staged write in the same batch (see Story 13.6)
+**And** the tool returns `{request_id, status: 'staged', attachment_id}`
+**And** approval (via review queue or `approve_staged_write`) writes the Attachment entity to `attachment-records/AT-<ULID>.md` in the canonical store via `withTransaction`
+
+### Story 13.5: Refine `attach_to_entity` MCP Tool to Reference by Attachment ID
+
+As an AI peer,
+I want `attach_to_entity` to take an existing Attachment's ID (not inline binary data) and bind it to any parent entity by ID,
+So that the MCP tool surface follows the side-channel-for-binary pattern and supports many-to-many attachment-to-parent relationships.
+
+**Acceptance Criteria:**
+
+**Given** the existing `attach_to_entity` MCP tool from v0.1 (took `target_id, attachment`)
+**When** Story 13.5 ships
+**Then** the tool signature changes to `attach_to_entity(target_entity, attachment_id, role?, caption?)`
+**And** the tool validates that `target_entity` is a valid Person / Source / Artifact / Event ID
+**And** validates that `attachment_id` exists in the canonical store (or is staged in the same batch — see Story 13.6)
+**And** validates that `role` is one of the allowed values for the target entity type (`portrait` only on Person, `transcript` on Source, etc.)
+**And** the operation stages an update to the target entity adding `{attachment_id, role?, caption?}` to its `attachments[]` array
+**And** the v0.1 inline-binary signature is removed; any v0.1 callers that passed `attachment` inline see a Problem Details `status: 400` error directing them to the two-step pattern (upload + attach)
+**And** documentation in `packages/schema/spec/mcp-tools/` is updated
+
+### Story 13.6: Implement `_batch_id` Chaining Between Upload, `create_attachment`, and `attach_to_entity`
+
+As the user,
+I want the review queue to group an upload, its Attachment creation, and the entity-binding write as one logical operation,
+So that rejecting any item in the chain deletes the orphaned binary file rather than leaving a zombie in `attachments/<kind>/`.
+
+**Acceptance Criteria:**
+
+**Given** the existing `_batch_id` MCP semantics from Epic 7
+**When** Story 13.6 ships
+**Then** `POST /api/upload_attachment` accepts an optional `_batch_id` form field; if absent, the server mints one and returns it in the response
+**And** `create_attachment` and `attach_to_entity` MCP calls referencing the upload claim the same `_batch_id`
+**And** the review queue surface (Epic 7 / Story 7.3) groups all three staged writes as one row with three sub-entries
+**And** bulk-approve of the batch applies all three operations atomically via `withTransaction`
+**And** bulk-reject of the batch deletes the orphaned binary at `attachments/<kind>/<filename>` after marking the staged writes rejected (best-effort filesystem cleanup; failure logs but does not block the rejection)
+**And** approve-partial / reject-partial within a batch is supported but surfaces a confirmation prompt warning of orphan risk
+**And** tests cover: full-batch approve, full-batch reject (verifies binary deleted), partial reject with confirmation
+
+### Story 13.7: Update `SourceUploadModal` to Accept PDFs with Non-Image Filename Preview
+
+As the user,
+I want to upload a PDF as a Source's primary content without it silently orphaning,
+So that the multi-format model is usable from the web UI immediately (PDF rendering inline lands in Epic 14).
+
+**Acceptance Criteria:**
+
+**Given** the existing `SourceUploadModal.tsx` in `packages/web/src/features/person/modals/`
+**When** Story 13.7 ships
+**Then** the `<input accept="...">` attribute broadens to `image/*, application/pdf, audio/*, video/*, text/plain, text/markdown` per the `KIND_RULES` shared module (no hardcoded MIME list in the component)
+**And** the modal shows a "file icon + filename + size + detected kind" preview for non-image uploads (no PDF render yet — that's Epic 14 Story 14.1)
+**And** image uploads continue to render the inline preview via `FileReader.readAsDataURL` (existing behavior preserved)
+**And** the modal sends the upload to the `_batch_id`-chained upload + `create_attachment` + `attach_to_entity` pipeline from Story 13.6
+**And** validation errors from Story 13.3 surface as inline error messages on the modal with the Problem Details `detail` text
+**And** modal close mid-upload triggers AbortController on the in-flight upload (closes the deferred-work item from `deferred-work.md`)
+**And** the modal's submit button is disabled while any upload is in flight
+
+---
+
+## Epic 14: Attachments Preview & Non-Image Kinds — react-pdf, Audio/Video, FTS Extraction (v0.5)
+
+*Added 2026-05-18. Phase 2 of the three-phase attachment rollout. Builds on Epic 13's foundation.*
+
+### Story 14.1: Integrate `react-pdf` for In-App PDF Preview
+
+As the user,
+I want PDF attachments to render inline in the SourceUploadModal preview and on entity detail pages,
+So that I can read a scanned record without leaving the app or downloading the file.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13 has shipped the Attachment entity and PDF upload pipeline
+**When** Story 14.1 ships
+**Then** `react-pdf@^9.x` is installed in `packages/web` with its worker script version matched exactly to the bundled `pdfjs-dist`
+**And** a `<PDFViewer attachment_id="AT-..." />` React component renders any PDF attachment with page navigation (next/prev/jump-to-page), zoom (50% / 100% / fit-width), and a text-layer overlay for selectable text
+**And** the SourceUploadModal preview (currently file-icon for PDF per Story 13.7) replaces the icon with the rendered first page when the upload completes
+**And** every Source detail page with a PDF attachment renders the PDF inline below the Source metadata
+**And** the PDF worker is configured per `react-pdf` documentation (worker path served from `packages/web/public/`)
+**And** keyboard navigation works (Tab to controls, arrow keys for page nav within the viewer)
+**And** large PDFs (>50 pages) load lazily per `react-pdf`'s built-in lazy-page-load mode
+
+### Story 14.2: Render Audio, Video, and Plain-Text Transcripts Inline
+
+As the user,
+I want audio attachments to play with HTML5 `<audio>`, video attachments with `<video>`, and transcripts as inline text,
+So that every supported attachment kind has a native rendering on its parent entity's detail page.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13's Attachment entity supports audio/video/text kinds with proper MIME and `local_path`
+**When** Story 14.2 ships
+**Then** a `<AttachmentViewer attachment_id="..." />` component dispatches by kind to the right inline renderer
+**And** for `audio/*` kinds: HTML5 `<audio controls src="/api/serve_attachment/AT-...">` plays the file with native browser controls
+**And** for `video/*` kinds: HTML5 `<video controls>` with appropriate preload + poster (if available)
+**And** for `text/*` kinds: the file body is fetched as text and rendered in a `<pre>` block with `text-wrap` styling; long transcripts are paginated by line count (~500 lines per page)
+**And** the parent entity detail page (Source / Artifact / Person) renders one `<AttachmentViewer>` per `attachments[]` entry, ordered by `role` priority (`primary_scan` first, `transcript` next, etc.)
+**And** the `GET /api/serve_attachment/:id` route returns the binary with correct `Content-Type` from the Attachment entity's `mime` field
+
+### Story 14.3: Server-Side PDF Text Extraction via `unpdf` Into `attachment_text` FTS5 Table
+
+As the user,
+I want full-text search to hit content inside PDF attachments, not just markdown narrative,
+So that searching for "Königsberg parish baptism 1857" finds the relevant PDF even if the parent Source's frontmatter doesn't mention those words.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13 has shipped the upload pipeline and `attachment-records/` entity store
+**When** Story 14.3 ships
+**Then** `unpdf@^2.x` is added to `packages/server` dependencies
+**And** the `create_attachment` operation (Story 13.4), when `kind === 'doc'`, extracts text via `unpdf` and writes it to the SQLite index's `attachment_text` FTS5 virtual table (schema: `attachment_id, content, language, sha256_of_content`)
+**And** for PDFs larger than 10MB or with >50 pages, extraction runs in a background queue (in-process worker; no external job system); the Attachment entity is created immediately with `extracted_text_sha256: null`; the field is filled when extraction completes
+**And** the full-text search endpoint joins `entity_fts` and `attachment_text` so a query like `q=Königsberg` returns both Source entities AND Attachment entities matching the term
+**And** search result rendering shows attachment matches as "PDF (page N): …matching snippet…" with a deep link to the PDF preview at that page
+**And** extraction failures (corrupt PDF, image-only PDF with no text layer) are logged structurally and the Attachment entity carries an `extraction_status: 'failed'` field — search still works on remaining attachments
+
+### Story 14.4: Optional Audio/Video Metadata Extraction via `fluent-ffmpeg` (Gated on `ffprobe`)
+
+As the user,
+I want audio/video attachments to capture duration, codec, and dimensions if my system has `ffprobe` installed,
+So that the entity detail page can show "12:34, mp3, 192kbps" without requiring me to install ffmpeg if I don't want to.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13 has shipped audio/video upload support
+**When** Story 14.4 ships
+**Then** `fluent-ffmpeg@^2.x` is added to `packages/server` dependencies
+**And** server startup probes for `ffprobe` in `PATH` (using `which ffprobe` or `where ffprobe` on Windows); records the result in process state
+**And** `create_attachment` for `audio/*` or `video/*` kinds invokes `fluent-ffmpeg.ffprobe()` IF the probe succeeded; populates `duration_seconds`, `codec`, `bitrate`, `width_px`, `height_px` (for video) on the Attachment entity
+**And** IF `ffprobe` is absent: `create_attachment` proceeds without metadata extraction; logs a single-line warning ("`ffprobe` not found; audio/video metadata fields will remain unset"); file remains uploadable and playable
+**And** the `ffprobe` invocation is wrapped with a 30-second timeout to prevent CPU spikes on multi-GB videos; on timeout, the field stays unset
+**And** documentation in `docs/operating/running-natively.md` mentions `ffmpeg` as a recommended optional dependency with platform-specific install instructions (Mac: `brew install ffmpeg`, Linux: `apt install ffmpeg`, Windows: `scoop install ffmpeg`)
+
+### Story 14.5: Drop `ArtifactUploadModal` Image-Only Restriction
+
+As the user,
+I want to attach a PDF, audio, video, or transcript to an Artifact (e.g., a recording of grandfather describing the family bible),
+So that Artifacts can carry multi-format provenance content, not just photographs.
+
+**Acceptance Criteria:**
+
+**Given** the existing `ArtifactUploadModal.tsx` rejecting non-image files in `handleFile`
+**When** Story 14.5 ships
+**Then** the modal's MIME allowlist references the shared `KIND_RULES` module rather than hardcoding image-only
+**And** the modal accepts and previews each supported kind via the `<AttachmentViewer>` component from Story 14.2
+**And** the upload flow uses the same `_batch_id` chained pipeline (Story 13.6)
+**And** the artifact's detail page renders attached non-image content correctly (PDF inline, audio/video playable, transcript text inline)
+**And** existing image attachment behavior on artifacts is unchanged
+
+### Story 14.6: Surface PDF / Transcript Matches in Full-Text Search Results
+
+As the user,
+I want search results to show matches from inside PDF and transcript attachments with the matching snippet and a link to the PDF page or transcript position,
+So that I can find a specific phrase across the entire archive's binary content, not just markdown frontmatter.
+
+**Acceptance Criteria:**
+
+**Given** Stories 14.1 and 14.3 have shipped
+**When** Story 14.6 ships
+**Then** the search results page (existing Epic 8 work) gains a new result category "Attachment content" alongside entity results
+**And** each attachment match shows: parent entity (e.g., "in Source S-XXXX"), attachment kind icon + filename, page number (for PDFs) or line offset (for transcripts), and a ≤200-character snippet with the matched terms highlighted
+**And** clicking an attachment match deep-links to the parent entity's detail page with the PDF viewer scrolled to the matching page (URL param `?attachment_id=AT-...&page=N`) or transcript scrolled to the matching line
+**And** search ranking gives entity-frontmatter matches priority over attachment-content matches by default; an opt-in filter "Search inside attachments" toggles inclusion
+**And** the FTS5 BM25 ranking respects per-attachment matches without flooding results from a single large PDF
+
+---
+
+## Epic 15: Attachments GEDCOM-7 OBJE Round-Trip & Maintenance Tooling (v1.0)
+
+*Added 2026-05-18. Phase 3 (final) of the attachment rollout. Closes the GEDCOM-7-superset commitment for the multi-format world; ships the maintenance tooling that lets the user keep the data repo healthy long-term.*
+
+### Story 15.1: Extend GEDCOM 7 Export to Emit Attachments as OBJE Multimedia Records
+
+As the user,
+I want my GEDCOM 7 exports to preserve every Attachment in the archive as a proper OBJE multimedia record,
+So that another GEDCOM 7-aware genealogy tool reading my exported tree receives the full multi-format archive, not just the markdown narrative.
+
+**Acceptance Criteria:**
+
+**Given** the existing GEDCOM 7 export from Epic 7 Story 7.7 and the Attachment entity model from Epic 13
+**When** Story 15.1 ships
+**Then** the GEDCOM 7 exporter emits one OBJE record per Attachment entity in the canonical store
+**And** each OBJE record carries the file reference (`FILE <local_path>`), MIME type (`FORM <mime>`), original filename (`TITL <original_filename>`), and any kind-specific metadata supported by GEDCOM 7 (page count for docs, duration for audio/video)
+**And** parent entities (Source / Artifact / Person / Event) reference their attachments via OBJE record IDs in their GEDCOM 7 output, preserving the many-to-many relationship
+**And** the fidelity report (FR30 + FR32a) lists every Attachment exported, with per-attachment status (`exported_ok` / `exported_with_warnings: <details>` / `skipped: <reason>`)
+**And** the exported GEDCOM 7 file passes validation against the FamilySearch GEDCOM 7.0.x specification
+**And** round-trip test: export → import → diff against canonical confirms zero attachment loss
+
+### Story 15.2: Extend GEDCOM 7 Import to Ingest OBJE Records as Attachment Entities
+
+As the user,
+I want a GEDCOM 7 import to land OBJE multimedia records as first-class Attachment entities with proper parent-entity references,
+So that a tree imported from another GEDCOM 7-aware tool slots into my multi-format archive cleanly.
+
+**Acceptance Criteria:**
+
+**Given** the GEDCOM 7 export from Story 15.1 and the Attachment entity model from Epic 13
+**When** Story 15.2 ships
+**Then** the GEDCOM 7 importer recognizes OBJE records and creates one Attachment entity per OBJE
+**And** each Attachment's `kind` is detected from the OBJE's `FORM` (MIME) field using the shared `KIND_RULES` lookup; the binary file referenced by `FILE` is copied into `attachments/<kind>/`
+**And** parent entities' OBJE references in the GEDCOM source become `attachments[]` array entries on the corresponding entity in the canonical store
+**And** if the GEDCOM source references a file that's not present (broken OBJE), the import logs a fidelity-report entry and creates the Attachment entity with `ingest_provenance.source: 'gedcom-import-broken-ref'` and `local_path: null`
+**And** the fidelity report lists every OBJE record imported with status (`imported_ok` / `imported_with_warnings` / `failed: <reason>`)
+**And** round-trip test from Story 15.1's exported file recreates the original archive byte-equivalent (modulo expected GEDCOM-superset lossiness)
+
+### Story 15.3: GEDZip (`.gdz`) Bundle Import and Export
+
+As the user,
+I want a single-file `.gdz` archive that bundles my GEDCOM 7 + all referenced binaries,
+So that I can hand my entire archive to a family member or another tool in one portable artifact.
+
+**Acceptance Criteria:**
+
+**Given** GEDCOM 7 export from Story 15.1 supports OBJE records pointing at `attachments/<kind>/` files
+**When** Story 15.3 ships
+**Then** `export_gedcom_zip(output_path)` writes a `.gdz` file containing the GEDCOM 7 document + every referenced binary, with paths normalized so the OBJE `FILE` references resolve within the bundle
+**And** `import_gedcom_zip(input_path)` extracts the bundle to a temporary location, validates the manifest, and runs the Story 15.2 import on the contained GEDCOM document
+**And** GEDZip files are valid per the FamilySearch GEDCOM 7 GEDZip specification
+**And** the operations expose MCP tools `export_gedcom_zip(output_path)` and `import_gedcom_zip(input_path, _batch_id?)`
+**And** the web UI exposes "Export as GEDZip" and "Import from GEDZip" controls in the dashboard's backup/migration section
+
+### Story 15.4: Implement `find_unreferenced_attachments` Maintenance MCP Tool and UI Surface
+
+As the user,
+I want a maintenance command that finds Attachment files on disk that no entity references,
+So that I can clean up orphans from interrupted uploads, failed migrations, or stale data without manually `find`-ing the filesystem.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13's Attachment entity model and the canonical-store directory layout
+**When** Story 15.4 ships
+**Then** an MCP tool `find_unreferenced_attachments(filter?)` walks `attachments/<kind>/` and the `attachment-records/AT-*.md` entity index
+**And** returns a list of orphans, each with `local_path`, `size_bytes`, `last_modified`, and `reason` (`'no-attachment-entity'` / `'attachment-entity-missing-parent-ref'`)
+**And** the tool is READ-ONLY — never deletes files
+**And** a sibling tool `delete_unreferenced_attachments(attachment_ids[] | local_paths[])` performs the actual deletion, requires explicit user confirmation (in the web UI: a modal listing files + total size + checkbox confirmation; via MCP: requires an explicit `confirmed: true` arg, fails closed otherwise)
+**And** the web UI exposes a "Find orphan attachments" surface under the dashboard's maintenance section showing the orphan list, total reclaimable space, and the deletion-confirmation modal
+**And** the deletion operation commits to git with structured reasoning (`maintenance: deleted N orphan attachments, reclaimed M MB`)
+
+### Story 15.5: Opportunistic Dedup-Detection by SHA-256 (Audit-Only)
+
+As the user,
+I want a maintenance command that finds Attachment files with identical SHA-256 hashes,
+So that I can collapse duplicate references (e.g., the same parish-register scan accidentally uploaded twice) without the system silently rewriting my archive.
+
+**Acceptance Criteria:**
+
+**Given** Epic 13's Attachment entity records SHA-256 of every file at upload (NFR15c)
+**When** Story 15.5 ships
+**Then** an MCP tool `find_duplicate_attachments()` queries the Attachment entity index grouping by `sha256` where the group has > 1 entry
+**And** returns groups of duplicates with all `attachment_id`s, parent-entity references, upload dates, and total reclaimable space if all-but-one were dropped
+**And** the tool is READ-ONLY — never merges, never deletes
+**And** the web UI surfaces duplicate groups under the dashboard's maintenance section; the user reviews each group and chooses which Attachment ID to keep + which to redirect (`redirect_attachment(from_id, to_id)` updates every parent's `attachments[]` reference + queues the originating file for deletion via Story 15.4's confirmed-deletion flow)
+**And** redirection commits to git as a structured operation referencing all affected parents
+**And** the dedup detection is OPPORTUNISTIC — never automatic. The user runs it when they want to. No background scan, no on-upload dedup-rewrite (consistent with `project-context.md` Critical Rule 7 — no silent autocorrect).

@@ -347,4 +347,123 @@ describe('SchemaValidator', () => {
       expect(result.ok).toBe(false);
     });
   });
+
+  /**
+   * Story 13.1 — Attachment entity validation, one positive fixture per kind.
+   * Mirrors the canonical 7-kind set from packages/core/src/attachments/rules.ts.
+   * Negative-case fixtures deferred to Story 13.3.
+   */
+  describe('Attachment validation (Story 13.1)', () => {
+    /** Build a valid Attachment frontmatter for a given kind. */
+    function validAttachmentFor(
+      kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin',
+      mime: string,
+      basename: string,
+    ): Record<string, unknown> {
+      return {
+        ...newFrontmatterBase({
+          id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+          type: 'attachment',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        kind,
+        mime,
+        local_path: `attachments/${kind}/${basename}`,
+        sha256: 'a'.repeat(64),
+        size_bytes: 12345,
+      };
+    }
+
+    it('accepts a valid img attachment', () => {
+      const result = validator.validate(
+        'attachment',
+        validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg'),
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid doc (PDF) attachment with optional page_count', () => {
+      const fm = validAttachmentFor('doc', 'application/pdf', 'AT-01HX-parish.pdf');
+      fm.page_count = 12;
+      fm.original_filename = 'parish-register-1857.pdf';
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid audio attachment with optional duration_seconds', () => {
+      const fm = validAttachmentFor('audio', 'audio/mpeg', 'AT-01HX-oral-history.mp3');
+      fm.duration_seconds = 1234.5;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid video attachment with optional dimensions', () => {
+      const fm = validAttachmentFor('video', 'video/mp4', 'AT-01HX-ceremony.mp4');
+      fm.duration_seconds = 600;
+      fm.width_px = 1920;
+      fm.height_px = 1080;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid text (transcript) attachment', () => {
+      const result = validator.validate(
+        'attachment',
+        validAttachmentFor('text', 'text/plain', 'AT-01HX-transcript.txt'),
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid gedcom attachment (FamilySearch MIME)', () => {
+      const result = validator.validate(
+        'attachment',
+        validAttachmentFor('gedcom', 'text/vnd.familysearch.gedcom', 'AT-01HX-tree.ged'),
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a valid bin (generic) attachment', () => {
+      const result = validator.validate(
+        'attachment',
+        validAttachmentFor('bin', 'application/octet-stream', 'AT-01HX-data.dat'),
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects an Attachment with an unknown kind enum value', () => {
+      const fm = validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg');
+      fm.kind = 'unknown-kind';
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects an Attachment with a path-traversal local_path', () => {
+      const fm = validAttachmentFor('img', 'image/jpeg', '../etc/passwd');
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects an Attachment with a malformed sha256 (wrong length)', () => {
+      const fm = validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg');
+      fm.sha256 = 'abc';
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects an Attachment missing required `kind`', () => {
+      const fm = validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg');
+      delete (fm as Partial<typeof fm>).kind;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('rejects an Attachment with size_bytes = 0', () => {
+      const fm = validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg');
+      fm.size_bytes = 0;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+  });
 });

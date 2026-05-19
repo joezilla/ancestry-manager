@@ -82,8 +82,15 @@
         },
         "portrait_attachment_id": {
           "type": "string",
-          "description": "Relative path under `attachments/img/` of the Person's portrait image (e.g., '01HX2YZ3AB04-otto-portrait.jpg'). Linked via `attach_portrait_to_person`. Story 12.4.",
+          "deprecated": true,
+          "description": "DEPRECATED in Story 13.1; migrated to `attachments[]` (with role: portrait) by Story 13.2's data migration. Reader-fallback for Persons not yet migrated. Originally: relative path under `attachments/img/` of the Person's portrait image.",
           "minLength": 1
+        },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/attachment-ref.json" },
+          "default": [],
+          "description": "References to first-class Attachment entities (Story 13.1). For portraits, use role: 'portrait'. Population begins in Story 13.4 and the data migration in Story 13.2."
         },
         "living": {
           "type": "boolean",

@@ -11,6 +11,8 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   place: 'places',
   event: 'events',
   smart_group: 'smart-groups',
+  /** Story 13.1: first-class Attachment entity files (`AT-<ULID>.md`). */
+  attachment: 'attachment-records',
 };
 
 /**

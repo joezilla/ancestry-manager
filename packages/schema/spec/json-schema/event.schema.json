@@ -56,7 +56,13 @@
           "default": [],
           "description": "Top-level Evidence references for the event as a whole (not specific to a single participant)."
         },
-        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" }
+        "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "https://ancestry-manager.dev/schemas/v1/attachment-ref.json" },
+          "default": [],
+          "description": "References to first-class Attachment entities (Story 13.1). Event attachments cover post-hoc documentation: a recording of the ceremony, a marriage-certificate scan, a baptism-register page. Empty array is valid."
+        }
       },
       "required": ["display_name", "surety"]
     }

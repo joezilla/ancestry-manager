@@ -1,15 +1,21 @@
 ---
-stepsCompleted: ['step-01-init', 'step-02-discovery', 'step-02b-vision', 'step-02c-executive-summary', 'step-03-success', 'step-04-journeys', 'step-05-domain-skipped', 'step-06-innovation', 'step-07-project-type', 'step-08-scoping', 'step-09-functional', 'step-10-nonfunctional', 'step-11-polish', 'step-12-complete']
+stepsCompleted: ['step-01-init', 'step-02-discovery', 'step-02b-vision', 'step-02c-executive-summary', 'step-03-success', 'step-04-journeys', 'step-05-domain-skipped', 'step-06-innovation', 'step-07-project-type', 'step-08-scoping', 'step-09-functional', 'step-10-nonfunctional', 'step-11-polish', 'step-12-complete', 'step-e-01-discovery', 'step-e-02-review', 'step-e-03-edit']
 status: complete
 completedAt: '2026-05-10'
+lastEdited: '2026-05-18'
+editHistory:
+  - date: '2026-05-18'
+    changes: 'Folded findings from technical-non-image-attachments-research-2026-05-18.md into the PRD. Broadened FR16/FR17 to attachment-flavored language (was image-only). Added 7 new FRs (FR16a-e in Sources & Artifacts; FR32a in Capture & Ingest for GEDCOM-7 OBJE round-trip; FR54a in Audit/Backup for orphan-cleanup maintenance). Added 5 new NFRs (NFR15a-c for per-kind size caps, repo-size monitoring, SHA-256 integrity; NFR29a-b for magic-byte content sniffing, optional ffprobe dependency). Added Innovation paragraph framing Attachment-as-first-class-entity as an AI-peer enabler. Added Project Scoping bullets positioning the three-phase rollout in v0.5/v1.0. Document Map FR count updated from 70 to 77. Executive Summary left untouched.'
+    inputResearch: '_bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md'
 releaseMode: phased
 inputDocuments:
   - _bmad-output/planning-artifacts/product-brief-ancestry_manager.md
   - _bmad-output/planning-artifacts/product-brief-ancestry_manager-distillate.md
   - _bmad-output/brainstorming/brainstorming-session-2026-05-10-1013.md
+  - _bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md
 documentCounts:
   briefs: 2
-  research: 0
+  research: 1
   brainstorming: 1
   projectDocs: 0
 classification:
@@ -38,7 +44,7 @@ workflowType: 'prd'
 | Innovation & Novel Patterns | Innovation bets, market context, validation approach, innovation-bet fallbacks |
 | Web Application Specific Requirements | Process topology, browser matrix, performance targets, accessibility posture |
 | Project Scoping & Phased Development | v0.1 → v0.5 → v1.0 phase map, post-MVP horizons, project-level risk register |
-| Functional Requirements | The capability contract — 70 FRs across 8 capability areas |
+| Functional Requirements | The capability contract — 77 FRs across 8 capability areas |
 | Non-Functional Requirements | Performance, reliability & long-term durability, security, integration NFRs |
 
 ## Executive Summary
@@ -382,6 +388,8 @@ The technical mechanism that makes this credible:
 
 This pattern is **publishable beyond genealogy**: it applies to any research-grade data system where AI proposes facts but the human remains the editor of record. We claim the framing as a positioning point.
 
+**Attachment-as-first-class-entity is itself an AI-peer enabler.** Treating every uploaded file (image, PDF, audio, video, transcript, GEDCOM) as a first-class entity with its own stable ID, git history, and staged-write lifecycle means AI-suggested transcript revisions, AI-extracted PDF text, and human verification all flow through the same review-queue + bulk-approve discipline that already governs entity edits. The alternative — embedding attachment metadata inside each parent entity — would either force AI-peer attachment workflows to bypass the review queue (breaking the AI-as-peer mechanism) or churn every parent entity on each attachment revision (breaking audit-trail clarity). The Attachment-entity choice preserves both.
+
 #### 3. Browser-mediated AI extraction as part of the v0.1 acceptance
 
 A novel migration pattern: the v0.1 blocker checkpoint requires *both* a GEDCOM 5.5.1 round-trip (Path A — established interop) *and* a non-GEDCOM extraction proof (Path B — AI peer driving a browser through MCP, recovering material the GEDCOM dropped on the floor). Treating browser-mediated AI extraction as load-bearing for *initial migration* — not as post-launch enrichment — is, to our knowledge, novel in the genealogy space.
@@ -576,6 +584,7 @@ The user can stop using Ancestry as primary. Magic-moment achievement.
 - Ancestry GEDCOM 5.5.1 import + display + visible tree
 - Three-layer evidence model + statement-level provenance + surety + conflict preservation operational
 - Source-as-first-class with photo-of-source primary, region annotation, manual transcription
+- Attachment-as-first-class (multi-format): PDFs, audio, video, plain-text transcripts, and GEDCOM files all uploadable, viewable inline, and referenceable by Source/Artifact/Person/Event via stable Attachment IDs. PDF text and transcript content indexed into full-text search. (Foundation + Preview phases of the three-phase attachment rollout land in v0.5; OBJE round-trip in v1.0.)
 - Artifact-as-first-class with provenance chain + custody tracking + acquisition records
 - Universal inbox + bulk drag-drop ingest + tagging-without-ID
 - Place hierarchy with temporal validity, date precision and ranges, disambiguation pages
@@ -589,6 +598,8 @@ The user can stop using Ancestry as primary. Magic-moment achievement.
 - MCP server full read/query/search surface matured
 - Edit history + audit-trail-protected merges
 - Encrypted backup with **restore-tested** workflow
+- GEDCOM 7 OBJE round-trip: Attachments preserved on both export and import (third and final phase of the attachment rollout)
+- Attachment maintenance tooling: orphan-detection + dedup-detection (audit-only, human-gated)
 - Email-to-inbox / iOS Shortcut mobile capture
 - All six MVP design principles operationalized
 - Open-source release artifacts complete: README + schema spec + MCP tool definitions + license selected and applied
@@ -691,8 +702,13 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 ### Sources & Artifacts
 
 - **FR15:** User can create a Source as a first-class entity with its own page, distinct from any Person it references.
-- **FR16:** User can attach a photo or scan as the primary content of a Source.
-- **FR17:** User can draw a region on a Source image and attach a transcription, claim, or note to that specific region rather than the whole document.
+- **FR16:** User can attach one or more files (image, PDF, audio, video, plain-text transcript, GEDCOM, or generic binary) to a Source as its primary or supporting content.
+- **FR16a:** Attachments are first-class entities with a permanent stable ID. The same file (e.g., one parish-register scan) can be referenced by multiple Sources, Artifacts, Persons, or Events without on-disk duplication.
+- **FR16b:** User can reference an existing Attachment from any Source, Artifact, Person (as portrait), or Event via the Attachment's stable ID, optionally with a role label and caption.
+- **FR16c:** System extracts text content from uploaded PDFs and indexes it into the full-text search corpus, making PDF body content searchable alongside markdown narrative.
+- **FR16d:** User can attach a plain-text transcript to any Source as a separate attachment; transcript content is indexed into full-text search.
+- **FR16e:** System validates every uploaded file against a per-kind allowlist (content-detected MIME type, file extension, and size cap); files failing any check are rejected at upload time.
+- **FR17:** User can draw a region on a Source's image attachment and attach a transcription, claim, or note to that specific region rather than the whole document. Region annotation on non-image attachments (e.g., PDF page+region) is out of MVP scope.
 - **FR18:** User can retain a Source with no transcription, no Person assignment, and only a tag — the Source remains a fully valid record in this state.
 - **FR19:** User can create an Artifact as a first-class entity with a permanent accession ID.
 - **FR20:** User can record an Artifact's provenance chain (made-by → owned-by → inherited-by → currently-held-by) with dates, evidence, and photos at each link.
@@ -711,6 +727,7 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 - **FR30:** System produces a structured GEDCOM 5.5.1 import fidelity report (markdown, committed alongside the imported data) listing every field and record landed, dropped, or transformed.
 - **FR31:** System preserves original Ancestry record IDs on imported entities so they can be re-reconciled with the source platform.
 - **FR32:** User can export the canonical archive as GEDCOM 7 with documented lossiness.
+- **FR32a:** GEDCOM 7 export preserves every Attachment as an OBJE multimedia record, and GEDCOM 7 import ingests OBJE records as Attachment entities — round-trip is lossless for the Attachment shape.
 
 ### Search & Discovery
 
@@ -742,6 +759,7 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 ### Audit, Backup & Durability
 
 - **FR54:** System produces a complete audit trail in git for every change to the canonical store, including human and AI provenance and reasoning notes.
+- **FR54a:** User can run a maintenance command that lists every Attachment file on disk not referenced by any entity, and deletes selected orphans only on explicit user confirmation.
 - **FR55:** User can revert any merge, change, or commit using standard git operations.
 - **FR56:** User can push the canonical store to a private remote git repository (e.g., GitHub) for off-machine backup.
 - **FR57:** System produces an encrypted local backup snapshot suitable for off-machine storage.
@@ -792,6 +810,9 @@ This product's central value proposition is durability over decades, not five-ni
 - **NFR13:** Stable opaque IDs assigned to entities are guaranteed unique across the full archive lifetime; no ID is ever re-used or re-assigned.
 - **NFR14:** Application uptime is best-effort, single-user, no SLA. Crash recovery is bounded by git's transactional semantics: any approved change either committed cleanly or did not commit at all.
 - **NFR15:** No MVP feature requires an outbound network call other than user-initiated `git push`. The application remains fully functional with no internet connectivity.
+- **NFR15a:** Per-kind size caps enforced at upload time: image ≤ 50 MB, PDF ≤ 100 MB, audio ≤ 200 MB, video ≤ 500 MB, plain-text ≤ 25 MB, GEDCOM ≤ 100 MB, generic binary ≤ 100 MB. Soft warnings surface at ~50% of each hard cap.
+- **NFR15b:** Application surfaces a warning when the data repository exceeds 2 GB total size, and a stronger recommendation when it exceeds 5 GB — no automatic action; the user retains full control.
+- **NFR15c:** System records a SHA-256 hash of every Attachment file at upload time; integrity verification reports any file whose disk content no longer matches its recorded hash.
 
 ### Security & Privacy
 
@@ -816,3 +837,5 @@ Integration is unusually load-bearing for this product: the MCP server is a prim
 - **NFR27:** GEDCOM 7 export produces files conforming to the latest published GEDCOM 7.x specification at the time of release; lossiness relative to the canonical store is documented.
 - **NFR28:** The application uses standard `git` operations only — no custom git extensions, custom transports, or non-standard ref structures — so the canonical store is operable with any standard git client.
 - **NFR29:** Configuration and the canonical store use widely-adopted formats (markdown, YAML or TOML for frontmatter and config) — no proprietary or application-specific binary formats for any user-meaningful data.
+- **NFR29a:** Uploaded files are validated by content-based (magic-byte) type detection in addition to declared MIME type; mismatches between declared and detected type are rejected at upload time.
+- **NFR29b:** Audio and video metadata extraction (duration, codec, dimensions) is gated on the host providing an `ffprobe` binary in PATH; the feature degrades gracefully when absent — files remain uploadable and playable, metadata fields unset.
