@@ -431,28 +431,5 @@ export interface QueryResponse {
   total: number;
 }
 
-export interface Backlink {
-  source_id: string;
-  link_kind: 'explicit' | 'tag_match';
-  /**
-   * Source entity's display_name when available. Null when the source has
-   * no display_name OR no entities-table row. Added in Story 2.4 so
-   * `EntityLink` can render friendly names without N+1 fetches.
-   */
-  display_name: string | null;
-  /**
-   * Story 6.4: tag_match rows only — the source's full tag set (sorted).
-   * Empty array on `'explicit'` rows.
-   */
-  source_tags: string[];
-  /**
-   * Story 6.4: tag_match rows only — the intersection of the source's tags
-   * with the target entity's tags (categories excluded). Empty on
-   * `'explicit'` rows.
-   */
-  matched_tags: string[];
-}
-
-export interface BacklinksResponse {
-  backlinks: Backlink[];
-}
+// Story 8.4: Backlink + BacklinksResponse types live in
+// `features/backlinks/types.ts`. Import them directly from there.

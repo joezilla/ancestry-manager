@@ -10,7 +10,10 @@ import {
 import { MiniTimeline } from './MiniTimeline';
 import { MiniSources } from './MiniSources';
 import { MiniRelations } from './MiniRelations';
-import type { Backlink, Conclusion, DateValue, PersonFrontmatter, Surety } from './types';
+// Story 8.5 — entity body markdown + inline Smart Group embeds.
+import { EntityBodyContent } from '../entity-body';
+import type { Backlink } from '../backlinks/types';
+import type { Conclusion, DateValue, PersonFrontmatter, Surety } from './types';
 import type { PersonTabId } from './TabBarV2';
 
 export interface OverviewTabProps {
@@ -18,6 +21,16 @@ export interface OverviewTabProps {
   backlinks: Backlink[] | undefined;
   isLoading: boolean;
   onJumpToTab: (id: Exclude<PersonTabId, 'overview' | 'lifestory'>) => void;
+  /**
+   * Story 8.5 — entity body string. Rendered as markdown w/ inline Smart Group
+   * embeds via `<EntityBodyContent>`. Coexists with `NotesTab`, which parses
+   * the same body for `## Note` sections (different parser, same input).
+   *
+   * REQUIRED so non-migrated callers can't silently pass an empty body and
+   * have embed directives drop on the floor (Rule 7 — no silent dropout;
+   * Story 8.5 review patch P1). Pass `''` for entities with no body.
+   */
+  body: string;
 }
 
 // Story 12.2: pickPreferred consolidated to conclusion-helpers.
@@ -108,7 +121,7 @@ function sparseDecadesCount(conclusions: Conclusion[] | undefined): number | nul
 // lying about source provenance. The toggle + accompanying card are
 // removed entirely until the resolver lands.
 
-export function OverviewTab({ person, backlinks, isLoading, onJumpToTab }: OverviewTabProps) {
+export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }: OverviewTabProps) {
   if (isLoading || !person) {
     return (
       <Box sx={{ display: 'grid', gap: 3 }}>
@@ -247,6 +260,12 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab }: Overv
           <SnapshotCard label="Sparse decades" value={sparse === null ? '—' : sparse} />
         </Box>
       </Box>
+
+      {/* Story 8.5 — entity body markdown + inline Smart Group embeds.
+          Rendered below Archive snapshot so the structured Overview content
+          stays prominent and the user-authored body acts as enrichment. The
+          renderer is a no-op when body is empty/whitespace. */}
+      <EntityBodyContent body={body} />
     </Box>
   );
 }

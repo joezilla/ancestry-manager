@@ -1,6 +1,6 @@
 import { Box, Button, Card, CardContent, Typography } from '@mui/material';
 import { EntityLink } from '../../ui';
-import type { Backlink } from './types';
+import type { Backlink } from '../backlinks/types';
 
 export interface MiniSourcesProps {
   backlinks: Backlink[] | undefined;

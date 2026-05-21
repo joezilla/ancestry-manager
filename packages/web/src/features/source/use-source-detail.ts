@@ -1,7 +1,8 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getBacklinks, getSourceById } from '../../api/entities';
 import type { ApiResult } from '../../api';
-import type { BacklinksResponse, SourceResponse } from '../person/types';
+import type { BacklinksResponse } from '../backlinks/types';
+import type { SourceResponse } from '../person/types';
 
 export interface UseSourceDetailResult {
   entityQuery: UseQueryResult<ApiResult<SourceResponse>>;

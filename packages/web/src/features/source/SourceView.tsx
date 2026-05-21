@@ -14,7 +14,8 @@ import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
 import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
-import { BacklinksPanel } from '../person/BacklinksPanel';
+import { BacklinksPanel } from '../backlinks';
+import { EntityBodyContent } from '../entity-body';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
 import { ProblemDetailsDisplay } from '../../ui';
@@ -106,6 +107,17 @@ export function SourceView() {
           ) : (
             <SourceMetadata frontmatter={source!} />
           )}
+          {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
+              Type-guard body at the boundary so a malformed server response
+              (non-string body) can't crash EntityBodyContent's .trim() call
+              (review patch P6). */}
+          <EntityBodyContent
+            body={
+              typeof entityQuery.data?.data.body === 'string'
+                ? entityQuery.data.data.body
+                : ''
+            }
+          />
           {showBacklinksDivider && <Divider sx={{ my: 3 }} />}
           <BacklinksPanel
             backlinks={backlinksQuery.data?.data.backlinks}

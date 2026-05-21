@@ -17,7 +17,8 @@ import { ApiError, ERROR_TYPES } from '../../api';
 import { listStagedWrites } from '../../api/entities';
 import { ProblemDetailsDisplay } from '../../ui';
 import { distinctSourceIds } from './conclusion-helpers';
-import type { Backlink, PersonFrontmatter } from './types';
+import type { Backlink } from '../backlinks/types';
+import type { PersonFrontmatter } from './types';
 
 /**
  * Story 12.1 — Person page surface.
@@ -61,7 +62,10 @@ export function PersonView() {
 
   const person = entityQuery.data?.data.frontmatter;
   const backlinks = backlinksQuery.data?.data.backlinks;
-  const body = entityQuery.data?.data.body ?? '';
+  // Story 8.5 review patch P6: type-guard body at the boundary so a malformed
+  // server response (non-string) can't crash EntityBodyContent's .trim() call.
+  const rawBody = entityQuery.data?.data.body;
+  const body = typeof rawBody === 'string' ? rawBody : '';
 
   const isLoading = entityQuery.isLoading;
   const factsCount = person?.conclusions?.length ?? 0;
@@ -148,6 +152,7 @@ function TabBody({
         backlinks={backlinks}
         isLoading={isLoading}
         onJumpToTab={onJumpToTab}
+        body={body}
       />
     );
   }

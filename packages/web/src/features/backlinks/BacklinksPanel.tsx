@@ -3,8 +3,13 @@ import { Box, IconButton, List, ListItem, Skeleton, Stack, Tooltip, Typography }
 import AddLinkIcon from '@mui/icons-material/AddLink';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
 import type { Backlink } from './types';
-import { PromoteToEvidenceDialog } from './PromoteToEvidenceDialog';
-import { PendingReviewChip } from './PendingReviewChip';
+// Story 8.4: Person-specific collaborators stay in `features/person/` —
+// the promote-to-Evidence flow is gated by `canPromote = targetType === 'person'`
+// (line 58 below) so it only renders when this panel is hosted on a Person
+// detail page. The upward import keeps the dependency one-directional
+// (Person → backlinks, never backlinks → Person except for these two).
+import { PromoteToEvidenceDialog } from '../person/PromoteToEvidenceDialog';
+import { PendingReviewChip } from '../person/PendingReviewChip';
 
 export interface BacklinksPanelProps {
   backlinks: Backlink[] | undefined;
@@ -125,7 +130,15 @@ export function BacklinksPanel({
                             </IconButton>
                           </Tooltip>
                         )}
-                        {stagedReq && targetId && (
+                        {/* Story 8.4 review patch P5: gate the chip render on
+                            targetType === 'person' (matches the canPromote
+                            invariant above). Defense-in-depth — the button
+                            never fires on non-Person targets, but if any
+                            stale stagedReq somehow lingered, this prevents
+                            rendering a PendingReviewChip with an incorrect
+                            `entityType: 'person'` scope on an Artifact or
+                            Place page. */}
+                        {stagedReq && targetId && targetType === 'person' && (
                           <PendingReviewChip
                             requestId={stagedReq}
                             scope={{ entityType: 'person', entityId: targetId }}

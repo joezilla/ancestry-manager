@@ -75,6 +75,7 @@ describe('OverviewTab', () => {
         backlinks={undefined}
         isLoading={true}
         onJumpToTab={() => {}}
+        body=""
       />,
     );
     // Vital labels not rendered in skeleton state
@@ -88,6 +89,7 @@ describe('OverviewTab', () => {
         backlinks={[]}
         isLoading={false}
         onJumpToTab={() => {}}
+        body=""
       />,
     );
     expect(screen.getByTestId('vital-born')).toBeInTheDocument();
@@ -105,6 +107,7 @@ describe('OverviewTab', () => {
         backlinks={[]}
         isLoading={false}
         onJumpToTab={() => {}}
+        body=""
       />,
     );
     expect(screen.getByTestId('mini-timeline')).toBeInTheDocument();
@@ -119,6 +122,7 @@ describe('OverviewTab', () => {
         backlinks={[]}
         isLoading={false}
         onJumpToTab={() => {}}
+        body=""
       />,
     );
     expect(screen.getByTestId('snapshot-facts').textContent).toContain('5');
@@ -141,6 +145,7 @@ describe('OverviewTab', () => {
         backlinks={[]}
         isLoading={false}
         onJumpToTab={() => {}}
+        body=""
       />,
     );
     expect(screen.queryByRole('switch', { name: 'Show as recorded' })).toBeNull();
@@ -155,6 +160,7 @@ describe('OverviewTab', () => {
         backlinks={[]}
         isLoading={false}
         onJumpToTab={onJump}
+        body=""
       />,
     );
     fireEvent.click(screen.getByTestId('mini-timeline-cta'));

@@ -123,3 +123,35 @@ export function deleteSmartGroup(
     opts,
   );
 }
+
+// Story 8.5 — slug-resolution response shape from
+// GET /api/smart_groups?slug=…. Returns rows[] + match_count so the caller
+// can distinguish unique-match (count=1), not-found (count=0), and ambiguous
+// (count>=2) without three separate endpoints. Mirrors the server route's
+// 200-OK-for-all-three contract (AC #2).
+export interface SmartGroupsBySlugResponse {
+  rows: SmartGroupDetail[];
+  match_count: number;
+}
+
+/**
+ * Story 8.5 — resolve a slug to its Smart Group(s). The slug is the canonical
+ * `slugifyDisplayName(smart_group.name)` form (lowercase a-z0-9 + hyphens).
+ *
+ * The server uses `queryEntities`' built-in slug filter (Story 5.3) and
+ * returns `{ rows, match_count }`:
+ *   - match_count === 0  → embed not_found  → render inline Alert
+ *   - match_count === 1  → embed found      → render results inline
+ *   - match_count >= 2   → embed ambiguous  → render inline Alert with count
+ *
+ * 400 with ProblemDetails on malformed slug (caught by `apiGet`'s error path).
+ */
+export function getSmartGroupBySlug(
+  slug: string,
+  opts?: ApiOptions,
+): Promise<ApiResult<SmartGroupsBySlugResponse>> {
+  return apiGet<SmartGroupsBySlugResponse>(
+    `/api/smart_groups?slug=${encodeURIComponent(slug)}`,
+    opts,
+  );
+}

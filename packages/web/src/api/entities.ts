@@ -1,8 +1,8 @@
 import { apiGet, apiPost, type ApiResult } from './client';
 import type { RequestId } from './types';
+import type { BacklinksResponse } from '../features/backlinks/types';
 import type {
   ArtifactResponse,
-  BacklinksResponse,
   PersonResponse,
   PlaceResponse,
   QueryResponse,

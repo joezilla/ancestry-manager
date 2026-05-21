@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
 import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import { EvidenceTab } from './EvidenceTab';
-import type { Backlink } from './types';
+import type { Backlink } from '../backlinks/types';
 
 vi.mock('../../api/entities', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/entities')>();

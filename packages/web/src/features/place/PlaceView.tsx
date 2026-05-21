@@ -3,11 +3,11 @@ import {
   Box,
   Button,
   Chip,
+  Divider,
   Skeleton,
   Stack,
   Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
 import {
   EntityLink,
   EntityTagList,
@@ -16,15 +16,16 @@ import {
   formatPreciseDate,
 } from '../../ui';
 import { newRequestId } from '../../api';
-import { getPlaceById, type PlaceMetadataPatch } from '../../api/entities';
+import { type PlaceMetadataPatch } from '../../api/entities';
 import type {
   PlaceFrontmatter,
   PlaceHierarchyEntry,
   PlaceNameEntry,
-  PlaceResponse,
 } from '../person/types';
 import { PendingReviewChip } from '../person/PendingReviewChip';
-import { PLACE_QUERY_KEYS } from './place-query-keys';
+import { BacklinksPanel } from '../backlinks';
+import { EntityBodyContent } from '../entity-body';
+import { usePlaceDetail } from './use-place-detail';
 import { useUpdatePlaceMetadata } from './use-update-place-metadata';
 import { PlaceNameHistoryEditor } from './PlaceNameHistoryEditor';
 
@@ -277,15 +278,13 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
 }
 
 export function PlaceView({ id }: PlaceViewProps) {
-  const query = useQuery({
-    queryKey: PLACE_QUERY_KEYS.detail(id),
-    queryFn: async () => {
-      const result = await getPlaceById(id);
-      return result.data;
-    },
-  });
+  // Story 8.4: parallel queries via usePlaceDetail — entity + backlinks fire
+  // concurrently and surface independent loading/error states. The detail
+  // query key matches the legacy `PLACE_QUERY_KEYS.detail(id)`, so all
+  // existing invalidatePlaceQueries() callers keep working.
+  const { entityQuery, backlinksQuery } = usePlaceDetail(id);
 
-  if (query.isLoading) {
+  if (entityQuery.isLoading) {
     return (
       <Box>
         <Skeleton variant="text" width="40%" height={56} />
@@ -294,11 +293,35 @@ export function PlaceView({ id }: PlaceViewProps) {
       </Box>
     );
   }
-  if (query.isError) {
-    return <ProblemDetailsDisplay error={query.error} />;
+  if (entityQuery.isError) {
+    return <ProblemDetailsDisplay error={entityQuery.error} />;
   }
-  const data = query.data as PlaceResponse | undefined;
+  const data = entityQuery.data?.data;
   if (!data) return null;
 
-  return <PlaceViewBody frontmatter={data.frontmatter} />;
+  // Story 8.4 — Backlinks panel below the place body; Divider hidden when
+  // the panel will render its empty state (mirrors SourceView pattern).
+  const showBacklinksDivider =
+    backlinksQuery.isLoading ||
+    backlinksQuery.isError ||
+    (backlinksQuery.data?.data.backlinks?.length ?? 0) > 0;
+
+  return (
+    <Box>
+      <PlaceViewBody frontmatter={data.frontmatter} />
+      {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
+          Type-guard at the boundary against non-string server responses
+          (review patch P6). */}
+      <EntityBodyContent body={typeof data.body === 'string' ? data.body : ''} />
+      {showBacklinksDivider && <Divider sx={{ my: 3 }} />}
+      <BacklinksPanel
+        backlinks={backlinksQuery.data?.data.backlinks}
+        isLoading={backlinksQuery.isLoading}
+        error={backlinksQuery.error}
+        targetType="place"
+        targetId={id}
+        targetDisplayName={data.frontmatter.display_name ?? null}
+      />
+    </Box>
+  );
 }

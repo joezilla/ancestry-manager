@@ -19,7 +19,8 @@ import { PromoteToEvidenceDialog } from './PromoteToEvidenceDialog';
 import { PendingReviewChip } from './PendingReviewChip';
 import { usePersonName } from '../source/use-person-name';
 import { SourceUploadModal } from './modals';
-import type { Backlink, SourceResponse } from './types';
+import type { Backlink } from '../backlinks/types';
+import type { SourceResponse } from './types';
 
 /**
  * Story 12.3 — EvidenceTab.

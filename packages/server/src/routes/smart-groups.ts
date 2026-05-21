@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { countEntities, queryEntities, readEntity } from '@ancestry-manager/core';
+import {
+  countEntities,
+  queryEntities,
+  readEntity,
+  slugifyDisplayName,
+} from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,
@@ -38,6 +43,19 @@ import { parseFiniteIntInRange } from './numeric-input.js';
  */
 
 const SMART_GROUP_ID_PATTERN = /^SG-[0-9A-HJKMNP-TV-Z]{26}$/;
+
+// Story 8.5 — slug filter input pattern. Mirrors Story 5.3's
+// slugifyDisplayName output (the canonical slug form: lowercase alphanumeric
+// + hyphens, no leading/trailing hyphen). Used to reject malformed slug
+// query-string values before any I/O.
+const SMART_GROUP_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SMART_GROUP_SLUG_MAX_LENGTH = 200;
+
+// Story 8.5 — defensive cap on the per-request iteration. Solo-user MVP
+// expects N <= 50 smart groups; the cap prevents a runaway from blowing the
+// log line / response. Mirrors the 500 cap in `list_categories` (Story 8.3),
+// tighter because smart groups are user-curated, not tag-derived.
+const SMART_GROUP_SLUG_MAX_ITER = 200;
 
 interface SmartGroupSummary {
   id: string;
@@ -102,10 +120,144 @@ export function registerSmartGroupsRoutes(
     },
   );
 
-  // ===== GET /api/smart_groups (list) =====
+  // ===== GET /api/smart_groups (list, or slug-filter when `?slug=` is set) =====
   app.get(
     '/api/smart_groups',
-    async (request: FastifyRequest<{ Querystring: { limit?: unknown; offset?: unknown } }>, reply: FastifyReply) => {
+    async (
+      request: FastifyRequest<{
+        Querystring: { limit?: unknown; offset?: unknown; slug?: unknown };
+      }>,
+      reply: FastifyReply,
+    ) => {
+      // Story 8.5 — slug-filter branch. Resolves a slug to its Smart Group(s)
+      // by computing slugifyDisplayName(name) over the canonical list. Returns
+      // `{ rows, match_count }` so the caller can distinguish:
+      //   match_count === 0  → embed not_found
+      //   match_count === 1  → embed found
+      //   match_count >= 2   → embed ambiguous (multiple SGs share the slug)
+      // Per AC #2, all three are HTTP 200 (the endpoint exists; the slug just
+      // didn't resolve uniquely — 404 is reserved for "no such endpoint").
+      if (request.query.slug !== undefined) {
+        const start = performance.now();
+        // Story 8.5 review patch P8: `?slug=a&slug=b` becomes a string[] per
+        // Fastify's default qs parser. Surface this explicitly so the user
+        // gets an honest "single value" error instead of the generic
+        // "must be a string" branch (which incidentally fires because
+        // `typeof Array === 'object'`).
+        if (Array.isArray(request.query.slug)) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              'smart_groups: slug must be a single value (got an array)',
+            ),
+          );
+          return;
+        }
+        if (typeof request.query.slug !== 'string') {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              'smart_groups: slug must be a string',
+            ),
+          );
+          return;
+        }
+        const slug = request.query.slug;
+        if (slug.length === 0) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              'smart_groups: slug must be non-empty',
+            ),
+          );
+          return;
+        }
+        if (slug.length > SMART_GROUP_SLUG_MAX_LENGTH) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              `smart_groups: slug exceeds ${SMART_GROUP_SLUG_MAX_LENGTH} chars`,
+            ),
+          );
+          return;
+        }
+        if (!SMART_GROUP_SLUG_PATTERN.test(slug)) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              "smart_groups: slug must match /^[a-z0-9]+(-[a-z0-9]+)*$/ (client pre-normalizes via slugifyDisplayName)",
+            ),
+          );
+          return;
+        }
+        try {
+          // Use queryEntities' built-in `slug` filter (Story 5.3 — does the
+          // slugifyDisplayName match in JS over `display_name`). Cap at
+          // SMART_GROUP_SLUG_MAX_ITER defensively.
+          // Story 8.5 review patch P7: `queryEntities`' built-in slug filter
+          // (Story 5.3) removes the SQL `LIMIT` when `filter.slug` is set —
+          // it fetches ALL rows of the type, then JS-filters by slug. That
+          // defeats the SMART_GROUP_SLUG_MAX_ITER cap at scale. Split into
+          // two steps so the SQL stays bounded at the cap:
+          //   1. SQL: fetch up to SMART_GROUP_SLUG_MAX_ITER smart_group rows
+          //      (no slug filter — pure type+order+limit).
+          //   2. JS: filter by `slugifyDisplayName(display_name) === slug`.
+          // At the documented solo-user expected N (<=50) this is identical;
+          // at corrupted/scale-test N (>200) the SQL is now bounded too.
+          const allTypeRows = queryEntities(ctx.index, {
+            type: 'smart_group',
+            limit: SMART_GROUP_SLUG_MAX_ITER,
+            offset: 0,
+            orderBy: 'updated_desc',
+          });
+          const indexRows = allTypeRows.filter(
+            (r) => r.display_name !== null && slugifyDisplayName(r.display_name) === slug,
+          );
+          const matches: SmartGroupSummary[] = [];
+          let corruptCount = 0;
+          for (const row of indexRows) {
+            try {
+              const summary = await loadSmartGroupSummary(ctx, row.id);
+              if (summary !== null) matches.push(summary);
+            } catch (err) {
+              corruptCount += 1;
+              request.log.warn(
+                {
+                  msg: 'smart_group_by_slug_skipped_corrupt',
+                  request_id: request.requestId,
+                  smart_group_id: row.id,
+                  error_class: 'corrupt_smart_group',
+                  err,
+                },
+                'smart_group_by_slug: skipping corrupt entity file',
+              );
+            }
+          }
+          const durationMs = Math.round(performance.now() - start);
+          // Per privacy floor: log the slug (public, derived from name) but
+          // NOT the SG's `query.text` (may contain PII like "Otto Reppot").
+          request.log.info(
+            {
+              msg: 'smart_group_by_slug',
+              request_id: request.requestId,
+              slug,
+              match_count: matches.length,
+              duration_ms: durationMs,
+              corrupt_skipped: corruptCount,
+            },
+            'smart_group_by_slug',
+          );
+          return { rows: matches, match_count: matches.length };
+        } catch (err) {
+          return handleUnexpected(request, reply, ctx, 'smart_group_by_slug', err);
+        }
+      }
+
       const limitResult = parseFiniteIntInRange(
         request.query.limit,
         'smart_groups.limit',

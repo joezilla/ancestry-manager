@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import {
   Box,
   Button,
@@ -12,15 +11,16 @@ import {
 import EditIcon from '@mui/icons-material/Edit';
 import { EntityLink, EntityTagList, ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
-import { getArtifactById, type ArtifactMetadataPatch } from '../../api/entities';
+import { type ArtifactMetadataPatch } from '../../api/entities';
 import type {
   AcquisitionRecord,
   ArtifactFrontmatter,
-  ArtifactResponse,
   CustodyChainEntry,
 } from '../person/types';
 import { PendingReviewChip } from '../person/PendingReviewChip';
-import { ARTIFACT_QUERY_KEYS } from './artifact-query-keys';
+import { BacklinksPanel } from '../backlinks';
+import { EntityBodyContent } from '../entity-body';
+import { useArtifactDetail } from './use-artifact-detail';
 import { useUpdateArtifactMetadata } from './use-update-artifact-metadata';
 import { ArtifactMetadataEditor } from './ArtifactMetadataEditor';
 import { CustodyChainTimeline } from './CustodyChainTimeline';
@@ -270,15 +270,13 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
 }
 
 export function ArtifactView({ id }: ArtifactViewProps) {
-  const query = useQuery({
-    queryKey: ARTIFACT_QUERY_KEYS.detail(id),
-    queryFn: async () => {
-      const result = await getArtifactById(id);
-      return result.data;
-    },
-  });
+  // Story 8.4: parallel queries via useArtifactDetail — entity + backlinks
+  // fire concurrently and surface independent loading/error states. Replaces
+  // the prior inline `useQuery(['artifact', id], ...)` (same cache key, no
+  // invalidation contract change for existing callers).
+  const { entityQuery, backlinksQuery } = useArtifactDetail(id);
 
-  if (query.isLoading) {
+  if (entityQuery.isLoading) {
     return (
       <Box>
         <Skeleton variant="text" width="40%" height={56} />
@@ -287,11 +285,36 @@ export function ArtifactView({ id }: ArtifactViewProps) {
       </Box>
     );
   }
-  if (query.isError) {
-    return <ProblemDetailsDisplay error={query.error} />;
+  if (entityQuery.isError) {
+    return <ProblemDetailsDisplay error={entityQuery.error} />;
   }
-  const data = query.data as ArtifactResponse | undefined;
+  const data = entityQuery.data?.data;
   if (!data) return null;
 
-  return <ArtifactViewBody frontmatter={data.frontmatter} />;
+  // Story 8.4 — render the Backlinks panel below the artifact body. The
+  // Divider spacer is suppressed when the panel will render its empty-state
+  // copy (mirrors SourceView.tsx:65-70's `showBacklinksDivider` pattern).
+  const showBacklinksDivider =
+    backlinksQuery.isLoading ||
+    backlinksQuery.isError ||
+    (backlinksQuery.data?.data.backlinks?.length ?? 0) > 0;
+
+  return (
+    <Box>
+      <ArtifactViewBody frontmatter={data.frontmatter} />
+      {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
+          Type-guard at the boundary against non-string server responses
+          (review patch P6). */}
+      <EntityBodyContent body={typeof data.body === 'string' ? data.body : ''} />
+      {showBacklinksDivider && <Divider sx={{ my: 3 }} />}
+      <BacklinksPanel
+        backlinks={backlinksQuery.data?.data.backlinks}
+        isLoading={backlinksQuery.isLoading}
+        error={backlinksQuery.error}
+        targetType="artifact"
+        targetId={id}
+        targetDisplayName={data.frontmatter.display_name ?? null}
+      />
+    </Box>
+  );
 }
