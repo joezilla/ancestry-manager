@@ -367,3 +367,219 @@ describe('POST /api/search', () => {
     });
   });
 });
+
+// Story 14.6 — `/api/search` extension with `include_attachments` flag.
+describe('POST /api/search — Story 14.6 attachment hits', () => {
+  let seeded: Seeded;
+  beforeEach(async () => {
+    seeded = await makeAppWithSeeds();
+  });
+  afterEach(async () => {
+    await seeded.cleanup();
+  });
+
+  /**
+   * Seed a real Attachment entity + `attachment_text` FTS row + bind it
+   * to a Source via entity_attachment_refs. Returns the AT- id.
+   */
+  async function seedAttachment(opts: {
+    attachment_id: string;
+    parent_entity_id: string;
+    parent_type: 'source' | 'artifact' | 'person' | 'event';
+    pages_with_text: Array<{ page_number: number; content: string }>;
+    role?: string;
+    filename?: string;
+    kind?: 'doc' | 'text';
+    mime?: string;
+  }): Promise<void> {
+    const ctx = seeded.ctx;
+    const kind = opts.kind ?? 'doc';
+    const mime = opts.mime ?? 'application/pdf';
+    const filename = opts.filename ?? 'register.pdf';
+    // 1. Write the Attachment entity markdown.
+    const recordsDir = path.join(ctx.dataRepoRoot, 'attachment-records');
+    await mkdir(recordsDir, { recursive: true });
+    const fm = [
+      '---',
+      `id: ${opts.attachment_id}`,
+      'type: attachment',
+      'schema_version: 1',
+      'visibility: private',
+      "created: '2026-05-22T12:00:00.000Z'",
+      "updated: '2026-05-22T12:00:00.000Z'",
+      'created_by:',
+      '  kind: human',
+      'updated_by:',
+      '  kind: human',
+      `kind: ${kind}`,
+      `mime: ${mime}`,
+      `local_path: attachments/${kind}/${opts.attachment_id}-${filename}`,
+      `sha256: ${'a'.repeat(64)}`,
+      'size_bytes: 12345',
+      `original_filename: ${filename}`,
+      `page_count: ${opts.pages_with_text.length}`,
+      'extraction_status: succeeded',
+      `extracted_text_sha256: ${'b'.repeat(64)}`,
+      '---',
+      '',
+    ].join('\n');
+    await writeFile(path.join(recordsDir, `${opts.attachment_id}.md`), fm);
+
+    // 2. Insert FTS5 rows directly (Story 14.3's pipeline would normally
+    //    do this via tx.upsertAttachmentText — for this test we bypass).
+    const insertFts = ctx.index.db.prepare(
+      'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+    );
+    for (const p of opts.pages_with_text) {
+      insertFts.run(opts.attachment_id, p.page_number, p.content, 'b'.repeat(64));
+    }
+
+    // 3. Insert the parent-entity ref directly. Real flow goes through
+    //    upsertEntity from `frontmatter.attachments[]`, but we want to test
+    //    the route-layer independently of upsert.
+    ctx.index.db
+      .prepare(
+        'INSERT INTO entity_attachment_refs (entity_id, attachment_id, role) VALUES (?, ?, ?)',
+      )
+      .run(opts.parent_entity_id, opts.attachment_id, opts.role ?? 'primary_scan');
+  }
+
+  it("AC #1: include_attachments=false (default) → no attachmentHits key in response", async () => {
+    await seedAttachment({
+      attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      parent_entity_id: seeded.otto,
+      parent_type: 'person',
+      pages_with_text: [{ page_number: 1, content: 'Königsberg parish baptism' }],
+    });
+
+    const r = await seeded.app.inject({
+      method: 'POST',
+      url: '/api/search',
+      headers: { 'content-type': 'application/json' },
+      payload: { text: 'Königsberg' }, // no include_attachments flag
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as Record<string, unknown>;
+    expect(body).toHaveProperty('hits');
+    expect(body).not.toHaveProperty('attachmentHits');
+  });
+
+  it('AC #1 + #5: include_attachments=true → response carries enriched AttachmentHitWithParent[]', async () => {
+    await seedAttachment({
+      attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      parent_entity_id: seeded.otto,
+      parent_type: 'person',
+      pages_with_text: [
+        { page_number: 1, content: 'Königsberg parish baptism record from 1857' },
+      ],
+      role: 'primary_scan',
+      filename: 'parish.pdf',
+    });
+
+    const r = await seeded.app.inject({
+      method: 'POST',
+      url: '/api/search',
+      headers: { 'content-type': 'application/json' },
+      payload: { text: 'Königsberg', include_attachments: true },
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as {
+      hits: unknown[];
+      attachmentHits: Array<{
+        attachment_id: string;
+        page_number: number;
+        snippet: string;
+        parents: Array<{ entity_id: string; entity_type: string; display_name: string; role: string }>;
+        attachment_filename: string;
+        attachment_kind: string;
+      }>;
+    };
+    expect(Array.isArray(body.attachmentHits)).toBe(true);
+    expect(body.attachmentHits).toHaveLength(1);
+    const hit = body.attachmentHits[0]!;
+    expect(hit.attachment_id).toBe('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
+    expect(hit.page_number).toBe(1);
+    expect(hit.snippet).toContain('<mark>');
+    expect(hit.attachment_filename).toBe('parish.pdf');
+    expect(hit.attachment_kind).toBe('doc');
+    expect(hit.parents).toHaveLength(1);
+    expect(hit.parents[0]?.entity_id).toBe(seeded.otto);
+    expect(hit.parents[0]?.entity_type).toBe('person');
+    expect(hit.parents[0]?.role).toBe('primary_scan');
+  });
+
+  it('AC #5: dedup caps per-attachment hits at 3 (200-page-PDF flood guard)', async () => {
+    // Seed 10 pages all matching the search term — only top 3 should surface.
+    const pages = Array.from({ length: 10 }, (_, i) => ({
+      page_number: i + 1,
+      content: `Königsberg page ${i + 1} content`,
+    }));
+    await seedAttachment({
+      attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      parent_entity_id: seeded.otto,
+      parent_type: 'person',
+      pages_with_text: pages,
+    });
+
+    const r = await seeded.app.inject({
+      method: 'POST',
+      url: '/api/search',
+      headers: { 'content-type': 'application/json' },
+      payload: { text: 'Königsberg', include_attachments: true },
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { attachmentHits: unknown[] };
+    expect(body.attachmentHits).toHaveLength(3);
+  });
+
+  it('AC #5: orphan FTS row (Attachment entity gone) silently skipped + info-logged', async () => {
+    // Seed the FTS row + parent ref but NOT the entity markdown.
+    const ctx = seeded.ctx;
+    ctx.index.db
+      .prepare(
+        'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+      )
+      .run('AT-01HX5K3J9P0E2VKQ8M2NWNZAZZ', 1, 'orphan content matching', 'c'.repeat(64));
+    ctx.index.db
+      .prepare(
+        'INSERT INTO entity_attachment_refs (entity_id, attachment_id, role) VALUES (?, ?, ?)',
+      )
+      .run(seeded.otto, 'AT-01HX5K3J9P0E2VKQ8M2NWNZAZZ', 'primary_scan');
+
+    const infoSpy = vi.spyOn(ctx.logger, 'info');
+
+    const r = await seeded.app.inject({
+      method: 'POST',
+      url: '/api/search',
+      headers: { 'content-type': 'application/json' },
+      payload: { text: 'orphan', include_attachments: true },
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { attachmentHits: unknown[] };
+    expect(body.attachmentHits).toEqual([]); // silently skipped
+
+    const orphanLog = infoSpy.mock.calls.find(
+      (call) =>
+        typeof call[0] === 'object' &&
+        call[0] !== null &&
+        (call[0] as { msg?: string }).msg === 'orphan_attachment_fts',
+    );
+    expect(orphanLog).toBeDefined();
+  });
+
+  it("GET query string with include_attachments=true also works", async () => {
+    await seedAttachment({
+      attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      parent_entity_id: seeded.otto,
+      parent_type: 'person',
+      pages_with_text: [{ page_number: 1, content: 'Königsberg' }],
+    });
+    const r = await seeded.app.inject({
+      method: 'GET',
+      url: '/api/search?text=Königsberg&include_attachments=true',
+    });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { attachmentHits: unknown[] };
+    expect(body.attachmentHits).toHaveLength(1);
+  });
+});

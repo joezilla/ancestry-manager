@@ -132,6 +132,20 @@ function applyAdditiveMigrations(db: DatabaseType): void {
        tokenize = "porter unicode61"
      )`,
   );
+
+  // Story 14.6: idempotent `entity_attachment_refs` table + index on
+  // pre-14.6 DBs. Mirrors the attachment_text migration above.
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS entity_attachment_refs (
+       entity_id TEXT NOT NULL,
+       attachment_id TEXT NOT NULL,
+       role TEXT,
+       PRIMARY KEY (entity_id, attachment_id)
+     )`,
+  );
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att ON entity_attachment_refs (attachment_id)',
+  );
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

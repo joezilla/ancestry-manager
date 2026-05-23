@@ -12,6 +12,13 @@ export interface AttachmentPDFViewerProps {
   readonly initialZoom?: 'fit-width' | '50' | '100';
   /** Forwarded to `<PDFViewer>` — caps viewer height (e.g., modal preview). */
   readonly maxHeight?: number | string;
+  /**
+   * Story 14.6 — initial page-number to display. Defaults to 1. Used by
+   * SourceView / ArtifactView when the URL carries
+   * `?attachment_id=AT-...&page=N` (from a search-result deep-link).
+   * Clamped to numPages once the document loads.
+   */
+  readonly initialPage?: number;
 }
 
 /**
@@ -24,7 +31,12 @@ export interface AttachmentPDFViewerProps {
  * SourceUploadModal pre-upload), pass it to `<PDFViewer file={...}>`
  * directly — no need to upload first.
  */
-export function AttachmentPDFViewer({ attachment_id, initialZoom, maxHeight }: AttachmentPDFViewerProps) {
+export function AttachmentPDFViewer({
+  attachment_id,
+  initialZoom,
+  maxHeight,
+  initialPage,
+}: AttachmentPDFViewerProps) {
   const detail = useAttachmentDetail(attachment_id);
 
   // Story 14.1 pitfall #4: stabilize the URL string reference so PDFViewer's
@@ -61,6 +73,7 @@ export function AttachmentPDFViewer({ attachment_id, initialZoom, maxHeight }: A
       {...(initialZoom !== undefined ? { initialZoom } : {})}
       {...(maxHeight !== undefined ? { maxHeight } : {})}
       {...(initialNumPages !== undefined ? { initialNumPages } : {})}
+      {...(initialPage !== undefined ? { initialPage } : {})}
       data-attachment-id={attachment_id}
     />
   );

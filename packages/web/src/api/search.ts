@@ -19,13 +19,49 @@ export interface SearchHit {
   rank: number;
 }
 
+/**
+ * Story 14.6 — single AttachmentHit enriched with parent-entity attribution
+ * and Attachment-entity metadata. Returned only when the search request
+ * carries `include_attachments=true` (opt-in; Epic 8 back-compat default).
+ */
+export interface AttachmentHitWithParent {
+  attachment_id: string;
+  page_number: number;
+  /** FTS5 snippet with `<mark>` highlights (~16 tokens of context). */
+  snippet: string;
+  rank: number;
+  sha256_of_content: string;
+  /** May be empty when the attachment is unbound to any entity. */
+  parents: Array<{
+    entity_id: string;
+    entity_type: 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group' | 'attachment' | null;
+    display_name: string | null;
+    role: string | null;
+  }>;
+  /** From Attachment.frontmatter.original_filename. */
+  attachment_filename?: string;
+  /** From Attachment.frontmatter.kind. */
+  attachment_kind?: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
+  /** From Attachment.frontmatter.mime. */
+  attachment_mime?: string;
+  /** From Attachment.frontmatter.page_count (PDFs only). */
+  page_count?: number;
+}
+
 export interface SearchHitsResponse {
   hits: SearchHit[];
+  /**
+   * Story 14.6 — present only when the request set `include_attachments=true`.
+   * When the toggle is off, the field is omitted entirely (Epic 8 back-compat).
+   */
+  attachmentHits?: AttachmentHitWithParent[];
 }
 
 export interface SearchArgs {
   text: string;
   limit?: number | undefined;
+  /** Story 14.6 — opt-in toggle for attachment-content matches. */
+  include_attachments?: boolean | undefined;
 }
 
 /**
@@ -39,5 +75,6 @@ export function searchEntities(
 ): Promise<ApiResult<SearchHitsResponse>> {
   const params = new URLSearchParams({ text: args.text });
   if (args.limit !== undefined) params.set('limit', String(args.limit));
+  if (args.include_attachments === true) params.set('include_attachments', 'true');
   return apiGet<SearchHitsResponse>(`/api/search?${params.toString()}`, opts);
 }

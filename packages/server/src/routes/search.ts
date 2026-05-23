@@ -1,12 +1,37 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { search } from '@ancestry-manager/core';
+import { search, searchAttachments } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+import {
+  enrichAttachmentHits,
+  type AttachmentHitWithParent,
+} from './enrich-attachment-hits.js';
 
 interface SearchInput {
   text?: string;
   limit?: number;
+  /**
+   * Story 14.6 — opt-in flag to include `attachmentHits` (matches from
+   * inside PDF/transcript attachment bodies via the `attachment_text`
+   * FTS5 table) in the response. Default `false` for Epic 8 back-compat;
+   * existing consumers (Smart Groups, etc.) don't expect the new field.
+   * GET query strings parse `'true'` / `'1'` as true; anything else false.
+   */
+  include_attachments?: boolean | string;
+}
+
+/**
+ * Story 14.6 — parse the include_attachments flag from POST body OR GET
+ * query-string. POST sends boolean; GET sends string.
+ */
+function parseIncludeAttachments(raw: unknown): boolean {
+  if (raw === true) return true;
+  if (typeof raw === 'string') {
+    const v = raw.toLowerCase();
+    return v === 'true' || v === '1';
+  }
+  return false;
 }
 
 /** Story 8.1 — FTS5 query length cap. Exported in Story 8.2 so the
@@ -68,7 +93,9 @@ export async function executeSearch(
   ctx: ServerContext,
   requestId: string,
   input: SearchInput,
-): Promise<{ hits: unknown[] } | ProblemDetails> {
+): Promise<
+  { hits: unknown[]; attachmentHits?: AttachmentHitWithParent[] } | ProblemDetails
+> {
   // Story 8.1 AC19 — logs flow through ctx.logger (not request.log) so tests
   // can attach a `vi.spyOn(ctx.logger, 'info' | 'warn')` to verify the field
   // shape. Each line carries `request_id` explicitly, matching the structured-
@@ -94,10 +121,37 @@ export async function executeSearch(
       ? Math.min(Math.max(Number(input.limit) || 50, 1), 500)
       : 50;
 
+  const includeAttachments = parseIncludeAttachments(input.include_attachments);
   const started = performance.now();
   let hits: unknown[];
+  let attachmentHitsRaw: ReturnType<typeof searchAttachments> = [];
   try {
-    hits = search(ctx.index, parsed.text, { limit });
+    if (includeAttachments) {
+      // Story 14.6 — parallel FTS5 calls. searchAttachments uses the same
+      // FTS5 syntax (parsed.text already escapes unbalanced quotes for
+      // phrase-mode degradation) so the same try/catch handles both.
+      //
+      // Review patch P4 — widen the attachment-side limit so the dedup
+      // cap-per-attachment in enrichAttachmentHits has enough raw rows
+      // to work with. Without this, a 200-page PDF dominating the top-50
+      // FTS results means we'd return 3 page-hits for that PDF and miss
+      // EVERY other matching attachment. Multiplying by the cap
+      // (default 3) ensures every attachment that would otherwise have
+      // hit the top-`limit` rank list still has its 3-per-attachment
+      // window populated. Hard-clamped via SearchAttachmentsOptions's
+      // own max=500 inside the core function.
+      const ATTACHMENT_RAW_LIMIT_MULTIPLIER = 10;
+      [hits, attachmentHitsRaw] = await Promise.all([
+        Promise.resolve(search(ctx.index, parsed.text, { limit })),
+        Promise.resolve(
+          searchAttachments(ctx.index, parsed.text, {
+            limit: limit * ATTACHMENT_RAW_LIMIT_MULTIPLIER,
+          }),
+        ),
+      ]);
+    } else {
+      hits = search(ctx.index, parsed.text, { limit });
+    }
   } catch (err) {
     if (isFts5SyntaxError(err)) {
       log.warn(
@@ -117,6 +171,13 @@ export async function executeSearch(
     throw err;
   }
 
+  // Story 14.6 — enrich attachment hits with parents + Attachment metadata.
+  // Dedup caps per-attachment at 3 page-hits so a 200-page PDF doesn't flood.
+  let attachmentHits: AttachmentHitWithParent[] | undefined;
+  if (includeAttachments) {
+    attachmentHits = await enrichAttachmentHits(ctx, attachmentHitsRaw);
+  }
+
   const durationMs = performance.now() - started;
   log.info(
     {
@@ -124,12 +185,19 @@ export async function executeSearch(
       request_id: requestId,
       text_length: inputTextLength,
       hit_count: hits.length,
+      ...(includeAttachments
+        ? { attachment_hit_count: attachmentHits?.length ?? 0 }
+        : {}),
       duration_ms: durationMs,
     },
     'search',
   );
 
-  return { hits };
+  // Back-compat: when toggle is off, omit `attachmentHits` from the response
+  // ENTIRELY (not `attachmentHits: []`) so Epic 8 consumers see the same
+  // shape they always have.
+  if (!includeAttachments) return { hits };
+  return { hits, attachmentHits: attachmentHits ?? [] };
 }
 
 export function registerSearchRoute(app: FastifyInstance, ctx: ServerContext): void {

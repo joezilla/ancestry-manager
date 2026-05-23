@@ -16,9 +16,14 @@ import { ulid } from 'ulid';
 // for the structural parity guard).
 import {
   KIND_RULES,
-  kindForMime,
   type AttachmentKind,
 } from './attachment-rules';
+import {
+  ACCEPT_ATTR,
+  ICON_FOR_KIND,
+  KIND_LABEL,
+  kindForFile,
+} from './upload-helpers';
 import {
   attachToEntity,
   createAttachment,
@@ -59,13 +64,6 @@ import { ModalShell } from './ModalShell';
  *      ReviewQueueTab.
  */
 
-// Story 13.7 AC #1: <input accept> attribute is derived from KIND_RULES so
-// the modal advertises every supported MIME without a hardcoded duplicate
-// list. Server validates the actual content via magic-byte sniff (Story 13.3).
-const ACCEPT_ATTR = Object.values(KIND_RULES)
-  .flatMap((r) => r.mimes)
-  .join(',');
-
 // Story 13.7 AC #4: role assigned by attach_to_entity for a Source target,
 // keyed by the detected file kind. Source's allowlist (Story 13.5):
 // primary_scan / supporting_scan / transcript / audio_clip / video_clip /
@@ -79,58 +77,6 @@ const ROLE_FOR_SOURCE: Record<AttachmentKind, AttachmentRole> = {
   gedcom: 'gedcom_export',
   bin: 'other',
 };
-
-// Story 13.7 AC #2: kind-specific icon for the non-image filename preview.
-const ICON_FOR_KIND: Record<AttachmentKind, string> = {
-  img: 'photo', // unused (img uses dataUrl preview), kept for completeness
-  doc: 'picture_as_pdf',
-  audio: 'audiotrack',
-  video: 'videocam',
-  text: 'description',
-  gedcom: 'style',
-  bin: 'insert_drive_file',
-};
-
-const KIND_LABEL: Record<AttachmentKind, string> = {
-  img: 'image',
-  doc: 'PDF / document',
-  audio: 'audio',
-  video: 'video',
-  text: 'text / transcript',
-  gedcom: 'GEDCOM',
-  bin: 'binary',
-};
-
-// Review patch (P15): drag-dropped .ged / .txt / .md files often arrive with
-// `file.type === ''` because browsers don't register vendor-specific MIMEs by
-// default. Derive an extension → kind map from KIND_RULES.exts so the
-// fallback chain is MIME → extension → 'bin' instead of MIME → 'bin'.
-const KIND_FOR_EXT: Record<string, AttachmentKind> = Object.fromEntries(
-  (Object.entries(KIND_RULES) as Array<[AttachmentKind, (typeof KIND_RULES)[AttachmentKind]]>)
-    .flatMap(([kind, rule]) => rule.exts.map((ext) => [ext.toLowerCase(), kind])),
-);
-
-function kindForExt(name: string): AttachmentKind | null {
-  const dot = name.lastIndexOf('.');
-  if (dot < 0) return null;
-  const ext = name.slice(dot).toLowerCase();
-  return KIND_FOR_EXT[ext] ?? null;
-}
-
-/** Story 13.7 AC #4: detect AttachmentKind from a browser File. */
-function kindForFile(file: File): AttachmentKind {
-  if (file.type) {
-    const k = kindForMime(file.type);
-    if (k) return k;
-  }
-  // Browser couldn't (or didn't bother to) determine a type — fall back to
-  // extension-based detection so drag-dropped .ged / .txt / .md / .pdf files
-  // get the correct kind, cap, and preview label. Server's magic-byte sniff
-  // still has final say.
-  const fromExt = kindForExt(file.name);
-  if (fromExt) return fromExt;
-  return 'bin';
-}
 
 interface SourceKindOption {
   id: string;

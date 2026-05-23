@@ -3,10 +3,12 @@ export { upsertEntity, deleteEntity, type UpsertArgs } from './upsert.js';
 export {
   countByType,
   countEntities,
+  findAttachmentParents,
   getBacklinks,
   getBacklinksWithDisplayNames,
   getEntityRow,
   queryEntities,
+  type AttachmentParent,
   type EntityRow,
   type QueryFilter,
   type QueryOrderBy,

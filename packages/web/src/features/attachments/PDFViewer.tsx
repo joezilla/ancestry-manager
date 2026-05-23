@@ -50,6 +50,16 @@ export interface PDFViewerProps {
    */
   readonly initialNumPages?: number;
   /**
+   * Story 14.6 — initial page-number to display. Defaults to 1. Used by
+   * SourceView / ArtifactView when the URL carries
+   * `?attachment_id=AT-...&page=N` (from a search-result deep-link).
+   * Clamped to numPages once the document loads.
+   *
+   * Note: the Story 14.1 P1 file-swap reset (line ~107) consumes this too,
+   * so swapping to a new file resets to `initialPage ?? 1` (not always 1).
+   */
+  readonly initialPage?: number;
+  /**
    * data-attachment-id mirrors a parent `AttachmentPDFViewer`'s attachment
    * id when present, for test discoverability. PDFViewer doesn't use it
    * itself — purely a passthrough hook.
@@ -78,9 +88,22 @@ export function PDFViewer({
   initialZoom = 'fit-width',
   maxHeight,
   initialNumPages,
+  initialPage,
   ...rest
 }: PDFViewerProps) {
-  const [pageNumber, setPageNumber] = useState(1);
+  // Story 14.6 — initial page comes from a deep-link URL param via
+  // SourceView/ArtifactView. Floor at 1; clamp against known numPages.
+  // Review patch P14 — useState lazy initializer so the clamp computation
+  // runs ONCE on mount, not on every render.
+  const [pageNumber, setPageNumber] = useState(() => {
+    const safe = Math.max(
+      1,
+      typeof initialPage === 'number' && Number.isFinite(initialPage)
+        ? Math.trunc(initialPage)
+        : 1,
+    );
+    return initialNumPages !== undefined ? Math.min(safe, initialNumPages) : safe;
+  });
   const [numPages, setNumPages] = useState<number | null>(initialNumPages ?? null);
   const [zoom, setZoom] = useState<ZoomMode>(initialZoom);
   const [loadError, setLoadError] = useState<Error | null>(null);
@@ -104,12 +127,31 @@ export function PDFViewer({
   // stale pageNumber / numPages / loadError from a prior document don't
   // bleed into the next one (e.g., swap a 10-page PDF currently on page 7
   // for a 3-page PDF — without this, the new doc renders pageNumber=7).
+  // Story 14.6: reset target is `clampedInitialPage` (NOT always 1) so a
+  // deep-link to page 5 still lands on page 5 after a file swap.
   useEffect(() => {
-    setPageNumber(1);
+    // Review patch P5 — only reset on FILE swap or numPages change. The
+    // earlier inclusion of `clampedInitialPage` in the deps was conflating
+    // "new file" with "new initialPage prop" — a parent re-render with a
+    // changed `initialPage` would yank the viewer back, which is bad UX
+    // when the user has been navigating pages manually after the initial
+    // deep-link landed.
+    const safe = Math.max(
+      1,
+      typeof initialPage === 'number' && Number.isFinite(initialPage)
+        ? Math.trunc(initialPage)
+        : 1,
+    );
+    const clamped =
+      initialNumPages !== undefined ? Math.min(safe, initialNumPages) : safe;
+    setPageNumber(clamped);
     setNumPages(initialNumPages ?? null);
     setLoadError(null);
-    setJumpInput('1');
+    // Sync the jump-input to match the reset target so the toolbar shows
+    // the deep-linked page number, not a stale "1".
+    setJumpInput(String(clamped));
     setJumpError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stableFile, initialNumPages]);
 
   // Story 14.1 AC #5: fit-width recomputes on viewport resize.

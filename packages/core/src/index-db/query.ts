@@ -474,6 +474,55 @@ function parseTagListJsonSafe(raw: string | null): string[] {
 }
 
 /**
+ * Story 14.6 — find every entity whose `attachments[]` includes the given
+ * attachment_id. Rows are written by `upsertEntity` (see upsert.ts:
+ * `replaceAttachmentRefs`). Used by `/api/search`'s enrichment step to
+ * attribute attachment-content hits to their parent entity for the
+ * "in Source S-XXXX" deep-link rendering.
+ *
+ * Ordered by parent entity `updated DESC` so the most-recently-touched
+ * parent appears first when an Attachment is bound to multiple parents.
+ * `LEFT JOIN entities` tolerates dangling refs (entity gone but ref row
+ * lingering); those surface as `entity_type: null` rows that the route
+ * layer filters before responding.
+ */
+export interface AttachmentParent {
+  entity_id: string;
+  entity_type: EntityType | null;
+  display_name: string | null;
+  role: string | null;
+}
+export function findAttachmentParents(
+  idx: IndexDatabase,
+  attachment_id: string,
+): AttachmentParent[] {
+  const rows = idx.db
+    .prepare<unknown[], {
+      entity_id: string;
+      entity_type: EntityType | null;
+      display_name: string | null;
+      role: string | null;
+    }>(`
+      SELECT
+        r.entity_id AS entity_id,
+        e.type AS entity_type,
+        e.display_name AS display_name,
+        r.role AS role
+      FROM entity_attachment_refs r
+      LEFT JOIN entities e ON e.id = r.entity_id
+      WHERE r.attachment_id = ?
+      ORDER BY COALESCE(e.updated, '') DESC
+    `)
+    .all(attachment_id);
+  return rows.map((r) => ({
+    entity_id: r.entity_id,
+    entity_type: r.entity_type,
+    display_name: r.display_name,
+    role: r.role,
+  }));
+}
+
+/**
  * Count entities by type. Useful for the dashboard's triage queue surface.
  */
 export function countByType(idx: IndexDatabase): Record<EntityType, number> {

@@ -53,4 +53,29 @@ describe('SearchResultItem (Story 8.1 AC10)', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText('(event)')).toBeDefined();
   });
+
+  // Story 14.6 — `AR-` artifact prefix routing (post-Story-13.2 canonical).
+  it('Story 14.6: AR- prefix routes to /artifacts/AR-<ULID>', () => {
+    renderItem({
+      id: 'AR-01HX73ARTIFACTAAAAAAAAAAA',
+      type: 'artifact',
+      displayName: 'Family bible',
+      snippet: '<mark>Family</mark> bible',
+      rank: -1,
+    });
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/artifacts/AR-01HX73ARTIFACTAAAAAAAAAAA');
+  });
+
+  it('Story 14.6: legacy A- prefix continues to route to /artifacts/A-<ULID>', () => {
+    renderItem({
+      id: 'A-01HX73ARTIFACTAAAAAAAAAAAA',
+      type: 'artifact',
+      displayName: 'Legacy artifact',
+      snippet: '<mark>Legacy</mark>',
+      rank: -1,
+    });
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/artifacts/A-01HX73ARTIFACTAAAAAAAAAAAA');
+  });
 });

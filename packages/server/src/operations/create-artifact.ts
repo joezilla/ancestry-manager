@@ -26,7 +26,13 @@ import type {
  */
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
-const ARTIFACT_ID_PATTERN = /^A-[0-9A-HJKMNP-TV-Z]{26}$/;
+// Story 14.5 review patch — accept BOTH the legacy single-char `A-` prefix
+// (pre-Story-13.2 entities) AND the migrated `AR-` prefix. Matches the
+// canonical schema's `^(A|AR)-...$` pattern (artifact.schema.json:12) and
+// the `attach_to_entity` route's accepted target prefix. Without this,
+// Story 14.5's chained-pipeline modal that mints AR- artifacts (post-13.2
+// canonical prefix) cannot create them.
+const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const DISPLAY_NAME_MAX_LENGTH = 1_000;
 const DESCRIPTION_MAX_LENGTH = 10_000;
 const ARTIFACT_TYPE_MAX_LENGTH = 200;
@@ -188,7 +194,7 @@ export const createArtifactOperation: OperationDefinition<
       if (typeof v.artifact_id !== 'string' || !ARTIFACT_ID_PATTERN.test(v.artifact_id)) {
         return validationProblem(
           requestId,
-          'create_artifact: artifact_id must match A-<ULID>',
+          'create_artifact: artifact_id must match A-<ULID> or AR-<ULID>',
         );
       }
       artifact_id = v.artifact_id;

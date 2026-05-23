@@ -11,15 +11,47 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
 import {
+  attachToEntity,
   createArtifact,
+  createAttachment,
   updateArtifactMetadata,
   uploadAttachment,
+  type AttachmentRole,
 } from '../../../api/entities';
 import { newRequestId } from '../../../api';
 import { Icon, PersonPicker, ProblemDetailsDisplay } from '../../../ui';
 import { invalidatePersonQueries } from '../person-query-keys';
 import type { AcquisitionMethod, AcquisitionRecord, CustodyChainEntry } from '../types';
 import { ModalShell } from './ModalShell';
+import { KIND_RULES, type AttachmentKind } from './attachment-rules';
+import {
+  ACCEPT_ATTR,
+  ICON_FOR_KIND,
+  KIND_LABEL,
+  kindForFile,
+} from './upload-helpers';
+
+// Story 14.5 — role assigned by attach_to_entity for an Artifact target,
+// keyed by the detected file kind. Review patch (CRITICAL #2): Artifact
+// targets allow ONLY {primary_scan, supporting_scan, other} per the server's
+// ROLES_BY_TARGET_TYPE.artifact set in attach-to-entity.ts:90. Source
+// targets allow the broader audio_clip/video_clip/transcript/gedcom_export
+// roles, but Artifacts are scoped tighter. Mapping non-{img,doc} kinds to
+// 'other' so the chained pipeline doesn't fail at Step 6.
+//
+// Sentinel type `ArtifactAllowedRole` is a compile-time guard — if anyone
+// adds a kind whose role drifts outside the server's Artifact allowlist,
+// the `satisfies` clause fails at typecheck.
+type ArtifactAllowedRole = Extract<AttachmentRole, 'primary_scan' | 'supporting_scan' | 'other'>;
+const ROLE_FOR_ARTIFACT = {
+  img: 'primary_scan',
+  doc: 'supporting_scan',
+  audio: 'other',
+  video: 'other',
+  text: 'other',
+  gedcom: 'other',
+  bin: 'other',
+} as const satisfies Record<AttachmentKind, ArtifactAllowedRole>;
 
 /**
  * Story 12.7 AC3 — `<ArtifactUploadModal>`: single-step person-centric
@@ -105,6 +137,10 @@ export function ArtifactUploadModal({
   const [summary, setSummary] = useState('');
   const [inscription, setInscription] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  // Story 14.5 — detectedKind drives per-kind validation, preview, and the
+  // attach_to_entity role assignment. Distinct from the existing `kind`
+  // state above which is the ARTIFACT_TYPE (book/photo/jewelry/...).
+  const [detectedKind, setDetectedKind] = useState<AttachmentKind | null>(null);
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [acquiredYear, setAcquiredYear] = useState('');
   const [acquiredFrom, setAcquiredFrom] = useState<string | null>(null);
@@ -121,7 +157,21 @@ export function ArtifactUploadModal({
   // artifactId + per-op success across retries.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const artifactIdRef = useRef<string | null>(null);
-  const imagePathRef = useRef<string | null>(null);
+  // Story 14.5 — chained-pipeline state. Stash the AT-<ULID> + uploadAttachment
+  // response so a retry doesn't re-upload the binary or re-register the
+  // Attachment entity. `batchIdRef` ties all 6 chained writes together
+  // (Story 13.6 _batch_id pattern).
+  const attachmentIdRef = useRef<string | null>(null);
+  const uploadResponseRef = useRef<{
+    attachment_id: string;
+    sha256: string;
+    kind: AttachmentKind;
+    mime: string;
+    local_path: string;
+    size_bytes: number;
+    original_filename: string | undefined;
+  } | null>(null);
+  const batchIdRef = useRef<string | null>(null);
 
   // Review patch (MED-P12): FileReader cleanup — track latest read so a
   // stale onload doesn't overwrite a newer file's dataUrl.
@@ -139,6 +189,7 @@ export function ArtifactUploadModal({
     setSummary('');
     setInscription('');
     setFile(null);
+    setDetectedKind(null);
     setDataUrl(null);
     setAcquiredYear('');
     setAcquiredFrom(null);
@@ -152,7 +203,9 @@ export function ArtifactUploadModal({
     setDragOver(false);
     stagedOpsRef.current = new Set();
     artifactIdRef.current = null;
-    imagePathRef.current = null;
+    attachmentIdRef.current = null;
+    uploadResponseRef.current = null;
+    batchIdRef.current = null;
   }, []);
 
   const handleClose = useCallback(() => {
@@ -161,29 +214,46 @@ export function ArtifactUploadModal({
     onClose();
   }, [submitting, reset, onClose]);
 
-  // Review patch (MED-P11): validate non-image MIME + 25MB size; previously
-  // silently dropped non-image drops with zero feedback.
+  // Story 14.5 — generalized from image-only to all 7 AttachmentKinds.
+  // Mirrors SourceUploadModal's handleFile pattern: kind sniff → per-kind
+  // hard_max cap check → kind-specific error → dataURL preview for img,
+  // icon-row for other kinds.
   const handleFile = useCallback((next: File | undefined | null) => {
     if (!next) return;
-    if (!next.type.startsWith('image/')) {
-      setValidationError("That doesn't look like an image. Try JPG, PNG, HEIC, or TIFF.");
-      return;
-    }
-    if (next.size > 25 * 1024 * 1024) {
-      setValidationError('That file is over 25 MB. Try compressing it first.');
+    const nextKind = kindForFile(next);
+    const perKindMax = KIND_RULES[nextKind].hard_max;
+    if (next.size > perKindMax) {
+      const mb = (perKindMax / (1024 * 1024)).toFixed(0);
+      setValidationError(
+        `That file is over the ${mb} MB cap for ${KIND_LABEL[nextKind]} uploads. Try compressing or splitting into parts.`,
+      );
+      // Clear input value so re-selecting the same file after a shrink
+      // re-fires onChange (Story 13.7 review patch P10 pattern).
+      if (inputRef.current) inputRef.current.value = '';
       return;
     }
     setValidationError(null);
+    // A new file invalidates the previous upload's pipeline. Drop refs +
+    // stagedOps so the upload re-runs (Story 13.7 review patch P3 pattern).
+    attachmentIdRef.current = null;
+    uploadResponseRef.current = null;
+    batchIdRef.current = null;
+    stagedOpsRef.current.delete('upload');
+    stagedOpsRef.current.delete('createAttachment');
+    stagedOpsRef.current.delete('attachToEntity');
     setFile(next);
+    setDetectedKind(nextKind);
     setDataUrl(null);
-    const readId = ++latestReadRef.current;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (latestReadRef.current !== readId) return; // stale or unmounted
-      const result = e.target?.result;
-      if (typeof result === 'string') setDataUrl(result);
-    };
-    reader.readAsDataURL(next);
+    if (nextKind === 'img') {
+      const readId = ++latestReadRef.current;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        if (latestReadRef.current !== readId) return; // stale or unmounted
+        const result = e.target?.result;
+        if (typeof result === 'string') setDataUrl(result);
+      };
+      reader.readAsDataURL(next);
+    }
   }, []);
 
   const handleDrop = useCallback(
@@ -200,18 +270,68 @@ export function ArtifactUploadModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // Review patch (HIGH-P7): persist imagePath + artifactId across
-      // retries so a partial-failure retry doesn't duplicate the
-      // upload/createArtifact ops.
-      if (file && imagePathRef.current === null && !stagedOpsRef.current.has('upload')) {
-        const r = await uploadAttachment(file, newRequestId());
-        // Story 13.3: prefer canonical `local_path` over the optional
-        // back-compat `image_local_path` alias.
-        imagePathRef.current = r.data.local_path;
+      // Story 14.5 — chained-pipeline (mirrors SourceUploadModal Story
+      // 13.7). Mint a stable batch_id once; all chained staged writes
+      // (upload + create_attachment + attach_to_entity) share it. Held in
+      // a ref so retries reuse the same id (Story 13.6 idempotency).
+      if (batchIdRef.current === null) {
+        batchIdRef.current = ulid();
+      }
+      const batchId = batchIdRef.current;
+
+      // Step 1 — uploadAttachment (binary side-channel; not a staged
+      // write itself, but the binary write carries batch_id so downstream
+      // chained staged writes can claim the same batch).
+      if (
+        file &&
+        attachmentIdRef.current === null &&
+        !stagedOpsRef.current.has('upload')
+      ) {
+        const uploadResult = await uploadAttachment(file, newRequestId(), batchId);
+        attachmentIdRef.current = uploadResult.data.attachment_id;
+        uploadResponseRef.current = {
+          attachment_id: uploadResult.data.attachment_id,
+          sha256: uploadResult.data.sha256,
+          kind: uploadResult.data.kind,
+          mime: uploadResult.data.mime,
+          local_path: uploadResult.data.local_path,
+          size_bytes: uploadResult.data.size_bytes,
+          original_filename: uploadResult.data.original_filename,
+        };
         stagedOpsRef.current.add('upload');
       }
+
+      // Step 2 — createAttachment (staged write — registers the
+      // Attachment entity from the just-uploaded binary).
+      if (
+        uploadResponseRef.current !== null &&
+        !stagedOpsRef.current.has('createAttachment')
+      ) {
+        const ur = uploadResponseRef.current;
+        await createAttachment(
+          {
+            attachment_id: ur.attachment_id,
+            kind: ur.kind,
+            mime: ur.mime,
+            local_path: ur.local_path,
+            sha256: ur.sha256,
+            size_bytes: ur.size_bytes,
+            ...(ur.original_filename !== undefined
+              ? { original_filename: ur.original_filename }
+              : {}),
+            _batch_id: batchId,
+          },
+          newRequestId(),
+        );
+        stagedOpsRef.current.add('createAttachment');
+      }
+
       if (artifactIdRef.current === null) {
-        artifactIdRef.current = `A-${ulid()}`;
+        // Story 14.5 review patch (CRITICAL #1) — mint the migrated `AR-`
+        // prefix (post-Story-13.2 canonical). The legacy single-char `A-`
+        // failed at attach_to_entity's TARGET_ENTITY_PATTERN /^(P|S|AR|E|PL)-/
+        // and the entire chained pipeline died at Step 6.
+        artifactIdRef.current = `AR-${ulid()}`;
       }
       const artifactId = artifactIdRef.current;
 
@@ -295,13 +415,10 @@ export function ArtifactUploadModal({
       }
 
       if (!stagedOpsRef.current.has('updateMetadata')) {
-        // Review patch (HIGH-attachment_id resolution + Pitfall 6 fixed):
-        // server now accepts `attachment_id` (basename) on artifact
-        // metadata. Link the uploaded photo to the artifact.
-        const basename =
-          imagePathRef.current !== null
-            ? imagePathRef.current.split('/').pop() ?? imagePathRef.current
-            : undefined;
+        // Story 14.5 — drop the legacy `attachment_id` write. Attachment
+        // binding now goes through `attach_to_entity` (Step 6 below),
+        // which populates `attachments[]`. ArtifactView still falls back
+        // to the legacy `attachment_id` for pre-13.2-migration entities.
         await updateArtifactMetadata(
           {
             artifact_id: artifactId,
@@ -309,12 +426,31 @@ export function ArtifactUploadModal({
               ...(inscription.trim().length > 0 ? { condition_notes: inscription.trim() } : {}),
               ...(chain.length > 0 ? { custody_chain: chain } : {}),
               ...(acquisitions.length > 0 ? { acquisition_records: acquisitions } : {}),
-              ...(basename !== undefined ? { attachment_id: basename } : {}),
             },
           },
           newRequestId(),
         );
         stagedOpsRef.current.add('updateMetadata');
+      }
+
+      // Step 6 — attach_to_entity binds the Attachment to the Artifact's
+      // attachments[] frontmatter array. Skipped when no file was uploaded
+      // (text-only artifact creation flow).
+      if (
+        attachmentIdRef.current !== null &&
+        uploadResponseRef.current !== null &&
+        !stagedOpsRef.current.has('attachToEntity')
+      ) {
+        await attachToEntity(
+          {
+            target_entity: artifactId,
+            attachment_id: attachmentIdRef.current,
+            role: ROLE_FOR_ARTIFACT[uploadResponseRef.current.kind],
+            _batch_id: batchId,
+          },
+          newRequestId(),
+        );
+        stagedOpsRef.current.add('attachToEntity');
       }
 
       invalidatePersonQueries(queryClient, focalPersonId);
@@ -372,6 +508,7 @@ export function ArtifactUploadModal({
           data-tint={kindMeta.tint}
           role="button"
           tabIndex={0}
+          aria-label="Upload heirloom file: image, PDF, audio, video, transcript, or GEDCOM"
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -404,6 +541,33 @@ export function ArtifactUploadModal({
               alt={title || 'Heirloom'}
               sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
+          ) : file && detectedKind && detectedKind !== 'img' ? (
+            // Story 14.5 — non-image kinds get an icon-row preview (no
+            // bytes-to-dataURL waste; the file isn't on the server yet so
+            // we can't use <AttachmentSlot>).
+            <Box
+              data-testid="artifact-upload-nonimage-preview"
+              data-detected-kind={detectedKind}
+              sx={{ textAlign: 'center', color: 'var(--fg-2)', px: 1 }}
+            >
+              <Box sx={{ fontSize: 36, mb: 0.5 }}>
+                <Icon name={ICON_FOR_KIND[detectedKind]} />
+              </Box>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 500,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {file.name}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
+                {KIND_LABEL[detectedKind]} · {(file.size / (1024 * 1024)).toFixed(1)} MB
+              </Typography>
+            </Box>
           ) : (
             <Box sx={{ textAlign: 'center', color: 'var(--fg-2)' }}>
               <Box sx={{ fontSize: 28, mb: 0.5 }}>
@@ -750,7 +914,7 @@ export function ArtifactUploadModal({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={ACCEPT_ATTR}
         style={{ display: 'none' }}
         data-testid="artifact-upload-file-input"
         onChange={(e) => handleFile(e.target.files?.[0])}

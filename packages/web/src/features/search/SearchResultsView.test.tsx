@@ -74,4 +74,64 @@ describe('SearchResultsView (Story 8.1 AC14)', () => {
       expect(screen.getByText(/No matches for/)).toBeDefined();
     });
   });
+
+  // Story 14.6 — toggle + two-section layout + URL persistence
+  it('Story 14.6: toggle off (default) — attachment section hidden, fetch URL omits include_attachments', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse({ hits: [] }));
+    renderAt('/search?q=otto');
+    await waitFor(() => {
+      expect(screen.getByTestId('include-attachments-toggle')).toBeDefined();
+    });
+    // Toggle starts unchecked.
+    const toggleInput = screen
+      .getByTestId('include-attachments-toggle')
+      .querySelector('input') as HTMLInputElement;
+    expect(toggleInput.checked).toBe(false);
+    // No attachment-results section when off.
+    expect(screen.queryByTestId('attachment-results-section')).toBeNull();
+    // Fetch URL should NOT include include_attachments=true.
+    const calledUrls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(calledUrls.some((u) => u.includes('include_attachments=true'))).toBe(false);
+  });
+
+  it("Story 14.6: ?include_attachments=true URL — toggle starts ON, attachment section renders, fetch URL carries flag", async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse({
+        hits: [],
+        attachmentHits: [
+          {
+            attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+            page_number: 1,
+            snippet: '<mark>match</mark>',
+            rank: -1,
+            sha256_of_content: 'a'.repeat(64),
+            attachment_kind: 'doc',
+            attachment_filename: 'register.pdf',
+            parents: [
+              {
+                entity_id: 'S-01HX5K3J9P0E2VKQ8M2NWNZA01',
+                entity_type: 'source',
+                display_name: 'Register',
+                role: 'primary_scan',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    renderAt('/search?q=match&include_attachments=true');
+    await waitFor(() => {
+      expect(screen.getByTestId('attachment-results-section')).toBeInTheDocument();
+    });
+    // Toggle starts checked because URL has the flag.
+    const toggleInput = screen
+      .getByTestId('include-attachments-toggle')
+      .querySelector('input') as HTMLInputElement;
+    expect(toggleInput.checked).toBe(true);
+    // Fetch URL carries include_attachments=true.
+    const calledUrls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(calledUrls.some((u) => u.includes('include_attachments=true'))).toBe(true);
+    // Attachment result row renders.
+    expect(screen.getByTestId('attachment-search-result')).toBeInTheDocument();
+  });
 });

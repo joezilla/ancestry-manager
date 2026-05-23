@@ -19,6 +19,7 @@ import {
   incrementBatchWriteCount,
   listBatches,
   queryEntities,
+  findAttachmentParents,
   rebuildIndex,
   removeEntity,
   search,
@@ -432,6 +433,63 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
         .get('hello');
       expect(hit?.attachment_id).toBe('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
       expect(hit?.page_number).toBe(1);
+      second.close();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // Story 14.6: entity_attachment_refs table + index migrates onto pre-14.6 DBs.
+  it('Story 14.6: additive migration creates entity_attachment_refs table + index', async () => {
+    const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-14-6-migration-'));
+    try {
+      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      const first = await IndexDatabase.open(dbPath);
+      // Verify present on fresh DB.
+      const initial = first.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='entity_attachment_refs'",
+        )
+        .get();
+      expect(initial?.name).toBe('entity_attachment_refs');
+      // Simulate pre-14.6: drop the table + index.
+      first.db.exec('DROP INDEX IF EXISTS idx_entity_attachment_refs_att');
+      first.db.exec('DROP TABLE entity_attachment_refs');
+      const afterDrop = first.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='entity_attachment_refs'",
+        )
+        .get();
+      expect(afterDrop).toBeUndefined();
+      first.close();
+
+      // Reopen: migration must re-create both.
+      const second = await IndexDatabase.open(dbPath);
+      const afterReopen = second.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='entity_attachment_refs'",
+        )
+        .get();
+      expect(afterReopen?.name).toBe('entity_attachment_refs');
+      const indexRow = second.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_entity_attachment_refs_att'",
+        )
+        .get();
+      expect(indexRow?.name).toBe('idx_entity_attachment_refs_att');
+      // Smoke INSERT + SELECT round-trip.
+      second.db
+        .prepare(
+          'INSERT INTO entity_attachment_refs (entity_id, attachment_id, role) VALUES (?, ?, ?)',
+        )
+        .run('S-01HX5K3J9P0E2VKQ8M2NWNZA01', 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', 'primary_scan');
+      const hit = second.db
+        .prepare<[string], { entity_id: string; role: string | null }>(
+          'SELECT entity_id, role FROM entity_attachment_refs WHERE attachment_id = ?',
+        )
+        .get('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
+      expect(hit?.entity_id).toBe('S-01HX5K3J9P0E2VKQ8M2NWNZA01');
+      expect(hit?.role).toBe('primary_scan');
       second.close();
     } finally {
       await rm(tmp, { recursive: true, force: true });
@@ -1315,5 +1373,137 @@ describe('searchAttachments (Story 14.3)', () => {
     // Story 14.3 review P21 — strict equality so a regression that returns
     // fewer than the cap is caught (the previous `<= 3` would pass on 1).
     expect(hits).toHaveLength(3);
+  });
+});
+
+// Story 14.6 — upsertEntity populates entity_attachment_refs from
+// frontmatter.attachments[]; findAttachmentParents queries it back.
+describe('entity_attachment_refs + findAttachmentParents (Story 14.6)', () => {
+  let idx: IndexDatabase;
+
+  beforeEach(async () => {
+    idx = await IndexDatabase.openInMemory();
+  });
+
+  afterEach(() => {
+    idx.close();
+  });
+
+  function sourceFileWithAttachments(
+    displayName: string,
+    attachments: Array<{ attachment_id: string; role?: string; caption?: string }>,
+  ): EntityFile {
+    return {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: displayName,
+        attachments,
+      },
+      body: '',
+    };
+  }
+
+  it('upsertEntity populates entity_attachment_refs from frontmatter.attachments[]', () => {
+    const file = sourceFileWithAttachments('Parish register', [
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'primary_scan' },
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0B', role: 'transcript' },
+    ]);
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file });
+
+    const rows = idx.db
+      .prepare<[string], { attachment_id: string; role: string | null }>(
+        'SELECT attachment_id, role FROM entity_attachment_refs WHERE entity_id = ? ORDER BY attachment_id',
+      )
+      .all(file.frontmatter.id);
+    expect(rows).toEqual([
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'primary_scan' },
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0B', role: 'transcript' },
+    ]);
+  });
+
+  it('re-upsertEntity with a smaller attachments[] drops the removed entries', () => {
+    const file1 = sourceFileWithAttachments('Parish register', [
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'primary_scan' },
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0B', role: 'transcript' },
+    ]);
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: file1 });
+
+    // Re-upsert with only the first attachment (B removed).
+    const file2: EntityFile = {
+      frontmatter: { ...file1.frontmatter, attachments: [
+        { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'primary_scan' },
+      ] },
+      body: '',
+    };
+    upsertEntity(idx, { type: 'source', filePath: 's.md', file: file2 });
+
+    const remaining = idx.db
+      .prepare<[string], { attachment_id: string }>(
+        'SELECT attachment_id FROM entity_attachment_refs WHERE entity_id = ?',
+      )
+      .all(file1.frontmatter.id);
+    expect(remaining).toEqual([{ attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A' }]);
+  });
+
+  it('upsertEntity skips malformed attachment refs without throwing', () => {
+    const file: EntityFile = {
+      frontmatter: {
+        ...newFrontmatterBase({
+          id: newSourceId(),
+          type: 'source',
+          schemaVersion: 1,
+          now: NOW,
+          by: { kind: 'human' },
+        }),
+        display_name: 'Mixed',
+        attachments: [
+          { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A' },
+          { attachment_id: 'NOT-AN-AT-ID' }, // bad shape
+          null,
+          { role: 'primary_scan' }, // no attachment_id
+        ],
+      },
+      body: '',
+    };
+    expect(() => upsertEntity(idx, { type: 'source', filePath: 's.md', file })).not.toThrow();
+    const rows = idx.db
+      .prepare<[string], { attachment_id: string }>(
+        'SELECT attachment_id FROM entity_attachment_refs WHERE entity_id = ?',
+      )
+      .all(file.frontmatter.id);
+    expect(rows).toEqual([{ attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A' }]);
+  });
+
+  it('findAttachmentParents returns parents ordered by updated DESC', () => {
+    const earlier = sourceFileWithAttachments('Earlier source', [
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'primary_scan' },
+    ]);
+    earlier.frontmatter.updated = '2026-01-01T00:00:00.000Z';
+    const later = sourceFileWithAttachments('Later source', [
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', role: 'supporting_scan' },
+    ]);
+    later.frontmatter.updated = '2026-05-01T00:00:00.000Z';
+
+    upsertEntity(idx, { type: 'source', filePath: 'a.md', file: earlier });
+    upsertEntity(idx, { type: 'source', filePath: 'b.md', file: later });
+
+    const parents = findAttachmentParents(idx, 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
+    expect(parents).toHaveLength(2);
+    expect(parents[0]?.entity_id).toBe(later.frontmatter.id);
+    expect(parents[0]?.entity_type).toBe('source');
+    expect(parents[0]?.display_name).toBe('Later source');
+    expect(parents[0]?.role).toBe('supporting_scan');
+    expect(parents[1]?.entity_id).toBe(earlier.frontmatter.id);
+  });
+
+  it('findAttachmentParents returns [] for an unbound attachment', () => {
+    const parents = findAttachmentParents(idx, 'AT-99HX5K3J9P0E2VKQ8M2NWNZA0Z');
+    expect(parents).toEqual([]);
   });
 });

@@ -227,4 +227,29 @@ describe('PDFViewer (Story 14.1)', () => {
     expect(screen.getByTestId('pdf-viewer')).toBeInTheDocument();
     expect(screen.queryByTestId('pdf-document')).toBeNull();
   });
+
+  // Story 14.6 — `initialPage` lands the viewer on a specific page at
+  // mount (deep-link from search-result row).
+  it('Story 14.6: initialPage={3} mounts with page 3 (not 1)', async () => {
+    renderWith(<PDFViewer file="/api/attachment?path=multi.pdf" initialPage={3} />);
+    expect(await screen.findByTestId('pdf-page-3')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-page-1')).toBeNull();
+  });
+
+  it('Story 14.6: initialPage clamped to initialNumPages when the deep-link is past the end', async () => {
+    // initialNumPages=10 (server-known); initialPage=99 → clamp to 10.
+    renderWith(
+      <PDFViewer
+        file="/api/attachment?path=multi.pdf"
+        initialPage={99}
+        initialNumPages={10}
+      />,
+    );
+    expect(await screen.findByTestId('pdf-page-10')).toBeInTheDocument();
+  });
+
+  it('Story 14.6: initialPage values < 1 are floored to 1', async () => {
+    renderWith(<PDFViewer file="/api/attachment?path=multi.pdf" initialPage={0} />);
+    expect(await screen.findByTestId('pdf-page-1')).toBeInTheDocument();
+  });
 });

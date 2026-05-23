@@ -333,6 +333,26 @@ export interface ArtifactFrontmatter {
   condition_notes?: string;
   ancestry_record_id?: string;
   tags?: string[];
+  /**
+   * Story 13.1 — DEPRECATED legacy field. Primary photo basename under
+   * `attachments/img/`. Pre-Story-13.2-migration entities still carry it;
+   * new writes (Story 14.5+) go through `attachments[]` only. The
+   * ArtifactView keeps a single-image fallback that consumes this field
+   * for unmigrated entities.
+   */
+  attachment_id?: string;
+  /**
+   * Story 13.5 — multi-format attachments mounted on this Artifact via
+   * the Attachment-as-first-class-entity model. Each entry references an
+   * AT-<ULID> Attachment. Populated by Story 14.5's chained-pipeline
+   * upload via `attach_to_entity`; iterated on `ArtifactView` to render
+   * `<AttachmentSlot>` per entry.
+   */
+  attachments?: ReadonlyArray<{
+    attachment_id: string;
+    role?: string;
+    caption?: string;
+  }>;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;

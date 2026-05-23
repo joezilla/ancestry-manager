@@ -9,9 +9,11 @@ import {
   Typography,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
+import { useSearchParams } from 'react-router';
 import { EntityLink, EntityTagList, ProblemDetailsDisplay } from '../../ui';
 import { newRequestId } from '../../api';
-import { type ArtifactMetadataPatch } from '../../api/entities';
+import { getAttachmentUrl, type ArtifactMetadataPatch } from '../../api/entities';
+import { AttachmentSlot, sortByRolePriority } from '../attachments';
 import type {
   AcquisitionRecord,
   ArtifactFrontmatter,
@@ -42,41 +44,21 @@ export interface ArtifactViewProps {
   readonly id: string;
 }
 
-function PlaceholderSection({
-  title,
-  emptyMessage,
-}: {
-  readonly title: string;
-  readonly emptyMessage: string;
-}) {
-  return (
-    <Box sx={{ mb: 3 }}>
-      <Typography variant="h6" component="h2" gutterBottom>
-        {title}
-      </Typography>
-      <Box
-        sx={{
-          py: 3,
-          px: 2,
-          border: '1px dashed',
-          borderColor: 'divider',
-          borderRadius: 1,
-          textAlign: 'center',
-        }}
-      >
-        <Typography variant="body2" color="text.secondary">
-          {emptyMessage}
-        </Typography>
-      </Box>
-    </Box>
-  );
-}
-
 function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter }) {
   const [isEditing, setIsEditing] = useState(false);
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdateArtifactMetadata();
+  // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
+  // (mirrors SourceView). Forwarded to the matching <AttachmentSlot> below
+  // so its PDFViewer opens at the deep-linked page.
+  const [searchParams] = useSearchParams();
+  const deepLinkAttachmentId = searchParams.get('attachment_id');
+  const deepLinkPageRaw = searchParams.get('page');
+  const deepLinkPage =
+    deepLinkPageRaw !== null && /^[1-9][0-9]*$/.test(deepLinkPageRaw)
+      ? parseInt(deepLinkPageRaw, 10)
+      : null;
 
   // The previous implementation early-returned on `isLocalSaving` for every
   // save handler — which silently dropped the user's second click while a
@@ -235,10 +217,76 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         />
       </Box>
 
-      <PlaceholderSection
-        title="Attached photos"
-        emptyMessage="Photo gallery ships in a later polish story."
-      />
+      {/* Story 14.5 — render attachments via the <AttachmentSlot> dispatcher
+         (Story 14.2) for all kinds (img/doc/audio/video/text/gedcom/bin).
+         Legacy `attachment_id` field (pre-Story-13.2 migration) gets a
+         single-image fallback so unmigrated artifacts still render. */}
+      <Box sx={{ mb: 3 }}>
+        <Typography variant="h6" component="h2" gutterBottom>
+          Attachments
+        </Typography>
+        {(() => {
+          const attachments = sortByRolePriority(frontmatter.attachments ?? []);
+          if (attachments.length > 0) {
+            return attachments.map((ref) => (
+              <AttachmentSlot
+                key={ref.attachment_id}
+                attachment_id={ref.attachment_id}
+                {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
+                  ? { initialPage: deepLinkPage }
+                  : {})}
+              />
+            ));
+          }
+          if (frontmatter.attachment_id) {
+            // Legacy pre-Story-13.2 migration fallback. Review patch (P6) —
+            // out-of-band YAML edits could plant `../etc/passwd` or
+            // similar; the server's path-route does its own defenses but
+            // we shouldn't even render a broken-image icon for tampered
+            // values. Reject anything with path separators, parent-dir
+            // segments, or NUL.
+            const legacy = frontmatter.attachment_id;
+            const isValidBasename =
+              typeof legacy === 'string' &&
+              legacy.length > 0 &&
+              !legacy.includes('/') &&
+              !legacy.includes('\\') &&
+              !legacy.includes('..') &&
+              !legacy.includes('\0');
+            if (isValidBasename) {
+              return (
+                <Box
+                  component="img"
+                  data-testid="artifact-attachments-legacy-img"
+                  src={getAttachmentUrl(`attachments/img/${legacy}`)}
+                  alt={frontmatter.display_name ?? 'Artifact'}
+                  sx={{ maxWidth: '100%', borderRadius: 'var(--radius-md, 14px)' }}
+                />
+              );
+            }
+            return (
+              <Typography
+                variant="body2"
+                color="error"
+                sx={{ fontStyle: 'italic' }}
+                data-testid="artifact-attachments-legacy-invalid"
+              >
+                Attachment reference looks malformed — please re-attach via Edit.
+              </Typography>
+            );
+          }
+          return (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ fontStyle: 'italic' }}
+              data-testid="artifact-attachments-empty"
+            >
+              No attachments.
+            </Typography>
+          );
+        })()}
+      </Box>
 
       <Box sx={{ mb: 3 }}>
         <Typography variant="h6" component="h2" gutterBottom>

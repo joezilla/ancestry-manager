@@ -91,6 +91,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
   tokenize = "porter unicode61"
 );
 
+-- Story 14.6: parent-entity → Attachment binding table. Populated by
+-- `upsertEntity` from `frontmatter.attachments[]` (Source/Artifact/Person/
+-- Event). Queried by `findAttachmentParents(attachment_id)` so search-result
+-- enrichment can attribute each AttachmentHit to its parent entity for the
+-- "in Source S-XXXX" deep-link rendering.
+--
+-- DELETE-then-INSERT pattern at upsert time (mirrors entity_fts in upsert.ts).
+-- Compound primary key prevents accidental double-rows for the same pair.
+CREATE TABLE IF NOT EXISTS entity_attachment_refs (
+  entity_id TEXT NOT NULL,                 -- P-/S-/AR-/PL-/E-<ULID>
+  attachment_id TEXT NOT NULL,             -- AT-<ULID>
+  role TEXT,                               -- 'primary_scan' | 'supporting_scan' | etc.
+  PRIMARY KEY (entity_id, attachment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att
+  ON entity_attachment_refs (attachment_id);
+
 -- === Story 1.6 reservation ===
 
 CREATE TABLE IF NOT EXISTS processed_requests (

@@ -18,12 +18,22 @@ const STALE_TIME_MS = 30_000;
  */
 export function useSearchQuery(
   q: string,
+  includeAttachments = false,
 ): UseQueryResult<SearchHitsResponse, ApiError> {
   const trimmed = q.trim();
   return useQuery<SearchHitsResponse, ApiError>({
-    queryKey: ['search', trimmed],
+    // Story 14.6 — `includeAttachments` is part of the queryKey so toggling
+    // it refetches (and TanStack caches the two variants separately).
+    queryKey: ['search', trimmed, { include_attachments: includeAttachments }],
     queryFn: async ({ signal }) => {
-      const result = await searchEntities({ text: trimmed, limit: SEARCH_LIMIT }, { signal });
+      const result = await searchEntities(
+        {
+          text: trimmed,
+          limit: SEARCH_LIMIT,
+          ...(includeAttachments ? { include_attachments: true } : {}),
+        },
+        { signal },
+      );
       return result.data;
     },
     enabled: trimmed.length > 0,

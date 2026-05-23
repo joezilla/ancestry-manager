@@ -1,6 +1,7 @@
 import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
 import { sanitizeSnippet } from './sanitize-snippet';
+import { routeForEntity } from './entity-route';
 import type { SearchHit } from '../../api/search';
 
 interface TypeChipSpec {
@@ -19,22 +20,6 @@ const TYPE_CHIP: Record<SearchHit['type'], TypeChipSpec> = {
   // entry, `TYPE_CHIP[hit.type]` was undefined and `chip.label` threw.
   smart_group: { label: 'Smart Group', color: 'default' },
 };
-
-/**
- * Centralized prefix → detail-route map. Mirrors the table in `EntityLink.tsx`
- * (PL- before P- to disambiguate). Inlined intentionally rather than exported
- * from `EntityLink` — search and EntityLink have different surface needs and
- * an `index` extraction would broaden the public surface for one consumer.
- */
-function routeForEntity(id: string): string | null {
-  if (id.startsWith('PL-')) return `/places/${id}`;
-  if (id.startsWith('P-')) return `/people/${id}`;
-  if (id.startsWith('S-')) return `/sources/${id}`;
-  if (id.startsWith('A-')) return `/artifacts/${id}`;
-  // P2 review patch: Smart Groups now have a detail route.
-  if (id.startsWith('SG-')) return `/smart-groups/${id}`;
-  return null;
-}
 
 interface SearchResultItemProps {
   hit: SearchHit;

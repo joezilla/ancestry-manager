@@ -24,7 +24,9 @@ import type {
  * Out of scope: photo attachments (future polish).
  */
 
-const ARTIFACT_ID_PATTERN = /^A-[0-9A-HJKMNP-TV-Z]{26}$/;
+// Story 14.5 review patch — accept BOTH legacy `A-` and migrated `AR-`.
+// Mirrors create-artifact.ts; see that file for the full rationale.
+const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const RELATION_ID_PATTERN = /^REL-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ACQUISITION_RECORD_ID_PATTERN = /^ACQ-[0-9A-HJKMNP-TV-Z]{26}$/;

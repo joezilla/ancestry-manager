@@ -9,6 +9,12 @@ import { TranscriptViewer } from './TranscriptViewer';
 export interface AttachmentSlotProps {
   /** AT-<ULID>. */
   readonly attachment_id: string;
+  /**
+   * Story 14.6 — passed through to `<AttachmentPDFViewer>` for the `doc`
+   * branch. Source/Artifact views read `?attachment_id=AT-...&page=N` from
+   * the URL and forward the page only to the matching slot.
+   */
+  readonly initialPage?: number;
 }
 
 /**
@@ -30,7 +36,7 @@ export interface AttachmentSlotProps {
  * Renders nothing visible on the loading path's first paint (small Skeleton)
  * so multi-attachment Sources don't flash empty space.
  */
-export function AttachmentSlot({ attachment_id }: AttachmentSlotProps) {
+export function AttachmentSlot({ attachment_id, initialPage }: AttachmentSlotProps) {
   const detail = useAttachmentDetail(attachment_id);
 
   if (detail.isError) {
@@ -54,7 +60,10 @@ export function AttachmentSlot({ attachment_id }: AttachmentSlotProps) {
   if (fm.kind === 'doc') {
     return (
       <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="doc">
-        <AttachmentPDFViewer attachment_id={attachment_id} />
+        <AttachmentPDFViewer
+          attachment_id={attachment_id}
+          {...(initialPage !== undefined ? { initialPage } : {})}
+        />
       </Box>
     );
   }

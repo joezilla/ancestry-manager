@@ -19,12 +19,16 @@ import { Link as RouterLink } from 'react-router';
 const ROUTE_FOR_PREFIX: Record<string, string> = {
   PL: '/places',
   SG: '/smart-groups',
+  AR: '/artifacts', // Story 14.6 — post-Story-13.2 canonical artifact prefix.
   P: '/people',
   S: '/sources',
-  A: '/artifacts',
+  A: '/artifacts', // Legacy single-char artifact prefix; kept for back-compat.
 };
 
-const PREFIX_ORDER = ['PL', 'SG', 'P', 'S', 'A', 'E'] as const;
+// Story 14.6 — `AR` listed BEFORE `A` so longest-prefix-first dispatch
+// routes the canonical artifact prefix correctly. PL/SG/AR all come
+// before their single-char namesakes (P/S/A).
+const PREFIX_ORDER = ['PL', 'SG', 'AR', 'P', 'S', 'A', 'E'] as const;
 
 interface PrefixInfo {
   prefix: string;

@@ -31,6 +31,13 @@ export async function rebuildIndex(
     idx.db.exec('DELETE FROM entity_fts');
     idx.db.exec('DELETE FROM entity_backlinks');
     idx.db.exec('DELETE FROM entity_tags');
+    // Story 14.6 review patch — wipe `entity_attachment_refs` too.
+    // Without this, refs for entities deleted between builds linger as
+    // orphans (LEFT JOIN surfaces them as `entity_type: null` in
+    // `findAttachmentParents`). upsertEntity per-entity DELETE only
+    // refreshes refs for entities STILL on disk; it can't clean rows
+    // whose owning entity is gone.
+    idx.db.exec('DELETE FROM entity_attachment_refs');
     idx.db.exec('DELETE FROM entities');
   });
 

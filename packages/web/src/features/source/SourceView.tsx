@@ -9,7 +9,7 @@ import {
   Typography,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
 import { RegionAnnotator } from './RegionAnnotator';
@@ -52,6 +52,16 @@ const REGION_SAVE_DEBOUNCE_MS = 1000;
 export function SourceView() {
   const { id } = useParams<{ id: string }>();
   const { entityQuery, backlinksQuery } = useSourceDetail(id);
+  // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
+  // from the search results page. The matching AttachmentSlot below uses
+  // the page hint to open its PDFViewer at that page.
+  const [searchParams] = useSearchParams();
+  const deepLinkAttachmentId = searchParams.get('attachment_id');
+  const deepLinkPageRaw = searchParams.get('page');
+  const deepLinkPage =
+    deepLinkPageRaw !== null && /^[1-9][0-9]*$/.test(deepLinkPageRaw)
+      ? parseInt(deepLinkPageRaw, 10)
+      : null;
 
   if (entityQuery.isError) {
     const err = entityQuery.error;
@@ -116,7 +126,13 @@ export function SourceView() {
               primary_scan renders first, then supporting_scan, transcript,
               audio_clip, video_clip, gedcom_export, portrait, other. */}
           {source && sortByRolePriority(source.attachments ?? []).map((ref) => (
-            <AttachmentSlot key={ref.attachment_id} attachment_id={ref.attachment_id} />
+            <AttachmentSlot
+              key={ref.attachment_id}
+              attachment_id={ref.attachment_id}
+              {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
+                ? { initialPage: deepLinkPage }
+                : {})}
+            />
           ))}
           {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
               Type-guard body at the boundary so a malformed server response

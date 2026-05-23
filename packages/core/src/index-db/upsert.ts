@@ -29,7 +29,59 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     replaceTags(idx, fm.id, fm.tags ?? []);
     replaceBacklinks(idx, fm.id, file.body, fm);
     upsertFts(idx, fm.id, type, fm, file.body);
+    // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
+    replaceAttachmentRefs(idx, fm.id, fm);
   });
+}
+
+/**
+ * Story 14.6 — Reconcile `entity_attachment_refs` from
+ * `frontmatter.attachments[]`. DELETE existing rows for this entity then
+ * INSERT one row per ref. Mirrors the FTS5 delete-then-insert pattern in
+ * upsertFts (SQLite virtual tables and our compound-PK table both benefit
+ * from this idempotent reset on every upsert).
+ *
+ * Tolerates missing / non-array `attachments`. Validates each entry's
+ * `attachment_id` against the AT-<ULID> shape; skips malformed entries
+ * silently (schema validation at the write boundary catches them; this is
+ * defense-in-depth).
+ */
+const ATTACHMENT_ID_RE = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
+function replaceAttachmentRefs(
+  idx: IndexDatabase,
+  entityId: string,
+  fm: FrontmatterBase,
+): void {
+  idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
+  const attachments = (fm as unknown as { attachments?: unknown }).attachments;
+  if (!Array.isArray(attachments) || attachments.length === 0) return;
+  const insert = idx.db.prepare(
+    'INSERT OR IGNORE INTO entity_attachment_refs (entity_id, attachment_id, role) VALUES (?, ?, ?)',
+  );
+  for (const ref of attachments) {
+    if (ref === null || typeof ref !== 'object') continue;
+    const r = ref as { attachment_id?: unknown; role?: unknown };
+    if (typeof r.attachment_id !== 'string' || !ATTACHMENT_ID_RE.test(r.attachment_id)) {
+      // Story 14.6 review patch P7 — surface visibility for malformed
+      // refs. The JSON schema (attachment-ref.schema.json) rejects bad
+      // shapes at write time; reaching this branch means a hand-edited
+      // YAML or a schema regression. We'd lose search-by-attachment for
+      // this entity silently otherwise. Using console.warn because the
+      // core index-db package has no Pino logger dependency by design
+      // (its callers do — withTransaction, rebuildIndex — and they
+      // forward index errors via their own paths).
+      const badRef = typeof (r as { attachment_id?: unknown }).attachment_id === 'string'
+        ? ((r as { attachment_id?: string }).attachment_id ?? '<missing>')
+        : '<missing-or-non-string>';
+      // eslint-disable-next-line no-console
+      console.warn(
+        `upsertEntity: skipping malformed attachment ref on ${entityId} (attachment_id='${badRef}' does not match AT-<ULID> shape)`,
+      );
+      continue;
+    }
+    const role = typeof r.role === 'string' && r.role.length > 0 ? r.role : null;
+    insert.run(entityId, r.attachment_id, role);
+  }
 }
 
 function upsertEntityRow(
@@ -204,6 +256,8 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
   idx.transaction(() => {
     idx.db.prepare('DELETE FROM entity_fts WHERE id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entity_backlinks WHERE source_id = ?').run(entityId);
+    // Story 14.6 — clear attachment refs alongside other per-entity rows.
+    idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }

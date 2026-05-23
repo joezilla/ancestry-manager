@@ -17,6 +17,9 @@ describe('EntityLink', () => {
     ['S', '/sources/S-01HXSOURCE00000000000000B'],
     ['A', '/artifacts/A-01HXARTIFACT0000000000000'],
     ['PL', '/places/PL-01HXPLACE0000000000000000'],
+    // Story 14.6 — `AR-` (post-Story-13.2 canonical artifact prefix) also
+    // routes to /artifacts. Longest-prefix-first so AR- matches before A-.
+    ['AR', '/artifacts/AR-01HXARTIFACTAAAAAAAAAAA'],
   ])('routes prefix %s to %s with displayName as the visible label', (_prefix, expectedHref) => {
     const id = expectedHref.split('/').pop()!;
     renderInRouter(<EntityLink id={id} displayName="Friendly Name" />);
