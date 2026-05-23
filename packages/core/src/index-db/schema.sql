@@ -74,6 +74,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entity_fts USING fts5 (
   tokenize = "porter unicode61"
 );
 
+-- Story 14.3: FTS5 virtual table for text extracted from Attachment bytes
+-- (initially PDFs via `unpdf`; Story 14.6 extends to plain-text transcripts).
+-- One row per page so search results can deep-link to the matching page in
+-- `<AttachmentPDFViewer>` (Story 14.1). `attachment_id` joins back to the
+-- Attachment entity's `id` field; `sha256_of_content` joins to the entity's
+-- `extracted_text_sha256` frontmatter field.
+--
+-- Same tokenizer as `entity_fts` so queries spanning both tables get
+-- consistent diacritic stripping + English stemming.
+CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
+  attachment_id UNINDEXED,                 -- AT-<ULID>
+  page_number UNINDEXED,                   -- 1-based
+  content,                                 -- The indexed text (one page's worth)
+  sha256_of_content UNINDEXED,             -- Hex-lowercase SHA-256 of joined text
+  tokenize = "porter unicode61"
+);
+
 -- === Story 1.6 reservation ===
 
 CREATE TABLE IF NOT EXISTS processed_requests (

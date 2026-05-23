@@ -1,0 +1,188 @@
+/**
+ * Story 14.3 — In-process FIFO extraction queue for large/deferred PDFs.
+ *
+ * Concurrency: 1 (sequential worker). Process state only — no SQLite-backed
+ * persistence. On server restart, `resumePendingExtractions()` (called once
+ * during startup) re-scans `attachment-records/` for entities still in
+ * `extraction_status: 'pending'` and re-enqueues them.
+ *
+ * Design choice: a Promise chain backs the worker. Each `enqueue(id)` appends
+ * a `.then(processOne(id))` to the chain. `drain()` returns the current
+ * chain tail so tests can `await queue.drain()` deterministically.
+ */
+
+import path from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { readEntity } from '@ancestry-manager/core';
+import type { ServerContext } from '../context.js';
+import { extractPdfText, ExtractError } from './extract-pdf-text.js';
+import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
+
+export interface ExtractionQueueStatus {
+  pending: number;
+  in_flight: boolean;
+  succeeded: number;
+  failed: number;
+}
+
+export class ExtractionQueue {
+  private chain: Promise<void> = Promise.resolve();
+  private pendingCount = 0;
+  private inFlight = false;
+  private succeededCount = 0;
+  private failedCount = 0;
+  private readonly ctx: ServerContext;
+
+  constructor(ctx: ServerContext) {
+    this.ctx = ctx;
+  }
+
+  enqueue(attachment_id: string): void {
+    this.pendingCount += 1;
+    this.chain = this.chain.then(async () => {
+      this.pendingCount -= 1;
+      this.inFlight = true;
+      const start = performance.now();
+      try {
+        const outcome = await this.processOne(attachment_id);
+        if (outcome === 'succeeded') this.succeededCount += 1;
+        else if (outcome === 'failed') this.failedCount += 1;
+        // 'skipped' (entity gone, etc.) doesn't bump either counter
+      } catch (err) {
+        // Defensive: any unexpected throw from processOne lands here. We
+        // already log inside processOne; here, just bump the counter so a
+        // single bad item doesn't kill the queue.
+        this.failedCount += 1;
+        this.ctx.logger.error(
+          { err, attachment_id, duration_ms: Math.round(performance.now() - start) },
+          'extraction_queue: processOne threw outside its own error handling',
+        );
+      } finally {
+        this.inFlight = false;
+      }
+    });
+  }
+
+  /**
+   * Resolves once the current chain settles. Test-only — production code
+   * does not block on the queue. New `enqueue` calls during/after `drain()`
+   * are NOT awaited by this call.
+   */
+  async drain(): Promise<void> {
+    await this.chain;
+  }
+
+  status(): ExtractionQueueStatus {
+    return {
+      pending: this.pendingCount,
+      in_flight: this.inFlight,
+      succeeded: this.succeededCount,
+      failed: this.failedCount,
+    };
+  }
+
+  private async processOne(
+    attachment_id: string,
+  ): Promise<'succeeded' | 'failed' | 'skipped'> {
+    const start = performance.now();
+    // Read entity to get local_path. If the entity is gone (deleted between
+    // enqueue and processing), log warn and skip — not fatal.
+    let absPath: string;
+    let pageCountHint: number | undefined;
+    try {
+      const entity = await readEntity(this.ctx.dataRepoRoot, 'attachment', attachment_id);
+      const fm = entity.frontmatter as Record<string, unknown>;
+      const localPath = typeof fm.local_path === 'string' ? fm.local_path : undefined;
+      if (localPath === undefined) {
+        this.ctx.logger.warn(
+          { attachment_id },
+          'extraction_queue: entity missing local_path — skipping',
+        );
+        return 'skipped';
+      }
+      // Story 14.3 review P13 — containment defense. `local_path` is read
+      // from the entity file on disk; a tampered entity could plant
+      // `../../etc/passwd`. Resolve via path.resolve then realpath, then
+      // assert the result lives under the data repo's realpath. Mirrors
+      // executeAttachment's prefix+realpath defense (Story 3.1).
+      const dataRootReal = await realpath(this.ctx.dataRepoRoot).catch(() =>
+        path.resolve(this.ctx.dataRepoRoot),
+      );
+      const resolved = path.resolve(dataRootReal, localPath);
+      const resolvedReal = await realpath(resolved).catch(() => resolved);
+      if (
+        resolvedReal !== dataRootReal &&
+        !resolvedReal.startsWith(dataRootReal + path.sep)
+      ) {
+        this.ctx.logger.warn(
+          { attachment_id, local_path: localPath },
+          'extraction_queue: local_path escapes data_repo_root — skipping (entity tampered?)',
+        );
+        return 'skipped';
+      }
+      absPath = resolvedReal;
+      pageCountHint = typeof fm.page_count === 'number' ? fm.page_count : undefined;
+    } catch (err) {
+      this.ctx.logger.warn(
+        { err, attachment_id },
+        'extraction_queue: readEntity failed — skipping',
+      );
+      return 'skipped';
+    }
+
+    // Run extraction. On ExtractError, update entity with status=failed.
+    try {
+      const result = await extractPdfText(absPath, { timeoutMs: 30_000 });
+      const finalStatus = await completeAttachmentExtraction(this.ctx, {
+        attachment_id,
+        result,
+        error: null,
+      });
+      this.ctx.logger.info(
+        {
+          msg: 'extraction_done',
+          attachment_id,
+          status: finalStatus,
+          duration_ms: Math.round(performance.now() - start),
+          page_count: result.pageCount,
+          ...(pageCountHint !== undefined ? { page_count_hint: pageCountHint } : {}),
+        },
+        'extraction_done',
+      );
+      return 'succeeded';
+    } catch (err) {
+      const extractErr =
+        err instanceof ExtractError
+          ? err
+          : new ExtractError(
+              'UNKNOWN',
+              err instanceof Error ? err.message : String(err),
+            );
+      try {
+        await completeAttachmentExtraction(this.ctx, {
+          attachment_id,
+          result: null,
+          error: extractErr,
+        });
+      } catch (commitErr) {
+        // completeAttachmentExtraction throws if the withTransaction fails;
+        // log + swallow so the queue keeps running on subsequent items.
+        this.ctx.logger.error(
+          { err: commitErr, attachment_id },
+          'extraction_queue: completeAttachmentExtraction failed on failure path',
+        );
+      }
+      this.ctx.logger.warn(
+        {
+          msg: 'extraction_failed',
+          attachment_id,
+          error_code: extractErr.code,
+          error_message: extractErr.message,
+          duration_ms: Math.round(performance.now() - start),
+        },
+        'extraction_failed',
+      );
+      return 'failed';
+    }
+  }
+}

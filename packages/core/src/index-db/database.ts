@@ -117,6 +117,21 @@ function applyAdditiveMigrations(db: DatabaseType): void {
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_staged_writes_surety ON staged_writes (surety) WHERE surety IS NOT NULL',
   );
+
+  // Story 14.3: ensure the `attachment_text` FTS5 virtual table exists on
+  // pre-14.3 DBs. CREATE VIRTUAL TABLE IF NOT EXISTS is idempotent — safe on
+  // fresh DBs (schema.sql already declared it) and pre-14.3 DBs alike. Same
+  // `porter unicode61` tokenizer as `entity_fts` for cross-table query
+  // consistency.
+  db.exec(
+    `CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
+       attachment_id UNINDEXED,
+       page_number UNINDEXED,
+       content,
+       sha256_of_content UNINDEXED,
+       tokenize = "porter unicode61"
+     )`,
+  );
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

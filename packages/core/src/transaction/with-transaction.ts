@@ -71,6 +71,38 @@ export interface TransactionContext {
    * transaction. Used by `core/staging/rebuild` and by future merge logic.
    */
   deleteStagedWrite(requestId: string): void;
+
+  /**
+   * Story 14.3 — INSERT a row into the `attachment_text` FTS5 virtual table
+   * inside the same SQLite transaction as the entity-index updates. Used by
+   * `create_attachment` (for sync-extracted small PDFs) and by
+   * `completeAttachmentExtraction` (for the background queue). Narrow typed
+   * surface intentionally — no generic `db.exec` escape hatch.
+   *
+   * NAMING NOTE (review P17): this is named `upsert*` for consistency with
+   * `upsertStagedWrite`, but the implementation only INSERTs. FTS5 has no
+   * ON CONFLICT — callers that need upsert semantics MUST queue
+   * `deleteAttachmentText(id)` first. `withTransaction`'s
+   * `processed_requests` idempotency table prevents accidental duplicates
+   * on retries (request_id is unique-per-write).
+   */
+  upsertAttachmentText(row: AttachmentTextRow): void;
+
+  /**
+   * Story 14.3 — DELETE all FTS5 rows for an attachment_id from
+   * `attachment_text`. Used by `completeAttachmentExtraction` before a
+   * re-INSERT (FTS5 lacks ON CONFLICT, so the upsert pattern is delete-then-
+   * insert).
+   */
+  deleteAttachmentText(attachment_id: string): void;
+}
+
+/** Story 14.3 — narrow row shape for `attachment_text` FTS5 inserts. */
+export interface AttachmentTextRow {
+  attachment_id: string;
+  page_number: number;
+  content: string;
+  sha256_of_content: string;
 }
 
 /** Allowed top-level directories for `tx.writeFile`. */
@@ -178,6 +210,12 @@ export async function withTransaction<T>(
   const stagedWriteOps: Array<
     { kind: 'upsert'; row: StagedWriteRow } | { kind: 'delete'; requestId: string }
   > = [];
+  // Story 14.3 — attachment_text FTS5 ops. `deletes` carry attachment_id;
+  // `upserts` carry the row to write after the delete (or alone for plain
+  // inserts).
+  const attachmentTextOps: Array<
+    { kind: 'upsert'; row: AttachmentTextRow } | { kind: 'delete'; attachment_id: string }
+  > = [];
   const ctx: TransactionContext = {
     writeEntity(type, file) {
       writes.push({ type, file });
@@ -194,6 +232,12 @@ export async function withTransaction<T>(
     },
     deleteStagedWrite(requestId) {
       stagedWriteOps.push({ kind: 'delete', requestId });
+    },
+    upsertAttachmentText(row) {
+      attachmentTextOps.push({ kind: 'upsert', row });
+    },
+    deleteAttachmentText(attachment_id) {
+      attachmentTextOps.push({ kind: 'delete', attachment_id });
     },
   };
 
@@ -275,6 +319,31 @@ export async function withTransaction<T>(
           upsertStagedWriteRow(index, op.row);
         } else {
           deleteStagedWriteRow(index, op.requestId);
+        }
+      }
+      // Story 14.3 — apply attachment_text FTS5 ops in the SAME ORDER they
+      // were queued. FTS5 lacks ON CONFLICT, so callers that need
+      // upsert-semantics queue `deleteAttachmentText(id)` BEFORE their
+      // `upsertAttachmentText(...)` calls for the same id (the pattern used
+      // by `completeAttachmentExtraction`'s re-extract path). The loop does
+      // NOT reorder ops; the contract is on the caller. See upsert.ts:191
+      // for the entity_fts equivalent.
+      const deleteStmt = index.db.prepare(
+        'DELETE FROM attachment_text WHERE attachment_id = ?',
+      );
+      const insertStmt = index.db.prepare(
+        'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+      );
+      for (const op of attachmentTextOps) {
+        if (op.kind === 'delete') {
+          deleteStmt.run(op.attachment_id);
+        } else {
+          insertStmt.run(
+            op.row.attachment_id,
+            op.row.page_number,
+            op.row.content,
+            op.row.sha256_of_content,
+          );
         }
       }
     });

@@ -8,6 +8,7 @@ import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
 import { registerGetStagedWriteRoute } from './get-staged-write.js';
 import { registerAttachmentRoute } from './attachment.js';
+import { registerServeAttachmentRoute } from './serve-attachment.js';
 import { registerUploadAttachmentRoute } from './upload-attachment.js';
 import { registerCreateSourceRoute } from './create-source.js';
 import { registerCreateEvidenceRoute } from './create-evidence.js';
@@ -62,6 +63,8 @@ export async function registerAllRoutes(
   // Story 7.6 — SSE auto-refresh of the review queue. HTTP-only (no MCP).
   registerStagedWritesStreamRoute(app, ctx);
   registerAttachmentRoute(app, ctx);
+  // Story 14.2 — ID-based serve route w/ entity-mime override.
+  registerServeAttachmentRoute(app, ctx);
 
   // Binary uploads (Story 6.1 inbox).
   registerUploadAttachmentRoute(app, ctx);

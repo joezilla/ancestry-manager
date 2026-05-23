@@ -11,7 +11,14 @@ export {
   type QueryFilter,
   type QueryOrderBy,
 } from './query.js';
-export { search, type SearchHit, type SearchOptions } from './search.js';
+export {
+  search,
+  searchAttachments,
+  type SearchHit,
+  type SearchOptions,
+  type AttachmentHit,
+  type SearchAttachmentsOptions,
+} from './search.js';
 export { listCategories, type CategoryListResult, type CategoryRow } from './list-categories.js';
 export { rebuildIndex, removeEntity } from './rebuild.js';
 export {

@@ -29,6 +29,7 @@ import {
 } from '../../../api/entities';
 import { newRequestId } from '../../../api';
 import { Icon, PersonPicker, ProblemDetailsDisplay } from '../../../ui';
+import { PDFViewer } from '../../attachments/PDFViewer';
 import { invalidatePersonQueries } from '../person-query-keys';
 import { usePersonName } from '../../source/use-person-name';
 import { ModalShell } from './ModalShell';
@@ -713,6 +714,14 @@ export function SourceUploadModal({
                 <Icon name="close" />
               </IconButton>
             </Box>
+          )}
+          {/* Story 14.1 AC #9: when the user picks a PDF, render an inline
+              preview of the first page client-side (URL.createObjectURL — no
+              server round-trip needed; they haven't clicked Save yet). The
+              picture_as_pdf icon in the file-row above remains as the
+              compact visual cue; the full preview lives here. */}
+          {file && detectedKind === 'doc' && (
+            <PDFViewer file={file} initialZoom="fit-width" maxHeight={360} />
           )}
           {validationError && (
             <Alert severity="error" data-testid="source-upload-validation-error">

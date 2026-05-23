@@ -1,0 +1,154 @@
+import { Box, Skeleton, Stack, Typography } from '@mui/material';
+import { Icon, ProblemDetailsDisplay } from '../../ui';
+import { useAttachmentDetail } from './use-attachment-detail';
+import { AttachmentPDFViewer } from './AttachmentPDFViewer';
+import { AudioPlayer } from './AudioPlayer';
+import { VideoPlayer } from './VideoPlayer';
+import { TranscriptViewer } from './TranscriptViewer';
+
+export interface AttachmentSlotProps {
+  /** AT-<ULID>. */
+  readonly attachment_id: string;
+}
+
+/**
+ * Story 14.1 — kind-dispatching renderer for an Attachment reference.
+ *
+ * A Source's `attachments[]` carries only `{attachment_id, role?, caption?}`
+ * — no `kind` discriminator on the ref (the kind lives on the Attachment
+ * entity itself). This dispatcher fetches the Attachment, then routes:
+ *
+ *   - `doc`   → `<AttachmentPDFViewer>` (Story 14.1 — react-pdf)
+ *   - `audio` → `<AudioPlayer>` (Story 14.2 — HTML5 native)
+ *   - `video` → `<VideoPlayer>` (Story 14.2 — HTML5 native, no poster yet)
+ *   - `text`  → `<TranscriptViewer>` (Story 14.2 — paginated <pre>)
+ *   - `img` | `gedcom` | `bin`
+ *             → icon + filename fallback row. (`img` rendering happens
+ *               via the legacy `image_local_path` on the parent entity to
+ *               avoid double-render; `gedcom`/`bin` are download-only.)
+ *
+ * Renders nothing visible on the loading path's first paint (small Skeleton)
+ * so multi-attachment Sources don't flash empty space.
+ */
+export function AttachmentSlot({ attachment_id }: AttachmentSlotProps) {
+  const detail = useAttachmentDetail(attachment_id);
+
+  if (detail.isError) {
+    return (
+      <Box sx={{ my: 2 }} data-testid="attachment-slot" data-attachment-id={attachment_id}>
+        <ProblemDetailsDisplay error={detail.error} />
+      </Box>
+    );
+  }
+
+  if (detail.isLoading || !detail.data) {
+    return (
+      <Box sx={{ my: 2 }} data-testid="attachment-slot" data-attachment-id={attachment_id}>
+        <Skeleton variant="rectangular" height={120} />
+      </Box>
+    );
+  }
+
+  const fm = detail.data.data.frontmatter;
+
+  if (fm.kind === 'doc') {
+    return (
+      <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="doc">
+        <AttachmentPDFViewer attachment_id={attachment_id} />
+      </Box>
+    );
+  }
+
+  // Story 14.2 — audio / video / text get native HTML5 renderers. img,
+  // gedcom, bin fall through to the icon+filename row below.
+  if (fm.kind === 'audio') {
+    return (
+      <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="audio">
+        <AudioPlayer attachment_id={attachment_id} />
+      </Box>
+    );
+  }
+  if (fm.kind === 'video') {
+    return (
+      <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="video">
+        <VideoPlayer attachment_id={attachment_id} />
+      </Box>
+    );
+  }
+  if (fm.kind === 'text') {
+    return (
+      <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="text">
+        <TranscriptViewer attachment_id={attachment_id} />
+      </Box>
+    );
+  }
+
+  // Image, gedcom, bin fall through to the icon-plus-filename fallback row.
+  // (Note: img rendering on Sources is currently driven by the legacy
+  // `image_local_path` path in SourceView — when Story 14.x retires that, the
+  // img branch here gains an `<img>` element. For Story 14.1 it stays as the
+  // fallback row so we don't double-render images.)
+  return (
+    <Box
+      data-testid="attachment-slot"
+      data-attachment-id={attachment_id}
+      data-kind={fm.kind}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        my: 2,
+        p: 1.5,
+        border: '1px solid var(--border-1, rgba(0,0,0,0.12))',
+        borderRadius: 'var(--radius-md, 8px)',
+      }}
+    >
+      <Icon name={iconForKind(fm.kind)} />
+      <Stack sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {fm.original_filename ?? fm.id}
+        </Typography>
+        <Typography variant="caption" sx={{ color: 'var(--fg-3)', fontFamily: 'var(--font-mono)' }}>
+          {formatSizeKB(fm.size_bytes)} · {labelForKind(fm.kind)} · {fm.mime}
+        </Typography>
+      </Stack>
+    </Box>
+  );
+}
+
+/**
+ * Review patch P7: defensive size formatter. Server schema guarantees
+ * `size_bytes >= 1` but a server bug / partial migration could yield
+ * undefined / 0 / negative / NaN — rendering "NaN KB" silently is a Rule 7
+ * violation. Fall back to "— KB" for non-finite values.
+ */
+function formatSizeKB(sizeBytes: unknown): string {
+  if (typeof sizeBytes !== 'number' || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return '— KB';
+  }
+  return `${Math.round(sizeBytes / 1024).toLocaleString()} KB`;
+}
+
+function iconForKind(kind: string): string {
+  switch (kind) {
+    case 'img': return 'photo';
+    case 'audio': return 'audiotrack';
+    case 'video': return 'videocam';
+    case 'text': return 'description';
+    case 'gedcom': return 'style';
+    case 'bin':
+    default: return 'insert_drive_file';
+  }
+}
+
+function labelForKind(kind: string): string {
+  switch (kind) {
+    case 'img': return 'image';
+    case 'audio': return 'audio';
+    case 'video': return 'video';
+    case 'text': return 'text / transcript';
+    case 'gedcom': return 'GEDCOM';
+    case 'bin':
+    default: return 'binary';
+  }
+}

@@ -373,6 +373,10 @@ describe('SchemaValidator', () => {
         local_path: `attachments/${kind}/${basename}`,
         sha256: 'a'.repeat(64),
         size_bytes: 12345,
+        // Story 14.3 — `extraction_status` is required on every Attachment.
+        // Fixtures default to 'not_applicable' since they don't exercise the
+        // PDF extraction pipeline. The doc-kind fixture below overrides this.
+        extraction_status: 'not_applicable' as const,
       };
     }
 
@@ -406,6 +410,43 @@ describe('SchemaValidator', () => {
       fm.height_px = 1080;
       const result = validator.validate('attachment', fm);
       expect(result.ok).toBe(true);
+    });
+
+    // Story 14.4 review patch P10 (M10) — Subtask 1.3 backfill. Confirms
+    // the new optional `codec` + `bitrate` fields validate when populated
+    // (ffprobe success path) and when absent (legacy / ffprobe-unavailable).
+    it('Story 14.4: accepts an audio attachment with ffprobe-populated codec + bitrate', () => {
+      const fm = validAttachmentFor('audio', 'audio/mpeg', 'AT-01HX-song.mp3');
+      fm.duration_seconds = 180.5;
+      fm.codec = 'mp3';
+      fm.bitrate = 192000;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('Story 14.4: accepts a video attachment with ffprobe-populated codec + bitrate + dimensions', () => {
+      const fm = validAttachmentFor('video', 'video/mp4', 'AT-01HX-ceremony.mp4');
+      fm.duration_seconds = 300;
+      fm.codec = 'h264';
+      fm.bitrate = 4500000;
+      fm.width_px = 1920;
+      fm.height_px = 1080;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(true);
+    });
+
+    it('Story 14.4: rejects an attachment with empty codec string (schema minLength 1)', () => {
+      const fm = validAttachmentFor('audio', 'audio/mpeg', 'AT-01HX-song.mp3');
+      fm.codec = '';
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
+    });
+
+    it('Story 14.4: rejects an attachment with negative bitrate (schema minimum 0)', () => {
+      const fm = validAttachmentFor('audio', 'audio/mpeg', 'AT-01HX-song.mp3');
+      fm.bitrate = -100;
+      const result = validator.validate('attachment', fm);
+      expect(result.ok).toBe(false);
     });
 
     it('accepts a valid text (transcript) attachment', () => {

@@ -68,6 +68,22 @@ export interface ServerContext {
    * Undefined in production. Mirrors the `now()` override pattern.
    */
   kindRulesOverride?: { readonly [K in AttachmentKind]: KindRule };
+  /**
+   * Story 14.3 — in-process FIFO queue for PDFs deferred from the synchronous
+   * extraction path (size > 10 MiB OR page_count > 50). Concurrency 1, no
+   * external job system. Populated by `buildServerContext`; tests that
+   * construct a ServerContext literal can omit this — `create_attachment`
+   * will skip the enqueue when undefined (no extraction queued; entity stays
+   * `extraction_status: 'pending'` until the next clean startup).
+   */
+  extractionQueue?: import('./attachments/extraction-queue.js').ExtractionQueue;
+  /**
+   * Story 14.4 — one-shot `ffprobe`-in-PATH probe result, cached at server
+   * startup. `create_attachment.apply()` consults this to decide whether to
+   * invoke `extractAvMetadata` for audio/video kinds. Absent on test
+   * contexts that build a ctx literal — treated as "not available".
+   */
+  ffprobeStatus?: import('./attachments/ffprobe-availability.js').FfprobeStatus;
 }
 
 export interface BuildServerContextOptions {
@@ -177,7 +193,7 @@ export async function buildServerContext(
     logger.warn({ err }, 'staging_recovery: deferred-import or run failed');
   }
 
-  return {
+  const ctx: ServerContext = {
     dataRepoRoot,
     index,
     validator,
@@ -189,6 +205,53 @@ export async function buildServerContext(
     batchCommitBuffer,
     releaseLock,
   };
+
+  // Story 14.3 — instantiate the extraction queue + scan for pending PDFs
+  // left over from a previous crash. Resume is non-fatal; the server starts
+  // either way.
+  const { ExtractionQueue } = await import('./attachments/extraction-queue.js');
+  const { resumePendingExtractions } = await import('./attachments/extraction-resume.js');
+  ctx.extractionQueue = new ExtractionQueue(ctx);
+  try {
+    await resumePendingExtractions(ctx, ctx.extractionQueue);
+  } catch (err) {
+    logger.warn({ err }, 'extraction_resume: top-level error — continuing startup');
+  }
+
+  // Story 14.4 — one-shot ffprobe-availability probe. Result attached to
+  // ctx; never re-probed (server restart picks up newly-installed binaries).
+  const { probeFfprobeAvailability } = await import('./attachments/ffprobe-availability.js');
+  try {
+    ctx.ffprobeStatus = await probeFfprobeAvailability();
+    logger.info(
+      {
+        msg: 'ffprobe_probe',
+        available: ctx.ffprobeStatus.available,
+        // P15 — include binary_path on success for operator visibility.
+        ...(ctx.ffprobeStatus.available
+          ? { binary_path: ctx.ffprobeStatus.binary_path }
+          : { reason: ctx.ffprobeStatus.reason }),
+      },
+      'ffprobe_probe',
+    );
+    // Review patch P2 (H1) — pin fluent-ffmpeg's runtime binary to the probed
+    // one. Without this, fluent-ffmpeg re-searches PATH on each invocation;
+    // PATH mutation or FFPROBE_PATH appearing post-probe would resolve to a
+    // DIFFERENT binary than was probed. Also closes the Windows `.bat`-in-
+    // PATHEXT surface (review L12) since we now ignore PATH entirely at
+    // runtime.
+    if (ctx.ffprobeStatus.available) {
+      const ffmpegModule = await import('fluent-ffmpeg');
+      (ffmpegModule.default as unknown as {
+        setFfprobePath: (p: string) => void;
+      }).setFfprobePath(ctx.ffprobeStatus.binary_path);
+    }
+  } catch (err) {
+    logger.warn({ err }, 'ffprobe_probe: top-level error — assuming not_in_path');
+    ctx.ffprobeStatus = { available: false, reason: 'spawn_error' };
+  }
+
+  return ctx;
 }
 
 /**

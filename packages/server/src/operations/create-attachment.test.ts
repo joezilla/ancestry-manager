@@ -813,3 +813,295 @@ describe('create_attachment.apply — frontmatter shape + schema validity', () =
     expect(ctx.validator.validate('attachment', fm).ok).toBe(true);
   });
 });
+
+// Story 14.3 — apply()'s `kind === 'doc'` extraction branch.
+describe('create_attachment.apply — Story 14.3 PDF text extraction', () => {
+  let dataRoot: string;
+  let ctx: ServerContext;
+
+  beforeEach(async () => {
+    dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-create-attachment-14-3-'));
+    await initializeDataRepo(dataRoot);
+    await gitInit(dataRoot);
+    const dbPath = path.join(dataRoot, '.ancestry-manager-state', 'index.db');
+    const index = await IndexDatabase.open(dbPath);
+    const validator = new SchemaValidator();
+    await validator.init();
+    ctx = {
+      dataRepoRoot: dataRoot,
+      index,
+      validator,
+      eventHub: new StagedWritesEventHub(),
+      batchCommitBuffer: new BatchCommitBuffer(),
+      identity: { name: 'Test', email: 'test@example.com' },
+      port: 0,
+      logger: pino({ level: 'silent' }, process.stderr),
+      now: () => '2026-05-22T12:00:00.000Z',
+    };
+  });
+
+  afterEach(async () => {
+    ctx.index.close();
+    await rm(dataRoot, { recursive: true, force: true });
+  });
+
+  /**
+   * Inline minimal-PDF builder (subset of extract-pdf-text.test.ts's helper —
+   * keeps this test file self-contained without cross-test imports).
+   */
+  function buildMinimalPdf(perPageText: string[]): Buffer {
+    const pageCount = perPageText.length;
+    const fontObj = 3 + pageCount;
+    const firstContentObj = fontObj + 1;
+    const offsets: number[] = [];
+    const pageObjNums: number[] = [];
+    const contentObjNums: number[] = [];
+    let body = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
+    function pushObject(num: number, body_obj: string): void {
+      offsets[num] = body.length;
+      body += `${num} 0 obj\n${body_obj}\nendobj\n`;
+    }
+    pushObject(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    for (let i = 0; i < pageCount; i++) pageObjNums.push(3 + i);
+    for (let i = 0; i < pageCount; i++) contentObjNums.push(firstContentObj + i);
+    pushObject(
+      2,
+      `<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageCount} >>`,
+    );
+    for (let i = 0; i < pageCount; i++) {
+      pushObject(
+        pageObjNums[i]!,
+        `<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 ${fontObj} 0 R >> >> /MediaBox [0 0 612 792] /Contents ${contentObjNums[i]} 0 R >>`,
+      );
+    }
+    pushObject(fontObj, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+    for (let i = 0; i < pageCount; i++) {
+      const text = perPageText[i] ?? '';
+      const escaped = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+      const stream = `BT /F1 24 Tf 72 720 Td (${escaped}) Tj ET`;
+      pushObject(
+        contentObjNums[i]!,
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      );
+    }
+    const xrefOffset = body.length;
+    const objCount = firstContentObj + pageCount;
+    body += `xref\n0 ${objCount + 1}\n`;
+    body += '0000000000 65535 f \n';
+    for (let i = 1; i <= objCount; i++) {
+      body += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
+    }
+    body += `trailer\n<< /Size ${objCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+    return Buffer.from(body, 'binary');
+  }
+
+  it('small PDF → extraction_status=succeeded + FTS rows + page_count populated', async () => {
+    const pdfBuf = buildMinimalPdf(['Hello first page', 'Hello second page']);
+    const relPath = 'attachments/doc/01HX2YZ3AB04-small.pdf';
+    const abs = path.join(dataRoot, relPath);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, pdfBuf);
+    const sha = createHash('sha256').update(pdfBuf).digest('hex');
+
+    const capturedEntities: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
+    const capturedFts: Array<{ attachment_id: string; page_number: number; content: string; sha256_of_content: string }> = [];
+    const fakeTx = {
+      writeEntity: (_t: string, f: { frontmatter: Record<string, unknown>; body: string }) => {
+        capturedEntities.push(f);
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+      upsertAttachmentText: (row: { attachment_id: string; page_number: number; content: string; sha256_of_content: string }) => {
+        capturedFts.push(row);
+      },
+      deleteAttachmentText: () => {},
+    };
+    const payload = {
+      attachment_id: VALID_AT_ID,
+      kind: 'doc' as const,
+      mime: 'application/pdf',
+      local_path: relPath,
+      sha256: sha,
+      size_bytes: pdfBuf.length,
+      created_by: { kind: 'agent' as const, model: 'm', version: '1', prompt_template_id: 't' },
+      created_at: '2026-05-22T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createAttachmentOperation.apply(fakeTx as any, payload, ctx);
+
+    expect(capturedEntities).toHaveLength(1);
+    const fm = capturedEntities[0]!.frontmatter;
+    expect(fm['extraction_status']).toBe('succeeded');
+    expect(fm['page_count']).toBe(2);
+    expect(typeof fm['extracted_text_sha256']).toBe('string');
+    expect(fm['extracted_text_sha256']).toMatch(/^[0-9a-f]{64}$/);
+    expect('extraction_error' in fm).toBe(false);
+
+    expect(capturedFts.length).toBe(2);
+    expect(capturedFts[0]?.page_number).toBe(1);
+    expect(capturedFts[0]?.content).toContain('first');
+    expect(capturedFts[1]?.page_number).toBe(2);
+    expect(capturedFts[1]?.content).toContain('second');
+    // Schema valid with the new fields populated.
+    expect(ctx.validator.validate('attachment', fm).ok).toBe(true);
+  });
+
+  it('large PDF (size_bytes > 10MiB) → extraction_status=pending + queue enqueued + NO FTS rows', async () => {
+    // Build a small valid PDF; declare size_bytes inflated to trigger the
+    // large-path gate. We then patch the on-disk file size by padding the
+    // PDF tail with whitespace BEFORE the apply runs so the SHA + size match.
+    const basePdf = buildMinimalPdf(['Large doc']);
+    // Pad with whitespace to push size past 10 MiB. PDF parsers tolerate
+    // trailing whitespace after %%EOF.
+    const padding = Buffer.alloc(10 * 1024 * 1024 + 1024, 0x20);
+    const padded = Buffer.concat([basePdf, padding]);
+    const relPath = 'attachments/doc/01HX2YZ3AB04-large.pdf';
+    const abs = path.join(dataRoot, relPath);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, padded);
+    const sha = createHash('sha256').update(padded).digest('hex');
+
+    const capturedEntities: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
+    const capturedFts: unknown[] = [];
+    const enqueuedIds: string[] = [];
+    const fakeTx = {
+      writeEntity: (_t: string, f: { frontmatter: Record<string, unknown>; body: string }) => {
+        capturedEntities.push(f);
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+      upsertAttachmentText: (row: unknown) => {
+        capturedFts.push(row);
+      },
+      deleteAttachmentText: () => {},
+    };
+    const fakeQueue = {
+      enqueue: (id: string) => enqueuedIds.push(id),
+      drain: async () => {},
+      status: () => ({ pending: 0, in_flight: false, succeeded: 0, failed: 0 }),
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ctx.extractionQueue = fakeQueue as any;
+
+    const payload = {
+      attachment_id: VALID_AT_ID,
+      kind: 'doc' as const,
+      mime: 'application/pdf',
+      local_path: relPath,
+      sha256: sha,
+      size_bytes: padded.length,
+      created_by: { kind: 'agent' as const, model: 'm', version: '1', prompt_template_id: 't' },
+      created_at: '2026-05-22T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createAttachmentOperation.apply(fakeTx as any, payload, ctx);
+
+    expect(capturedEntities).toHaveLength(1);
+    const fm = capturedEntities[0]!.frontmatter;
+    expect(fm['extraction_status']).toBe('pending');
+    expect('extracted_text_sha256' in fm).toBe(false);
+    expect('extraction_error' in fm).toBe(false);
+    // No FTS rows yet (deferred to background queue).
+    expect(capturedFts).toHaveLength(0);
+    // Queue was notified.
+    expect(enqueuedIds).toEqual([VALID_AT_ID]);
+    expect(ctx.validator.validate('attachment', fm).ok).toBe(true);
+  });
+
+  it('corrupt PDF → extraction_status=failed + extraction_error set', async () => {
+    const fakeBytes = Buffer.from('definitely not a real PDF', 'utf8');
+    const relPath = 'attachments/doc/01HX2YZ3AB04-corrupt.pdf';
+    const abs = path.join(dataRoot, relPath);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, fakeBytes);
+    const sha = createHash('sha256').update(fakeBytes).digest('hex');
+
+    const capturedEntities: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
+    const capturedFts: unknown[] = [];
+    const fakeTx = {
+      writeEntity: (_t: string, f: { frontmatter: Record<string, unknown>; body: string }) => {
+        capturedEntities.push(f);
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+      upsertAttachmentText: (row: unknown) => {
+        capturedFts.push(row);
+      },
+      deleteAttachmentText: () => {},
+    };
+    const payload = {
+      attachment_id: VALID_AT_ID,
+      kind: 'doc' as const,
+      mime: 'application/pdf',
+      local_path: relPath,
+      sha256: sha,
+      size_bytes: fakeBytes.length,
+      created_by: { kind: 'agent' as const, model: 'm', version: '1', prompt_template_id: 't' },
+      created_at: '2026-05-22T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createAttachmentOperation.apply(fakeTx as any, payload, ctx);
+
+    expect(capturedEntities).toHaveLength(1);
+    const fm = capturedEntities[0]!.frontmatter;
+    expect(fm['extraction_status']).toBe('failed');
+    expect(typeof fm['extraction_error']).toBe('string');
+    expect((fm['extraction_error'] as string).length).toBeGreaterThan(0);
+    // The error code is one of the known codes.
+    expect(fm['extraction_error']).toMatch(/CORRUPT_PDF|UNKNOWN|NO_TEXT_LAYER/);
+    expect('extracted_text_sha256' in fm).toBe(false);
+    expect(capturedFts).toHaveLength(0);
+    expect(ctx.validator.validate('attachment', fm).ok).toBe(true);
+  });
+
+  it('non-doc kind → extraction_status=not_applicable (no extraction attempted)', async () => {
+    const body = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]); // JPEG header bytes
+    const relPath = 'attachments/img/01HX2YZ3AB04-photo.jpg';
+    const abs = path.join(dataRoot, relPath);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, body);
+    const sha = createHash('sha256').update(body).digest('hex');
+
+    const capturedEntities: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
+    const capturedFts: unknown[] = [];
+    const fakeTx = {
+      writeEntity: (_t: string, f: { frontmatter: Record<string, unknown>; body: string }) => {
+        capturedEntities.push(f);
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+      upsertAttachmentText: (row: unknown) => {
+        capturedFts.push(row);
+      },
+      deleteAttachmentText: () => {},
+    };
+    const payload = {
+      attachment_id: VALID_AT_ID,
+      kind: 'img' as const,
+      mime: 'image/jpeg',
+      local_path: relPath,
+      sha256: sha,
+      size_bytes: body.length,
+      created_by: { kind: 'agent' as const, model: 'm', version: '1', prompt_template_id: 't' },
+      created_at: '2026-05-22T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createAttachmentOperation.apply(fakeTx as any, payload, ctx);
+
+    expect(capturedEntities).toHaveLength(1);
+    const fm = capturedEntities[0]!.frontmatter;
+    expect(fm['extraction_status']).toBe('not_applicable');
+    expect('extracted_text_sha256' in fm).toBe(false);
+    expect('extraction_error' in fm).toBe(false);
+    expect(capturedFts).toHaveLength(0);
+    expect(ctx.validator.validate('attachment', fm).ok).toBe(true);
+  });
+});

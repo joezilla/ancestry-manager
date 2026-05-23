@@ -16,6 +16,7 @@ import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
 import { BacklinksPanel } from '../backlinks';
 import { EntityBodyContent } from '../entity-body';
+import { AttachmentSlot, sortByRolePriority } from '../attachments';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
 import { ProblemDetailsDisplay } from '../../ui';
@@ -107,6 +108,16 @@ export function SourceView() {
           ) : (
             <SourceMetadata frontmatter={source!} />
           )}
+          {/* Story 14.1 — render each attachment (PDFs inline via PDFViewer,
+              other kinds as icon+filename rows; Story 14.2 will expand). The
+              legacy image_local_path/<img> rendering path above stays as the
+              sole image source for Sources predating Epic 13. */}
+          {/* Story 14.2 AC #7: sort attachments[] by role priority so
+              primary_scan renders first, then supporting_scan, transcript,
+              audio_clip, video_clip, gedcom_export, portrait, other. */}
+          {source && sortByRolePriority(source.attachments ?? []).map((ref) => (
+            <AttachmentSlot key={ref.attachment_id} attachment_id={ref.attachment_id} />
+          ))}
           {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
               Type-guard body at the boundary so a malformed server response
               (non-string body) can't crash EntityBodyContent's .trim() call

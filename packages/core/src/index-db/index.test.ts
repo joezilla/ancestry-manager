@@ -22,6 +22,7 @@ import {
   rebuildIndex,
   removeEntity,
   search,
+  searchAttachments,
   upsertEntity,
 } from './index.js';
 
@@ -380,6 +381,57 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
         .all()
         .map((r) => r.name);
       expect(colsAfterReopen).toContain('source_type');
+      second.close();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // Story 14.3: attachment_text FTS5 virtual table migrates onto pre-14.3 DBs.
+  it('Story 14.3: additive migration creates attachment_text FTS5 virtual table', async () => {
+    const tmp = await mkdtemp(path.join(tmpdir(), 'ancestry-14-3-migration-'));
+    try {
+      const dbPath = path.join(tmp, '.ancestry-manager-state', 'index.db');
+      // First open creates the latest schema (attachment_text included).
+      const first = await IndexDatabase.open(dbPath);
+      // Verify the virtual table exists on a fresh DB.
+      const initial = first.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='attachment_text'",
+        )
+        .get();
+      expect(initial?.name).toBe('attachment_text');
+      // Simulate a pre-14.3 DB: drop the virtual table.
+      first.db.exec('DROP TABLE attachment_text');
+      const afterDrop = first.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='attachment_text'",
+        )
+        .get();
+      expect(afterDrop).toBeUndefined();
+      first.close();
+
+      // Reopen: migration must re-create the FTS5 table.
+      const second = await IndexDatabase.open(dbPath);
+      const afterReopen = second.db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='attachment_text'",
+        )
+        .get();
+      expect(afterReopen?.name).toBe('attachment_text');
+      // Smoke-check FTS5 by inserting + matching a row.
+      second.db
+        .prepare(
+          'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+        )
+        .run('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A', 1, 'hello world', 'a'.repeat(64));
+      const hit = second.db
+        .prepare<[string], { attachment_id: string; page_number: number }>(
+          'SELECT attachment_id, page_number FROM attachment_text WHERE attachment_text MATCH ?',
+        )
+        .get('hello');
+      expect(hit?.attachment_id).toBe('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
+      expect(hit?.page_number).toBe(1);
       second.close();
     } finally {
       await rm(tmp, { recursive: true, force: true });
@@ -1192,5 +1244,76 @@ describe('batches table CRUD (Story 7.1)', () => {
     expect(secondPage.rows).toHaveLength(2);
     // No overlap between pages.
     expect(firstPage.rows[0]?.batch_id).not.toBe(secondPage.rows[0]?.batch_id);
+  });
+});
+
+// Story 14.3 — searchAttachments() over the `attachment_text` FTS5 table.
+describe('searchAttachments (Story 14.3)', () => {
+  let idx: IndexDatabase;
+
+  beforeEach(async () => {
+    idx = await IndexDatabase.openInMemory();
+    // Seed three fixture rows directly into the FTS5 table — bypasses the
+    // create_attachment apply path so this test is unit-scoped.
+    const insert = idx.db.prepare(
+      'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+    );
+    insert.run(
+      'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      1,
+      'Königsberg parish baptism record from 1857',
+      'a'.repeat(64),
+    );
+    insert.run(
+      'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A',
+      2,
+      'Marriage of Otto Reppot in Cologne',
+      'a'.repeat(64),
+    );
+    insert.run(
+      'AT-01HX5K3J9P0E2VKQ8M2NWNZA0B',
+      1,
+      'Death certificate for Anna Schmidt 1923',
+      'b'.repeat(64),
+    );
+  });
+
+  afterEach(() => {
+    idx.close();
+  });
+
+  it('returns matching rows with snippet + page number', () => {
+    const hits = searchAttachments(idx, 'Königsberg');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.attachmentId).toBe('AT-01HX5K3J9P0E2VKQ8M2NWNZA0A');
+    expect(hits[0]?.pageNumber).toBe(1);
+    expect(hits[0]?.snippet).toContain('<mark>');
+    expect(hits[0]?.snippet).toContain('Königsberg');
+    expect(hits[0]?.sha256OfContent).toBe('a'.repeat(64));
+  });
+
+  it('returns the right page number for a multi-page attachment', () => {
+    const hits = searchAttachments(idx, 'Otto Reppot');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.pageNumber).toBe(2);
+  });
+
+  it('returns an empty array for no matches', () => {
+    const hits = searchAttachments(idx, 'NoSuchWord');
+    expect(hits).toEqual([]);
+  });
+
+  it('respects the limit option', () => {
+    const insert = idx.db.prepare(
+      'INSERT INTO attachment_text (attachment_id, page_number, content, sha256_of_content) VALUES (?, ?, ?, ?)',
+    );
+    // Seed 10 additional rows that all match "record".
+    for (let i = 0; i < 10; i++) {
+      insert.run(`AT-01HX5K3J9P0E2VKQ8M2NWNZA${i.toString().padStart(2, '0')}`, 1, `record ${i}`, 'c'.repeat(64));
+    }
+    const hits = searchAttachments(idx, 'record', { limit: 3 });
+    // Story 14.3 review P21 — strict equality so a regression that returns
+    // fewer than the cap is caught (the previous `<= 3` would pass on 1).
+    expect(hits).toHaveLength(3);
   });
 });

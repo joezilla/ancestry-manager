@@ -161,6 +161,31 @@ describe('GET /api/attachment', () => {
     }
   });
 
+  it('Story 14.2: serves audio/video/text/srt with correct content-types from the broadened extension allowlist', async () => {
+    const attachDir = path.join(ctx.dataRepoRoot, 'attachments');
+    await writeFile(path.join(attachDir, 'song.mp3'), Buffer.from([0xff, 0xfb, 0x90, 0x44]));
+    await writeFile(path.join(attachDir, 'clip.mp4'), Buffer.from([0x00, 0x00, 0x00, 0x18]));
+    await writeFile(path.join(attachDir, 'notes.txt'), Buffer.from('hello\n'));
+    await writeFile(path.join(attachDir, 'README.md'), Buffer.from('# hi\n'));
+    await writeFile(path.join(attachDir, 'subs.srt'), Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nhi\n'));
+
+    const cases: Array<{ name: string; expected: string }> = [
+      { name: 'song.mp3', expected: 'audio/mpeg' },
+      { name: 'clip.mp4', expected: 'video/mp4' },
+      { name: 'notes.txt', expected: 'text/plain; charset=utf-8' },
+      { name: 'README.md', expected: 'text/markdown; charset=utf-8' },
+      { name: 'subs.srt', expected: 'application/x-subrip' },
+    ];
+    for (const c of cases) {
+      const r = await app.inject({
+        method: 'GET',
+        url: `/api/attachment?path=attachments/${c.name}`,
+      });
+      expect(r.statusCode, c.name).toBe(200);
+      expect(r.headers['content-type'], c.name).toBe(c.expected);
+    }
+  });
+
   it('rejects path-traversal attempts (../) with 400 problem-details', async () => {
     const r = await app.inject({
       method: 'GET',
@@ -193,15 +218,17 @@ describe('GET /api/attachment', () => {
 
   it('returns 415 for unsupported extensions', async () => {
     const attachDir = path.join(ctx.dataRepoRoot, 'attachments');
-    await writeFile(path.join(attachDir, 'hello.txt'), 'plaintext');
+    // Story 14.2 broadened the allowlist to cover audio/video/text; pick an
+    // extension that's still NOT in the allowlist (e.g., `.exe`).
+    await writeFile(path.join(attachDir, 'hello.exe'), 'bytes');
 
     const r = await app.inject({
       method: 'GET',
-      url: '/api/attachment?path=attachments/hello.txt',
+      url: '/api/attachment?path=attachments/hello.exe',
     });
     expect(r.statusCode).toBe(415);
     const body = r.json() as { detail: string };
-    expect(body.detail).toContain('.txt');
+    expect(body.detail).toContain('.exe');
   });
 
   it('returns 404 problem-details for a missing file', async () => {

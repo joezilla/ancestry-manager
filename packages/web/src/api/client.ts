@@ -203,6 +203,80 @@ export async function apiGet<T>(
 }
 
 /**
+ * Story 14.2 — fetch a non-JSON text resource (e.g., transcript bytes served
+ * by `/api/serve_attachment/:id` for `kind === 'text'` attachments). Unlike
+ * `apiGet`, this does NOT attempt JSON parse + does NOT wrap in `ApiResult`
+ * (no per-request id round-trip is meaningful for raw bytes).
+ *
+ * Header parity with `apiGet`: threads `x-request-id` from `newRequestId()`
+ * so a UI event correlates with a server log line, and merges caller-supplied
+ * headers via the standard `mergeHeaders` (caller can't override the request
+ * id). On non-2xx, attempts to parse a `application/problem+json` body and
+ * throws an `ApiError` so `ProblemDetailsDisplay` surfaces the structured
+ * `title`/`detail` instead of a bare status code (Rule 7).
+ *
+ * Lives in client.ts so the `no-direct-fetch` static-analysis gate
+ * (`api/no-direct-fetch.test.ts`) allows it.
+ */
+export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
+  const requestId = opts?.request_id ?? newRequestId();
+  const headers = mergeHeaders(
+    { accept: 'text/plain, text/*, application/problem+json' },
+    opts?.headers,
+    requestId,
+  );
+  const init: RequestInit = { method: 'GET', headers };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch (err) {
+    const isAbort =
+      err instanceof DOMException ? err.name === 'AbortError' :
+      typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError';
+    const title = isAbort ? 'Request aborted' : 'Network error';
+    const detail =
+      err instanceof Error ? err.message :
+      typeof err === 'string' ? err :
+      'fetch() rejected with a non-Error value';
+    throw new ApiError({
+      problem: synthesizeProblem(0, title, requestId, detail),
+      request_id: requestId,
+    });
+  }
+
+  const echoed = ensureResponseRequestId(response, requestId);
+  if (response.ok) return response.text();
+
+  // Non-2xx — try to surface a structured ProblemDetails body.
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/problem+json')) {
+    try {
+      const body: unknown = await response.json();
+      if (isProblemDetails(body)) {
+        throw new ApiError({ problem: body, request_id: echoed });
+      }
+    } catch (parseErr) {
+      if (parseErr instanceof ApiError) throw parseErr;
+      // fall through to synthesized problem
+    }
+  }
+  // No (or malformed) problem+json — synthesize from status text.
+  let detail = response.statusText || 'Request failed';
+  try {
+    const text = await response.text();
+    if (text.length > 0 && text.length < 500) detail = `${detail}: ${text}`;
+  } catch {
+    // body unavailable
+  }
+  throw new ApiError({
+    problem: synthesizeProblem(response.status, response.statusText, echoed, detail),
+    request_id: echoed,
+  });
+}
+
+/**
  * POST a body to `path`. Body handling:
  *
  *   - **Object / array / primitive** (default): JSON-stringified; `content-type`

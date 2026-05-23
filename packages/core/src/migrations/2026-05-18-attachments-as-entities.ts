@@ -329,6 +329,12 @@ async function createOrReuseAttachment(
       sha256: sha,
       size_bytes: binaryStat.size,
       original_filename: path.basename(binaryRelPath),
+      // Story 14.3 — required on every Attachment. Migration is text-blind
+      // (doesn't run unpdf on migrated PDFs); a follow-up batch can re-extract
+      // by setting status: 'pending' if PDF text indexing is desired for
+      // migrated content. 'not_applicable' is the safe default for everything
+      // else (img/audio/video/text/gedcom/bin).
+      extraction_status: kind === 'doc' ? 'pending' : 'not_applicable',
     };
     await mkdir(path.dirname(recordPath), { recursive: true });
     await writeFile(

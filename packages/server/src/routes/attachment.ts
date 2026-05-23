@@ -48,13 +48,28 @@ interface AttachmentInput {
 }
 
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
+  // Images (Story 3.1)
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
-  '.pdf': 'application/pdf',
   '.heic': 'image/heic',
+  // Documents (Story 13.x)
+  '.pdf': 'application/pdf',
+  // Audio (Story 14.2)
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  // Video (Story 14.2)
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  // Text / transcripts (Story 14.2)
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.srt': 'application/x-subrip',
 };
 
 const ATTACHMENTS_PREFIX = 'attachments/';
@@ -64,7 +79,7 @@ function unsupportedExtensionProblem(requestId: string, ext: string) {
     type: ERROR_TYPES.validation,
     title: 'Unsupported attachment type',
     status: 415,
-    detail: `attachment: extension '${ext}' is not in the supported allow-list (jpg, jpeg, png, gif, webp, pdf, heic)`,
+    detail: `attachment: extension '${ext}' is not in the supported allow-list (images: jpg, jpeg, png, gif, webp, heic; docs: pdf; audio: mp3, wav, m4a, ogg; video: mp4, webm, mov; text: txt, md, srt)`,
     requestId,
   });
 }

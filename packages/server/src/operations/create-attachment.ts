@@ -45,6 +45,8 @@ import {
   type AttachmentKind,
   type TransactionContext,
 } from '@ancestry-manager/core';
+import { extractPdfText, ExtractError } from '../attachments/extract-pdf-text.js';
+import { extractAvMetadata, type AVMetadata } from '../attachments/extract-av-metadata.js';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { JsonSchemaFragment, OperationDefinition } from './types.js';
@@ -74,6 +76,29 @@ const KIND_DIMENSIONS_VALID: ReadonlySet<AttachmentKind> = new Set(['img', 'vide
  */
 function canonicalizeMime(mime: string): string {
   return mime.split(';', 1)[0]!.trim().toLowerCase();
+}
+
+/**
+ * Story 14.4 review patch P11 — sanitize ffprobe error messages before
+ * logging. fluent-ffmpeg's exit-error message is `ffprobe exited with
+ * code N\n<stderr>` and ffprobe's stderr commonly includes the absolute
+ * file path: `/Users/.../private-file.m4a: Invalid data found...`. The
+ * privacy floor (spec) says NEVER log path/filename. This strips
+ * - the dataRoot prefix (replaces with `<data_repo>`)
+ * - any other absolute path-looking fragments (replaces with `<path>`)
+ * Tradeoff: may over-redact (e.g., a path appearing in a tool name); the
+ * cost of a less-detailed error message is worth the privacy floor.
+ */
+function sanitizeFfprobeError(message: string, dataRoot: string): string {
+  let out = message;
+  if (dataRoot.length > 0) {
+    out = out.split(dataRoot).join('<data_repo>');
+  }
+  // Strip POSIX-absolute paths (`/Users/...`, `/tmp/...`, `/var/...`)
+  // and Windows-absolute paths (`C:\Users\...`). Be conservative — only
+  // greedy-match up to common boundary chars to avoid mangling normal text.
+  out = out.replace(/(?:[A-Za-z]:[\\/]|\/)[^\s:'"]{3,}/g, '<path>');
+  return out;
 }
 
 export interface CreateAttachmentArgs {
@@ -664,6 +689,131 @@ export const createAttachmentOperation: OperationDefinition<
       );
     }
 
+    // Story 14.4 — Optional audio/video metadata extraction via ffprobe.
+    // Gated on `ctx.ffprobeStatus.available === true`. Best-effort — any
+    // throw or timeout leaves fields unset; the entity still writes. No
+    // impact on Story 14.3's `extraction_status` (that's PDF-only).
+    let avFm: AVMetadata = {};
+    if (
+      (payload.kind === 'audio' || payload.kind === 'video') &&
+      ctx.ffprobeStatus?.available === true
+    ) {
+      // Review patch P1 (AC7) — explicit realpath + containment defense
+      // mirroring Story 14.3 patch P13 in extraction-queue.ts. The
+      // upstream `absPath` is already realpath-resolved (line ~650) and
+      // the SHA re-verify above proves the path actually points at the
+      // legitimate binary, but defense-in-depth says assert containment
+      // explicitly. Reject if the resolved path escapes `dataRoot`.
+      if (absPath !== dataRoot && !absPath.startsWith(dataRoot + path.sep)) {
+        ctx.logger.warn(
+          {
+            attachment_id: payload.attachment_id,
+            msg: 'ffprobe_skipped',
+            reason: 'path_escapes_data_repo_root',
+          },
+          'ffprobe_skipped: containment check failed; entity tampered?',
+        );
+      } else {
+        const ffprobeStart = performance.now();
+        try {
+          avFm = await extractAvMetadata(absPath, { timeoutMs: 30_000 });
+          // Review patch P7 (M4) — cover-art width/height pollution. MP3s
+          // with embedded cover art expose a video stream `streams[0]`
+          // with real JPEG dimensions; the entity would get spurious
+          // `width_px`/`height_px`. Filter for audio kind.
+          if (payload.kind === 'audio') {
+            delete avFm.width_px;
+            delete avFm.height_px;
+          }
+          const fieldsPopulated = Object.keys(avFm);
+          ctx.logger.info(
+            {
+              msg: 'ffprobe_done',
+              attachment_id: payload.attachment_id,
+              status: 'succeeded',
+              duration_ms: Math.round(performance.now() - ffprobeStart),
+              fields_populated: fieldsPopulated,
+            },
+            'ffprobe_done',
+          );
+        } catch (err) {
+          // Review patch P11 (L11) — sanitize error message to remove
+          // absPath fragments that ffprobe's stderr may have leaked
+          // ("/Users/.../private-file.m4a: Invalid data..."). Strip
+          // anything that looks like an absolute path.
+          const rawMessage = err instanceof Error ? err.message : String(err);
+          const message = sanitizeFfprobeError(rawMessage, dataRoot);
+          ctx.logger.warn(
+            {
+              msg: 'ffprobe_failed',
+              attachment_id: payload.attachment_id,
+              error_message: message,
+              duration_ms: Math.round(performance.now() - ffprobeStart),
+            },
+            'ffprobe_failed',
+          );
+          // best-effort: leave avFm = {}; continue
+        }
+      }
+    }
+
+    // Story 14.3 — PDF text extraction for `kind === 'doc'`.
+    // Routing (review patch P10/P11 — drop caller's untrusted page_count from
+    // the gate; size_bytes alone decides sync vs deferred):
+    //   - kind !== 'doc'          → extraction_status: 'not_applicable'
+    //   - kind === 'doc' + small  → sync extract; write FTS rows; status='succeeded'
+    //   - kind === 'doc' + large  → status='pending'; enqueue post-tx
+    //   - TOO_MANY_PAGES on sync  → re-route to 'pending' (P9 — small-by-size
+    //                               PDF with actual >50 pages doesn't fail;
+    //                               the queue path can handle up to 200 pages)
+    //   - extraction throws (else) → status='failed' + extraction_error
+    //
+    // unpdf MUST run BEFORE `tx.writeEntity` (and BEFORE we start collecting
+    // tx mutations) so the multi-second extraction doesn't hold the SQLite
+    // write lock. The tx body only fires the cheap INSERTs.
+    const PDF_SIZE_THRESHOLD = 10 * 1024 * 1024; // 10 MiB
+    const MAX_PAGES_SYNC_AND_QUEUE = 200; // unified (P12)
+    const extractionStart = performance.now();
+    type ExtractionOutcome =
+      | { status: 'not_applicable' }
+      | { status: 'succeeded'; result: import('../attachments/extract-pdf-text.js').PdfExtractResult }
+      | { status: 'pending'; enqueue: true }
+      | { status: 'failed'; error: ExtractError };
+    let outcome: ExtractionOutcome;
+
+    if (payload.kind !== 'doc') {
+      outcome = { status: 'not_applicable' };
+    } else {
+      const isLarge = payload.size_bytes > PDF_SIZE_THRESHOLD;
+      if (isLarge) {
+        outcome = { status: 'pending', enqueue: true };
+      } else {
+        try {
+          const result = await extractPdfText(absPath, {
+            timeoutMs: 30_000,
+            maxPages: MAX_PAGES_SYNC_AND_QUEUE,
+          });
+          outcome = { status: 'succeeded', result };
+        } catch (err) {
+          const extractErr =
+            err instanceof ExtractError
+              ? err
+              : new ExtractError(
+                  'UNKNOWN',
+                  err instanceof Error ? err.message : String(err),
+                );
+          // P9 — TOO_MANY_PAGES on the sync path re-routes to pending so the
+          // queue (with the same cap, but no time-budget contention against
+          // the request thread) can re-try.
+          if (extractErr.code === 'TOO_MANY_PAGES') {
+            outcome = { status: 'pending', enqueue: true };
+          } else {
+            outcome = { status: 'failed', error: extractErr };
+          }
+        }
+      }
+    }
+
     const fm = newFrontmatterBase({
       id: payload.attachment_id,
       type: 'attachment',
@@ -671,6 +821,18 @@ export const createAttachmentOperation: OperationDefinition<
       now: ctx.now(),
       by: payload.created_by,
     });
+
+    // Derive extraction-related frontmatter from the outcome. The caller's
+    // page_count is overridden by the extraction-derived count when
+    // extraction succeeded (the extractor is authoritative for PDFs).
+    const extractionFm: Record<string, unknown> = { extraction_status: outcome.status };
+    if (outcome.status === 'succeeded') {
+      extractionFm.extracted_text_sha256 = outcome.result.textSha256;
+      extractionFm.page_count = outcome.result.pageCount;
+    } else if (outcome.status === 'failed') {
+      extractionFm.extraction_error = outcome.error.message;
+    }
+
     tx.writeEntity('attachment', {
       frontmatter: {
         ...fm,
@@ -682,18 +844,114 @@ export const createAttachmentOperation: OperationDefinition<
         ...(payload.original_filename !== undefined
           ? { original_filename: payload.original_filename }
           : {}),
-        ...(payload.page_count !== undefined ? { page_count: payload.page_count } : {}),
-        ...(payload.duration_seconds !== undefined
-          ? { duration_seconds: payload.duration_seconds }
-          : {}),
-        ...(payload.width_px !== undefined ? { width_px: payload.width_px } : {}),
-        ...(payload.height_px !== undefined ? { height_px: payload.height_px } : {}),
-        ...(payload.extracted_text_sha256 !== undefined
-          ? { extracted_text_sha256: payload.extracted_text_sha256 }
+        // page_count: extraction-derived wins for doc-kind; caller-supplied
+        // kept for non-doc and pending/failed cases (where extraction
+        // didn't override it).
+        ...(extractionFm.page_count !== undefined
+          ? { page_count: extractionFm.page_count }
+          : payload.page_count !== undefined
+            ? { page_count: payload.page_count }
+            : {}),
+        // Story 14.4 — ffprobe-derived av metadata (duration/codec/bitrate/
+        // width/height) overrides caller's payload when the ffprobe branch
+        // ran successfully. ffprobe is authoritative; caller may have
+        // supplied estimates.
+        ...(avFm.duration_seconds !== undefined
+          ? { duration_seconds: avFm.duration_seconds }
+          : payload.duration_seconds !== undefined
+            ? { duration_seconds: payload.duration_seconds }
+            : {}),
+        ...(avFm.width_px !== undefined
+          ? { width_px: avFm.width_px }
+          : payload.width_px !== undefined
+            ? { width_px: payload.width_px }
+            : {}),
+        ...(avFm.height_px !== undefined
+          ? { height_px: avFm.height_px }
+          : payload.height_px !== undefined
+            ? { height_px: payload.height_px }
+            : {}),
+        ...(avFm.codec !== undefined ? { codec: avFm.codec } : {}),
+        ...(avFm.bitrate !== undefined ? { bitrate: avFm.bitrate } : {}),
+        // extracted_text_sha256: extraction wins; caller's value is honored
+        // only when extraction didn't run (not_applicable / pending).
+        ...(extractionFm.extracted_text_sha256 !== undefined
+          ? { extracted_text_sha256: extractionFm.extracted_text_sha256 }
+          : payload.extracted_text_sha256 !== undefined
+            ? { extracted_text_sha256: payload.extracted_text_sha256 }
+            : {}),
+        extraction_status: extractionFm.extraction_status,
+        ...(extractionFm.extraction_error !== undefined
+          ? { extraction_error: extractionFm.extraction_error }
           : {}),
       },
       body: '',
     });
+
+    // Write FTS5 rows for the succeeded path inside the same tx (atomic).
+    if (outcome.status === 'succeeded') {
+      for (let i = 0; i < outcome.result.pages.length; i++) {
+        const content = outcome.result.pages[i] ?? '';
+        if (content.trim().length === 0) continue; // skip blank pages
+        tx.upsertAttachmentText({
+          attachment_id: payload.attachment_id,
+          page_number: i + 1,
+          content,
+          sha256_of_content: outcome.result.textSha256,
+        });
+      }
+    }
+
+    // Story 14.3 review P3 / P7 — emit structured logs for the sync path
+    // matching the queue worker's shape. Privacy floor honored — no path,
+    // filename, or extracted content in the log line.
+    if (outcome.status === 'succeeded') {
+      ctx.logger.info(
+        {
+          msg: 'extraction_done',
+          attachment_id: payload.attachment_id,
+          status: 'succeeded',
+          duration_ms: Math.round(performance.now() - extractionStart),
+          page_count: outcome.result.pageCount,
+        },
+        'extraction_done',
+      );
+    } else if (outcome.status === 'failed') {
+      ctx.logger.warn(
+        {
+          msg: 'extraction_failed',
+          attachment_id: payload.attachment_id,
+          error_code: outcome.error.code,
+          error_message: outcome.error.message,
+          duration_ms: Math.round(performance.now() - extractionStart),
+        },
+        'extraction_failed',
+      );
+    }
+
+    // For the 'pending' path, enqueue background extraction. The queue's
+    // `enqueue` is fire-and-forget — it appends to a Promise chain. The
+    // queue worker may begin readEntity'ing on a microtask before
+    // withTransaction's file I/O lands the entity on disk; if it does,
+    // readEntity throws ENOENT, the worker logs warn + skips, and the next
+    // startup's `resumePendingExtractions` re-enqueues. Documented as
+    // deferred work.
+    if (outcome.status === 'pending') {
+      if (ctx.extractionQueue !== undefined) {
+        ctx.extractionQueue.enqueue(payload.attachment_id);
+      } else {
+        // P18 — surface the silent-no-op in test contexts that build ctx
+        // literals without the queue. The entity stays 'pending' until the
+        // next clean startup's resume scanner picks it up.
+        ctx.logger.warn(
+          {
+            attachment_id: payload.attachment_id,
+            msg: 'extraction_enqueue_skipped',
+          },
+          'extraction_enqueue_skipped: ctx.extractionQueue is undefined; entity stays pending until next startup',
+        );
+      }
+    }
   },
 };
 

@@ -59,13 +59,45 @@
           "minimum": 1,
           "description": "Pixel height. Same population rules as width_px."
         },
+        "codec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Story 14.4. ffprobe-derived primary stream codec_name (e.g., 'mp3', 'aac', 'h264', 'vp9'). Populated only for `kind: audio` or `kind: video` when `ffprobe` is in PATH at server startup (NFR29b). Absent for legacy/pre-14.4 entities and on hosts without ffprobe."
+        },
+        "bitrate": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Story 14.4. ffprobe-derived overall bitrate in bits-per-second (NOT kilobits). UI divides by 1000 for display. Populated only for `kind: audio` or `kind: video` when ffprobe is available. Absent otherwise."
+        },
         "extracted_text_sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",
           "description": "SHA-256 of the text extracted from this Attachment (PDF text via `unpdf` Story 14.3, transcript content native, etc.). Joins this Attachment to its row in the `attachment_text` FTS5 virtual table. Absent until Epic 14's extraction pipeline populates it."
+        },
+        "extraction_status": {
+          "type": "string",
+          "enum": ["not_applicable", "pending", "succeeded", "failed"],
+          "description": "Story 14.3. Status of the text-extraction pipeline for this Attachment. `not_applicable` — `kind !== 'doc'` (Story 14.3 only handles PDFs); future stories will extend this to other kinds. `pending` — large PDF deferred to the in-process background queue; entity is uploadable + readable, just not yet searchable. `succeeded` — text extracted, FTS5 rows written under `attachment_text`, `extracted_text_sha256` populated. `failed` — extraction threw (corrupt PDF, no text layer, timeout); see `extraction_error`."
+        },
+        "extraction_error": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Story 14.3. Structured failure reason set when `extraction_status === 'failed'`. Format: `<CODE>: <message>` where CODE is one of CORRUPT_PDF, NO_TEXT_LAYER, TIMEOUT, TOO_MANY_PAGES, or UNKNOWN. Absent on succeeded/pending/not_applicable."
         }
       },
-      "required": ["kind", "mime", "local_path", "sha256", "size_bytes"]
+      "required": ["kind", "mime", "local_path", "sha256", "size_bytes", "extraction_status"]
+    },
+    {
+      "comment": "Story 14.3 — cross-field invariant: when extraction_status is 'failed', extraction_error must be present and non-empty.",
+      "if": {
+        "type": "object",
+        "properties": { "extraction_status": { "const": "failed" } },
+        "required": ["extraction_status"]
+      },
+      "then": {
+        "type": "object",
+        "required": ["extraction_error"]
+      }
     }
   ]
 }

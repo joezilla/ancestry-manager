@@ -5,6 +5,10 @@
 // `design/colors_and_type.css` file. Mirror alias in vitest.config.ts.
 import '@rootline/css';
 
+// Story 14.1 — bootstrap the pdfjs-dist worker before any <PDFViewer> mounts.
+// Side-effect-only import; see features/attachments/pdf-worker.ts.
+import './features/attachments/pdf-worker';
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider } from '@mui/material';

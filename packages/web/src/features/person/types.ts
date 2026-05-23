@@ -166,6 +166,17 @@ export interface SourceFrontmatter {
    * editor; query/dashboard surfaces use it to triage what still needs work.
    */
   retained_without_transcription?: boolean;
+  /**
+   * Story 13.5 — multi-format attachments mounted on this Source via the
+   * Attachment-as-first-class-entity model. Each entry references an AT-<ULID>
+   * Attachment (see `features/attachments/types.ts` for the entity shape).
+   * Story 14.1 iterates this array on `SourceView` to render `<AttachmentSlot>`.
+   */
+  attachments?: ReadonlyArray<{
+    attachment_id: string;
+    role?: string;
+    caption?: string;
+  }>;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;

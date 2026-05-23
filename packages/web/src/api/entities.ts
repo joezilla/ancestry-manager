@@ -1,4 +1,4 @@
-import { apiGet, apiPost, type ApiResult } from './client';
+import { apiGet, apiGetText, apiPost, type ApiResult } from './client';
 import type { RequestId } from './types';
 import type { BacklinksResponse } from '../features/backlinks/types';
 import type {
@@ -99,6 +99,55 @@ export function getPersonById(id: string): Promise<ApiResult<PersonResponse>> {
 export function getSourceById(id: string): Promise<ApiResult<SourceResponse>> {
   const params = new URLSearchParams({ id });
   return apiGet<SourceResponse>(`/api/get_entity?${params.toString()}`);
+}
+
+/**
+ * Story 14.2 — URL builder for the ID-based serve route. Returns the URL
+ * `<audio>` / `<video>` / `<TranscriptViewer>` use as their `src` /
+ * fetch target. Pure URL builder (no fetch).
+ */
+export function getServeAttachmentUrl(id: string): string {
+  return `/api/serve_attachment/${encodeURIComponent(id)}`;
+}
+
+/**
+ * Story 14.2 — Fetch an Attachment's bytes as a string. Used by
+ * `<TranscriptViewer>` for kind === 'text'. Caller should not use this
+ * for binary kinds; the `await response.text()` decode would corrupt.
+ *
+ * `signal` (AbortSignal) is forwarded to `fetch` so TanStack Query's
+ * abort-on-unmount fires correctly. Non-2xx responses throw an Error
+ * carrying the status — TanStack's `error` state surfaces it.
+ */
+export async function getAttachmentTextContent(
+  id: string,
+  opts?: { signal?: AbortSignal },
+): Promise<string> {
+  return apiGetText(getServeAttachmentUrl(id), opts);
+}
+
+/**
+ * Story 14.1 — Fetch an Attachment entity (AT-<ULID>) for in-app rendering.
+ * The server route `/api/get_entity` is type-agnostic — it dispatches on the
+ * ID prefix via `entityTypeFromId`, so no `type` query param is needed.
+ *
+ * Accepts an optional `signal` (review patch P5) so callers (notably
+ * TanStack `useQuery`'s `queryFn: ({signal}) => …`) can abort in-flight
+ * fetches on unmount.
+ *
+ * The Attachment entity carries `local_path`, `kind`, `mime`, `size_bytes`,
+ * etc. — the data `<PDFViewer>`, `<AttachmentSlot>` and future Story 14.2
+ * audio/video/transcript renderers need to dispatch on.
+ */
+export function getAttachmentEntity(
+  id: string,
+  opts?: { signal?: AbortSignal },
+): Promise<ApiResult<import('../features/attachments/types').AttachmentResponse>> {
+  const params = new URLSearchParams({ id });
+  return apiGet<import('../features/attachments/types').AttachmentResponse>(
+    `/api/get_entity?${params.toString()}`,
+    opts,
+  );
 }
 
 export function getBacklinks(id: string): Promise<ApiResult<BacklinksResponse>> {
