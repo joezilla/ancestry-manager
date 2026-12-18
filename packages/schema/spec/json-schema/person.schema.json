@@ -43,6 +43,11 @@
                 "type": "array",
                 "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$" }
               },
+              "pedigree": {
+                "type": "string",
+                "enum": ["birth", "adoptive", "candidate"],
+                "description": "Story 18.1 — nature of a parent/child link (meaningful only on kind 'parent' or 'child'). 'birth': biological parent; 'adoptive': adoptive parent; 'candidate': a hypothesis still being tested (the relation's `reasoning` carries the evidence note). Absent means 'birth'. Additive optional field: no data migration; existing relations read as birth."
+              },
               "surety": { "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json" },
               "qualifiers": {
                 "type": "object",

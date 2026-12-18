@@ -53,7 +53,7 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 
 ## 3. Entity Types
 
-Six top-level entity types are recognized (seven counting `SmartGroup`, which is metadata-only). Each has its own ID prefix, its own directory, and its own JSON Schema.
+Six top-level entity types are recognized (eight counting `SmartGroup` and `SavedView`, which are metadata-only). Each has its own ID prefix, its own directory, and its own JSON Schema.
 
 | Type | Prefix | Directory | Schema | Description |
 |---|---|---|---|---|
@@ -63,6 +63,7 @@ Six top-level entity types are recognized (seven counting `SmartGroup`, which is
 | **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. Story 13.2 migrates this prefix to `AR-`. |
 | **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
 | **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>`; the entity record lives at `attachment-records/AT-<ULID>.md`. Story 13.1. |
+| **SavedView** | `TV-` | `saved-views/` | `saved-view.schema.json` | A saved tree-explorer research view (metadata-only): its `name`, and a `view` recording *what* is shown — center Person, visible Persons, parent-set choices, sideways-nudged cards, zoom — never computed coordinates. Research notes are the markdown body. Story 18.1. |
 
 **Sub-entity types** (embedded within their parent's frontmatter, not separate files):
 
@@ -314,6 +315,8 @@ Pure-display formatting (rendering `1850-01-15` as `15 January 1850` in the UI) 
 ## 11. Relationships and Reciprocity
 
 Reciprocal relationships (parent ↔ child, spouse ↔ spouse) are **not auto-mirrored** in the canonical store. Each direction is recorded explicitly to preserve per-direction provenance and surety. The derived SQLite index materializes the reverse direction for fast query.
+
+**Pedigree (Story 18.1).** A `parent` or `child` relation may carry `pedigree`: `birth` (the default when absent), `adoptive`, or `candidate` — a hypothesis still being tested, whose evidence note is the relation's `reasoning`. A child may have any number of parent sets; the tree explorer groups a child's parents into couples (by their spouse/partner relations) and lets the researcher choose which set to follow. Both directions of a parent/child pair should carry the same pedigree; `update_person_relations` with auto-mirror keeps them in step.
 
 This means: if you assert "Person P-A is parent of Person P-B" in P-A's frontmatter, you should *also* assert "Person P-B is child of Person P-A" in P-B's frontmatter. The data-access library's `withTransaction()` helper performs both writes atomically; the user-facing API exposes a single "add relationship" operation that emits both directions in one logical commit.
 

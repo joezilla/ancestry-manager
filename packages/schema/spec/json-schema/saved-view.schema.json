@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/saved-view.json",
+  "title": "SavedView",
+  "description": "A saved tree-explorer research view (Epic 18, TREE_VIEW_V4_SPEC §3). Records WHAT the researcher chose to show, never computed coordinates: opening it replays the selection against today's data. Research notes live in the markdown body (so they are full-text searchable). The view's 'saved at' instant is the frontmatter `updated` timestamp.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "saved_view" },
+        "id": { "pattern": "^TV-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Display name shown in the saved-views panel."
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "center": {
+              "type": "string",
+              "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$",
+              "description": "The person the view grows from."
+            },
+            "visible": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "maxItems": 5000,
+              "description": "Who is on screen. A person deleted since the view was saved simply does not appear."
+            },
+            "parent_choice": {
+              "type": "object",
+              "description": "childId -> parent-link id: which parent set to follow where a child has more than one. Link ids are derived from the child and parent ids, so a choice that no longer matches today's data falls back to the default (birth, then adoptive, then the first candidate).",
+              "propertyNames": { "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+            },
+            "pinned": {
+              "type": "object",
+              "description": "personId -> x: cards the researcher dragged sideways.",
+              "propertyNames": { "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "additionalProperties": { "type": "number" }
+            },
+            "zoom": { "type": "number", "minimum": 0.4, "maximum": 1.4 }
+          },
+          "required": ["center", "visible", "parent_choice", "pinned", "zoom"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "view"]
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import {
   useEditRelationsState,
   summarizeRelationChanges,
   type PageState,
+  diffRelationValues,
 } from './use-edit-relations-state';
 import type { PersonFrontmatter } from '../types';
 
@@ -278,5 +279,27 @@ describe('summarizeRelationChanges (Story 12.6 AC13)', () => {
     const summary = summarizeRelationChanges(current, original);
     expect(summary).toContain('add: kind=spouse');
     expect(summary).toContain('auto_mirror=true');
+  });
+});
+
+describe('diffRelationValues — Story 18.1 pedigree', () => {
+  const base = {
+    kind: 'parent' as const,
+    other_id: 'P-01HX5K3J9P0E2VKQ8M2NWNZA01',
+    surety: 'high' as const,
+    qualifiers: {},
+    reasoning: '',
+    pedigree: 'birth' as const,
+    evidence_refs: [],
+    autoMirror: true,
+  };
+  it('patches pedigree when it changes on a parent/child relation', () => {
+    expect(diffRelationValues(base, { ...base, pedigree: 'candidate' })).toEqual({ pedigree: 'candidate' });
+  });
+  it('ignores pedigree on other kinds', () => {
+    expect(diffRelationValues({ ...base, kind: 'spouse' }, { ...base, kind: 'spouse', pedigree: 'adoptive' })).toBeNull();
+  });
+  it('no change, no patch', () => {
+    expect(diffRelationValues(base, { ...base })).toBeNull();
   });
 });

@@ -50,6 +50,7 @@ function existingCard(overrides: Partial<RelationCardState> = {}): RelationCardS
       surety: 'high',
       qualifiers: {},
       reasoning: '',
+      pedigree: 'birth',
       evidence_refs: [],
       autoMirror: true,
     },
@@ -68,6 +69,7 @@ function draftCard(overrides: Partial<RelationCardState> = {}): RelationCardStat
       surety: 'medium',
       qualifiers: {},
       reasoning: '',
+      pedigree: 'birth',
       evidence_refs: [],
       autoMirror: true,
     },
@@ -313,5 +315,37 @@ describe('RelationEditCard AC8 — asymmetric chip', () => {
     expect(
       screen.queryByTestId(/relation-edit-card-asymmetric-chip-/),
     ).toBeNull();
+  });
+});
+
+describe('RelationEditCard — Story 18.1 link type (pedigree)', () => {
+  it('shows Birth / Adoptive / Candidate for a parent relation, with Birth selected by default', () => {
+    renderWith(<RelationEditCard state={existingCard()} focalPersonId="P-01HX5K3J9P0E2VKQ8M2NWNZA00" onChange={() => {}} onDelete={() => {}} />);
+    const group = screen.getByRole('group', { name: 'Link type' });
+    expect(group).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Birth', pressed: true })).toBeDefined();
+  });
+
+  it('choosing Candidate reports pedigree: candidate and explains where the evidence goes', () => {
+    const onChange = vi.fn();
+    const { rerender } = renderWith(
+      <RelationEditCard state={existingCard()} focalPersonId="P-01HX5K3J9P0E2VKQ8M2NWNZA00" onChange={onChange} onDelete={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Candidate' }));
+    const next = onChange.mock.calls[0]![0] as RelationCardState;
+    expect(next.current.pedigree).toBe('candidate');
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThemeProvider theme={rootlineTheme}>
+          <RelationEditCard state={next} focalPersonId="P-01HX5K3J9P0E2VKQ8M2NWNZA00" onChange={onChange} onDelete={() => {}} />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/A hypothesis still being tested/)).toBeDefined();
+  });
+
+  it('is not shown for non parent/child relations', () => {
+    renderWith(<RelationEditCard state={draftCard()} focalPersonId="P-01HX5K3J9P0E2VKQ8M2NWNZA00" onChange={() => {}} onDelete={() => {}} />);
+    expect(screen.queryByRole('group', { name: 'Link type' })).toBeNull();
   });
 });

@@ -87,6 +87,7 @@ export type {
   EventId,
   SmartGroupId,
   AttachmentId,
+  SavedViewId,
   EvidenceId,
   ConclusionId,
   RegionId,

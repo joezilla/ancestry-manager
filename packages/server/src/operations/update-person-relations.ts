@@ -35,6 +35,13 @@ type RelationKind = (typeof RELATION_KINDS)[number];
 
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type Surety = (typeof SURETY_VALUES)[number];
+/** Story 18.1 — nature of a parent/child link. Absent = birth. */
+const PEDIGREE_VALUES = ['birth', 'adoptive', 'candidate'] as const;
+type Pedigree = (typeof PEDIGREE_VALUES)[number];
+const PEDIGREE_KINDS = new Set(['parent', 'child']);
+function isPedigree(v: unknown): v is Pedigree {
+  return typeof v === 'string' && (PEDIGREE_VALUES as readonly string[]).includes(v);
+}
 
 interface RelationShape {
   kind: RelationKind;
@@ -43,6 +50,7 @@ interface RelationShape {
   evidence_refs?: string[];
   qualifiers?: { start_time?: string; end_time?: string; end_reason?: string };
   reasoning?: string;
+  pedigree?: Pedigree;
 }
 
 export type UpdatePersonRelationsArgs =
@@ -95,6 +103,7 @@ const argsSchema: JsonSchemaFragment = {
       additionalProperties: false,
     },
     reasoning: { type: 'string', maxLength: REASONING_MAX_LENGTH },
+    pedigree: { type: 'string', enum: [...PEDIGREE_VALUES] },
     relation_index: { type: 'integer', minimum: 0 },
     patch: { type: 'object', additionalProperties: true },
   },
@@ -202,6 +211,21 @@ function validateRelationShape(
     }
     out.reasoning = v.reasoning;
   }
+  if (v.pedigree !== undefined) {
+    if (!isPedigree(v.pedigree)) {
+      return validationProblem(
+        requestId,
+        `${opPrefix}: pedigree must be one of ${PEDIGREE_VALUES.join(', ')}`,
+      );
+    }
+    if (!PEDIGREE_KINDS.has(out.kind)) {
+      return validationProblem(
+        requestId,
+        `${opPrefix}: pedigree applies only to parent/child relations (got kind '${out.kind}')`,
+      );
+    }
+    out.pedigree = v.pedigree;
+  }
   return out;
 }
 
@@ -246,6 +270,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
       'evidence_refs',
       'qualifiers',
       'reasoning',
+      'pedigree',
       'relation_index',
       'patch',
     ]);
@@ -364,6 +389,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         'evidence_refs',
         'qualifiers',
         'reasoning',
+        'pedigree',
       ]);
       for (const k of Object.keys(v.patch)) {
         if (!ALLOWED_PATCH.has(k)) {
@@ -507,6 +533,15 @@ export const updatePersonRelationsOperation: OperationDefinition<
         }
         patch.reasoning = p.reasoning;
       }
+      if (p.pedigree !== undefined) {
+        if (!isPedigree(p.pedigree)) {
+          return validationProblem(
+            requestId,
+            `update_person_relations.update.patch.pedigree must be one of ${PEDIGREE_VALUES.join(', ')}`,
+          );
+        }
+        patch.pedigree = p.pedigree;
+      }
       if (Object.keys(patch).length === 0) {
         return validationProblem(
           requestId,
@@ -602,6 +637,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         ...(args.evidence_refs ? { evidence_refs: [...args.evidence_refs] } : {}),
         ...(args.qualifiers ? { qualifiers: { ...args.qualifiers } } : {}),
         ...(args.reasoning ? { reasoning: args.reasoning } : {}),
+        ...(args.pedigree ? { pedigree: args.pedigree } : {}),
         created_by: payload.proposed_by,
         created_at: payload.proposed_at,
       };
@@ -623,6 +659,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
             ...(args.evidence_refs ? { evidence_refs: [...args.evidence_refs] } : {}),
             ...(args.qualifiers ? { qualifiers: { ...args.qualifiers } } : {}),
             ...(args.reasoning ? { reasoning: args.reasoning } : {}),
+            ...(args.pedigree ? { pedigree: args.pedigree } : {}),
             created_by: payload.proposed_by,
             created_at: payload.proposed_at,
           },
@@ -672,6 +709,9 @@ export const updatePersonRelationsOperation: OperationDefinition<
                   : {}),
                 ...((next.reasoning as string | undefined)
                   ? { reasoning: next.reasoning }
+                  : {}),
+                ...((next.pedigree as string | undefined) && PEDIGREE_KINDS.has(newReverseKind)
+                  ? { pedigree: next.pedigree }
                   : {}),
               },
             });

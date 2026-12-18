@@ -1,0 +1,50 @@
+/* =========================================================
+   Tree explorer v4 — design-kit primitives the reference page relies on.
+
+   The reference prototype (design/ui_kits/web/tree-v4.html) loads the web
+   kit's `app.css` for its <Button>, <IconButton> and toast. That file also
+   carries global resets (`*`, `html`, `body`, `button`) that would leak into
+   the MUI pages of the app, so the rules the explorer uses are copied here
+   VERBATIM from design/ui_kits/web/app.css and scoped to `.x4-shell`.
+
+   `btn-sm` is used by the prototype but defined in no stylesheet in the
+   repository; the small size below is the only rule here that is not a copy.
+   ========================================================= */
+
+.x4-shell, .x4-shell *, .x4-shell *::before, .x4-shell *::after { box-sizing: border-box; }
+.x4-shell button { font-family: var(--font-sans); }
+.x4-shell a { color: var(--accent); text-decoration: none; }
+
+/* ----- BUTTONS (app.css) ----- */
+.x4-shell .btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 22px;
+  height: 40px; border-radius: 999px; border: 0; cursor: pointer;
+  font-weight: 500; font-size: 14px; transition: all var(--dur-short) var(--ease-standard);
+}
+.x4-shell .btn .material-symbols-rounded { font-size: 18px; }
+.x4-shell .btn-filled { background: var(--primary-40); color: #fff; }
+.x4-shell .btn-filled:hover { background: var(--primary-30); box-shadow: var(--elev-1); }
+.x4-shell .btn-tonal { background: var(--primary-90); color: var(--primary-10); }
+.x4-shell .btn-tonal:hover { background: var(--primary-80); }
+.x4-shell .btn-outlined { background: transparent; color: var(--primary-30); border: 1px solid var(--primary-70); }
+.x4-shell .btn-outlined:hover { background: var(--primary-95); }
+.x4-shell .btn-text { background: transparent; color: var(--primary-30); padding: 0 12px; }
+.x4-shell .btn-text:hover { background: var(--primary-95); }
+.x4-shell .btn.is-disabled, .x4-shell .btn:disabled { background: var(--neutral-90); color: var(--fg-4); cursor: not-allowed; box-shadow: none; }
+
+/* Small size (not in app.css; see header). */
+.x4-shell .btn-sm { height: 32px; padding: 0 14px; gap: 6px; font-size: 13px; }
+.x4-shell .btn-sm.btn-text { padding: 0 10px; }
+.x4-shell .btn-sm .material-symbols-rounded { font-size: 16px; }
+
+/* ----- ICON BUTTON (app.css) ----- */
+.x4-shell .ib { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--fg-1); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background var(--dur-short) var(--ease-standard); }
+.x4-shell .ib:hover { background: var(--neutral-94); }
+
+/* ----- TOAST (app.css) ----- */
+.x4-shell .toast { background: var(--neutral-10); color: var(--neutral-99); padding: 10px 12px 10px 14px; border-radius: 12px; display: inline-flex; align-items: center; gap: 12px; box-shadow: var(--elev-4); font-size: 13px; }
+.x4-shell .toast-icon { font-size: 18px !important; opacity: 0.7; }
+
+/* ----- App-only states (not in the prototype: real data loads asynchronously) ----- */
+.x4-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); color: var(--fg-2); font-size: 14px; text-align: center; padding: var(--space-6); }
+.x4-empty-t { font-family: var(--font-display); font-size: 26px; color: var(--fg-1); }

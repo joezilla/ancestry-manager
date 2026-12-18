@@ -62,6 +62,8 @@ export interface UseEditRelationsStateResult {
 }
 
 const DEFAULT_DRAFT_SURETY: Surety = 'medium';
+/** Story 18.1 — the relation kinds a pedigree (birth/adoptive/candidate) applies to. */
+const PEDIGREE_KINDS: ReadonlySet<string> = new Set(['parent', 'child']);
 
 function useDraftIdMinter(): () => string {
   const ref = useRef(0);
@@ -134,6 +136,7 @@ export function useEditRelationsState(
             surety: DEFAULT_DRAFT_SURETY,
             qualifiers: {},
             reasoning: '',
+            pedigree: 'birth',
             evidence_refs: [],
             autoMirror: true,
           },
@@ -208,6 +211,8 @@ export function useEditRelationsState(
         auto_mirror: v.autoMirror,
         ...(Object.keys(v.qualifiers).length > 0 ? { qualifiers: v.qualifiers } : {}),
         ...(v.reasoning.trim().length > 0 ? { reasoning: v.reasoning } : {}),
+        // Story 18.1 — only parent/child links carry a pedigree; birth is the default.
+        ...(PEDIGREE_KINDS.has(v.kind) && v.pedigree !== 'birth' ? { pedigree: v.pedigree } : {}),
       };
       const draftId = card.draftId;
       const cardKind = v.kind;
@@ -385,6 +390,7 @@ function buildInitialPageState(
       surety: rel.surety as Surety,
       qualifiers: { ...(rel.qualifiers ?? {}) },
       reasoning: rel.reasoning ?? '',
+      pedigree: rel.pedigree ?? 'birth',
       evidence_refs: rel.evidence_refs ? [...rel.evidence_refs] : [],
       autoMirror: true,
     };
@@ -475,7 +481,8 @@ function mapOriginalsByKey(snapshot: PageState): Map<
   return m;
 }
 
-function diffRelationValues(
+/** Exported for tests. */
+export function diffRelationValues(
   original: RelationEditValues,
   current: RelationEditValues,
 ): UpdatePersonRelationsUpdateArgs['patch'] | null {
@@ -486,6 +493,8 @@ function diffRelationValues(
   if (original.kind !== current.kind) patch.kind = current.kind;
   if (original.surety !== current.surety) patch.surety = current.surety;
   if (original.reasoning !== current.reasoning) patch.reasoning = current.reasoning;
+  // Story 18.1 — pedigree applies to parent/child links only.
+  if (original.pedigree !== current.pedigree && PEDIGREE_KINDS.has(current.kind)) patch.pedigree = current.pedigree;
   if (JSON.stringify(original.qualifiers) !== JSON.stringify(current.qualifiers)) {
     patch.qualifiers = current.qualifiers;
   }

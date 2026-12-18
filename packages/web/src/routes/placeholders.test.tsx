@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import Tree from './tree';
 import Import from './import';
 import ImportReportsDetail from './import-reports-detail';
 import Backup from './backup';
@@ -21,10 +20,7 @@ import Settings from './settings';
  */
 
 describe('Story 3.5.5 placeholder routes', () => {
-  it('renders Tree placeholder', () => {
-    render(<Tree />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Tree' })).toBeDefined();
-  });
+  // Epic 18 — /tree is no longer a placeholder: see features/tree/TreeExplorer.test.tsx.
 
   it('renders Import placeholder', () => {
     render(<Import />);

@@ -20,6 +20,11 @@ export default defineConfig({
       // design system). The web SPA imports it via this alias so we don't
       // duplicate the file under packages/web. Mirrored in vitest.config.ts.
       { find: '@rootline/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
+      // Epic 18 — tree explorer v4. The stylesheet and logo are aliased from
+      // `design/` (never copied) so the design kit stays the single source of
+      // truth for the page the reference prototype defines.
+      { find: '@rootline/tree-v4-css', replacement: path.resolve(__dirname, '../../design/ui_kits/web/tree-v4.css') },
+      { find: '@rootline/assets', replacement: path.resolve(__dirname, '../../design/assets') },
     ],
   },
   server: {

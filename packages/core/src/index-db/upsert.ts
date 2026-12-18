@@ -269,7 +269,11 @@ function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
   // The fallthrough is gated on `type === 'smart_group'` (P8 review patch) so
   // a stray `name` field on a non-SG entity does NOT silently change its
   // indexed display name.
-  if (type === 'smart_group' && typeof (fm as Record<string, unknown>)['name'] === 'string') {
+  // Story 18.1 — Saved Views carry `name` the same way.
+  if (
+    (type === 'smart_group' || type === 'saved_view') &&
+    typeof (fm as Record<string, unknown>)['name'] === 'string'
+  ) {
     return (fm as Record<string, unknown>)['name'] as string;
   }
   return null;

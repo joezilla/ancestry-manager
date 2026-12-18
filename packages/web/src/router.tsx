@@ -21,6 +21,7 @@ import SmartGroupsDetailRoute from './routes/smart-groups-detail';
 import CategoriesRoute from './routes/categories';
 import CategoriesBrowseRoute from './routes/categories-browse';
 import NotFound from './routes/not-found';
+import Tree from './routes/tree';
 
 /**
  * Single source of truth for the SPA's route tree.
@@ -31,6 +32,9 @@ import NotFound from './routes/not-found';
  * only place route paths are listed.
  */
 const ROUTES: RouteObject[] = [
+  // Epic 18 — the tree explorer is a full-window page with its own top bar and
+  // side panel, so it sits outside AppShell (see routes/tree.tsx).
+  { path: 'tree', element: <Tree /> },
   {
     element: <AppShell />,
     children: [

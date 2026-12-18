@@ -62,6 +62,8 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   smart_group: 'smart-group.schema.json',
   /** Story 13.1: first-class Attachment entity. */
   attachment: 'attachment.schema.json',
+  /** Story 18.1: saved tree-explorer view. */
+  saved_view: 'saved-view.schema.json',
 };
 
 /**

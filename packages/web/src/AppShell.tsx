@@ -21,6 +21,7 @@ import {
 import { useTheme } from '@mui/material/styles';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import PeopleIcon from '@mui/icons-material/People';
+import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import FolderIcon from '@mui/icons-material/Folder';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import InboxIcon from '@mui/icons-material/Inbox';
@@ -38,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: <DashboardIcon /> },
   { label: 'People', to: '/people', icon: <PeopleIcon /> },
+  { label: 'Tree', to: '/tree', icon: <AccountTreeIcon /> },
   { label: 'Sources', to: '/sources', icon: <FolderIcon /> },
   { label: 'Artifacts', to: '/artifacts', icon: <Inventory2Icon /> },
   { label: 'Inbox', to: '/inbox', icon: <InboxIcon /> },

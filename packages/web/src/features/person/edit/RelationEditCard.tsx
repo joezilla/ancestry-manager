@@ -3,10 +3,13 @@ import {
   Box,
   IconButton,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
 import type { RelationKind, Surety } from '../../../api/entities';
+import type { RelationPedigree } from '../types';
 import {
   Icon,
   PersonPicker,
@@ -57,6 +60,8 @@ export interface RelationEditValues {
   surety: Surety;
   qualifiers: RelationQualifiersValue;
   reasoning: string;
+  /** Story 18.1 — meaningful for parent/child relations only. */
+  pedigree: RelationPedigree;
   evidence_refs: string[];
   autoMirror: boolean;
 }
@@ -267,6 +272,39 @@ export function RelationEditCard({
             }
           />
         </Box>
+
+        {/* Story 18.1 — pedigree of a parent/child link (drives the tree explorer's
+            birth / adoptive / candidate line styles and parent-set picker). */}
+        {(v.kind === 'parent' || v.kind === 'child') && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+            <Typography
+              variant="caption"
+              id={`relation-edit-card-${cardLabel}-pedigree-label`}
+              sx={{ fontWeight: 600, color: 'var(--fg-2)', letterSpacing: '0.04em' }}
+            >
+              Link type
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={v.pedigree}
+              onChange={(_e, next: RelationPedigree | null) => {
+                if (next) patch({ pedigree: next });
+              }}
+              aria-labelledby={`relation-edit-card-${cardLabel}-pedigree-label`}
+            >
+              <ToggleButton value="birth">Birth</ToggleButton>
+              <ToggleButton value="adoptive">Adoptive</ToggleButton>
+              <ToggleButton value="candidate">Candidate</ToggleButton>
+            </ToggleButtonGroup>
+            {v.pedigree === 'candidate' && (
+              <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
+                A hypothesis still being tested. Put the evidence for it in Reasoning; the tree shows it as
+                this parent set's note.
+              </Typography>
+            )}
+          </Box>
+        )}
 
         {/* QualifierEditor block */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>

@@ -1,22 +1,21 @@
-import { Typography } from '@mui/material';
+import { ErrorBoundary } from '../ui';
+import { TreeExplorer } from '../features/tree/TreeExplorer';
 
 /**
- * Story 3.5.5 placeholder. The full pedigree tree canvas (pan / zoom,
- * focused-person amber halo, selected-branch primary-green selection) is a
- * future v0.5 / v1.0 story — likely a dedicated tree-canvas story branching
- * off Epic 6 (Inbox / capture) or a standalone story.
+ * Epic 18 — `/tree`: the tree explorer v4 (TREE_VIEW_V4_SPEC).
+ *
+ * A full-window page outside AppShell, like the reference prototype: it has
+ * its own top bar (brand link back to the app, search, save actions) and its
+ * own side panel (saved views, notes, legend), so nesting it inside the app's
+ * AppBar + navigation drawer would stack two of each.
+ *
+ * Query params: `?person=P-…` starts a view from that person;
+ * `?view=TV-…` opens a saved view. With neither, the most recent saved view opens.
  */
 export default function Tree() {
   return (
-    <>
-      <Typography variant="h4" component="h2" gutterBottom>
-        Tree
-      </Typography>
-      <Typography variant="body2" color="text.secondary">
-        Placeholder for the pedigree tree canvas — pan / zoom, focused-person
-        amber halo, selected-branch selection state. Full implementation arrives
-        in a future v0.5 story.
-      </Typography>
-    </>
+    <ErrorBoundary>
+      <TreeExplorer />
+    </ErrorBoundary>
   );
 }

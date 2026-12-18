@@ -25,6 +25,9 @@ export type DateValue =
   | { precision: 'after'; value: string; surety: Surety }
   | { precision: 'between'; from: string; to: string; surety: Surety };
 
+/** Story 18.1 — nature of a parent/child link (birth when absent). */
+export type RelationPedigree = 'birth' | 'adoptive' | 'candidate';
+
 export interface Conclusion {
   id: string;
   fact: string;
@@ -381,6 +384,8 @@ export interface PersonFrontmatter {
     surety: Surety;
     qualifiers?: { start_time?: string; end_time?: string; end_reason?: string };
     reasoning?: string;
+    /** Story 18.1 — nature of a parent/child link. Absent = birth. */
+    pedigree?: RelationPedigree;
     /** Story 12.6 review P7 — per-relation provenance. */
     created_by?: {
       kind: 'human' | 'agent';
