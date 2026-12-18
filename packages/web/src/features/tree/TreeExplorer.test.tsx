@@ -3,7 +3,7 @@
  * prototype's sample data (the same cases the design was tuned on).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from './__fixtures__/sample-data';
@@ -18,6 +18,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 let savedViews: SavedViewDto[] = [];
+let firstPerson: string | null = 'p-mo';
 let calls: Array<{ method: string; url: string; body: unknown }> = [];
 
 const kelleher: SavedViewDto = {
@@ -37,7 +38,9 @@ const kelleher: SavedViewDto = {
 
 beforeEach(() => {
   savedViews = [kelleher];
+  firstPerson = 'p-mo';
   calls = [];
+  window.localStorage.clear();
   globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -69,7 +72,15 @@ beforeEach(() => {
       savedViews = savedViews.map((s) => (s.id === id ? { ...s, view: b.view, notes: b.notes, saved_at: '2026-12-18T11:00:00Z' } : s));
       return Promise.resolve(json({ saved_view: savedViews.find((s) => s.id === id), commit_sha: 'def', replayed: false }));
     }
-    if (url.startsWith('/api/search')) return Promise.resolve(json({ hits: [] }));
+    if (url.startsWith('/api/query?type=person&order_by=id&limit=1')) {
+      return Promise.resolve(json({ rows: firstPerson ? [{ id: firstPerson, display_name: 'x' }] : [], total: firstPerson ? 1 : 0 }));
+    }
+    if (url.startsWith('/api/search')) {
+      const text = new URL(url, 'http://x').searchParams.get('text') ?? '';
+      // Server-side hit for someone not on screen (by surname), like the real FTS.
+      const hits = text.toLowerCase().startsWith('lync') ? [{ id: 'cw-hl', type: 'person', displayName: 'Lynch, Honora', snippet: '', rank: -1 }] : [];
+      return Promise.resolve(json({ hits }));
+    }
     return Promise.resolve(json({ type: 'about:blank', title: 'Not found', status: 404, detail: url }, 404));
   });
 });
@@ -88,8 +99,23 @@ function renderAt(path: string) {
 const card = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name},`) });
 
 describe('TreeExplorer', () => {
-  it('opens the most recent saved view: center card, its people, and "new since saved"', async () => {
+  it('with nobody selected, opens on the tree\'s home person (the archive\'s first person)', async () => {
     renderAt('/tree');
+    expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan, 1894 – 1972, center$/ })).toBeDefined();
+    expect(screen.getByText('Unsaved view')).toBeDefined();
+    // Saved views stay available in the panel.
+    expect(screen.getByText('Kelleher of Cork and Boston')).toBeDefined();
+  });
+
+  it('the "you" lineage anchor, when set in this browser, wins over the first person', async () => {
+    window.localStorage.setItem('ancestry-manager:lineage-anchor', 'gp-dw');
+    renderAt('/tree');
+    expect(await screen.findByRole('button', { name: /^Daniel Walsh,.*center$/ })).toBeDefined();
+    expect(calls.some((c) => c.url.startsWith('/api/query'))).toBe(false);
+  });
+
+  it('?view= opens a saved view: center card, its people, and "new since saved"', async () => {
+    renderAt(`/tree?view=${kelleher.id}`);
     expect(await screen.findByRole('button', { name: /^John Kelleher, 1859 – 1928, center$/ })).toBeDefined();
     for (const n of ['Margaret Murphy', 'SeondWife Jones', 'James Kelleher', 'Bartholomew Kelleher', 'Unknown partner']) expect(card(n)).toBeDefined();
     expect(screen.getByText('Saved view')).toBeDefined();
@@ -185,7 +211,7 @@ describe('TreeExplorer', () => {
   });
 
   it('editing a saved view shows "Edited" and "Update view" PATCHes it', async () => {
-    renderAt('/tree');
+    renderAt(`/tree?view=${kelleher.id}`);
     await screen.findByRole('button', { name: /^John Kelleher,.*center$/ });
     expect(screen.queryByText('Edited')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show children of Bartholomew Kelleher' }));
@@ -216,11 +242,54 @@ describe('TreeExplorer', () => {
     expect(await screen.findByText("Started from John O'Donovan")).toBeDefined();
   });
 
-  it('shows a start prompt when there are no saved views', async () => {
+  it('shows a start prompt when the archive has no people yet', async () => {
     savedViews = [];
+    firstPerson = null;
     renderAt('/tree');
     expect(await screen.findByText('Start from someone')).toBeDefined();
     await act(async () => {});
     expect(calls.some((c) => c.url === '/api/tree_neighborhood')).toBe(false);
+  });
+
+  describe('search', () => {
+    async function ready() {
+      renderAt('/tree?person=p-mo');
+      await screen.findByRole('button', { name: /center$/ });
+      return screen.getByRole('combobox', { name: 'Find a person, place or year' });
+    }
+
+    it('keeps focus in the box while a result is clicked (Safari/Firefox do not focus buttons)', async () => {
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'Walsh' } });
+      const list = await screen.findByRole('listbox');
+      const down = createEvent.mouseDown(list);
+      fireEvent(list, down);
+      expect(down.defaultPrevented).toBe(true);
+    });
+
+    it('arrow keys choose a result and Enter starts from it', async () => {
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'Kelleher' } });
+      await screen.findByRole('listbox');
+      const options = screen.getAllByRole('option');
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(screen.getAllByRole('option')[1]!.getAttribute('aria-selected')).toBe('true');
+      const second = options[1]!.textContent!.replace(/\d.*$/, '').trim();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(await screen.findByRole('button', { name: new RegExp(`^${second},.*center$`) })).toBeDefined();
+    });
+
+    it('Enter before the server answers picks the first result when it arrives', async () => {
+      const box = await ready();
+      fireEvent.change(box, { target: { value: 'Lynch' } }); // only the server knows Honora (not loaded)
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(await screen.findByRole('button', { name: /^Honora Lynch,.*center$/ })).toBeDefined();
+    });
+  });
+
+  it('lists server results given-name first, like loaded people', async () => {
+    const { givenFirst } = await import('./parts');
+    expect(givenFirst('Brandt, Peter (1935–2001)')).toBe('Peter Brandt');
+    expect(givenFirst('Plain Name')).toBe('Plain Name');
   });
 });

@@ -38,7 +38,7 @@ import {
 import { edges as buildEdges, layout, sides as handleSides, V4, type Positions } from './layout';
 import { Handle, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
 import { Button } from './primitives';
-import { sameView, useSavedViews, useTreeGraph } from './use-tree-data';
+import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 
 const ago = (iso: string) => {
   try {
@@ -77,8 +77,10 @@ export function TreeExplorer() {
   const data = useTreeGraph(neededIds);
   const ix = data.ix;
 
-  /* ---------- opening: ?person=, ?view=, else the most recent saved view ---------- */
+  /* ---------- opening: ?person=, ?view=, else the tree's home person ---------- */
   const initialised = useRef(false);
+  const [initDone, setInitDone] = useState(false); // drives the empty state without a flash
+  const home = useHomePerson(!params.get('person'));
   const openView = useCallback((s: SavedView) => {
     prevX.current = null;
     setActiveId(s.id);
@@ -88,14 +90,17 @@ export function TreeExplorer() {
     setScrollKey((k) => k + 1);
   }, []);
   useEffect(() => {
-    if (initialised.current || saved.isLoading) return;
+    if (initialised.current || saved.isLoading || home.isLoading) return;
     initialised.current = true;
     const person = params.get('person'), viewId = params.get('view');
     const fromUrl = viewId ? saved.views.find((s) => s.id === viewId) : undefined;
     if (person) setPendingStart({ id: person, announce: false });
     else if (fromUrl) openView(fromUrl);
-    else if (saved.views[0]) openView(saved.views[0]);
-  }, [saved.isLoading, saved.views, params, openView]);
+    // Nobody selected: open on the tree's central person (the "you" anchor, or
+    // the archive's first person: the GEDCOM home person). Saved views stay in the panel.
+    else if (home.homeId) setPendingStart({ id: home.homeId, announce: false });
+    setInitDone(true);
+  }, [saved.isLoading, saved.views, home.isLoading, home.homeId, params, openView]);
 
   // A start that waits for the person's relatives to load (search jump, ?person=).
   useEffect(() => {
@@ -408,7 +413,7 @@ export function TreeExplorer() {
 
   let emptyState: React.ReactNode = null;
   if (!view && !pendingStart) {
-    emptyState = saved.isLoading ? null : (
+    emptyState = !initDone ? null : (
       <div className="x4-empty">
         <span className="x4-empty-t">Start from someone</span>
         <span>Find a person above to grow a research view around them.</span>

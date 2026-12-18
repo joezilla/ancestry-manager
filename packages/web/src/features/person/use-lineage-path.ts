@@ -57,6 +57,11 @@ interface UseLineagePathResult {
   isLoading: boolean;
 }
 
+/** The "you" anchor person, if one is configured in this browser. Also used by the tree explorer (Epic 18). */
+export function readLineageAnchor(): string | null {
+  return readAnchor();
+}
+
 function readAnchor(): string | null {
   if (typeof window === 'undefined') return null;
   try {

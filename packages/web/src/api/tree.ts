@@ -39,6 +39,15 @@ interface SavedViewWrite {
   replayed: boolean;
 }
 
+/**
+ * The archive's first Person by id. Ids are time-ordered ULIDs and a GEDCOM
+ * import creates people in file order, so for an imported tree this is the
+ * first INDI record, which is the home person in an Ancestry export.
+ */
+export function fetchFirstPerson(opts?: ApiOptions): Promise<ApiResult<{ rows: Array<{ id: string; display_name: string | null }> }>> {
+  return apiGet<{ rows: Array<{ id: string; display_name: string | null }> }>('/api/query?type=person&order_by=id&limit=1', opts);
+}
+
 export function listSavedViews(opts?: ApiOptions): Promise<ApiResult<{ rows: SavedViewDto[] }>> {
   return apiGet<{ rows: SavedViewDto[] }>('/api/saved_views', opts);
 }

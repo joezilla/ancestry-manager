@@ -1941,7 +1941,7 @@ So that I can work in the view the design describes.
 
 **Acceptance Criteria:**
 
-**Given** `/tree` (full-window, outside the app shell; `?person=` starts from a person, `?view=` opens a saved view)
+**Given** `/tree` (full-window, outside the app shell; `?person=` starts from a person, `?view=` opens a saved view; with neither it opens on the tree's central person — the "you" lineage anchor, else the archive's first person, i.e. the GEDCOM home person)
 **When** I use it
 **Then** cards, reveal handles (with counts, "N sets", candidate/adoptive styling), click/double-click/Enter, quick view (Right-click/Space/Shift+F10), the arrow-key compass, card drag-to-pin, canvas pan, Ctrl/⌘-scroll zoom (40–140%), search (name/place/year plus server full-text search), tidy layout and reduced-motion behave as spec §7 describes
 **And** markup and styles come from the design kit (`tree-v4.css` aliased from `design/`, never copied)

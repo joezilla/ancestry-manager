@@ -298,28 +298,40 @@ export function matchesQuery(p: TreePerson, q: string): boolean {
     `${p.given} ${p.surname} ${p.maiden || ''} ${p.birth || ''} ${p.birthPlace || ''}`.toLowerCase().includes(q.trim().toLowerCase())
   );
 }
+/** "Brandt, Peter (1935–…)" -> "Peter Brandt", matching how loaded people are listed. */
+export function givenFirst(displayName: string): string {
+  const name = displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const i = name.indexOf(',');
+  return i > 0 ? `${name.slice(i + 1).trim()} ${name.slice(0, i).trim()}`.trim() : name;
+}
+
 export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (id: string) => void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
-  const [remote, setRemote] = useState<Hit[]>([]);
+  const [active, setActive] = useState(0);
+  const [remote, setRemote] = useState<{ term: string; hits: Hit[] } | null>(null);
+  // Enter pressed before results arrived: pick the first one as soon as they do.
+  const [pickWhenReady, setPickWhenReady] = useState(false);
   const term = q.trim();
   useEffect(() => {
     if (term.length < 2) {
-      setRemote([]);
+      setRemote(null);
       return;
     }
     const ctl = new AbortController();
     const t = setTimeout(() => {
       searchEntities({ text: term, limit: 12 }, { signal: ctl.signal })
         .then((r) =>
-          setRemote(
-            r.data.hits
+          setRemote({
+            term,
+            hits: r.data.hits
               .filter((h) => h.type === 'person')
-              .map((h) => ({ id: h.id, name: (h.displayName ?? h.id).replace(/\s*\([^)]*\)\s*$/, ''), years: '' })),
-          ),
+              .map((h) => ({ id: h.id, name: givenFirst(h.displayName ?? h.id), years: '' })),
+          }),
         )
         .catch(() => {
           /* search is best-effort; local matches still show */
+          setRemote({ term, hits: [] });
         });
     }, 200);
     return () => {
@@ -329,12 +341,23 @@ export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (
   }, [term]);
   const local: Hit[] = term.length < 2 ? [] : people.filter((p) => matchesQuery(p, term)).map((p) => ({ id: p.id, name: displayName(p), years: displayYears(p) }));
   const seen = new Set(local.map((h) => h.id));
-  const hits = [...local, ...remote.filter((h) => !seen.has(h.id))].slice(0, 6);
+  const remoteHits = remote && remote.term === term ? remote.hits : [];
+  const hits = [...local, ...remoteHits.filter((h) => !seen.has(h.id))].slice(0, 6);
+  const settled = term.length >= 2 && remote?.term === term;
   const pick = (id: string) => {
     onPick(id);
     setQ('');
     setOpen(false);
+    setActive(0);
+    setPickWhenReady(false);
   };
+  useEffect(() => {
+    if (!pickWhenReady) return;
+    if (hits[0]) pick(hits[0].id);
+    else if (settled) setPickWhenReady(false); // nothing found
+  });
+  const shown = open && hits.length > 0;
+  const activeIdx = Math.min(active, Math.max(0, hits.length - 1));
   return (
     <div
       className="x4-search"
@@ -342,25 +365,59 @@ export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
       }}
     >
-      <span className="material-symbols-rounded">search</span>
+      <span className="material-symbols-rounded" aria-hidden="true">
+        search
+      </span>
       <input
         value={q}
         placeholder="Find a person, place or year"
         aria-label="Find a person, place or year"
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls="x4-search-list"
+        aria-autocomplete="list"
+        {...(shown ? { 'aria-activedescendant': `x4-search-opt-${activeIdx}` } : {})}
         onChange={(e) => {
           setQ(e.target.value);
           setOpen(true);
+          setActive(0);
+          setPickWhenReady(false);
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && hits[0]) pick(hits[0].id);
-          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'ArrowDown' && hits.length) {
+            e.preventDefault();
+            setOpen(true);
+            setActive((activeIdx + 1) % hits.length);
+          } else if (e.key === 'ArrowUp' && hits.length) {
+            e.preventDefault();
+            setActive((activeIdx - 1 + hits.length) % hits.length);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const h = hits[activeIdx];
+            if (h) pick(h.id);
+            else if (term.length >= 2 && !settled) setPickWhenReady(true);
+          } else if (e.key === 'Escape') setOpen(false);
         }}
       />
-      {open && hits.length > 0 && (
-        <div className="x4-search-list" role="listbox">
-          {hits.map((h) => (
-            <button key={h.id} type="button" role="option" aria-selected={false} className="x4-search-i" onClick={() => pick(h.id)}>
+      {shown && (
+        // preventDefault on mousedown keeps focus in the input, so the list isn't
+        // closed by the input's blur before the click lands (Safari and Firefox
+        // don't focus buttons on click, so relatedTarget would be null).
+        <div className="x4-search-list" role="listbox" id="x4-search-list" onMouseDown={(e) => e.preventDefault()}>
+          {hits.map((h, i) => (
+            <button
+              key={h.id}
+              id={`x4-search-opt-${i}`}
+              type="button"
+              role="option"
+              aria-selected={i === activeIdx}
+              tabIndex={-1}
+              className="x4-search-i"
+              style={i === activeIdx ? { background: 'var(--surface-variant)' } : undefined}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => pick(h.id)}
+            >
               <span>{h.name}</span>
               <span className="x4-search-y mono">{h.years}</span>
             </button>

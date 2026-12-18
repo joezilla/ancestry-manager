@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 import {
   createSavedView,
   deleteSavedView,
+  fetchFirstPerson,
   fetchTreeNeighborhood,
   listSavedViews,
   updateSavedView,
@@ -20,11 +21,31 @@ import {
   type ViewStateDto,
 } from '../../api/tree';
 import { buildIndex, type SavedView, type TreeIndex, type View } from './model';
+import { readLineageAnchor } from '../person/use-lineage-path';
 
 export const TREE_QUERY_KEYS = {
   neighborhood: (ids: string[]) => ['tree', 'neighborhood', ids] as const,
   savedViews: ['tree', 'saved-views'] as const,
+  home: ['tree', 'home-person'] as const,
 };
+
+/**
+ * The tree's central person, used when /tree opens with nobody selected:
+ * the "you" anchor if this browser has one, otherwise the archive's first
+ * person (the GEDCOM home person for an imported tree). `null` when the
+ * archive has no people.
+ */
+export function useHomePerson(enabled: boolean): { homeId: string | null; isLoading: boolean } {
+  const anchor = readLineageAnchor();
+  const q = useQuery({
+    queryKey: TREE_QUERY_KEYS.home,
+    queryFn: async ({ signal }) => (await fetchFirstPerson({ signal })).data.rows[0]?.id ?? null,
+    enabled: enabled && !anchor,
+    staleTime: Infinity,
+  });
+  if (anchor) return { homeId: anchor, isLoading: false };
+  return { homeId: q.data ?? null, isLoading: enabled && q.isLoading };
+}
 
 const EMPTY_INDEX = buildIndex([], [], []);
 

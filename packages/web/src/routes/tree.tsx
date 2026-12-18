@@ -10,7 +10,9 @@ import { TreeExplorer } from '../features/tree/TreeExplorer';
  * AppBar + navigation drawer would stack two of each.
  *
  * Query params: `?person=P-…` starts a view from that person;
- * `?view=TV-…` opens a saved view. With neither, the most recent saved view opens.
+ * `?view=TV-…` opens a saved view. With neither, it opens on the tree's central
+ * person: the "you" lineage anchor if set, else the archive's first person (the
+ * GEDCOM home person).
  */
 export default function Tree() {
   return (

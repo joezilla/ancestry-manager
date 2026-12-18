@@ -24,6 +24,12 @@ Implemented directly from `design/ui_kits/web/TREE_VIEW_V4_SPEC.md` at the user'
 - Real-data differences from the prototype: graph loads async (handles appear once a person's relatives are loaded; previous graph kept while widening); search also queries server FTS; a jump to an unloaded person waits for their neighborhood; "Open profile" links to `/people/:id`; icon ligatures are aria-hidden so button names read correctly.
 - Browser smoke test on a generated demo repo (prototype sample families as real Person files): render, quick-view parent-set switch, save → git commit, reopen; no console errors.
 
+### Follow-up fixes (2026-12-18, user feedback)
+
+- Opening with nobody selected now starts from the tree's central person (lineage anchor, else first person by id: the GEDCOM home person) instead of the most recent saved view.
+- Search: picking a result did nothing in Safari/Firefox (they don't focus buttons on click, so the input's blur closed the list before the click landed): the list now prevents mousedown default. Added arrow-key selection (combobox/listbox ARIA), Enter before server results arrive picks the first result when they do, and server hits are shown given-name first.
+- Note for local testing: the running server registers static-file routes at start-up (`@fastify/static`, `wildcard: false`), so after rebuilding the web bundle the server must be restarted or the new hashed assets 404 (blank page).
+
 ## Dev Agent Record
 
 ### Agent Model Used
