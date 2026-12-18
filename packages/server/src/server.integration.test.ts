@@ -210,9 +210,18 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     });
     expect(badReject.statusCode).toBe(400);
 
-    // And the MCP surface still has exactly 26 tools (Story 12.4 adds 5 Person-editing ops).
+    // And the bulk operations are absent from the MCP surface. This is the
+    // actual AC16 invariant — assert it directly rather than leaning on the
+    // tool count below.
     const mcpTools = await client.listTools();
-    expect(mcpTools.tools).toHaveLength(26);
+    const mcpNames = mcpTools.tools.map((t) => t.name);
+    expect(mcpNames).not.toContain('bulk_approve_staged_writes');
+    expect(mcpNames).not.toContain('bulk_reject_staged_writes');
+
+    // Canary against accidental growth of the MCP surface: 27 tools
+    // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
+    // create_attachment).
+    expect(mcpTools.tools).toHaveLength(27);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {
