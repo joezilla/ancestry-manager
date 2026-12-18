@@ -28,7 +28,6 @@
     "@ancestry-manager/schema": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "argon2": "^0.40.3",
     "better-sqlite3": "^11.10.0",
     "gray-matter": "^4.0.3",
     "ulid": "^2.4.0"
