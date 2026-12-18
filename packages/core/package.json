@@ -13,7 +13,10 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "src/index-db/schema.sql"],
+  "files": [
+    "dist",
+    "src/index-db/schema.sql"
+  ],
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
@@ -23,14 +26,14 @@
   },
   "dependencies": {
     "@ancestry-manager/schema": "workspace:*",
-    "ajv": "^8.17.0",
-    "ajv-formats": "^3.0.0",
-    "argon2": "^0.40.0",
-    "better-sqlite3": "^11.0.0",
-    "gray-matter": "^4.0.0",
-    "ulid": "^2.3.0"
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "argon2": "^0.40.3",
+    "better-sqlite3": "^11.10.0",
+    "gray-matter": "^4.0.3",
+    "ulid": "^2.4.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.0"
+    "@types/better-sqlite3": "^7.6.13"
   }
 }

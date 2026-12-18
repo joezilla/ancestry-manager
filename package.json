@@ -26,13 +26,18 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@types/node": "^22.20.1",
-    "@typescript-eslint/eslint-plugin": "^8.66.0",
-    "@typescript-eslint/parser": "^8.66.0",
+    "@types/node": "^22.20.8",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^9.39.5",
-    "typescript-eslint": "^8.66.0",
-    "prettier": "^3.9.6",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^2.1.9"
+  },
+  "pnpm": {
+    "overrides": {
+      "@types/node": "^22.20.1"
+    }
   }
 }

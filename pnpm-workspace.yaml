@@ -2,13 +2,15 @@ packages:
   - 'packages/*'
   - 'scripts'
 
-# Pin @types/node to a single version across the whole tree.
-# @types/fluent-ffmpeg declares `@types/node: *`, which otherwise pulls in a
-# major-newer @types/node. Because packages/web does not declare @types/node
-# itself, pnpm then resolved vite's optional `@types/node` peer to that newer
-# version there, while vitest (hoisted at the root, which pins ^22.20.1)
-# resolved the same peer to 22.20.1. That produced two structurally
-# incompatible `vite` instances, and `@vitejs/plugin-react`'s Plugin type
-# stopped matching the one `vitest/config` expects (TS2769 in vitest.config.ts).
-overrides:
-  '@types/node': '^22.20.1'
+# NOTE: the @types/node override lives in root package.json under
+# `pnpm.overrides`. pnpm 9 ignores an `overrides:` key in this file (that
+# form is pnpm 10+), so putting it here silently does nothing.
+#
+# Why the override exists: @types/fluent-ffmpeg declares `@types/node: *`,
+# which otherwise pulls in a major-newer @types/node. Because packages/web
+# does not declare @types/node itself, pnpm then resolved vite's optional
+# `@types/node` peer to that newer version there, while vitest (hoisted at the
+# root) resolved the same peer to the pinned version. That produced two
+# structurally incompatible `vite` instances, and `@vitejs/plugin-react`'s
+# Plugin type stopped matching the one `vitest/config` expects (TS2769 in
+# vitest.config.ts).

@@ -41,3 +41,8 @@ const NO_OP: any = new Proxy(function noop() {}, {
 });
 
 export default NO_OP;
+
+// Named exports Annotorious imports directly (Rollup requires them to exist
+// at bundle time even though the code paths using them are never executed).
+// @annotorious/openseadragon >= 3.10 does `import OSD, { Point } from 'openseadragon'`.
+export const Point = NO_OP;
