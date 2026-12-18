@@ -3,11 +3,12 @@
 #
 # nvm is a shell FUNCTION, not a binary, so it has to be sourced before it can
 # be called — and it needs bash/zsh (the shebang matters; under /bin/sh nvm
-# breaks). `nvm use` with no argument reads .nvmrc, which pins Node 22, so the
+# breaks). `nvm use` with no argument reads .nvmrc, which pins Node 24 (LTS), so the
 # version lives in exactly one place.
 #
-# Node 22 is not optional: better-sqlite3 11.x has no prebuilt binary for and
-# will not compile against Node 25+, which fails the whole suite at runtime.
+# Use the pinned version: better-sqlite3 is a native module compiled against
+# one Node ABI. Switching Node versions without `pnpm rebuild better-sqlite3`
+# fails the whole suite at runtime with NODE_MODULE_VERSION errors.
 set -eo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"

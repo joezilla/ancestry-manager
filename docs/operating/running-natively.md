@@ -4,7 +4,7 @@ Notes for operators running the server + SPA directly on a workstation (not via 
 
 ## Required
 
-- **Node 20+** (Node 22 LTS recommended)
+- **Node 24 LTS** (pinned in `.nvmrc`; run `nvm use`)
 - **pnpm 9+** — install via `corepack enable && corepack prepare pnpm@9 --activate`
 - **git 2.40+** — the canonical store is a git working tree; older versions may not handle the structured commit-message body cleanly.
 
