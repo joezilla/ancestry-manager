@@ -27,7 +27,9 @@ describe('Icon', () => {
 
   it('applies fontVariationSettings when filled', () => {
     render(<Icon name="park" filled data-testid="i" />);
-    expect(screen.getByTestId('i').style.fontVariationSettings).toBe("'FILL' 1");
+    // CSSOM serializes CSS strings with double quotes (browsers and jsdom >= 31),
+    // regardless of the quote style the component wrote.
+    expect(screen.getByTestId('i').style.fontVariationSettings).toBe('"FILL" 1');
   });
 
   it('preserves extra className', () => {
