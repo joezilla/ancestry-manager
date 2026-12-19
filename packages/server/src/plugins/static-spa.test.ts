@@ -85,9 +85,19 @@ describe('static-spa plugin', () => {
 
     it('serves index.html at /', async () => {
       const response = await app.inject({ method: 'GET', url: '/' });
-      expect(response.statusCode).toBe(200);
+      expect(response.statusCode, response.body).toBe(200);
       expect(response.headers['content-type']).toContain('text/html');
       expect(response.body).toContain('<title>spa</title>');
+      // Never cached, so a refresh after a web rebuild loads the new bundles.
+      expect(response.headers['cache-control']).toBe('no-cache');
+    });
+
+    it('serves an asset created after startup (a web rebuild) without a restart', async () => {
+      const { writeFile } = await import('node:fs/promises');
+      const path = await import('node:path');
+      await writeFile(path.join(process.env.STATIC_SPA_ROOT as string, 'late-asset.js'), 'console.log(1)');
+      const response = await app.inject({ method: 'GET', url: '/late-asset.js' });
+      expect(response.statusCode).toBe(200);
     });
 
     it('serves a real static asset directly', async () => {

@@ -18,11 +18,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r typecheck",
-    "dev": "pnpm --filter @ancestry-manager/server dev",
+    "dev": "pnpm --parallel --filter @ancestry-manager/server --filter @ancestry-manager/web run dev:local",
     "start": "pnpm --filter @ancestry-manager/server start",
     "acceptance:path-a": "pnpm --filter @ancestry-manager/scripts run path-a",
     "acceptance:path-b-verify": "pnpm --filter @ancestry-manager/scripts run path-b-verify",
-    "acceptance:report": "pnpm --filter @ancestry-manager/scripts run acceptance-gate"
+    "acceptance:report": "pnpm --filter @ancestry-manager/scripts run acceptance-gate",
+    "dev:server": "pnpm --filter @ancestry-manager/server dev"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

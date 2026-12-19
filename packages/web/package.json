@@ -12,7 +12,8 @@
     "test": "vitest --run",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "clean": "rm -rf dist .vite *.tsbuildinfo"
+    "clean": "rm -rf dist .vite *.tsbuildinfo",
+    "dev:local": "vite build --watch"
   },
   "dependencies": {
     "@annotorious/react": "^3.10.1",

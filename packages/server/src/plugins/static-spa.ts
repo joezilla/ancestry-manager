@@ -66,8 +66,20 @@ export async function registerStaticSpaPlugin(app: FastifyInstance): Promise<voi
   await app.register(fastifyStatic, {
     root: distRoot,
     prefix: '/',
-    wildcard: false,
+    // `wildcard: true`: look files up on each request. With `false` the file
+    // list was fixed at startup, so after a web rebuild (new hashed asset
+    // names) the running server 404'd the new assets until restarted.
+    // Misses still reach the not-found handler below (SPA fallback / 404).
+    wildcard: true,
     index: 'index.html',
+  });
+
+  // index.html names the hashed bundles: never cache it, so a refresh after a
+  // rebuild loads the new app. Hashed assets keep the default caching.
+  app.addHook('onSend', async (_request, reply, payload) => {
+    const type = reply.getHeader('content-type');
+    if (typeof type === 'string' && type.startsWith('text/html')) reply.header('cache-control', 'no-cache');
+    return payload;
   });
 
   // Fallback: for any unmatched non-API GET to a path that doesn't look like
