@@ -323,10 +323,17 @@ export function registerAllTools(
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
-    const requestId =
-      typeof args._request_id === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(args._request_id)
-        ? (args._request_id as string)
-        : newRequestId();
+    const suppliedId = args._request_id;
+    const validSupplied =
+      typeof suppliedId === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(suppliedId);
+    const requestId = validSupplied ? suppliedId : newRequestId();
+    // Story 20.1: a malformed idempotency key used to be ignored silently,
+    // which turned the caller's "safe retry" into a duplicate. Refuse it.
+    if (suppliedId !== undefined && !validSupplied) {
+      return formatToolError(
+        validationProblem(requestId, '_request_id must be a 26-character ULID (Crockford base32, uppercase)'),
+      );
+    }
 
     try {
       const result = await dispatchTool(ctx, registry, name, args, requestId);
@@ -342,6 +349,18 @@ export function registerAllTools(
   });
 }
 
+/**
+ * Story 20.1 — published so agents know retries are safe. Without it in the
+ * schema (which sets additionalProperties:false) strict clients strip the
+ * field and every retry stages a duplicate.
+ */
+const REQUEST_ID_SCHEMA = {
+  type: 'string',
+  pattern: '^[0-9A-HJKMNP-TV-Z]{26}$',
+  description:
+    'Optional idempotency key: a fresh ULID per logical write. Retrying with the same _request_id and the same arguments returns the original result instead of staging a duplicate; reusing it with different arguments is refused (409). Omit it and the server mints one, so a retry after a dropped connection would stage a second copy.',
+} as const;
+
 function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<string, unknown> {
   // Merge the operation's own argsSchema with the required `_provenance`
   // envelope. The result is the tool's discoverable inputSchema.
@@ -349,6 +368,7 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
     ...((argsSchema.properties as Record<string, unknown>) ?? {}),
     _provenance: PROVENANCE_SCHEMA,
     _batch_id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,100}$' },
+    _request_id: REQUEST_ID_SCHEMA,
   };
   const requiredArr = Array.isArray(argsSchema.required) ? [...(argsSchema.required as string[])] : [];
   if (!requiredArr.includes('_provenance')) requiredArr.push('_provenance');

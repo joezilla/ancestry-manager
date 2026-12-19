@@ -1,4 +1,6 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext,
+  validateDateValue,
+} from '@ancestry-manager/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -86,56 +88,6 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 // ── DateValue boundary validator (P6 lesson, mirrored from update-source-metadata) ──
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const YEAR_OR_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
-function validateDateValueAtBoundary(v: Record<string, unknown>): string | null {
-  const precision = v.precision;
-  if (typeof precision !== 'string') return 'precision is required';
-  switch (precision) {
-    case 'exact': {
-      if (typeof v.value !== 'string' || !ISO_DATE.test(v.value)) {
-        return 'exact dates must be ISO 8601 YYYY-MM-DD';
-      }
-      return null;
-    }
-    case 'circa': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return 'circa value must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.tolerance_years !== undefined) {
-        if (
-          typeof v.tolerance_years !== 'number' ||
-          !Number.isInteger(v.tolerance_years) ||
-          v.tolerance_years < 1
-        ) {
-          return 'tolerance_years must be a positive integer';
-        }
-      }
-      return null;
-    }
-    case 'before':
-    case 'after': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return `${precision}-date must be YYYY (or YYYY-MM / YYYY-MM-DD)`;
-      }
-      return null;
-    }
-    case 'between': {
-      if (typeof v.from !== 'string' || !YEAR_OR_DATE.test(v.from)) {
-        return 'between.from must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (typeof v.to !== 'string' || !YEAR_OR_DATE.test(v.to)) {
-        return 'between.to must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.from > v.to) {
-        return 'between.from must be ≤ between.to';
-      }
-      return null;
-    }
-    default:
-      return `unknown precision '${precision}'`;
-  }
-}
 
 function validateEvidenceRefs(refs: unknown, ctx: string): string | null {
   if (!Array.isArray(refs)) return `${ctx}.evidence_refs must be an array`;
@@ -169,13 +121,13 @@ function validateNamesEntry(entry: unknown, idx: number): string | null {
   }
   if (entry.from !== undefined) {
     if (!isPlainObject(entry.from)) return `names[${idx}].from must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.from);
-    if (e) return `names[${idx}].from — ${e}`;
+    const e = validateDateValue(entry.from, `names[${idx}].from`);
+    if (e) return e;
   }
   if (entry.to !== undefined) {
     if (!isPlainObject(entry.to)) return `names[${idx}].to must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.to);
-    if (e) return `names[${idx}].to — ${e}`;
+    const e = validateDateValue(entry.to, `names[${idx}].to`);
+    if (e) return e;
   }
   if (entry.evidence_refs !== undefined) {
     const e = validateEvidenceRefs(entry.evidence_refs, `names[${idx}]`);
@@ -195,13 +147,13 @@ function validateHierarchyEntry(entry: unknown, idx: number): string | null {
   }
   if (entry.from !== undefined) {
     if (!isPlainObject(entry.from)) return `hierarchy[${idx}].from must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.from);
-    if (e) return `hierarchy[${idx}].from — ${e}`;
+    const e = validateDateValue(entry.from, `hierarchy[${idx}].from`);
+    if (e) return e;
   }
   if (entry.to !== undefined) {
     if (!isPlainObject(entry.to)) return `hierarchy[${idx}].to must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.to);
-    if (e) return `hierarchy[${idx}].to — ${e}`;
+    const e = validateDateValue(entry.to, `hierarchy[${idx}].to`);
+    if (e) return e;
   }
   if (entry.evidence_refs !== undefined) {
     const e = validateEvidenceRefs(entry.evidence_refs, `hierarchy[${idx}]`);

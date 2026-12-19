@@ -28,6 +28,12 @@ export interface StageArgs {
   explanation?: string;
   /** ISO 8601 — defaults to the option's `now()` if absent. */
   proposedAt?: string;
+  /**
+   * Story 20.1 — opaque digest of the caller's request (operation + args).
+   * Stored with the idempotency record so a replay that reuses a request_id
+   * for DIFFERENT arguments can be told apart from a genuine retry.
+   */
+  fingerprint?: string;
 }
 
 export interface StageOptions {
@@ -58,6 +64,8 @@ export interface StageResult {
   requestId: string;
   filePath: string; // relative to data repo root
   status: 'staged';
+  /** Story 20.1 — echo of `StageArgs.fingerprint`, when one was given. */
+  fingerprint?: string;
 }
 
 /**
@@ -144,7 +152,12 @@ export async function stage(
         // Enables the review-queue surety filter without O(N) file reads.
         surety: extractSuretyFromPayload(args.payload),
       });
-      return { requestId: args.requestId, filePath, status: 'staged' as const };
+      return {
+        requestId: args.requestId,
+        filePath,
+        status: 'staged' as const,
+        ...(args.fingerprint !== undefined ? { fingerprint: args.fingerprint } : {}),
+      };
     },
   );
 

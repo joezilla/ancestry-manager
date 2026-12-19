@@ -2052,3 +2052,32 @@ As the user, I want a question's coverage and ruled-out list, and search results
 As the user, I want to import my register folders (README, read logs, index files, image names), so that St Marien and the Bürgerbuch load without retyping.
 **Acceptance Criteria:** per SOURCES_SPEC §7; parsers tested on fixtures; preview with unparsed lines before saving.
 
+
+## Epic 20: MCP Connector Feedback — Bulk Import Ergonomics (v1.0)
+
+Added 2026-12-19 from feedback an AI peer gave after a large import over MCP (about 230 single approvals). The user decided that agents may approve staged writes, including whole batches, with no extra gate ("especially when drafting together entire parts of the sub tree"). Build order follows the payoff/effort ranking agreed in chat.
+
+### Story 20.1: Safe Retries for MCP Writes
+
+As an AI peer, I want a retried write to be recognised as a retry, so that a dropped connection never stages a duplicate.
+**Acceptance Criteria:** `_request_id` is published on every write tool's inputSchema with a description of retry semantics; the same id with the same arguments (key order irrelevant) returns the original result; the same id with different arguments or a different operation returns 409; a malformed `_request_id` returns 400 instead of being ignored; the server instructions describe retries.
+
+### Story 20.2: DateValue Validation at the Boundary
+
+As an AI peer, I want impossible dates refused when I stage them, so that errors don't surface at approval.
+**Acceptance Criteria:** one `validateDateValue()` in core replaces the four copies in create_conclusion / update_source_metadata / update_place_metadata / update_artifact_metadata; real months and days (leap years); `exact` needs YYYY-MM-DD; `between` compares earliest(from) ≤ latest(to); unknown fields and bad surety rejected; messages name the field path.
+
+### Story 20.3: Bulk Approve and Reject over MCP
+
+As an AI peer drafting a sub-tree with the user, I want to approve a whole batch in one call.
+**Acceptance Criteria:** `bulk_approve_staged_writes` and `bulk_reject_staged_writes` MCP tools wrap the existing bulk core (≤500 per call); select by `batch_id` (all `proposed` writes in it) or by explicit `staged_request_ids`; per-item results; `bulk_request_id` makes retries safe; no extra gate (user decision).
+
+### Story 20.4: Upload Attachments over MCP
+
+As an AI peer on a remote MCP connection, I want to upload a file through MCP, so that I don't need the HTTP side channel.
+**Acceptance Criteria:** `upload_attachment` tool takes base64 content + filename (+ optional mime), reuses the HTTP route's sniffing, per-kind size caps and storage; returns the fields `create_attachment` needs; capped below the HTTP limit with a clear error pointing at the HTTP route for larger files.
+
+### Story 20.5: Evidence Attachments and Region Targets
+
+As a researcher, I want evidence to cite the scans it was read from, and regions to say which scan and page they mark.
+**Acceptance Criteria:** optional `attachment_ids` on Evidence (`create_evidence` accepts them; each must be an AT- id attached to the Source or staged in the same batch); optional `attachment_id` + `page` on regions (`update_source_regions` validates them); the image annotator shows only the regions of the scan on screen; tool descriptions explain that a region's `attachment` field is its annotation payload, not a file.

@@ -1,4 +1,6 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext,
+  validateDateValue,
+} from '@ancestry-manager/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -83,56 +85,6 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  * at apply-time via `tx.writeEntity`; this is the fast-fail at the API
  * boundary so reviewers don't see "approved → apply failed" trails.
  */
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const YEAR_OR_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
-function validateDateValueAtBoundary(v: Record<string, unknown>): string | null {
-  const precision = v.precision;
-  if (typeof precision !== 'string') return 'precision is required';
-  switch (precision) {
-    case 'exact': {
-      if (typeof v.value !== 'string' || !ISO_DATE.test(v.value)) {
-        return 'exact dates must be ISO 8601 YYYY-MM-DD';
-      }
-      return null;
-    }
-    case 'circa': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return 'circa value must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.tolerance_years !== undefined) {
-        if (
-          typeof v.tolerance_years !== 'number' ||
-          !Number.isInteger(v.tolerance_years) ||
-          v.tolerance_years < 1
-        ) {
-          return 'tolerance_years must be a positive integer';
-        }
-      }
-      return null;
-    }
-    case 'before':
-    case 'after': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return `${precision}-date must be YYYY (or YYYY-MM / YYYY-MM-DD)`;
-      }
-      return null;
-    }
-    case 'between': {
-      if (typeof v.from !== 'string' || !YEAR_OR_DATE.test(v.from)) {
-        return 'between.from must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (typeof v.to !== 'string' || !YEAR_OR_DATE.test(v.to)) {
-        return 'between.to must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.from > v.to) {
-        return 'between.from must be ≤ between.to';
-      }
-      return null;
-    }
-    default:
-      return `unknown precision '${precision}'`;
-  }
-}
 
 /**
  * Validate a `frontmatter` patch — only EDITABLE_FIELDS allowed; each one's
@@ -295,9 +247,9 @@ function validatePatch(
     // throws — leaving the user staring at a confusing "approved → apply
     // failed" trail. Validate at the boundary so the error surfaces before
     // anyone approves.
-    const dvErr = validateDateValueAtBoundary(v as Record<string, unknown>);
+    const dvErr = validateDateValue(v, 'date_published');
     if (dvErr) {
-      return validationProblem(requestId, `update_source_metadata: date_published — ${dvErr}`);
+      return validationProblem(requestId, `update_source_metadata: ${dvErr}`);
     }
     out.date_published = v;
   }
