@@ -23,7 +23,7 @@ describe('CitationPill', () => {
     const onHover = vi.fn();
     renderWith(<CitationPill refId={REF} onHover={onHover} />);
     fireEvent.mouseEnter(screen.getByTestId(`citation-pill-${REF}`));
-    expect(onHover).toHaveBeenCalledWith(REF);
+    expect(onHover).toHaveBeenCalledWith(REF, expect.any(HTMLElement));
   });
 
   it('calls onHover(null) only after 200ms grace on mouseleave', () => {
@@ -52,7 +52,7 @@ describe('CitationPill', () => {
     fireEvent.mouseEnter(pill);
     vi.advanceTimersByTime(200);
     // Re-entry calls onHover(REF), but onHover(null) is never called.
-    expect(onHover).toHaveBeenCalledWith(REF);
+    expect(onHover).toHaveBeenCalledWith(REF, expect.any(HTMLElement));
     expect(onHover).not.toHaveBeenCalledWith(null);
   });
 });

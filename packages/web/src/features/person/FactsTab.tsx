@@ -1,5 +1,5 @@
 import { Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../ui';
 import { LifeArcV2 } from './LifeArcV2';
 import { TimelineV2 } from './TimelineV2';
@@ -25,10 +25,38 @@ export interface FactsTabProps {
 }
 
 export function FactsTab({ person, isLoading }: FactsTabProps) {
-  const [peekRef, setPeekRef] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{ refId: string; anchor: HTMLElement | null } | null>(null);
   // Story 12.2 P-Blind (review): useCallback so EvidencePeek's effect
   // doesn't re-register window listeners on every FactsTab render.
-  const handlePeekDismiss = useCallback(() => setPeekRef(null), []);
+  const handlePeekDismiss = useCallback(() => setPeek(null), []);
+
+  // The peek opens next to the hovered pill and stays open while the pointer
+  // is over it, so its link can be clicked. The pill's own 200 ms grace
+  // covers the move from pill to peek; leaving the peek gets the same grace.
+  const overPeekRef = useRef(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const cancelHide = () => {
+    if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = null;
+  };
+  useEffect(() => cancelHide, []);
+  const handleHoverCitation = useCallback((refId: string | null, anchor?: HTMLElement) => {
+    if (refId === null) {
+      if (!overPeekRef.current) setPeek(null);
+      return;
+    }
+    cancelHide();
+    setPeek({ refId, anchor: anchor ?? null });
+  }, []);
+  const handlePeekPointerEnter = useCallback(() => {
+    overPeekRef.current = true;
+    cancelHide();
+  }, []);
+  const handlePeekPointerLeave = useCallback(() => {
+    overPeekRef.current = false;
+    cancelHide();
+    hideTimerRef.current = window.setTimeout(() => setPeek(null), 200);
+  }, []);
 
   if (isLoading || !person) {
     return (
@@ -98,11 +126,17 @@ export function FactsTab({ person, isLoading }: FactsTabProps) {
       {/* Timeline */}
       <TimelineV2
         conclusions={person.conclusions}
-        onHoverCitation={setPeekRef}
+        onHoverCitation={handleHoverCitation}
       />
 
       {/* Floating peek (rendered at the tab level so it sits above all FactCards) */}
-      <EvidencePeek refId={peekRef} onDismiss={handlePeekDismiss} />
+      <EvidencePeek
+        refId={peek?.refId ?? null}
+        anchorEl={peek?.anchor ?? null}
+        onDismiss={handlePeekDismiss}
+        onPointerEnter={handlePeekPointerEnter}
+        onPointerLeave={handlePeekPointerLeave}
+      />
     </Box>
   );
 }

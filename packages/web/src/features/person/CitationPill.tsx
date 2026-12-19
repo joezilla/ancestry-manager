@@ -1,5 +1,6 @@
 import { Box } from '@mui/material';
 import { useEffect, useRef } from 'react';
+import type React from 'react';
 
 /**
  * Story 12.2 — `<CitationPill>`.
@@ -19,7 +20,8 @@ import { useEffect, useRef } from 'react';
 
 export interface CitationPillProps {
   refId: string;
-  onHover: (refId: string | null) => void;
+  /** `anchor` is the pill element, so the peek can open next to it. */
+  onHover: (refId: string | null, anchor?: HTMLElement) => void;
 }
 
 const HOVER_GRACE_MS = 200;
@@ -81,13 +83,13 @@ export function CitationPill({ refId, onHover }: CitationPillProps) {
       data-ref-id={refId}
       tabIndex={0}
       aria-label={`Citation: ${refId}`}
-      onMouseEnter={() => {
+      onMouseEnter={(e: React.MouseEvent<HTMLElement>) => {
         cancelPendingHide();
-        onHover(refId);
+        onHover(refId, e.currentTarget);
       }}
-      onFocus={() => {
+      onFocus={(e: React.FocusEvent<HTMLElement>) => {
         cancelPendingHide();
-        onHover(refId);
+        onHover(refId, e.currentTarget);
       }}
       onMouseLeave={scheduleHide}
       onBlur={scheduleHide}

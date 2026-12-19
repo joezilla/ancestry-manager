@@ -1,4 +1,5 @@
-import { Box, Button, Card, Typography, useTheme } from '@mui/material';
+import { Box, Button, Card, Popper, Typography, useTheme } from '@mui/material';
+import { Link as RouterLink } from 'react-router';
 import { useEffect, useMemo, useRef } from 'react';
 import { Icon } from '../../ui';
 import { getAttachmentUrl } from '../../api/entities';
@@ -30,17 +31,65 @@ import { truncateRef } from './CitationPill';
 export interface EvidencePeekProps {
   refId: string | null;
   onDismiss: () => void;
+  /**
+   * The hovered pill. When given, the peek opens beside it (right, flipping
+   * left/below when there is no room) instead of fixed at the top right.
+   */
+  anchorEl?: HTMLElement | null;
+  /** Pointer over the peek: the parent keeps it open. */
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+}
+
+/** Link to the Evidence on its Source page: `/sources/S-…#EV-…`. */
+export function evidenceHref(refId: string): string {
+  const [sourceId, evidenceId] = refId.split('#');
+  return `/sources/${sourceId}${evidenceId ? `#${evidenceId}` : ''}`;
 }
 
 const PEEK_WIDTH = 360;
 const THUMB_W = 320;
 const THUMB_H = 180;
 
-export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
+export function EvidencePeek(props: EvidencePeekProps) {
+  const { refId, anchorEl } = props;
+  const content = <EvidencePeekCard {...props} anchored={!!anchorEl} />;
+  if (refId === null) return null;
+  if (!anchorEl || !anchorEl.isConnected) return content;
+  return (
+    <Popper
+      open
+      anchorEl={anchorEl}
+      placement="right-start"
+      modifiers={[
+        { name: 'offset', options: { offset: [0, 8] } },
+        { name: 'flip', options: { fallbackPlacements: ['left-start', 'bottom-start', 'top-start'] } },
+        { name: 'preventOverflow', options: { padding: 8 } },
+      ]}
+      sx={{ zIndex: (t) => t.zIndex.modal - 1 }}
+      data-testid="evidence-peek-popper"
+    >
+      {content}
+    </Popper>
+  );
+}
+
+function EvidencePeekCard({
+  refId,
+  onDismiss,
+  onPointerEnter,
+  onPointerLeave,
+  anchored,
+}: EvidencePeekProps & { anchored: boolean }) {
   const refs = useMemo(() => (refId ? [refId] : []), [refId]);
   const resolved = useEvidenceRefs(refs);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const theme = useTheme();
+  // Beside the pill (inside a Popper) or, without an anchor, the original
+  // fixed top-right spot.
+  const placement = anchored
+    ? {}
+    : { position: 'fixed' as const, top: 80, right: 24, zIndex: theme.zIndex.modal - 1 };
 
   // Escape + click-outside dismissal.
   useEffect(() => {
@@ -89,12 +138,11 @@ export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
     return (
       <Card
         ref={panelRef}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
         data-testid="evidence-peek-error"
         sx={{
-          position: 'fixed',
-          top: 80,
-          right: 24,
-          zIndex: theme.zIndex.modal - 1,
+          ...placement,
           width: PEEK_WIDTH,
           background: 'var(--error-container)',
           border: '1px solid var(--error)',
@@ -138,12 +186,11 @@ export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
     return (
       <Card
         ref={panelRef}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
         data-testid="evidence-peek-not-found"
         sx={{
-          position: 'fixed',
-          top: 80,
-          right: 24,
-          zIndex: theme.zIndex.modal - 1,
+          ...placement,
           width: PEEK_WIDTH,
           background: 'var(--warning-container)',
           border: '1px solid var(--warning)',
@@ -166,12 +213,11 @@ export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
     return (
       <Card
         ref={panelRef}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
         data-testid="evidence-peek-loading"
         sx={{
-          position: 'fixed',
-          top: 80,
-          right: 24,
-          zIndex: theme.zIndex.modal - 1,
+          ...placement,
           width: PEEK_WIDTH,
           p: 2,
         }}
@@ -216,14 +262,13 @@ export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
   return (
     <Card
       ref={panelRef}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
       data-testid="evidence-peek"
       sx={{
-        position: 'fixed',
-        top: 80,
-        right: 24,
-        zIndex: theme.zIndex.modal - 1,
+        ...placement,
         width: PEEK_WIDTH,
-        maxHeight: 'calc(100vh - 120px)',
+        maxHeight: anchored ? 'calc(100vh - 32px)' : 'calc(100vh - 120px)',
         overflow: 'auto',
         background: 'var(--surface)',
         boxShadow: 'var(--elev-4)',
@@ -328,9 +373,19 @@ export function EvidencePeek({ refId, onDismiss }: EvidencePeekProps) {
         >
           {truncateRef(refId)}
         </Typography>
-        <Box sx={{ mt: 1, textAlign: 'right' }}>
+        <Box sx={{ mt: 1, display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
           <Button size="small" onClick={onDismiss}>
             Close
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            component={RouterLink}
+            to={evidenceHref(refId)}
+            data-testid="evidence-peek-open"
+            endIcon={<Icon name="arrow_forward" />}
+          >
+            Open evidence
           </Button>
         </Box>
       </Box>

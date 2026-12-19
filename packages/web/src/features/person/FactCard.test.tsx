@@ -96,6 +96,7 @@ describe('FactCard', () => {
     fireEvent.mouseEnter(pills[0]!);
     expect(onHover).toHaveBeenCalledWith(
       'S-AAAA0000000000000000000001#EV-AAAA0000000000000000000001',
+      expect.any(HTMLElement),
     );
   });
 

@@ -31,7 +31,7 @@ const SURETY_EDGE_COLOR: Record<Surety, string> = {
 export interface FactCardProps {
   conclusion: Conclusion;
   /** Hover handler for citation pills, lifted from FactsTab. */
-  onHoverCitation: (refId: string | null) => void;
+  onHoverCitation: (refId: string | null, anchor?: HTMLElement) => void;
 }
 
 function asDateValue(value: Conclusion['value']): DateValue | null {
