@@ -94,7 +94,7 @@ describe('BacklinksPanel', () => {
     // Both items rendered.
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(items[1].textContent).toContain('(tag match)');
+    expect(items[1].dataset.linkKind).toBe('tag_match');
   });
 
   it('renders an EntityLink for each backlink, using the JOINed display_name as visible text', () => {
@@ -141,7 +141,11 @@ describe('BacklinksPanel', () => {
     const items = screen.getAllByRole('listitem');
     expect(items[0].textContent).toContain('Alpha Source');
     expect(items[1].textContent).toContain('Beta Source');
-    expect(items[1].textContent).toContain('(tag match)');
+    // Design polish: tag matches are grouped under one caption instead of a
+    // "(tag match)" label on every row.
+    expect(items[1].dataset.linkKind).toBe('tag_match');
+    expect(screen.getByText('Linked directly')).toBeInTheDocument();
+    expect(screen.getByText(/^Shares (the tag|a tag)/)).toBeInTheDocument();
   });
 
   // ── Story 6.4: Promote-to-Evidence button visibility ──
@@ -205,8 +209,8 @@ describe('BacklinksPanel', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /Promote tag-match to Evidence/i })).toBeNull();
-    // Tag-match caption still renders so the visual distinction is preserved.
-    expect(screen.getByText(/\(tag match\)/i)).toBeInTheDocument();
+    // The tag-match group caption still renders so the distinction is preserved.
+    expect(screen.getByText(/^Shares (the tag|a tag)/)).toBeInTheDocument();
   });
 
   it('Story 6.4: clicking the promote button opens the dialog with the matched-tags caption', () => {

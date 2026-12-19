@@ -61,6 +61,8 @@ export interface EntityLinkProps {
    * scroll to the matching Evidence row when it supports scroll-to-anchor.
    */
   anchor?: string | undefined;
+  /** `link` (default): accent colour. `inherit`: takes the surrounding colour (inside pills). */
+  tone?: 'link' | 'inherit';
 }
 
 /**
@@ -76,7 +78,7 @@ export interface EntityLinkProps {
  * Per project-context.md Top-10 Rule 3: display labels never primary; the
  * ULID is the stable reference but the user sees the displayName.
  */
-export function EntityLink({ id, displayName, showQualifier = true, anchor }: EntityLinkProps) {
+export function EntityLink({ id, displayName, showQualifier = true, anchor, tone = 'link' }: EntityLinkProps) {
   const info = detectPrefix(id);
   // Story 2.4 patch P14: use `||` so empty-string display_name (a valid
   // wire value the JOIN can return) falls back to the stable id. `??`
@@ -91,7 +93,19 @@ export function EntityLink({ id, displayName, showQualifier = true, anchor }: En
           component={RouterLink}
           to={`${info.route}/${id}${anchorSuffix}`}
           underline="hover"
+          // Links look like links: brand accent, underline on hover. `inherit`
+          // for a link that sits inside its own styled element (a pill).
           color="inherit"
+          sx={
+            tone === 'link'
+              ? {
+                  color: 'var(--accent)',
+                  textUnderlineOffset: '2px',
+                  '&:hover': { color: 'var(--primary-30)' },
+                  '&:focus-visible': { outline: 'none', boxShadow: 'var(--ring)', borderRadius: '2px' },
+                }
+              : { textUnderlineOffset: '2px' }
+          }
         >
           {visible}
         </Link>

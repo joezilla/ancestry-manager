@@ -61,7 +61,7 @@ export function PlacePill({ placeId, year }: PlacePillProps) {
         },
       }}
     >
-      <EntityLink id={placeId} displayName={name} />
+      <EntityLink id={placeId} displayName={name} tone="inherit" />
       {isHistorical && year && (
         <Typography
           component="span"

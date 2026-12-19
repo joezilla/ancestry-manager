@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Box, IconButton, List, ListItem, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import AddLinkIcon from '@mui/icons-material/AddLink';
-import { EntityLink, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading } from '../../ui';
 import type { Backlink } from './types';
 // Story 8.4: Person-specific collaborators stay in `features/person/` —
 // the promote-to-Evidence flow is gated by `canPromote = targetType === 'person'`
@@ -10,6 +10,18 @@ import type { Backlink } from './types';
 // (Person → backlinks, never backlinks → Person except for these two).
 import { PromoteToEvidenceDialog } from '../person/PromoteToEvidenceDialog';
 import { PendingReviewChip } from '../person/PendingReviewChip';
+
+/** Tag matches shown before "Show all". */
+const TAGGED_PREVIEW = 6;
+
+function iconFor(id: string): string {
+  if (id.startsWith('S-')) return 'description';
+  if (id.startsWith('P-')) return 'person';
+  if (id.startsWith('AR-') || id.startsWith('A-')) return 'inventory_2';
+  if (id.startsWith('PL-')) return 'place';
+  if (id.startsWith('E-')) return 'event';
+  return 'link';
+}
 
 export interface BacklinksPanelProps {
   backlinks: Backlink[] | undefined;
@@ -61,111 +73,117 @@ export function BacklinksPanel({
   >({});
 
   const canPromote = targetType === 'person' && typeof targetId === 'string';
+  const [showAllTagged, setShowAllTagged] = useState(false);
+
+  const sorted = [...(backlinks ?? [])].sort((a, b) =>
+    a.link_kind !== b.link_kind
+      ? a.link_kind === 'explicit'
+        ? -1
+        : 1
+      : (a.display_name ?? a.source_id).localeCompare(b.display_name ?? b.source_id),
+  );
+  const explicit = sorted.filter((b) => b.link_kind === 'explicit');
+  const tagged = sorted.filter((b) => b.link_kind === 'tag_match');
+  const sharedTags = [...new Set(tagged.flatMap((b) => b.matched_tags))].sort();
+
+  const renderRow = (bl: Backlink) => {
+    const rowKey = `${bl.source_id}|${bl.link_kind}`;
+    const stagedReq = stagedEvidenceByRow[rowKey];
+    const isSourceRow = bl.source_id.startsWith('S-');
+    return (
+      <Box
+        component="li"
+        key={rowKey}
+        data-link-kind={bl.link_kind}
+        sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.625, listStyle: 'none' }}
+      >
+        <Box component="span" sx={{ display: 'inline-flex', color: 'var(--fg-3)', mt: '1px', flex: 'none', '& .material-symbols-rounded': { fontSize: 18 } }}>
+          <Icon name={iconFor(bl.source_id)} aria-hidden />
+        </Box>
+        <Typography variant="body2" component="span" sx={{ flex: 1, minWidth: 0 }}>
+          <EntityLink id={bl.source_id} displayName={bl.display_name} />
+        </Typography>
+        {bl.link_kind === 'tag_match' && canPromote && isSourceRow && !stagedReq && (
+          <Tooltip title="Promote tag-match to an explicit Evidence claim">
+            <IconButton
+              size="small"
+              onClick={() => setOpenFor(bl)}
+              aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
+              sx={{ mt: '-4px' }}
+            >
+              <AddLinkIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        {/* Story 8.4 review patch P5: only on Person targets (matches canPromote). */}
+        {bl.link_kind === 'tag_match' && stagedReq && targetId && targetType === 'person' && (
+          <PendingReviewChip
+            requestId={stagedReq}
+            scope={{ entityType: 'person', entityId: targetId }}
+            proposedReasoning={`Promote tag-match (${bl.source_id} → ${targetId}) to explicit Evidence claim`}
+            onResolved={() => {
+              setStagedEvidenceByRow((prev) => {
+                const next = { ...prev };
+                delete next[rowKey];
+                return next;
+              });
+            }}
+          />
+        )}
+      </Box>
+    );
+  };
+
+  const visibleTagged = showAllTagged ? tagged : tagged.slice(0, TAGGED_PREVIEW);
 
   return (
-    <Box>
-      <Typography variant="h6" component="h2" gutterBottom>
+    <Box component="section" aria-labelledby="backlinks-heading">
+      <SectionHeading id="backlinks-heading" {...(backlinks && backlinks.length > 0 ? { count: backlinks.length } : {})}>
         Backlinks
-      </Typography>
+      </SectionHeading>
       {isLoading ? (
-        <List dense>
+        <Box>
           {Array.from({ length: 3 }).map((_, i) => (
-            <ListItem key={i}>
-              <Skeleton variant="text" width="40%" />
-            </ListItem>
+            <Skeleton key={i} variant="text" width={`${70 - i * 12}%`} />
           ))}
-        </List>
+        </Box>
       ) : error ? (
-        // Story 2.4 patch P7: drop the hardcoded `severity="warning"`
-        // override. Let ProblemDetailsDisplay derive severity from the
-        // status so 5xx errors render as red, not yellow.
         <ProblemDetailsDisplay error={error} />
-      ) : !backlinks || backlinks.length === 0 ? (
+      ) : sorted.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           No backlinks.
         </Typography>
       ) : (
-        <List dense>
-          {[...backlinks]
-            .sort((a, b) => {
-              // explicit before tag_match; within group, sort by source_id.
-              if (a.link_kind !== b.link_kind) {
-                return a.link_kind === 'explicit' ? -1 : 1;
-              }
-              return a.source_id < b.source_id ? -1 : a.source_id > b.source_id ? 1 : 0;
-            })
-            .map((bl) => {
-              const rowKey = `${bl.source_id}|${bl.link_kind}`;
-              const stagedReq = stagedEvidenceByRow[rowKey];
-              // P2 review patch: only Sources can be the target of new
-              // Evidence (per `SOURCE_ID_PATTERN` on `create_evidence`).
-              // tag_match rows where `source_id` is a Person/Place/etc.
-              // must not show a Promote button — submitting would 400.
-              const isSourceRow = bl.source_id.startsWith('S-');
-              return (
-                // Story 2.4 patch P8: composite key — the backlinks PK is
-                // (source_id, target_id, link_kind), so a single source can
-                // legitimately appear twice (once explicit, once tag_match).
-                // Keying on source_id alone would collide.
-                <ListItem key={`${bl.source_id}|${bl.link_kind}`} disableGutters>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{ alignItems: 'center', flexWrap: 'wrap', width: '100%' }}
-                  >
-                    <EntityLink id={bl.source_id} displayName={bl.display_name} />
-                    {bl.link_kind === 'tag_match' && (
-                      <>
-                        <Typography variant="caption" color="text.secondary">
-                          (tag match)
-                        </Typography>
-                        {canPromote && isSourceRow && !stagedReq && (
-                          <Tooltip title="Promote tag-match to an explicit Evidence claim">
-                            <IconButton
-                              size="small"
-                              onClick={() => setOpenFor(bl)}
-                              aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
-                            >
-                              <AddLinkIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {/* Story 8.4 review patch P5: gate the chip render on
-                            targetType === 'person' (matches the canPromote
-                            invariant above). Defense-in-depth — the button
-                            never fires on non-Person targets, but if any
-                            stale stagedReq somehow lingered, this prevents
-                            rendering a PendingReviewChip with an incorrect
-                            `entityType: 'person'` scope on an Artifact or
-                            Place page. */}
-                        {stagedReq && targetId && targetType === 'person' && (
-                          <PendingReviewChip
-                            requestId={stagedReq}
-                            scope={{ entityType: 'person', entityId: targetId }}
-                            proposedReasoning={`Promote tag-match (${bl.source_id} → ${targetId}) to explicit Evidence claim`}
-                            onResolved={() => {
-                              // Drop the local staged-request so the row
-                              // returns to its normal state once the user
-                              // approves/rejects. The cache invalidation in
-                              // PendingReviewChip will refetch the panel —
-                              // on approval, P1's evidence.subject_refs
-                              // backlink-indexer ensures the now-explicit
-                              // row replaces this tag_match entirely.
-                              setStagedEvidenceByRow((prev) => {
-                                const next = { ...prev };
-                                delete next[rowKey];
-                                return next;
-                              });
-                            }}
-                          />
-                        )}
-                      </>
-                    )}
-                  </Stack>
-                </ListItem>
-              );
-            })}
-        </List>
+        <Stack spacing={2}>
+          {explicit.length > 0 && (
+            <Box>
+              <Typography variant="caption" component="h3" sx={{ color: 'var(--fg-3)', m: 0 }}>
+                Linked directly
+              </Typography>
+              <Box component="ul" sx={{ m: 0, p: 0 }}>
+                {explicit.map(renderRow)}
+              </Box>
+            </Box>
+          )}
+          {tagged.length > 0 && (
+            <Box>
+              <Typography variant="caption" component="h3" sx={{ color: 'var(--fg-3)', m: 0 }}>
+                {sharedTags.length > 0
+                  ? `Shares the tag${sharedTags.length === 1 ? '' : 's'} ${sharedTags.join(', ')}`
+                  : 'Shares a tag'}{' '}
+                ({tagged.length})
+              </Typography>
+              <Box component="ul" sx={{ m: 0, p: 0 }}>
+                {visibleTagged.map(renderRow)}
+              </Box>
+              {tagged.length > TAGGED_PREVIEW && (
+                <Button size="small" onClick={() => setShowAllTagged((v) => !v)} sx={{ mt: 0.5, ml: -1 }}>
+                  {showAllTagged ? 'Show fewer' : `Show all ${tagged.length}`}
+                </Button>
+              )}
+            </Box>
+          )}
+        </Stack>
       )}
       {openFor && targetId && targetType === 'person' && (
         <PromoteToEvidenceDialog

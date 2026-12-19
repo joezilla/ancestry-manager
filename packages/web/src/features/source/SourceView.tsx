@@ -185,13 +185,17 @@ function SourceHeading({ source }: HeadingProps) {
   const title = source.title?.trim() ? source.title : 'Untitled Source';
   return (
     <>
-      <Typography variant="h4" component="h1">
+      {/* Page title in the display serif (design system: page titles). */}
+      <Typography
+        variant="h4"
+        component="h1"
+        sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: { xs: 'var(--text-headline)', md: 'var(--text-display-sm)' }, lineHeight: 1.1 }}
+      >
         {title}
       </Typography>
       <Typography
         component="code"
-        variant="caption"
-        sx={{ display: 'block', fontFamily: 'monospace', color: 'text.secondary', mt: 0.5 }}
+        sx={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label)', color: 'var(--fg-3)', mt: 0.5 }}
       >
         {source.id}
       </Typography>

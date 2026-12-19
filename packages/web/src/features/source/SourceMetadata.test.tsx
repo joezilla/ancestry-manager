@@ -57,14 +57,15 @@ describe('SourceMetadata', () => {
 
   it('renders em-dash for every missing optional field', () => {
     renderWithRouter(<SourceMetadata frontmatter={baseFrontmatter()} />);
-    expect(screen.getByText('Title')).toBeInTheDocument();
-    // 4 em-dashes expected at least: title, type, author, repository, date
-    // (date uses formatDateValue → "—" too). All renders distinct em-dash.
+    expect(screen.getByText('Details')).toBeInTheDocument();
+    // The title is the page heading and is not repeated in Details.
+    expect(screen.queryByText('Title')).toBeNull();
+    // em-dashes for type, author, repository, date.
     const dashCells = screen.getAllByText('—');
     expect(dashCells.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('renders provided title/source_type/repository as text', () => {
+  it('renders provided source_type/repository as text (title is the page heading)', () => {
     renderWithRouter(
       <SourceMetadata
         frontmatter={baseFrontmatter({
@@ -74,7 +75,8 @@ describe('SourceMetadata', () => {
         })}
       />,
     );
-    expect(screen.getByText('1900 US Census, Reppot Family')).toBeInTheDocument();
+    // Title lives in the page heading (SourceView), not in Details.
+    expect(screen.queryByText('1900 US Census, Reppot Family')).toBeNull();
     expect(screen.getByText('census')).toBeInTheDocument();
     expect(screen.getByText('National Archives')).toBeInTheDocument();
   });

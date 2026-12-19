@@ -30,7 +30,10 @@ function renderAt(hash: string) {
 describe('SourceEvidenceList', () => {
   it('lists each evidence item with an id anchor', () => {
     renderAt('');
-    expect(screen.getByText('Evidence (2)')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    // The statement is shown as written: no extra quotation marks.
+    expect(document.getElementById(A)?.textContent).not.toMatch(/“/);
     expect(document.getElementById(A)).toHaveTextContent('Margaret born 1894');
     expect(document.getElementById(B)).toHaveTextContent('Patrick baptised 1896');
     expect(screen.getByTestId(`source-evidence-${A}`).dataset.highlighted).toBeUndefined();

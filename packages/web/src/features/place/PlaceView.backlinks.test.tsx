@@ -138,8 +138,9 @@ describe('PlaceView — Backlinks panel (Story 8.4)', () => {
       expect(screen.getByText('Cologne-tagged Source B')).toBeInTheDocument();
     });
 
-    const tagMatchCaptions = screen.getAllByText('(tag match)');
-    expect(tagMatchCaptions).toHaveLength(2);
+    // Tag-match rows are grouped under one caption (design polish).
+    expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(2);
+    expect(screen.getByText(/^Shares (the tag|a tag)/)).toBeInTheDocument();
   });
 
   it('AC #6: promote-to-Evidence IconButton is absent on every tag-match row (Place target)', async () => {
