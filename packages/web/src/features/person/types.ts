@@ -112,6 +112,11 @@ export type RegionAttachment =
 export interface Region {
   id: string; // REG-<ULID>
   shape: RegionShape;
+  /** Story 20.5 — the scan (one of the Source's attachments[]) the region is drawn on. */
+  attachment_id?: string;
+  /** Story 20.5 — 1-based page of a multi-page attachment. */
+  page?: number;
+  /** The region's annotation (transcription / claim / note) — not a file. */
   attachment?: RegionAttachment;
   created: string;
   created_by: Provenance;

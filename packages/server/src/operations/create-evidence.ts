@@ -1,9 +1,10 @@
 import {
+  findStagedAttachToEntityInBatch,
   newEvidenceId,
   readEntity,
   type TransactionContext,
 } from '@ancestry-manager/core';
-import { validationProblem, type ProblemDetails } from '../problem-details.js';
+import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
   JsonSchemaFragment,
@@ -16,6 +17,8 @@ type SuretyLevel = (typeof SURETY_VALUES)[number];
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const SUBJECT_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
+const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
+const MAX_ATTACHMENT_IDS = 50;
 // Story 6.4 review P7: server-side cap on the Evidence statement field.
 // The SPA's PromoteToEvidenceDialog enforces 1000 via maxLength on the
 // TextField, but non-SPA callers (MCP, curl, future tooling) have no
@@ -37,6 +40,8 @@ export interface CreateEvidenceArgs {
    * v0.1 MCP/AI callers).
    */
   evidence_id?: string;
+  /** Story 20.5 — Attachments of the Source this Evidence was read from. */
+  attachment_ids?: string[];
 }
 
 export interface CreateEvidencePayload {
@@ -46,6 +51,7 @@ export interface CreateEvidencePayload {
   subject_refs: string[];
   surety: SuretyLevel;
   reasoning_note?: string;
+  attachment_ids?: string[];
   created_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   created_at: string;
 }
@@ -63,6 +69,14 @@ const argsSchema: JsonSchemaFragment = {
     surety: { type: 'string', enum: [...SURETY_VALUES] },
     reasoning_note: { type: 'string' },
     evidence_id: { type: 'string', pattern: EVIDENCE_ID_PATTERN.source },
+    attachment_ids: {
+      type: 'array',
+      items: { type: 'string', pattern: ATTACHMENT_ID_PATTERN.source },
+      uniqueItems: true,
+      maxItems: MAX_ATTACHMENT_IDS,
+      description:
+        "Story 20.5 — the scans/files (AT- ids) this Evidence was read from. Each must already be attached to the Source (its attachments[]) or be attached to it by an attach_to_entity staged in the same _batch_id.",
+    },
   },
   required: ['target_source_id', 'statement'],
   additionalProperties: false,
@@ -74,7 +88,8 @@ export const createEvidenceOperation: OperationDefinition<
 > = {
   name: 'create_evidence',
   description:
-    'Propose new Evidence on an existing Source. AI-originated Evidence defaults to surety: medium (Top 10 Rule 6).',
+    'Propose new Evidence on an existing Source. AI-originated Evidence defaults to surety: medium (Top 10 Rule 6). ' +
+    'Cite the scans it was read from with attachment_ids (Attachments of that Source). To mark where on a scan, add a region with update_source_regions (attachment_id + page, and a claim pointing at this evidence_id).',
   argsSchema,
   parseArgs(input, requestId): CreateEvidenceArgs | ProblemDetails {
     if (!input || typeof input !== 'object') {
@@ -146,10 +161,29 @@ export const createEvidenceOperation: OperationDefinition<
       }
       evidence_id = v.evidence_id;
     }
+    let attachment_ids: string[] | undefined;
+    if (v.attachment_ids !== undefined) {
+      if (!Array.isArray(v.attachment_ids)) {
+        return validationProblem(requestId, 'create_evidence: attachment_ids must be an array of AT- ids');
+      }
+      if (v.attachment_ids.length > MAX_ATTACHMENT_IDS) {
+        return validationProblem(requestId, `create_evidence: at most ${MAX_ATTACHMENT_IDS} attachment_ids`);
+      }
+      for (const id of v.attachment_ids) {
+        if (typeof id !== 'string' || !ATTACHMENT_ID_PATTERN.test(id)) {
+          return validationProblem(requestId, `create_evidence: invalid attachment_id "${String(id)}" (expected AT-<ULID>)`);
+        }
+      }
+      if (new Set(v.attachment_ids).size !== v.attachment_ids.length) {
+        return validationProblem(requestId, 'create_evidence: duplicate attachment_ids');
+      }
+      attachment_ids = v.attachment_ids as string[];
+    }
     return {
       target_source_id: v.target_source_id,
       statement: v.statement,
       subject_refs,
+      ...(attachment_ids !== undefined && attachment_ids.length > 0 ? { attachment_ids } : {}),
       ...(surety !== undefined ? { surety } : {}),
       ...(reasoning_note !== undefined ? { reasoning_note } : {}),
       ...(evidence_id !== undefined ? { evidence_id } : {}),
@@ -166,9 +200,43 @@ export const createEvidenceOperation: OperationDefinition<
       // Top 10 Rule 6: AI-originated Evidence defaults to 'medium'.
       surety: args.surety ?? 'medium',
       ...(args.reasoning_note !== undefined ? { reasoning_note: args.reasoning_note } : {}),
+      ...(args.attachment_ids !== undefined ? { attachment_ids: args.attachment_ids } : {}),
       created_by: ectx.provenance,
       created_at: ectx.ctx.now(),
     };
+  },
+  async validateAsync(args, ectx): Promise<ProblemDetails | null> {
+    if (!args.attachment_ids) return null;
+    let attached: Set<string>;
+    try {
+      attached = await sourceAttachmentIds(ectx.ctx, args.target_source_id);
+    } catch {
+      return problem({
+        type: ERROR_TYPES.not_found,
+        title: 'Source not found',
+        status: 404,
+        detail: `create_evidence: Source ${args.target_source_id} does not exist`,
+        requestId: ectx.requestId,
+      });
+    }
+    for (const id of args.attachment_ids) {
+      if (attached.has(id)) continue;
+      const inBatch = await findStagedAttachToEntityInBatch(
+        ectx.ctx.dataRepoRoot,
+        ectx.ctx.index,
+        ectx.batchId,
+        args.target_source_id,
+        id,
+        ectx.ctx.logger,
+      );
+      if (!inBatch) {
+        return validationProblem(
+          ectx.requestId,
+          `create_evidence: attachment ${id} is not attached to Source ${args.target_source_id}. Attach it first (attach_to_entity), or in the same _batch_id before this call.`,
+        );
+      }
+    }
+    return null;
   },
   targetEntity(args): string | null {
     return args.target_source_id;
@@ -179,6 +247,17 @@ export const createEvidenceOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const source = await readEntity(ctx.dataRepoRoot, 'source', payload.target_source_id);
+    // Story 20.5: by approval time every cited attachment must be on the
+    // Source (a same-batch attach_to_entity applies first: proposal order).
+    if (payload.attachment_ids) {
+      const attached = attachmentIdsOf(source.frontmatter);
+      const missing = payload.attachment_ids.filter((id) => !attached.has(id));
+      if (missing.length > 0) {
+        throw new Error(
+          `create_evidence: attachment(s) ${missing.join(', ')} are not attached to Source ${payload.target_source_id}; approve the attach_to_entity first`,
+        );
+      }
+    }
     const existing = Array.isArray(source.frontmatter.evidence)
       ? (source.frontmatter.evidence as unknown[])
       : [];
@@ -203,6 +282,7 @@ export const createEvidenceOperation: OperationDefinition<
       subject_refs: payload.subject_refs,
       surety: payload.surety,
       ...(payload.reasoning_note !== undefined ? { reasoning_note: payload.reasoning_note } : {}),
+      ...(payload.attachment_ids !== undefined ? { attachment_ids: payload.attachment_ids } : {}),
       created: payload.created_at,
       created_by: payload.created_by,
     };
@@ -217,3 +297,19 @@ export const createEvidenceOperation: OperationDefinition<
     });
   },
 };
+
+/** Story 20.5 — the AT- ids in a Source's `attachments[]`. */
+export function attachmentIdsOf(frontmatter: Record<string, unknown>): Set<string> {
+  const refs = Array.isArray(frontmatter.attachments) ? (frontmatter.attachments as unknown[]) : [];
+  const out = new Set<string>();
+  for (const r of refs) {
+    const id = r && typeof r === 'object' ? (r as { attachment_id?: unknown }).attachment_id : undefined;
+    if (typeof id === 'string') out.add(id);
+  }
+  return out;
+}
+
+export async function sourceAttachmentIds(ctx: ServerContext, sourceId: string): Promise<Set<string>> {
+  const source = await readEntity(ctx.dataRepoRoot, 'source', sourceId);
+  return attachmentIdsOf(source.frontmatter as Record<string, unknown>);
+}

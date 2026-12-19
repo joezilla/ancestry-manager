@@ -51,7 +51,11 @@ export { loadStagingFile } from './load-staging-file.js';
 
 // Story 13.6 — same-batch staged-Attachment detection for chained
 // upload → create_attachment → attach_to_entity flow.
-export { findStagedAttachmentInBatch } from './find-staged.js';
+export {
+  findStagedAttachmentInBatch,
+  findStagedAttachToEntityInBatch,
+  findStagedPayloadInBatch,
+} from './find-staged.js';
 
 // Story 7.2 — chunked-commit infrastructure.
 export {

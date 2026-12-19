@@ -94,9 +94,20 @@
         }
       ]
     },
+    "attachment_id": {
+      "type": "string",
+      "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Story 20.5 — which of the parent Source's `attachments[]` this region marks. Absent on regions drawn before Story 20.5 (they belong to the Source's primary image)."
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Story 20.5 — 1-based page within a multi-page Attachment (PDF). Requires `attachment_id`. Absent means page 1 / a single image."
+    },
     "created": { "type": "string", "format": "date-time" },
     "created_by": { "$ref": "https://ancestry-manager.dev/schemas/v1/provenance.json" }
   },
+  "dependentRequired": { "page": ["attachment_id"] },
   "required": ["id", "shape", "created", "created_by"],
   "additionalProperties": false
 }

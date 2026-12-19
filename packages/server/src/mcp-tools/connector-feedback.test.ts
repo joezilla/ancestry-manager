@@ -344,3 +344,98 @@ describe('Story 20.4 — upload_attachment over MCP', () => {
     expect(String(huge.body.detail)).toMatch(/\/api\/upload_attachment/);
   });
 });
+
+describe('Story 20.5 — evidence cites attachments; regions name their scan and page', () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  async function approvedSource(title: string): Promise<string> {
+    const s = await h.call('create_source', { title, _provenance: PROV });
+    expect(s.ok, JSON.stringify(s.body)).toBe(true);
+    await h.call('approve_staged_write', { staged_request_id: s.body.request_id, human_reasoning: 'setup' });
+    const q = await h.call('query', { type: 'source' });
+    return (q.body.rows as Array<{ id: string }>)[0]!.id;
+  }
+
+  it('one batch: upload, attach, evidence citing the scan, a region on page 2 — approved together', async () => {
+    const sid = await approvedSource('St Marien Taufen 1752');
+    const batch = 'marien-1752';
+    const up = await h.call('upload_attachment', {
+      filename: 'taufen-1752.png',
+      content_base64: TINY_PNG.toString('base64'),
+      _batch_id: batch,
+    });
+    const at = up.body.attachment_id as string;
+    const { kind, mime, local_path, sha256, size_bytes, original_filename } = up.body;
+    expect((await h.call('create_attachment', { attachment_id: at, kind, mime, local_path, sha256, size_bytes, original_filename, _provenance: PROV, _batch_id: batch })).ok).toBe(true);
+    expect((await h.call('attach_to_entity', { target_entity: sid, attachment_id: at, role: 'primary_scan', _provenance: PROV, _batch_id: batch })).ok).toBe(true);
+
+    const evId = 'EV-01JCCCCCCCCCCCCCCCCCCCCCCC';
+    const ev = await h.call('create_evidence', {
+      target_source_id: sid,
+      statement: 'Johann Rosenmeier baptised 3 March 1752',
+      evidence_id: evId,
+      attachment_ids: [at],
+      _provenance: PROV,
+      _batch_id: batch,
+    });
+    expect(ev.ok, JSON.stringify(ev.body)).toBe(true);
+    const regions = await h.call('update_source_regions', {
+      entity_id: sid,
+      regions: [
+        {
+          id: 'REG-01JCCCCCCCCCCCCCCCCCCCCCCC',
+          shape: { kind: 'rectangle', x: 0.1, y: 0.2, w: 0.3, h: 0.05 },
+          attachment_id: at,
+          page: 2,
+          attachment: { kind: 'claim', evidence_id: evId },
+          created: '2026-12-19T12:00:00.000Z',
+          created_by: { kind: 'agent', ...PROV },
+        },
+      ],
+      _provenance: PROV,
+      _batch_id: batch,
+    });
+    expect(regions.ok, JSON.stringify(regions.body)).toBe(true);
+
+    const res = await h.call('bulk_approve_staged_writes', { batch_id: batch, human_reasoning: 'register page read' });
+    expect(res.body, JSON.stringify(res.body)).toMatchObject({ total: 4, succeeded: 4, failed: 0 });
+
+    const src = (await h.call('get_entity', { id: sid })).body as { frontmatter?: Record<string, unknown> } & Record<string, unknown>;
+    const fm = (src.frontmatter ?? (src as { data?: { frontmatter: Record<string, unknown> } }).data?.frontmatter) as Record<string, unknown>;
+    expect(fm.attachments).toEqual([expect.objectContaining({ attachment_id: at })]);
+    expect(fm.evidence).toEqual([expect.objectContaining({ id: evId, attachment_ids: [at] })]);
+    expect(fm.regions).toEqual([expect.objectContaining({ attachment_id: at, page: 2 })]);
+  });
+
+  it('refuses an attachment the Source does not have', async () => {
+    const sid = await approvedSource('Bürgerbuch');
+    const stray = 'AT-01JDDDDDDDDDDDDDDDDDDDDDDD';
+    const ev = await h.call('create_evidence', { target_source_id: sid, statement: 'x', attachment_ids: [stray], _provenance: PROV });
+    expect(ev.ok).toBe(false);
+    expect(String(ev.body.detail)).toMatch(/not attached to Source/);
+    const reg = await h.call('update_source_regions', {
+      entity_id: sid,
+      regions: [{ id: 'REG-01JDDDDDDDDDDDDDDDDDDDDDDD', shape: { kind: 'rectangle', x: 0, y: 0, w: 0.5, h: 0.5 }, attachment_id: stray, created: '2026-12-19T12:00:00.000Z', created_by: { kind: 'human' } }],
+      _provenance: PROV,
+    });
+    expect(reg.ok).toBe(false);
+    expect(String(reg.body.detail)).toMatch(/not attached to Source/);
+  });
+
+  it('a page needs an attachment_id', async () => {
+    const sid = await approvedSource('Bürgerbuch');
+    const reg = await h.call('update_source_regions', {
+      entity_id: sid,
+      regions: [{ id: 'REG-01JDDDDDDDDDDDDDDDDDDDDDDD', shape: { kind: 'rectangle', x: 0, y: 0, w: 0.5, h: 0.5 }, page: 3, created: '2026-12-19T12:00:00.000Z', created_by: { kind: 'human' } }],
+      _provenance: PROV,
+    });
+    expect(reg.ok).toBe(false);
+    expect(String(reg.body.detail)).toMatch(/page needs attachment_id/);
+  });
+});

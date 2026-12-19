@@ -44,6 +44,11 @@ export interface RegionAnnotatorProps {
   annotateMode: boolean;
   /** Called whenever the user creates/updates/deletes a region. */
   onChange: (next: Region[]) => void;
+  /**
+   * Story 20.5 — fields stamped on regions the user draws (the scan they
+   * are drawn on). Existing regions keep their own.
+   */
+  newRegionFields?: Pick<Region, 'attachment_id'>;
 }
 
 export function RegionAnnotator(props: RegionAnnotatorProps) {
@@ -193,7 +198,7 @@ function AnnotateView(props: RegionAnnotatorProps) {
   );
 }
 
-function AnnotatorBridge({ imageUrl, alt, regions, onChange }: RegionAnnotatorProps) {
+function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: RegionAnnotatorProps) {
   const annotator = useAnnotator<Annotator<ImageAnnotation, ImageAnnotation>>();
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dimsRef = useRef<ImageDimensions | null>(null);
@@ -205,6 +210,8 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange }: RegionAnnotatorPr
   const lastAppliedRef = useRef<Region[]>([]);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const newFieldsRef = useRef(newRegionFields);
+  newFieldsRef.current = newRegionFields;
   // Story 3.2 review P7: track image load errors and surface a placeholder
   // when the image source is broken (otherwise annotate mode sits silent on
   // a broken-image icon, naturalWidth is 0, and annotations never initialize).
@@ -252,8 +259,9 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange }: RegionAnnotatorPr
     const handleCreate = (a: ImageAnnotation) => {
       const dims = dimsRef.current;
       if (!dims) return;
-      const region = annotationToRegion(a, dims);
-      if (!region) return;
+      const drawn = annotationToRegion(a, dims);
+      if (!drawn) return;
+      const region: Region = { ...drawn, ...(newFieldsRef.current ?? {}) };
       const next = [...lastAppliedRef.current.filter((r) => r.id !== region.id), region];
       lastAppliedRef.current = next;
       onChangeRef.current(next);
@@ -263,7 +271,10 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange }: RegionAnnotatorPr
       if (!dims) return;
       const region = annotationToRegion(a, dims);
       if (!region) return;
-      const next = lastAppliedRef.current.map((r) => (r.id === region.id ? region : r));
+      // Story 20.5: a move/resize changes only the shape. Replacing the whole
+      // region used to drop its transcription/claim/note, its scan
+      // (attachment_id, page) and its original created/created_by.
+      const next = withUpdatedShape(lastAppliedRef.current, region);
       lastAppliedRef.current = next;
       onChangeRef.current(next);
     };
@@ -420,6 +431,14 @@ export function annotationToRegion(
     created_by: { kind: 'human' },
   };
   return region;
+}
+
+/**
+ * Story 20.5 — apply a move/resize from the annotator: only the shape of the
+ * matching region changes; its annotation, scan and provenance stay.
+ */
+export function withUpdatedShape(regions: readonly Region[], moved: Region): Region[] {
+  return regions.map((r) => (r.id === moved.id ? { ...r, shape: moved.shape } : r));
 }
 
 /** Mint a new REG-<ULID> id. Exposed for callers that pre-allocate ids. */

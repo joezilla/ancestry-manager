@@ -292,3 +292,62 @@ describe('SourceView', () => {
     expect(screen.queryByText(/incomplete/i)).not.toBeInTheDocument();
   });
 });
+
+describe('SourceView — Story 20.5 scans', () => {
+  const AT1 = 'AT-01JAAAAAAAAAAAAAAAAAAAAAAA';
+  const AT2 = 'AT-01JBBBBBBBBBBBBBBBBBBBBBBB';
+  const rect = { kind: 'rectangle' as const, x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+  const reg = (id: string, attachment_id?: string) => ({
+    id,
+    shape: rect,
+    created: '2026-12-19T00:00:00.000Z',
+    created_by: { kind: 'human' as const },
+    ...(attachment_id ? { attachment_id } : {}),
+  });
+  const attachment = (id: string, file: string) => ({
+    frontmatter: {
+      id,
+      type: 'attachment',
+      kind: 'img',
+      mime: 'image/png',
+      local_path: `attachments/img/${file}`,
+      original_filename: file,
+      size_bytes: 10,
+      sha256: 'a'.repeat(64),
+    },
+    body: '',
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('two image attachments: a chooser, and each scan shows only its regions', async () => {
+    const fm = makeFrontmatter({
+      title: 'St Marien Taufen 1752',
+      attachments: [
+        { attachment_id: AT1, role: 'primary_scan' },
+        { attachment_id: AT2, role: 'supporting_scan' },
+      ],
+      regions: [reg('REG-01JAAAAAAAAAAAAAAAAAAAAAA1'), reg('REG-01JAAAAAAAAAAAAAAAAAAAAAA2', AT1), reg('REG-01JAAAAAAAAAAAAAAAAAAAAAA3', AT2)],
+    } as Partial<SourceFrontmatter>);
+    globalThis.fetch = vi.fn((url: string) => {
+      const id = new URL(url, 'http://x').searchParams.get('id');
+      const body =
+        id === AT1 ? attachment(AT1, 'p14.png') : id === AT2 ? attachment(AT2, 'p15.png') : url.startsWith('/api/get_backlinks') ? { backlinks: [] } : { frontmatter: fm, body: '' };
+      return Promise.resolve(jsonResponse(body, { 'x-request-id': newRequestId() }));
+    }) as unknown as typeof fetch;
+
+    renderWith(fm);
+    const chooser = await screen.findByTestId('scan-chooser');
+    expect(chooser).toBeInTheDocument();
+    // Default scan = the first attachment: its own region + the untagged one.
+    expect(await screen.findByLabelText('2 regions on this image')).toBeInTheDocument();
+    const img = screen.getByTestId('region-annotator-image') as HTMLImageElement;
+    expect(img.src).toContain('p14.png');
+
+    screen.getByRole('button', { name: 'show p15.png' }).click();
+    expect(await screen.findByLabelText('1 region on this image')).toBeInTheDocument();
+    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain('p15.png'));
+  });
+});
