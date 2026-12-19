@@ -1,0 +1,102 @@
+/**
+ * Story 11.4 — the MCP server over Streamable HTTP, at `/mcp` on the Fastify port.
+ *
+ * Stateless mode (MCP Streamable HTTP spec, no `Mcp-Session-Id`): each POST
+ * gets a fresh MCP `Server` + transport, so nothing accumulates in memory
+ * between requests and any number of clients can connect. The tools are plain
+ * request/response, so responses are JSON rather than SSE streams. GET (the
+ * optional server-to-client stream) and DELETE (session end) answer 405, as
+ * the spec allows for a server without sessions.
+ *
+ * The tool catalog and behavior are exactly the stdio server's: both come from
+ * `buildMcpServer()`, and AI provenance travels inside each write tool's
+ * arguments (`_provenance`), not in transport headers.
+ *
+ * Switched on and off at runtime (settings/mcp-http-settings.ts): while off,
+ * /mcp answers 404. Access control: a bearer token when one is configured
+ * (environment or Settings screen; compared as SHA-256 in constant time,
+ * never logged), otherwise a Host-header check that blocks DNS rebinding.
+ */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { ServerContext } from '../context.js';
+import { buildMcpServer } from '../mcp.js';
+import type { OperationRegistry } from '../operations/registry.js';
+import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
+
+export const MCP_HTTP_PATH = '/mcp';
+
+/** A JSON-RPC error body, which MCP clients surface better than a bare status. */
+function rpcError(reply: FastifyReply, status: number, code: number, message: string, headers: Record<string, string> = {}) {
+  for (const [k, v] of Object.entries(headers)) reply.header(k, v);
+  reply.code(status).type('application/json').send({ jsonrpc: '2.0', error: { code, message }, id: null });
+}
+
+export function registerMcpHttpRoute(
+  app: FastifyInstance,
+  opts: { ctx: ServerContext; registry: OperationRegistry; settings: McpHttpSettings },
+): void {
+  const { ctx, registry, settings } = opts;
+
+  app.route({
+    method: ['POST', 'GET', 'DELETE'],
+    url: MCP_HTTP_PATH,
+    handler: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!settings.isEnabled()) {
+        rpcError(reply, 404, -32000, 'MCP over HTTP is switched off (Settings, or MCP_TRANSPORT=streamable-http)');
+        return;
+      }
+      const auth = settings.authorize(request.headers.authorization, request.headers.host);
+      if (auth === 'unauthorized') {
+        request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip }, 'mcp_http_unauthorized');
+        rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)', {
+          'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+        });
+        return;
+      }
+      if (auth === 'bad_host') {
+        request.log.warn({ msg: 'mcp_http_bad_host', host: request.headers.host }, 'mcp_http_bad_host');
+        rpcError(reply, 403, -32000, 'Forbidden: Host not allowed (add it to MCP_ALLOWED_HOSTS or set a token)');
+        return;
+      }
+      if (request.method !== 'POST') {
+        rpcError(reply, 405, -32000, 'Method not allowed: this server is stateless; send JSON-RPC requests with POST', {
+          allow: 'POST',
+        });
+        return;
+      }
+
+      const start = performance.now();
+      const server = await buildMcpServer({ ctx, registry });
+      // No sessionIdGenerator = stateless (no Mcp-Session-Id), see the header comment.
+      const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+      reply.hijack();
+      reply.raw.on('close', () => {
+        void transport.close();
+        void server.close();
+      });
+      try {
+        await server.connect(transport);
+        await transport.handleRequest(request.raw, reply.raw, request.body);
+        const body = request.body as { method?: unknown; params?: { name?: unknown } } | undefined;
+        request.log.info(
+          {
+            msg: 'mcp_http',
+            request_id: request.requestId,
+            rpc_method: typeof body?.method === 'string' ? body.method : undefined,
+            tool: typeof body?.params?.name === 'string' ? body.params.name : undefined,
+            status: reply.raw.statusCode,
+            duration_ms: Math.round(performance.now() - start),
+          },
+          'mcp_http',
+        );
+      } catch (err) {
+        request.log.error({ msg: 'mcp_http_failed', request_id: request.requestId, err }, 'mcp_http_failed');
+        if (!reply.raw.headersSent) {
+          reply.raw.writeHead(500, { 'content-type': 'application/json' });
+          reply.raw.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null }));
+        }
+      }
+    },
+  });
+}

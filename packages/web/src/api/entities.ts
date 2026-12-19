@@ -8,6 +8,7 @@ import type {
   QueryResponse,
   Region,
   SourceResponse,
+  RelationPedigree,
 } from '../features/person/types';
 
 /**
@@ -1135,6 +1136,8 @@ export interface UpdatePersonRelationsAddArgs {
   evidence_refs?: string[];
   qualifiers?: RelationQualifiers;
   reasoning?: string;
+  /** Story 18.1 — parent/child relations only. */
+  pedigree?: RelationPedigree;
   auto_mirror?: boolean;
 }
 
@@ -1151,6 +1154,7 @@ export interface UpdatePersonRelationsUpdateArgs {
     evidence_refs: string[];
     qualifiers: RelationQualifiers;
     reasoning: string;
+    pedigree: RelationPedigree;
   }>;
   auto_mirror?: boolean;
 }

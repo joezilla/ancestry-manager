@@ -1,0 +1,11 @@
+/* =========================================================
+   App shell — app-only rules (not in the reference prototype, which only
+   hosts the two kit screens). The existing MUI pages render in the shell
+   body and need their own scroll area and the padding the old layout gave
+   them. Tokens only.
+   ========================================================= */
+.sh-page { overflow: auto; padding: var(--space-6); }
+.sh-user { display: inline-flex; padding: 0; margin-left: var(--space-1); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.sh-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sh-user .material-symbols-rounded { font-size: 18px; }
+.sh-menu-i { font-size: 20px; margin-right: var(--space-3); color: var(--fg-2); }

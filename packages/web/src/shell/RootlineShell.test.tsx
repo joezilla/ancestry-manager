@@ -1,0 +1,175 @@
+/**
+ * App shell (APP_SHELL.md): tabs, routes, keyboard, global search, and the
+ * Tree screen keeping its state across tabs. Uses the real route tree and the
+ * tree explorer's sample data behind a fake server.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ThemeProvider } from '@mui/material';
+import { buildRouteTree } from '../router';
+import { rootlineTheme } from '../theme/rootlineTheme';
+import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from '../features/tree/__fixtures__/sample-data';
+import { givenFirst } from './ShellSearch';
+import { sectionForPath } from './sections';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': '01HXSHELL0TEST000000000000' } });
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (url === '/api/tree_neighborhood') {
+      const ids = (body as { ids: string[] }).ids;
+      const known = new Set(SAMPLE_PEOPLE.map((p) => p.id));
+      return Promise.resolve(json({ people: SAMPLE_PEOPLE, unions: SAMPLE_UNIONS, links: SAMPLE_LINKS, complete: ids.filter((i) => known.has(i)), missing: ids.filter((i) => !known.has(i)) }));
+    }
+    if (url === '/api/saved_views') return Promise.resolve(json({ rows: [] }));
+    if (url.startsWith('/api/query?type=person&order_by=id')) return Promise.resolve(json({ rows: [{ id: 'p-mo', display_name: "O'Sullivan, Margaret" }], total: 1 }));
+    if (url.startsWith('/api/search')) {
+      const text = new URL(url, 'http://x').searchParams.get('text') ?? '';
+      const hits = /kelleher/i.test(text) ? [{ id: 'p-jk', type: 'person', displayName: 'Kelleher, James', snippet: '', rank: -1 }, { id: 'S-1', type: 'source', displayName: 'A source', snippet: '', rank: -1 }] : [];
+      return Promise.resolve(json({ hits }));
+    }
+    if (url.startsWith('/api/query')) return Promise.resolve(json({ rows: [], total: 0 }));
+    return Promise.resolve(json({}));
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+function renderAt(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider theme={rootlineTheme}>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(name) });
+const search = () => screen.getByRole('combobox', { name: 'Search people and sources' });
+
+describe('sectionForPath', () => {
+  it.each([
+    ['/tree', 'tree'],
+    ['/tree/P-1', 'tree'],
+    ['/people/P-1', 'tree'],
+    ['/sources/S-1', 'sources'],
+    ['/artifacts', 'sources'],
+    ['/places/PL-1', 'places'],
+    ['/timeline', 'timeline'],
+    ['/collaborators', 'collaborators'],
+    ['/inbox', null],
+    ['/review-queue', null],
+    ['/treehouse', null],
+  ])('%s -> %s', (path, section) => expect(sectionForPath(path)).toBe(section));
+});
+
+describe('RootlineShell', () => {
+  it('one header: logo, tree switcher, five tabs, search, actions', () => {
+    renderAt('/timeline');
+    expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
+    expect(screen.getByTitle('Switch family tree (one tree for now)')).toBeDefined();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Timeline', 'Places', 'Collaborators']);
+    expect(search()).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Review queue' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Account and more pages' })).toBeDefined();
+  });
+
+  it('highlights the tab a page belongs to; pages outside the sections select none', () => {
+    const router = renderAt('/artifacts');
+    expect(tab('Sources').getAttribute('aria-selected')).toBe('true');
+    act(() => void router.navigate('/inbox'));
+    expect(screen.getAllByRole('tab').filter((t) => t.getAttribute('aria-selected') === 'true')).toHaveLength(0);
+    // the first tab stays reachable with Tab
+    expect(tab('Tree').getAttribute('tabindex')).toBe('0');
+  });
+
+  it('← and → move between tabs (wrapping) and navigate', async () => {
+    const router = renderAt('/timeline');
+    tab('Timeline').focus();
+    fireEvent.keyDown(tab('Timeline'), { key: 'ArrowRight' });
+    expect(router.state.location.pathname).toBe('/places');
+    await waitFor(() => expect(document.activeElement).toBe(tab('Places')));
+    fireEvent.keyDown(tab('Places'), { key: 'ArrowLeft' });
+    fireEvent.keyDown(tab('Timeline'), { key: 'ArrowLeft' });
+    fireEvent.keyDown(tab('Sources'), { key: 'ArrowLeft' });
+    fireEvent.keyDown(tab('Tree'), { key: 'ArrowLeft' });
+    expect(router.state.location.pathname).toBe('/collaborators');
+  });
+
+  it('⌘K and Ctrl+K focus the global search', () => {
+    renderAt('/timeline');
+    fireEvent.keyDown(document, { key: 'k', metaKey: true });
+    expect(document.activeElement).toBe(search());
+    search().blur();
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    expect(document.activeElement).toBe(search());
+  });
+
+  it('picking a person opens Tree centered on them', async () => {
+    const router = renderAt('/timeline');
+    fireEvent.change(search(), { target: { value: 'Kelleher' } });
+    fireEvent.click(await screen.findByRole('option', { name: /James Kelleher/ }));
+    expect(router.state.location.pathname).toBe('/tree/p-jk');
+    expect(await screen.findByRole('button', { name: /^James Kelleher,.*center$/ })).toBeDefined();
+    expect(tab('Tree').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('Enter before results arrive picks the first person; the last option searches everything', async () => {
+    const router = renderAt('/timeline');
+    fireEvent.change(search(), { target: { value: 'Kelleher' } });
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-jk'));
+    fireEvent.change(search(), { target: { value: 'Rosenmeyer' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Search all records for “Rosenmeyer”/ }));
+    expect(router.state.location.pathname + router.state.location.search).toBe('/search?q=Rosenmeyer');
+  });
+
+  it('the Tree screen keeps its state when you switch tabs and come back', async () => {
+    const router = renderAt('/tree/p-mo');
+    await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(screen.getByText('100%')).toBeDefined();
+    fireEvent.click(tab('Places'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Places and migration' })).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'Tree' })).toBeNull(); // hidden, not unmounted
+    fireEvent.click(tab('Tree'));
+    expect(router.state.location.pathname).toBe('/tree/p-mo');
+    expect(screen.getByText('100%')).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
+  });
+
+  it('inside the shell the tree has no logo or search of its own', async () => {
+    renderAt('/tree/p-mo');
+    await screen.findByRole('button', { name: /center$/ });
+    expect(screen.getAllByRole('link', { name: 'Rootline' })).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: 'Find a person, place or year' })).toBeNull();
+    expect(document.querySelector('.x4-shell.is-embedded')).not.toBeNull();
+  });
+
+  it('/tree opens on the home person; / redirects there', async () => {
+    const router = renderAt('/');
+    expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-mo'));
+  });
+
+  it('the bell opens the review queue; the user menu reaches pages outside the tabs', () => {
+    const router = renderAt('/timeline');
+    fireEvent.click(screen.getByRole('button', { name: 'Review queue' }));
+    expect(router.state.location.pathname).toBe('/review-queue');
+    fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Smart groups/ }));
+    expect(router.state.location.pathname).toBe('/smart-groups');
+  });
+
+  it('lists search results given-name first', () => {
+    expect(givenFirst('Walsh, Patrick (1832–1908)')).toBe('Patrick Walsh');
+  });
+});

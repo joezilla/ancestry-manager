@@ -323,3 +323,33 @@ describe('update_person_relations.parseArgs — boundary', () => {
     if (isProblem(r)) expect(r.detail).toContain('100 entries');
   });
 });
+
+describe('update_person_relations.parseArgs — Story 18.1 pedigree', () => {
+  it.each(['birth', 'adoptive', 'candidate'])('add accepts pedigree %s on a parent relation', (pedigree) => {
+    const r = parseArgs({ entity_id: P1, action: 'add', kind: 'parent', other_id: P2, surety: 'low', pedigree });
+    expect(isProblem(r)).toBe(false);
+    expect((r as { pedigree?: string }).pedigree).toBe(pedigree);
+  });
+
+  it('add rejects pedigree on a non parent/child relation', () => {
+    const r = parseArgs({ entity_id: P1, action: 'add', kind: 'spouse', other_id: P2, surety: 'high', pedigree: 'birth' });
+    expect(isProblem(r)).toBe(true);
+    expect((r as { detail: string }).detail).toMatch(/pedigree applies only to parent\/child/);
+  });
+
+  it('add rejects an unknown pedigree value', () => {
+    const r = parseArgs({ entity_id: P1, action: 'add', kind: 'child', other_id: P2, surety: 'high', pedigree: 'foster' });
+    expect(isProblem(r)).toBe(true);
+  });
+
+  it('update.patch accepts pedigree alone', () => {
+    const r = parseArgs({ entity_id: P1, action: 'update', kind: 'parent', other_id: P2, patch: { pedigree: 'adoptive' } });
+    expect(isProblem(r)).toBe(false);
+    expect((r as { patch: { pedigree?: string } }).patch.pedigree).toBe('adoptive');
+  });
+
+  it('update.patch rejects an unknown pedigree value', () => {
+    const r = parseArgs({ entity_id: P1, action: 'update', kind: 'parent', other_id: P2, patch: { pedigree: 'step' } });
+    expect(isProblem(r)).toBe(true);
+  });
+});

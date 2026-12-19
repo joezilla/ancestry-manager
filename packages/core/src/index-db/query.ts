@@ -539,6 +539,7 @@ export function countByType(idx: IndexDatabase): Record<EntityType, number> {
     event: 0,
     smart_group: 0,
     attachment: 0,
+    saved_view: 0,
   };
   for (const row of rows) {
     result[row.type] = row.count;

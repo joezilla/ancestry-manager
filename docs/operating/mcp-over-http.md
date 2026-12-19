@@ -1,0 +1,127 @@
+# MCP over HTTP (Claude Code and other remote MCP clients)
+
+The ancestry_manager MCP server can be reached over **Streamable HTTP** at `/mcp` on the server's
+normal port, in addition to (or instead of) stdio. The tools, AI-provenance rules, staged writes,
+idempotency and batches are identical to stdio: it is the same server.
+
+## The Settings screen (easiest)
+
+Open **Settings** from the user menu (avatar, top right):
+
+- **MCP over HTTP** switch: turns `/mcp` on or off immediately, no restart.
+- **Generate token / Rotate token / Remove token**: the token is shown **once**, with a copy button. The
+  server keeps only a hash of it, in `<data repo>/.ancestry-manager-state/mcp-http.json` (never committed;
+  that directory has its own `.gitignore`). Lost it? Rotate, and update your clients.
+- Copy-ready **Claude Code** and **Claude Desktop** configs, with the fresh token filled in.
+
+Environment variables win over the screen: with `MCP_TRANSPORT` or `MCP_HTTP_TOKEN` set, the screen shows
+them as "set by environment" and locks those controls. The network bind (`HOST`) needs a restart, so the
+screen only displays it.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_TRANSPORT` | `stdio` | `stdio`, `streamable-http` (alias `http`), or `both` |
+| `HOST` | `127.0.0.1` | Bind address. Anything but loopback exposes the port to the network |
+| `MCP_HTTP_TOKEN` | none | Bearer token for `/mcp`, at least 32 characters. A network bind (`HOST` not loopback) needs a token from here **or** from the Settings screen (the server refuses to start otherwise) |
+| `MCP_ALLOWED_HOSTS` | none | Extra host names `/mcp` accepts when there is no token (`mybox.local` = any port, `mybox.local:3000` = that port only) |
+
+Generate a token with:
+
+```bash
+openssl rand -hex 32
+```
+
+## On the same machine
+
+```bash
+MCP_TRANSPORT=both ./run.sh          # web app + MCP over stdio and HTTP
+# or: MCP_TRANSPORT=streamable-http pnpm start
+```
+
+Add it to Claude Code:
+
+```bash
+claude mcp add --transport http ancestry http://127.0.0.1:3000/mcp
+```
+
+Without a token, `/mcp` only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`,
+so a web page can't reach it through DNS rebinding. Setting `MCP_HTTP_TOKEN` locally is fine too;
+then add `--header "Authorization: Bearer <token>"` as below.
+
+## From another machine
+
+1. Start the server bound to the network, with a token:
+
+   ```bash
+   MCP_TRANSPORT=both HOST=0.0.0.0 MCP_HTTP_TOKEN=<token> ./run.sh
+   ```
+
+   Only `/mcp` is reachable from other machines, and only with the token. The REST API and the web
+   app answer 403 to anything that isn't this machine.
+
+2. On the other machine:
+
+   ```bash
+   claude mcp add --transport http ancestry http://<server-host>:3000/mcp \
+     --header "Authorization: Bearer <token>"
+   ```
+
+   Check it with `claude mcp list` (it should show `ancestry` as connected), then ask Claude Code
+   to list the ancestry tools.
+
+**Use an encrypted path.** Plain `http://` sends the token and your research in clear text. Prefer
+one of:
+- a private network such as Tailscale (bind `HOST` to the machine's Tailscale address);
+- an SSH tunnel, keeping the server on loopback:
+  `ssh -N -L 3000:127.0.0.1:3000 you@server`, then use `http://127.0.0.1:3000/mcp` locally;
+- a TLS reverse proxy (Caddy, nginx) in front of `/mcp`.
+
+## Claude Desktop
+
+Claude Desktop's config file (`claude_desktop_config.json`) launches local commands; it has no entry
+for "this URL with this header". Use a small stdio-to-HTTP bridge, the community package
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote), so Desktop talks to the server you already run.
+(Starting a second ancestry server over stdio from Desktop would collide with the single-writer lock
+while your dev server is running.)
+
+1. Start the server with HTTP enabled, e.g. `MCP_TRANSPORT=both ./run.sh`.
+2. Edit the config: Claude Desktop → Settings → Developer → Edit Config, or open
+   `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) /
+   `%APPDATA%\Claude\claude_desktop_config.json` (Windows).
+3. Add the server. Desktop doesn't load nvm, so use absolute paths to Node 24's `npx` (`which npx`
+   after `nvm use`) and put the bin directory on `PATH`:
+
+   ```json
+   {
+     "mcpServers": {
+       "ancestry": {
+         "command": "/Users/<you>/.nvm/versions/node/v24.24.0/bin/npx",
+         "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+         "env": {
+           "PATH": "/Users/<you>/.nvm/versions/node/v24.24.0/bin:/usr/bin:/bin",
+           "AUTH_HEADER": "Bearer <MCP_HTTP_TOKEN>"
+         }
+       }
+     }
+   }
+   ```
+
+   Without a token on loopback, drop the `--header` pair and `AUTH_HEADER`. (`mcp-remote` substitutes
+   `${AUTH_HEADER}` from `env`; this keeps the space in "Bearer <token>" out of the arguments.)
+   For a server on another machine, replace the URL (prefer an SSH tunnel or Tailscale, see above).
+4. Quit Claude Desktop completely and reopen it. The ancestry tools appear under the tools (hammer /
+   connector) menu; if not, check `~/Library/Logs/Claude/mcp-server-ancestry.log`.
+
+Desktop's own "custom connector" UI is meant for remote servers it can reach directly over HTTPS
+(with OAuth), which a server on your own machine generally isn't; the bridge above avoids that.
+
+## How it works
+
+- **Stateless Streamable HTTP**: each JSON-RPC POST is served by a fresh MCP server instance; no
+  `Mcp-Session-Id`, nothing kept in memory between requests. `GET` and `DELETE` on `/mcp` answer 405.
+- Write tools still require the `_provenance` envelope in their arguments, and stage their changes
+  for human review in the Review queue, exactly as over stdio.
+- `/mcp` requests are logged (`mcp_http`: JSON-RPC method, tool name, status, duration). The token is
+  never logged.

@@ -17,6 +17,6 @@
     "@ancestry-manager/core": "workspace:*"
   },
   "devDependencies": {
-    "tsx": "^4.0.0"
+    "tsx": "^4.23.16"
   }
 }

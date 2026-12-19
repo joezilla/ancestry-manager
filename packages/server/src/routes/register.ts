@@ -40,6 +40,8 @@ import { registerListBatchesRoute } from './list-batches.js';
 import { registerStagedWritesStreamRoute } from './staged-writes-stream.js';
 import { registerExportGedcom7Route } from './export-gedcom-7.js';
 import { registerSmartGroupsRoutes } from './smart-groups.js';
+import { registerTreeNeighborhoodRoute } from './tree-neighborhood.js';
+import { registerSavedViewsRoutes } from './saved-views.js';
 import { registerListCategoriesRoute } from './list-categories.js';
 
 /**
@@ -115,6 +117,11 @@ export async function registerAllRoutes(
 
   // Story 8.2 — Smart Groups CRUD. HTTP-only (no MCP per AC23); direct-execute.
   registerSmartGroupsRoutes(app, ctx);
+
+  // Story 18.2 — tree explorer graph query. HTTP-only, read-only.
+  registerTreeNeighborhoodRoute(app, ctx);
+  // Story 18.3 — saved tree views CRUD. HTTP-only; direct-execute.
+  registerSavedViewsRoutes(app, ctx);
 
   // Story 8.3 — Categories index (distinct `category:` tags + counts).
   registerListCategoriesRoute(app, ctx);

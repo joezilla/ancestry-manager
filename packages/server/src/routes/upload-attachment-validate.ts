@@ -22,7 +22,8 @@
  */
 
 import { createHash, type Hash } from 'node:crypto';
-import { Transform, type Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { fileTypeStream } from 'file-type';
 
 /**
@@ -44,11 +45,18 @@ export async function detectMimeFromStream(
   detected: { mime: string; ext: string } | null;
   passthrough: Readable;
 }> {
-  const wrapped = await fileTypeStream(input as Readable);
+  // file-type >= 22 accepts only web ReadableStreams. Bridge Node -> web for
+  // the sniffer and web -> Node for the caller, so the route's `pipeline()`
+  // (hashing Transform -> fs write stream) is unchanged. Both adapters are
+  // streaming with backpressure; source errors propagate through to the
+  // returned Readable.
+  const wrapped = await fileTypeStream(
+    Readable.toWeb(input as Readable) as NodeWebReadableStream<Uint8Array>,
+  );
   const ft = wrapped.fileType;
   return {
     detected: ft ? { mime: ft.mime, ext: ft.ext } : null,
-    passthrough: wrapped,
+    passthrough: Readable.fromWeb(wrapped as NodeWebReadableStream<Uint8Array>),
   };
 }
 

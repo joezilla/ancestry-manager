@@ -56,6 +56,13 @@ data-repo/
 ancestry-data/
 data/
 *.ancestry-backup
+# Archives slip past every directory pattern above: `data.tgz` was a full
+# tarball of the canonical store sitting in the repo root, matching none of
+# them. Ignore the containers as well as the directories.
+*.tgz
+*.tar
+*.tar.gz
+*.zip
 
 # GEDCOM exports contain real ancestry data (PII). Never commit them to a
 # public repo. Path A's --gedcom argument typically points at one of these.

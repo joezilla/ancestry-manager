@@ -13,6 +13,8 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   smart_group: 'smart-groups',
   /** Story 13.1: first-class Attachment entity files (`AT-<ULID>.md`). */
   attachment: 'attachment-records',
+  /** Story 18.1: saved tree-explorer views (`TV-<ULID>.md`). */
+  saved_view: 'saved-views',
 };
 
 /**

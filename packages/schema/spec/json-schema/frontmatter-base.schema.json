@@ -7,13 +7,13 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^(P|S|A|E|PL|SG|AT|AR)-[0-9A-HJKMNP-TV-Z]{26}$",
-      "description": "Type-prefixed ULID. Top-level entity types: P (Person), S (Source), A (Artifact — legacy prefix, pre-Story-13.2), AR (Artifact — post-Story-13.2 rename), E (Event), PL (Place), SG (SmartGroup), AT (Attachment — first-class file-attachment entity from Story 13.1). 26-character Crockford-base32 ULID after the prefix. IDs are stable forever (NFR13). Story 13.2's migration renames every existing Artifact `A-<ULID>` to `AR-<ULID>` (ULID body preserved) and writes new Artifacts with the `AR-` prefix going forward; the legacy `A-` is accepted by this regex during the migration window so pre-migration data continues to validate. The legacy `A-` alternation is removed in a future schema bump once every data repo has completed the Story 13.2 migration."
+      "pattern": "^(P|S|A|E|PL|SG|AT|AR|TV)-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Type-prefixed ULID. Top-level entity types: P (Person), S (Source), A (Artifact — legacy prefix, pre-Story-13.2), AR (Artifact — post-Story-13.2 rename), E (Event), PL (Place), SG (SmartGroup), AT (Attachment — first-class file-attachment entity from Story 13.1), TV (SavedView — saved tree-explorer view, Story 18.1). 26-character Crockford-base32 ULID after the prefix. IDs are stable forever (NFR13). Story 13.2's migration renames every existing Artifact `A-<ULID>` to `AR-<ULID>` (ULID body preserved) and writes new Artifacts with the `AR-` prefix going forward; the legacy `A-` is accepted by this regex during the migration window so pre-migration data continues to validate. The legacy `A-` alternation is removed in a future schema bump once every data repo has completed the Story 13.2 migration."
     },
     "type": {
       "type": "string",
-      "enum": ["person", "source", "artifact", "event", "place", "smart_group", "attachment"],
-      "description": "Entity type discriminator. Must match the ID prefix and the directory it lives in. 'attachment' added in Story 13.1."
+      "enum": ["person", "source", "artifact", "event", "place", "smart_group", "attachment", "saved_view"],
+      "description": "Entity type discriminator. Must match the ID prefix and the directory it lives in. 'attachment' added in Story 13.1; 'saved_view' added in Story 18.1."
     },
     "schema_version": {
       "type": "integer",

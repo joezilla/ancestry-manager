@@ -17,6 +17,12 @@ export default defineConfig({
       // any module that imports '@rootline/css' (transitively from main.tsx
       // or directly from a smoke test) errors at module-resolution time.
       { find: '@rootline/css', replacement: path.resolve(__dirname, '../../design/colors_and_type.css') },
+      // Epic 18 / app shell — the tree and shell stylesheets (docs/design/rootline-app)
+      // and the logo (design/assets) are aliased, never copied, so the design kit stays the single source of
+      // truth for the page the reference prototype defines.
+      { find: '@rootline/tree-v4-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/tree-v4.css') },
+      { find: '@rootline/shell-css', replacement: path.resolve(__dirname, '../../docs/design/rootline-app/shell.css') },
+      { find: '@rootline/assets', replacement: path.resolve(__dirname, '../../design/assets') },
     ],
   },
   test: {

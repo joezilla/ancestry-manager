@@ -4,7 +4,7 @@ Notes for operators running the server + SPA directly on a workstation (not via 
 
 ## Required
 
-- **Node 20+** (Node 22 LTS recommended)
+- **Node 24 LTS** (pinned in `.nvmrc`; run `nvm use`)
 - **pnpm 9+** — install via `corepack enable && corepack prepare pnpm@9 --activate`
 - **git 2.40+** — the canonical store is a git working tree; older versions may not handle the structured commit-message body cleanly.
 
@@ -33,6 +33,10 @@ The full `ffmpeg` package is the simplest source of `ffprobe`. Only `ffprobe` is
 **Mid-session uninstall is graceful, not silent:** if you `brew uninstall ffmpeg` while the server is running, the probe's cached "available" result becomes stale. fluent-ffmpeg's internal binary-path cache then triggers `spawn ENOENT` on the next audio/video upload, which the create_attachment operation catches as a best-effort failure (warn log `{msg: 'ffprobe_failed', ...}`; entity gets no metadata fields; upload still succeeds). Restart the server to reflect the new "not available" state cleanly.
 
 **Re-extract for legacy entities:** Story 13.2's migration didn't populate these fields. Audio/video uploaded before installing `ffprobe` keep their bare metadata until they're re-uploaded.
+
+### MCP over HTTP (Claude Code, remote clients)
+
+By default the MCP server speaks stdio. Set `MCP_TRANSPORT=streamable-http` (or `both`) to also serve it at `/mcp` on the same port, and `HOST` + `MCP_HTTP_TOKEN` to reach it from another machine. See [mcp-over-http.md](./mcp-over-http.md).
 
 ## Where things live at runtime
 

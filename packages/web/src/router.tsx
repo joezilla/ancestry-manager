@@ -1,6 +1,6 @@
-import { createBrowserRouter, type RouteObject } from 'react-router';
-import { AppShell } from './AppShell';
-import Dashboard from './routes/dashboard';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import { RootlineShell } from './shell/RootlineShell';
+import { LaterPage } from './shell/LaterPage';
 import PeopleList from './routes/people-list';
 import PeopleDetail from './routes/people-detail';
 import PeopleDetailEdit from './routes/people-detail-edit';
@@ -21,6 +21,7 @@ import SmartGroupsDetailRoute from './routes/smart-groups-detail';
 import CategoriesRoute from './routes/categories';
 import CategoriesBrowseRoute from './routes/categories-browse';
 import NotFound from './routes/not-found';
+import Settings from './routes/settings';
 
 /**
  * Single source of truth for the SPA's route tree.
@@ -32,9 +33,19 @@ import NotFound from './routes/not-found';
  */
 const ROUTES: RouteObject[] = [
   {
-    element: <AppShell />,
+    // The app shell (docs/design/rootline-app/APP_SHELL.md): one header with
+    // section tabs. The Tree screen is rendered by the shell itself and kept
+    // mounted across tabs, so its routes have no element of their own.
+    element: <RootlineShell />,
     children: [
-      { index: true, element: <Dashboard /> },
+      { index: true, element: <Navigate to="/tree" replace /> },
+      { path: 'tree', element: null },
+      { path: 'tree/:personId', element: null },
+      { path: 'tree/views/:viewId', element: null },
+      { path: 'timeline', element: <LaterPage section="timeline" /> },
+      { path: 'places', element: <LaterPage section="places" /> },
+      { path: 'collaborators', element: <LaterPage section="collaborators" /> },
+      { path: 'settings', element: <Settings /> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },
       // Story 12.1 placeholder — Story 12.5 wires the real edit page.

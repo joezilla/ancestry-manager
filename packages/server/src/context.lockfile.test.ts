@@ -13,7 +13,8 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fork } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { acquireServerLock } from './context.js';
@@ -88,9 +89,23 @@ describe('acquireServerLock (single-writer enforcement)', () => {
 
     // The helper imports the BUILT `./context.js` from this same directory.
     // Resolve through tsx so the .ts source loads under test.
+    //
+    // Resolve tsx to an ABSOLUTE URL rather than passing the bare specifier
+    // `--import tsx`. Node resolves bare `--import` specifiers relative to the
+    // child's cwd, and `tsx` is only installed in packages/server/node_modules
+    // — so the bare form silently fails (child exits 1) whenever vitest runs
+    // from the repo root, and only works when cwd is inside this package.
+    const tsxUrl = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
     const child = fork(helperPath, [dataRepoRoot], {
-      execArgv: ['--import', 'tsx'],
+      execArgv: ['--import', tsxUrl],
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+
+    // Capture the child's stderr so a premature exit reports WHY, instead of
+    // just surfacing an opaque exit code.
+    let childStderr = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      childStderr += chunk.toString();
     });
 
     try {
@@ -104,7 +119,13 @@ describe('acquireServerLock (single-writer enforcement)', () => {
         child.once('error', reject);
         child.once('exit', (code) => {
           clearTimeout(t);
-          reject(new Error(`child exited prematurely with code ${code}`));
+          reject(
+            new Error(
+              `child exited prematurely with code ${code}${
+                childStderr ? `\nchild stderr:\n${childStderr}` : ''
+              }`,
+            ),
+          );
         });
       });
 

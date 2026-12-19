@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { fireEvent } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { rootlineTheme as theme } from '../../theme/rootlineTheme';
 import { FamilyTab } from './FamilyTab';
@@ -102,5 +103,24 @@ describe('FamilyTab', () => {
     expect(screen.getByTestId('dq-dnd').textContent).toContain('1');
     // Avg surety: (high=4 + medium=3) / 2 = 3.5 → rounds to 4 = 'high'
     expect(screen.getByTestId('dq-avg-surety').textContent).toContain('high');
+  });
+});
+
+describe('FamilyTab — Epic 18 "Open in tree"', () => {
+  it('starts a tree-explorer view from this person', () => {
+    render(
+      <MemoryRouter initialEntries={['/people/P-FOCAL00000000000000000000']}>
+        <ThemeProvider theme={theme}>
+          <QueryClientProvider client={freshClient()}>
+            <Routes>
+              <Route path="/people/:id" element={<FamilyTab person={person()} isLoading={false} />} />
+              <Route path="/tree" element={<div data-testid="tree-route" />} />
+            </Routes>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('family-tab-open-in-tree'));
+    expect(screen.getByTestId('tree-route')).toBeInTheDocument();
   });
 });

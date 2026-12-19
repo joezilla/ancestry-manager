@@ -8,6 +8,11 @@ import { registerRequestIdPlugin } from './plugins/request-id.js';
 import { registerStaticSpaPlugin } from './plugins/static-spa.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
+import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
+import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
+import type { McpHttpSettings } from './settings/mcp-http-settings.js';
+import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
+import { problem, ERROR_TYPES } from './problem-details.js';
 
 /**
  * Story 13.3 — multipart plugin-level upload cap.
@@ -31,6 +36,18 @@ export const UPLOAD_ATTACHMENT_MAX_BYTES = UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES;
 export interface BuildAppOptions {
   ctx: ServerContext;
   registry: OperationRegistry;
+  /**
+   * Story 11.4 — network exposure (transport/http-exposure.ts). When it enables
+   * Streamable HTTP, the MCP server is mounted at /mcp. When the bind address
+   * is reachable from the network, every route except /mcp answers 403 to
+   * non-loopback clients: the REST API and web app stay local-only.
+   */
+  exposure?: HttpExposure;
+  /**
+   * MCP-over-HTTP runtime settings (Settings screen). When given, /mcp is
+   * mounted (answering 404 while switched off) and /api/settings/mcp exists.
+   */
+  mcpSettings?: McpHttpSettings;
 }
 
 /**
@@ -48,7 +65,7 @@ export interface BuildAppOptions {
  * static-spa plugin is deferred to Story 2.1 (web app shell).
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const { ctx, registry } = options;
+  const { ctx, registry, exposure, mcpSettings } = options;
 
   // Note: we don't pass `ctx.logger` to Fastify directly — Fastify's strict
   // generic inference on the logger surface conflicts with our explicit
@@ -90,7 +107,32 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
 
+  if (exposure?.networkExposed) {
+    app.addHook('onRequest', async (request, reply) => {
+      const path = request.url.split('?')[0];
+      if (path === MCP_HTTP_PATH || isLoopbackIp(request.ip)) return;
+      reply
+        .code(403)
+        .type('application/problem+json')
+        .send(
+          problem({
+            type: ERROR_TYPES.forbidden,
+            title: 'Forbidden',
+            status: 403,
+            detail: 'Only the MCP endpoint (/mcp) is reachable from other machines.',
+            requestId: request.requestId,
+          }),
+        );
+      return reply;
+    });
+  }
+
   await registerAllRoutes(app, ctx, registry);
+
+  if (mcpSettings) {
+    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings });
+    registerSettingsMcpRoutes(app, mcpSettings);
+  }
 
   // Story 2.1: SPA must be registered AFTER routes so `/api/*` wins. In dev
   // mode (NODE_ENV=development) or with STATIC_SPA_DISABLED=1, this is a

@@ -1,0 +1,52 @@
+/* =========================================================
+   Rootline design-kit primitives for the plain-CSS screens
+   (the app shell, the tree explorer, and later the sources library).
+
+   The reference prototypes load the web kit's `design/ui_kits/web/app.css`.
+   That file also carries global resets (`*`, `html`, `body`, `button`) that
+   would leak into the MUI pages still rendered inside the shell, so the rules
+   used here are copied VERBATIM from app.css and scoped with :where() to the
+   kit screens (zero added specificity, so the screens' own CSS still wins).
+
+   `btn-sm` is used by the prototypes but defined in no stylesheet in the
+   repository; that small size is the only rule here that is not a copy.
+   ========================================================= */
+
+:where(.sh-app, .x4-shell), :where(.sh-app, .x4-shell) *, :where(.sh-app, .x4-shell) *::before, :where(.sh-app, .x4-shell) *::after { box-sizing: border-box; }
+:where(.sh-app, .x4-shell) button { font-family: var(--font-sans); }
+:where(.sh-top, .x4-shell) a { color: var(--accent); text-decoration: none; }
+
+/* ----- BUTTONS (app.css) ----- */
+:where(.sh-app, .x4-shell) .btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 22px;
+  height: 40px; border-radius: 999px; border: 0; cursor: pointer;
+  font-weight: 500; font-size: 14px; transition: all var(--dur-short) var(--ease-standard);
+}
+:where(.sh-app, .x4-shell) .btn .material-symbols-rounded { font-size: 18px; }
+:where(.sh-app, .x4-shell) .btn-filled { background: var(--primary-40); color: #fff; }
+:where(.sh-app, .x4-shell) .btn-filled:hover { background: var(--primary-30); box-shadow: var(--elev-1); }
+:where(.sh-app, .x4-shell) .btn-tonal { background: var(--primary-90); color: var(--primary-10); }
+:where(.sh-app, .x4-shell) .btn-tonal:hover { background: var(--primary-80); }
+:where(.sh-app, .x4-shell) .btn-outlined { background: transparent; color: var(--primary-30); border: 1px solid var(--primary-70); }
+:where(.sh-app, .x4-shell) .btn-outlined:hover { background: var(--primary-95); }
+:where(.sh-app, .x4-shell) .btn-text { background: transparent; color: var(--primary-30); padding: 0 12px; }
+:where(.sh-app, .x4-shell) .btn-text:hover { background: var(--primary-95); }
+:where(.sh-app, .x4-shell) .btn.is-disabled, :where(.sh-app, .x4-shell) .btn:disabled { background: var(--neutral-90); color: var(--fg-4); cursor: not-allowed; box-shadow: none; }
+
+/* Small size (not in app.css; see header). */
+:where(.sh-app, .x4-shell) .btn-sm { height: 32px; padding: 0 14px; gap: 6px; font-size: 13px; }
+:where(.sh-app, .x4-shell) .btn-sm.btn-text { padding: 0 10px; }
+:where(.sh-app, .x4-shell) .btn-sm .material-symbols-rounded { font-size: 16px; }
+
+/* ----- ICON BUTTON (app.css) ----- */
+:where(.sh-app, .x4-shell) .ib { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--fg-1); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background var(--dur-short) var(--ease-standard); }
+:where(.sh-app, .x4-shell) .ib:hover { background: var(--neutral-94); }
+
+/* ----- AVATAR (app.css) ----- */
+:where(.sh-app, .x4-shell) .av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 600; flex-shrink: 0; }
+:where(.sh-app, .x4-shell) .av-sm { width: 32px; height: 32px; font-size: 12px; }
+:where(.sh-app, .x4-shell) .av-amber { background: var(--secondary-90); color: var(--secondary-20); }
+
+/* ----- TOAST (app.css) ----- */
+:where(.sh-app, .x4-shell) .toast { background: var(--neutral-10); color: var(--neutral-99); padding: 10px 12px 10px 14px; border-radius: 12px; display: inline-flex; align-items: center; gap: 12px; box-shadow: var(--elev-4); font-size: 13px; }
+:where(.sh-app, .x4-shell) .toast-icon { font-size: 18px !important; opacity: 0.7; }

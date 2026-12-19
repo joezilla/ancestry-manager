@@ -23,6 +23,8 @@ export const ERROR_TYPES = {
   provenance_required: 'https://ancestry-manager.dev/errors/provenance-required',
   conflict: 'https://ancestry-manager.dev/errors/conflict',
   internal: 'https://ancestry-manager.dev/errors/internal',
+  /** Story 11.4 — a non-loopback client asked for something other than /mcp. */
+  forbidden: 'https://ancestry-manager.dev/errors/forbidden',
 } as const;
 
 export interface ProblemArgs {

@@ -177,14 +177,25 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
         <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
           Family
         </Typography>
-        <Button
-          variant="outlined"
-          startIcon={<Icon name="edit" />}
-          onClick={() => navigate(`/people/${person.id}/edit-relationships`)}
-          data-testid="family-tab-edit-relationships"
-        >
-          Edit relationships
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          {/* Epic 18 — start a tree-explorer view from this person. */}
+          <Button
+            variant="text"
+            startIcon={<Icon name="account_tree" />}
+            onClick={() => navigate(`/tree?person=${encodeURIComponent(person.id)}`)}
+            data-testid="family-tab-open-in-tree"
+          >
+            Open in tree
+          </Button>
+          <Button
+            variant="outlined"
+            startIcon={<Icon name="edit" />}
+            onClick={() => navigate(`/people/${person.id}/edit-relationships`)}
+            data-testid="family-tab-edit-relationships"
+          >
+            Edit relationships
+          </Button>
+        </Box>
       </Box>
 
       {/* 5 sections */}

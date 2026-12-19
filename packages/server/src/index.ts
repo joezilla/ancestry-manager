@@ -4,7 +4,7 @@
 // NFR16) and the co-resident Anthropic MCP server. Both share the
 // @ancestry-manager/core data-access library by direct import.
 //
-// Story 1.9 wires:
+// Story 1.9 wires (Story 11.4 adds Streamable HTTP at /mcp, see transport/http-exposure.ts):
 //   - Fastify app (plugins: request-id, logging, error-handler)
 //   - HTTP routes (one per operation, POST + idempotent GET)
 //   - MCP server (raw Server class; stdio transport in native mode)
@@ -18,6 +18,8 @@ import { buildMcpServer } from './mcp.js';
 import { buildDefaultRegistry } from './operations/index.js';
 import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
+import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure } from './transport/http-exposure.js';
+import { McpHttpSettings } from './settings/mcp-http-settings.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
 
@@ -33,12 +35,29 @@ export { ERROR_TYPES, problem } from './problem-details.js';
 
 async function main(): Promise<void> {
   const ctx = await buildServerContext();
+  // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
+  let exposure;
+  let mcpSettings;
+  try {
+    exposure = resolveHttpExposure(process.env);
+    // Settings screen (stored in .ancestry-manager-state/, never committed).
+    mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
+    assertNetworkBindHasToken(exposure, mcpSettings.hasToken);
+  } catch (err) {
+    ctx.releaseLock?.();
+    ctx.index.close();
+    if (err instanceof HttpExposureError) {
+      ctx.logger.error({ err: err.message }, 'invalid network/MCP configuration');
+      process.exit(1);
+    }
+    throw err;
+  }
   const registry = buildDefaultRegistry();
-  const app = await buildApp({ ctx, registry });
+  const app = await buildApp({ ctx, registry, exposure, mcpSettings });
   const mcp = await buildMcpServer({ ctx, registry });
 
   try {
-    await app.listen({ port: ctx.port, host: '127.0.0.1' });
+    await app.listen({ port: ctx.port, host: exposure.host });
   } catch (err) {
     // Port-bind failure (or any other listen failure) — release the
     // single-writer lock before propagating so a second bootstrap
@@ -47,18 +66,24 @@ async function main(): Promise<void> {
     ctx.index.close();
     throw err;
   }
-  ctx.logger.info({ port: ctx.port }, 'http server listening on 127.0.0.1');
+  ctx.logger.info(
+    { port: ctx.port, host: exposure.host, network_exposed: exposure.networkExposed },
+    `http server listening on ${exposure.host}`,
+  );
 
-  const transport = process.env.MCP_TRANSPORT ?? 'stdio';
-  if (transport === 'stdio') {
+  if (exposure.mcpStdio) {
     await attachStdioTransport(mcp);
     ctx.logger.info({ transport: 'stdio' }, 'mcp server attached');
-  } else {
-    ctx.logger.error(
-      { transport },
-      'unsupported MCP transport — only stdio is wired in v0.1; streamable-http ships in Story 11.4',
+  }
+  if (mcpSettings.isEnabled()) {
+    ctx.logger.info(
+      {
+        transport: 'streamable-http',
+        url: `http://${exposure.host.includes(':') ? `[${exposure.host}]` : exposure.host}:${ctx.port}/mcp`,
+        auth: mcpSettings.hasToken ? 'bearer' : 'none (loopback + Host check)',
+      },
+      'mcp server attached',
     );
-    process.exit(1);
   }
 
   const shutdown = async (signal: string): Promise<void> => {
