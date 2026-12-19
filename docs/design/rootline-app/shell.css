@@ -1,0 +1,63 @@
+/* =========================================================
+   Rootline · App shell (header + section tabs)
+   ========================================================= */
+html, body, #root { height: 100%; margin: 0; }
+.sh-app { height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--fg-1); font-family: var(--font-sans); }
+
+.sh-top { height: 60px; flex-shrink: 0; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);
+  background: var(--surface); border-bottom: 1px solid var(--border-1); position: relative; z-index: 50; }
+.sh-brand { display: flex; align-items: center; gap: var(--space-2); color: var(--fg-1); font-family: var(--font-display); font-size: 22px; }
+.sh-brand:hover { text-decoration: none; }
+.sh-tree { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 var(--space-2) 0 var(--space-3); margin-right: var(--space-2);
+  border: 0; border-left: 1px solid var(--border-2); border-radius: 0; background: transparent; color: var(--fg-2); font: inherit; font-size: 13px; cursor: pointer; }
+.sh-tree:hover { color: var(--fg-1); }
+.sh-tree .material-symbols-rounded { font-size: 18px; }
+
+.sh-tabs { display: flex; align-items: stretch; gap: 2px; height: 100%; }
+.sh-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-3); color: var(--fg-2); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.sh-tab:hover { color: var(--fg-1); text-decoration: none; background: var(--surface-variant); }
+.sh-tab .material-symbols-rounded { font-size: 20px; }
+.sh-tab.is-on { color: var(--fg-1); }
+.sh-tab.is-on .material-symbols-rounded { color: var(--accent); font-variation-settings: 'FILL' 1, 'wght' 500; }
+.sh-tab.is-on::after { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
+.sh-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--radius-sm); }
+
+.sh-search { position: relative; flex: 1; max-width: 440px; margin-left: auto; display: flex; align-items: center; gap: var(--space-2); height: 38px; padding: 0 var(--space-2) 0 var(--space-4);
+  border-radius: var(--radius-full); background: var(--surface-variant); color: var(--fg-2); }
+.sh-search:focus-within { box-shadow: var(--ring); }
+.sh-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--fg-1); }
+.sh-search input::placeholder { color: var(--fg-3); }
+.sh-search kbd { font-family: var(--font-mono); font-size: 11px; color: var(--fg-2); background: var(--surface); padding: 2px 6px; border-radius: var(--radius-xs); border: 1px solid var(--border-1); }
+.sh-search-list { position: absolute; top: 44px; left: 0; right: 0; padding: var(--space-1); background: var(--surface-raised); border: 1px solid var(--border-1);
+  border-radius: var(--radius-md); box-shadow: var(--elev-3); }
+.sh-search-g { padding: var(--space-2) var(--space-3) 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
+.sh-opt { width: 100%; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--fg-1); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sh-opt.is-on { background: var(--surface-variant); }
+.sh-opt .material-symbols-rounded { font-size: 18px; color: var(--fg-2); }
+.sh-opt-m { margin-left: auto; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
+
+.sh-actions { display: flex; align-items: center; gap: var(--space-1); }
+
+.sh-body { flex: 1; min-height: 0; position: relative; }
+.sh-screen { position: absolute; inset: 0; }
+.sh-screen[hidden] { display: none; }
+.sh-muted { color: var(--fg-3); }
+.sh-later { display: flex; align-items: center; justify-content: center; }
+.sh-later-c { max-width: 460px; text-align: center; padding: var(--space-6); }
+.sh-later-c .material-symbols-rounded { font-size: 40px; color: var(--accent); }
+.sh-later-c h1 { margin: var(--space-2) 0; font-family: var(--font-display); font-weight: 400; font-size: 34px; }
+.sh-later-c p { margin: 0 0 var(--space-2); font-size: 15px; color: var(--fg-2); }
+
+/* screens inside the shell fill the body, not the window */
+.sh-screen .x4-shell, .sh-screen .sl-shell { height: 100%; }
+
+@media (max-width: 1180px) {
+  .sh-tab { padding: 0 var(--space-2); }
+  .sh-tab .material-symbols-rounded { display: none; }
+  .sh-tree { display: none; }
+}
+@media (max-width: 860px) {
+  .sh-tabs { overflow-x: auto; }
+  .sh-search kbd { display: none; }
+}
