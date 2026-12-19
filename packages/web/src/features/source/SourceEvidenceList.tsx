@@ -1,4 +1,5 @@
 import { Box, Stack, Typography } from '@mui/material';
+import { SectionHeading } from '../../ui';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { EntityLink } from '../../ui';
@@ -25,9 +26,9 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
   if (evidence.length === 0) return null;
   return (
     <Box component="section" aria-labelledby="source-evidence-heading" sx={{ mt: 3 }}>
-      <Typography id="source-evidence-heading" variant="h6" component="h2" sx={{ mb: 1 }}>
-        Evidence ({evidence.length})
-      </Typography>
+      <SectionHeading id="source-evidence-heading" count={evidence.length}>
+        Evidence
+      </SectionHeading>
       <Stack spacing={1}>
         {evidence.map((ev) => {
           const on = ev.id === highlight;
@@ -39,39 +40,60 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
               data-highlighted={on ? 'true' : undefined}
               aria-current={on ? 'true' : undefined}
               sx={{
-                p: 1.5,
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid',
-                borderColor: on ? 'var(--primary-60)' : 'var(--border-1)',
-                backgroundColor: on ? 'var(--primary-95)' : 'var(--surface)',
-                boxShadow: on ? 'var(--ring)' : 'none',
+                // Card per the design system: paper, hairline, elev-1; the
+                // linked-to item gets the amber selection outline + halo.
+                p: 2,
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid var(--border-1)',
+                backgroundColor: 'var(--neutral-99)',
+                boxShadow: on ? '0 0 0 2px var(--secondary-60), 0 0 0 6px var(--secondary-95)' : 'var(--elev-1)',
                 scrollMarginTop: 80,
-                transition: 'background-color 200ms, border-color 200ms',
+                transition: 'box-shadow 240ms cubic-bezier(0.2, 0, 0, 1)',
               }}
             >
-              <Typography
-                component="blockquote"
-                // Body face: statements run long; the display face is for short titles.
-                sx={{ m: 0, fontStyle: 'italic', color: 'var(--fg-1)', lineHeight: 1.55 }}
-              >
-                “{ev.statement}”
+              {/* The statement is the record's own words; it often carries its
+                  own quotation marks, so none are added. */}
+              <Typography variant="body2" sx={{ color: 'var(--fg-1)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+                {ev.statement}
               </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 0.75 }}>
-                <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
-                  surety: {ev.surety}
-                </Typography>
-                {(ev.subject_refs ?? []).map((ref) => (
-                  <SubjectLink key={ref} id={ref} />
-                ))}
-                <Typography variant="caption" sx={{ ml: 'auto', color: 'var(--fg-3)', fontFamily: 'var(--font-mono)' }}>
-                  {ev.id}
-                </Typography>
-              </Box>
               {ev.reasoning_note && (
-                <Typography variant="body2" sx={{ mt: 0.75, color: 'var(--fg-2)' }}>
+                <Typography variant="body2" sx={{ mt: 1, color: 'var(--fg-2)' }}>
                   {ev.reasoning_note}
                 </Typography>
               )}
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  columnGap: 1,
+                  rowGap: 0.5,
+                  mt: 1.25,
+                  pt: 1.25,
+                  borderTop: '1px solid var(--border-1)',
+                }}
+              >
+                <Typography variant="caption" component="span" sx={{ color: 'var(--fg-3)' }}>
+                  {suretyLabel(ev.surety)}
+                  {(ev.subject_refs ?? []).length > 0 && (
+                    <>
+                      {' · About '}
+                      {(ev.subject_refs ?? []).map((ref, i) => (
+                        <Box component="span" key={ref}>
+                          {i > 0 && ', '}
+                          <SubjectLink id={ref} />
+                        </Box>
+                      ))}
+                    </>
+                  )}
+                </Typography>
+                <Typography
+                  component="code"
+                  sx={{ ml: 'auto', color: 'var(--fg-3)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label)' }}
+                >
+                  {ev.id}
+                </Typography>
+              </Box>
             </Box>
           );
         })}
@@ -84,4 +106,8 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
 function SubjectLink({ id }: { id: string }) {
   const name = usePersonName(id.startsWith('P-') ? id : undefined);
   return <EntityLink id={id} {...(name ? { displayName: name } : {})} />;
+}
+
+function suretyLabel(surety: string): string {
+  return `${surety.charAt(0).toUpperCase()}${surety.slice(1)} surety`;
 }

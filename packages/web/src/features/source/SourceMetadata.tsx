@@ -1,5 +1,5 @@
-import { Box, Stack, Typography } from '@mui/material';
-import { EntityLink, EntityTagList } from '../../ui';
+import { Box, Typography } from '@mui/material';
+import { EntityLink, EntityTagList, SectionHeading } from '../../ui';
 import { usePersonName } from './use-person-name';
 import type { DateValue, SourceFrontmatter } from '../person/types';
 
@@ -52,20 +52,16 @@ interface RowProps {
 }
 
 function MetadataRow({ label, children }: RowProps) {
+  // Labels: sentence case, 13 px grey (design system: no tracked capitals).
   return (
-    <Stack direction="row" spacing={2} sx={{ alignItems: 'baseline' }}>
-      <Typography
-        variant="caption"
-        component="dt"
-        color="text.secondary"
-        sx={{ minWidth: 140, textTransform: 'uppercase', letterSpacing: 0.5 }}
-      >
+    <>
+      <Typography variant="caption" component="dt" sx={{ color: 'var(--fg-3)', lineHeight: '20px' }}>
         {label}
       </Typography>
-      <Typography variant="body2" component="dd" sx={{ margin: 0, flex: 1 }}>
+      <Typography variant="body2" component="dd" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere', lineHeight: '20px' }}>
         {children}
       </Typography>
-    </Stack>
+    </>
   );
 }
 
@@ -84,8 +80,13 @@ export function SourceMetadata({ frontmatter }: SourceMetadataProps) {
   const tags = frontmatter.tags ?? [];
 
   return (
-    <Box component="dl" sx={{ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }}>
-      <MetadataRow label="Title">{fallback(frontmatter.title)}</MetadataRow>
+    <Box component="section" aria-labelledby="source-details-heading">
+    <SectionHeading id="source-details-heading">Details</SectionHeading>
+    {/* The title is the page heading; it is not repeated here. */}
+    <Box
+      component="dl"
+      sx={{ display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr)', columnGap: 2, rowGap: 1, m: 0 }}
+    >
       <MetadataRow label="Type">{fallback(frontmatter.source_type)}</MetadataRow>
       <MetadataRow label="Author">
         {authorPersonId ? (
@@ -104,11 +105,12 @@ export function SourceMetadata({ frontmatter }: SourceMetadataProps) {
       </MetadataRow>
       {frontmatter.ancestry_source_id && (
         <MetadataRow label="Ancestry ID">
-          <Typography component="code" variant="caption" sx={{ fontFamily: 'monospace' }}>
+          <Typography component="code" sx={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label)' }}>
             {frontmatter.ancestry_source_id}
           </Typography>
         </MetadataRow>
       )}
+    </Box>
     </Box>
   );
 }
