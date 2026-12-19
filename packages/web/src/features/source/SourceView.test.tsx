@@ -346,8 +346,17 @@ describe('SourceView — Story 20.5 scans', () => {
     const img = screen.getByTestId('region-annotator-image') as HTMLImageElement;
     expect(img.src).toContain('p14.png');
 
+    expect(screen.getByText('Scan 1 of 2')).toBeInTheDocument();
+
     screen.getByRole('button', { name: 'show p15.png' }).click();
     expect(await screen.findByLabelText('1 region on this image')).toBeInTheDocument();
     await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain('p15.png'));
+    expect(screen.getByText('Scan 2 of 2')).toBeInTheDocument();
+
+    // Next wraps around to the first scan.
+    screen.getByRole('button', { name: 'Next scan' }).click();
+    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain('p14.png'));
+    // The scans are in the filmstrip, so the right column doesn't repeat them.
+    expect(document.querySelectorAll('[data-testid="attachment-slot"][data-kind="img"]')).toHaveLength(0);
   });
 });

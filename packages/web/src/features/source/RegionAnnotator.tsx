@@ -111,12 +111,14 @@ function ReadOnlyView({ imageUrl, alt, regions }: RegionAnnotatorProps) {
           display: 'block',
         }}
       />
-      {/* Story 3.2 review P8: `preserveAspectRatio="xMidYMid meet"` matches the
-          image's `objectFit: contain` letterboxing so rectangles render at the
-          right position regardless of container aspect ratio. */}
+      {/* The SVG box is exactly the image box (the img is sized by its own
+          aspect ratio, never letterboxed), so the 0..1 viewBox stretches to it:
+          `none`. The earlier `xMidYMid meet` fitted a centred SQUARE into a
+          non-square image and drew every region in the wrong place. Labels are
+          HTML (below) so they don't stretch. */}
       <svg
         viewBox="0 0 1 1"
-        preserveAspectRatio="xMidYMid meet"
+        preserveAspectRatio="none"
         aria-label={ariaLabelForRegions(rectRegions.length, unsupportedCount)}
         style={{
           position: 'absolute',
@@ -130,6 +132,33 @@ function ReadOnlyView({ imageUrl, alt, regions }: RegionAnnotatorProps) {
           <ReadOnlyRect key={r.id} region={r} />
         ))}
       </svg>
+      {/* Truncated REG-xxxxxx label so the user can map region ↔ annotation. */}
+      {rectRegions.map((r) =>
+        r.shape.kind === 'rectangle' ? (
+          <Box
+            key={r.id}
+            component="span"
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              left: `${r.shape.x * 100}%`,
+              top: `${r.shape.y * 100}%`,
+              transform: 'translateY(-100%)',
+              px: 0.5,
+              fontFamily: 'var(--font-mono)',
+              fontSize: 11,
+              lineHeight: 1.4,
+              color: '#fff',
+              backgroundColor: '#1976d2',
+              borderRadius: '2px 2px 0 0',
+              pointerEvents: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {r.id.slice(0, 10)}
+          </Box>
+        ) : null,
+      )}
       {unsupportedCount > 0 && (
         <Typography
           variant="caption"
@@ -155,8 +184,6 @@ function ariaLabelForRegions(rectCount: number, unsupportedCount: number): strin
 function ReadOnlyRect({ region }: { region: Region }) {
   if (region.shape.kind !== 'rectangle') return null;
   const { x, y, w, h } = region.shape;
-  // Truncated REG-xxxxxx label so the user can mentally map region ↔ attachment.
-  const label = region.id.slice(0, 10);
   return (
     <g data-region-id={region.id}>
       <rect
@@ -169,15 +196,6 @@ function ReadOnlyRect({ region }: { region: Region }) {
         strokeWidth={0.003}
         vectorEffect="non-scaling-stroke"
       />
-      <text
-        x={x + 0.005}
-        y={y + 0.025}
-        fontSize="0.018"
-        fill="#1976d2"
-        style={{ fontFamily: 'monospace' }}
-      >
-        {label}
-      </text>
     </g>
   );
 }

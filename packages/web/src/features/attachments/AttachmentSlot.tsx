@@ -23,6 +23,11 @@ export interface AttachmentSlotProps {
    * it, the thumbnail opens the full image in a new tab.
    */
   readonly onShowImage?: (attachmentId: string) => void;
+  /**
+   * Render nothing for an image: the parent already shows it (the Source
+   * page's viewer and filmstrip).
+   */
+  readonly hideImage?: boolean;
 }
 
 /**
@@ -44,7 +49,7 @@ export interface AttachmentSlotProps {
  * Renders nothing visible on the loading path's first paint (small Skeleton)
  * so multi-attachment Sources don't flash empty space.
  */
-export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImage }: AttachmentSlotProps) {
+export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImage, hideImage }: AttachmentSlotProps) {
   const detail = useAttachmentDetail(attachment_id);
 
   if (detail.isError) {
@@ -109,6 +114,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   // Source whose scans are attachments (no legacy image_local_path) had no
   // way to view them. Show a thumbnail that opens the image.
   if (fm.kind === 'img' && typeof fm.local_path === 'string') {
+    if (hideImage) return null;
     const url = getAttachmentUrl(fm.local_path);
     const name = fm.original_filename ?? fm.id;
     const inner = (

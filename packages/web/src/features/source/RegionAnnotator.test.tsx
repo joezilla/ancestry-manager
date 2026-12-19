@@ -192,7 +192,10 @@ describe('RegionAnnotator read-only overlay', () => {
   });
 
   // Story 3.2 review P8: SVG preserveAspectRatio matches image objectFit:contain.
-  it('P8: SVG overlay uses preserveAspectRatio="xMidYMid meet" to track image letterbox', () => {
+  // Story 20.5 follow-up: the SVG box IS the image box (never letterboxed),
+  // so the 0..1 viewBox must stretch to it. `xMidYMid meet` (the original P8)
+  // fitted a centred square and misplaced regions on non-square scans.
+  it('SVG overlay stretches its 0..1 viewBox to the image box (preserveAspectRatio="none")', () => {
     const { container } = render(
       <RegionAnnotator
         imageUrl="/api/attachment?path=x.jpg"
@@ -203,7 +206,23 @@ describe('RegionAnnotator read-only overlay', () => {
       />,
     );
     const svg = container.querySelector('svg');
-    expect(svg?.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(svg?.getAttribute('preserveAspectRatio')).toBe('none');
+  });
+
+  it('region labels are HTML positioned at the region corner (so they do not stretch)', () => {
+    const { container } = render(
+      <RegionAnnotator
+        imageUrl="/api/attachment?path=x.jpg"
+        alt="x"
+        regions={[rect(REG_A, 0.25, 0.5, 0.1, 0.1)]}
+        annotateMode={false}
+        onChange={() => {}}
+      />,
+    );
+    expect(container.querySelector('svg text')).toBeNull();
+    const label = Array.from(container.querySelectorAll('span')).find((el) => el.textContent === REG_A.slice(0, 10));
+    expect(label).toBeDefined();
+    expect((label as HTMLElement).style.left || getComputedStyle(label as HTMLElement).left).toBe('25%');
   });
 });
 
