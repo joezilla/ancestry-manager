@@ -2,9 +2,9 @@ import { Box, Button, Card, Popper, Typography, useTheme } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
 import { useEffect, useMemo, useRef } from 'react';
 import { Icon } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
 import { useEvidenceRefs } from './use-evidence-refs';
 import { truncateRef } from './CitationPill';
+import { useEvidenceImage } from '../source/use-evidence-image';
 
 /**
  * Story 12.2 — `<EvidencePeek>` floating panel.
@@ -48,7 +48,6 @@ export function evidenceHref(refId: string): string {
 }
 
 const PEEK_WIDTH = 360;
-const THUMB_W = 320;
 const THUMB_H = 180;
 
 export function EvidencePeek(props: EvidencePeekProps) {
@@ -124,6 +123,10 @@ function EvidencePeekCard({
       window.removeEventListener('mousedown', onMouseDown);
     };
   }, [refId, onDismiss]);
+
+  // Hook before any early return: the picture for this evidence (cited
+  // scans → region's scan → primary scan → … ; never a web page as an image).
+  const image = useEvidenceImage(resolved[0]?.source?.frontmatter, resolved[0]?.evidence);
 
   if (refId === null) return null;
   const r = resolved[0];
@@ -231,32 +234,16 @@ function EvidencePeekCard({
 
   const fm = r.source.frontmatter;
   const ev = r.evidence;
-  const thumbUrl = fm.image_local_path
-    ? getAttachmentUrl(fm.image_local_path)
-    : fm.external_image_url ?? null;
-
-  // Region overlay: find the matching region by id, decide if coords
-  // look normalized (all ≤ 1) → render as ratios; else omit.
-  const region = ev.region_id
-    ? (fm.regions ?? []).find((rg) => rg.id === ev.region_id) ?? null
-    : null;
-  // Story 12.2 P-Auditor-Edge (review): normalized-coord validation
-  // also enforces `x + w <= 1` and `y + h <= 1` so a rect that fits
-  // each coord individually but extends past the image isn't drawn
-  // misleadingly.
-  const overlay = region && region.shape.kind === 'rectangle'
-    ? (() => {
-        const { x, y, w, h } = region.shape;
-        const allNormalized = [x, y, w, h].every((v) => v >= 0 && v <= 1);
-        const withinBounds = x + w <= 1 && y + h <= 1;
-        return allNormalized && withinBounds
-          ? { x: x * THUMB_W, y: y * THUMB_H, w: w * THUMB_W, h: h * THUMB_H }
-          : null;
-      })()
-    : null;
-  // Story 12.2 P-Edge (review): when a Region exists but we can't
-  // render the overlay (polygon shape, or pixel-scale coords, or
-  // out-of-bounds), surface a caption so the curator knows.
+  // The region box is drawn in the image's own 0..1 space, over an image
+  // shown whole (contain, never cropped), so it lands where it was marked.
+  const region = image.region;
+  const overlay =
+    region && region.shape.kind === 'rectangle' && [region.shape.x, region.shape.y, region.shape.w, region.shape.h].every((v) => v >= 0 && v <= 1) &&
+    region.shape.x + region.shape.w <= 1 && region.shape.y + region.shape.h <= 1
+      ? region.shape
+      : null;
+  // Story 12.2 P-Edge (review): when a Region exists but we can't render the
+  // overlay (polygon shape, pixel-scale or out-of-bounds coords), say so.
   const regionUnsupported = region !== null && overlay === null;
 
   return (
@@ -277,64 +264,75 @@ function EvidencePeekCard({
         p: 0,
       }}
     >
-      <Box sx={{ position: 'relative', width: THUMB_W, height: THUMB_H, mx: 'auto', mt: 1 }}>
-        {thumbUrl ? (
-          <Box
-            component="img"
-            src={thumbUrl}
-            alt={fm.title ?? fm.display_name ?? refId}
-            sx={{
-              width: THUMB_W,
-              height: THUMB_H,
-              objectFit: 'cover',
-              display: 'block',
-              borderRadius: 'var(--radius-md)',
-            }}
-          />
+      <Box
+        sx={{
+          height: THUMB_H,
+          mx: 1,
+          mt: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: 'var(--neutral-94)',
+          overflow: 'hidden',
+        }}
+      >
+        {image.url ? (
+          <Box sx={{ position: 'relative', display: 'inline-block', maxWidth: '100%', maxHeight: THUMB_H }}>
+            <Box
+              component="img"
+              src={image.url}
+              alt={fm.title ?? fm.display_name ?? refId}
+              data-testid="evidence-peek-image"
+              sx={{ display: 'block', maxWidth: '100%', maxHeight: THUMB_H, objectFit: 'contain' }}
+            />
+            {overlay && (
+              <Box
+                component="svg"
+                data-testid="evidence-peek-region-overlay"
+                viewBox="0 0 1 1"
+                preserveAspectRatio="none"
+                sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+              >
+                <rect
+                  x={overlay.x}
+                  y={overlay.y}
+                  width={overlay.w}
+                  height={overlay.h}
+                  fill="none"
+                  stroke="var(--secondary-60)"
+                  strokeWidth={2}
+                  strokeDasharray="4 2"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </Box>
+            )}
+          </Box>
+        ) : image.loading ? (
+          <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
+            Loading image…
+          </Typography>
         ) : (
           <Box
             data-testid="evidence-peek-no-image"
-            sx={{
-              width: THUMB_W,
-              height: THUMB_H,
-              backgroundColor: 'var(--neutral-94)',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'column',
-              gap: 0.5,
-              color: 'var(--fg-3)',
-            }}
+            sx={{ display: 'flex', alignItems: 'center', flexDirection: 'column', gap: 0.5, color: 'var(--fg-3)', px: 2, textAlign: 'center' }}
           >
             <Icon name="image" />
-            <Typography variant="caption">No image</Typography>
-          </Box>
-        )}
-        {overlay && (
-          <Box
-            component="svg"
-            data-testid="evidence-peek-region-overlay"
-            viewBox={`0 0 ${THUMB_W} ${THUMB_H}`}
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: THUMB_W,
-              height: THUMB_H,
-              pointerEvents: 'none',
-            }}
-          >
-            <rect
-              x={overlay.x}
-              y={overlay.y}
-              width={overlay.w}
-              height={overlay.h}
-              fill="none"
-              stroke="var(--secondary-60)"
-              strokeWidth={2}
-              strokeDasharray="4 2"
-            />
+            {image.externalPage ? (
+              <Button
+                size="small"
+                component="a"
+                href={image.externalPage}
+                target="_blank"
+                rel="noopener noreferrer"
+                endIcon={<Icon name="open_in_new" />}
+                data-testid="evidence-peek-external"
+              >
+                Image on {hostOf(image.externalPage)}
+              </Button>
+            ) : (
+              <Typography variant="caption">No image</Typography>
+            )}
           </Box>
         )}
       </Box>
@@ -391,4 +389,12 @@ function EvidencePeekCard({
       </Box>
     </Card>
   );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'external site';
+  }
 }

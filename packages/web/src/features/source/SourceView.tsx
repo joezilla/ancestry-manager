@@ -281,7 +281,7 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
   );
 
   // Story 20.5 — which scan is on screen; the annotator edits only its regions.
-  const { scans } = useSourceScans(source);
+  const { scans, loading: scansLoading, externalPage } = useSourceScans(source);
   // The chosen scan lives in the URL (`?scan=AT-…`) so the attachment list on
   // the right can switch it, and a link can point at a specific scan.
   const [scanParams, setScanParams] = useSearchParams();
@@ -372,6 +372,49 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
   // No image → no Annotate toggle, no annotator. Preserve the Story 3.1
   // "(no image attached)" placeholder behavior.
   if (!imageUrl) {
+    if (scansLoading) {
+      return <Skeleton variant="rectangular" height={360} sx={{ borderRadius: 'var(--radius-lg)' }} />;
+    }
+    // The image lives on an archive's own viewer (e.g. ArkivDigital): link to
+    // it rather than trying to show a web page as an image.
+    if (externalPage) {
+      const host = hostOf(externalPage);
+      return (
+        <Box
+          data-testid="source-external-image"
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 1.5,
+            minHeight: 240,
+            p: 3,
+            textAlign: 'center',
+            borderRadius: 'var(--radius-lg)',
+            backgroundColor: 'var(--neutral-94)',
+          }}
+        >
+          <Icon name="image_search" />
+          <Typography variant="body1" sx={{ fontWeight: 600 }}>
+            The image is on {host ?? 'an external site'}
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'var(--fg-3)', maxWidth: '48ch' }}>
+            This source links to the archive's own viewer rather than a stored scan. Upload the scan to keep a copy and mark regions on it.
+          </Typography>
+          <Button
+            variant="outlined"
+            component="a"
+            href={externalPage}
+            target="_blank"
+            rel="noopener noreferrer"
+            endIcon={<Icon name="open_in_new" />}
+          >
+            Open on {host ?? 'the external site'}
+          </Button>
+        </Box>
+      );
+    }
     return (
       <Box
         sx={{
@@ -501,6 +544,14 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
       )}
     </Box>
   );
+}
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
 }
 
 function NotFoundSurface({ id }: { id: string | undefined }) {

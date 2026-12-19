@@ -66,6 +66,8 @@ export interface Evidence {
   statement: string;
   subject_refs?: string[];
   region_id?: string;
+  /** Story 20.5 — the scans (AT- ids of the Source's attachments) the claim was read from. */
+  attachment_ids?: string[];
   surety: Surety;
   qualifiers?: {
     start_time?: string;
