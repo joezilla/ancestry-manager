@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScans, mergeScanRegions, regionsForScan } from './source-scans';
+import { buildScans, looksLikeImageUrl, mergeScanRegions, regionsForScan } from './source-scans';
 import { withUpdatedShape } from './RegionAnnotator';
 import type { Region } from '../person/types';
 
@@ -78,5 +78,12 @@ describe('Story 20.5 — source scans', () => {
       created_by: { kind: 'agent' },
       shape: { x: 0.5 },
     });
+  });
+
+  it('an external link is a scan only if it points at an image', () => {
+    expect(looksLikeImageUrl('https://example.com/scan.jpg')).toBe(true);
+    expect(looksLikeImageUrl('https://example.com/a/b.TIFF?x=1')).toBe(true);
+    expect(looksLikeImageUrl('https://claude.ai/artifact/TNfzfUff7uXRgsxbCNJF51')).toBe(false);
+    expect(looksLikeImageUrl('not a url')).toBe(false);
   });
 });

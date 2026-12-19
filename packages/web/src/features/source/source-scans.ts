@@ -18,7 +18,10 @@ import type { Region, SourceFrontmatter } from '../person/types';
 export interface Scan {
   /** Stable key: the attachment id, or 'legacy' for a legacy-only image. */
   key: string;
+  /** Short name: the caption if there is one, else the file name. */
   label: string;
+  /** The parent's caption for the attachment, when set. */
+  caption?: string;
   imageUrl: string;
   /** The Attachment this scan is, when it is one. Stamped on new regions. */
   attachmentId?: string;
@@ -30,6 +33,7 @@ export interface ImageAttachmentInfo {
   id: string;
   local_path: string;
   label: string;
+  caption?: string;
 }
 
 /** Pure part of the scan list (tested without React). */
@@ -45,6 +49,7 @@ export function buildScans(
     scans.push({
       key: img.id,
       label: img.label,
+      ...(img.caption ? { caption: img.caption } : {}),
       imageUrl: getAttachmentUrl(img.local_path),
       attachmentId: img.id,
       isDefault: false,
@@ -94,6 +99,15 @@ export function mergeScanRegions(
   return [...others, ...stamped];
 }
 
+/** Whether a URL's path ends in an image file extension. */
+export function looksLikeImageUrl(url: string): boolean {
+  try {
+    return /\.(jpe?g|png|gif|webp|avif|bmp|tiff?)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Story 3.1 review P5 (moved here in Story 20.5): only allow `http(s):` URLs
  * for `external_image_url`; `data:`/`javascript:`/`file:` are dropped.
@@ -127,6 +141,7 @@ export function useSourceScans(source: SourceFrontmatter): { scans: Scan[]; load
         id: ref.attachment_id,
         local_path: fm.local_path,
         label: ref.caption?.trim() || fm.original_filename || `Scan ${images.length + 1}`,
+        ...(ref.caption?.trim() ? { caption: ref.caption.trim() } : {}),
       });
     }
   });
@@ -134,8 +149,14 @@ export function useSourceScans(source: SourceFrontmatter): { scans: Scan[]; load
   const localPath = source.image_local_path?.trim() ? source.image_local_path : undefined;
   const externalRaw = source.external_image_url?.trim() ? source.external_image_url : undefined;
   const externalUrl = externalRaw && isSafeExternalImageUrl(externalRaw) ? externalRaw : undefined;
-  const legacyUrl = localPath ? getAttachmentUrl(localPath) : externalUrl;
+  // An external URL is only a scan if it points at an image: imports have
+  // put web pages there (e.g. a transcript's page). When image attachments
+  // exist (or may, while they load), a non-image URL is not a scan.
+  const loading = results.some((r) => r.isLoading);
+  const externalIsScan =
+    externalUrl !== undefined && (looksLikeImageUrl(externalUrl) || (!loading && images.length === 0));
+  const legacyUrl = localPath ? getAttachmentUrl(localPath) : externalIsScan ? externalUrl : undefined;
   const legacy = legacyUrl ? { imageUrl: legacyUrl, ...(localPath ? { localPath } : {}) } : null;
 
-  return { scans: buildScans(legacy, images), loading: results.some((r) => r.isLoading) };
+  return { scans: buildScans(legacy, images), loading };
 }

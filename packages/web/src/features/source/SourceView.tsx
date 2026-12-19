@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  Button,
   Divider,
+  IconButton,
   Skeleton,
   Stack,
   ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -17,12 +18,13 @@ import { SourceEvidenceList } from './SourceEvidenceList';
 import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
 import { mergeScanRegions, regionsForScan, useSourceScans } from './source-scans';
+import { ScanFilmstrip } from './ScanFilmstrip';
 import { BacklinksPanel } from '../backlinks';
 import { EntityBodyContent } from '../entity-body';
 import { AttachmentSlot, sortByRolePriority } from '../attachments';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
-import { ProblemDetailsDisplay } from '../../ui';
+import { Icon, ProblemDetailsDisplay } from '../../ui';
 import type { Region, SourceFrontmatter } from '../person/types';
 
 const REGION_SAVE_DEBOUNCE_MS = 1000;
@@ -96,7 +98,16 @@ export function SourceView() {
 
       <Divider sx={{ my: 3 }} />
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { md: '2fr 1fr' }, gap: 4 }}>
+      <Box
+        sx={{
+          display: 'grid',
+          // minmax(0, …): a wide child (a long filmstrip, a big scan) must not
+          // push the right column off the page.
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(0, 1fr)' },
+          gap: 4,
+          alignItems: 'start',
+        }}
+      >
         <Box>
           {isLoading ? (
             <Box role="status" aria-busy="true" aria-label="Loading source image">
@@ -137,6 +148,7 @@ export function SourceView() {
               attachment_id={ref.attachment_id}
               {...(ref.caption ? { caption: ref.caption } : {})}
               onShowImage={showScan}
+              hideImage
               {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
                 ? { initialPage: deepLinkPage }
                 : {})}
@@ -377,9 +389,17 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
     );
   }
 
+  const index = Math.max(0, scans.findIndex((sc) => sc.key === scan?.key));
+  const step = (delta: number) => {
+    if (scans.length < 2) return;
+    const next = scans[(index + delta + scans.length) % scans.length];
+    if (next) setScanKey(next.key);
+  };
+
   return (
-    <Box>
-      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+    <Box component="section" aria-label="Scans">
+      {/* Toolbar: annotate, position + prev/next, full size. */}
+      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <Tooltip
           title={annotateMode ? 'Click image to draw, drag to resize' : 'Enter annotate mode to draw regions'}
           describeChild
@@ -397,22 +417,17 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
           </ToggleButton>
         </Tooltip>
         {scans.length > 1 && (
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={scan?.key ?? null}
-            onChange={(_e, v: string | null) => {
-              if (v) setScanKey(v);
-            }}
-            aria-label="Scan shown"
-            data-testid="scan-chooser"
-          >
-            {scans.map((s) => (
-              <ToggleButton key={s.key} value={s.key} aria-label={`show ${s.label}`}>
-                {s.label}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
+          <Stack direction="row" sx={{ alignItems: 'center' }} data-testid="scan-pager">
+            <IconButton size="small" aria-label="Previous scan" onClick={() => step(-1)}>
+              <Icon name="chevron_left" />
+            </IconButton>
+            <Typography variant="body2" sx={{ color: 'var(--fg-2)', fontVariantNumeric: 'tabular-nums', minWidth: 96, textAlign: 'center' }}>
+              Scan {index + 1} of {scans.length}
+            </Typography>
+            <IconButton size="small" aria-label="Next scan" onClick={() => step(1)}>
+              <Icon name="chevron_right" />
+            </IconButton>
+          </Stack>
         )}
         {pendingRequestId && (
           <PendingReviewChip
@@ -422,17 +437,62 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
             onResolved={handleResolved}
           />
         )}
+        <Box sx={{ flex: 1 }} />
+        <Button
+          size="small"
+          component="a"
+          href={imageUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          endIcon={<Icon name="open_in_new" />}
+        >
+          Full size
+        </Button>
       </Stack>
 
-      <RegionAnnotator
-        key={scan?.key ?? 'none'}
-        imageUrl={imageUrl}
-        alt={alt}
-        regions={scanRegions}
-        annotateMode={annotateMode}
-        onChange={handleRegionsChange}
-        {...(scan?.attachmentId ? { newRegionFields: { attachment_id: scan.attachmentId } } : {})}
-      />
+      {/* Stage: the scan, centred on a quiet ground; arrow keys page. */}
+      <Box
+        tabIndex={scans.length > 1 ? 0 : -1}
+        aria-label={scans.length > 1 ? 'Scan viewer: left and right arrow keys change the scan' : undefined}
+        onKeyDown={(e) => {
+          if (annotateMode) return;
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            step(-1);
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            step(1);
+          }
+        }}
+        sx={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          minHeight: 360,
+          p: { xs: 1, md: 2 },
+          borderRadius: 'var(--radius-lg)',
+          backgroundColor: 'var(--neutral-94)',
+          '&:focus-visible': { outline: 'none', boxShadow: 'var(--ring)' },
+        }}
+      >
+        <RegionAnnotator
+          key={scan?.key ?? 'none'}
+          imageUrl={imageUrl}
+          alt={alt}
+          regions={scanRegions}
+          annotateMode={annotateMode}
+          onChange={handleRegionsChange}
+          {...(scan?.attachmentId ? { newRegionFields: { attachment_id: scan.attachmentId } } : {})}
+        />
+      </Box>
+
+      {scan?.caption && (
+        <Typography variant="body2" sx={{ mt: 1, color: 'var(--fg-2)', maxWidth: '75ch' }} data-testid="scan-caption">
+          {scan.caption}
+        </Typography>
+      )}
+
+      {scans.length > 1 && <ScanFilmstrip scans={scans} currentKey={scan?.key} onSelect={setScanKey} />}
 
       {updateRegions.isError && (
         <Box sx={{ mt: 1 }}>
