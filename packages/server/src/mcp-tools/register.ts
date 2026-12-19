@@ -1,3 +1,4 @@
+import { UPLOAD_TOOL_DEF, executeUploadAttachmentTool } from './upload-attachment-tool.js';
 import { BULK_TOOL_DEFS, executeMcpBulk } from '../operations/bulk-mcp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
@@ -317,6 +318,7 @@ export function registerAllTools(
       ...writeTools,
       ...STAGING_TOOL_DEFS,
       ...BULK_TOOL_DEFS,
+      UPLOAD_TOOL_DEF,
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -421,6 +423,11 @@ async function dispatchTool(
     if (isProblemDetails(parsed)) return parsed;
     return executeApproveStagedWrite(ctx, registry, requestId, parsed);
   }
+  // Story 20.4 — binary upload (not staged, like POST /api/upload_attachment).
+  if (name === 'upload_attachment') {
+    return executeUploadAttachmentTool(ctx, requestId, args);
+  }
+
   // Story 20.3 — bulk approve / reject (by batch_id or id list).
   if (name === 'bulk_approve_staged_writes') {
     return executeMcpBulk('approve', ctx, registry, requestId, args);

@@ -122,6 +122,12 @@ Desktop's own "custom connector" UI is meant for remote servers it can reach dir
 - **Stateless Streamable HTTP**: each JSON-RPC POST is served by a fresh MCP server instance; no
   `Mcp-Session-Id`, nothing kept in memory between requests. `GET` and `DELETE` on `/mcp` answer 405.
 - Write tools still require the `_provenance` envelope in their arguments, and stage their changes
-  for human review in the Review queue, exactly as over stdio.
+  in the Review queue, exactly as over stdio. The agent may approve them too, one at a time
+  (`approve_staged_write`) or a whole batch (`bulk_approve_staged_writes`).
+- Write tools accept `_request_id` (a ULID): retrying the identical call with the same id does not
+  stage a duplicate.
+- Files go in with `upload_attachment` (base64, up to 25 MB), then `create_attachment` and
+  `attach_to_entity`. Larger files: `POST /api/upload_attachment` (multipart). `/mcp` accepts request
+  bodies up to about 35 MB; the token is checked before the body is read.
 - `/mcp` requests are logged (`mcp_http`: JSON-RPC method, tool name, status, duration). The token is
   never logged.

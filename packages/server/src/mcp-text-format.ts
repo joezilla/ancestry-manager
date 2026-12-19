@@ -23,6 +23,8 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'for a whole batch (batch_id) or a list of ids; bulk_reject_staged_writes likewise. A write can only reference ' +
     'records that already exist, so when drafting a sub-tree, stage and approve the people first, then their ' +
     'relationships, notes and evidence in a second batch.',
+  'Files: upload_attachment takes a file as base64 (up to 25 MB; it is stored at once, not staged), then ' +
+    'create_attachment with the returned fields and attach_to_entity to link it; give all three the same _batch_id.',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
     'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
     'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +

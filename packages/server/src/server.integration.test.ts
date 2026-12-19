@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 29 expected tools via MCP tools/list (Story 20.3 adds the bulk tools)', async () => {
+  it('lists exactly the 30 expected tools via MCP tools/list (Story 20.3 bulk tools, 20.4 upload_attachment)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -140,6 +140,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
+        'upload_attachment', // Story 20.4 — binary upload, not staged
         // Story 6.3 AC9 deviation (captured in Completion Notes): the spec
         // said update_staged_payload should be registered as BOTH an HTTP
         // route and an MCP tool. Implementation ships HTTP-only — the route
@@ -222,10 +223,10 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     expect(mcpNames).toContain('bulk_approve_staged_writes');
     expect(mcpNames).toContain('bulk_reject_staged_writes');
 
-    // Canary against accidental growth of the MCP surface: 29 tools
+    // Canary against accidental growth of the MCP surface: 30 tools
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
-    // create_attachment; Story 20.3 the two bulk tools).
-    expect(mcpTools.tools).toHaveLength(29);
+    // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment).
+    expect(mcpTools.tools).toHaveLength(30);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

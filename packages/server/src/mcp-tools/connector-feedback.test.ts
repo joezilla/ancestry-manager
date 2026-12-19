@@ -259,3 +259,88 @@ describe('Story 20.3 — bulk approve / reject over MCP', () => {
     expect(String(both.body.detail)).toMatch(/exactly one/);
   });
 });
+
+const TINY_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082',
+  'hex',
+);
+
+describe('Story 20.4 — upload_attachment over MCP', () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('uploads a scan, then create_attachment with the returned fields stages and approves', async () => {
+    const up = await h.call('upload_attachment', {
+      filename: 'St Marien 1752 p14.png',
+      content_base64: TINY_PNG.toString('base64'),
+      _batch_id: 'scans-1752',
+    });
+    expect(up.ok, JSON.stringify(up.body)).toBe(true);
+    expect(up.body).toMatchObject({ kind: 'img', mime: 'image/png', size_bytes: TINY_PNG.length, batch_id: 'scans-1752' });
+    expect(String(up.body.local_path)).toMatch(/^attachments\/img\/.+-St_Marien_1752_p14\.png$/);
+    const { createHash } = await import('node:crypto');
+    expect(up.body.sha256).toBe(createHash('sha256').update(TINY_PNG).digest('hex'));
+
+    const { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename } = up.body;
+    const staged = await h.call('create_attachment', {
+      attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename,
+      _provenance: PROV,
+      _batch_id: 'scans-1752',
+    });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    const approved = await h.call('bulk_approve_staged_writes', { batch_id: 'scans-1752', human_reasoning: 'scan' });
+    expect(approved.body).toMatchObject({ succeeded: 1 });
+    const got = await h.call('get_entity', { id: attachment_id });
+    expect(got.ok, JSON.stringify(got.body)).toBe(true);
+  });
+
+  it('accepts a matching declared mime and refuses a mismatching one', async () => {
+    const ok = await h.call('upload_attachment', { filename: 'a.png', mime: 'image/png', content_base64: TINY_PNG.toString('base64') });
+    expect(ok.ok).toBe(true);
+    const bad = await h.call('upload_attachment', { filename: 'a.png', mime: 'image/jpeg', content_base64: TINY_PNG.toString('base64') });
+    expect(bad.ok).toBe(false);
+    expect(bad.body.status).toBe(415);
+  });
+
+  it('a png named .txt with no mime is stored as the png it is', async () => {
+    const r = await h.call('upload_attachment', { filename: 'oops.txt', content_base64: TINY_PNG.toString('base64') });
+    expect(r.ok, JSON.stringify(r.body)).toBe(true);
+    expect(r.body).toMatchObject({ kind: 'img', mime: 'image/png' });
+  });
+
+  it('text files take their type from the extension', async () => {
+    const r = await h.call('upload_attachment', {
+      filename: 'read-log.md',
+      content_base64: Buffer.from('# Read log\n\n1752: Taufen p. 14\n').toString('base64'),
+    });
+    expect(r.ok, JSON.stringify(r.body)).toBe(true);
+    expect(r.body).toMatchObject({ kind: 'text', mime: 'text/markdown' });
+  });
+
+  it('rejects bad base64, a data: URL, unknown types and oversize files', async () => {
+    const notB64 = await h.call('upload_attachment', { filename: 'a.png', content_base64: 'not base64!!' });
+    expect(notB64.body.status).toBe(400);
+    const dataUrl = await h.call('upload_attachment', {
+      filename: 'a.png',
+      content_base64: `data:image/png;base64,${TINY_PNG.toString('base64')}`,
+    });
+    expect(String(dataUrl.body.detail)).toMatch(/data:/);
+    const unknown = await h.call('upload_attachment', {
+      filename: 'blob.xyz',
+      content_base64: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]).toString('base64'),
+    });
+    expect(unknown.body.status).toBe(415);
+    const { MCP_UPLOAD_MAX_BYTES } = await import('./limits.js');
+    const huge = await h.call('upload_attachment', {
+      filename: 'huge.png',
+      content_base64: 'A'.repeat(Math.ceil(((MCP_UPLOAD_MAX_BYTES + 1024) * 4) / 3)),
+    });
+    expect(huge.body.status).toBe(413);
+    expect(String(huge.body.detail)).toMatch(/\/api\/upload_attachment/);
+  });
+});
