@@ -1,3 +1,4 @@
+import { PersonTagsEditor } from './PersonTagsEditor';
 import { useState } from 'react';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
@@ -378,27 +379,8 @@ export function EnrichedIdentityHeader({
       </Box>
 
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexShrink: 0 }}>
-        {/* Story 12.1 P-AC2 (review): tag-count hint pill (success-container
-            background) per AC2 — surfaces total tags including categories. */}
-        {(person.tags?.length ?? 0) > 0 && (
-          <Box
-            data-testid="tag-count-pill"
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 0.5,
-              px: 1.5,
-              py: 0.5,
-              borderRadius: 999,
-              backgroundColor: 'var(--success-container)',
-              color: 'var(--primary-30)',
-              fontSize: 'var(--text-label)',
-            }}
-          >
-            <Icon name="label" />
-            {person.tags?.length} {person.tags?.length === 1 ? 'tag' : 'tags'}
-          </Box>
-        )}
+        {/* Tag pill: shows the count and opens the tag editor (was display-only). */}
+        <PersonTagsEditor personId={person.id} tags={person.tags ?? []} />
         <Tooltip title="Share (coming soon)" placement="bottom">
           <span>
             <IconButton aria-label="Share" disabled>
