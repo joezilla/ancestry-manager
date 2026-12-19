@@ -420,7 +420,24 @@ The user can perform full-text search across the entire archive with sub-500ms p
 
 **NFRs primary:** NFR1, NFR2, NFR3, NFR4 (performance targets validated)
 
-#### Epic 9: Dashboard & Mobile Capture (v1.0)
+##### Story 8.6: Full Markdown Rendering for Notes and Entity Bodies
+
+*Added 2026-12-19 at the user's request (implemented directly).*
+
+As the user,
+I want my notes and entity pages rendered as Markdown,
+So that formatting (headings, lists, tables, task lists, links) reads as written.
+
+**Acceptance Criteria:**
+
+**Given** a note or an entity body
+**When** it is displayed
+**Then** it renders as GitHub-flavored Markdown with single line breaks kept, citation tokens as entity links (not inside code), no raw HTML and sanitized URLs
+**And** the note editor has Write / Preview
+**And** the Overview tab shows the body without the note sections; a leading importer `# title` isn't repeated
+**And** the MCP server's instructions and the `create_note` / `create_artifact` field descriptions state the same rules
+
+## Epic 9: Dashboard & Mobile Capture (v1.0)
 
 The user sees a light dashboard surfacing the inbox triage queue size and recent edits as the application's home page. The user can capture material to the inbox remotely via email forwarding (to a configured address) or via an iOS Shortcut writing to a synced folder.
 

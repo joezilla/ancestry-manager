@@ -12,6 +12,7 @@ import { MiniSources } from './MiniSources';
 import { MiniRelations } from './MiniRelations';
 // Story 8.5 — entity body markdown + inline Smart Group embeds.
 import { EntityBodyContent } from '../entity-body';
+import { stripNoteSections } from './NotesTab';
 import type { Backlink } from '../backlinks/types';
 import type { Conclusion, DateValue, PersonFrontmatter, Surety } from './types';
 import type { PersonTabId } from './TabBarV2';
@@ -265,7 +266,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
           Rendered below Archive snapshot so the structured Overview content
           stays prominent and the user-authored body acts as enrichment. The
           renderer is a no-op when body is empty/whitespace. */}
-      <EntityBodyContent body={body} />
+      <EntityBodyContent body={stripNoteSections(body)} />
     </Box>
   );
 }

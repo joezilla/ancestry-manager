@@ -4,13 +4,14 @@ import {
   Card,
   Paper,
   Skeleton,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Icon } from '../../ui';
-import { renderCitations } from '../../ui/render-citations';
+import { Icon, Markdown, MARKDOWN_HINT } from '../../ui';
 import { createNote } from '../../api/entities';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import { newRequestId } from '../../api/types';
@@ -79,6 +80,7 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [mode, setMode] = useState<'write' | 'preview'>('write');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +102,7 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
     try {
       await createNote({ target_id: person.id, body: draft.trim() }, newRequestId());
       setDraft('');
+      setMode('write');
       setAdding(false);
       // Invalidate the person query so the (eventually-approved) note
       // re-renders. Also invalidate the person-scoped staged-writes so
@@ -134,16 +137,41 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
       {/* Add-note inline form */}
       {adding && (
         <Card variant="outlined" sx={{ p: 1.5, mb: 2 }} data-testid="notes-tab-add-form">
-          <TextField
-            multiline
-            minRows={3}
-            fullWidth
-            placeholder="Add a note about this person. Use [[person:P-…|Otto]] or [[source:S-…]] for citations."
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            disabled={submitting}
-            slotProps={{ htmlInput: { 'aria-label': 'Note body' } }}
-          />
+          <Tabs
+            value={mode}
+            onChange={(_e, v: 'write' | 'preview') => setMode(v)}
+            aria-label="Note editor mode"
+            sx={{ minHeight: 36, mb: 1, '& .MuiTab-root': { minHeight: 36, py: 0.5 } }}
+          >
+            <Tab value="write" label="Write" />
+            <Tab value="preview" label="Preview" />
+          </Tabs>
+          {mode === 'write' ? (
+            <TextField
+              multiline
+              minRows={4}
+              fullWidth
+              placeholder="Add a note about this person. Markdown works; cite with [[person:P-…|Otto]] or [[source:S-…]]."
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={submitting}
+              helperText={MARKDOWN_HINT}
+              slotProps={{ htmlInput: { 'aria-label': 'Note body' } }}
+            />
+          ) : (
+            <Box
+              data-testid="notes-tab-preview"
+              sx={{ minHeight: 104, p: 1.5, border: '1px solid var(--border-1)', borderRadius: 1, bgcolor: 'var(--surface)' }}
+            >
+              {draft.trim() ? (
+                <Markdown className="md-compact">{draft}</Markdown>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  Nothing to preview yet.
+                </Typography>
+              )}
+            </Box>
+          )}
           {error && (
             <Typography variant="caption" sx={{ color: 'var(--error)', display: 'block', mt: 0.5 }}>
               {error}
@@ -155,6 +183,7 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
               onClick={() => {
                 setAdding(false);
                 setDraft('');
+                setMode('write');
                 setError(null);
               }}
               disabled={submitting}
@@ -215,9 +244,9 @@ function NoteCard({ note }: { note: ParsedNote }) {
           {tryFormatRelative(note.timestamp)}
         </Typography>
       </Box>
-      <Typography variant="body2" sx={{ color: 'var(--fg-1)', whiteSpace: 'pre-wrap' }}>
-        {renderCitations(note.text)}
-      </Typography>
+      <Markdown className="md-compact" data-testid="note-body">
+        {note.text}
+      </Markdown>
     </Paper>
   );
 }
@@ -228,4 +257,15 @@ function tryFormatRelative(timestamp: string): string {
   } catch {
     return timestamp;
   }
+}
+
+/**
+ * The body without its `## Note (…)` sections, which the Notes tab shows on
+ * their own. Notes are appended after the authored body, and a section runs
+ * to the next note header (same rule as parseNotes), so everything from the
+ * first note header on is notes.
+ */
+export function stripNoteSections(body: string): string {
+  const i = body.search(/^## Note \(/m);
+  return i === -1 ? body : body.slice(0, i).trimEnd();
 }

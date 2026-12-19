@@ -2,6 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { ServerContext } from './context.js';
 import type { OperationRegistry } from './operations/registry.js';
 import { registerAllTools } from './mcp-tools/register.js';
+import { MCP_SERVER_INSTRUCTIONS } from './mcp-text-format.js';
 
 export interface BuildMcpServerOptions {
   ctx: ServerContext;
@@ -21,7 +22,8 @@ export async function buildMcpServer(options: BuildMcpServerOptions): Promise<Se
   const { ctx, registry } = options;
   const server = new Server(
     { name: 'ancestry-manager', version: '0.1.0' },
-    { capabilities: { tools: {} } },
+    // `instructions` is the server's description for MCP clients (initialize result).
+    { capabilities: { tools: {} }, instructions: MCP_SERVER_INSTRUCTIONS },
   );
   registerAllTools(server, ctx, registry);
   return server;

@@ -1,3 +1,4 @@
+import { MARKDOWN_SUPPORT } from '../mcp-text-format.js';
 import { readEntity, type TransactionContext } from '@ancestry-manager/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
@@ -33,7 +34,11 @@ const argsSchema: JsonSchemaFragment = {
   type: 'object',
   properties: {
     target_id: { type: 'string', pattern: ENTITY_ID_PATTERN.source },
-    body: { type: 'string', minLength: 1 },
+    body: {
+      type: 'string',
+      minLength: 1,
+      description: `The note text. ${MARKDOWN_SUPPORT} Don't start a line with "## Note (" (reserved section header).`,
+    },
   },
   required: ['target_id', 'body'],
   additionalProperties: false,
@@ -42,7 +47,9 @@ const argsSchema: JsonSchemaFragment = {
 export const createNoteOperation: OperationDefinition<CreateNoteArgs, CreateNotePayload> = {
   name: 'create_note',
   description:
-    'Propose a Note appended to an entity. The note text is appended to the entity\'s markdown body as a structured section.',
+    'Propose a Note appended to an entity (staged for the researcher\'s review). The note is appended to the entity\'s ' +
+    'Markdown body as its own "## Note (timestamp, author)" section and shown on the entity\'s Notes tab, rendered as ' +
+    'GitHub-flavored Markdown with [[type:ID|text]] citations as links (see the body field).',
   argsSchema,
   parseArgs(input, requestId): CreateNoteArgs | ProblemDetails {
     if (!input || typeof input !== 'object') {

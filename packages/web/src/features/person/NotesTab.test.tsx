@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
 import { rootlineTheme as theme } from '../../theme/rootlineTheme';
-import { NotesTab } from './NotesTab';
+import { NotesTab, stripNoteSections } from './NotesTab';
 import type { PersonFrontmatter } from './types';
 
 vi.mock('../../api/entities', async (importOriginal) => {
@@ -101,5 +101,42 @@ describe('NotesTab', () => {
       target_id: 'P-01HXFOCAL000000000000000A',
       body: 'A new note.',
     });
+  });
+});
+
+describe('NotesTab — Markdown', () => {
+  const P = 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+
+  it('renders note bodies as Markdown, with citations as links', () => {
+    const body =
+      '## Note (2026-01-15T00:00:00Z, human)\n\n' +
+      `**Baptised** in Kilmurry.\n\n- [x] parish register\n- [ ] census\n\nFather: [[person:${P}|Denis]]`;
+    renderWith(<NotesTab person={person()} body={body} isLoading={false} />);
+    const note = screen.getByTestId('note-body');
+    expect(note.querySelector('strong')!.textContent).toBe('Baptised');
+    expect(note.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Denis' }).getAttribute('href')).toBe(`/people/${P}`);
+  });
+
+  it('the editor has Write and Preview; Preview renders the draft as Markdown', () => {
+    renderWith(<NotesTab person={person()} body="" isLoading={false} />);
+    fireEvent.click(screen.getByTestId('notes-tab-add-button'));
+    expect(screen.getByText(/Markdown: \*\*bold\*\*/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    expect(screen.getByText('Nothing to preview yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Write' }));
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: '# Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    const preview = screen.getByTestId('notes-tab-preview');
+    expect(preview.querySelector('h1')!.textContent).toBe('Heading');
+    expect(preview.querySelector('td')!.textContent).toBe('1');
+    // the draft survives switching back
+    fireEvent.click(screen.getByRole('tab', { name: 'Write' }));
+    expect((screen.getByLabelText('Note body') as HTMLTextAreaElement).value).toContain('# Heading');
+  });
+
+  it('stripNoteSections drops the note sections and keeps the authored body', () => {
+    expect(stripNoteSections('# Otto\n\nBio.\n\n## Note (2026-01-15T00:00:00Z, human)\n\nA note.')).toBe('# Otto\n\nBio.');
+    expect(stripNoteSections('Just a body.')).toBe('Just a body.');
   });
 });
