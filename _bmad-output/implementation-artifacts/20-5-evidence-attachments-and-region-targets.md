@@ -15,6 +15,7 @@ Status: review
 - [x] **Ordering fix:** bulk approve applied the attachment chain AFTER the rest of its batch (priorities 1/2 vs 0); now −2/−1 so evidence and regions citing a same-batch attachment apply after it (verified failing with the old order)
 - [x] Web: Source page scan chooser (legacy image + image attachments, the migrated duplicate collapsed); the annotator shows and edits only the chosen scan's regions; untagged regions belong to the default scan; new regions are stamped with the scan's attachment_id
 - [x] **Bug fix:** moving/resizing a region replaced it wholesale, dropping its transcription/claim/note and resetting created/created_by; now only the shape changes (`withUpdatedShape`)
+- [x] **Follow-up (user report):** Sources whose scans are attachments (MCP imports; no legacy `image_local_path`) showed "(no image attached)" and their images only as unclickable file rows. Image attachments are now scans in the main viewer, and the right-column rows are thumbnails with captions that open the scan there; the chosen scan is in the URL (`?scan=AT-…`, also `?attachment_id=`)
 - [x] SPEC.md: Evidence and Region fields
 - [x] Tests: connector-feedback (+3), `source-scans.test.ts` (5), SourceView (+1)
 

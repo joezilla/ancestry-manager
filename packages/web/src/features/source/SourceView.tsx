@@ -41,13 +41,29 @@ export function SourceView() {
   // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
   // from the search results page. The matching AttachmentSlot below uses
   // the page hint to open its PDFViewer at that page.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setParams] = useSearchParams();
   const deepLinkAttachmentId = searchParams.get('attachment_id');
   const deepLinkPageRaw = searchParams.get('page');
   const deepLinkPage =
     deepLinkPageRaw !== null && /^[1-9][0-9]*$/.test(deepLinkPageRaw)
       ? parseInt(deepLinkPageRaw, 10)
       : null;
+
+  // Image attachments in the right column open in the main viewer.
+  const showScan = useCallback(
+    (attachmentId: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('scan', attachmentId);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+      document.getElementById('source-main-image')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    },
+    [setParams],
+  );
 
   if (entityQuery.isError) {
     const err = entityQuery.error;
@@ -86,7 +102,9 @@ export function SourceView() {
               <Skeleton variant="rectangular" width="100%" height={400} />
             </Box>
           ) : (
-            <SourceImageWithAnnotation source={source!} />
+            <Box id="source-main-image" sx={{ scrollMarginTop: 80 }}>
+              <SourceImageWithAnnotation source={source!} />
+            </Box>
           )}
         </Box>
         <Box>
@@ -115,6 +133,8 @@ export function SourceView() {
             <AttachmentSlot
               key={ref.attachment_id}
               attachment_id={ref.attachment_id}
+              {...(ref.caption ? { caption: ref.caption } : {})}
+              onShowImage={showScan}
               {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
                 ? { initialPage: deepLinkPage }
                 : {})}
@@ -248,7 +268,23 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
 
   // Story 20.5 — which scan is on screen; the annotator edits only its regions.
   const { scans } = useSourceScans(source);
-  const [scanKey, setScanKey] = useState<string | null>(null);
+  // The chosen scan lives in the URL (`?scan=AT-…`) so the attachment list on
+  // the right can switch it, and a link can point at a specific scan.
+  const [scanParams, setScanParams] = useSearchParams();
+  // `?attachment_id=` (search deep links) also selects an image scan.
+  const scanKey = scanParams.get('scan') ?? scanParams.get('attachment_id');
+  const setScanKey = useCallback(
+    (key: string) =>
+      setScanParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('scan', key);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      ),
+    [setScanParams],
+  );
   const scan = scans.find((s) => s.key === scanKey) ?? scans.find((s) => s.isDefault) ?? scans[0];
 
   // The annotator re-pushes its annotations whenever `regions` is a new array,
