@@ -1,6 +1,6 @@
-import { Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Skeleton, Tooltip } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Icon } from '../../ui';
+import { Icon, SectionHeading } from '../../ui';
 import { LifeArcV2 } from './LifeArcV2';
 import { TimelineV2 } from './TimelineV2';
 import { EvidencePeek } from './EvidencePeek';
@@ -83,12 +83,9 @@ export function FactsTab({ person, isLoading }: FactsTabProps) {
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
-          <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+          <SectionHeading flush meta={<>{factCount} fact{factCount === 1 ? '' : 's'}</>}>
             Life arc · facts
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            {factCount} fact{factCount === 1 ? '' : 's'}
-          </Typography>
+          </SectionHeading>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Tooltip title="Filtering arrives in a future story">

@@ -2,7 +2,7 @@ import { Alert, Box, Button, Card, IconButton, Skeleton, Stack, Tooltip, Typogra
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router';
-import { EntityLink, Icon } from '../../ui';
+import { EntityLink, Icon, SectionHeading } from '../../ui';
 import { getArtifactById, getArtifactsList } from '../../api/entities';
 import type { ApiResult } from '../../api';
 import { usePersonName } from '../source/use-person-name';
@@ -121,12 +121,9 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
     <Box data-testid="tab-content-heirlooms">
       <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
-          <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+          <SectionHeading flush meta={<>{matching.length} artifact{matching.length === 1 ? '' : 's'} in custody</>}>
             Heirlooms
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            {matching.length} artifact{matching.length === 1 ? '' : 's'} in custody
-          </Typography>
+          </SectionHeading>
         </Box>
         <Button
           variant="outlined"
@@ -159,7 +156,7 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
       />
 
       {matching.length === 0 ? (
-        <Typography color="text.secondary">
+        <Typography variant="body2" color="text.secondary">
           This person holds no recorded heirlooms.
         </Typography>
       ) : (

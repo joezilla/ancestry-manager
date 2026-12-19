@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Icon, SuretyMeter } from '../../ui';
+import { Icon, SuretyMeter, SectionHeading } from '../../ui';
 import {
   approveStagedWrite,
   getPersonById,
@@ -93,14 +93,11 @@ export function ReviewQueueTab({ personId, isLoading }: ReviewQueueTabProps) {
     return (
       <Box data-testid="tab-content-review">
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 2 }}>
-          <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+          <SectionHeading flush meta={<>0 proposals</>}>
             Review queue
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            0 proposals
-          </Typography>
+          </SectionHeading>
         </Box>
-        <Typography color="text.secondary">
+        <Typography variant="body2" color="text.secondary">
           No AI-staged proposals for this person.
         </Typography>
       </Box>
@@ -110,12 +107,9 @@ export function ReviewQueueTab({ personId, isLoading }: ReviewQueueTabProps) {
   return (
     <Box data-testid="tab-content-review">
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 2 }}>
-        <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+        <SectionHeading flush meta={<>{rows.length} proposal{rows.length === 1 ? '' : 's'}</>}>
           Review queue
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-          {rows.length} proposal{rows.length === 1 ? '' : 's'}
-        </Typography>
+        </SectionHeading>
       </Box>
 
       <Stack spacing={1.5}>

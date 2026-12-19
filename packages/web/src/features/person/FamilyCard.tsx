@@ -89,7 +89,10 @@ export function FamilyCard({ relation, focalPersonId, isMergeCandidate }: Family
           >
             {relation.kind}
           </Typography>
-          <EntityLink id={relation.other_id} displayName={name} />
+          {/* The card's title: 16 px (body-lg), explicit rather than inherited. */}
+          <Typography variant="body1" component="div" sx={{ fontWeight: 500, lineHeight: 1.35 }}>
+            <EntityLink id={relation.other_id} displayName={name} />
+          </Typography>
         </Box>
       </Box>
 

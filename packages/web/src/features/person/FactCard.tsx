@@ -156,7 +156,15 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
 
       {/* Value + place */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Typography sx={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body)' }}>
+        {/* Dates in mono (design system: mono for dates and ids); free-text
+            values (an occupation, a property, a name) in the body face. */}
+        <Typography
+          sx={{
+            fontSize: dv ? 'var(--text-body)' : 'var(--text-body-lg)',
+            ...(dv ? { fontFamily: 'var(--font-mono)' } : {}),
+            color: 'var(--fg-1)',
+          }}
+        >
           {valueText}
         </Typography>
         {placeRef && <PlacePill placeId={placeRef} year={dateYear ?? undefined} />}

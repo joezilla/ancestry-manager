@@ -1,7 +1,10 @@
 /* =========================================================
    Rendered Markdown (notes, entity bodies). Design tokens only.
    ========================================================= */
-.md { color: var(--fg-1); font-family: var(--font-sans); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.md { color: var(--fg-1); font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.6; overflow-wrap: anywhere; }
+/* The design tokens give every <p> 16 px; inside Markdown, paragraphs and
+   list items take the block's size so they match. */
+.md p, .md li, .md td, .md th { font-size: inherit; line-height: inherit; color: inherit; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 var(--space-3); }
@@ -9,7 +12,7 @@
 .md h1 { font-family: var(--font-display); font-weight: 400; font-size: 30px; }
 .md h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; }
 .md h3 { font-size: 18px; font-weight: 600; }
-.md h4, .md h5, .md h6 { font-size: 15px; font-weight: 600; }
+.md h4, .md h5, .md h6 { font-size: var(--text-body); font-weight: 600; }
 .md ul, .md ol { margin: 0 0 var(--space-3); padding-left: var(--space-6); }
 .md li + li { margin-top: var(--space-1); }
 .md li > ul, .md li > ol { margin: var(--space-1) 0 0; }
@@ -21,13 +24,15 @@
 .md pre { margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4); overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-variant); }
 .md pre code { padding: 0; background: transparent; font-size: 13px; }
 .md hr { margin: var(--space-6) 0; border: 0; border-top: 1px solid var(--border-1); }
-.md table { margin: 0 0 var(--space-3); border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; font-size: 14px; }
+.md table { margin: 0 0 var(--space-3); border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; font-size: var(--text-body); }
 .md th, .md td { padding: var(--space-1) var(--space-3); border: 1px solid var(--border-1); text-align: left; vertical-align: top; }
 .md th { background: var(--surface-variant); font-weight: 600; }
 .md del { color: var(--fg-3); }
 .md img { max-width: 100%; border-radius: var(--radius-sm); }
 /* compact variant for note cards */
-.md.md-compact { font-size: 14px; line-height: 1.55; }
-.md.md-compact h1 { font-size: 22px; }
-.md.md-compact h2 { font-size: 19px; }
+.md.md-compact { font-size: var(--text-body); line-height: 1.55; }
+.md.md-compact h1, .md.md-compact h2 { font-family: var(--font-sans); font-weight: 600; }
+.md.md-compact h1 { font-size: var(--text-title); }
+.md.md-compact h2 { font-size: var(--text-title-sm); }
+.md.md-compact h3 { font-size: var(--text-body); }
 .md.md-compact h1, .md.md-compact h2, .md.md-compact h3 { margin-top: var(--space-4); }

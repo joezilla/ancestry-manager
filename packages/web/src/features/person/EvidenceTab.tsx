@@ -12,7 +12,7 @@ import AddLinkIcon from '@mui/icons-material/AddLink';
 import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { EntityLink, Icon, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading } from '../../ui';
 import { getSourceById } from '../../api/entities';
 import type { ApiResult } from '../../api';
 import { PromoteToEvidenceDialog } from './PromoteToEvidenceDialog';
@@ -112,12 +112,9 @@ export function EvidenceTab({
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
-          <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
+          <SectionHeading flush meta={<>{uniqueSourceIds.length} source{uniqueSourceIds.length === 1 ? '' : 's'}</>}>
             Evidence
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            {uniqueSourceIds.length} source{uniqueSourceIds.length === 1 ? '' : 's'}
-          </Typography>
+          </SectionHeading>
         </Box>
         <Button
           variant="outlined"
@@ -139,7 +136,7 @@ export function EvidenceTab({
 
       {/* Source cards (explicit links only — these are the "wired" sources) */}
       {uniqueSourceIds.length === 0 && tagMatches.length === 0 && (
-        <Typography color="text.secondary" sx={{ mb: 3 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
           No sources cite this person yet.
         </Typography>
       )}
@@ -212,7 +209,9 @@ export function EvidenceTab({
                   sx={{ alignItems: 'center', flexWrap: 'wrap' }}
                   data-testid={`tag-match-row-${bl.source_id}`}
                 >
-                  <EntityLink id={bl.source_id} displayName={bl.display_name} />
+                  <Typography variant="body2" component="span">
+                    <EntityLink id={bl.source_id} displayName={bl.display_name} />
+                  </Typography>
                   <Typography variant="caption" color="text.secondary">
                     (tag match)
                   </Typography>
@@ -297,7 +296,9 @@ function SourceCard({ sourceId, source, personId }: SourceCardProps) {
       sx={{ p: 1.5, mb: 1.5 }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <EntityLink id={sourceId} displayName={title} />
+        <Typography variant="h6" component="h3" sx={{ m: 0, minWidth: 0 }}>
+          <EntityLink id={sourceId} displayName={title} />
+        </Typography>
         <Tooltip title="Source-evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
           <span>
             <IconButton
@@ -338,27 +339,33 @@ interface EvidenceRowProps {
 }
 
 function EvidenceRow({ evidenceId, statement, subjectRefs }: EvidenceRowProps) {
+  // The record's words first (14 px), then who it is about as a quiet
+  // 13 px line — the same order as the Source page's evidence cards.
   return (
-    <Box sx={{ pl: 2, borderLeft: '3px solid var(--neutral-90)' }}>
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        {subjectRefs.map((id) => (
-          <SubjectChip key={id} id={id} />
-        ))}
-        <Tooltip title="Evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
-          <span>
-            <IconButton
-              size="small"
-              disabled
-              aria-label={`Delete evidence row: ${evidenceId}`}
-            >
-              <Icon name="delete" />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </Stack>
-      <Typography variant="body2" sx={{ mt: 0.5, color: 'var(--fg-1)' }}>
-        {statement}
-      </Typography>
+    <Box sx={{ pl: 2, borderLeft: '3px solid var(--neutral-90)', display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="body2" sx={{ color: 'var(--fg-1)', lineHeight: 1.6 }}>
+          {statement}
+        </Typography>
+        {subjectRefs.length > 0 && (
+          <Typography variant="caption" component="div" sx={{ color: 'var(--fg-3)', mt: 0.5 }}>
+            About{' '}
+            {subjectRefs.map((id, i) => (
+              <Box component="span" key={id}>
+                {i > 0 && ', '}
+                <SubjectChip id={id} />
+              </Box>
+            ))}
+          </Typography>
+        )}
+      </Box>
+      <Tooltip title="Evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
+        <span>
+          <IconButton size="small" disabled aria-label={`Delete evidence row: ${evidenceId}`}>
+            <Icon name="delete" />
+          </IconButton>
+        </span>
+      </Tooltip>
     </Box>
   );
 }

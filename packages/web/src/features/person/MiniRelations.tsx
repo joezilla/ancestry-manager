@@ -115,7 +115,9 @@ function FamilyMiniChip({ otherId, kind }: { otherId: string; kind: string }) {
       <Typography variant="overline" sx={{ color: 'var(--fg-3)', minWidth: 60 }}>
         {label}
       </Typography>
-      <EntityLink id={otherId} displayName={name} />
+      <Typography variant="body2" component="span" sx={{ minWidth: 0 }}>
+        <EntityLink id={otherId} displayName={name} />
+      </Typography>
     </Box>
   );
 }

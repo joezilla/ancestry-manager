@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Icon, Markdown, MARKDOWN_HINT } from '../../ui';
+import { Icon, Markdown, MARKDOWN_HINT, SectionHeading } from '../../ui';
 import { createNote } from '../../api/entities';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import { newRequestId } from '../../api/types';
@@ -119,9 +119,7 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
   return (
     <Box data-testid="tab-content-notes">
       <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
-          Notes
-        </Typography>
+        <SectionHeading flush>Notes</SectionHeading>
         {!adding && (
           <Button
             variant="outlined"
@@ -205,7 +203,7 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
 
       {/* Notes feed */}
       {notes.length === 0 ? (
-        <Typography color="text.secondary">
+        <Typography variant="body2" color="text.secondary">
           No notes recorded yet. Start with the &quot;Add note&quot; button above.
         </Typography>
       ) : (

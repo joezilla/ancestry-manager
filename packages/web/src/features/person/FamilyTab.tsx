@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Box, Button, Paper, Skeleton, Typography } from '@mui/material';
 import { useNavigate } from 'react-router';
 import type { RelationKind } from '../../api/entities';
-import { Icon, SuretyBadge } from '../../ui';
+import { Icon, SuretyBadge, SectionHeading } from '../../ui';
 import { FamilyCard } from './FamilyCard';
 import { AddRelativeModal } from './modals';
 import type { PersonFrontmatter, Surety } from './types';
@@ -174,9 +174,7 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
           mb: 2,
         }}
       >
-        <Typography variant="h5" component="h2" sx={{ fontFamily: 'var(--font-display)' }}>
-          Family
-        </Typography>
+        <SectionHeading flush>Family</SectionHeading>
         <Box sx={{ display: 'flex', gap: 1 }}>
           {/* Epic 18 — start a tree-explorer view from this person. */}
           <Button
@@ -210,7 +208,7 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
               {section.label}
             </Typography>
             {matched.length === 0 ? (
-              <Typography color="text.secondary" sx={{ mb: 1 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                 {section.emptyCopy}
               </Typography>
             ) : (

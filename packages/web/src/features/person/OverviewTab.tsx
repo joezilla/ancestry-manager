@@ -1,5 +1,5 @@
 import { Box, Card, CardContent, Paper, Skeleton, Typography } from '@mui/material';
-import { Icon, SuretyBadge, formatPreciseDate } from '../../ui';
+import { Icon, SuretyBadge, formatPreciseDate, SectionHeading } from '../../ui';
 import { extractYear } from './extract-year';
 import { computeAge } from './compute-age';
 import {
@@ -155,9 +155,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
       {/* "At a glance" header — Story 12.1 P8 (review): "Show as recorded"
           toggle removed until Story 12.2 wires `useSourceById`. */}
       <Box>
-        <Typography variant="h4" component="h2" sx={{ fontFamily: 'var(--font-display)', mb: 2 }}>
-          At a glance
-        </Typography>
+        <SectionHeading>At a glance</SectionHeading>
 
         {/* 3 vital cards */}
         <Box
@@ -243,9 +241,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
 
       {/* Archive snapshot */}
       <Box>
-        <Typography variant="h5" component="h3" sx={{ mb: 2 }}>
-          Archive snapshot
-        </Typography>
+        <SectionHeading component="h3">Archive snapshot</SectionHeading>
         <Box
           sx={{
             display: 'grid',

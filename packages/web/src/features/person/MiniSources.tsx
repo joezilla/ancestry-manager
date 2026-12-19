@@ -27,11 +27,9 @@ export function MiniSources({ backlinks, onJumpToEvidence }: MiniSourcesProps) {
             </Typography>
           ) : (
             explicit.map((b) => (
-              <EntityLink
-                key={b.source_id}
-                id={b.source_id}
-                displayName={b.display_name}
-              />
+              <Typography key={b.source_id} variant="body2" component="div">
+                <EntityLink id={b.source_id} displayName={b.display_name} />
+              </Typography>
             ))
           )}
         </Box>
