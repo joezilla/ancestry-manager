@@ -150,3 +150,112 @@ describe('Story 20.1 — safe retries for MCP writes', () => {
     expect(String(res.body.detail)).toMatch(/_request_id/);
   });
 });
+
+async function createApprovedPerson(h: Harness, name: string): Promise<string> {
+  const staged = await h.call('create_person', { display_name: name, _provenance: PROV });
+  expect(staged.ok).toBe(true);
+  const ok = await h.call('approve_staged_write', {
+    staged_request_id: staged.body.request_id,
+    human_reasoning: 'test setup',
+  });
+  expect(ok.ok, JSON.stringify(ok.body)).toBe(true);
+  const q = await h.call('query', { type: 'person' });
+  const row = (q.body.rows as Array<{ id: string; display_name?: string; title?: string }>).find(
+    (r) => (r.display_name ?? r.title) === name,
+  );
+  expect(row, JSON.stringify(q.body)).toBeDefined();
+  return row!.id;
+}
+
+describe('Story 20.3 — bulk approve / reject over MCP', () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('approves a whole batch in one call, keeping every write to the same person', async () => {
+    const pid = await createApprovedPerson(h, 'Walsh, Patrick');
+    const batch = 'subtree-walsh';
+    for (const body of ['First note', 'Second note', 'Third note']) {
+      const r = await h.call('create_note', { target_id: pid, body, _provenance: PROV, _batch_id: batch });
+      expect(r.ok, JSON.stringify(r.body)).toBe(true);
+    }
+    const res = await h.call('bulk_approve_staged_writes', { batch_id: batch, human_reasoning: 'drafted together' });
+    expect(res.ok, JSON.stringify(res.body)).toBe(true);
+    expect(res.body).toMatchObject({ batch_id: batch, total: 3, succeeded: 3, failed: 0 });
+
+    const person = await h.call('get_entity', { id: pid });
+    const body = JSON.stringify(person.body);
+    // Before Story 20.3 the three notes shared one transaction and each
+    // started from the on-disk body, so only the last one survived.
+    expect(body).toContain('First note');
+    expect(body).toContain('Second note');
+    expect(body).toContain('Third note');
+  });
+
+  it('a retry of a batch approval finds nothing left to do', async () => {
+    const pid = await createApprovedPerson(h, 'Walsh, Patrick');
+    await h.call('create_note', { target_id: pid, body: 'A note', _provenance: PROV, _batch_id: 'b1' });
+    await h.call('bulk_approve_staged_writes', { batch_id: 'b1', human_reasoning: 'ok' });
+    const again = await h.call('bulk_approve_staged_writes', { batch_id: 'b1', human_reasoning: 'ok' });
+    expect(again.ok).toBe(true);
+    expect(again.body).toMatchObject({ total: 0, succeeded: 0 });
+  });
+
+  it('one failing write does not take the rest of its chunk down', async () => {
+    const pid = await createApprovedPerson(h, 'Walsh, Patrick');
+    const batch = 'mixed';
+    const good1 = await h.call('create_note', { target_id: pid, body: 'Good one', _provenance: PROV, _batch_id: batch });
+    const bad = await h.call('create_note', { target_id: pid, body: 'Doomed', _provenance: PROV, _batch_id: batch });
+    const good2 = await h.call('create_note', { target_id: pid, body: 'Good two', _provenance: PROV, _batch_id: batch });
+    // Break the middle proposal: point it at a person that does not exist.
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const row = h.ctx.index.db
+      .prepare<[string], { file_path: string }>('SELECT file_path FROM staged_writes WHERE request_id = ?')
+      .get(bad.body.request_id as string)!;
+    const file = path.join(h.ctx.dataRepoRoot, row.file_path);
+    await writeFile(file, (await readFile(file, 'utf8')).replaceAll(pid, 'P-01JZZZZZZZZZZZZZZZZZZZZZZZ'));
+
+    const res = await h.call('bulk_approve_staged_writes', { batch_id: batch, human_reasoning: 'try all' });
+    expect(res.ok).toBe(true);
+    expect(res.body).toMatchObject({ total: 3, succeeded: 2, failed: 1 });
+    const items = res.body.per_item as Array<{ staged_request_id: string; status: string }>;
+    const byId = Object.fromEntries(items.map((i) => [i.staged_request_id, i.status]));
+    expect(byId[good1.body.request_id as string]).toBe('approved');
+    expect(byId[good2.body.request_id as string]).toBe('approved');
+    expect(byId[bad.body.request_id as string]).toBe('failed');
+  });
+
+  it('approves an explicit id list, and rejects a batch', async () => {
+    const pid = await createApprovedPerson(h, 'Walsh, Patrick');
+    const a = await h.call('create_note', { target_id: pid, body: 'Keep', _provenance: PROV });
+    const ok = await h.call('bulk_approve_staged_writes', {
+      staged_request_ids: [a.body.request_id],
+      human_reasoning: 'ok',
+      bulk_request_id: newRequestId(),
+    });
+    expect(ok.body).toMatchObject({ succeeded: 1 });
+
+    await h.call('create_note', { target_id: pid, body: 'Drop', _provenance: PROV, _batch_id: 'nope' });
+    const rej = await h.call('bulk_reject_staged_writes', { batch_id: 'nope', human_reasoning: 'wrong person' });
+    expect(rej.ok, JSON.stringify(rej.body)).toBe(true);
+    expect(rej.body).toMatchObject({ total: 1, succeeded: 1 });
+    const left = await h.call('list_staged_writes', { status: 'proposed' });
+    expect((left.body.rows as unknown[]).length).toBe(0);
+  });
+
+  it('needs exactly one of batch_id and staged_request_ids', async () => {
+    const none = await h.call('bulk_approve_staged_writes', { human_reasoning: 'x' });
+    expect(none.ok).toBe(false);
+    const both = await h.call('bulk_approve_staged_writes', {
+      batch_id: 'b',
+      staged_request_ids: [newRequestId()],
+      human_reasoning: 'x',
+    });
+    expect(both.ok).toBe(false);
+    expect(String(both.body.detail)).toMatch(/exactly one/);
+  });
+});

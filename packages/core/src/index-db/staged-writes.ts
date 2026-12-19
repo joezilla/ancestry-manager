@@ -106,6 +106,22 @@ export function getStagedWritesByBatchAndOperation(
 }
 
 /** Clear the entire staged_writes table. Used by rebuild(). */
+/**
+ * Story 20.3 — request ids of every still-`proposed` write in a batch, in the
+ * order they were proposed (rowid breaks timestamp ties). Bulk approval of a
+ * whole batch applies them in this order, so a write that depends on an
+ * earlier one (create_person, then update_person_relations naming it) lands
+ * after it.
+ */
+export function getProposedStagedWriteIdsByBatch(idx: IndexDatabase, batchId: string): string[] {
+  return idx.db
+    .prepare<[string], { request_id: string }>(
+      "SELECT request_id FROM staged_writes WHERE batch_id = ? AND status = 'proposed' ORDER BY proposed_at, rowid",
+    )
+    .all(batchId)
+    .map((r) => r.request_id);
+}
+
 export function clearStagedWrites(idx: IndexDatabase): void {
   idx.db.prepare('DELETE FROM staged_writes').run();
 }

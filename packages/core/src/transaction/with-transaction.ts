@@ -1,3 +1,8 @@
+import {
+  recordPendingDelete,
+  recordPendingWrite,
+  runWithPendingOverlay,
+} from './pending-overlay.js';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
@@ -219,10 +224,12 @@ export async function withTransaction<T>(
   const ctx: TransactionContext = {
     writeEntity(type, file) {
       writes.push({ type, file });
+      recordPendingWrite(type, file);
       return file;
     },
     deleteEntity(type, id) {
       deletes.push({ type, id });
+      recordPendingDelete(type, id);
     },
     writeFile(relativePath, contents) {
       fileWrites.push({ relativePath, contents });
@@ -247,7 +254,8 @@ export async function withTransaction<T>(
   // `tx.writeEntity(...)`) queue their writes before validation runs.
   let userResult: T;
   try {
-    userResult = await fn(ctx);
+    // Story 20.3: queued writes are visible to readEntity() inside fn.
+    userResult = await runWithPendingOverlay(dataRepoRoot, async () => fn(ctx));
   } catch (err) {
     const e = err as Error;
     return { ok: false, errors: [{ path: '/', message: e.message }] };

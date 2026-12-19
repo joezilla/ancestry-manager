@@ -1,3 +1,4 @@
+import { BULK_TOOL_DEFS, executeMcpBulk } from '../operations/bulk-mcp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
@@ -315,6 +316,7 @@ export function registerAllTools(
       ...READ_TOOL_DEFS,
       ...writeTools,
       ...STAGING_TOOL_DEFS,
+      ...BULK_TOOL_DEFS,
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -418,6 +420,13 @@ async function dispatchTool(
     const parsed = parseApproveArgs(args, requestId);
     if (isProblemDetails(parsed)) return parsed;
     return executeApproveStagedWrite(ctx, registry, requestId, parsed);
+  }
+  // Story 20.3 — bulk approve / reject (by batch_id or id list).
+  if (name === 'bulk_approve_staged_writes') {
+    return executeMcpBulk('approve', ctx, registry, requestId, args);
+  }
+  if (name === 'bulk_reject_staged_writes') {
+    return executeMcpBulk('reject', ctx, registry, requestId, args);
   }
   if (name === 'reject_staged_write') {
     const parsed = parseRejectArgs(args, requestId);

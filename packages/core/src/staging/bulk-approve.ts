@@ -399,6 +399,18 @@ async function processChunk(
     },
   );
 
+  if (!txResult.ok && chunkClassifications.length > 1) {
+    // Story 20.3: the transaction is all-or-nothing, so one bad write used
+    // to fail every write in its chunk (up to BULK_CHUNK_SIZE). Nothing was
+    // written; retry the chunk one write at a time so only the bad one fails.
+    let allOk = true;
+    for (const c of chunkClassifications) {
+      const r = await processChunk(opts, [c], chunkIndex, perItem);
+      if (!r.ok) allOk = false;
+    }
+    return { ok: allOk };
+  }
+
   if (!txResult.ok) {
     // Chunk failed — mark every item in this chunk as failed with the
     // transaction's error. Subsequent chunks continue.
