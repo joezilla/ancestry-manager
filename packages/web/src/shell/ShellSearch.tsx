@@ -24,7 +24,7 @@ interface PersonHit {
 }
 type Option = { kind: 'person'; p: PersonHit } | { kind: 'all' };
 
-/** "Brandt, Peter (1935–2001)" -> "Peter Brandt". */
+/** "Walsh, Patrick (1832–1908)" -> "Patrick Walsh". */
 export function givenFirst(displayName: string): string {
   const name = displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
   const i = name.indexOf(',');

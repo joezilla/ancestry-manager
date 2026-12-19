@@ -298,7 +298,7 @@ export function matchesQuery(p: TreePerson, q: string): boolean {
     `${p.given} ${p.surname} ${p.maiden || ''} ${p.birth || ''} ${p.birthPlace || ''}`.toLowerCase().includes(q.trim().toLowerCase())
   );
 }
-/** "Brandt, Peter (1935–…)" -> "Peter Brandt", matching how loaded people are listed. */
+/** "Walsh, Patrick (1832–1908)" -> "Patrick Walsh", matching how loaded people are listed. */
 export function givenFirst(displayName: string): string {
   const name = displayName.replace(/\s*\([^)]*\)\s*$/, '').trim();
   const i = name.indexOf(',');

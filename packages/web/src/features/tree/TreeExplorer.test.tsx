@@ -289,7 +289,7 @@ describe('TreeExplorer', () => {
 
   it('lists server results given-name first, like loaded people', async () => {
     const { givenFirst } = await import('./parts');
-    expect(givenFirst('Brandt, Peter (1935–2001)')).toBe('Peter Brandt');
+    expect(givenFirst('Walsh, Patrick (1832–1908)')).toBe('Patrick Walsh');
     expect(givenFirst('Plain Name')).toBe('Plain Name');
   });
 });
