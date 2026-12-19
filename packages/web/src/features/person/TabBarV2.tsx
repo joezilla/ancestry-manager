@@ -11,6 +11,25 @@ export type PersonTabId =
   | 'review'
   | 'lifestory';
 
+/**
+ * Tabs that can be opened from the URL (`?tab=…`). 'lifestory' is locked, so
+ * it is not linkable; 'overview' is the default and has no parameter.
+ */
+export const LINKABLE_PERSON_TABS: readonly PersonTabId[] = [
+  'overview',
+  'facts',
+  'family',
+  'evidence',
+  'heirlooms',
+  'notes',
+  'review',
+];
+
+/** The tab named by a `?tab=` value, or 'overview' for anything unknown. */
+export function parsePersonTab(value: string | null): PersonTabId {
+  return value && (LINKABLE_PERSON_TABS as readonly string[]).includes(value) ? (value as PersonTabId) : 'overview';
+}
+
 export interface TabBarV2Props {
   active: PersonTabId;
   onChange: (next: PersonTabId) => void;

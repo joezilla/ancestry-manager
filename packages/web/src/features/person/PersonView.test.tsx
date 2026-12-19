@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
@@ -16,7 +16,7 @@ function jsonResponse(body: unknown, headers: Record<string, string>): Response 
   });
 }
 
-function renderPersonView(personId: string) {
+function renderPersonView(personId: string, search = '') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -29,10 +29,11 @@ function renderPersonView(personId: string) {
       { path: '/people/:id/edit', element: <PeopleDetailEdit /> },
     ],
     {
-      initialEntries: [`/people/${personId}`],
+      initialEntries: [`/people/${personId}${search}`],
     },
   );
-  return render(<RouterProvider router={router} />, { wrapper: Wrapper });
+  const result = render(<RouterProvider router={router} />, { wrapper: Wrapper });
+  return Object.assign(result, { router });
 }
 
 describe('PersonView (Story 12.1 layout)', () => {
@@ -119,6 +120,33 @@ describe('PersonView (Story 12.1 layout)', () => {
     expect(screen.getByTestId('tab-overview')).toHaveAttribute('aria-selected', 'true');
     // Overview tab is the default — vital cards render.
     expect(await screen.findByTestId('vital-born')).toBeInTheDocument();
+  });
+
+  it('opens the tab named in ?tab= (deep link / refresh)', async () => {
+    const id = 'P-01HXTABDEEPLINK0000000000A';
+    mockHappyPath(id);
+    renderPersonView(id, '?tab=facts');
+    expect(await screen.findByTestId('tab-content-facts')).toBeInTheDocument();
+    expect(screen.getByTestId('tab-facts')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('an unknown or locked ?tab= falls back to Overview', async () => {
+    const id = 'P-01HXTABUNKNOWN00000000000A';
+    mockHappyPath(id);
+    renderPersonView(id, '?tab=lifestory');
+    await screen.findByTestId('tab-bar-v2');
+    expect(screen.getByTestId('tab-overview')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('clicking a tab puts it in the URL; Overview removes it', async () => {
+    const id = 'P-01HXTABURL000000000000000A';
+    mockHappyPath(id);
+    const { router } = renderPersonView(id);
+    await screen.findByTestId('tab-bar-v2');
+    fireEvent.click(screen.getByTestId('tab-notes'));
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=notes'));
+    fireEvent.click(screen.getByTestId('tab-overview'));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
   it('switches to the Facts tab content when the Facts tab is clicked', async () => {

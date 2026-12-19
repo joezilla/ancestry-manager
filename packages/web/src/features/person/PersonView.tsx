@@ -1,10 +1,10 @@
 import { Box, Paper, Typography } from '@mui/material';
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useCallback } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { usePersonDetail } from './use-person-detail';
 import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';
-import { TabBarV2, type PersonTabId } from './TabBarV2';
+import { TabBarV2, parsePersonTab, type PersonTabId } from './TabBarV2';
 import { OverviewTab } from './OverviewTab';
 import { FactsTab } from './FactsTab';
 import { FamilyTab, FAMILY_KIND_WHITELIST } from './FamilyTab';
@@ -34,7 +34,25 @@ export function PersonView() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { entityQuery, backlinksQuery } = usePersonDetail(id);
-  const [tab, setTab] = useState<PersonTabId>('overview');
+  // The open tab lives in the URL (`?tab=facts`) so it can be linked to and
+  // survives a refresh. Overview is the default and keeps the URL clean.
+  // `replace` so switching tabs doesn't fill the back-button history.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = parsePersonTab(searchParams.get('tab'));
+  const setTab = useCallback(
+    (next: PersonTabId) => {
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (next === 'overview') params.delete('tab');
+          else params.set('tab', next);
+          return params;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   // Story 12.1 P10 (review): wire the Review queue tab badge to the
   // staged-writes query result. Same cache key as <StagedWritesBanner>
