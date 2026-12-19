@@ -2,9 +2,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PersonTagsEditor } from './PersonTagsEditor';
+import type * as EntitiesModule from '../../api/entities';
 
 vi.mock('../../api/entities', async (orig) => {
-  const actual = await orig<typeof import('../../api/entities')>();
+  const actual = await orig<typeof EntitiesModule>();
   return { ...actual, updatePersonMetadata: vi.fn() };
 });
 vi.mock('../../api/categories', () => ({

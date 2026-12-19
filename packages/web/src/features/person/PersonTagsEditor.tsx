@@ -10,7 +10,8 @@ import { invalidatePersonQueries } from './person-query-keys';
 
 /** Server limits (validateTagsArray): ≤200 tags, each 1–200 chars, no control chars. */
 const TAG_MAX_LENGTH = 200;
-const CONTROL_CHARS = /[\x00-\x1f]/;
+// Control characters (U+0000–U+001F), as a code-point test.
+const hasControlChars = (s: string) => [...s].some((c) => c.charCodeAt(0) < 0x20);
 
 /**
  * The tag pill in the person header, now editable: click to open a small
@@ -52,7 +53,7 @@ export function PersonTagsEditor({ personId, tags }: { personId: string; tags: r
   const add = (raw: string) => {
     const tag = raw.trim();
     if (!tag) return;
-    if (tag.length > TAG_MAX_LENGTH || CONTROL_CHARS.test(tag)) {
+    if (tag.length > TAG_MAX_LENGTH || hasControlChars(tag)) {
       setError(`A tag is 1–${TAG_MAX_LENGTH} characters, without control characters.`);
       return;
     }
