@@ -38,3 +38,4 @@ export {
   type QualifierEditorProps,
   type RelationQualifiersValue,
 } from './QualifierEditor';
+export { Markdown, MARKDOWN_HINT, remarkCitations, type MarkdownProps } from './Markdown';

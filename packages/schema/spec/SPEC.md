@@ -135,6 +135,8 @@ Below the frontmatter `---` separator is free-form markdown body content. For Pe
 
 The body supports **inline citation syntax** (see §6) and **embedded queries** (Smart Group / query results inline, FR38 — post-v0.5 syntax `{{smart-group: <id>}}` resolved by the rendering layer).
 
+The web app renders the body (and each `## Note (…)` section on an entity's Notes tab) as **GitHub-flavored Markdown**: headings, emphasis, strikethrough, lists, task lists, tables, blockquotes, code, links. A single line break is kept as a line break. Raw HTML is never rendered, and link URLs are sanitized. Citation tokens (`[[person:P-…|text]]`, `[[source:S-…#EV-…]]`) render as in-app links except inside code. A leading `# <title>` line (written by importers) is not repeated under the page's own heading. MCP clients are told the same rules in the server's instructions and on `create_note` / `create_artifact`.
+
 ---
 
 ## 5. Surety Levels

@@ -1,13 +1,13 @@
-import { Alert, Box, Typography } from '@mui/material';
+import { Alert, Box } from '@mui/material';
+import { Markdown } from '../../ui';
 import { SmartGroupEmbed } from './SmartGroupEmbed';
 
 /**
  * Story 8.5 — entity body content with inline Smart Group embeds.
  *
- * Hand-rolled directive renderer (no `react-markdown` dependency — full
- * CommonMark is explicitly out of scope per the story spec). Parses the body
- * into a sequence of text segments and `{{smart-group: <slug>}}` embeds in a
- * single regex pass.
+ * Parses the body into a sequence of text segments and `{{smart-group: <slug>}}`
+ * embeds in a single regex pass. Text segments render as GitHub-flavored
+ * Markdown with citation links (ui/Markdown.tsx); embeds render live.
  *
  * Recognized directive forms (whitespace is flexible inside the braces):
  *   - `{{smart-group: living-reppots}}`
@@ -59,9 +59,10 @@ export interface EntityBodyContentProps {
 }
 
 export function EntityBodyContent({ body }: EntityBodyContentProps) {
-  if (body.trim().length === 0) return null;
+  const content = stripLeadingTitle(body);
+  if (content.trim().length === 0) return null;
 
-  const segments = parseBodyForEmbeds(body);
+  const segments = parseBodyForEmbeds(content);
   return (
     <Box data-testid="entity-body-content">
       {segments.map((segment, idx) => {
@@ -93,26 +94,19 @@ export function EntityBodyContent({ body }: EntityBodyContentProps) {
 }
 
 /**
- * Render a plain-text segment. Splits on blank-line (`\n\n`) for paragraphs;
- * single `\n` line breaks within a paragraph are preserved via
- * `whiteSpace: 'pre-wrap'`. Empty paragraphs (from leading/trailing whitespace)
- * are dropped so the body doesn't leave vertical gaps next to embeds.
+ * Render a text segment as GitHub-flavored Markdown (ui/Markdown.tsx), with
+ * citation tokens as entity links. Whitespace-only segments (around embeds)
+ * render nothing so the body doesn't leave gaps next to embeds.
  */
 function TextSegment({ value }: { value: string }) {
-  const paragraphs = value.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p.length > 0);
-  if (paragraphs.length === 0) return null;
-  return (
-    <>
-      {paragraphs.map((para, i) => (
-        <Typography
-          key={i}
-          variant="body1"
-          component="p"
-          sx={{ whiteSpace: 'pre-wrap', mb: 2 }}
-        >
-          {para}
-        </Typography>
-      ))}
-    </>
-  );
+  if (value.trim().length === 0) return null;
+  return <Markdown>{value.trim()}</Markdown>;
+}
+
+/**
+ * Bodies written by importers start with `# <title>`, repeating the page's own
+ * heading; drop that one leading level-1 heading.
+ */
+export function stripLeadingTitle(body: string): string {
+  return body.replace(/^\s*#(?!#)[^\n]*\n?/, '');
 }

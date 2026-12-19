@@ -1,3 +1,4 @@
+import { MARKDOWN_SUPPORT } from '../mcp-text-format.js';
 import {
   newArtifactId,
   newFrontmatterBase,
@@ -68,7 +69,11 @@ export interface CreateArtifactPayload {
 const argsSchema: JsonSchemaFragment = {
   type: 'object',
   properties: {
-    description: { type: 'string', minLength: 1 },
+    description: {
+      type: 'string',
+      minLength: 1,
+      description: `What the object is and its story; becomes the artifact's body. ${MARKDOWN_SUPPORT}`,
+    },
     current_custodian_id: { type: 'string', pattern: PERSON_ID_PATTERN.source },
     display_name: { type: 'string', minLength: 1 },
     artifact_type: { type: 'string' },

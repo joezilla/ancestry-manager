@@ -1,0 +1,25 @@
+/**
+ * How the app renders free text an MCP client writes (note bodies, artifact
+ * descriptions, entity bodies), stated once and reused in the tool
+ * descriptions and the server's MCP instructions so they can't drift apart.
+ * Must match packages/web/src/ui/Markdown.tsx.
+ */
+export const MARKDOWN_SUPPORT =
+  'Rendered as GitHub-flavored Markdown: headings, **bold**, *italic*, ~~strikethrough~~, lists, ' +
+  'task lists (- [ ] / - [x]), tables, blockquotes, `code` and fenced code blocks, [links](https://…). ' +
+  'A single line break is kept as a line break. Raw HTML is not rendered. ' +
+  'Cite archive records inline with [[person:P-…]], [[source:S-…]], [[source:S-…#EV-…]] (an Evidence item) ' +
+  'or [[place:PL-…]]; add |Text to set the link text, e.g. [[person:P-…|Otto]]. Citations become links in the app ' +
+  '(not inside code spans or code blocks).';
+
+/** The server-level MCP instructions (sent in the initialize result). */
+export const MCP_SERVER_INSTRUCTIONS = [
+  'ancestry-manager: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
+    'artifacts, attachments) kept as plain-text files in a git repository. You work in it as a research peer.',
+  'Read tools (get_entity, query, search, list_staged_writes, list_batches) return records directly. ' +
+    'Write tools propose changes: each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
+    'and every write carries a _provenance envelope (model, version, prompt_template_id). Group related writes with ' +
+    'start_batch / end_batch.',
+  `Text formatting for notes (create_note body), artifact descriptions and entity bodies: ${MARKDOWN_SUPPORT} ` +
+    'In create_note, do not start a line with "## Note (": that header is reserved for the note sections the server writes.',
+].join('\n\n');

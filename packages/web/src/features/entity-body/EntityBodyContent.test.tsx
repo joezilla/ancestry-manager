@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
-import { EntityBodyContent, parseBodyForEmbeds } from './EntityBodyContent';
+import { EntityBodyContent, parseBodyForEmbeds, stripLeadingTitle } from './EntityBodyContent';
 
 /**
  * Story 8.5 Task 8 — `EntityBodyContent` parser + render tests.
@@ -145,5 +145,27 @@ describe('EntityBodyContent (Story 8.5 render)', () => {
       const slugs = embeds.map((el) => el.getAttribute('data-slug'));
       expect(slugs.sort()).toEqual(['alpha', 'beta']);
     });
+  });
+});
+
+describe('EntityBodyContent — Markdown', () => {
+  it('renders the body as Markdown and drops the importer\'s leading "# title"', () => {
+    renderWith(<EntityBodyContent body={'# Walsh, Patrick\n\n## Life\n\nBorn in **Kilmurry**.\n\n- farmer\n- tenant'} />);
+    const el = screen.getByTestId('entity-body-content');
+    expect(el.querySelector('h1')).toBeNull();
+    expect(el.querySelector('h2')!.textContent).toBe('Life');
+    expect(el.querySelector('strong')!.textContent).toBe('Kilmurry');
+    expect(el.querySelectorAll('li')).toHaveLength(2);
+  });
+
+  it('a body that is only the title renders nothing', () => {
+    const { container } = renderWith(<EntityBodyContent body={'# Walsh, Patrick\n'} />);
+    expect(container.querySelector('[data-testid="entity-body-content"]')).toBeNull();
+  });
+
+  it('stripLeadingTitle removes one leading level-1 heading only', () => {
+    expect(stripLeadingTitle('# Title\n\nText')).toBe('\nText');
+    expect(stripLeadingTitle('## Section\n\nText')).toBe('## Section\n\nText');
+    expect(stripLeadingTitle('Text\n# Later heading')).toBe('Text\n# Later heading');
   });
 });
