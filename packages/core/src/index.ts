@@ -38,6 +38,9 @@ export * from './slug/index.js';
 // === Story 12.4 ===
 export * from './relations/reciprocal.js';
 
+// Story 20.2 — DateValue boundary validation.
+export * from './dates/validate-date-value.js';
+
 // === Story 13.1 (Attachments Foundation) ===
 export * from './attachments/index.js';
 export type {

@@ -50,14 +50,55 @@ export async function findStagedAttachmentInBatch(
   attachmentId: string,
   logger?: FindStagedLogger,
 ): Promise<boolean> {
-  // Story 13.6 review P8: push the proposed-status filter into SQL so we don't
-  // pay for reads of approved/rejected rows.
-  const candidates = getStagedWritesByBatchAndOperation(
+  return findStagedPayloadInBatch(
+    dataRepoRoot,
     idx,
     batchId,
     'create_attachment',
-    'proposed',
+    (payload) => payload['attachment_id'] === attachmentId,
+    logger,
   );
+}
+
+/**
+ * Story 20.5 — is there a still-proposed `attach_to_entity` in `batchId` that
+ * binds `attachmentId` to `targetEntity`? Lets evidence and regions cite a
+ * scan that is attached to their Source in the same batch.
+ */
+export async function findStagedAttachToEntityInBatch(
+  dataRepoRoot: string,
+  idx: IndexDatabase,
+  batchId: string,
+  targetEntity: string,
+  attachmentId: string,
+  logger?: FindStagedLogger,
+): Promise<boolean> {
+  return findStagedPayloadInBatch(
+    dataRepoRoot,
+    idx,
+    batchId,
+    'attach_to_entity',
+    (payload) => payload['attachment_id'] === attachmentId && payload['target_entity'] === targetEntity,
+    logger,
+  );
+}
+
+/**
+ * Generic form: does any still-proposed `operation` staged write in `batchId`
+ * have a payload matching `predicate`? Unreadable rows are skipped (and
+ * logged when a logger is given).
+ */
+export async function findStagedPayloadInBatch(
+  dataRepoRoot: string,
+  idx: IndexDatabase,
+  batchId: string,
+  operation: string,
+  predicate: (payload: Record<string, unknown>) => boolean,
+  logger?: FindStagedLogger,
+): Promise<boolean> {
+  // Story 13.6 review P8: push the proposed-status filter into SQL so we don't
+  // pay for reads of approved/rejected rows.
+  const candidates = getStagedWritesByBatchAndOperation(idx, batchId, operation, 'proposed');
   for (const row of candidates) {
     let raw: string;
     try {
@@ -91,8 +132,7 @@ export async function findStagedAttachmentInBatch(
       );
       continue;
     }
-    const proposedId = (payload as Record<string, unknown>)['attachment_id'];
-    if (proposedId === attachmentId) return true;
+    if (predicate(payload as Record<string, unknown>)) return true;
   }
   return false;
 }

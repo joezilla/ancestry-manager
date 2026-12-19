@@ -109,9 +109,13 @@ export function parseBulkApproveArgs(
  * Cross-batch ordering is preserved: the comparator returns 0 when batch_ids
  * differ, and `Array.prototype.sort` in V8 is stable.
  */
+// Story 20.5: negative so the attachment chain applies BEFORE the other
+// writes of its batch (evidence and regions can now cite an attachment that
+// the same batch attaches to their Source). Everything else stays at 0, in
+// proposal order.
 const OPERATION_PRIORITY: Record<string, number> = {
-  create_attachment: 1,
-  attach_to_entity: 2,
+  create_attachment: -2,
+  attach_to_entity: -1,
 };
 
 /**

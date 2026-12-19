@@ -1,4 +1,5 @@
-import { Box, Skeleton, Stack, Typography } from '@mui/material';
+import { Box, ButtonBase, Skeleton, Stack, Typography } from '@mui/material';
+import { getAttachmentUrl } from '../../api/entities';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { AttachmentPDFViewer } from './AttachmentPDFViewer';
@@ -15,6 +16,13 @@ export interface AttachmentSlotProps {
    * the URL and forward the page only to the matching slot.
    */
   readonly initialPage?: number;
+  /** The parent's caption for this attachment (shown under image thumbnails). */
+  readonly caption?: string;
+  /**
+   * Image attachments: show this one in the parent's main viewer. Without
+   * it, the thumbnail opens the full image in a new tab.
+   */
+  readonly onShowImage?: (attachmentId: string) => void;
 }
 
 /**
@@ -36,7 +44,7 @@ export interface AttachmentSlotProps {
  * Renders nothing visible on the loading path's first paint (small Skeleton)
  * so multi-attachment Sources don't flash empty space.
  */
-export function AttachmentSlot({ attachment_id, initialPage }: AttachmentSlotProps) {
+export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImage }: AttachmentSlotProps) {
   const detail = useAttachmentDetail(attachment_id);
 
   if (detail.isError) {
@@ -97,6 +105,78 @@ export function AttachmentSlot({ attachment_id, initialPage }: AttachmentSlotPro
   // `image_local_path` path in SourceView — when Story 14.x retires that, the
   // img branch here gains an `<img>` element. For Story 14.1 it stays as the
   // fallback row so we don't double-render images.)
+  // Story 20.5 follow-up: image attachments used to be a bare file row, so a
+  // Source whose scans are attachments (no legacy image_local_path) had no
+  // way to view them. Show a thumbnail that opens the image.
+  if (fm.kind === 'img' && typeof fm.local_path === 'string') {
+    const url = getAttachmentUrl(fm.local_path);
+    const name = fm.original_filename ?? fm.id;
+    const inner = (
+      <>
+        <Box
+          component="img"
+          src={url}
+          alt={caption ?? name}
+          loading="lazy"
+          sx={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)' }}
+        />
+        <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+            {name}
+          </Typography>
+          {caption && (
+            <Typography variant="caption" sx={{ color: 'var(--fg-2)' }}>
+              {caption}
+            </Typography>
+          )}
+          <Typography variant="caption" sx={{ color: 'var(--fg-3)', fontFamily: 'var(--font-mono)' }}>
+            {formatSizeKB(fm.size_bytes)} · {labelForKind(fm.kind)} · {fm.mime}
+          </Typography>
+        </Stack>
+      </>
+    );
+    const rowSx = {
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: 1.5,
+      width: '100%',
+      my: 2,
+      p: 1.5,
+      border: '1px solid var(--border-1, rgba(0,0,0,0.12))',
+      borderRadius: 'var(--radius-md, 8px)',
+      color: 'inherit',
+      textDecoration: 'none',
+      '&:hover': { backgroundColor: 'var(--neutral-94)' },
+      '&:focus-visible': { outline: 'none', boxShadow: 'var(--ring)' },
+    } as const;
+    return onShowImage ? (
+      <ButtonBase
+        data-testid="attachment-slot"
+        data-attachment-id={attachment_id}
+        data-kind="img"
+        aria-label={`Show ${caption ?? name} in the viewer`}
+        onClick={() => onShowImage(attachment_id)}
+        sx={rowSx}
+      >
+        {inner}
+      </ButtonBase>
+    ) : (
+      <Box
+        component="a"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="attachment-slot"
+        data-attachment-id={attachment_id}
+        data-kind="img"
+        aria-label={`Open ${caption ?? name}`}
+        sx={rowSx}
+      >
+        {inner}
+      </Box>
+    );
+  }
+
   return (
     <Box
       data-testid="attachment-slot"

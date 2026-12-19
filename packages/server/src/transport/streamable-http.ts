@@ -23,6 +23,7 @@ import type { ServerContext } from '../context.js';
 import { buildMcpServer } from '../mcp.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
+import { MCP_HTTP_BODY_LIMIT } from '../mcp-tools/limits.js';
 
 export const MCP_HTTP_PATH = '/mcp';
 
@@ -41,10 +42,15 @@ export function registerMcpHttpRoute(
   app.route({
     method: ['POST', 'GET', 'DELETE'],
     url: MCP_HTTP_PATH,
-    handler: async (request: FastifyRequest, reply: FastifyReply) => {
+    // Story 20.4: room for an `upload_attachment` call (base64 inflates by
+    // 4/3). Fastify's default 1 MiB would cut uploads off at ~750 KB.
+    bodyLimit: MCP_HTTP_BODY_LIMIT,
+    // Story 20.4: the access checks run in onRequest, BEFORE the body is read,
+    // so a large body from a caller without the token is refused unread.
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
       if (!settings.isEnabled()) {
         rpcError(reply, 404, -32000, 'MCP over HTTP is switched off (Settings, or MCP_TRANSPORT=streamable-http)');
-        return;
+        return reply;
       }
       const auth = settings.authorize(request.headers.authorization, request.headers.host);
       if (auth === 'unauthorized') {
@@ -52,20 +58,21 @@ export function registerMcpHttpRoute(
         rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)', {
           'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
         });
-        return;
+        return reply;
       }
       if (auth === 'bad_host') {
         request.log.warn({ msg: 'mcp_http_bad_host', host: request.headers.host }, 'mcp_http_bad_host');
         rpcError(reply, 403, -32000, 'Forbidden: Host not allowed (add it to MCP_ALLOWED_HOSTS or set a token)');
-        return;
+        return reply;
       }
       if (request.method !== 'POST') {
         rpcError(reply, 405, -32000, 'Method not allowed: this server is stateless; send JSON-RPC requests with POST', {
           allow: 'POST',
         });
-        return;
+        return reply;
       }
-
+    },
+    handler: async (request: FastifyRequest, reply: FastifyReply) => {
       const start = performance.now();
       const server = await buildMcpServer({ ctx, registry });
       // No sessionIdGenerator = stateless (no Mcp-Session-Id), see the header comment.

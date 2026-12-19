@@ -1,4 +1,6 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { readEntity, type TransactionContext,
+  validateDateValue,
+} from '@ancestry-manager/core';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -130,56 +132,6 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 // ── DateValue boundary validator (P6 lesson, mirrored from update-place-metadata) ──
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const YEAR_OR_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
-function validateDateValueAtBoundary(v: Record<string, unknown>): string | null {
-  const precision = v.precision;
-  if (typeof precision !== 'string') return 'precision is required';
-  switch (precision) {
-    case 'exact': {
-      if (typeof v.value !== 'string' || !ISO_DATE.test(v.value)) {
-        return 'exact dates must be ISO 8601 YYYY-MM-DD';
-      }
-      return null;
-    }
-    case 'circa': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return 'circa value must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.tolerance_years !== undefined) {
-        if (
-          typeof v.tolerance_years !== 'number' ||
-          !Number.isInteger(v.tolerance_years) ||
-          v.tolerance_years < 1
-        ) {
-          return 'tolerance_years must be a positive integer';
-        }
-      }
-      return null;
-    }
-    case 'before':
-    case 'after': {
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return `${precision}-date must be YYYY (or YYYY-MM / YYYY-MM-DD)`;
-      }
-      return null;
-    }
-    case 'between': {
-      if (typeof v.from !== 'string' || !YEAR_OR_DATE.test(v.from)) {
-        return 'between.from must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (typeof v.to !== 'string' || !YEAR_OR_DATE.test(v.to)) {
-        return 'between.to must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.from > v.to) {
-        return 'between.from must be ≤ between.to';
-      }
-      return null;
-    }
-    default:
-      return `unknown precision '${precision}'`;
-  }
-}
 
 function validateProvenance(v: unknown, ctx: string): string | null {
   if (!isPlainObject(v)) return `${ctx} must be a Provenance object`;
@@ -320,13 +272,13 @@ function validateCustodyChainEntry(entry: unknown, idx: number): string | null {
   }
   if (entry.from !== undefined) {
     if (!isPlainObject(entry.from)) return `custody_chain[${idx}].from must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.from);
-    if (e) return `custody_chain[${idx}].from — ${e}`;
+    const e = validateDateValue(entry.from, `custody_chain[${idx}].from`);
+    if (e) return e;
   }
   if (entry.to !== undefined) {
     if (!isPlainObject(entry.to)) return `custody_chain[${idx}].to must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.to);
-    if (e) return `custody_chain[${idx}].to — ${e}`;
+    const e = validateDateValue(entry.to, `custody_chain[${idx}].to`);
+    if (e) return e;
   }
   // currently-held-by represents the ongoing custodian — schema description
   // forbids a `to` date here. Enforce at the boundary.
@@ -394,8 +346,8 @@ function validateAcquisitionRecordEntry(entry: unknown, idx: number): string | n
   }
   if (entry.date !== undefined) {
     if (!isPlainObject(entry.date)) return `acquisition_records[${idx}].date must be a DateValue object`;
-    const e = validateDateValueAtBoundary(entry.date);
-    if (e) return `acquisition_records[${idx}].date — ${e}`;
+    const e = validateDateValue(entry.date, `acquisition_records[${idx}].date`);
+    if (e) return e;
   }
   if (entry.location !== undefined) {
     if (typeof entry.location !== 'string' || entry.location.length > LOCATION_MAX_LENGTH) {

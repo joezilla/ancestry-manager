@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 27 expected tools via MCP tools/list (Story 13.4 adds create_attachment)', async () => {
+  it('lists exactly the 30 expected tools via MCP tools/list (Story 20.3 bulk tools, 20.4 upload_attachment)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -114,6 +114,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'approve_staged_write',
         'attach_portrait_to_person', // Story 12.4
         'attach_to_entity',
+        'bulk_approve_staged_writes', // Story 20.3
+        'bulk_reject_staged_writes', // Story 20.3
         'create_artifact', // Story 4.1
         'create_attachment', // Story 13.4
         'create_conclusion', // Story 12.4
@@ -138,6 +140,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
+        'upload_attachment', // Story 20.4 — binary upload, not staged
         // Story 6.3 AC9 deviation (captured in Completion Notes): the spec
         // said update_staged_payload should be registered as BOTH an HTTP
         // route and an MCP tool. Implementation ships HTTP-only — the route
@@ -183,14 +186,17 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       expect(schema.required ?? []).toContain('_provenance');
     }
 
-    // Story 7.5 AC16: bulk operations MUST NOT appear in the MCP surface.
-    // They are HTTP-only — human-driven per PRD Journey 1D. AI peers stage
-    // writes; they don't bulk-approve their own pipeline.
-    expect(names).not.toContain('bulk_approve_staged_writes');
-    expect(names).not.toContain('bulk_reject_staged_writes');
+    // Story 7.5 AC16 kept bulk operations HTTP-only; reversed by the user on
+    // 2026-12-19 (Story 20.3): agents may approve whole batches. Like the
+    // single approve/reject tools, they take no _provenance envelope.
+    for (const n of ['bulk_approve_staged_writes', 'bulk_reject_staged_writes']) {
+      const tool = result.tools.find((t) => t.name === n);
+      expect(tool, n).toBeDefined();
+      expect((tool!.inputSchema as { required?: string[] }).required ?? []).not.toContain('_provenance');
+    }
   });
 
-  it('Story 7.5: bulk-approve/reject HTTP routes are reachable, but NOT MCP tools (AC16)', async () => {
+  it('Story 7.5 / 20.3: bulk-approve/reject are reachable over HTTP and, since Story 20.3, over MCP', async () => {
     // Smoke-check the HTTP routes exist by hitting them with bad payloads —
     // we expect 400 validation Problem-Details (route registered, parser
     // ran) rather than 404 (route not found).
@@ -210,18 +216,17 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     });
     expect(badReject.statusCode).toBe(400);
 
-    // And the bulk operations are absent from the MCP surface. This is the
-    // actual AC16 invariant — assert it directly rather than leaning on the
-    // tool count below.
+    // Story 7.5 AC16 kept the bulk operations off MCP. The user reversed
+    // that on 2026-12-19 (agents may approve whole batches): Story 20.3.
     const mcpTools = await client.listTools();
     const mcpNames = mcpTools.tools.map((t) => t.name);
-    expect(mcpNames).not.toContain('bulk_approve_staged_writes');
-    expect(mcpNames).not.toContain('bulk_reject_staged_writes');
+    expect(mcpNames).toContain('bulk_approve_staged_writes');
+    expect(mcpNames).toContain('bulk_reject_staged_writes');
 
-    // Canary against accidental growth of the MCP surface: 27 tools
+    // Canary against accidental growth of the MCP surface: 30 tools
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
-    // create_attachment).
-    expect(mcpTools.tools).toHaveLength(27);
+    // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment).
+    expect(mcpTools.tools).toHaveLength(30);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

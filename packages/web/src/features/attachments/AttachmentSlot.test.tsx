@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 /**
@@ -176,5 +176,29 @@ describe('AttachmentSlot (Story 14.1)', () => {
     expect(screen.getByTestId('attachment-slot')).toBeInTheDocument();
     // No PDFViewer, no fallback row content yet.
     expect(screen.queryByTestId('pdf-viewer')).toBeNull();
+  });
+});
+
+describe('AttachmentSlot — image thumbnails (Story 20.5 follow-up)', () => {
+  it('an image shows a thumbnail + caption and opens in the parent viewer', async () => {
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(jsonResponse({ frontmatter: attachmentFrontmatter('img', 'image/jpeg', 'page-321.jpg'), body: '' })),
+    ) as unknown as typeof fetch;
+    const onShow = vi.fn();
+    renderWith(<AttachmentSlot attachment_id={AT_ID} caption="Burial, 26 Sep 1736" onShowImage={onShow} />);
+    const row = await screen.findByRole('button', { name: 'Show Burial, 26 Sep 1736 in the viewer' });
+    expect(screen.getByAltText('Burial, 26 Sep 1736').getAttribute('src')).toContain('attachments%2Fimg%2Ftest.bin');
+    fireEvent.click(row);
+    expect(onShow).toHaveBeenCalledWith(AT_ID);
+  });
+
+  it('without a viewer, the thumbnail links to the full image', async () => {
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(jsonResponse({ frontmatter: attachmentFrontmatter('img', 'image/jpeg', 'page-321.jpg'), body: '' })),
+    ) as unknown as typeof fetch;
+    renderWith(<AttachmentSlot attachment_id={AT_ID} />);
+    const link = await screen.findByRole('link', { name: 'Open page-321.jpg' });
+    expect(link.getAttribute('href')).toContain('/api/attachment?path=');
+    expect(link.getAttribute('target')).toBe('_blank');
   });
 });

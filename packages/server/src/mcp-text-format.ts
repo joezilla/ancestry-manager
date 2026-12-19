@@ -19,7 +19,16 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'Read tools (get_entity, query, search, list_staged_writes, list_batches) return records directly. ' +
     'Write tools propose changes: each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
     'and every write carries a _provenance envelope (model, version, prompt_template_id). Group related writes with ' +
-    'start_batch / end_batch.',
+    'start_batch / end_batch. You may also approve: approve_staged_write for one write, bulk_approve_staged_writes ' +
+    'for a whole batch (batch_id) or a list of ids; bulk_reject_staged_writes likewise. A write can only reference ' +
+    'records that already exist, so when drafting a sub-tree, stage and approve the people first, then their ' +
+    'relationships, notes and evidence in a second batch.',
+  'Files: upload_attachment takes a file as base64 (up to 25 MB; it is stored at once, not staged), then ' +
+    'create_attachment with the returned fields and attach_to_entity to link it; give all three the same _batch_id.',
+  'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
+    'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
+    'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +
+    'for the same purpose.',
   `Text formatting for notes (create_note body), artifact descriptions and entity bodies: ${MARKDOWN_SUPPORT} ` +
     'In create_note, do not start a line with "## Note (": that header is reserved for the note sections the server writes.',
 ].join('\n\n');

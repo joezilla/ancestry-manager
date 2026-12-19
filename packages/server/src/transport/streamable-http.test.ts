@@ -179,4 +179,29 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/query?type=person', remoteAddress: '127.0.0.1' })).statusCode).toBe(200);
   });
 
+  it('Story 20.4: a 2 MB upload_attachment fits through /mcp; without the token the body is refused unread', async () => {
+    const url = await start({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN });
+    const client = await connect(url, { authorization: `Bearer ${TOKEN}` });
+    // A real PNG header followed by 2 MB of padding: file-type sniffs PNG.
+    const png = Buffer.concat([
+      Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex'),
+      Buffer.alloc(2 * 1024 * 1024, 0),
+    ]);
+    const res = await client.callTool({
+      name: 'upload_attachment',
+      arguments: { filename: 'big-scan.png', content_base64: png.toString('base64') },
+    });
+    const body = JSON.parse((res.content as Array<{ text: string }>)[0]!.text) as { size_bytes?: number };
+    expect(res.isError, JSON.stringify(body)).toBeFalsy();
+    expect(body.size_bytes).toBe(png.length);
+    await client.close();
+
+    const anon = await app!.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'upload_attachment', arguments: { filename: 'x.png', content_base64: png.toString('base64') } } }),
+    });
+    expect(anon.statusCode).toBe(401);
+  }, 30_000);
 });

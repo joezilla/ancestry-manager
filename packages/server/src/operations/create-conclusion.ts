@@ -2,6 +2,7 @@ import {
   newConclusionId,
   readEntity,
   type TransactionContext,
+  validateDateValue,
 } from '@ancestry-manager/core';
 import {
   validationProblem,
@@ -42,53 +43,6 @@ const DATE_VALUE_FACTS: ReadonlySet<string> = new Set([
   'married',
 ]);
 const STRING_VALUE_FACTS: ReadonlySet<string> = new Set(['name']);
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const YEAR_OR_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
-
-function validateDateValueAtBoundary(v: Record<string, unknown>): string | null {
-  const precision = v.precision;
-  if (typeof precision !== 'string') return 'precision is required';
-  switch (precision) {
-    case 'exact':
-      if (typeof v.value !== 'string' || !ISO_DATE.test(v.value)) {
-        return 'exact dates must be ISO 8601 YYYY-MM-DD';
-      }
-      return null;
-    case 'circa':
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return 'circa value must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.tolerance_years !== undefined) {
-        if (
-          typeof v.tolerance_years !== 'number' ||
-          !Number.isInteger(v.tolerance_years) ||
-          v.tolerance_years < 1
-        ) {
-          return 'tolerance_years must be a positive integer';
-        }
-      }
-      return null;
-    case 'before':
-    case 'after':
-      if (typeof v.value !== 'string' || !YEAR_OR_DATE.test(v.value)) {
-        return `${precision}-date must be YYYY (or YYYY-MM / YYYY-MM-DD)`;
-      }
-      return null;
-    case 'between':
-      if (typeof v.from !== 'string' || !YEAR_OR_DATE.test(v.from)) {
-        return 'between.from must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (typeof v.to !== 'string' || !YEAR_OR_DATE.test(v.to)) {
-        return 'between.to must be YYYY (or YYYY-MM / YYYY-MM-DD)';
-      }
-      if (v.from > v.to) {
-        return 'between.from must be <= between.to';
-      }
-      return null;
-    default:
-      return `unknown precision '${precision}'`;
-  }
-}
 
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type Surety = (typeof SURETY_VALUES)[number];
@@ -239,11 +193,11 @@ export const createConclusionOperation: OperationDefinition<
           `create_conclusion: value for fact '${v.fact}' must be a DateValue object`,
         );
       }
-      const dvErr = validateDateValueAtBoundary(v.value);
+      const dvErr = validateDateValue(v.value, 'value');
       if (dvErr) {
         return validationProblem(
           requestId,
-          `create_conclusion: value (DateValue) — ${dvErr}`,
+          `create_conclusion: ${dvErr}`,
         );
       }
     } else if (STRING_VALUE_FACTS.has(v.fact)) {

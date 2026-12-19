@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Divider,
   Skeleton,
   Stack,
   ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -14,29 +15,14 @@ import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
 import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
+import { mergeScanRegions, regionsForScan, useSourceScans } from './source-scans';
 import { BacklinksPanel } from '../backlinks';
 import { EntityBodyContent } from '../entity-body';
 import { AttachmentSlot, sortByRolePriority } from '../attachments';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
 import { ProblemDetailsDisplay } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
 import type { Region, SourceFrontmatter } from '../person/types';
-
-/**
- * Story 3.1 review P5: only allow `http(s):` URLs for `external_image_url`.
- * `data:`/`javascript:`/`file:` schemes are silently dropped — the SPA then
- * falls through to the "(no image attached)" placeholder. This is a
- * defense-in-depth check; the schema's `format: 'uri'` is informational only.
- */
-function isSafeExternalImageUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
 
 const REGION_SAVE_DEBOUNCE_MS = 1000;
 
@@ -55,13 +41,29 @@ export function SourceView() {
   // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
   // from the search results page. The matching AttachmentSlot below uses
   // the page hint to open its PDFViewer at that page.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setParams] = useSearchParams();
   const deepLinkAttachmentId = searchParams.get('attachment_id');
   const deepLinkPageRaw = searchParams.get('page');
   const deepLinkPage =
     deepLinkPageRaw !== null && /^[1-9][0-9]*$/.test(deepLinkPageRaw)
       ? parseInt(deepLinkPageRaw, 10)
       : null;
+
+  // Image attachments in the right column open in the main viewer.
+  const showScan = useCallback(
+    (attachmentId: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('scan', attachmentId);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      );
+      document.getElementById('source-main-image')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    },
+    [setParams],
+  );
 
   if (entityQuery.isError) {
     const err = entityQuery.error;
@@ -100,7 +102,9 @@ export function SourceView() {
               <Skeleton variant="rectangular" width="100%" height={400} />
             </Box>
           ) : (
-            <SourceImageWithAnnotation source={source!} />
+            <Box id="source-main-image" sx={{ scrollMarginTop: 80 }}>
+              <SourceImageWithAnnotation source={source!} />
+            </Box>
           )}
         </Box>
         <Box>
@@ -129,6 +133,8 @@ export function SourceView() {
             <AttachmentSlot
               key={ref.attachment_id}
               attachment_id={ref.attachment_id}
+              {...(ref.caption ? { caption: ref.caption } : {})}
+              onShowImage={showScan}
               {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
                 ? { initialPage: deepLinkPage }
                 : {})}
@@ -260,8 +266,42 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
     [updateRegions, source.id],
   );
 
+  // Story 20.5 — which scan is on screen; the annotator edits only its regions.
+  const { scans } = useSourceScans(source);
+  // The chosen scan lives in the URL (`?scan=AT-…`) so the attachment list on
+  // the right can switch it, and a link can point at a specific scan.
+  const [scanParams, setScanParams] = useSearchParams();
+  // `?attachment_id=` (search deep links) also selects an image scan.
+  const scanKey = scanParams.get('scan') ?? scanParams.get('attachment_id');
+  const setScanKey = useCallback(
+    (key: string) =>
+      setScanParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('scan', key);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      ),
+    [setScanParams],
+  );
+  const scan = scans.find((s) => s.key === scanKey) ?? scans.find((s) => s.isDefault) ?? scans[0];
+
+  // The annotator re-pushes its annotations whenever `regions` is a new array,
+  // so keep the filtered view's identity when its members haven't changed.
+  const lastScanRegionsRef = useRef<Region[]>([]);
+  const scanRegions = useMemo(() => {
+    const next = regionsForScan(regions, scan);
+    const prev = lastScanRegionsRef.current;
+    if (prev.length === next.length && prev.every((r, i) => r === next[i])) return prev;
+    lastScanRegionsRef.current = next;
+    return next;
+  }, [regions, scan]);
+
   const handleRegionsChange = useCallback(
-    (next: Region[]) => {
+    (nextForScan: Region[]) => {
+      lastScanRegionsRef.current = nextForScan;
+      const next = mergeScanRegions(regionsRef.current, scan, nextForScan);
       setRegions(next);
       // Story 3.2 review P5: allocation happens here only. flushSave captures
       // the id via closure into the timer callback.
@@ -275,7 +315,7 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
         flushSave(next, requestId);
       }, REGION_SAVE_DEBOUNCE_MS);
     },
-    [flushSave],
+    [flushSave, scan],
   );
 
   // Story 3.2 review P6: toggle-off flushes any pending save AND clears
@@ -309,13 +349,11 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
     setPendingRequestId(null);
   }, []);
 
-  // Image source resolution — same precedence as Story 3.1: local → external → none.
-  const localPath = source.image_local_path?.trim() ? source.image_local_path : undefined;
-  const externalRaw = source.external_image_url?.trim() ? source.external_image_url : undefined;
-  const externalUrl =
-    externalRaw && isSafeExternalImageUrl(externalRaw) ? externalRaw : undefined;
-  const imageUrl = localPath ? getAttachmentUrl(localPath) : externalUrl;
-  const alt = source.title ? `Image of ${source.title}` : `Image of Source ${source.id}`;
+  // Image: the chosen scan (Story 20.5). Legacy precedence is kept inside
+  // useSourceScans: local → external → none, plus image attachments.
+  const imageUrl = scan?.imageUrl;
+  const baseAlt = source.title ? `Image of ${source.title}` : `Image of Source ${source.id}`;
+  const alt = scans.length > 1 && scan ? `${baseAlt} — ${scan.label}` : baseAlt;
 
   // No image → no Annotate toggle, no annotator. Preserve the Story 3.1
   // "(no image attached)" placeholder behavior.
@@ -356,6 +394,24 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
             {annotateMode ? 'Annotating' : 'Annotate'}
           </ToggleButton>
         </Tooltip>
+        {scans.length > 1 && (
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={scan?.key ?? null}
+            onChange={(_e, v: string | null) => {
+              if (v) setScanKey(v);
+            }}
+            aria-label="Scan shown"
+            data-testid="scan-chooser"
+          >
+            {scans.map((s) => (
+              <ToggleButton key={s.key} value={s.key} aria-label={`show ${s.label}`}>
+                {s.label}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        )}
         {pendingRequestId && (
           <PendingReviewChip
             requestId={pendingRequestId}
@@ -367,11 +423,13 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
       </Stack>
 
       <RegionAnnotator
+        key={scan?.key ?? 'none'}
         imageUrl={imageUrl}
         alt={alt}
-        regions={regions}
+        regions={scanRegions}
         annotateMode={annotateMode}
         onChange={handleRegionsChange}
+        {...(scan?.attachmentId ? { newRegionFields: { attachment_id: scan.attachmentId } } : {})}
       />
 
       {updateRegions.isError && (

@@ -28,6 +28,12 @@
       "pattern": "^REG-[0-9A-HJKMNP-TV-Z]{26}$",
       "description": "Optional reference to a Region within the parent Source's image — i.e., where on the page this Evidence is observed."
     },
+    "attachment_ids": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$" },
+      "uniqueItems": true,
+      "description": "Story 20.5 — the Attachments (scans, photos, PDFs) this Evidence was read from. Each must be one of the parent Source's `attachments[]`. Optional; absent means unspecified."
+    },
     "surety": {
       "$ref": "https://ancestry-manager.dev/schemas/v1/surety.json"
     },

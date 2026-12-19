@@ -23,6 +23,27 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
+import { createHash } from 'node:crypto';
+
+/**
+ * Story 20.1 — stable digest of an operation call. Keys are sorted at every
+ * level so `{a,b}` and `{b,a}` hash the same. Used to tell a genuine retry
+ * (same request id, same arguments) from a reused request id.
+ */
+export function requestFingerprint(operation: string, args: unknown): string {
+  return createHash('sha256').update(stableJson({ operation, args })).digest('hex');
+}
+
+function stableJson(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
+    .join(',')}}`;
+}
 
 export interface StageOperationOptions {
   ctx: ServerContext;
@@ -53,6 +74,7 @@ export async function stageOperation(
 
   const parsed = op.parseArgs(rawArgs, requestId);
   if (isProblemDetails(parsed)) return parsed;
+  const fingerprint = requestFingerprint(op.name, rawArgs);
 
   const agentProvenance = envelopeToAgentProvenance(provenance);
   const batchId = options.batchId ?? defaultBatchId(ctx);
@@ -138,6 +160,7 @@ export async function stageOperation(
         operation: op.name,
         payload,
         proposedAt,
+        fingerprint,
       },
       // Story 7.2: defer the git commit when this stage belongs to an
       // open lifecycle batch. The chunk-flush trigger below handles the
@@ -159,12 +182,32 @@ export async function stageOperation(
   // would double-count and emit duplicate SSE notifications. Just emit
   // the replay log and return the original response shape.
   if (result.replayed) {
+    // Story 20.1: a replay is only safe when it is the SAME call. The
+    // request id may have been used for a different operation, different
+    // arguments, or a non-staging write (an approval) — refuse those.
+    const originalRow = getStagedWriteRow(ctx.index, requestId);
+    const stored = result.data as Partial<{ fingerprint: string; status: string }> | undefined;
+    const sameCall =
+      originalRow !== undefined &&
+      originalRow.operation === op.name &&
+      (stored?.fingerprint === undefined || stored.fingerprint === fingerprint);
+    if (!sameCall) {
+      return problem({
+        type: ERROR_TYPES.conflict,
+        title: 'Request id reused',
+        status: 409,
+        detail:
+          originalRow === undefined
+            ? `_request_id ${requestId} was already used for a different kind of write; mint a fresh ULID for a new call`
+            : `_request_id ${requestId} was already used for ${originalRow.operation} with different arguments; reuse a request id only to retry the identical call`,
+        requestId,
+      });
+    }
     // P13 review patch: forensics — surface BOTH the original batch_id
     // (from the persisted staged_writes row) and the request's batch_id.
     // An AI peer retrying with a different `_batch_id` should be
     // detectable from the log; we don't trust the current request's
     // batch context blindly.
-    const originalRow = getStagedWriteRow(ctx.index, requestId);
     ctx.logger.info(
       {
         msg: 'idempotent_replay',

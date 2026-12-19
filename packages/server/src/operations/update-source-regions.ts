@@ -1,5 +1,6 @@
-import { readEntity, type TransactionContext } from '@ancestry-manager/core';
-import { validationProblem, type ProblemDetails } from '../problem-details.js';
+import { findStagedAttachToEntityInBatch, readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
+import { attachmentIdsOf } from './create-evidence.js';
 import type { ServerContext } from '../context.js';
 import type {
   JsonSchemaFragment,
@@ -10,6 +11,7 @@ import type {
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const REGION_ID_PATTERN = /^REG-[0-9A-HJKMNP-TV-Z]{26}$/;
 const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
+const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_REGIONS_PER_SOURCE = 1000;
 
 /**
@@ -52,6 +54,10 @@ export type RegionAttachment =
 export interface Region {
   id: string;
   shape: RegionShape;
+  /** Story 20.5 — which of the Source's attachments[] the region marks. */
+  attachment_id?: string;
+  /** Story 20.5 — 1-based page within a multi-page attachment; needs attachment_id. */
+  page?: number;
   attachment?: RegionAttachment;
   created: string;
   created_by: { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
@@ -90,7 +96,20 @@ const argsSchema: JsonSchemaFragment = {
             required: ['kind', 'x', 'y', 'w', 'h'],
             additionalProperties: false,
           },
+          attachment_id: {
+            type: 'string',
+            pattern: ATTACHMENT_ID_PATTERN.source,
+            description:
+              "Story 20.5 — the scan/file this region is drawn on: one of the Source's attachments[] (or attached in the same _batch_id). Omit only for a Source with a single image.",
+          },
+          page: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Story 20.5 — 1-based page of a multi-page attachment (PDF). Requires attachment_id.',
+          },
           attachment: {
+            description:
+              "The region's annotation (NOT a file): a transcription, a claim pointing at an Evidence id, or a note. The file is attachment_id.",
             oneOf: [
               {
                 type: 'object',
@@ -159,7 +178,7 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
       return validationProblem(requestId, `update_source_regions: regions[${i}] must be an object`);
     }
     const v = r as Record<string, unknown>;
-    const ALLOWED_TOP = new Set(['id', 'shape', 'attachment', 'created', 'created_by']);
+    const ALLOWED_TOP = new Set(['id', 'shape', 'attachment_id', 'page', 'attachment', 'created', 'created_by']);
     for (const k of Object.keys(v)) {
       if (!ALLOWED_TOP.has(k)) {
         return validationProblem(
@@ -190,6 +209,24 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
     const shapeResult = validateShape(v.shape, i, requestId);
     if (!shapeResult.ok) return shapeResult.problem;
     const shape = shapeResult.value;
+
+    if (v.attachment_id !== undefined && (typeof v.attachment_id !== 'string' || !ATTACHMENT_ID_PATTERN.test(v.attachment_id))) {
+      return validationProblem(
+        requestId,
+        `update_source_regions: regions[${i}].attachment_id must match AT-<ULID>`,
+      );
+    }
+    if (v.page !== undefined) {
+      if (typeof v.page !== 'number' || !Number.isInteger(v.page) || v.page < 1) {
+        return validationProblem(requestId, `update_source_regions: regions[${i}].page must be an integer ≥ 1`);
+      }
+      if (v.attachment_id === undefined) {
+        return validationProblem(
+          requestId,
+          `update_source_regions: regions[${i}].page needs attachment_id (which file the page belongs to)`,
+        );
+      }
+    }
 
     const attachmentResult = validateAttachment(v.attachment, i, requestId);
     if (!attachmentResult.ok) return attachmentResult.problem;
@@ -223,6 +260,8 @@ function validateRegions(regions: unknown, requestId: string): Region[] | Proble
     const region: Region = {
       id: v.id,
       shape,
+      ...(typeof v.attachment_id === 'string' ? { attachment_id: v.attachment_id } : {}),
+      ...(typeof v.page === 'number' ? { page: v.page } : {}),
       created: v.created,
       created_by: v.created_by as Region['created_by'],
     };
@@ -434,7 +473,9 @@ export const updateSourceRegionsOperation: OperationDefinition<
 > = {
   name: 'update_source_regions',
   description:
-    "Replace a Source's regions[] array with the supplied normalized-coordinate rectangles. Writes are staged per FR60.",
+    "Replace a Source's regions[] array (send the full list, existing regions included: read them with get_entity) with normalized-coordinate rectangles. " +
+    "Each region names the scan it is drawn on (attachment_id, one of the Source's attachments) and, for a multi-page PDF, the page. " +
+    "A region's `attachment` field is its annotation (transcription / claim → evidence_id / note), not a file. Writes are staged per FR60.",
   argsSchema,
   parseArgs(input, requestId): UpdateSourceRegionsArgs | ProblemDetails {
     if (!input || typeof input !== 'object') {
@@ -468,6 +509,41 @@ export const updateSourceRegionsOperation: OperationDefinition<
       proposed_at: ectx.ctx.now(),
     };
   },
+  async validateAsync(args, ectx): Promise<ProblemDetails | null> {
+    const cited = [...new Set(args.regions.flatMap((r) => (r.attachment_id ? [r.attachment_id] : [])))];
+    if (cited.length === 0) return null;
+    let attached: Set<string>;
+    try {
+      const source = await readEntity(ectx.ctx.dataRepoRoot, 'source', args.entity_id);
+      attached = attachmentIdsOf(source.frontmatter as Record<string, unknown>);
+    } catch {
+      return problem({
+        type: ERROR_TYPES.not_found,
+        title: 'Source not found',
+        status: 404,
+        detail: `update_source_regions: Source ${args.entity_id} does not exist`,
+        requestId: ectx.requestId,
+      });
+    }
+    for (const id of cited) {
+      if (attached.has(id)) continue;
+      const inBatch = await findStagedAttachToEntityInBatch(
+        ectx.ctx.dataRepoRoot,
+        ectx.ctx.index,
+        ectx.batchId,
+        args.entity_id,
+        id,
+        ectx.ctx.logger,
+      );
+      if (!inBatch) {
+        return validationProblem(
+          ectx.requestId,
+          `update_source_regions: attachment ${id} is not attached to Source ${args.entity_id}. Attach it first (attach_to_entity), or in the same _batch_id before this call.`,
+        );
+      }
+    }
+    return null;
+  },
   targetEntity(args): string {
     return args.entity_id;
   },
@@ -477,6 +553,16 @@ export const updateSourceRegionsOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const entity = await readEntity(ctx.dataRepoRoot, 'source', payload.entity_id);
+    // Story 20.5: cited attachments must be on the Source by approval time.
+    const attached = attachmentIdsOf(entity.frontmatter as Record<string, unknown>);
+    const missing = [
+      ...new Set(payload.regions.flatMap((r) => (r.attachment_id && !attached.has(r.attachment_id) ? [r.attachment_id] : []))),
+    ];
+    if (missing.length > 0) {
+      throw new Error(
+        `update_source_regions: attachment(s) ${missing.join(', ')} are not attached to Source ${payload.entity_id}; approve the attach_to_entity first`,
+      );
+    }
     const now = ctx.now();
     tx.writeEntity('source', {
       frontmatter: {

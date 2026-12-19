@@ -71,7 +71,7 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 |---|---|---|---|---|
 | **Evidence** | `EV-` | `Source.evidence[]` | `evidence.schema.json` | A claim *as observed in* a Source. |
 | **Conclusion** | `CO-` | `Person.conclusions[]`, `Place.*`, `Artifact.*`, `Event.*` | `conclusion.schema.json` | The user's inferred fact about an entity. |
-| **Region** | `REG-` | `Source.regions[]` | `region.schema.json` | A rectangular or polygonal region on a Source image with an attached transcription / claim / note. |
+| **Region** | `REG-` | `Source.regions[]` | `region.schema.json` | A rectangular or polygonal region on a Source image with an attached transcription / claim / note. Optional `attachment_id` (which of the Source's attachments it is drawn on) and `page` (1-based, multi-page files); regions without `attachment_id` belong to the Source's main image (Story 20.5). |
 
 All IDs — top-level and sub-entity — are ULIDs (Crockford-base32, 26 characters) with a type prefix. IDs are **unique across the entire archive forever** (NFR13). The `<TYPE>-` prefix is part of the ID; references must include the prefix.
 
@@ -213,6 +213,7 @@ Evidence is embedded in the parent Source's `evidence[]` array. Each Evidence ha
 - A `statement` (the verbatim or near-verbatim text).
 - One or more `subject_refs` (entity IDs this claim is about).
 - An optional `region_id` pointing to where on the Source image this claim is observed.
+- Optional `attachment_ids`: the scans or files (`AT-` ids, each one of the Source's `attachments[]`) the claim was read from (Story 20.5).
 - A `surety` level (the surety attached to the Evidence claim itself; defaults to `medium` for AI).
 - Optional statement-level qualifiers (`start_time`, `end_time`, `recorder`, `recording_date`).
 - An optional `reasoning_note` for context.
