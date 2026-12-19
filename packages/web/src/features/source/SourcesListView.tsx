@@ -17,7 +17,7 @@ import { useSearchParams } from 'react-router';
 import { useEffect } from 'react';
 import { useSourcesList } from './use-sources-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
-import { formatRelativeTime } from '../dashboard/format-relative-time';
+import { formatRelativeTime } from '../../ui/format-relative-time';
 import type { EntityRow } from '../person/types';
 
 const PAGE_SIZE = 50;

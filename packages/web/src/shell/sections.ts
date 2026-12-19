@@ -50,3 +50,25 @@ export const LATER: Partial<Record<SectionId, { title: string; body: string }>> 
     body: 'Who can see and edit this research, what they changed, and their notes on shared questions.',
   },
 };
+
+/**
+ * Pages inside a section, shown as a sub-navigation row at the top of that
+ * section's pages (not on the tree explorer, which has its own toolbar).
+ * Keeps the pages that predate the shell one click away instead of hidden in
+ * the user menu.
+ */
+export interface SubPage {
+  label: string;
+  to: string;
+  match: RegExp;
+}
+export const SUBNAV: Partial<Record<SectionId, SubPage[]>> = {
+  tree: [
+    { label: 'Explorer', to: '/tree', match: /^\/tree(\/|$)/ },
+    { label: 'People', to: '/people', match: /^\/people(\/|$)/ },
+  ],
+  sources: [
+    { label: 'Sources', to: '/sources', match: /^\/sources(\/|$)/ },
+    { label: 'Artifacts', to: '/artifacts', match: /^\/artifacts(\/|$)/ },
+  ],
+};

@@ -28,6 +28,17 @@ Implemented directly from `docs/design/rootline-app/APP_SHELL.md` (+ `AppShell.j
 - People search in the header uses the existing FTS until Story 19.2 adds spelling-variant normalization.
 - Local testing note: the running server registers static-file routes at start-up, so restart it after rebuilding the web bundle.
 
+### Follow-up: page reachability (2026-12-19, user request)
+
+Audit of every route vs. every entry point after the shell replaced the drawer: Inbox, People list, Artifacts list, Export, Smart groups, Categories and Settings were reachable only from the avatar menu; the Dashboard's "recently edited" list was gone entirely; `import`, `import-reports-detail` and `backup` placeholders were never routed (unchanged). Changes:
+
+- Section sub-navigation row on section pages: Tree → Explorer | People; Sources → Sources | Artifacts (not on the tree explorer, which has its own toolbar). The Sources tab returns to the Sources-section page last used; the Tree tab always returns to the explorer.
+- Header: Inbox button; the bell shows the number of proposed staged writes (refreshes every minute).
+- Global search with nothing typed: saved searches (5), recently edited records (5, routable types only) and Browse links (all saved searches, categories): the old sidebars' and Dashboard's quick access, moved where the spec puts it.
+- User menu grouped: Browse / Work / Data / App; "Smart groups" labelled "Saved searches".
+- Removed the now-unused Dashboard feature (`RecentEdits`, `useRecentEdits`); `formatRelativeTime` moved to `ui/` (used by notes, staged-writes banner and sources list).
+- Tests: shell tests 26 (bell badge, Inbox, grouped menu, sub-navigation, Sources tab memory, empty-search quick links).
+
 ## Dev Agent Record
 
 ### Agent Model Used

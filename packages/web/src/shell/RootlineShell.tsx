@@ -15,27 +15,55 @@ import '../ui-kit/kit.css';
 import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useEffect, useRef, useState } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router';
-import { Menu, MenuItem, Snackbar } from '@mui/material';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Divider, ListSubheader, Menu, MenuItem, Snackbar } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { listStagedWrites } from '../api/entities';
 import { ErrorBoundary } from '../ui';
 import { useToastStore } from '../features/smart-groups';
 import { TreeExplorer } from '../features/tree/TreeExplorer';
 import { IconButton } from '../ui-kit/primitives';
-import { SECTIONS, sectionForPath, type SectionId } from './sections';
+import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 
-/** Pages outside the five tabs, reached from the user menu (PLAN.md §1, Q2). */
-const MORE_PAGES: Array<{ label: string; to: string; icon: string }> = [
-  { label: 'People', to: '/people', icon: 'groups' },
-  { label: 'Artifacts', to: '/artifacts', icon: 'inventory_2' },
-  { label: 'Inbox', to: '/inbox', icon: 'inbox' },
-  { label: 'Review queue', to: '/review-queue', icon: 'fact_check' },
-  { label: 'Smart groups', to: '/smart-groups', icon: 'filter_alt' },
-  { label: 'Categories', to: '/categories', icon: 'sell' },
-  { label: 'Search', to: '/search', icon: 'manage_search' },
-  { label: 'Export GEDCOM', to: '/export', icon: 'download' },
-  { label: 'Settings', to: '/settings', icon: 'settings' },
+/**
+ * Every page, grouped, in the user menu: the one place nothing can get lost.
+ * (The most used ones also have faster routes: section sub-navigation, the
+ * Inbox and Review queue buttons, and the search box's saved searches.)
+ */
+export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; to: string; icon: string }> }> = [
+  {
+    label: 'Browse',
+    pages: [
+      { label: 'People', to: '/people', icon: 'groups' },
+      { label: 'Sources', to: '/sources', icon: 'collections_bookmark' },
+      { label: 'Artifacts', to: '/artifacts', icon: 'inventory_2' },
+      { label: 'Saved searches', to: '/smart-groups', icon: 'filter_alt' },
+      { label: 'Categories', to: '/categories', icon: 'sell' },
+      { label: 'Search', to: '/search', icon: 'manage_search' },
+    ],
+  },
+  {
+    label: 'Work',
+    pages: [
+      { label: 'Inbox', to: '/inbox', icon: 'inbox' },
+      { label: 'Review queue', to: '/review-queue', icon: 'fact_check' },
+    ],
+  },
+  { label: 'Data', pages: [{ label: 'Export GEDCOM', to: '/export', icon: 'download' }] },
+  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
 ];
+
+/** Items waiting in the review queue (the bell's badge). Refreshes every minute. */
+function useReviewCount(): number | null {
+  const q = useQuery({
+    queryKey: ['review-queue', 'proposed-count'],
+    queryFn: async () => (await listStagedWrites({ status: ['proposed'], limit: 1 })).data.total,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  return typeof q.data === 'number' ? q.data : null;
+}
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
 
@@ -51,11 +79,15 @@ export function RootlineShell() {
   const lastPath = useRef<Partial<Record<SectionId, string>>>({});
   const toastMessage = useToastStore((s) => s.message);
   const dismissToast = useToastStore((s) => s.dismiss);
+  const reviewCount = useReviewCount();
+  const subnav = section ? SUBNAV[section] : undefined;
 
   useEffect(() => {
     if (onTree) setTreeVisited(true);
-    const s = SECTIONS.find((x) => location.pathname === x.path || location.pathname.startsWith(x.path + '/'));
-    if (s) lastPath.current[s.id] = location.pathname + location.search;
+    // Remember where each section was left. The Tree tab always returns to the
+    // explorer (its persistent screen), not to a People page visited since.
+    const s = sectionForPath(location.pathname);
+    if (s && (s !== 'tree' || onTree)) lastPath.current[s] = location.pathname + location.search;
   }, [location.pathname, location.search, onTree]);
 
   const goTo = (id: SectionId) => {
@@ -115,7 +147,19 @@ export function RootlineShell() {
         <ShellSearch />
         <div className="sh-actions">
           <IconButton icon="ios_share" title="Share (not available yet)" />
-          <IconButton icon="notifications" title="Review queue" onClick={() => navigate('/review-queue')} />
+          <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} />
+          <span className="sh-bell">
+            <IconButton
+              icon="notifications"
+              title={reviewCount ? `Review queue (${reviewCount} waiting)` : 'Review queue'}
+              onClick={() => navigate('/review-queue')}
+            />
+            {reviewCount ? (
+              <span className="sh-badge" aria-hidden="true">
+                {reviewCount > 99 ? '99+' : reviewCount}
+              </span>
+            ) : null}
+          </span>
           <button
             type="button"
             className="sh-user"
@@ -135,20 +179,27 @@ export function RootlineShell() {
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
-            {MORE_PAGES.map((p) => (
-              <MenuItem
-                key={p.to}
-                onClick={() => {
-                  setMenuEl(null);
-                  navigate(p.to);
-                }}
-              >
-                <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-                  {p.icon}
-                </span>
-                {p.label}
-              </MenuItem>
-            ))}
+            {MENU_GROUPS.flatMap((g, gi) => [
+              ...(gi > 0 ? [<Divider key={`d-${g.label}`} />] : []),
+              <ListSubheader key={`h-${g.label}`} className="sh-menu-h">
+                {g.label}
+              </ListSubheader>,
+              ...g.pages.map((p) => (
+                <MenuItem
+                  key={p.to}
+                  selected={location.pathname === p.to || location.pathname.startsWith(p.to + '/')}
+                  onClick={() => {
+                    setMenuEl(null);
+                    navigate(p.to);
+                  }}
+                >
+                  <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+                    {p.icon}
+                  </span>
+                  {p.label}
+                </MenuItem>
+              )),
+            ])}
           </Menu>
         </div>
       </header>
@@ -162,7 +213,21 @@ export function RootlineShell() {
           </section>
         )}
         {!onTree && (
-          <section className="sh-screen sh-page">
+          <section className={'sh-screen sh-page' + (subnav ? ' has-subnav' : '')}>
+            {subnav && (
+              <nav className="sh-subnav" aria-label={`${SECTIONS.find((x) => x.id === section)!.label} pages`}>
+                {subnav.map((p) => (
+                  <NavLink
+                    key={p.to}
+                    to={p.to}
+                    className={() => 'sh-subtab' + (p.match.test(location.pathname) ? ' is-on' : '')}
+                    aria-current={p.match.test(location.pathname) ? 'page' : undefined}
+                  >
+                    {p.label}
+                  </NavLink>
+                ))}
+              </nav>
+            )}
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet />
             </ErrorBoundary>
