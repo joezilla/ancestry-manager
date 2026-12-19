@@ -9,3 +9,19 @@
 .sh-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sh-user .material-symbols-rounded { font-size: 18px; }
 .sh-menu-i { font-size: 20px; margin-right: var(--space-3); color: var(--fg-2); }
+
+/* Section sub-navigation: the pages inside a tab (Tree: Explorer | People; Sources: Sources | Artifacts). */
+.sh-page.has-subnav { padding-top: 0; }
+.sh-subnav { position: sticky; top: 0; z-index: 2; display: flex; gap: var(--space-1); margin: 0 calc(-1 * var(--space-6)) var(--space-4); padding: 0 var(--space-6);
+  background: var(--bg); border-bottom: 1px solid var(--border-1); }
+.sh-subtab { position: relative; display: inline-flex; align-items: center; height: 40px; padding: 0 var(--space-3); color: var(--fg-2); font-size: 14px; font-weight: 500; text-decoration: none; }
+.sh-subtab:hover { color: var(--fg-1); background: var(--surface-variant); text-decoration: none; }
+.sh-subtab.is-on { color: var(--fg-1); }
+.sh-subtab.is-on::after { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+.sh-subtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--radius-sm); }
+
+/* Review-queue count on the bell. */
+.sh-bell { position: relative; display: inline-flex; }
+.sh-badge { position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--secondary-60);
+  color: var(--secondary-10); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; pointer-events: none; }
+.sh-menu-h { line-height: 32px !important; font-size: 11px !important; font-weight: 600 !important; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3) !important; }

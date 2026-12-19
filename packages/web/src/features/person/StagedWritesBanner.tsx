@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { listStagedWrites, type StagedWriteRowDto } from '../../api/entities';
 import { Icon } from '../../ui';
-import { formatRelativeTime } from '../dashboard/format-relative-time';
+import { formatRelativeTime } from '../../ui/format-relative-time';
 
 export interface StagedWritesBannerProps {
   personId: string;

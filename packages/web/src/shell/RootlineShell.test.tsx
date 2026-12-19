@@ -4,7 +4,7 @@
  * tree explorer's sample data behind a fake server.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material';
@@ -33,6 +33,22 @@ beforeEach(() => {
       const text = new URL(url, 'http://x').searchParams.get('text') ?? '';
       const hits = /kelleher/i.test(text) ? [{ id: 'p-jk', type: 'person', displayName: 'Kelleher, James', snippet: '', rank: -1 }, { id: 'S-1', type: 'source', displayName: 'A source', snippet: '', rank: -1 }] : [];
       return Promise.resolve(json({ hits }));
+    }
+    if (url.startsWith('/api/list_staged_writes')) return Promise.resolve(json({ rows: [], total: 3 }));
+    if (url.startsWith('/api/smart_groups')) {
+      return Promise.resolve(json({ rows: [{ id: 'SG-01HXAAAAAAAAAAAAAAAAAAAAAA', name: 'Walsh family in Cork', query: { text: 'Walsh' }, created: '', updated: '' }], total: 1 }));
+    }
+    if (url.startsWith('/api/query?limit=12&order_by=updated_desc')) {
+      return Promise.resolve(
+        json({
+          rows: [
+            { id: 'P-01HXAAAAAAAAAAAAAAAAAAAAAB', type: 'person', display_name: 'Walsh, Patrick', updated: '' },
+            { id: 'S-01HXAAAAAAAAAAAAAAAAAAAAAC', type: 'source', display_name: 'U.S., Cemetery Collection', updated: '' },
+            { id: 'TV-01HXAAAAAAAAAAAAAAAAAAAAAD', type: 'saved_view', display_name: 'A view', updated: '' },
+          ],
+          total: 3,
+        }),
+      );
     }
     if (url.startsWith('/api/query')) return Promise.resolve(json({ rows: [], total: 0 }));
     return Promise.resolve(json({}));
@@ -78,7 +94,8 @@ describe('RootlineShell', () => {
     expect(screen.getByTitle('Switch family tree (one tree for now)')).toBeDefined();
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Timeline', 'Places', 'Collaborators']);
     expect(search()).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Review queue' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Review queue/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Inbox' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Account and more pages' })).toBeDefined();
   });
 
@@ -160,13 +177,61 @@ describe('RootlineShell', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-mo'));
   });
 
-  it('the bell opens the review queue; the user menu reaches pages outside the tabs', () => {
+  it('the bell opens the review queue and shows how many items wait; Inbox has its own button', async () => {
     const router = renderAt('/timeline');
-    fireEvent.click(screen.getByRole('button', { name: 'Review queue' }));
+    const bell = await screen.findByRole('button', { name: 'Review queue (3 waiting)' });
+    expect(bell.parentElement!.querySelector('.sh-badge')!.textContent).toBe('3');
+    fireEvent.click(bell);
     expect(router.state.location.pathname).toBe('/review-queue');
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }));
+    expect(router.state.location.pathname).toBe('/inbox');
+  });
+
+  it('the user menu lists every page, grouped', () => {
+    const router = renderAt('/timeline');
     fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Smart groups/ }));
+    for (const h of ['Browse', 'Work', 'Data', 'App']) expect(screen.getByText(h)).toBeDefined();
+    const items = screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/^[a-z_0-9]+/, ''));
+    expect(items).toEqual(['People', 'Sources', 'Artifacts', 'Saved searches', 'Categories', 'Search', 'Inbox', 'Review queue', 'Export GEDCOM', 'Settings']);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Saved searches/ }));
     expect(router.state.location.pathname).toBe('/smart-groups');
+  });
+
+  it('section sub-navigation: Tree has Explorer | People, Sources has Sources | Artifacts', () => {
+    const router = renderAt('/people');
+    const treeNav = screen.getByRole('navigation', { name: 'Tree pages' });
+    expect(within(treeNav).getByRole('link', { name: 'People' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(treeNav).getByRole('link', { name: 'Explorer' }));
+    expect(router.state.location.pathname).toBe('/tree');
+    act(() => void router.navigate('/artifacts'));
+    const srcNav = screen.getByRole('navigation', { name: 'Sources pages' });
+    expect(within(srcNav).getByRole('link', { name: 'Artifacts' }).getAttribute('aria-current')).toBe('page');
+    expect(tab('Sources').getAttribute('aria-selected')).toBe('true');
+    // sections with a single page have no sub-navigation
+    act(() => void router.navigate('/timeline'));
+    expect(screen.queryByRole('navigation', { name: /pages$/ })).toBeNull();
+  });
+
+  it('the Sources tab returns to the Sources page you were on (Artifacts)', () => {
+    const router = renderAt('/artifacts');
+    fireEvent.click(tab('Timeline'));
+    fireEvent.click(tab('Sources'));
+    expect(router.state.location.pathname).toBe('/artifacts');
+  });
+
+  it('with nothing typed, search offers saved searches, recent edits and categories', async () => {
+    const router = renderAt('/timeline');
+    fireEvent.focus(search());
+    expect(await screen.findByRole('option', { name: /Walsh family in Cork/ })).toBeDefined();
+    expect(await screen.findByRole('option', { name: /Patrick Walsh/ })).toBeDefined(); // person: given name first
+    expect(screen.getByRole('option', { name: /U\.S\., Cemetery Collection/ })).toBeDefined(); // titles untouched
+    expect(screen.queryByRole('option', { name: /A view/ })).toBeNull(); // no page to open
+    for (const g of ['Saved searches', 'Recently edited', 'Browse']) expect(screen.getByText(g)).toBeDefined();
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(router.state.location.pathname).toBe('/smart-groups/SG-01HXAAAAAAAAAAAAAAAAAAAAAA');
+    fireEvent.focus(search());
+    fireEvent.click(await screen.findByRole('option', { name: /Categories/ }));
+    expect(router.state.location.pathname).toBe('/categories');
   });
 
   it('lists search results given-name first', () => {

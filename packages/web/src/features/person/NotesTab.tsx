@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../../ui';
 import { renderCitations } from '../../ui/render-citations';
 import { createNote } from '../../api/entities';
-import { formatRelativeTime } from '../dashboard/format-relative-time';
+import { formatRelativeTime } from '../../ui/format-relative-time';
 import { newRequestId } from '../../api/types';
 import type { PersonFrontmatter } from './types';
 
