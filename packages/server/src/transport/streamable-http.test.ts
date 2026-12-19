@@ -25,8 +25,8 @@ import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
-import { resolveHttpExposure, type HttpExposure } from './http-exposure.js';
-import { bearerMatches } from './streamable-http.js';
+import { resolveHttpExposure } from './http-exposure.js';
+import { McpHttpSettings } from '../settings/mcp-http-settings.js';
 
 const TOKEN = 'test-token-0123456789abcdef0123456789abcdef';
 const PROV = { model: 'claude-opus-5-5', version: '2026-12-19', prompt_template_id: 'http-mcp-test' };
@@ -61,10 +61,19 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(exposure: HttpExposure): Promise<string> {
-    app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure });
-    await app.listen({ port: 0, host: '127.0.0.1' });
-    const addr = app.server.address();
+  async function settingsFor(env: Record<string, string>): Promise<McpHttpSettings> {
+    return McpHttpSettings.load({ dataRepoRoot: root, exposure: resolveHttpExposure(env), port: 0 });
+  }
+  async function build(env: Record<string, string>) {
+    const exposure = resolveHttpExposure(env);
+    const mcpSettings = await settingsFor(env);
+    app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure, mcpSettings });
+    return { app, mcpSettings };
+  }
+  async function start(env: Record<string, string>): Promise<string> {
+    const { app: a } = await build(env);
+    await a.listen({ port: 0, host: '127.0.0.1' });
+    const addr = a.server.address();
     if (!addr || typeof addr === 'string') throw new Error('no address');
     return `http://127.0.0.1:${addr.port}/mcp`;
   }
@@ -75,7 +84,7 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
   }
 
   it('serves the same tool catalog as stdio, and read + staged write tools work', async () => {
-    const url = await start(resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN }));
+    const url = await start({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN });
     const client = await connect(url, { authorization: `Bearer ${TOKEN}` });
 
     // Reference catalog: the same server over an in-memory transport (what stdio serves).
@@ -109,7 +118,7 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
   }, 30_000);
 
   it('rejects a missing or wrong bearer token with 401', async () => {
-    const url = await start(resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN }));
+    const url = await start({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN });
     await expect(connect(url)).rejects.toThrow();
     await expect(connect(url, { authorization: 'Bearer wrong-token-wrong-token-wrong-token-xx' })).rejects.toThrow();
     const r = await app!.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
@@ -118,7 +127,7 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
   });
 
   it('without a token, accepts loopback Host headers and rejects others (DNS rebinding)', async () => {
-    const url = await start(resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http' }));
+    const url = await start({ MCP_TRANSPORT: 'streamable-http' });
     const client = await connect(url); // Host: 127.0.0.1:<port>
     expect((await client.listTools()).tools.length).toBeGreaterThan(0);
     await client.close();
@@ -127,7 +136,7 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
   });
 
   it('GET and DELETE answer 405 (stateless server)', async () => {
-    await start(resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN }));
+    await start({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN });
     for (const method of ['GET', 'DELETE'] as const) {
       const r = await app!.inject({ method, url: '/mcp', headers: { authorization: `Bearer ${TOKEN}` } });
       expect(r.statusCode).toBe(405);
@@ -135,15 +144,27 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
     }
   });
 
-  it('is not mounted unless MCP_TRANSPORT enables it', async () => {
-    app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure: resolveHttpExposure({}) });
-    const r = await app.inject({ method: 'POST', url: '/mcp', payload: {} });
-    expect(r.statusCode).toBe(404);
+  it('answers 404 while switched off, and works as soon as the Settings switch turns it on (no restart)', async () => {
+    const { mcpSettings } = await build({});
+    const call = () => app!.inject({ method: 'POST', url: '/mcp', headers: { host: '127.0.0.1:3000' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+    expect((await call()).statusCode).toBe(404);
+    await mcpSettings.setEnabled(true);
+    expect((await call()).statusCode).not.toBe(404);
+  });
+
+  it('a token generated on the Settings screen protects /mcp', async () => {
+    const { mcpSettings } = await build({});
+    await mcpSettings.setEnabled(true);
+    const { token } = await mcpSettings.generateToken();
+    const addr = await app!.listen({ port: 0, host: '127.0.0.1' });
+    expect((await app!.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).statusCode).toBe(401);
+    const client = await connect(`${addr}/mcp`, { authorization: `Bearer ${token}` });
+    expect((await client.listTools()).tools.length).toBeGreaterThan(20);
+    await client.close();
   });
 
   it('on a network bind, remote clients reach only /mcp; local clients keep the REST API', async () => {
-    const exposure = resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', HOST: '0.0.0.0', MCP_HTTP_TOKEN: TOKEN });
-    app = await buildApp({ ctx, registry: buildDefaultRegistry(), exposure });
+    const { app } = await build({ MCP_TRANSPORT: 'streamable-http', HOST: '0.0.0.0', MCP_HTTP_TOKEN: TOKEN });
     const remote = { remoteAddress: '192.168.1.20' };
     expect((await app.inject({ method: 'GET', url: '/api/query?type=person', ...remote })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/', ...remote })).statusCode).toBe(403);
@@ -158,11 +179,4 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/query?type=person', remoteAddress: '127.0.0.1' })).statusCode).toBe(200);
   });
 
-  it('bearerMatches compares the whole token', () => {
-    expect(bearerMatches(`Bearer ${TOKEN}`, TOKEN)).toBe(true);
-    expect(bearerMatches(`bearer ${TOKEN}`, TOKEN)).toBe(true);
-    expect(bearerMatches(`Bearer ${TOKEN.slice(0, -1)}`, TOKEN)).toBe(false);
-    expect(bearerMatches(TOKEN, TOKEN)).toBe(false);
-    expect(bearerMatches(undefined, TOKEN)).toBe(false);
-  });
 });

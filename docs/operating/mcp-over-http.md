@@ -4,13 +4,27 @@ The ancestry_manager MCP server can be reached over **Streamable HTTP** at `/mcp
 normal port, in addition to (or instead of) stdio. The tools, AI-provenance rules, staged writes,
 idempotency and batches are identical to stdio: it is the same server.
 
-## Settings
+## The Settings screen (easiest)
+
+Open **Settings** from the user menu (avatar, top right):
+
+- **MCP over HTTP** switch: turns `/mcp` on or off immediately, no restart.
+- **Generate token / Rotate token / Remove token**: the token is shown **once**, with a copy button. The
+  server keeps only a hash of it, in `<data repo>/.ancestry-manager-state/mcp-http.json` (never committed;
+  that directory has its own `.gitignore`). Lost it? Rotate, and update your clients.
+- Copy-ready **Claude Code** and **Claude Desktop** configs, with the fresh token filled in.
+
+Environment variables win over the screen: with `MCP_TRANSPORT` or `MCP_HTTP_TOKEN` set, the screen shows
+them as "set by environment" and locks those controls. The network bind (`HOST`) needs a restart, so the
+screen only displays it.
+
+## Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `MCP_TRANSPORT` | `stdio` | `stdio`, `streamable-http` (alias `http`), or `both` |
 | `HOST` | `127.0.0.1` | Bind address. Anything but loopback exposes the port to the network |
-| `MCP_HTTP_TOKEN` | none | Bearer token for `/mcp`. **Required** when `HOST` is not loopback (the server refuses to start otherwise). At least 32 characters |
+| `MCP_HTTP_TOKEN` | none | Bearer token for `/mcp`, at least 32 characters. A network bind (`HOST` not loopback) needs a token from here **or** from the Settings screen (the server refuses to start otherwise) |
 | `MCP_ALLOWED_HOSTS` | none | Extra host names `/mcp` accepts when there is no token (`mybox.local` = any port, `mybox.local:3000` = that port only) |
 
 Generate a token with:

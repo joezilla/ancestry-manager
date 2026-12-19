@@ -1,22 +1,17 @@
-import { Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
+import { McpSettingsPanel } from '../features/settings/McpSettingsPanel';
 
 /**
- * Story 3.5.5 placeholder. Settings surface (theme toggle, data-repo path,
- * MCP transport config, debug flags) is post-MVP / v1.0 polish. This stub
- * keeps the route reachable so future stories don't have to touch the
- * router again.
+ * `/settings` — app settings. First section: MCP over HTTP (Story 11.4 follow-up).
+ * Theme, data-repo path and debug flags can join it later.
  */
 export default function Settings() {
   return (
-    <>
-      <Typography variant="h4" component="h2" gutterBottom>
+    <Stack spacing={3} sx={{ maxWidth: 880 }}>
+      <Typography variant="h4" component="h1">
         Settings
       </Typography>
-      <Typography variant="body2" color="text.secondary">
-        Placeholder for settings — light / dark mode toggle, data-repo path,
-        MCP transport (stdio / streamable-http), debug flags. Full surface
-        arrives in v1.0 polish.
-      </Typography>
-    </>
+      <McpSettingsPanel />
+    </Stack>
   );
 }

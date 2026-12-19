@@ -384,6 +384,41 @@ export async function apiPatch<TBody, T>(
   return executeFetch<T>(path, init, requestId);
 }
 
+/** PUT a JSON body to `path` (same shape as apiPatch). Used by the Settings screen. */
+export async function apiPut<TBody, T>(
+  path: string,
+  body: TBody,
+  opts?: ApiOptions,
+): Promise<ApiResult<T>> {
+  const requestId = opts?.request_id ?? newRequestId();
+  const defaultHeaders: Record<string, string> = {
+    accept: 'application/json',
+    'content-type': 'application/json',
+  };
+  const headers = mergeHeaders(defaultHeaders, opts?.headers, requestId);
+  let serialized: string;
+  try {
+    const stringified = JSON.stringify(body);
+    if (stringified === undefined) {
+      throw new Error('Body serialized to undefined (function, symbol, or undefined)');
+    }
+    serialized = stringified;
+  } catch (err) {
+    throw new ApiError({
+      problem: synthesizeProblem(
+        0,
+        'Invalid request body',
+        requestId,
+        err instanceof Error ? err.message : 'JSON.stringify failed on the request body',
+      ),
+      request_id: requestId,
+    });
+  }
+  const init: RequestInit = { method: 'PUT', headers, body: serialized };
+  if (opts?.signal !== undefined) init.signal = opts.signal;
+  return executeFetch<T>(path, init, requestId);
+}
+
 /**
  * Story 8.2 — DELETE `path`. No body. Mirrors apiGet's shape.
  */

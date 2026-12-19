@@ -12,27 +12,19 @@
  * `buildMcpServer()`, and AI provenance travels inside each write tool's
  * arguments (`_provenance`), not in transport headers.
  *
- * Access control (see http-exposure.ts): a bearer token when configured
- * (constant-time comparison, never logged); otherwise a Host-header check
- * that blocks DNS rebinding.
+ * Switched on and off at runtime (settings/mcp-http-settings.ts): while off,
+ * /mcp answers 404. Access control: a bearer token when one is configured
+ * (environment or Settings screen; compared as SHA-256 in constant time,
+ * never logged), otherwise a Host-header check that blocks DNS rebinding.
  */
-import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ServerContext } from '../context.js';
 import { buildMcpServer } from '../mcp.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { hostAllowed, type HttpExposure } from './http-exposure.js';
+import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
 
 export const MCP_HTTP_PATH = '/mcp';
-
-const digest = (s: string) => createHash('sha256').update(s).digest();
-
-export function bearerMatches(header: string | undefined, token: string): boolean {
-  const m = /^Bearer\s+(.+)$/i.exec(header ?? '');
-  if (!m) return false;
-  return timingSafeEqual(digest(m[1]!.trim()), digest(token));
-}
 
 /** A JSON-RPC error body, which MCP clients surface better than a bare status. */
 function rpcError(reply: FastifyReply, status: number, code: number, message: string, headers: Record<string, string> = {}) {
@@ -42,25 +34,29 @@ function rpcError(reply: FastifyReply, status: number, code: number, message: st
 
 export function registerMcpHttpRoute(
   app: FastifyInstance,
-  opts: { ctx: ServerContext; registry: OperationRegistry; exposure: HttpExposure },
+  opts: { ctx: ServerContext; registry: OperationRegistry; settings: McpHttpSettings },
 ): void {
-  const { ctx, registry, exposure } = opts;
+  const { ctx, registry, settings } = opts;
 
   app.route({
     method: ['POST', 'GET', 'DELETE'],
     url: MCP_HTTP_PATH,
     handler: async (request: FastifyRequest, reply: FastifyReply) => {
-      if (exposure.token !== null) {
-        if (!bearerMatches(request.headers.authorization, exposure.token)) {
-          request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip }, 'mcp_http_unauthorized');
-          rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <MCP_HTTP_TOKEN>', {
-            'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
-          });
-          return;
-        }
-      } else if (exposure.allowedHosts && !hostAllowed(request.headers.host, exposure.allowedHosts)) {
+      if (!settings.isEnabled()) {
+        rpcError(reply, 404, -32000, 'MCP over HTTP is switched off (Settings, or MCP_TRANSPORT=streamable-http)');
+        return;
+      }
+      const auth = settings.authorize(request.headers.authorization, request.headers.host);
+      if (auth === 'unauthorized') {
+        request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip }, 'mcp_http_unauthorized');
+        rpcError(reply, 401, -32001, 'Unauthorized: send Authorization: Bearer <token> (generate one on the Settings screen)', {
+          'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+        });
+        return;
+      }
+      if (auth === 'bad_host') {
         request.log.warn({ msg: 'mcp_http_bad_host', host: request.headers.host }, 'mcp_http_bad_host');
-        rpcError(reply, 403, -32000, 'Forbidden: Host not allowed (add it to MCP_ALLOWED_HOSTS or configure MCP_HTTP_TOKEN)');
+        rpcError(reply, 403, -32000, 'Forbidden: Host not allowed (add it to MCP_ALLOWED_HOSTS or set a token)');
         return;
       }
       if (request.method !== 'POST') {

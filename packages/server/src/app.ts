@@ -10,6 +10,8 @@ import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
+import type { McpHttpSettings } from './settings/mcp-http-settings.js';
+import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
 
 /**
@@ -41,6 +43,11 @@ export interface BuildAppOptions {
    * non-loopback clients: the REST API and web app stay local-only.
    */
   exposure?: HttpExposure;
+  /**
+   * MCP-over-HTTP runtime settings (Settings screen). When given, /mcp is
+   * mounted (answering 404 while switched off) and /api/settings/mcp exists.
+   */
+  mcpSettings?: McpHttpSettings;
 }
 
 /**
@@ -58,7 +65,7 @@ export interface BuildAppOptions {
  * static-spa plugin is deferred to Story 2.1 (web app shell).
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const { ctx, registry, exposure } = options;
+  const { ctx, registry, exposure, mcpSettings } = options;
 
   // Note: we don't pass `ctx.logger` to Fastify directly — Fastify's strict
   // generic inference on the logger surface conflicts with our explicit
@@ -122,7 +129,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerAllRoutes(app, ctx, registry);
 
-  if (exposure?.mcpHttp) registerMcpHttpRoute(app, { ctx, registry, exposure });
+  if (mcpSettings) {
+    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings });
+    registerSettingsMcpRoutes(app, mcpSettings);
+  }
 
   // Story 2.1: SPA must be registered AFTER routes so `/api/*` wins. In dev
   // mode (NODE_ENV=development) or with STATIC_SPA_DISABLED=1, this is a

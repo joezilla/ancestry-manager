@@ -34,6 +34,7 @@ const MORE_PAGES: Array<{ label: string; to: string; icon: string }> = [
   { label: 'Categories', to: '/categories', icon: 'sell' },
   { label: 'Search', to: '/search', icon: 'manage_search' },
   { label: 'Export GEDCOM', to: '/export', icon: 'download' },
+  { label: 'Settings', to: '/settings', icon: 'settings' },
 ];
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);

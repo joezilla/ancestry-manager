@@ -24,6 +24,15 @@ Implemented 2026-12-19 at the user's request ("expose the MCP endpoints to Claud
 - Tool catalog and behavior are the stdio server's by construction (same `buildMcpServer`); provenance travels in tool arguments, so nothing is transport-specific.
 - Found, not fixed (pre-existing): the MCP `search` tool returns a 500 for FTS5 syntax such as a hyphenated term (`nothing-here` → "no such column: here").
 
+### Follow-up: Settings screen (2026-12-19, user request)
+
+- `/settings` (user menu → Settings): switch MCP over HTTP on/off at runtime, generate / rotate / remove the bearer token (shown once), copy Claude Code and Claude Desktop configs.
+- `settings/mcp-http-settings.ts`: runtime store layered over the environment (env wins and locks); persisted to `.ancestry-manager-state/mcp-http.json` (mode 0600, SHA-256 of the token only); the state directory now gets its own `.gitignore` (`*`) — the user's data repo had no `.gitignore`, so the index DB was only untracked, not ignored.
+- `/mcp` is always mounted when the store is present and answers 404 while switched off; a network bind accepts a Settings-screen token at startup.
+- `routes/settings-mcp.ts`: GET/PUT `/api/settings/mcp`, POST/DELETE `/api/settings/mcp/token`; Host-header check (DNS rebinding can't read a fresh token) and JSON-only bodies (no cross-site form / text/plain request); `cache-control: no-store` on the token response; can't remove the token while network-exposed.
+- Web: `features/settings/McpSettingsPanel.tsx`, `routes/settings.tsx` (was a placeholder), `apiPut` in the API client.
+- Tests: `mcp-http-settings.test.ts` (8), `settings-mcp.test.ts` (6), `McpSettingsPanel.test.tsx` (6), transport tests updated. Full suite 2547 passed / 3 skipped. Browser check on a fresh repo: switch on → `/mcp` 401 without token; token shown once; settings file 0600 with hash only; data repo `git status` clean.
+
 ## Dev Agent Record
 
 ### Agent Model Used

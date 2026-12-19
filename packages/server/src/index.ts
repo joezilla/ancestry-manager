@@ -18,7 +18,8 @@ import { buildMcpServer } from './mcp.js';
 import { buildDefaultRegistry } from './operations/index.js';
 import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
-import { HttpExposureError, resolveHttpExposure } from './transport/http-exposure.js';
+import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure } from './transport/http-exposure.js';
+import { McpHttpSettings } from './settings/mcp-http-settings.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
 
@@ -36,8 +37,12 @@ async function main(): Promise<void> {
   const ctx = await buildServerContext();
   // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
   let exposure;
+  let mcpSettings;
   try {
     exposure = resolveHttpExposure(process.env);
+    // Settings screen (stored in .ancestry-manager-state/, never committed).
+    mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
+    assertNetworkBindHasToken(exposure, mcpSettings.hasToken);
   } catch (err) {
     ctx.releaseLock?.();
     ctx.index.close();
@@ -48,7 +53,7 @@ async function main(): Promise<void> {
     throw err;
   }
   const registry = buildDefaultRegistry();
-  const app = await buildApp({ ctx, registry, exposure });
+  const app = await buildApp({ ctx, registry, exposure, mcpSettings });
   const mcp = await buildMcpServer({ ctx, registry });
 
   try {
@@ -70,12 +75,12 @@ async function main(): Promise<void> {
     await attachStdioTransport(mcp);
     ctx.logger.info({ transport: 'stdio' }, 'mcp server attached');
   }
-  if (exposure.mcpHttp) {
+  if (mcpSettings.isEnabled()) {
     ctx.logger.info(
       {
         transport: 'streamable-http',
         url: `http://${exposure.host.includes(':') ? `[${exposure.host}]` : exposure.host}:${ctx.port}/mcp`,
-        auth: exposure.token ? 'bearer' : 'none (loopback + Host check)',
+        auth: mcpSettings.hasToken ? 'bearer' : 'none (loopback + Host check)',
       },
       'mcp server attached',
     );

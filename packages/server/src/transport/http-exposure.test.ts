@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostAllowed, HttpExposureError, isLoopbackHost, isLoopbackIp, MCP_TOKEN_MIN_LENGTH, resolveHttpExposure } from './http-exposure.js';
+import { assertNetworkBindHasToken, hostAllowed, HttpExposureError, isLoopbackHost, isLoopbackIp, MCP_TOKEN_MIN_LENGTH, resolveHttpExposure } from './http-exposure.js';
 
 const TOKEN = 'a'.repeat(MCP_TOKEN_MIN_LENGTH);
 
@@ -43,16 +43,12 @@ describe('resolveHttpExposure (Story 11.4)', () => {
     }
   });
 
-  it('with a token, the token is the protection (no Host check)', () => {
-    expect(resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', MCP_HTTP_TOKEN: TOKEN }).allowedHosts).toBeNull();
-  });
-
-  it('refuses a network bind without a token', () => {
-    expect(() => resolveHttpExposure({ MCP_TRANSPORT: 'streamable-http', HOST: '0.0.0.0' })).toThrow(/set MCP_HTTP_TOKEN/);
-  });
-
-  it('refuses a network bind for stdio only (nothing useful would be exposed)', () => {
-    expect(() => resolveHttpExposure({ HOST: '0.0.0.0', MCP_HTTP_TOKEN: TOKEN })).toThrow(/streamable-http or both/);
+  it('a network bind needs a token from the environment or the Settings screen (checked at startup)', () => {
+    const bare = resolveHttpExposure({ HOST: '0.0.0.0' });
+    expect(() => assertNetworkBindHasToken(bare, false)).toThrow(/MCP_HTTP_TOKEN.*Settings screen/);
+    expect(() => assertNetworkBindHasToken(bare, true)).not.toThrow();
+    expect(() => assertNetworkBindHasToken(resolveHttpExposure({ HOST: '0.0.0.0', MCP_HTTP_TOKEN: TOKEN }), false)).not.toThrow();
+    expect(() => assertNetworkBindHasToken(resolveHttpExposure({}), false)).not.toThrow(); // loopback
   });
 
   it('refuses a short token', () => {

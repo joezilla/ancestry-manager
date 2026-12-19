@@ -7,15 +7,17 @@
  *                      the Fastify port; stdio / both attach the stdio transport.
  *   HOST               bind address (default 127.0.0.1). Anything that is not a
  *                      loopback address exposes the port to the network.
- *   MCP_HTTP_TOKEN     bearer token for /mcp. REQUIRED when HOST is not loopback
- *                      (the server refuses to start without it), optional on
- *                      loopback. At least 32 characters.
+ *   MCP_HTTP_TOKEN     bearer token for /mcp. At least 32 characters. A token can
+ *                      also be generated on the Settings screen (stored hashed in
+ *                      .ancestry-manager-state/); the environment wins. A network
+ *                      bind REQUIRES one of the two (checked at startup).
  *   MCP_ALLOWED_HOSTS  extra host names accepted by /mcp when no token is
  *                      configured (comma separated; "mybox.local" matches any
  *                      port, "mybox.local:3000" only that one).
  *
  * Security model (FR65 / NFR16 keep the app local by default):
- *   - Default: loopback only, exactly as before.
+ *   - Default: loopback only, MCP over stdio, /mcp switched off (it can be
+ *     switched on at runtime from the Settings screen; see mcp-http-settings.ts).
  *   - Network bind: only /mcp is reachable from non-loopback clients, and only
  *     with the bearer token; the REST API and the web app answer 403 to them.
  *   - Without a token, /mcp checks the Host header against loopback names so a
@@ -31,14 +33,14 @@ export interface HttpExposure {
   networkExposed: boolean;
   mcpStdio: boolean;
   mcpHttp: boolean;
-  /** Bearer token required on /mcp, or null for none. */
+  /** Bearer token from MCP_HTTP_TOKEN, or null (a Settings-screen token may still apply). */
   token: string | null;
   /**
-   * Host names /mcp accepts when there is no token (null = no check). An entry
-   * without a port matches the name on any port (DNS rebinding works through
-   * the attacker's host NAME; the port is irrelevant to it).
+   * Host names accepted when no token applies, and always by the settings API.
+   * An entry without a port matches the name on any port (DNS rebinding works
+   * through the attacker's host NAME; the port is irrelevant to it).
    */
-  allowedHosts: string[] | null;
+  allowedHosts: string[];
 }
 
 export const MCP_TOKEN_MIN_LENGTH = 32;
@@ -73,22 +75,14 @@ export function resolveHttpExposure(env: Record<string, string | undefined>): Ht
       `MCP_HTTP_TOKEN must be at least ${MCP_TOKEN_MIN_LENGTH} characters (generate one with: openssl rand -hex 32)`,
     );
   }
-  if (networkExposed && token === null) {
-    throw new HttpExposureError(
-      `HOST=${host} exposes the server to the network; set MCP_HTTP_TOKEN (openssl rand -hex 32) or bind to 127.0.0.1`,
-    );
-  }
-  if (networkExposed && mode === 'stdio') {
-    throw new HttpExposureError(
-      `HOST=${host} only makes sense with MCP_TRANSPORT=streamable-http or both: the REST API and web app stay local-only`,
-    );
-  }
+  // A network bind without any token is refused at startup by
+  // assertNetworkBindHasToken(), once the Settings-screen token is known.
 
   const extra = (env.MCP_ALLOWED_HOSTS ?? '')
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
-  const allowedHosts = token === null ? ['localhost', '127.0.0.1', '[::1]', ...extra] : null;
+  const allowedHosts = ['localhost', '127.0.0.1', '[::1]', ...extra];
 
   return {
     host,
@@ -108,4 +102,14 @@ export function hostAllowed(hostHeader: string | undefined, allowed: string[]): 
   // "[::1]:3000" -> "[::1]", "localhost:3000" -> "localhost"
   const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d+$/, '');
   return allowed.some((entry) => (withPort(entry) ? entry === host : entry === name));
+}
+
+/** Startup rule: a network bind needs a token, from the environment or the Settings screen. */
+export function assertNetworkBindHasToken(exposure: HttpExposure, settingsTokenPresent: boolean): void {
+  if (exposure.networkExposed && exposure.token === null && !settingsTokenPresent) {
+    throw new HttpExposureError(
+      `HOST=${exposure.host} exposes the server to the network; set MCP_HTTP_TOKEN (openssl rand -hex 32), ` +
+        'generate a token on the Settings screen first, or bind to 127.0.0.1',
+    );
+  }
 }
