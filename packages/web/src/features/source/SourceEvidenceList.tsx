@@ -25,7 +25,7 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
   if (evidence.length === 0) return null;
   return (
     <Box component="section" aria-labelledby="source-evidence-heading" sx={{ mt: 3 }}>
-      <Typography id="source-evidence-heading" variant="h6" component="h2" sx={{ fontFamily: 'var(--font-display)', mb: 1 }}>
+      <Typography id="source-evidence-heading" variant="h6" component="h2" sx={{ mb: 1 }}>
         Evidence ({evidence.length})
       </Typography>
       <Stack spacing={1}>
@@ -51,7 +51,8 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
             >
               <Typography
                 component="blockquote"
-                sx={{ m: 0, fontFamily: 'var(--font-display)', fontStyle: 'italic', color: 'var(--fg-1)' }}
+                // Body face: statements run long; the display face is for short titles.
+                sx={{ m: 0, fontStyle: 'italic', color: 'var(--fg-1)', lineHeight: 1.55 }}
               >
                 “{ev.statement}”
               </Typography>

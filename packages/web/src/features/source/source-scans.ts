@@ -122,7 +122,12 @@ export function isSafeExternalImageUrl(url: string): boolean {
 }
 
 /** The scans of a Source (fetches its attachments to find the images). */
-export function useSourceScans(source: SourceFrontmatter): { scans: Scan[]; loading: boolean } {
+export function useSourceScans(source: SourceFrontmatter): {
+  scans: Scan[];
+  loading: boolean;
+  /** An external link that is a web page (an archive's viewer), not an image. */
+  externalPage?: string;
+} {
   const refs = sortByRolePriority(source.attachments ?? []);
   const results = useQueries({
     queries: refs.map((ref) => ({
@@ -149,14 +154,15 @@ export function useSourceScans(source: SourceFrontmatter): { scans: Scan[]; load
   const localPath = source.image_local_path?.trim() ? source.image_local_path : undefined;
   const externalRaw = source.external_image_url?.trim() ? source.external_image_url : undefined;
   const externalUrl = externalRaw && isSafeExternalImageUrl(externalRaw) ? externalRaw : undefined;
-  // An external URL is only a scan if it points at an image: imports have
-  // put web pages there (e.g. a transcript's page). When image attachments
-  // exist (or may, while they load), a non-image URL is not a scan.
+  // An external URL is only a scan if it points at an image file. Imports
+  // put viewer pages there (ArkivDigital, a claude.ai transcript page): those
+  // are returned as `externalPage` so the page can link to them instead of
+  // showing a broken image.
   const loading = results.some((r) => r.isLoading);
-  const externalIsScan =
-    externalUrl !== undefined && (looksLikeImageUrl(externalUrl) || (!loading && images.length === 0));
+  const externalIsScan = externalUrl !== undefined && looksLikeImageUrl(externalUrl);
   const legacyUrl = localPath ? getAttachmentUrl(localPath) : externalIsScan ? externalUrl : undefined;
+  const externalPage = externalUrl !== undefined && !externalIsScan ? externalUrl : undefined;
   const legacy = legacyUrl ? { imageUrl: legacyUrl, ...(localPath ? { localPath } : {}) } : null;
 
-  return { scans: buildScans(legacy, images), loading };
+  return { scans: buildScans(legacy, images), loading, ...(externalPage ? { externalPage } : {}) };
 }

@@ -360,3 +360,27 @@ describe('SourceView — Story 20.5 scans', () => {
     expect(document.querySelectorAll('[data-testid="attachment-slot"][data-kind="img"]')).toHaveLength(0);
   });
 });
+
+describe('SourceView — external viewer links', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a viewer page in external_image_url shows a link panel, not a broken image', async () => {
+    const fm = makeFrontmatter({
+      title: 'Kungsholm burials',
+      external_image_url: 'https://app.arkivdigital.se/volume/v222415?image=18150',
+    });
+    globalThis.fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        jsonResponse(url.startsWith('/api/get_backlinks') ? { backlinks: [] } : { frontmatter: fm, body: '' }, {
+          'x-request-id': newRequestId(),
+        }),
+      ),
+    ) as unknown as typeof fetch;
+    renderWith(fm);
+    expect(await screen.findByTestId('source-external-image')).toBeInTheDocument();
+    expect(screen.queryByTestId('region-annotator-image')).not.toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Open on app\.arkivdigital\.se/ });
+    expect(link.getAttribute('href')).toBe('https://app.arkivdigital.se/volume/v222415?image=18150');
+  });
+});
+
