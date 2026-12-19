@@ -3,7 +3,7 @@
  *
  * Faithful TypeScript port of `v4Resolve`, `v4Layout`, `v4Edges` and
  * `v4Sides` from the reference implementation
- * `design/ui_kits/web/TreeExplorer-v4.jsx` (spec TREE_VIEW_V4_SPEC.md §5–§6).
+ * `docs/design/rootline-app/TreeExplorer-v4.jsx` (spec TREE_VIEW_V4_SPEC.md §5–§6).
  * Keep the structure, constants and comments aligned with the reference.
  *
  * Pure: no React, no DOM.

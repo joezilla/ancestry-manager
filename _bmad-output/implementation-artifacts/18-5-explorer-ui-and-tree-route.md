@@ -8,7 +8,7 @@ Status: review
 
 ## Context
 
-Implemented directly from `design/ui_kits/web/TREE_VIEW_V4_SPEC.md` at the user's request (2026-12-18), without the create-story pipeline; this file records what was built. Acceptance criteria: see `_bmad-output/planning-artifacts/epics.md` → Epic 18.
+Implemented directly from `docs/design/rootline-app/TREE_VIEW_V4_SPEC.md` at the user's request (2026-12-18), without the create-story pipeline; this file records what was built. Acceptance criteria: see `_bmad-output/planning-artifacts/epics.md` → Epic 18.
 
 ## Tasks / Subtasks
 
@@ -57,6 +57,6 @@ Claude Opus 5.5 (claude-opus-5-5)
 - packages/web/src/features/person/FamilyTab.test.tsx
 - packages/web/vite.config.ts
 - packages/web/vitest.config.ts
-- design/ui_kits/web/TREE_VIEW_V4_SPEC.md (new)
-- design/ui_kits/web/TreeExplorer-v4.jsx (new)
-- design/ui_kits/web/tree-v4.css (new)
+- docs/design/rootline-app/TREE_VIEW_V4_SPEC.md (new)
+- docs/design/rootline-app/TreeExplorer-v4.jsx (new)
+- docs/design/rootline-app/tree-v4.css (new)

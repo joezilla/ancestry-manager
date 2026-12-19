@@ -1,6 +1,6 @@
 /**
  * Sample data from the reference implementation
- * (design/ui_kits/web/TreeExplorer-v4.jsx, V4_PEOPLE / V4_UNIONS / V4_LINKS),
+ * (docs/design/rootline-app/TreeExplorer-v4.jsx, V4_PEOPLE / V4_UNIONS / V4_LINKS),
  * copied verbatim. Used by the layout tests to check the spec's rules
  * against the same cases the design was tuned on.
  */

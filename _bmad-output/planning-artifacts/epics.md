@@ -2,12 +2,16 @@
 stepsCompleted: ['step-01-validate-prerequisites', 'step-02-design-epics', 'step-03-create-stories', 'step-04-final-validation', 'step-extend-attachments-2026-05-18']
 status: complete
 completedAt: '2026-05-10'
-lastEdited: '2026-12-18'
+lastEdited: '2026-12-19'
 editHistory:
+  - date: '2026-12-19'
+    mode: 'targeted-extend'
+    changes: 'Added Epic 19 Rootline App — Shell, Tree in the Shell, Source Library (v1.0) from docs/design/rootline-app/ (APP_SHELL.md, TREE_VIEW_V4_SPEC.md, SOURCES_SPEC.md) and its PLAN.md, approved by the user. Story 19.1 (app shell: header, tabs, routes, global search) implemented; the remaining stories follow the plan''s build order and were deferred by the user ("just the header and nav" for now).'
+    inputDesign: 'docs/design/rootline-app/PLAN.md'
   - date: '2026-12-18'
     mode: 'targeted-extend'
-    changes: 'Added Epic 18 Tree Explorer v4 — Research Views (v1.0), implemented directly from the design spec (design/ui_kits/web/TREE_VIEW_V4_SPEC.md + TreeExplorer-v4.jsx + tree-v4.css) at the user''s request, without the create-story pipeline. 7 stories (18.1 schema: relation pedigree + saved_view entity; 18.2 tree_neighborhood graph endpoint; 18.3 saved views CRUD; 18.4 model/layout/lines port; 18.5 explorer UI + /tree route; 18.6 saved-views panel + new-since-saved; 18.7 pedigree setter in the relationship editor). The tree-v2 work of Epics 16/17 was retired by the user the same day (never merged; preserved in git stash) and is superseded by Epic 18.'
-    inputDesign: 'design/ui_kits/web/TREE_VIEW_V4_SPEC.md'
+    changes: 'Added Epic 18 Tree Explorer v4 — Research Views (v1.0), implemented directly from the design spec (docs/design/rootline-app/TREE_VIEW_V4_SPEC.md + TreeExplorer-v4.jsx + tree-v4.css) at the user''s request, without the create-story pipeline. 7 stories (18.1 schema: relation pedigree + saved_view entity; 18.2 tree_neighborhood graph endpoint; 18.3 saved views CRUD; 18.4 model/layout/lines port; 18.5 explorer UI + /tree route; 18.6 saved-views panel + new-since-saved; 18.7 pedigree setter in the relationship editor). The tree-v2 work of Epics 16/17 was retired by the user the same day (never merged; preserved in git stash) and is superseded by Epic 18.'
+    inputDesign: 'docs/design/rootline-app/TREE_VIEW_V4_SPEC.md'
   - date: '2026-05-18'
     mode: 'targeted-extend'
     changes: 'Added three new epics for the non-image-attachments three-phase rollout, fully detailed with stories and acceptance criteria following the existing Epic 1-11 conventions. (1) Epic 13 Attachments Foundation (v0.5) with 7 stories (13.1 schema + KIND_RULES, 13.2 directory + Artifact AR- migration, 13.3 magic-byte validation, 13.4 create_attachment op, 13.5 attach_to_entity refinement, 13.6 _batch_id chaining, 13.7 SourceUploadModal accepts PDF). (2) Epic 14 Attachments Preview + non-image kinds (v0.5) with 6 stories (14.1 react-pdf, 14.2 audio/video/transcript renderers, 14.3 unpdf text extraction to FTS, 14.4 fluent-ffmpeg gated on ffprobe, 14.5 ArtifactUploadModal accepts all kinds, 14.6 search hits PDF/transcript content). (3) Epic 15 Attachments GEDCOM + maintenance (v1.0) with 5 stories (15.1 GEDCOM 7 OBJE export, 15.2 OBJE import, 15.3 GEDZip bundles, 15.4 find_unreferenced_attachments, 15.5 dedup-detection audit-only). Updated Epic 3 cross-reference (FR16/FR16a-e now handled by Epic 13; Epic 3 retains image-region annotation work). Added Epic 13/14 to v0.5 phase list and Epic 15 to v1.0 phase list in Epic List section. Total: 18 new stories across 3 new epics.'
@@ -443,10 +447,14 @@ The user can export the canonical archive to GEDCOM 7 and have every Attachment 
 
 *Added 2026-12-18. Supersedes the tree-v2 work of Epics 16/17 (retired by the user, never merged).*
 
-The user researches in a working set that grows from one center person: reveal parents, children, partners and siblings in any direction, follow one of several parent sets (birth, adoptive, or candidate hypotheses with their evidence), and save the view — center, who is shown, parent choices, nudged cards, zoom and research notes — to reopen next week against today's data, with relatives added since flagged as new. Built directly from the design spec `design/ui_kits/web/TREE_VIEW_V4_SPEC.md`.
+The user researches in a working set that grows from one center person: reveal parents, children, partners and siblings in any direction, follow one of several parent sets (birth, adoptive, or candidate hypotheses with their evidence), and save the view — center, who is shown, parent choices, nudged cards, zoom and research notes — to reopen next week against today's data, with relatives added since flagged as new. Built directly from the design spec `docs/design/rootline-app/TREE_VIEW_V4_SPEC.md`.
 
 **FRs covered:** tree-canvas capability assumed by the UX spec (closes the gap Epic 16 originally targeted); saved research context (FR34-adjacent, cf. Smart Groups)
 **NFRs primary:** NFR13 (stable IDs — saved views reference Person ids; derived union/link ids are stable for the same parents)
+
+#### Epic 19: Rootline App — Shell, Tree in the Shell, Source Library (v1.0)
+
+*Added 2026-12-19.* One header with section tabs (Tree, Sources, Timeline, Places, Collaborators) and global search replaces the MUI app frame; the tree explorer lives in it as a persistent screen; a new source library records archives, registers, scans, index readings, research questions and negative evidence, with scan images kept on the researcher's machine. Plan: `docs/design/rootline-app/PLAN.md`.
 
 #### Epic 11: Open-Source Release & Docker Deployment (v1.0)
 
@@ -1971,4 +1979,57 @@ So that candidate and adoptive parent sets can be recorded without editing files
 **Given** the Edit relationships page
 **When** a relation is parent or child
 **Then** a "Link type" control offers Birth / Adoptive / Candidate (default Birth), candidate explains that its evidence goes in Reasoning, and saving sends `pedigree` on add or in the update patch
+
+---
+
+## Epic 19: Rootline App — Shell, Tree in the Shell, Source Library (v1.0)
+
+*Added 2026-12-19.* Specs and reference prototypes: `docs/design/rootline-app/` (`APP_SHELL.md`, `TREE_VIEW_V4_SPEC.md`, `SOURCES_SPEC.md`); implementation plan approved by the user: `docs/design/rootline-app/PLAN.md`. Implemented directly from the specs (no create-story pipeline); stories record what is built. Routing uses real routes (the user's brief), not the spec's hash routes.
+
+### Story 19.1: App Shell — Header, Section Tabs, Routes, Global Search
+
+As the user,
+I want one header with section tabs and a global search on every page,
+So that I move between Tree, Sources and the other sections without losing my place.
+
+**Acceptance Criteria:**
+
+**Given** any page
+**When** it renders
+**Then** the 60 px header shows the logo, the tree switcher (display-only), the tabs Tree / Sources / Timeline / Places / Collaborators, global search, Share (stub), the notifications bell (review queue) and the user menu (People, Artifacts, Inbox, Review queue, Smart groups, Categories, Search, Export)
+**And** there is no app-wide sidebar; `/` redirects to `/tree`; the Dashboard is retired
+**And** `/tree`, `/tree/:personId`, `/tree/views/:viewId` open the tree explorer embedded (no logo/search of its own); it stays mounted across tabs and keeps its state; each tab returns to where it was left
+**And** existing pages render inside the shell with their tab highlighted (People → Tree, Artifacts and Sources → Sources, Places → Places)
+**And** Timeline, Places and Collaborators are placeholder pages
+**And** ← → move between tabs; ⌘K / Ctrl+K focuses search; search lists up to five people (pick → `/tree/:personId`) and a last option that searches everything (becomes "Search source readings" in Story 19.6)
+
+### Story 19.2: Global Search with Spelling-Variant Normalization
+
+As the user, I want people found in any spelling, so that Rosenmeyer finds Rosenmeier.
+**Acceptance Criteria:** `normalizeSpelling()` in core implements SOURCES_SPEC §5; `GET /api/global_search` returns up to five people (name, birth year, place) over a derived `person_names_idx`; tests for variant spellings.
+
+### Story 19.3: Tree Explorer Completion in the Shell
+
+As the user, I want the remaining TREE_VIEW_V4_SPEC layout cases covered, so that expanding never breaks couples or overlaps.
+**Acceptance Criteria:** tests for third partner, cousin marriage (one card, extra line), expand-without-moving per direction, one rail per family; readings linked as evidence against a candidate parent set show in the quick view (after 19.5).
+
+### Story 19.4: Source Library Data Model and API
+
+As the user, I want archives, registers, scans, index blocks, readings, research questions, coverage and ruled-out near-misses stored in my archive, so that negative evidence is kept.
+**Acceptance Criteria:** `archive` (AV-), `collection` (CL-), `research_question` (RQ-) entities per PLAN §2.2; derived reading/variant tables with backfill; endpoints per PLAN §3 with tests (including variant-spelling reading search).
+
+### Story 19.5: Source Library Screens
+
+As the user, I want the library, coverage grid, scan viewer with readings, edits and person links, so that I can work through registers.
+**Acceptance Criteria:** per SOURCES_SPEC §3–§4; scan images read from a local folder (File System Access API, webkitdirectory fallback), never uploaded; edits keep the original; links match / mention / against (with the parent set).
+
+### Story 19.6: Research Question Page and Reading Search Results
+
+As the user, I want a question's coverage and ruled-out list, and search results that show a documented negative.
+**Acceptance Criteria:** per SOURCES_SPEC §4 "Research question page" and "Search results"; the shell's last search option becomes "Search source readings for …".
+
+### Story 19.7: Register Importer
+
+As the user, I want to import my register folders (README, read logs, index files, image names), so that St Marien and the Bürgerbuch load without retyping.
+**Acceptance Criteria:** per SOURCES_SPEC §7; parsers tested on fixtures; preview with unparsed lines before saving.
 

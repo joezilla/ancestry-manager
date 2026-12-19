@@ -5,8 +5,8 @@
  * any direction, the layout reflows without moving what you were looking at,
  * and the whole view can be saved and reopened later.
  *
- * Port of `TreeExplorerV4` from design/ui_kits/web/TreeExplorer-v4.jsx
- * (spec: design/ui_kits/web/TREE_VIEW_V4_SPEC.md). Markup, class names and
+ * Port of `TreeExplorerV4` from docs/design/rootline-app/TreeExplorer-v4.jsx
+ * (spec: docs/design/rootline-app/TREE_VIEW_V4_SPEC.md). Markup, class names and
  * interaction logic follow the reference; the differences are the ones real
  * data forces:
  *   - the graph comes from POST /api/tree_neighborhood for what is on screen
@@ -17,10 +17,11 @@
  *   - saved views live in the data repo (Story 18.3), not localStorage.
  */
 import '@rootline/tree-v4-css';
+import '../../ui-kit/kit.css';
 import './tree-v4-kit.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   buildGraph,
   chosenLink,
@@ -37,7 +38,7 @@ import {
 } from './model';
 import { edges as buildEdges, layout, sides as handleSides, V4, type Positions } from './layout';
 import { Handle, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
-import { Button } from './primitives';
+import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 
 const ago = (iso: string) => {
@@ -48,8 +49,36 @@ const ago = (iso: string) => {
   }
 };
 
-export function TreeExplorer() {
-  const [params] = useSearchParams();
+/**
+ * Where the URL points the tree: `/tree/views/:viewId` opens a saved view,
+ * `/tree/:personId` centers on a person. The legacy query forms `?view=` and
+ * `?person=` are still read. Anything not under /tree points nowhere.
+ */
+export function parseTreeLocation(pathname: string, search: string): { person?: string; view?: string } {
+  if (!/^\/tree(\/|$)/.test(pathname)) return {};
+  const vm = /^\/tree\/views\/([^/]+)\/?$/.exec(pathname);
+  if (vm) return { view: decodeURIComponent(vm[1]!) };
+  const pm = /^\/tree\/([^/]+)\/?$/.exec(pathname);
+  if (pm && pm[1] !== 'views') return { person: decodeURIComponent(pm[1]!) };
+  const q = new URLSearchParams(search);
+  const person = q.get('person'), view = q.get('view');
+  return { ...(person ? { person } : {}), ...(view ? { view } : {}) };
+}
+const locKey = (l: { person?: string; view?: string }) => (l.view ? `v:${l.view}` : l.person ? `p:${l.person}` : '');
+
+export interface TreeExplorerProps {
+  /**
+   * Inside the app shell (APP_SHELL.md "Screens inside the shell"): no logo or
+   * search of its own (the shell has them), a 52 px toolbar, fills the shell body.
+   */
+  embedded?: boolean;
+}
+
+export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const onTreeRoute = /^\/tree(\/|$)/.test(location.pathname);
+  const loc = useMemo(() => parseTreeLocation(location.pathname, location.search), [location.pathname, location.search]);
   const saved = useSavedViews();
   const [activeId, setActiveId] = useState<string | null>(null);
   const active: SavedView | null = saved.views.find((s) => s.id === activeId) ?? null;
@@ -77,30 +106,46 @@ export function TreeExplorer() {
   const data = useTreeGraph(neededIds);
   const ix = data.ix;
 
-  /* ---------- opening: ?person=, ?view=, else the tree's home person ---------- */
+  /* ---------- opening: /tree/:personId, /tree/views/:viewId, else the tree's home person ---------- */
   const initialised = useRef(false);
   const [initDone, setInitDone] = useState(false); // drives the empty state without a flash
-  const home = useHomePerson(!params.get('person'));
-  const openView = useCallback((s: SavedView) => {
-    prevX.current = null;
-    setActiveId(s.id);
-    setView(s.view);
-    setSelected(s.view.center);
-    setQuick(null);
-    setScrollKey((k) => k + 1);
-  }, []);
+  const home = useHomePerson(!loc.person);
+  // The URL key this screen last acted on (or wrote itself), so its own URL
+  // updates and repeated renders don't re-trigger a jump.
+  const handledKey = useRef<string | null>(null);
+  /** Mirror the tree's state into the address bar, only while Tree is the active screen. */
+  const syncUrl = useCallback(
+    (path: string) => {
+      if (!/^\/tree(\/|$)/.test(window.location.pathname) && !onTreeRoute) return;
+      handledKey.current = locKey(parseTreeLocation(path, ''));
+      if (location.pathname + location.search !== path) navigate(path, { replace: true });
+    },
+    [navigate, location.pathname, location.search, onTreeRoute],
+  );
+  const openView = useCallback(
+    (s: SavedView) => {
+      prevX.current = null;
+      setActiveId(s.id);
+      setView(s.view);
+      setSelected(s.view.center);
+      setQuick(null);
+      setScrollKey((k) => k + 1);
+      syncUrl(`/tree/views/${encodeURIComponent(s.id)}`);
+    },
+    [syncUrl],
+  );
   useEffect(() => {
     if (initialised.current || saved.isLoading || home.isLoading) return;
     initialised.current = true;
-    const person = params.get('person'), viewId = params.get('view');
-    const fromUrl = viewId ? saved.views.find((s) => s.id === viewId) : undefined;
-    if (person) setPendingStart({ id: person, announce: false });
+    handledKey.current = locKey(loc);
+    const fromUrl = loc.view ? saved.views.find((s) => s.id === loc.view) : undefined;
+    if (loc.person) setPendingStart({ id: loc.person, announce: false });
     else if (fromUrl) openView(fromUrl);
     // Nobody selected: open on the tree's central person (the "you" anchor, or
     // the archive's first person: the GEDCOM home person). Saved views stay in the panel.
     else if (home.homeId) setPendingStart({ id: home.homeId, announce: false });
     setInitDone(true);
-  }, [saved.isLoading, saved.views, home.isLoading, home.homeId, params, openView]);
+  }, [saved.isLoading, saved.views, home.isLoading, home.homeId, loc, openView]);
 
   // A start that waits for the person's relatives to load (search jump, ?person=).
   useEffect(() => {
@@ -121,7 +166,8 @@ export function TreeExplorer() {
     if (pendingStart.announce) setToast({ text: `Started from ${displayName(ix.byId[id])}` });
     setPendingStart(null);
     setScrollKey((k) => k + 1);
-  }, [pendingStart, data.complete, data.missing, ix]);
+    syncUrl(`/tree/${encodeURIComponent(id)}`);
+  }, [pendingStart, data.complete, data.missing, ix, syncUrl]);
 
   /* ---------- layout ---------- */
   const ready = !!view && !!ix.byId[view.center];
@@ -245,6 +291,8 @@ export function TreeExplorer() {
   const center = (id: string) => {
     setQuick(null);
     setSelected(id);
+    // An open saved view keeps its own URL; an unsaved view follows its center.
+    if (!activeId) syncUrl(`/tree/${encodeURIComponent(id)}`);
     setView((v) => (v ? { ...v, center: id, visible: v.visible.includes(id) ? v.visible : [...v.visible, id] } : v));
     setTimeout(() => scrollToPerson(id), 30);
   };
@@ -256,6 +304,25 @@ export function TreeExplorer() {
     }
     setPendingStart({ id, announce: true });
   };
+  // The URL changed after opening (the shell's global search, a link, back/forward):
+  // jump to that person or open that view, as the spec's `jumpRequest` does.
+  useEffect(() => {
+    if (!initialised.current || !onTreeRoute) return;
+    const key = locKey(loc);
+    if (!key || key === handledKey.current) return;
+    if (loc.view) {
+      const sv = saved.views.find((s) => s.id === loc.view);
+      if (!sv) return; // wait for saved views to load
+      handledKey.current = key;
+      if (sv.id !== activeId) openView(sv);
+      return;
+    }
+    if (loc.person) {
+      handledKey.current = key;
+      if (view?.center !== loc.person || activeId) jumpTo(loc.person);
+    }
+    // Deliberately keyed on the URL only: state read inside is current at that moment.
+  }, [loc, onTreeRoute, saved.views]);
   const resetLayout = () => {
     prevX.current = null;
     setView((v) => (v ? { ...v, pinned: {} } : v));
@@ -276,6 +343,7 @@ export function TreeExplorer() {
       {
         onSuccess: (s) => {
           setActiveId(s.id);
+          syncUrl(`/tree/views/${encodeURIComponent(s.id)}`);
           setNaming(null);
           setToast({ text: `Saved "${s.name}"` });
         },
@@ -286,7 +354,10 @@ export function TreeExplorer() {
   const removeView = (id: string) => {
     saved.remove.mutate(id, {
       onSuccess: () => {
-        if (id === activeId) setActiveId(null);
+        if (id === activeId) {
+          setActiveId(null);
+          if (view) syncUrl(`/tree/${encodeURIComponent(view.center)}`);
+        }
       },
       onError: fail('remove the view'),
     });
@@ -436,7 +507,7 @@ export function TreeExplorer() {
 
   return (
     <div
-      className="x4-shell"
+      className={'x4-shell' + (embedded ? ' is-embedded' : '')}
       ref={shellRef}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -446,11 +517,15 @@ export function TreeExplorer() {
       }}
     >
       <header className="x4-top">
-        <Link className="x4-brand" to="/">
-          <img src={logoUrl} alt="" width="26" height="26" />
-          <span>Rootline</span>
-        </Link>
-        <span className="x4-divider" />
+        {!embedded && (
+          <>
+            <Link className="x4-brand" to="/">
+              <img src={logoUrl} alt="" width="26" height="26" />
+              <span>Rootline</span>
+            </Link>
+            <span className="x4-divider" />
+          </>
+        )}
         <div className="x4-title">
           <span className="x4-title-l">{active ? 'Saved view' : 'Unsaved view'}</span>
           <span className="x4-title-n">
@@ -462,7 +537,7 @@ export function TreeExplorer() {
             )}
           </span>
         </div>
-        <TreeSearch people={searchable} onPick={jumpTo} />
+        {!embedded && <TreeSearch people={searchable} onPick={jumpTo} />}
         <div className="x4-top-r">
           {active && dirty && (
             <Button variant="tonal" size="sm" icon="save" onClick={updateActive} disabled={saved.update.isPending}>

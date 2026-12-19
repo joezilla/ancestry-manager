@@ -1,7 +1,7 @@
 /**
  * Tree explorer v4 — reveal handle, quick view card, search and animated
  * positions. Ports of `Handle4`, `QuickView4`, `Search4` and `useV4Animated`
- * from design/ui_kits/web/TreeExplorer-v4.jsx (same markup and class names).
+ * from docs/design/rootline-app/TreeExplorer-v4.jsx (same markup and class names).
  *
  * Differences from the prototype, all forced by real data:
  *   - QuickView's "Open profile" links to the app's person page.
@@ -25,7 +25,7 @@ import {
   type View,
 } from './model';
 import type { Positions } from './layout';
-import { Button, IconButton } from './primitives';
+import { Button, IconButton } from '../../ui-kit/primitives';
 
 /* ------------------------------------------------------------
    ANIMATED POSITIONS: cards and lines move together; new cards grow

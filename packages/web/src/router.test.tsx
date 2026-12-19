@@ -192,10 +192,19 @@ describe('router', () => {
     expect(screen.getByText('/this/path/does/not/exist')).toBeDefined();
   });
 
-  it('resolves / → RecentEdits dashboard (Story 2.7: h1 "Dashboard" + h2 "Recent Edits")', () => {
+  it('redirects / to /tree inside the app shell (the Dashboard was retired with the shell)', () => {
     renderAt('/');
-    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeDefined();
-    expect(screen.getByRole('heading', { level: 2, name: 'Recent Edits' })).toBeDefined();
+    expect(screen.getByRole('tab', { name: /Tree/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Tree' })).toBeDefined();
+  });
+
+  it.each([
+    ['/timeline', 'Timeline'],
+    ['/places', 'Places and migration'],
+    ['/collaborators', 'Collaborators'],
+  ])('resolves %s → placeholder page "%s"', (path, heading) => {
+    renderAt(path);
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeDefined();
   });
 
   it('resolves /inbox → InboxView (Story 6.1: h1 "Inbox" + drop zone region)', () => {
@@ -261,11 +270,13 @@ describe('router', () => {
     await screen.findByRole('heading', { level: 1, name: /Search results for/ });
   });
 
-  it('renders the global search bar in the topbar at / (Story 8.1 AC18)', () => {
-    renderAt('/');
-    // GlobalSearchBar uses MUI TextField with type=search and aria-label=search,
-    // which combine to expose `role="searchbox"`.
-    expect(screen.getByRole('searchbox')).toBeDefined();
+  it('renders the shell header with section tabs and global search on every page', () => {
+    renderAt('/people');
+    expect(screen.getByRole('tablist', { name: 'Sections' })).toBeDefined();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Tree'), expect.stringContaining('Collaborators')]),
+    );
+    expect(screen.getByRole('combobox', { name: 'Search people and sources' })).toBeDefined();
   });
 
   it('resolves /categories → CategoriesIndexView (Story 8.3: h1 "Categories")', async () => {

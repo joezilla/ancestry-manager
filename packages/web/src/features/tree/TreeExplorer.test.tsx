@@ -88,7 +88,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: '/tree', element: <TreeExplorer /> }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
+  const router = createMemoryRouter([{ path: '/tree/*', element: <TreeExplorer /> }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
   render(
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
