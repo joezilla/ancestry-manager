@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import { rootlineTheme as theme } from '../../theme/rootlineTheme';
-import { EvidencePeek } from './EvidencePeek';
+import { MemoryRouter } from 'react-router';
+import { EvidencePeek, evidenceHref } from './EvidencePeek';
 
 vi.mock('../../api/entities', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/entities')>();
@@ -20,7 +21,9 @@ function renderWith(ui: React.ReactElement) {
   });
   return render(
     <ThemeProvider theme={theme}>
-      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
     </ThemeProvider>,
   );
 }
@@ -127,5 +130,45 @@ describe('EvidencePeek', () => {
     await waitFor(() => screen.getByTestId('evidence-peek'));
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     expect(onDismiss).toHaveBeenCalled();
+  });
+
+  it('opens beside the hovered pill and links to the evidence', async () => {
+    (getSourceById as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: {
+        frontmatter: {
+          id: 'S-01HX5K3J9P0E2VKQ8M2NWNZA0X',
+          type: 'source',
+          title: 'Parish register, Skibbereen',
+          evidence: [
+            {
+              id: 'EV-01HY5K3J9P0E2VKQ8M2NWNZA0X',
+              statement: 'Margaret O’Sullivan, born 14 March 1894 in Skibbereen.',
+              surety: 'high',
+              created: '2026-01-01T00:00:00Z',
+              created_by: { kind: 'human' },
+            },
+          ],
+        },
+        body: '',
+      },
+      requestId: 'req-test',
+    });
+    const pill = document.createElement('button');
+    document.body.appendChild(pill);
+    const enter = vi.fn();
+    const leave = vi.fn();
+    renderWith(<EvidencePeek refId={REF} anchorEl={pill} onDismiss={() => {}} onPointerEnter={enter} onPointerLeave={leave} />);
+    const card = await screen.findByTestId('evidence-peek');
+    // Anchored: inside a Popper, not fixed to the top-right of the window.
+    expect(screen.getByTestId('evidence-peek-popper')).toContainElement(card);
+    expect(getComputedStyle(card).position).not.toBe('fixed');
+    const open = screen.getByTestId('evidence-peek-open');
+    expect(open.getAttribute('href')).toBe(evidenceHref(REF));
+    expect(evidenceHref(REF)).toBe(`/sources/${REF.split('#')[0]}#${REF.split('#')[1]}`);
+    fireEvent.pointerEnter(card);
+    fireEvent.pointerLeave(card);
+    expect(enter).toHaveBeenCalled();
+    expect(leave).toHaveBeenCalled();
+    pill.remove();
   });
 });

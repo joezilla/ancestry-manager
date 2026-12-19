@@ -29,7 +29,7 @@ import type { Conclusion, DateValue } from './types';
 
 export interface TimelineV2Props {
   conclusions: Conclusion[] | undefined;
-  onHoverCitation: (refId: string | null) => void;
+  onHoverCitation: (refId: string | null, anchor?: HTMLElement) => void;
 }
 
 interface FactGroup {
@@ -129,7 +129,7 @@ export function TimelineV2({ conclusions, onHoverCitation }: TimelineV2Props) {
 interface TimelineRowProps {
   group: FactGroup;
   bornDV: DateValue | null;
-  onHoverCitation: (refId: string | null) => void;
+  onHoverCitation: (refId: string | null, anchor?: HTMLElement) => void;
 }
 
 function TimelineRow({ group, bornDV, onHoverCitation }: TimelineRowProps) {

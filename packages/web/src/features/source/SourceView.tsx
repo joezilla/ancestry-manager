@@ -13,6 +13,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import { useParams, useSearchParams } from 'react-router';
 import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
+import { SourceEvidenceList } from './SourceEvidenceList';
 import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
 import { mergeScanRegions, regionsForScan, useSourceScans } from './source-scans';
@@ -106,6 +107,7 @@ export function SourceView() {
               <SourceImageWithAnnotation source={source!} />
             </Box>
           )}
+          {source && <SourceEvidenceList evidence={source.evidence ?? []} />}
         </Box>
         <Box>
           {isLoading ? (

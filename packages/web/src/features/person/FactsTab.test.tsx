@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
@@ -72,5 +72,37 @@ describe('FactsTab', () => {
     expect(screen.getByTestId('timeline-v2-empty')).toBeInTheDocument();
     // Header still shows "0 facts".
     expect(screen.getByText('0 facts')).toBeInTheDocument();
+  });
+
+  describe('evidence peek hover', () => {
+    const REF = 'S-01HX5K3J9P0E2VKQ8M2NWNZA0X#EV-01HY5K3J9P0E2VKQ8M2NWNZA0X';
+    afterEach(() => vi.useRealTimers());
+
+    it('stays open while the pointer moves onto it, and closes after leaving it', async () => {
+      vi.useFakeTimers();
+      globalThis.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch; // keep loading
+      renderWith(
+        <FactsTab
+          person={person({
+            conclusions: [{ id: 'b', fact: 'birth', surety: 'medium', value: ex('1872'), evidence_refs: [REF] } as Conclusion],
+          })}
+          isLoading={false}
+        />,
+      );
+      const pill = screen.getByTestId(`citation-pill-${REF}`);
+      fireEvent.mouseEnter(pill);
+      const peek = screen.getByTestId('evidence-peek-loading');
+      expect(screen.getByTestId('evidence-peek-popper')).toBeInTheDocument();
+
+      // Pill → peek: the pill's 200 ms grace expires while over the peek.
+      fireEvent.mouseLeave(pill);
+      fireEvent.pointerEnter(peek);
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByTestId('evidence-peek-loading')).toBeInTheDocument();
+
+      fireEvent.pointerLeave(peek);
+      act(() => vi.advanceTimersByTime(250));
+      expect(screen.queryByTestId('evidence-peek-loading')).not.toBeInTheDocument();
+    });
   });
 });
