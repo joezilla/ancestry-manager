@@ -1532,6 +1532,8 @@ So that Claude Desktop's remote-MCP configuration can connect to a Dockerized in
 **And** an MCP client can connect using the documented URL (e.g., `http://localhost:3000/mcp`) and call all tools
 **And** documentation explains how to configure Claude Desktop's remote-MCP config to point at the Dockerized instance
 
+*Implemented 2026-12-19, ahead of the rest of Epic 11, for Claude Code over HTTP (not yet Docker-specific).* Delivered: `MCP_TRANSPORT=streamable-http|both`, stateless Streamable HTTP at `/mcp`; opt-in network bind (`HOST`) that requires `MCP_HTTP_TOKEN` and keeps the REST API and web app local-only; Host-header DNS-rebinding guard without a token. Docs: `docs/operating/mcp-over-http.md` (Claude Code and Claude Desktop). The Docker wiring itself stays with Stories 11.3/11.5.
+
 ### Story 11.5: Publish Docker Image to GitHub Container Registry + Write Operating Procedures
 
 As the user (and OSS community),
