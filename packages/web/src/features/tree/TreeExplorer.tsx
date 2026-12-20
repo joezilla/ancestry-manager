@@ -27,7 +27,6 @@ import {
   chosenLink,
   displayName,
   displayYears,
-  initials,
   newSince,
   prune,
   relatives,
@@ -37,7 +36,7 @@ import {
   type View,
 } from './model';
 import { edges as buildEdges, layout, sides as handleSides, V4, type Positions } from './layout';
-import { Handle, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
+import { Handle, PersonAvatar, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
 import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 
@@ -679,7 +678,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                         onKeyDown={(e) => onCardKey(e, id)}
                         aria-label={`${displayName(p)}, ${displayYears(p)}${id === view.center ? ', center' : ''}`}
                       >
-                        <span className={`x4-av x4-av-${av}`}>{initials(p)}</span>
+                        <PersonAvatar p={p} variant={av} />
                         <span className="x4-card-t">
                           <span className="x4-card-g">{p.unknown ? 'Unknown' : p.given}</span>
                           <span className="x4-card-s">{p.unknown ? 'partner' : p.surname}</span>

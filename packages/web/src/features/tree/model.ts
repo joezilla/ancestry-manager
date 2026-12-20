@@ -36,6 +36,8 @@ export interface TreePerson {
   unknown?: boolean;
   /** ISO timestamp the record was created; drives "new since saved". */
   added?: string;
+  /** Profile photo path (data-repo relative), served by /api/attachment. */
+  portrait?: string;
 }
 export interface TreeUnion {
   id: string;

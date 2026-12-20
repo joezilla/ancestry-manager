@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { searchEntities } from '../../api/search';
+import { getAttachmentUrl } from '../../api/entities';
 import {
   chosenLink,
   displayName,
@@ -31,6 +32,21 @@ import { Button, IconButton } from '../../ui-kit/primitives';
    ANIMATED POSITIONS: cards and lines move together; new cards grow
    out of the card they came from. Snaps when reduced motion is on.
    ------------------------------------------------------------ */
+/**
+ * A person's avatar: their profile photo when one exists, else initials.
+ * A photo that fails to load falls back to initials.
+ */
+export function PersonAvatar({ p, variant, large = false }: { p: TreePerson; variant: string; large?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const photo = p.portrait && !failed ? getAttachmentUrl(p.portrait) : null;
+  const cls = `x4-av${large ? ' x4-av-lg' : ''} x4-av-${variant}${photo ? ' x4-av-photo' : ''}`;
+  return (
+    <span className={cls} data-testid={photo ? 'tree-avatar-photo' : undefined}>
+      {photo ? <img src={photo} alt="" draggable={false} onError={() => setFailed(true)} /> : initials(p)}
+    </span>
+  );
+}
+
 export const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -208,7 +224,7 @@ export function QuickView({ ix, view, id, at, shellRef, isCenter, onClose, onCen
       }}
     >
       <div className="x4-q-head">
-        <span className={`x4-av x4-av-lg x4-av-${av}`}>{initials(p)}</span>
+        <PersonAvatar p={p} variant={av} large />
         <div className="x4-q-name">
           <div className="x4-q-g">{p.unknown ? 'Unknown' : p.given}</div>
           <div className="x4-q-s">{p.unknown ? 'partner' : p.surname}</div>

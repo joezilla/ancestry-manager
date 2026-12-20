@@ -43,6 +43,8 @@ export interface TreePersonOut {
   birthPlace?: string;
   deathPlace?: string;
   added?: string;
+  /** Profile photo: data-repo-relative image path (served by /api/attachment). */
+  portrait?: string;
 }
 export interface TreeUnionOut {
   id: string;
@@ -71,6 +73,9 @@ export interface PersonFm {
   created?: unknown;
   conclusions?: unknown;
   relations?: unknown;
+  /** Legacy portrait: a basename under attachments/img/. */
+  portrait_attachment_id?: unknown;
+  attachments?: unknown;
 }
 
 interface RelationLike {
@@ -88,6 +93,28 @@ export interface DeriveLookups {
   hints: (personId: string) => number;
   /** Current year, for the "probably still living" heuristic. */
   currentYear: number;
+  /** Person id -> resolved profile photo path, if any (see portraitCandidates). */
+  portrait?: (personId: string) => string | undefined;
+}
+
+const SAFE_BASENAME = /^[A-Za-z0-9._-]+\.[A-Za-z0-9]+$/;
+
+/**
+ * Where a person's profile photo may be, in the order the person page header
+ * uses: the explicitly set portrait (legacy basename under attachments/img/),
+ * then Attachments bound with role 'portrait'. The route resolves the
+ * attachment ids to file paths (they need a file read).
+ */
+export function portraitCandidates(fm: PersonFm): { legacyPath?: string; attachmentIds: string[] } {
+  const legacy = fm.portrait_attachment_id;
+  const legacyPath =
+    typeof legacy === 'string' && SAFE_BASENAME.test(legacy) ? `attachments/img/${legacy}` : undefined;
+  const attachmentIds = Array.isArray(fm.attachments)
+    ? (fm.attachments as Array<{ attachment_id?: unknown; role?: unknown }>)
+        .filter((a) => a && a.role === 'portrait' && typeof a.attachment_id === 'string')
+        .map((a) => a.attachment_id as string)
+    : [];
+  return { ...(legacyPath ? { legacyPath } : {}), attachmentIds };
 }
 
 const PEDIGREE_RANK: Record<Pedigree, number> = { birth: 0, adoptive: 1, candidate: 2 };
@@ -341,6 +368,7 @@ export function toTreePerson(fm: PersonFm, lookups: DeriveLookups): TreePersonOu
     ...(birthPlace ? { birthPlace } : {}),
     ...(deathPlace ? { deathPlace } : {}),
     ...(typeof fm.created === 'string' ? { added: fm.created } : {}),
+    ...(lookups.portrait?.(fm.id) ? { portrait: lookups.portrait(fm.id)! } : {}),
   };
 }
 

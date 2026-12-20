@@ -7,6 +7,7 @@ import {
   collectPartnerPairs,
   splitDisplayName,
   toTreePerson,
+  portraitCandidates,
   unionIdFor,
   linkIdFor,
   type DeriveLookups,
@@ -234,3 +235,29 @@ describe('deriveGraph', () => {
     expect(g.unions).toEqual([]);
   });
 });
+
+describe('portraits', () => {
+  it('prefers the set portrait, then portrait attachments; ignores other roles and unsafe names', () => {
+    expect(portraitCandidates({ id: DAD, portrait_attachment_id: 'ABC-otto.jpg', attachments: [{ attachment_id: 'AT-1', role: 'portrait' }] })).toEqual({
+      legacyPath: 'attachments/img/ABC-otto.jpg',
+      attachmentIds: ['AT-1'],
+    });
+    expect(
+      portraitCandidates({
+        id: DAD,
+        attachments: [
+          { attachment_id: 'AT-2', role: 'supporting_scan' },
+          { attachment_id: 'AT-3', role: 'portrait' },
+        ],
+      }),
+    ).toEqual({ attachmentIds: ['AT-3'] });
+    expect(portraitCandidates({ id: DAD, portrait_attachment_id: '../secret.jpg' })).toEqual({ attachmentIds: [] });
+  });
+
+  it('toTreePerson carries the resolved portrait', () => {
+    const withPhoto = { ...lookups, portrait: (id: string) => (id === DAD ? 'attachments/img/otto.jpg' : undefined) };
+    expect(toTreePerson({ id: DAD, display_name: 'Reppot, Otto' }, withPhoto).portrait).toBe('attachments/img/otto.jpg');
+    expect(toTreePerson({ id: MUM, display_name: 'Reppot, Maria' }, withPhoto).portrait).toBeUndefined();
+  });
+});
+

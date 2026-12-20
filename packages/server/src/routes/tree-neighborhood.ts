@@ -21,11 +21,11 @@
  */
 import { stat, readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { entityFilePath, getEntityRow, parseFrontmatter } from '@ancestry-manager/core';
+import { entityFilePath, getEntityRow, parseFrontmatter, readEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { deriveGraph, directNeighbours, type PersonFm, type TreeGraphOut } from '../tree/derive.js';
+import { deriveGraph, directNeighbours, portraitCandidates, type PersonFm, type TreeGraphOut } from '../tree/derive.js';
 
 export const TREE_NEIGHBORHOOD_MAX_IDS = 2000;
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -90,6 +90,50 @@ async function loadAll(
   }
 }
 
+/**
+ * Attachment id -> image path (null when not an image or unreadable).
+ * Attachments are immutable after upload, so the answer can be kept.
+ */
+const attachmentImagePath = new Map<string, string | null>();
+
+async function imagePathOf(ctx: ServerContext, attachmentId: string): Promise<string | null> {
+  if (attachmentImagePath.has(attachmentId)) return attachmentImagePath.get(attachmentId)!;
+  let path: string | null = null;
+  try {
+    const fm = (await readEntity(ctx.dataRepoRoot, 'attachment', attachmentId)).frontmatter as {
+      kind?: unknown;
+      local_path?: unknown;
+    };
+    if (fm.kind === 'img' && typeof fm.local_path === 'string') path = fm.local_path;
+  } catch {
+    path = null;
+  }
+  attachmentImagePath.set(attachmentId, path);
+  return path;
+}
+
+/** Person id -> profile photo path, for the people in the view. */
+async function resolvePortraits(ctx: ServerContext, files: Map<string, PersonFm>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await Promise.all(
+    [...files.values()].map(async (fm) => {
+      const { legacyPath, attachmentIds } = portraitCandidates(fm);
+      if (legacyPath) {
+        out.set(fm.id, legacyPath);
+        return;
+      }
+      for (const id of attachmentIds) {
+        const p = await imagePathOf(ctx, id);
+        if (p) {
+          out.set(fm.id, p);
+          return;
+        }
+      }
+    }),
+  );
+  return out;
+}
+
 export async function buildNeighborhood(
   ctx: ServerContext,
   ids: string[],
@@ -150,8 +194,10 @@ export async function buildNeighborhood(
     .all()) {
     hintCounts.set(row.target_entity, row.n);
   }
+  const portraits = await resolvePortraits(ctx, files);
   const placeNames = new Map<string, string | undefined>();
   const graph = deriveGraph(files, {
+    portrait: (id) => portraits.get(id),
     placeName: (id) => {
       if (!placeNames.has(id)) placeNames.set(id, getEntityRow(ctx.index, id)?.display_name ?? undefined);
       return placeNames.get(id);
