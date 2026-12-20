@@ -1,4 +1,5 @@
-import { Box, Card, Typography } from '@mui/material';
+import { Box, ButtonBase, Card, Typography } from '@mui/material';
+import { useState } from 'react';
 import { Icon, PlacePill, SuretyBadge, formatPreciseDate } from '../../ui';
 import { extractYear } from './extract-year';
 import { MARKER_COLOR, MARKER_ICON, markerTone } from './conclusion-helpers';
@@ -173,9 +174,7 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
       {/* Surety + citations */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, flexWrap: 'wrap' }}>
         <SuretyBadge surety={conclusion.surety} size="small" />
-        {(conclusion.evidence_refs ?? []).map((ref) => (
-          <CitationPill key={ref} refId={ref} onHover={onHoverCitation} />
-        ))}
+        <FactCitations refs={conclusion.evidence_refs ?? []} onHover={onHoverCitation} />
       </Box>
     </Card>
   );
@@ -187,4 +186,44 @@ function valueFallback(value: Conclusion['value']): string {
   if (typeof value === 'string') return value;
   if (value === null || value === undefined) return '—';
   return '—';
+}
+
+/** Citations shown before "+N more" (source titles are long; keep cards calm). */
+const CITATIONS_SHOWN = 2;
+
+function FactCitations({
+  refs,
+  onHover,
+}: {
+  refs: readonly string[];
+  onHover: (refId: string | null, anchor?: HTMLElement) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? refs : refs.slice(0, CITATIONS_SHOWN);
+  const hidden = refs.length - shown.length;
+  return (
+    <>
+      {shown.map((ref) => (
+        <CitationPill key={ref} refId={ref} onHover={onHover} />
+      ))}
+      {hidden > 0 && (
+        <ButtonBase
+          onClick={() => setAll(true)}
+          data-testid="fact-citations-more"
+          sx={{
+            px: 1,
+            py: 0.25,
+            borderRadius: 999,
+            fontSize: 'var(--text-label)',
+            fontFamily: 'var(--font-sans)',
+            color: 'var(--accent)',
+            '&:hover': { backgroundColor: 'var(--neutral-94)' },
+            '&:focus-visible': { outline: 'none', boxShadow: 'var(--ring)' },
+          }}
+        >
+          +{hidden} more
+        </ButtonBase>
+      )}
+    </>
+  );
 }

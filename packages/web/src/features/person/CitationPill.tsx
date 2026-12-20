@@ -1,11 +1,17 @@
 import { Box } from '@mui/material';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { Link as RouterLink } from 'react-router';
+import { Icon } from '../../ui';
+import { useEvidenceRefs } from './use-evidence-refs';
+import { evidenceHref } from './evidence-href';
 import type React from 'react';
 
 /**
- * Story 12.2 — `<CitationPill>`.
- *
- * Hoverable mono chip rendering a truncated `S-…#EV-…[#REG-…]` ref.
+ * Story 12.2 — `<CitationPill>`, redesigned as a source chip: a document
+ * icon and the cited source's title (truncated, full title on hover), so it
+ * reads as "this fact is backed by that record" rather than an opaque id.
+ * Clicking opens the evidence on its source page; the hover peek is kept.
+ * While the source loads it says so; if it can't load, the truncated id.
  * On mouseenter / focus: calls `onHover(refId)`.
  * On mouseleave / blur: schedules a 200ms grace timeout, then calls
  * `onHover(null)`. The grace lets users move the cursor from a pill
@@ -48,6 +54,14 @@ export function truncateRef(refId: string): string {
 
 export function CitationPill({ refId, onHover }: CitationPillProps) {
   const hideTimeoutRef = useRef<number | null>(null);
+  // The source's title names the citation (the hover peek loads the same
+  // query, so this costs nothing extra once either has fetched it).
+  const refs = useMemo(() => [refId], [refId]);
+  const resolved = useEvidenceRefs(refs)[0];
+  const title =
+    resolved?.source?.frontmatter.title?.trim() || resolved?.source?.frontmatter.display_name?.trim() || null;
+  const loading = !title && resolved?.error == null && resolved?.source == null;
+  const label = title ? chipTitle(title) : loading ? 'Loading source…' : truncateRef(refId);
 
   // Clear any pending timeout on unmount so we don't fire onHover(null)
   // on a parent that's already torn down.
@@ -77,12 +91,12 @@ export function CitationPill({ refId, onHover }: CitationPillProps) {
 
   return (
     <Box
-      component="button"
-      type="button"
+      component={RouterLink}
+      to={evidenceHref(refId)}
       data-testid={`citation-pill-${refId}`}
       data-ref-id={refId}
-      tabIndex={0}
-      aria-label={`Citation: ${refId}`}
+      aria-label={`Evidence from ${title ?? 'source'} (${refId}). Opens the evidence.`}
+      title={title ?? refId}
       onMouseEnter={(e: React.MouseEvent<HTMLElement>) => {
         cancelPendingHide();
         onHover(refId, e.currentTarget);
@@ -96,25 +110,52 @@ export function CitationPill({ refId, onHover }: CitationPillProps) {
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
-        px: 1,
+        gap: 0.5,
+        maxWidth: 340,
+        pl: 0.75,
+        pr: 1,
         py: 0.25,
         borderRadius: 999,
         backgroundColor: 'var(--neutral-94)',
-        color: 'var(--fg-2)',
-        fontFamily: 'var(--font-mono)',
-        fontSize: 'var(--text-overline)',
-        border: 'none',
+        color: 'var(--fg-1)',
+        fontFamily: 'var(--font-sans)',
+        fontSize: 'var(--text-label)',
+        lineHeight: 1.5,
+        textDecoration: 'none',
         cursor: 'pointer',
-        '&:hover': {
-          backgroundColor: 'var(--neutral-90)',
-        },
-        '&:focus-visible': {
-          outline: 'none',
-          boxShadow: 'var(--ring)',
-        },
+        '& .material-symbols-rounded': { fontSize: 15, color: 'var(--accent)', flex: 'none' },
+        '&:hover': { backgroundColor: 'var(--neutral-90)', color: 'var(--primary-30)' },
+        '&:focus-visible': { outline: 'none', boxShadow: 'var(--ring)' },
       }}
     >
-      {truncateRef(refId)}
+      <Icon name="description" aria-hidden />
+      <Box
+        component="span"
+        sx={{
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          ...(title ? {} : { fontFamily: loading ? 'var(--font-sans)' : 'var(--font-mono)', color: 'var(--fg-3)' }),
+        }}
+      >
+        {label}
+      </Box>
     </Box>
   );
 }
+
+/**
+ * A shorter label for a source chip: archive-code brackets with no digits,
+ * like "(A, AB)" or "(L)", are dropped so the part that says what the record
+ * is ("…, burials") survives the truncation. Dated brackets ("(1688–1778)")
+ * stay. The full title is the tooltip.
+ */
+export function chipTitle(title: string): string {
+  return title
+    .replace(/\s*\([^()\d]*\)/g, '')
+    .replace(/\s+,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+

@@ -78,6 +78,16 @@ describe('FactCard', () => {
     expect(screen.getByTestId('fact-card-CO-AI').getAttribute('data-ai-staged')).toBe('true');
   });
 
+  it('shows two citations, then "+N more" which reveals the rest', () => {
+    const refs = [1, 2, 3, 4].map((n) => `S-AAAA000000000000000000000${n}#EV-AAAA000000000000000000000${n}`);
+    const conclusion = { id: 'CO-9', fact: 'birth', value: ex('1872'), surety: 'medium', evidence_refs: refs } as Conclusion;
+    renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+    expect(screen.getAllByTestId(/^citation-pill-/)).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('fact-citations-more'));
+    expect(screen.getAllByTestId(/^citation-pill-/)).toHaveLength(4);
+    expect(screen.queryByTestId('fact-citations-more')).toBeNull();
+  });
+
   it('renders one CitationPill per evidence_ref and forwards hover callback', () => {
     const onHover = vi.fn();
     const conclusion = {

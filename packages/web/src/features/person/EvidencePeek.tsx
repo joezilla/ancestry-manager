@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Icon } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';
 import { truncateRef } from './CitationPill';
+import { evidenceHref } from './evidence-href';
 import { useEvidenceImage } from '../source/use-evidence-image';
 
 /**
@@ -41,11 +42,7 @@ export interface EvidencePeekProps {
   onPointerLeave?: () => void;
 }
 
-/** Link to the Evidence on its Source page: `/sources/S-…#EV-…`. */
-export function evidenceHref(refId: string): string {
-  const [sourceId, evidenceId] = refId.split('#');
-  return `/sources/${sourceId}${evidenceId ? `#${evidenceId}` : ''}`;
-}
+export { evidenceHref } from './evidence-href';
 
 const PEEK_WIDTH = 360;
 const THUMB_H = 180;
