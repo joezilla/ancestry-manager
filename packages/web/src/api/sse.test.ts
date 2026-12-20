@@ -222,3 +222,35 @@ describe('Story 7.6 — connectStagedWritesStream', () => {
     handle.close();
   });
 });
+
+describe('Story 21.3 — changed events and reconnect', () => {
+  it('delivers changed events and calls onReconnect only after a drop', () => {
+    vi.useFakeTimers();
+    const { Ctor, instances } = makeFakeEventSourceCtor();
+    const onReconnect = vi.fn();
+    const { onEvent } = openStream(Ctor, { onReconnect, backoffMs: () => 10 });
+    const first = instances[0] as unknown as { onopen?: () => void } & FakeEventSource;
+    first.onopen?.();
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    const changed = {
+      type: 'changed',
+      at: '2026-12-20T10:00:00.000Z',
+      request_id: '01KS0000000000000000000001',
+      operation: 'approve',
+      actor: { kind: 'human', label: 'you' },
+      entities: [{ type: 'person', id: 'P-01KS0000000000000000000002', op: 'upsert' }],
+      staged: [],
+    };
+    first.dispatch('changed', changed);
+    expect(onEvent).toHaveBeenCalledWith(changed);
+
+    first.failHard();
+    vi.advanceTimersByTime(20);
+    const second = instances[1] as unknown as { onopen?: () => void };
+    second.onopen?.();
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+

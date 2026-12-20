@@ -10,6 +10,7 @@
  * then only hidden, so switching tabs keeps its view, scroll and open dialogs.
  * Every other route renders in the body through <Outlet>.
  */
+import { LiveChangeNotice } from '../live/LiveChangeNotice';
 import '@rootline/shell-css';
 import '../ui-kit/kit.css';
 import './shell-app.css';
@@ -54,12 +55,15 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
   { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
 ];
 
-/** Items waiting in the review queue (the bell's badge). Refreshes every minute. */
+/**
+ * Items waiting in the review queue (the bell's badge). Live updates refresh
+ * it as proposals arrive (Story 21.3); the 5-minute poll is only a fallback.
+ */
 function useReviewCount(): number | null {
   const q = useQuery({
     queryKey: ['review-queue', 'proposed-count'],
     queryFn: async () => (await listStagedWrites({ status: ['proposed'], limit: 1 })).data.total,
-    refetchInterval: 60_000,
+    refetchInterval: 5 * 60_000,
     staleTime: 30_000,
   });
   return typeof q.data === 'number' ? q.data : null;
@@ -230,6 +234,7 @@ export function RootlineShell() {
             )}
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet />
+              <LiveChangeNotice />
             </ErrorBoundary>
           </section>
         )}

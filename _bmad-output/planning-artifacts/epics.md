@@ -2081,3 +2081,27 @@ As an AI peer on a remote MCP connection, I want to upload a file through MCP, s
 
 As a researcher, I want evidence to cite the scans it was read from, and regions to say which scan and page they mark.
 **Acceptance Criteria:** optional `attachment_ids` on Evidence (`create_evidence` accepts them; each must be an AT- id attached to the Source or staged in the same batch); optional `attachment_id` + `page` on regions (`update_source_regions` validates them); the image annotator shows only the regions of the scan on screen; tool descriptions explain that a region's `attachment` field is its annotation payload, not a file.
+
+## Epic 21: Live Updates — the UI follows MCP and API writes (v1.0)
+
+Added 2026-12-20. The user asked for the UI to show changes automatically as MCP tools or APIs change the data. Decisions: cover app writes only (no file watcher for hand edits or git pulls); refresh in place plus a subtle notice when someone else changes what's on screen. One server process serves the web API, MCP over HTTP and stdio MCP, so one publish point covers every app write.
+
+### Story 21.1: Commit Signal in Core
+
+As the server, I want one signal after every successful canonical write.
+**Acceptance Criteria:** `onCommitted(dataRepoRoot, listener)`; `withTransaction` notifies after files, index and git succeed with entities written/deleted, staged-write changes, operation, request id and provenance; not on failure or idempotent replay; a throwing listener never fails the write; `TransactionResult.changes`.
+
+### Story 21.2: `changed` Server Event
+
+As the UI, I want a `changed` event on the existing stream for every write.
+**Acceptance Criteria:** hub `ChangedEvent` (ids, operation, actor, staged changes; no content); published for MCP proposals, approvals, bulk approvals, direct HTTP writes, saved views, smart groups, extraction; `update_staged_payload` notifies explicitly; `/api/events` alias.
+
+### Story 21.3: Web Live Stream and Central Invalidation
+
+As the user, I want open pages to refresh when the data behind them changes.
+**Acceptance Criteria:** one app-wide stream (`LiveUpdatesProvider`); `invalidateForChange` maps entity types to query keys reusing feature helpers; bursts coalesced; refetch on reconnect; Review queue shares the stream; the shell's review-count poll becomes a 5-minute fallback.
+
+### Story 21.4: Change Notices
+
+As the user, I want to know when Claude changes what I'm looking at.
+**Acceptance Criteria:** auto-dismissing notice for changes to the record on screen (or new proposals on the Review queue) by another actor; none for this tab's own writes (request id, or a "you" change within seconds of this tab's write) or unrelated records.

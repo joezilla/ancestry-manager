@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
 import { rootlineTheme } from './theme/rootlineTheme';
 import { queryClient } from './api';
 
@@ -27,7 +28,10 @@ createRoot(root).render(
     <ThemeProvider theme={rootlineTheme}>
       <CssBaseline />
       <QueryClientProvider client={queryClient}>
-        <App />
+        {/* Story 21.3 — live updates from the server (MCP / API writes). */}
+        <LiveUpdatesProvider>
+          <App />
+        </LiveUpdatesProvider>
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

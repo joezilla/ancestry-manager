@@ -1,0 +1,77 @@
+import type { QueryClient } from '@tanstack/react-query';
+import type { ChangedEvent } from '../api/sse';
+import { invalidatePersonQueries } from '../features/person/person-query-keys';
+import { invalidateSourceQueries } from '../features/source/source-query-keys';
+import { invalidateArtifactQueries } from '../features/artifact/artifact-query-keys';
+import { invalidatePlaceQueries } from '../features/place/place-query-keys';
+
+/**
+ * Story 21.3 — what to refresh when the server reports a committed write.
+ *
+ * Invalidation only refetches ACTIVE queries (on screen), so broad prefixes
+ * are cheap; anything not on screen is just marked stale. Reuses each
+ * feature's own invalidation helper so the keys stay defined in one place.
+ */
+export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void {
+  const inv = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey });
+  let any = false;
+
+  for (const e of event.entities) {
+    any = true;
+    inv(['entity', e.id]);
+    switch (e.type) {
+      case 'person':
+        invalidatePersonQueries(qc, e.id);
+        inv(['tree', 'neighborhood']);
+        inv(['tree', 'home-person']);
+        break;
+      case 'source':
+        invalidateSourceQueries(qc, e.id);
+        inv(['source', 'detail', e.id]);
+        break;
+      case 'artifact':
+        invalidateArtifactQueries(qc, e.id);
+        break;
+      case 'place':
+        invalidatePlaceQueries(qc, e.id);
+        break;
+      case 'attachment':
+        inv(['attachment', e.id]);
+        inv(['attachment-text', e.id]);
+        break;
+      case 'saved_view':
+        inv(['tree', 'saved-views']);
+        break;
+      case 'smart_group':
+        inv(['smart-groups']);
+        inv(['smart-group-embed']);
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (any) {
+    // Evidence on one record changes another's backlinks; titles change
+    // search results and lists.
+    for (const k of ['person-backlinks', 'source-backlinks', 'artifact-backlinks', 'place-backlinks']) inv([k]);
+    for (const k of ['people-list', 'sources-list', 'artifacts-list', 'places-list']) inv([k]);
+    inv(['search']);
+    inv(['recent-edits']);
+    inv(['categories']);
+  }
+
+  if (event.staged.length > 0) {
+    inv(['review-queue']);
+    inv(['review-queue-spotcheck']);
+    inv(['batch-header-list']);
+    inv(['batch-header-counts']);
+    for (const s of event.staged) {
+      inv(['staged-write', s.request_id]);
+      if (s.target_entity) {
+        inv(['staged-writes', 'by-target', s.target_entity]);
+        inv(['staged-writes', s.target_entity]);
+      }
+    }
+  }
+}

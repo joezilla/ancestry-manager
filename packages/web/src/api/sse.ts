@@ -47,7 +47,22 @@ export type StagedWriteEvent =
       batch_id: string;
       finished_at: string;
       total_writes: number;
-    };
+    }
+  | ChangedEvent;
+
+/**
+ * Story 21.2 — a committed write (proposal, approval, direct edit,
+ * extraction). Mirrors core's ChangedEvent. Ids only, no content.
+ */
+export interface ChangedEvent {
+  type: 'changed';
+  at: string;
+  request_id: string;
+  operation: string;
+  actor: { kind: 'human' | 'agent'; label: string };
+  entities: Array<{ type: string; id: string; op: 'upsert' | 'delete' }>;
+  staged: Array<{ request_id: string; status: string; target_entity: string | null; operation: string | null }>;
+}
 
 export interface StagedWritesStreamOptions {
   onEvent: (event: StagedWriteEvent) => void;
@@ -59,6 +74,11 @@ export interface StagedWritesStreamOptions {
   EventSourceCtor?: typeof EventSource;
   /** Override the URL (default `/api/staged-writes/stream`). */
   url?: string;
+  /**
+   * Story 21.3: called when the stream re-opens after a drop, so callers can
+   * refetch whatever changed while disconnected. Not called on first connect.
+   */
+  onReconnect?: () => void;
 }
 
 /** Stream handle returned by `connectStagedWritesStream`. */
@@ -100,6 +120,7 @@ export function connectStagedWritesStream(
   let closed = false;
   let attempt = 0;
   let currentEs: EventSource | null = null;
+  let hasConnected = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   const dispatchEvent = (rawEvent: MessageEvent): void => {
@@ -126,6 +147,12 @@ export function connectStagedWritesStream(
     es.addEventListener('staged', dispatchEvent as EventListener);
     es.addEventListener('batch_started', dispatchEvent as EventListener);
     es.addEventListener('batch_finished', dispatchEvent as EventListener);
+    es.addEventListener('changed', dispatchEvent as EventListener);
+    es.onopen = () => {
+      if (es !== currentEs || closed) return;
+      if (hasConnected) opts.onReconnect?.();
+      hasConnected = true;
+    };
 
     es.onerror = () => {
       // F14 fix: ignore errors from a stale instance. After a reconnect,

@@ -5,6 +5,7 @@ import {
   type StagedWriteEvent,
   type StagedWritesStreamOptions,
 } from '../../api/sse';
+import { useLiveUpdates } from '../../live/LiveUpdatesProvider';
 
 /**
  * Story 7.6 — Hook that subscribes to `/api/staged-writes/stream` for the
@@ -48,15 +49,12 @@ export function useStagedWritesStream(opts: UseStagedWritesStreamTestOptions = {
   // does not tear down and re-open the SSE stream.
   const optsRef = useRef(opts);
 
+  // Story 21.3: share the app-wide live connection when the provider is
+  // mounted; open a private stream otherwise (tests, isolated renders).
+  const live = useLiveUpdates();
+
   useEffect(() => {
-    const handle = connectStagedWritesStream({
-      ...(optsRef.current.EventSourceCtor !== undefined
-        ? { EventSourceCtor: optsRef.current.EventSourceCtor }
-        : {}),
-      ...(optsRef.current.backoffMs !== undefined
-        ? { backoffMs: optsRef.current.backoffMs }
-        : {}),
-      onEvent: (event: StagedWriteEvent) => {
+    const onEvent = (event: StagedWriteEvent) => {
         switch (event.type) {
           case 'staged':
             void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
@@ -81,10 +79,19 @@ export function useStagedWritesStream(opts: UseStagedWritesStreamTestOptions = {
             void queryClient.invalidateQueries({ queryKey: ['review-queue-spotcheck'] });
             break;
         }
-      },
+    };
+    if (live) return live.subscribe(onEvent);
+    const handle = connectStagedWritesStream({
+      ...(optsRef.current.EventSourceCtor !== undefined
+        ? { EventSourceCtor: optsRef.current.EventSourceCtor }
+        : {}),
+      ...(optsRef.current.backoffMs !== undefined
+        ? { backoffMs: optsRef.current.backoffMs }
+        : {}),
+      onEvent,
     });
     return () => {
       handle.close();
     };
-  }, [queryClient]);
+  }, [queryClient, live]);
 }

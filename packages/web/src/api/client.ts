@@ -159,11 +159,45 @@ async function handleResponse<T>(
   });
 }
 
+// ── Story 21.4 — this tab's own writes ───────────────────────────────
+// Live-update notices ("Claude updated this person") skip changes this tab
+// made itself. Writes are matched by request id, and — because some server
+// operations commit under their own ids (bulk-approval chunks) — by time:
+// a change from "you" shortly after this tab sent a write is treated as its own.
+const OWN_WRITE_TTL_MS = 2 * 60 * 1000;
+const OWN_WRITE_WINDOW_MS = 8 * 1000;
+const ownWriteIds = new Map<string, number>();
+let lastOwnWriteAt = 0;
+
+function recordOwnWrite(requestId: string): void {
+  const now = Date.now();
+  lastOwnWriteAt = now;
+  ownWriteIds.set(requestId, now);
+  for (const [id, t] of ownWriteIds) if (now - t > OWN_WRITE_TTL_MS) ownWriteIds.delete(id);
+}
+
+/** Whether a live change event most likely came from this tab's own write. */
+export function isOwnWrite(requestId: string, actorKind: 'human' | 'agent'): boolean {
+  const t = ownWriteIds.get(requestId);
+  if (t !== undefined && Date.now() - t <= OWN_WRITE_TTL_MS) return true;
+  return actorKind === 'human' && Date.now() - lastOwnWriteAt <= OWN_WRITE_WINDOW_MS;
+}
+
+/** Test hooks. */
+export function __recordOwnWrite(requestId: string): void {
+  recordOwnWrite(requestId);
+}
+export function __resetOwnWrites(): void {
+  ownWriteIds.clear();
+  lastOwnWriteAt = 0;
+}
+
 async function executeFetch<T>(
   path: string,
   init: RequestInit,
   requestId: RequestId,
 ): Promise<ApiResult<T>> {
+  if (init.method && init.method !== 'GET') recordOwnWrite(requestId);
   let response: Response;
   try {
     response = await fetch(path, init);
