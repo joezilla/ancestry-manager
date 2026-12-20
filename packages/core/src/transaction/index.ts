@@ -10,3 +10,11 @@ export {
   recordProcessedRequest,
   type ProcessedRequestRow,
 } from './idempotency.js';
+export {
+  onCommitted,
+  notifyCommitted,
+  type CommitInfo,
+  type CommitListener,
+  type CommittedEntityChange,
+  type CommittedStagedWrite,
+} from './commit-listeners.js';

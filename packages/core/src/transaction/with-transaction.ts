@@ -1,4 +1,9 @@
 import {
+  notifyCommitted,
+  type CommittedEntityChange,
+  type CommittedStagedWrite,
+} from './commit-listeners.js';
+import {
   recordPendingDelete,
   recordPendingWrite,
   runWithPendingOverlay,
@@ -163,6 +168,8 @@ export interface TransactionResult<T = unknown> {
   errors?: Array<{ path: string; message: string }>;
   /** True if this was an idempotent replay (request_id already processed). */
   replayed?: boolean;
+  /** Story 21.1 — entities this transaction wrote or deleted (absent on replay). */
+  changes?: CommittedEntityChange[];
 }
 
 /**
@@ -408,7 +415,31 @@ export async function withTransaction<T>(
     : { ok: true, data: userResult };
   recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
 
-  return result;
+  // Story 21.1: tell listeners (the server's live-update event) what changed.
+  const changes: CommittedEntityChange[] = [
+    ...writes.map((w) => ({ type: w.type, id: String(w.file.frontmatter.id), op: 'upsert' as const })),
+    ...deletes.map((d) => ({ type: d.type, id: d.id, op: 'delete' as const })),
+  ];
+  const stagedWrites: CommittedStagedWrite[] = stagedWriteOps.map((op) =>
+    op.kind === 'upsert'
+      ? {
+          request_id: op.row.request_id,
+          status: op.row.status,
+          target_entity: op.row.target_entity,
+          operation: op.row.operation,
+        }
+      : { request_id: op.requestId, status: 'deleted', target_entity: null, operation: null },
+  );
+  notifyCommitted(dataRepoRoot, {
+    changes,
+    stagedWrites,
+    operation: meta.operation,
+    requestId: meta.requestId,
+    provenance: meta.provenance,
+    ...(commitSha ? { commitSha } : {}),
+  });
+
+  return { ...result, changes };
 }
 
 /**

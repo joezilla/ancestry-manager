@@ -1,3 +1,4 @@
+import { attachLiveEvents } from './live-events.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 import { KIND_RULES } from '@ancestry-manager/core';
@@ -139,6 +140,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // no-op — Vite's dev server hosts the SPA separately on port 5173 and
   // proxies `/api` back to this server.
   await registerStaticSpaPlugin(app);
+
+
+  // Story 21.2: every committed write becomes a `changed` event (live UI).
+  const detachLiveEvents = attachLiveEvents(ctx);
+  app.addHook('onClose', async () => {
+    detachLiveEvents();
+  });
 
   return app;
 }

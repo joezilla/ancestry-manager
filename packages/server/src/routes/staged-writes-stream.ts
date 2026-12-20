@@ -92,7 +92,12 @@ export function registerStagedWritesStreamRoute(
   options: StagedWritesStreamOptions = {},
 ): void {
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
-  app.get('/api/staged-writes/stream', async (request: FastifyRequest, reply: FastifyReply) => {
+  // Story 21.2: `/api/events` is the general name now that the stream also
+  // carries `changed` events; the original path stays for compatibility.
+  app.get('/api/events', (request: FastifyRequest, reply: FastifyReply) => streamHandler(request, reply));
+  app.get('/api/staged-writes/stream', (request: FastifyRequest, reply: FastifyReply) => streamHandler(request, reply));
+
+  async function streamHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     // AC1 + Open-Question #9: `reply.hijack()` must run BEFORE any await.
     reply.hijack();
 
@@ -223,5 +228,5 @@ export function registerStagedWritesStreamRoute(
       },
       'sse_connected',
     );
-  });
+  }
 }

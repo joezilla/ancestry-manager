@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   extractSuretyFromPayload,
+  notifyCommitted,
   loadStagingFile,
   serializeStagingFile,
   upsertStagedWriteRow,
@@ -292,6 +293,22 @@ export function registerUpdateStagedPayloadRoute(
         // Story 7.3: re-extract surety from the patched payload — caller
         // could have updated surety via the staged-payload mutation path.
         surety: extractSuretyFromPayload(nextPayload),
+      });
+      // Story 21.2: this write doesn't go through withTransaction, so report
+      // it to the live-update listeners directly.
+      notifyCommitted(ctx.dataRepoRoot, {
+        changes: [],
+        stagedWrites: [
+          {
+            request_id: parsed.staged_request_id,
+            status: 'proposed',
+            target_entity: loaded.rowTargetEntity,
+            operation: loaded.rowOperation,
+          },
+        ],
+        operation: 'update_staged_payload',
+        requestId: request.requestId,
+        provenance: { kind: 'human' },
       });
 
       if (parsed.batch_id !== undefined) {

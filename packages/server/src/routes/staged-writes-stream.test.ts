@@ -399,7 +399,11 @@ describe('Story 7.6 AC15 — idempotent replay does not double-broadcast', () =>
     // wait would only delay a real failure.
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    const frames = conn.frames();
+    // Story 21.2: the first stage also emits one `changed` frame; the
+    // replay emits neither.
+    const all = conn.frames();
+    expect(all.filter((f) => f.event === 'changed')).toHaveLength(1);
+    const frames = all.filter((f) => f.event === 'staged');
     expect(frames).toHaveLength(1);
     expect(frames[0]!.event).toBe('staged');
     const payload = JSON.parse(frames[0]!.data) as { request_id: string };

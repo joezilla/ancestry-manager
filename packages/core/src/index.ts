@@ -68,6 +68,7 @@ export { migration_2026_05_18_attachments_as_entities } from './migrations/index
 export {
   StagedWritesEventHub,
   type StagedWriteEvent,
+  type ChangedEvent,
   type StagedWriteEventListener,
   type StagedWritesEventHubOptions,
 } from './events/staged-writes-hub.js';

@@ -1,6 +1,6 @@
 import { UPLOAD_TOOL_DEF, executeUploadAttachmentTool } from './upload-attachment-tool.js';
 import { BULK_TOOL_DEFS, executeMcpBulk } from '../operations/bulk-mcp.js';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,

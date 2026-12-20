@@ -46,7 +46,25 @@ export type StagedWriteEvent =
       batch_id: string;
       proposed_by_agent: string;
       proposed_at: string;
-    };
+    }
+  | ChangedEvent;
+
+/**
+ * Story 21.2 — something in the archive changed (any committed write: a
+ * proposal, an approval, a direct edit, extraction). Ids only, no content.
+ * The UI uses it to refresh what's affected.
+ */
+export interface ChangedEvent {
+  type: 'changed';
+  at: string;
+  request_id: string;
+  /** The write's operation name, e.g. 'staged', 'approve', 'approve_bulk_chunk'. */
+  operation: string;
+  /** Who made it: an AI agent (label = model) or a person (label 'you'). */
+  actor: { kind: 'human' | 'agent'; label: string };
+  entities: Array<{ type: string; id: string; op: 'upsert' | 'delete' }>;
+  staged: Array<{ request_id: string; status: string; target_entity: string | null; operation: string | null }>;
+}
 
 export type StagedWriteEventListener = (event: StagedWriteEvent) => void;
 
