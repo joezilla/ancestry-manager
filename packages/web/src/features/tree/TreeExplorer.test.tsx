@@ -176,14 +176,23 @@ describe('TreeExplorer', () => {
     expect(screen.getByRole('button', { name: /Show candidate parents|Hide candidate parents/ }).textContent).toContain('2 sets');
   });
 
-  it('double-click re-centers; Escape closes the quick view', async () => {
+  it('a click opens the quick view (Escape closes it); right-click still works', async () => {
     renderAt('/tree?person=p-mo');
     await screen.findByRole('button', { name: /center$/ });
-    fireEvent.doubleClick(card('James Kelleher'));
-    expect(screen.getByRole('button', { name: /^James Kelleher,.*center$/ })).toBeDefined();
-    fireEvent.contextMenu(card('James Kelleher'));
+    fireEvent.click(card('James Kelleher'), { detail: 1, clientX: 200, clientY: 150 });
+    expect(screen.getByRole('dialog')).toBeDefined();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.contextMenu(card('James Kelleher'));
+    expect(screen.getByRole('dialog')).toBeDefined();
+  });
+
+  it('double-click opens the person\'s profile page', async () => {
+    const router = renderAt('/tree?person=p-mo');
+    await screen.findByRole('button', { name: /center$/ });
+    const id = card('James Kelleher').getAttribute('data-id');
+    fireEvent.doubleClick(card('James Kelleher'));
+    expect(router.state.location.pathname).toBe(`/people/${id}`);
   });
 
   it('arrow keys move focus: up to a parent, down to a child', async () => {

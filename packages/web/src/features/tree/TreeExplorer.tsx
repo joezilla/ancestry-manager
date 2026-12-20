@@ -666,13 +666,25 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                           (drag?.id === id ? ' is-drag' : '') +
                           (id in view.pinned ? ' is-pinned' : '')
                         }
-                        onClick={() => {
-                          if (!suppressClick.current) {
+                        // Any click opens the quick view (at the pointer; beside
+                        // the card for keyboard activation). A drag that ends on
+                        // the card is not a click.
+                        onClick={(e) => {
+                          if (suppressClick.current) return;
+                          if (e.detail === 0) {
+                            const shell = shellRef.current;
+                            if (!shell) return;
+                            const r = e.currentTarget.getBoundingClientRect(), sh = shell.getBoundingClientRect();
                             setSelected(id);
-                            setQuick(null);
+                            setQuick({ id, x: r.right - sh.left + 8, y: r.top - sh.top });
+                            return;
                           }
+                          openQuick(e, id);
                         }}
-                        onDoubleClick={() => center(id)}
+                        // Double-click opens the profile (placeholder partners have none).
+                        onDoubleClick={() => {
+                          if (!p.unknown) navigate(`/people/${id}`);
+                        }}
                         onContextMenu={(e) => openQuick(e, id)}
                         onPointerDown={(e) => cardDown(e, id)}
                         onKeyDown={(e) => onCardKey(e, id)}
@@ -763,10 +775,10 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
       </div>
       <div className="x4-help">
         <span>
-          <kbd>Right-click</kbd>Quick view
+          <kbd>Click</kbd>Quick view
         </span>
         <span>
-          <kbd>Double-click</kbd>Center
+          <kbd>Double-click</kbd>Open profile
         </span>
         <span>
           <kbd>Arrows</kbd>Move up, down, left, right
