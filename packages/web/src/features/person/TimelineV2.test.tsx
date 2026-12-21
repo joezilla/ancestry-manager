@@ -159,3 +159,28 @@ describe('TimelineV2 — age on a row', () => {
     expect(rows[2]).not.toHaveTextContent(/age \d/);
   });
 });
+
+describe('TimelineV2 — one year label per year', () => {
+  it('shows the year once and links the year’s entries on one rail', () => {
+    const { container } = renderWith(
+      <TimelineV2
+        conclusions={[
+          c({ id: 'CO-B', fact: 'birth', surety: 'high', value: { date: '22 Jul 1943' } as never }),
+          c({ id: 'CO-R1', fact: 'residence', surety: 'high', value: { date: 'Feb 1945 - Apr 1945', place_text: 'Schlemmin' } as never }),
+          c({ id: 'CO-R2', fact: 'residence', surety: 'high', value: { date: '20 Apr 1945', place_text: 'Schwerin' } as never }),
+          c({ id: 'CO-R3', fact: 'residence', surety: 'high', value: { date: '9 May 1945', place_text: 'Flensburg' } as never }),
+          c({ id: 'CO-R4', fact: 'residence', surety: 'high', value: { date: '1946', place_text: 'Flensburg' } as never }),
+        ]}
+        onHoverCitation={() => {}}
+      />,
+    );
+    const y1945 = screen.getByTestId('timeline-year-1945');
+    expect(y1945.querySelectorAll('[data-testid^="timeline-row-"]')).toHaveLength(3);
+    expect(y1945.querySelectorAll('[data-year-start="true"]')).toHaveLength(1);
+    expect(y1945.querySelectorAll('[data-rail="below"]')).toHaveLength(2);
+    expect(y1945.querySelectorAll('[data-rail="above"]')).toHaveLength(2);
+    // A year with one entry has no rail.
+    expect(screen.getByTestId('timeline-year-1946').querySelectorAll('[data-rail]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-year-start="true"]')).toHaveLength(3);
+  });
+});

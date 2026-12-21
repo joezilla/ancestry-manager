@@ -123,16 +123,42 @@ export function TimelineV2({ conclusions, onHoverCitation }: TimelineV2Props) {
     );
   }
 
+  // Runs of rows in the same year: the year is shown once, and the rows'
+  // dots sit on one rail that breaks between years.
+  const years: Array<{ year: number | null; rows: FactGroup[] }> = [];
+  for (const g of groups) {
+    const y = g.sortKey !== null ? Math.floor(g.sortKey / 10000) : g.groupYear;
+    const last = years[years.length - 1];
+    if (last && last.year === y) last.rows.push(g);
+    else years.push({ year: y, rows: [g] });
+  }
+
   return (
     <Box data-testid="timeline-v2">
-      {groups.map((g) => (
-        <TimelineRow
-          key={g.key}
-          group={g}
-          bornDV={bornDV}
-          onHoverCitation={onHoverCitation}
-        />
-      ))}
+      {years.map(({ year, rows }) => {
+        let shownAge: number | null = null;
+        return (
+          <Box key={`${year ?? 'undated'}-${rows[0]!.key}`} data-testid={`timeline-year-${year ?? 'undated'}`} sx={{ mb: 2.5 }}>
+            {rows.map((g, i) => {
+              const age = g.sortKey !== null ? computeAge(bornDV, startDateValue(g.sortKey)) : null;
+              // Age under the year on the first row; on later rows only when it changes.
+              const showAge = age !== null && (i === 0 || age !== shownAge);
+              if (showAge) shownAge = age;
+              return (
+                <TimelineRow
+                  key={g.key}
+                  group={g}
+                  year={i === 0 ? (year ?? null) : undefined}
+                  age={showAge ? age : null}
+                  railAbove={i > 0}
+                  railBelow={i < rows.length - 1}
+                  onHoverCitation={onHoverCitation}
+                />
+              );
+            })}
+          </Box>
+        );
+      })}
     </Box>
   );
 }
@@ -149,35 +175,46 @@ function startDateValue(key: number): DateValue {
 
 interface TimelineRowProps {
   group: FactGroup;
-  bornDV: DateValue | null;
+  /** The year label: a number or null ("—") on a year's first row; undefined on the rows after it. */
+  year: number | null | undefined;
+  /** Age at the row's (start) date, or null to show none. */
+  age: number | null;
+  /** Connect this row's dot to the previous / next row of the same year. */
+  railAbove: boolean;
+  railBelow: boolean;
   onHoverCitation: (refId: string | null, anchor?: HTMLElement) => void;
 }
 
-function TimelineRow({ group, bornDV, onHoverCitation }: TimelineRowProps) {
+/** Gap between rows of the same year; the rail spans it. */
+const ROW_GAP = 8;
+/** Dot centre from the top of a row, level with the card's first line. */
+const DOT_Y = 16;
+
+function TimelineRow({ group, year, age, railAbove, railBelow, onHoverCitation }: TimelineRowProps) {
   const preferred = pickPreferred(group.conclusions, group.fact) ?? group.conclusions[0]!;
-  // Age at the (start) date — a range like 'Jul 1943 - Apr 1944' is read by its
-  // start; a fact with no readable date has no age (never "age today").
-  const age = group.sortKey !== null ? computeAge(bornDV, startDateValue(group.sortKey)) : null;
   const tone = markerTone(group.fact);
   const isConflict = group.conclusions.length > 1;
 
   return (
     <Box
       data-testid={`timeline-row-${group.fact}`}
-      sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, mb: 1.5 }}
+      data-year-start={year !== undefined ? 'true' : undefined}
+      sx={{ display: 'flex', alignItems: 'stretch', gap: 2, mb: railBelow ? `${ROW_GAP}px` : 0 }}
     >
-      {/* Year + age gutter */}
+      {/* Year + age gutter: the year once per year */}
       <Box sx={{ width: 80, flexShrink: 0, textAlign: 'right', pt: 1 }}>
-        <Typography
-          sx={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 22,
-            color: 'var(--primary-30)',
-            lineHeight: 1.1,
-          }}
-        >
-          {group.groupYear ?? '—'}
-        </Typography>
+        {year !== undefined && (
+          <Typography
+            sx={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 22,
+              color: 'var(--primary-30)',
+              lineHeight: 1.1,
+            }}
+          >
+            {year ?? '—'}
+          </Typography>
+        )}
         {age !== null && (
           <Typography
             sx={{
@@ -191,17 +228,27 @@ function TimelineRow({ group, bornDV, onHoverCitation }: TimelineRowProps) {
         )}
       </Box>
 
-      {/* Node dot */}
-      <Box
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: 999,
-          backgroundColor: MARKER_COLOR[tone],
-          mt: 1.5,
-          flexShrink: 0,
-        }}
-      />
+      {/* Node dot on the year's rail */}
+      <Box aria-hidden sx={{ position: 'relative', width: 8, flexShrink: 0 }}>
+        {railAbove && (
+          <Box data-rail="above" sx={{ position: 'absolute', left: 3, width: 2, top: -ROW_GAP, height: DOT_Y + ROW_GAP, backgroundColor: 'var(--primary-80)' }} />
+        )}
+        {railBelow && (
+          <Box data-rail="below" sx={{ position: 'absolute', left: 3, width: 2, top: DOT_Y, bottom: -ROW_GAP, backgroundColor: 'var(--primary-80)' }} />
+        )}
+        <Box
+          sx={{
+            position: 'absolute',
+            top: DOT_Y - 4,
+            left: 0,
+            width: 8,
+            height: 8,
+            borderRadius: 999,
+            backgroundColor: MARKER_COLOR[tone],
+            boxShadow: '0 0 0 2px var(--neutral-98, #f7f3ec)',
+          }}
+        />
+      </Box>
 
       {/* Card(s) */}
       <Box sx={{ flex: 1, minWidth: 0 }}>
