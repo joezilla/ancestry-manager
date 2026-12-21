@@ -39,6 +39,7 @@ export async function rebuildIndex(
     // whose owning entity is gone.
     idx.db.exec('DELETE FROM entity_attachment_refs');
     idx.db.exec('DELETE FROM todos');
+    idx.db.exec('DELETE FROM album_items; DELETE FROM album_tree; DELETE FROM photos; DELETE FROM photo_people; DELETE FROM photo_events');
     idx.db.exec('DELETE FROM entities');
   });
 

@@ -31,7 +31,10 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     // Story 22.1: to-dos stay out of full-text search (search results are
     // records with a page); they have their own table instead.
     if (type === 'todo') upsertTodoRow(idx, fm);
-    else upsertFts(idx, fm.id, type, fm, file.body);
+    else upsertFts(idx, fm.id, type, fm, ftsBody(type, fm, file.body));
+    // Story 24.1 — album tree/items and photo people/events tables.
+    if (type === 'album') upsertAlbumRows(idx, fm);
+    if (type === 'photo') upsertPhotoRows(idx, fm);
     // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
     replaceAttachmentRefs(idx, fm.id, fm);
   });
@@ -253,6 +256,8 @@ function replaceBacklinks(
 
   // Story 6.4 review P1: also harvest evidence.subject_refs for Sources.
   collectEvidenceSubjectRefs(fm, targets);
+  // Story 24.1: a photo links to the people in it, its place and events.
+  collectPhotoRefs(fm, targets);
   targets.delete(sourceId); // Defensive self-skip after the merge.
 
   if (targets.size === 0) return;
@@ -290,13 +295,19 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
     // Story 14.6 — clear attachment refs alongside other per-entity rows.
     idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM todos WHERE id = ?').run(entityId);
+    clearPhotoAlbumRows(idx, entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }
 
 function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
   if (typeof fm.display_name === 'string') return fm.display_name;
-  if (typeof fm.title === 'string') return fm.title;
+  if (typeof fm.title === 'string' && fm.title.trim()) return fm.title;
+  // Story 24.1 — an untitled photo is named by its date.
+  if (type === 'photo') {
+    const date = (fm as Record<string, unknown>)['date'];
+    return typeof date === 'string' && date.trim() ? `Photo, ${date.trim()}` : 'Untitled photo';
+  }
   // Story 8.2 — Smart Groups carry `name` instead of `title`/`display_name`.
   // The fallthrough is gated on `type === 'smart_group'` (P8 review patch) so
   // a stray `name` field on a non-SG entity does NOT silently change its
@@ -314,4 +325,87 @@ function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
 function serializeAgent(p: Provenance): string | null {
   if (p.kind !== 'agent') return null;
   return `${p.model}@${p.version}/${p.prompt_template_id}`;
+}
+
+/* ------------------------------------------------------------------
+   Story 24.1 — photo albums
+   ------------------------------------------------------------------ */
+type Rec = Record<string, unknown>;
+const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+
+/** Full-text body: photos also search their back text, place and people labels. */
+function ftsBody(type: EntityType, fm: FrontmatterBase, body: string): string {
+  if (type !== 'photo') return body;
+  const f = fm as unknown as Rec;
+  const back = (f['back_text'] ?? {}) as Rec;
+  const people = Array.isArray(f['people']) ? (f['people'] as Rec[]) : [];
+  return [body, str(back['text']), str(back['translation']), str(f['place_text']), str(f['date']), ...people.map((p) => str(p['label']))]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function clearPhotoAlbumRows(idx: IndexDatabase, id: string): void {
+  if (id.startsWith('AL-')) {
+    idx.db.prepare('DELETE FROM album_items WHERE album_id = ?').run(id);
+    idx.db.prepare('DELETE FROM album_tree WHERE album_id = ?').run(id);
+  } else if (id.startsWith('PH-')) {
+    idx.db.prepare('DELETE FROM photos WHERE photo_id = ?').run(id);
+    idx.db.prepare('DELETE FROM photo_people WHERE photo_id = ?').run(id);
+    idx.db.prepare('DELETE FROM photo_events WHERE photo_id = ?').run(id);
+  }
+}
+
+function upsertAlbumRows(idx: IndexDatabase, fm: FrontmatterBase): void {
+  const f = fm as unknown as Rec;
+  clearPhotoAlbumRows(idx, fm.id);
+  idx.db
+    .prepare('INSERT INTO album_tree (album_id, parent_id, title, cover_photo_id, kind) VALUES (?, ?, ?, ?, ?)')
+    .run(fm.id, str(f['parent_id']), str(f['title']) ?? fm.id, str(f['cover_photo_id']), str(f['kind']));
+  const items = Array.isArray(f['items']) ? (f['items'] as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  const ins = idx.db.prepare('INSERT OR IGNORE INTO album_items (album_id, photo_id, position) VALUES (?, ?, ?)');
+  items.forEach((pid, i) => ins.run(fm.id, pid, i));
+}
+
+function upsertPhotoRows(idx: IndexDatabase, fm: FrontmatterBase): void {
+  const f = fm as unknown as Rec;
+  clearPhotoAlbumRows(idx, fm.id);
+  const people = Array.isArray(f['people']) ? (f['people'] as Rec[]) : [];
+  const back = (f['back_text'] ?? null) as Rec | null;
+  idx.db
+    .prepare(
+      `INSERT INTO photos (photo_id, title, date_text, front_attachment_id, back_attachment_id, has_back_text, place_ref, people_count, updated)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      fm.id,
+      str(f['title']),
+      str(f['date']),
+      str(((f['front'] ?? {}) as Rec)['attachment_id']) ?? '',
+      str(((f['back'] ?? {}) as Rec)['attachment_id']),
+      back && str(back['text']) ? 1 : 0,
+      str(f['place_ref']),
+      people.length,
+      str(f['updated']),
+    );
+  const insP = idx.db.prepare('INSERT OR IGNORE INTO photo_people (photo_id, face_id, person_id, has_region) VALUES (?, ?, ?, ?)');
+  for (const p of people) {
+    const faceId = str(p['id']);
+    if (faceId) insP.run(fm.id, faceId, str(p['person_id']), p['region'] ? 1 : 0);
+  }
+  const insE = idx.db.prepare('INSERT OR IGNORE INTO photo_events (photo_id, ref) VALUES (?, ?)');
+  for (const e of Array.isArray(f['events']) ? (f['events'] as unknown[]) : []) if (typeof e === 'string') insE.run(fm.id, e);
+}
+
+function collectPhotoRefs(fm: FrontmatterBase, targets: Set<string>): void {
+  if (fm.type !== 'photo') return;
+  const f = fm as unknown as Rec;
+  for (const p of Array.isArray(f['people']) ? (f['people'] as Rec[]) : []) {
+    const pid = str(p['person_id']);
+    if (pid) targets.add(pid);
+  }
+  for (const e of Array.isArray(f['events']) ? (f['events'] as unknown[]) : []) {
+    if (typeof e === 'string') targets.add(e.split('#')[0]!);
+  }
+  const place = str(f['place_ref']);
+  if (place) targets.add(place);
 }

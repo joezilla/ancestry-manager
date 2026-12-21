@@ -171,3 +171,50 @@ CREATE TABLE IF NOT EXISTS todos (
 );
 CREATE INDEX IF NOT EXISTS idx_todos_subject ON todos (subject_id, status);
 CREATE INDEX IF NOT EXISTS idx_todos_status ON todos (status, priority);
+
+-- === Story 24.1 — photo albums (derived from albums/AL-*.md, photos/PH-*.md) ===
+
+CREATE TABLE IF NOT EXISTS album_items (
+  album_id TEXT NOT NULL,
+  photo_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (album_id, photo_id)
+);
+CREATE INDEX IF NOT EXISTS idx_album_items_photo ON album_items (photo_id);
+
+CREATE TABLE IF NOT EXISTS album_tree (
+  album_id TEXT PRIMARY KEY,
+  parent_id TEXT,
+  title TEXT NOT NULL,
+  cover_photo_id TEXT,
+  kind TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_album_tree_parent ON album_tree (parent_id);
+
+CREATE TABLE IF NOT EXISTS photos (
+  photo_id TEXT PRIMARY KEY,
+  title TEXT,
+  date_text TEXT,
+  front_attachment_id TEXT NOT NULL,
+  back_attachment_id TEXT,
+  has_back_text INTEGER NOT NULL DEFAULT 0,
+  place_ref TEXT,
+  people_count INTEGER NOT NULL DEFAULT 0,
+  updated TEXT
+);
+
+CREATE TABLE IF NOT EXISTS photo_people (
+  photo_id TEXT NOT NULL,
+  face_id TEXT NOT NULL,
+  person_id TEXT,
+  has_region INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (photo_id, face_id)
+);
+CREATE INDEX IF NOT EXISTS idx_photo_people_person ON photo_people (person_id);
+
+CREATE TABLE IF NOT EXISTS photo_events (
+  photo_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  PRIMARY KEY (photo_id, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_photo_events_ref ON photo_events (ref);

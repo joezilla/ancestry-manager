@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/photo.json",
+  "title": "Photo",
+  "description": "Story 24.1 — a photograph: the front image, optionally the back (old prints often carry handwritten notes), when and where it was taken, who is in it (with optional face boxes), the events it shows, and notes (the markdown body).",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "photo" },
+        "id": { "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "front": {
+          "type": "object",
+          "properties": { "attachment_id": { "type": "string", "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$" } },
+          "required": ["attachment_id"],
+          "additionalProperties": false
+        },
+        "back": {
+          "type": "object",
+          "properties": { "attachment_id": { "type": "string", "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$" } },
+          "required": ["attachment_id"],
+          "additionalProperties": false
+        },
+        "date": { "type": "string", "maxLength": 100, "description": "When it was taken, as written: '12 May 1921', 'abt. 1925', 'summer 1938'." },
+        "place_ref": { "type": "string", "pattern": "^PL-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "place_text": { "type": "string", "maxLength": 300 },
+        "people": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "pattern": "^FACE-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "person_id": { "type": "string", "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "label": { "type": "string", "maxLength": 200, "description": "For someone not (yet) identified, e.g. 'man with hat'." },
+              "region": {
+                "type": "object",
+                "properties": {
+                  "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "y": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                  "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+                },
+                "required": ["x", "y", "w", "h"],
+                "additionalProperties": false,
+                "description": "Face box on the front, normalised 0..1. Absent: 'also in this photo'."
+              }
+            },
+            "required": ["id"],
+            "anyOf": [{ "required": ["person_id"] }, { "required": ["label"] }],
+            "additionalProperties": false
+          }
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(P-[0-9A-HJKMNP-TV-Z]{26}#CO-[0-9A-HJKMNP-TV-Z]{26}|E-[0-9A-HJKMNP-TV-Z]{26})$" },
+          "description": "What it shows: a person's fact (P-…#CO-…, e.g. a marriage) or an Event record."
+        },
+        "back_text": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "maxLength": 10000, "description": "What is written on the back, as written." },
+            "language": { "type": "string", "maxLength": 40 },
+            "translation": { "type": "string", "maxLength": 10000 }
+          },
+          "required": ["text"],
+          "additionalProperties": false
+        },
+        "original_artifact_id": { "type": "string", "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "tags": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 50 }
+      },
+      "required": ["front"]
+    }
+  ]
+}

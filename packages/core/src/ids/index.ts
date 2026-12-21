@@ -49,6 +49,8 @@ import type {
   SmartGroupId,
   SourceId,
   TodoId,
+  AlbumId,
+  PhotoId,
 } from '../types/id.js';
 
 /**
@@ -76,6 +78,9 @@ export const ID_PREFIXES = {
   saved_view: 'TV',
   /** Story 22.1: research to-do. */
   todo: 'TD',
+  /** Story 24.1: photo album / photo. */
+  album: 'AL',
+  photo: 'PH',
   evidence: 'EV',
   conclusion: 'CO',
   region: 'REG',
@@ -155,6 +160,16 @@ export function newTodoId(): TodoId {
   return `${ID_PREFIXES.todo}-${ulid()}` as TodoId;
 }
 
+/** Story 24.1: photo album (`AL-<ULID>`). */
+export function newAlbumId(): AlbumId {
+  return `${ID_PREFIXES.album}-${ulid()}` as AlbumId;
+}
+
+/** Story 24.1: photo (`PH-<ULID>`). */
+export function newPhotoId(): PhotoId {
+  return `${ID_PREFIXES.photo}-${ulid()}` as PhotoId;
+}
+
 /** Story 13.1: first-class file-attachment entity (`AT-<ULID>`). */
 export function newAttachmentId(): AttachmentId {
   return `${ID_PREFIXES.attachment}-${ulid()}` as AttachmentId;
@@ -184,6 +199,10 @@ export function newEntityId(type: EntityType): EntityId {
       return newSavedViewId();
     case 'todo':
       return newTodoId();
+    case 'album':
+      return newAlbumId();
+    case 'photo':
+      return newPhotoId();
   }
 }
 
@@ -250,6 +269,10 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'saved_view';
     case 'TD':
       return 'todo';
+    case 'AL':
+      return 'album';
+    case 'PH':
+      return 'photo';
     default:
       return null;
   }

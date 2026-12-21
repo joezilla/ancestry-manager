@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/album.json",
+  "title": "Album",
+  "description": "Story 24.1 — a photo album. Albums nest (parent_id) and hold an ordered list of photos; a photo may be in several albums. The markdown body is the album's description.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "album" },
+        "id": { "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parent_id": { "type": "string", "pattern": "^AL-[0-9A-HJKMNP-TV-Z]{26}$", "description": "The album this one sits in; absent for a top-level album." },
+        "kind": { "type": "string", "enum": ["personal", "family-history", "other"], "default": "family-history" },
+        "items": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 5000,
+          "items": { "type": "string", "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$" },
+          "description": "Photos in display order."
+        },
+        "cover_photo_id": { "type": "string", "pattern": "^PH-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "date_range": { "type": "string", "maxLength": 100, "description": "Free text, e.g. '1920s–1950s'." },
+        "original_artifact_id": {
+          "type": "string",
+          "pattern": "^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The physical album, when it is recorded as an Artifact."
+        }
+      },
+      "required": ["title"]
+    }
+  ]
+}

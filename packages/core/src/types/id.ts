@@ -22,6 +22,10 @@ export type AttachmentId = Brand<string, 'AttachmentId'>;
 export type SavedViewId = Brand<string, 'SavedViewId'>;
 /** Story 22.1: research to-do (an issue to resolve). ID format: `TD-<26-char-ULID>`. */
 export type TodoId = Brand<string, 'TodoId'>;
+/** Story 24.1: photo album (`AL-<ULID>`), nestable. */
+export type AlbumId = Brand<string, 'AlbumId'>;
+/** Story 24.1: a photo — front, optional back, people, events, notes (`PH-<ULID>`). */
+export type PhotoId = Brand<string, 'PhotoId'>;
 
 /** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
@@ -45,7 +49,9 @@ export type EntityType =
   | 'smart_group'
   | 'attachment'
   | 'saved_view'
-  | 'todo';
+  | 'todo'
+  | 'album'
+  | 'photo';
 
 /** Discriminated union of top-level entity IDs. */
 export type EntityId =
@@ -57,4 +63,6 @@ export type EntityId =
   | SmartGroupId
   | AttachmentId
   | SavedViewId
-  | TodoId;
+  | TodoId
+  | AlbumId
+  | PhotoId;

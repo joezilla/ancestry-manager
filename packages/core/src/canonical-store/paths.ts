@@ -17,6 +17,9 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   saved_view: 'saved-views',
   /** Story 22.1: research to-dos (`TD-<ULID>.md`). */
   todo: 'todos',
+  /** Story 24.1: photo albums and photos. */
+  album: 'albums',
+  photo: 'photos',
 };
 
 /**

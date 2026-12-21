@@ -46,3 +46,15 @@ export {
   type ListBatchesResult,
 } from './batches.js';
 export { listTodos, countOpenTodos, openTodoIndex, type TodoRow, type ListTodosFilter } from './todos.js';
+export {
+  listAlbumTree,
+  getAlbumRow,
+  albumPhotos,
+  getPhotoRow,
+  photoAlbums,
+  isAlbumWithin,
+  findPhotos,
+  type AlbumTreeRow,
+  type PhotoRow,
+  type FindPhotosFilter,
+} from './photos.js';
