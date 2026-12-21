@@ -192,6 +192,55 @@ describe('EditCoreProfilePage (Story 12.5 AC1 + AC11)', () => {
     });
   });
 
+  it('Story 21.7: deleting an existing birth fact and saving sends delete_conclusion', async () => {
+    const id = 'P-01HXDELETE000000000000000A';
+    const keep = 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+    const drop = 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0Y';
+    const deleted: Array<Record<string, unknown>> = [];
+    fetchSpy.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/get_entity')) {
+        const born = (cid: string, preferred: boolean) => ({
+          id: cid,
+          fact: 'born',
+          value: { precision: 'exact', value: '1857-03-15', surety: 'high' },
+          surety: 'high',
+          preferred,
+          reasoning: 'initial',
+        });
+        return jsonResponse(
+          {
+            frontmatter: {
+              id,
+              type: 'person',
+              display_name: 'Reppot, Otto',
+              sex: 'male',
+              conclusions: [born(keep, true), born(drop, false)],
+            },
+            body: '',
+          },
+          { 'x-request-id': newRequestId() },
+        );
+      }
+      if (url.includes('/api/get_backlinks')) {
+        return jsonResponse({ backlinks: [] }, { 'x-request-id': newRequestId() });
+      }
+      if (url.includes('/api/delete_conclusion')) {
+        deleted.push(JSON.parse(init?.body as string));
+        return jsonResponse(
+          { request_id: '01HX' + 'D'.repeat(22), status: 'staged' },
+          { 'x-request-id': newRequestId() },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    renderEditPage(id);
+    await waitFor(() => screen.getByTestId(`conclusion-card-${drop}-delete`));
+    fireEvent.click(screen.getByTestId(`conclusion-card-${drop}-delete`));
+    fireEvent.click(screen.getByTestId('save-bar-save'));
+    await waitFor(() => expect(deleted).toHaveLength(1));
+    expect(deleted[0]).toEqual({ entity_id: id, conclusion_id: drop });
+  });
+
   it('AC11 partial failure: server 400 leaves page dirty + shows error', async () => {
     const id = 'P-01HXFAIL00000000000000000A';
     fetchSpy.mockImplementation(async (url: string) => {

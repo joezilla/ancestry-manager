@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 34 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 22.1 to-dos)', async () => {
+  it('lists exactly the 35 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -124,6 +124,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'create_note',
         'create_person', // Story 12.4
         'create_source',
+        'delete_conclusion', // Story 21.7
         'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'export_gedcom_7', // Story 7.7 — direct-execute export, no _provenance
         'get_entity',
@@ -169,6 +170,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
       'attach_to_entity',
       'create_attachment', // Story 13.4 — also a write tool
       'update_conclusion', // Story 2.6 — also a write tool
+      'delete_conclusion', // Story 21.7 — also a write tool
       'update_source_regions', // Story 3.2 — also a write tool
       'update_source_metadata', // Story 3.4 — also a write tool
       'update_place_metadata', // Story 5.1 — also a write tool
@@ -230,8 +232,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // Canary against accidental growth of the MCP surface: 30 tools
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
     // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
-    // 21.6 update_person_attachments).
-    expect(mcpTools.tools).toHaveLength(34);
+    // 21.6 update_person_attachments; 21.7 delete_conclusion).
+    expect(mcpTools.tools).toHaveLength(35);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

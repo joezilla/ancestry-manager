@@ -296,10 +296,65 @@ function MarkdownBody({ body }: { body: string }) {
   );
 }
 
+function DeleteConclusionView({
+  payload,
+  targetEntity,
+  frontmatter,
+  loading,
+  body,
+}: {
+  payload: Record<string, unknown>;
+  targetEntity: string;
+  frontmatter: Record<string, unknown> | undefined;
+  loading: boolean;
+  body: string;
+}) {
+  const conclusionId = String(payload.conclusion_id ?? '');
+  const list = Array.isArray(frontmatter?.conclusions)
+    ? (frontmatter.conclusions as Array<Record<string, unknown>>)
+    : [];
+  const fact = list.find((c) => c.id === conclusionId);
+  const reason = typeof payload.reason === 'string' ? payload.reason : null;
+  return (
+    <Box>
+      <Typography variant="subtitle2" gutterBottom>
+        Removes a fact from <EntityLink id={targetEntity} />
+      </Typography>
+      {loading ? (
+        <Skeleton variant="rectangular" height={48} />
+      ) : fact ? (
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{ alignItems: 'baseline', textDecoration: 'line-through', color: 'text.secondary' }}
+          data-testid="deleted-fact"
+        >
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {String(fact.fact ?? 'fact')}
+          </Typography>
+          <ValueCell value={fact.value} />
+          {fact.preferred === true && <Chip size="small" label="preferred" />}
+        </Stack>
+      ) : (
+        <Alert severity="info">
+          Fact {conclusionId} is no longer on this person; approving will fail.
+        </Alert>
+      )}
+      {reason && (
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          Reason: {reason}
+        </Typography>
+      )}
+      <MarkdownBody body={body} />
+    </Box>
+  );
+}
+
 export function ProposedDiff({ operation, payload, targetEntity, body }: ProposedDiffProps) {
   const isUpdateOp = operation.startsWith('update_');
   const isCreateOp = operation.startsWith('create_');
-  const shouldFetch = isUpdateOp && targetEntity !== null;
+  const isDeleteConclusion = operation === 'delete_conclusion';
+  const shouldFetch = (isUpdateOp || isDeleteConclusion) && targetEntity !== null;
 
   const entityQuery = useQuery({
     queryKey: ['entity', targetEntity],
@@ -320,6 +375,19 @@ export function ProposedDiff({ operation, payload, targetEntity, body }: Propose
         </Typography>
         <MarkdownBody body={body} />
       </Box>
+    );
+  }
+
+  // Story 21.7 — delete_conclusion: show the fact being removed.
+  if (isDeleteConclusion && targetEntity !== null) {
+    return (
+      <DeleteConclusionView
+        payload={payload}
+        targetEntity={targetEntity}
+        frontmatter={entityQuery.data?.frontmatter}
+        loading={entityQuery.isLoading}
+        body={body}
+      />
     );
   }
 

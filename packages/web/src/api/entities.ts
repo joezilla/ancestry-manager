@@ -340,6 +340,31 @@ export function updateConclusion(
   );
 }
 
+/** Story 21.7 — delete a Person Conclusion (a fact). */
+export interface DeleteConclusionArgs {
+  entity_id: string;
+  conclusion_id: string;
+  reason?: string;
+}
+
+/**
+ * Delete a Person Conclusion (Story 21.7). STAGED like every write (FR60);
+ * approving it removes the fact in one git commit.
+ */
+export function deleteConclusion(
+  args: DeleteConclusionArgs,
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<DeleteConclusionArgs, StagedWriteResponse>(
+    '/api/delete_conclusion',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
 /**
  * Story 2.6 review patch P15: split approve and reject arg types. The shapes
  * are identical today but separating them prevents silent drift if a future

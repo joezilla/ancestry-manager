@@ -155,4 +155,35 @@ describe('ProposedDiff', () => {
     const personLink = screen.getByText(personId);
     expect(personLink).toBeInTheDocument();
   });
+
+  it('shows the fact a delete_conclusion removes, with its reason (Story 21.7)', async () => {
+    const personId = 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+    const conclusionId = 'CO-01HX5K3J9P0E2VKQ8M2NWNZA0Y';
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({
+          frontmatter: {
+            id: personId,
+            type: 'person',
+            display_name: 'Otto Reppot',
+            conclusions: [{ id: conclusionId, fact: 'occupation', value: 'Baker', preferred: true }],
+          },
+          body: '',
+        }),
+      ),
+    );
+    render(
+      <ProposedDiff
+        operation="delete_conclusion"
+        targetEntity={personId}
+        payload={{ entity_id: personId, conclusion_id: conclusionId, reason: 'duplicate' }}
+        body=""
+      />,
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() => expect(screen.getByTestId('deleted-fact')).toBeTruthy());
+    expect(screen.getByText(/Removes a fact from/)).toBeTruthy();
+    expect(screen.getByText('occupation')).toBeTruthy();
+    expect(screen.getByText(/Reason: duplicate/)).toBeTruthy();
+  });
 });

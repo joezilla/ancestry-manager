@@ -17,6 +17,7 @@ import { registerCreateEvidenceRoute } from './create-evidence.js';
 import { registerCreateNoteRoute } from './create-note.js';
 import { registerAttachToEntityRoute } from './attach-to-entity.js';
 import { registerUpdateConclusionRoute } from './update-conclusion.js';
+import { registerDeleteConclusionRoute } from './delete-conclusion.js';
 import { registerUpdateSourceRegionsRoute } from './update-source-regions.js';
 import { registerUpdateSourceMetadataRoute } from './update-source-metadata.js';
 import { registerUpdatePlaceMetadataRoute } from './update-place-metadata.js';
@@ -82,6 +83,7 @@ export async function registerAllRoutes(
   registerCreateNoteRoute(app, ctx, registry);
   registerAttachToEntityRoute(app, ctx, registry);
   registerUpdateConclusionRoute(app, ctx, registry);
+  registerDeleteConclusionRoute(app, ctx, registry);
   registerUpdateSourceRegionsRoute(app, ctx, registry);
   registerUpdateSourceMetadataRoute(app, ctx, registry);
   registerUpdatePlaceMetadataRoute(app, ctx, registry);

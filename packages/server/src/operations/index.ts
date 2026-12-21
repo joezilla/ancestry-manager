@@ -4,6 +4,7 @@ import { createEvidenceOperation } from './create-evidence.js';
 import { createNoteOperation } from './create-note.js';
 import { attachToEntityOperation } from './attach-to-entity.js';
 import { updateConclusionOperation } from './update-conclusion.js';
+import { deleteConclusionOperation } from './delete-conclusion.js';
 import { updateSourceRegionsOperation } from './update-source-regions.js';
 import { updateSourceMetadataOperation } from './update-source-metadata.js';
 import { updatePlaceMetadataOperation } from './update-place-metadata.js';
@@ -32,6 +33,7 @@ export { createEvidenceOperation } from './create-evidence.js';
 export { createNoteOperation } from './create-note.js';
 export { attachToEntityOperation } from './attach-to-entity.js';
 export { updateConclusionOperation } from './update-conclusion.js';
+export { deleteConclusionOperation } from './delete-conclusion.js';
 export { updateSourceRegionsOperation } from './update-source-regions.js';
 export { updateSourceMetadataOperation } from './update-source-metadata.js';
 export { updatePlaceMetadataOperation } from './update-place-metadata.js';
@@ -55,6 +57,7 @@ export type { CreateEvidenceArgs, CreateEvidencePayload } from './create-evidenc
 export type { CreateNoteArgs, CreateNotePayload } from './create-note.js';
 export type { AttachToEntityArgs, AttachToEntityPayload } from './attach-to-entity.js';
 export type { UpdateConclusionArgs, UpdateConclusionPayload } from './update-conclusion.js';
+export type { DeleteConclusionArgs, DeleteConclusionPayload } from './delete-conclusion.js';
 export type {
   UpdateSourceRegionsArgs,
   UpdateSourceRegionsPayload,
@@ -112,6 +115,7 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(createNoteOperation);
   r.register(attachToEntityOperation);
   r.register(updateConclusionOperation);
+  r.register(deleteConclusionOperation); // Story 21.7
   r.register(updateSourceRegionsOperation);
   r.register(updateSourceMetadataOperation);
   r.register(updatePlaceMetadataOperation);

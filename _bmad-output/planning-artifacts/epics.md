@@ -2116,6 +2116,11 @@ As the user, I want the Facts tab to show as much as ancestry.com does — the f
 As the user, I want an Ancestry-style Gallery per person: every picture and document on the person or their facts, plus the scans of the sources that back them, and to manage them there.
 **Acceptance Criteria:** `GET /api/person_gallery` (own + fact media merged, facts per item, source scans grouped by source, legacy portrait); `update_person_attachments` staged op/MCP tool (caption set/clear, role within the person allowlist, remove — record kept); Gallery tab (`?tab=gallery`, badge) with filters, grid, "From sources", shared `MediaViewerDialog` with details and actions (caption, profile photo, link to fact, remove), upload (upload → create_attachment → attach_to_entity in one batch, optional profile photo / fact link); pending changes approved from the tab; live updates refresh it.
 
+### Story 21.7: Delete a Fact
+
+Added 2026-12-21. As the user, I want Claude (and me, from the edit page) to be able to delete a wrong or duplicate fact.
+**Acceptance Criteria:** staged op / MCP tool / `POST /api/delete_conclusion` (`entity_id`, `conclusion_id`, optional `reason`) removes the Person Conclusion outright on approval, in one git commit (history keeps it); refused if the person or fact is missing, at stage and at approval; no sibling is promoted when the preferred fact goes; media records the fact linked are kept; the edit page's delete button now sends it on save; the review queue shows the fact being removed and the reason.
+
 ## Epic 22: Research To-dos (v1.0)
 
 Added 2026-12-21. The user asked for a per-person list of things still missing or inconsistent, which agents can flag and maintain. Decisions: to-dos are their own record type (one list across the archive, room for to-dos on sources), and they are written directly — not staged — since they are notes about the research, not claims about the family.

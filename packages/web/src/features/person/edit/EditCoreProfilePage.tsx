@@ -23,6 +23,7 @@ import {
   type CreateConclusionArgs,
   updateConclusion,
   type UpdateConclusionArgs,
+  deleteConclusion,
   updatePersonMetadata,
   type UpdatePersonMetadataArgs,
 } from '../../../api/entities';
@@ -412,6 +413,19 @@ export default function EditCoreProfilePage() {
       tasks.push({
         label: `update_conclusion(${ep.conclusion_id.slice(0, 12)}…)`,
         run: () => updateConclusion(args, newRequestId()),
+      });
+    }
+
+    // 4. delete_conclusion for every EXISTING conclusion the user removed
+    // (Story 21.7). Matched by conclusion ID, like the patches above.
+    const removed = collectRemovedIds(pageState.nameStates, loadedSnapshot.nameStates, 'name')
+      .concat(collectRemovedIds(pageState.bornStates, loadedSnapshot.bornStates, 'born'))
+      .concat(collectRemovedIds(pageState.diedStates, loadedSnapshot.diedStates, 'died'));
+    for (const r of removed) {
+      tasks.push({
+        label: `delete_conclusion(${r.fact}/${r.conclusion_id.slice(0, 12)}…)`,
+        run: () =>
+          deleteConclusion({ entity_id: id, conclusion_id: r.conclusion_id }, newRequestId()),
       });
     }
 
@@ -869,6 +883,28 @@ function collectExistingPatchesById(
   return out;
 }
 
+/**
+ * Story 21.7 — existing conclusions present when the page loaded but
+ * deleted by the user since. Matched by conclusion ID.
+ */
+function collectRemovedIds(
+  current: Array<NameFormState | VitalState>,
+  original: Array<NameFormState | VitalState>,
+  fact: string,
+): Array<{ conclusion_id: string; fact: string }> {
+  const kept = new Set<string>();
+  for (const c of current) {
+    if (c.kind === 'existing') kept.add(c.conclusion.id);
+  }
+  const out: Array<{ conclusion_id: string; fact: string }> = [];
+  for (const o of original) {
+    if (o.kind === 'existing' && !kept.has(o.conclusion.id)) {
+      out.push({ conclusion_id: o.conclusion.id, fact });
+    }
+  }
+  return out;
+}
+
 function summarizeChanges(current: PageState | null, original: PageState | null): string {
   if (!current || !original) return '(no changes)';
   const lines: string[] = [];
@@ -906,6 +942,12 @@ function summarizeChanges(current: PageState | null, original: PageState | null)
   for (const p of patches) {
     const fields = Object.keys(p.patch).join(', ');
     lines.push(`update_conclusion: ${p.conclusion_id.slice(0, 12)}… patches=${fields}`);
+  }
+  const removed = collectRemovedIds(current.nameStates, original.nameStates, 'name')
+    .concat(collectRemovedIds(current.bornStates, original.bornStates, 'born'))
+    .concat(collectRemovedIds(current.diedStates, original.diedStates, 'died'));
+  for (const r of removed) {
+    lines.push(`delete_conclusion: fact=${r.fact} ${r.conclusion_id.slice(0, 12)}…`);
   }
   return lines.length > 0 ? lines.join('\n') : '(no changes detected)';
 }
