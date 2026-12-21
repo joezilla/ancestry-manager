@@ -55,6 +55,11 @@ function person(over: Partial<PersonFrontmatter> = {}): PersonFrontmatter {
 }
 
 describe('EnrichedIdentityHeader', () => {
+  it('has a View in tree button that opens the tree on this person', () => {
+    renderWith(<EnrichedIdentityHeader person={person()} isLoading={false} onEditProfile={() => {}} />);
+    expect(screen.getByTestId('person-view-in-tree')).toHaveAttribute('href', '/tree/P-FOCAL');
+  });
+
   it('renders skeleton state when isLoading=true', () => {
     renderWith(
       <EnrichedIdentityHeader person={undefined} isLoading={true} onEditProfile={() => {}} />,

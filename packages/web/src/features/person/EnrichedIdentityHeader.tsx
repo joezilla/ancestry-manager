@@ -1,6 +1,7 @@
 import { PersonRecordPill } from '../quality/PersonRecordPill';
 import { PersonTagsEditor } from './PersonTagsEditor';
 import { useState } from 'react';
+import { Link as RouterLink, useInRouterContext } from 'react-router';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
 import { extractYear } from './extract-year';
@@ -395,6 +396,7 @@ export function EnrichedIdentityHeader({
             </IconButton>
           </span>
         </Tooltip>
+        <ViewInTreeButton personId={person.id} />
         <Button
           variant="contained"
           color="primary"
@@ -414,5 +416,21 @@ export function EnrichedIdentityHeader({
         />
       )}
     </Box>
+  );
+}
+
+/** Opens the family tree centred on this person. */
+function ViewInTreeButton({ personId }: { personId: string }) {
+  const inRouter = useInRouterContext();
+  const to = `/tree/${encodeURIComponent(personId)}`;
+  const common = { variant: 'outlined' as const, startIcon: <Icon name="account_tree" />, 'data-testid': 'person-view-in-tree' };
+  return inRouter ? (
+    <Button {...common} component={RouterLink} to={to}>
+      View in tree
+    </Button>
+  ) : (
+    <Button {...common} href={to}>
+      View in tree
+    </Button>
   );
 }
