@@ -235,7 +235,10 @@ Conclusions are embedded in their target entity (Person, Place, Artifact, Event)
 - A `value` (string for free-text facts; `DateValue` for dates; structured objects for richer facts).
 - A `surety` level.
 - An `evidence_refs[]` array of composite Source/Evidence references.
+- An optional `attachment_ids[]` array: media attached to the fact or event (Attachment `AT-` ids) (Story 21.5).
 - An optional `reasoning` note.
+
+Structured values (objects) commonly use these keys, all optional: `date`, `place_text`, `place_ref` (`PL-`), `title` (a custom event's name), `description` (the fact's text), `value` (plain text), `spouse` and `spouse_ref` (`P-`). The app shows all of them on the fact card; `update_conclusion` changes them with `value_patch` (shallow merge; `null` removes a key).
 - A `preferred` boolean.
 - Statement-level qualifiers (`start_time`, `end_time`).
 - Full provenance and update tracking.

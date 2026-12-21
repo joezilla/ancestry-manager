@@ -147,7 +147,7 @@ describe('FactCard', () => {
 
   // Story 12.2 P3 (review): GEDCOM-shape value with `place_ref` but no
   // `date` must NOT leak JSON into the value slot.
-  it('renders "—" for date-less GEDCOM `{place_ref}` value (no JSON leak)', () => {
+  it('a date-less GEDCOM `{place_ref}` value shows just the place (no JSON leak, no dash)', () => {
     const conclusion = {
       id: 'CO-NODATE',
       fact: 'residence',
@@ -158,6 +158,70 @@ describe('FactCard', () => {
     const card = screen.getByTestId('fact-card-CO-NODATE');
     expect(card.textContent).not.toContain('place_ref');
     expect(card.textContent).not.toContain('{');
-    expect(card.textContent).toContain('—');
+    // Story 21.5: the place pill carries the value; no placeholder dash.
+    expect(card.textContent).not.toContain('—');
+  });
+
+  describe('Story 21.5 — full fact detail', () => {
+    it('custom event: its title as the label, the date, the place text and the description', () => {
+      const conclusion = {
+        id: 'CO-CUSTOM',
+        fact: 'customevent',
+        value: {
+          date: '16 Mar 1857',
+          place_text: 'Danzig, West Preussen, Deutschland',
+          title: 'Founding board, Danziger Privat-Actien-Bank',
+          description: 'Named as no. 7 of the ten founding members.\n\nTerm five years.',
+        },
+        surety: 'low',
+      } as unknown as Conclusion;
+      renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+      expect(screen.getByTestId('fact-label')).toHaveTextContent('Founding board, Danziger Privat-Actien-Bank');
+      expect(screen.getByText('16 Mar 1857')).toBeInTheDocument();
+      expect(screen.getByTestId('fact-place-text')).toHaveTextContent('Danzig, West Preussen, Deutschland');
+      expect(screen.getByTestId('fact-description')).toHaveTextContent('Named as no. 7 of the ten founding members.');
+    });
+
+    it('without a title, a custom event reads "Custom event"', () => {
+      const conclusion = { id: 'CO-C2', fact: 'customevent', value: { date: '1857' }, surety: 'low' } as unknown as Conclusion;
+      renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+      expect(screen.getByTestId('fact-label')).toHaveTextContent('Custom event');
+    });
+
+    it('long descriptions are clamped with "Show more"', () => {
+      const long = 'Erscheint in der Gesetz-Sammlung. '.repeat(20);
+      const conclusion = { id: 'CO-L', fact: 'event', value: { description: long }, surety: 'low' } as unknown as Conclusion;
+      renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+      const more = screen.getByRole('button', { name: 'Show more' });
+      fireEvent.click(more);
+      expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('a plain-text value key and a spouse link', () => {
+      const conclusion = {
+        id: 'CO-M',
+        fact: 'marriage',
+        value: { date: '1850', value: 'Civil marriage', spouse: 'Hartmann, Eva', spouse_ref: 'P-01KS0000000000000000000000' },
+        surety: 'medium',
+      } as unknown as Conclusion;
+      renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+      expect(screen.getByText('Civil marriage')).toBeInTheDocument();
+      const spouse = screen.getByTestId('fact-spouse');
+      expect(spouse).toHaveTextContent('with Hartmann, Eva');
+      expect(spouse.querySelector('a')?.getAttribute('href')).toBe('/people/P-01KS0000000000000000000000');
+    });
+
+    it('media: a badge and a thumbnail per attachment', () => {
+      const conclusion = {
+        id: 'CO-MEDIA',
+        fact: 'customevent',
+        value: { date: '1857' },
+        surety: 'low',
+        attachment_ids: ['AT-01KS0000000000000000000001', 'AT-01KS0000000000000000000002'],
+      } as unknown as Conclusion;
+      renderWith(<FactCard conclusion={conclusion} onHoverCitation={() => {}} />);
+      expect(screen.getByTestId('fact-media')).toHaveTextContent('2 media');
+      expect(screen.getByTestId('fact-media-AT-01KS0000000000000000000001')).toBeInTheDocument();
+    });
   });
 });

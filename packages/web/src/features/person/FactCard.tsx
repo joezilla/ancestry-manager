@@ -1,6 +1,8 @@
 import { Box, ButtonBase, Card, Typography } from '@mui/material';
 import { useState } from 'react';
-import { Icon, PlacePill, SuretyBadge, formatPreciseDate } from '../../ui';
+import { EntityLink, Icon, PlacePill, SuretyBadge, formatPreciseDate } from '../../ui';
+import { ClampedText } from './ClampedText';
+import { FactMedia } from './FactMedia';
 import { extractYear } from './extract-year';
 import { MARKER_COLOR, MARKER_ICON, markerTone } from './conclusion-helpers';
 import { CitationPill } from './CitationPill';
@@ -52,6 +54,20 @@ function readPlaceRef(value: Conclusion['value']): string | undefined {
   return typeof ref === 'string' ? ref : undefined;
 }
 
+/** A string key of an object value, trimmed; undefined when absent/blank. */
+function str(value: Conclusion['value'], key: string): string | undefined {
+  if (!value || typeof value !== 'object' || 'precision' in value) return undefined;
+  const v = (value as Record<string, unknown>)[key];
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
+const FACT_LABELS: Record<string, string> = { customevent: 'Custom event', custom_event: 'Custom event' };
+
+/** The fact's label: a custom event's own title, else the fact name made readable. */
+export function factLabel(c: Conclusion): string {
+  return str(c.value, 'title') ?? FACT_LABELS[c.fact] ?? c.fact.replace(/_/g, ' ');
+}
+
 function isAiStaged(c: Conclusion): boolean {
   // The Conclusion type doesn't carry created_by directly in our local
   // mirror — read defensively.
@@ -84,11 +100,20 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
     (conclusion.value &&
       typeof conclusion.value === 'object' &&
       'precision' in conclusion.value);
+  // Story 21.5 — the rest of a structured value, as ancestry.com shows it.
+  const plainValue = str(conclusion.value, 'value');
+  const placeText = placeRef ? undefined : str(conclusion.value, 'place_text');
+  const spouseRef = str(conclusion.value, 'spouse_ref');
+  const spouseName = str(conclusion.value, 'spouse');
+  const description = str(conclusion.value, 'description');
+  const hasTitle = str(conclusion.value, 'title') !== undefined;
   const valueText = dv
     ? formatPreciseDate(dv)
-    : placeRef && !hasDateLikeShape
-      ? '—'
-      : valueFallback(conclusion.value);
+    : plainValue
+      ? plainValue
+      : (placeRef || placeText || spouseRef || spouseName || description || hasTitle) && !hasDateLikeShape
+        ? null
+        : valueFallback(conclusion.value);
 
   return (
     <Card
@@ -116,8 +141,8 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
         <Box sx={{ color: MARKER_COLOR[tone], display: 'inline-flex' }}>
           <Icon name={MARKER_ICON[tone]} />
         </Box>
-        <Typography variant="overline" sx={{ color: 'var(--fg-3)' }}>
-          {conclusion.fact}
+        <Typography variant="overline" sx={{ color: 'var(--fg-3)' }} data-testid="fact-label">
+          {factLabel(conclusion)}
         </Typography>
         {aiStaged && (
           <Box
@@ -159,22 +184,45 @@ export function FactCard({ conclusion, onHoverCitation }: FactCardProps) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         {/* Dates in mono (design system: mono for dates and ids); free-text
             values (an occupation, a property, a name) in the body face. */}
-        <Typography
-          sx={{
-            fontSize: dv ? 'var(--text-body)' : 'var(--text-body-lg)',
-            ...(dv ? { fontFamily: 'var(--font-mono)' } : {}),
-            color: 'var(--fg-1)',
-          }}
-        >
-          {valueText}
-        </Typography>
+        {valueText !== null && (
+          <Typography
+            sx={{
+              fontSize: dv ? 'var(--text-body)' : 'var(--text-body-lg)',
+              ...(dv ? { fontFamily: 'var(--font-mono)' } : {}),
+              color: 'var(--fg-1)',
+            }}
+          >
+            {valueText}
+          </Typography>
+        )}
+        {dv && plainValue && (
+          <Typography sx={{ fontSize: 'var(--text-body-lg)', color: 'var(--fg-1)' }}>{plainValue}</Typography>
+        )}
         {placeRef && <PlacePill placeId={placeRef} year={dateYear ?? undefined} />}
+        {placeText && (
+          <Box
+            component="span"
+            data-testid="fact-place-text"
+            sx={{ px: 1, py: 0.25, borderRadius: 999, backgroundColor: 'var(--neutral-94)', color: 'var(--fg-2)', fontSize: 'var(--text-body-sm)' }}
+          >
+            {placeText}
+          </Box>
+        )}
+        {(spouseRef || spouseName) && (
+          <Typography variant="body2" component="span" sx={{ color: 'var(--fg-2)' }} data-testid="fact-spouse">
+            with{' '}
+            {spouseRef ? <EntityLink id={spouseRef} displayName={spouseName ?? null} /> : spouseName}
+          </Typography>
+        )}
       </Box>
+
+      {description && <ClampedText text={description} />}
 
       {/* Surety + citations */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, flexWrap: 'wrap' }}>
         <SuretyBadge surety={conclusion.surety} size="small" />
         <FactCitations refs={conclusion.evidence_refs ?? []} onHover={onHoverCitation} />
+        <FactMedia ids={conclusion.attachment_ids ?? []} />
       </Box>
     </Card>
   );

@@ -34,6 +34,8 @@ export interface Conclusion {
   value: string | DateValue | Record<string, unknown>;
   surety: Surety;
   evidence_refs?: string[];
+  /** Story 21.5 — media attached to the fact (AT- ids). */
+  attachment_ids?: string[];
   preferred?: boolean;
   reasoning?: string;
   qualifiers?: Record<string, unknown>;

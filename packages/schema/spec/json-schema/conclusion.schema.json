@@ -38,6 +38,12 @@
       "default": [],
       "description": "Evidence claims supporting this Conclusion. Empty array is valid (inferences without underlying Evidence are allowed but typically have low surety)."
     },
+    "attachment_ids": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^AT-[0-9A-HJKMNP-TV-Z]{26}$" },
+      "uniqueItems": true,
+      "description": "Story 21.5 — media attached to this fact or event (scans, photos, documents): AT- ids of Attachment entities. Optional; absent means none."
+    },
     "preferred": {
       "type": "boolean",
       "default": false,

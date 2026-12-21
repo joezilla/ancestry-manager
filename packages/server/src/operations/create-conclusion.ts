@@ -1,3 +1,4 @@
+import { checkFactAttachments } from './conclusion-attachments.js';
 import {
   newConclusionId,
   readEntity,
@@ -63,6 +64,8 @@ export interface CreateConclusionArgs {
   reasoning?: string;
   qualifiers?: { start_time?: string; end_time?: string };
   preferred?: boolean;
+  /** Story 21.5 — media on this fact (AT- ids). */
+  attachment_ids?: string[];
 }
 
 export interface CreateConclusionPayload {
@@ -75,6 +78,7 @@ export interface CreateConclusionPayload {
   reasoning?: string;
   qualifiers?: { start_time?: string; end_time?: string };
   preferred: boolean;
+  attachment_ids?: string[];
   proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   proposed_at: string;
 }
@@ -101,6 +105,13 @@ const argsSchema: JsonSchemaFragment = {
       additionalProperties: false,
     },
     preferred: { type: 'boolean' },
+    attachment_ids: {
+      type: 'array',
+      items: { type: 'string', pattern: '^AT-[0-9A-HJKMNP-TV-Z]{26}$' },
+      uniqueItems: true,
+      maxItems: 50,
+      description: 'Story 21.5 — media on this fact (AT- ids of existing Attachments, or created in the same _batch_id).',
+    },
   },
   required: ['target_entity', 'fact', 'value', 'surety'],
   additionalProperties: false,
@@ -115,6 +126,7 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'reasoning',
   'qualifiers',
   'preferred',
+  'attachment_ids',
 ]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -330,12 +342,28 @@ export const createConclusionOperation: OperationDefinition<
       }
       preferred = v.preferred;
     }
+    let attachment_ids: string[] | undefined;
+    if (v.attachment_ids !== undefined) {
+      if (!Array.isArray(v.attachment_ids) || v.attachment_ids.length > 50) {
+        return validationProblem(requestId, 'create_conclusion: attachment_ids must be an array of at most 50 AT- ids');
+      }
+      for (const [i, id] of v.attachment_ids.entries()) {
+        if (typeof id !== 'string' || !/^AT-[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) {
+          return validationProblem(requestId, `create_conclusion: attachment_ids[${i}] must match AT-<ULID>`);
+        }
+      }
+      if (new Set(v.attachment_ids).size !== v.attachment_ids.length) {
+        return validationProblem(requestId, 'create_conclusion: duplicate attachment_ids');
+      }
+      if (v.attachment_ids.length > 0) attachment_ids = v.attachment_ids as string[];
+    }
     return {
       target_entity: v.target_entity,
       fact: v.fact,
       value: v.value,
       surety: v.surety,
       evidence_refs,
+      ...(attachment_ids !== undefined ? { attachment_ids } : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
       ...(qualifiers !== undefined ? { qualifiers } : {}),
       preferred,
@@ -352,9 +380,13 @@ export const createConclusionOperation: OperationDefinition<
       ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}),
       ...(args.qualifiers !== undefined ? { qualifiers: { ...args.qualifiers } } : {}),
       preferred: args.preferred ?? false,
+      ...(args.attachment_ids !== undefined ? { attachment_ids: args.attachment_ids } : {}),
       proposed_by: ectx.provenance,
       proposed_at: ectx.ctx.now(),
     };
+  },
+  async validateAsync(args, ectx) {
+    return checkFactAttachments('create_conclusion', args.attachment_ids, ectx);
   },
   targetEntity(args): string {
     return args.target_entity;
@@ -401,6 +433,7 @@ export const createConclusionOperation: OperationDefinition<
       value: payload.value,
       surety: payload.surety,
       evidence_refs: payload.evidence_refs,
+      ...(payload.attachment_ids !== undefined ? { attachment_ids: payload.attachment_ids } : {}),
       ...(payload.reasoning !== undefined ? { reasoning: payload.reasoning } : {}),
       ...(payload.qualifiers !== undefined ? { qualifiers: payload.qualifiers } : {}),
       preferred: payload.preferred,

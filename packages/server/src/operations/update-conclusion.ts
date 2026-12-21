@@ -1,4 +1,5 @@
 import { readEntity, type TransactionContext } from '@ancestry-manager/core';
+import { checkFactAttachments } from './conclusion-attachments.js';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type {
@@ -10,6 +11,17 @@ import type {
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const CONCLUSION_ID_PATTERN = /^CO-[0-9A-HJKMNP-TV-Z]{26}$/;
 const REASONING_MAX_LENGTH = 10_000;
+const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
+const EVIDENCE_REF_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}#EV-[0-9A-HJKMNP-TV-Z]{26}$/;
+const ATTACHMENT_IDS_MAX = 50;
+const EVIDENCE_REFS_MAX = 100;
+/** Serialized size cap for value_patch (descriptions are long, but bounded). */
+const VALUE_PATCH_MAX_BYTES = 50_000;
+/** Reference keys in a value that must keep their id shape. */
+const VALUE_REF_PATTERNS: Record<string, RegExp> = {
+  place_ref: /^PL-[0-9A-HJKMNP-TV-Z]{26}$/,
+  spouse_ref: /^P-[0-9A-HJKMNP-TV-Z]{26}$/,
+};
 
 export interface UpdateConclusionArgs {
   entity_id: string; // Person ID
@@ -23,6 +35,16 @@ export interface UpdateConclusionArgs {
    * When `false`, just patches this conclusion's preferred field.
    */
   preferred?: boolean;
+  /**
+   * Story 21.5 — shallow merge into the conclusion's object value: each key
+   * is set; a key set to null is removed. The value must be an object (or
+   * absent). e.g. { "description": "…", "title": "Bank founder" }.
+   */
+  value_patch?: Record<string, unknown>;
+  /** Story 21.5 — media on this fact (AT- ids); replaces the list, [] clears it. */
+  attachment_ids?: string[];
+  /** Story 21.5 — the evidence citations; replaces the list. */
+  evidence_refs?: string[];
 }
 
 export interface UpdateConclusionPayload {
@@ -30,6 +52,9 @@ export interface UpdateConclusionPayload {
   conclusion_id: string;
   reasoning?: string;
   preferred?: boolean;
+  value_patch?: Record<string, unknown>;
+  attachment_ids?: string[];
+  evidence_refs?: string[];
   /** The provenance of the proposer (Story 2.6 sends "human-shaped" agent provenance). */
   proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   proposed_at: string;
@@ -42,6 +67,26 @@ const argsSchema: JsonSchemaFragment = {
     conclusion_id: { type: 'string', pattern: CONCLUSION_ID_PATTERN.source },
     reasoning: { type: 'string', minLength: 1, maxLength: REASONING_MAX_LENGTH },
     preferred: { type: 'boolean' },
+    value_patch: {
+      type: 'object',
+      description:
+        "Shallow merge into the fact's value object: keys are set, a key set to null is removed. Common keys: date, place_text, place_ref (PL-…), title (custom event name), description (the fact's text), value (plain text), spouse, spouse_ref (P-…).",
+      additionalProperties: true,
+    },
+    attachment_ids: {
+      type: 'array',
+      items: { type: 'string', pattern: ATTACHMENT_ID_PATTERN.source },
+      uniqueItems: true,
+      maxItems: ATTACHMENT_IDS_MAX,
+      description: 'Media on this fact (AT- ids of existing Attachments, or created in the same _batch_id). Replaces the list; [] clears it.',
+    },
+    evidence_refs: {
+      type: 'array',
+      items: { type: 'string', pattern: EVIDENCE_REF_PATTERN.source },
+      uniqueItems: true,
+      maxItems: EVIDENCE_REFS_MAX,
+      description: 'Evidence citations (S-…#EV-…). Replaces the list.',
+    },
   },
   required: ['entity_id', 'conclusion_id'],
   additionalProperties: false,
@@ -73,7 +118,7 @@ export const updateConclusionOperation: OperationDefinition<
 > = {
   name: 'update_conclusion',
   description:
-    "Update a Person Conclusion's reasoning field and/or preferred flag. Per FR60, writes are staged; the human must approve via approve_staged_write. When preferred:true, atomically demotes sibling conclusions on the same fact to preferred:false in the same write.",
+    "Update a Person Conclusion (a fact): reasoning, preferred flag, its value (value_patch: shallow merge, null removes a key — e.g. add a description or title), its media (attachment_ids) and its citations (evidence_refs). Per FR60, writes are staged; approve via approve_staged_write. When preferred:true, atomically demotes sibling conclusions on the same fact to preferred:false in the same write.",
   argsSchema,
   parseArgs(input, requestId): UpdateConclusionArgs | ProblemDetails {
     if (!input || typeof input !== 'object') {
@@ -82,12 +127,20 @@ export const updateConclusionOperation: OperationDefinition<
     const v = input as Record<string, unknown>;
     // Story 2.6 review patch P14: reject extra properties (matches the
     // declared `argsSchema.additionalProperties: false`).
-    const ALLOWED_KEYS = new Set(['entity_id', 'conclusion_id', 'reasoning', 'preferred']);
+    const ALLOWED_KEYS = new Set([
+      'entity_id',
+      'conclusion_id',
+      'reasoning',
+      'preferred',
+      'value_patch',
+      'attachment_ids',
+      'evidence_refs',
+    ]);
     for (const k of Object.keys(v)) {
       if (!ALLOWED_KEYS.has(k)) {
         return validationProblem(
           requestId,
-          `update_conclusion: unexpected property '${k}' (allowed: entity_id, conclusion_id, reasoning, preferred)`,
+          `update_conclusion: unexpected property '${k}' (allowed: ${[...ALLOWED_KEYS].join(', ')})`,
         );
       }
     }
@@ -106,12 +159,62 @@ export const updateConclusionOperation: OperationDefinition<
     // Story 12.5 AC12: at least one of reasoning / preferred must be supplied.
     const hasReasoning = v.reasoning !== undefined;
     const hasPreferred = v.preferred !== undefined;
-    if (!hasReasoning && !hasPreferred) {
+    if (
+      !hasReasoning &&
+      !hasPreferred &&
+      v.value_patch === undefined &&
+      v.attachment_ids === undefined &&
+      v.evidence_refs === undefined
+    ) {
       return validationProblem(
         requestId,
-        'update_conclusion: at least one of `reasoning` or `preferred` must be supplied',
+        'update_conclusion: supply at least one of reasoning, preferred, value_patch, attachment_ids, evidence_refs',
       );
     }
+    let value_patch: Record<string, unknown> | undefined;
+    if (v.value_patch !== undefined) {
+      if (v.value_patch === null || typeof v.value_patch !== 'object' || Array.isArray(v.value_patch)) {
+        return validationProblem(requestId, 'update_conclusion: value_patch must be an object');
+      }
+      const patch = v.value_patch as Record<string, unknown>;
+      if (Object.keys(patch).length === 0) {
+        return validationProblem(requestId, 'update_conclusion: value_patch is empty');
+      }
+      if (JSON.stringify(patch).length > VALUE_PATCH_MAX_BYTES) {
+        return validationProblem(requestId, `update_conclusion: value_patch exceeds ${VALUE_PATCH_MAX_BYTES} characters`);
+      }
+      for (const [k, val] of Object.entries(patch)) {
+        const re = VALUE_REF_PATTERNS[k];
+        if (re && val !== null && (typeof val !== 'string' || !re.test(val))) {
+          return validationProblem(requestId, `update_conclusion: value_patch.${k} must match ${re.source} (or null to remove)`);
+        }
+        if ((k === 'description' || k === 'title' || k === 'value' || k === 'place_text' || k === 'spouse') && val !== null && typeof val !== 'string') {
+          return validationProblem(requestId, `update_conclusion: value_patch.${k} must be a string (or null to remove)`);
+        }
+      }
+      value_patch = patch;
+    }
+    const idList = (
+      key: 'attachment_ids' | 'evidence_refs',
+      re: RegExp,
+      max: number,
+    ): string[] | ProblemDetails | undefined => {
+      const raw = v[key];
+      if (raw === undefined) return undefined;
+      if (!Array.isArray(raw)) return validationProblem(requestId, `update_conclusion: ${key} must be an array`);
+      if (raw.length > max) return validationProblem(requestId, `update_conclusion: ${key} exceeds ${max} entries`);
+      for (const [i, x] of raw.entries()) {
+        if (typeof x !== 'string' || !re.test(x)) {
+          return validationProblem(requestId, `update_conclusion: ${key}[${i}] must match ${re.source}`);
+        }
+      }
+      if (new Set(raw).size !== raw.length) return validationProblem(requestId, `update_conclusion: duplicate ${key}`);
+      return raw as string[];
+    };
+    const attachment_ids = idList('attachment_ids', ATTACHMENT_ID_PATTERN, ATTACHMENT_IDS_MAX);
+    if (attachment_ids && !Array.isArray(attachment_ids)) return attachment_ids;
+    const evidence_refs = idList('evidence_refs', EVIDENCE_REF_PATTERN, EVIDENCE_REFS_MAX);
+    if (evidence_refs && !Array.isArray(evidence_refs)) return evidence_refs;
     let reasoning: string | undefined;
     if (hasReasoning) {
       // Story 2.6 review patch P13: reject whitespace-only reasoning when supplied.
@@ -144,6 +247,9 @@ export const updateConclusionOperation: OperationDefinition<
       conclusion_id: v.conclusion_id,
       ...(reasoning !== undefined ? { reasoning } : {}),
       ...(preferred !== undefined ? { preferred } : {}),
+      ...(value_patch !== undefined ? { value_patch } : {}),
+      ...(attachment_ids !== undefined ? { attachment_ids: attachment_ids as string[] } : {}),
+      ...(evidence_refs !== undefined ? { evidence_refs: evidence_refs as string[] } : {}),
     };
   },
   buildPayload(args, ectx: OperationExecutionCtx): UpdateConclusionPayload {
@@ -152,9 +258,35 @@ export const updateConclusionOperation: OperationDefinition<
       conclusion_id: args.conclusion_id,
       ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}),
       ...(args.preferred !== undefined ? { preferred: args.preferred } : {}),
+      ...(args.value_patch !== undefined ? { value_patch: args.value_patch } : {}),
+      ...(args.attachment_ids !== undefined ? { attachment_ids: args.attachment_ids } : {}),
+      ...(args.evidence_refs !== undefined ? { evidence_refs: args.evidence_refs } : {}),
       proposed_by: ectx.provenance,
       proposed_at: ectx.ctx.now(),
     };
+  },
+  async validateAsync(args, ectx): Promise<ProblemDetails | null> {
+    // The conclusion must exist, and a value_patch needs an object value.
+    let conclusion: { value?: unknown } | undefined;
+    try {
+      const person = await readEntity(ectx.ctx.dataRepoRoot, 'person', args.entity_id);
+      const list = (person.frontmatter as { conclusions?: Array<{ id: string; value?: unknown }> }).conclusions ?? [];
+      conclusion = list.find((c) => c.id === args.conclusion_id);
+    } catch {
+      return validationProblem(ectx.requestId, `update_conclusion: person ${args.entity_id} not found`);
+    }
+    if (!conclusion) {
+      return validationProblem(ectx.requestId, `update_conclusion: conclusion ${args.conclusion_id} not found on ${args.entity_id}`);
+    }
+    if (args.value_patch && !isPatchable(conclusion.value)) {
+      return validationProblem(
+        ectx.requestId,
+        `update_conclusion: value_patch needs an object value, but ${args.conclusion_id} has a ${typeof conclusion.value} value (or a date value)`,
+      );
+    }
+    const attErr = await checkFactAttachments('update_conclusion', args.attachment_ids, ectx);
+    if (attErr) return attErr;
+    return null;
   },
   targetEntity(args): string {
     return args.entity_id;
@@ -188,13 +320,30 @@ export const updateConclusionOperation: OperationDefinition<
         // so the per-Conclusion audit trail reflects this edit. Conclusion
         // schema lists these as required; without the bump, schema validation
         // could reject the apply step on schema-strict data.
-        return {
+        const next: Record<string, unknown> = {
           ...c,
           ...(payload.reasoning !== undefined ? { reasoning: payload.reasoning } : {}),
           ...(payload.preferred !== undefined ? { preferred: payload.preferred } : {}),
           updated: now,
           updated_by: { kind: 'human' },
         };
+        if (payload.value_patch) {
+          if (!isPatchable(c.value)) {
+            throw new Error(`update_conclusion.apply: ${payload.conclusion_id} value is not an object; cannot apply value_patch`);
+          }
+          const merged: Record<string, unknown> = { ...((c.value as Record<string, unknown>) ?? {}) };
+          for (const [k, val] of Object.entries(payload.value_patch)) {
+            if (val === null) delete merged[k];
+            else merged[k] = val;
+          }
+          next.value = merged;
+        }
+        if (payload.attachment_ids !== undefined) {
+          if (payload.attachment_ids.length === 0) delete next.attachment_ids;
+          else next.attachment_ids = payload.attachment_ids;
+        }
+        if (payload.evidence_refs !== undefined) next.evidence_refs = payload.evidence_refs;
+        return next as typeof c;
       }
       return c;
     });
@@ -235,3 +384,10 @@ export const updateConclusionOperation: OperationDefinition<
     });
   },
 };
+
+/** A value value_patch can merge into: absent, or a plain object that isn't a DateValue. */
+function isPatchable(value: unknown): boolean {
+  if (value === undefined) return true;
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !('precision' in (value as object));
+}
+

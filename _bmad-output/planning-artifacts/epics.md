@@ -2105,3 +2105,8 @@ As the user, I want open pages to refresh when the data behind them changes.
 
 As the user, I want to know when Claude changes what I'm looking at.
 **Acceptance Criteria:** auto-dismissing notice for changes to the record on screen (or new proposals on the Review queue) by another actor; none for this tab's own writes (request id, or a "you" change within seconds of this tab's write) or unrelated records.
+
+### Story 21.5: Full Fact Detail and Media on Facts
+
+As the user, I want the Facts tab to show as much as ancestry.com does — the fact's text and whether media is attached — and Claude to be able to fill it in.
+**Acceptance Criteria:** FactCard renders a structured value's `title` (as the label), `value`, `place_text`, `spouse`/`spouse_ref` (link) and `description` (clamped, "Show more"); conclusions gain optional `attachment_ids` (schema + SPEC), shown as a media badge with thumbnails opening a viewer; `update_conclusion` gains `value_patch` (shallow merge, null removes), `attachment_ids` (replace, [] clears) and `evidence_refs` (replace); `create_conclusion` gains `attachment_ids`; attachments must exist or be created in the same batch; staged-write and provenance rules unchanged.
