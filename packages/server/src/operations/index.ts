@@ -23,6 +23,7 @@ import { updatePersonAttachmentsOperation } from './update-person-attachments.js
 import { PHOTO_OPERATIONS } from './photos.js';
 import { updateAttachmentTranscriptionOperation } from './attachment-transcription.js';
 import { updateEvidenceAttachmentsOperation } from './update-evidence-attachments.js';
+import { updateSourceAttachmentsOperation } from './update-source-attachments.js';
 
 export { OperationRegistry } from './registry.js';
 export type {
@@ -137,5 +138,6 @@ export function buildDefaultRegistry(): OperationRegistry {
   for (const op of PHOTO_OPERATIONS) r.register(op as never); // Epic 24
   r.register(updateAttachmentTranscriptionOperation as never); // document transcriptions
   r.register(updateEvidenceAttachmentsOperation as never);
+  r.register(updateSourceAttachmentsOperation as never);
   return r;
 }

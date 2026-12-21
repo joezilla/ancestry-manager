@@ -105,7 +105,7 @@ export async function registerAllRoutes(
   registerUpdatePersonMetadataRoute(app, ctx, registry);
   registerWriteRoute(app, ctx, registry, 'update_person_attachments', { allowDirect: true }); // Story 21.6
   // Epic 24 — photo albums: staged by default, direct from the web app.
-  for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo', 'update_attachment_transcription', 'update_evidence_attachments']) {
+  for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo', 'update_attachment_transcription', 'update_evidence_attachments', 'update_source_attachments']) {
     registerWriteRoute(app, ctx, registry, name, { allowDirect: true });
   }
   registerCreateConclusionRoute(app, ctx, registry);

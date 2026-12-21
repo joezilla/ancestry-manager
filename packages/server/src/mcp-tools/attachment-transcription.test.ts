@@ -87,3 +87,28 @@ describe('update_evidence_attachments', () => {
     }
   });
 });
+
+describe('update_source_attachments', () => {
+  it('unlinks a file from a source (the attachment record stays)', async () => {
+    const h = await makeHarness();
+    try {
+      const up = await h.call('upload_attachment', { filename: 'a.png', content_base64: TINY_PNG.toString('base64') });
+      const { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename } = up.body;
+      const ca = await h.call('create_attachment', { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename, _provenance: PROV });
+      await h.call('approve_staged_write', { staged_request_id: ca.body.request_id, human_reasoning: 'ok' });
+      const src = await h.call('create_source', { title: 'Testament', source_type: 'notarial_record', _provenance: PROV });
+      await h.call('approve_staged_write', { staged_request_id: src.body.request_id, human_reasoning: 'ok' });
+      const sid = ((await h.call('query', { type: 'source' })).body.rows as Array<{ id: string }>)[0]!.id;
+      const at = await h.call('attach_to_entity', { target_entity: sid, attachment_id, role: 'other', _provenance: PROV });
+      await h.call('approve_staged_write', { staged_request_id: at.body.request_id, human_reasoning: 'ok' });
+      const r = await h.call('update_source_attachments', { source_id: sid, edits: [{ attachment_id, remove: true }], _provenance: PROV });
+      expect(r.ok, JSON.stringify(r.body)).toBe(true);
+      await h.call('approve_staged_write', { staged_request_id: r.body.request_id, human_reasoning: 'ok' });
+      const fm = (await readEntity(h.ctx.dataRepoRoot, 'source', sid)).frontmatter as unknown as { attachments?: unknown[] };
+      expect(fm.attachments ?? []).toEqual([]);
+      expect((await h.call('get_entity', { id: attachment_id })).ok).toBe(true);
+    } finally {
+      await h.close();
+    }
+  });
+});
