@@ -2115,3 +2115,12 @@ As the user, I want the Facts tab to show as much as ancestry.com does — the f
 
 As the user, I want an Ancestry-style Gallery per person: every picture and document on the person or their facts, plus the scans of the sources that back them, and to manage them there.
 **Acceptance Criteria:** `GET /api/person_gallery` (own + fact media merged, facts per item, source scans grouped by source, legacy portrait); `update_person_attachments` staged op/MCP tool (caption set/clear, role within the person allowlist, remove — record kept); Gallery tab (`?tab=gallery`, badge) with filters, grid, "From sources", shared `MediaViewerDialog` with details and actions (caption, profile photo, link to fact, remove), upload (upload → create_attachment → attach_to_entity in one batch, optional profile photo / fact link); pending changes approved from the tab; live updates refresh it.
+
+## Epic 22: Research To-dos (v1.0)
+
+Added 2026-12-21. The user asked for a per-person list of things still missing or inconsistent, which agents can flag and maintain. Decisions: to-dos are their own record type (one list across the archive, room for to-dos on sources), and they are written directly — not staged — since they are notes about the research, not claims about the family.
+
+### Story 22.1: Research To-dos
+
+As the user, I want agents (and me) to flag what's missing or inconsistent about a person and keep that list current.
+**Acceptance Criteria:** entity type `todo` (`TD-`, `todos/`) with title, subject, kind (missing, inconsistent, duplicate, unsourced, question, other), priority, status (open/done/wontfix), refs, resolution, details as body; derived `todos` index table (not in full-text search); MCP `add_todo`, `update_todo`, `list_todos` (direct writes with provenance and `_request_id`); `get_entity` reads TD- ids; HTTP `/api/todos`; person To-dos tab with open-count badge; archive-wide `/todos` page in the menu; live updates refresh lists.

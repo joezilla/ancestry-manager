@@ -49,6 +49,7 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
     pages: [
       { label: 'Inbox', to: '/inbox', icon: 'inbox' },
       { label: 'Review queue', to: '/review-queue', icon: 'fact_check' },
+      { label: 'To-dos', to: '/todos', icon: 'checklist' },
     ],
   },
   { label: 'Data', pages: [{ label: 'Export GEDCOM', to: '/export', icon: 'download' }] },

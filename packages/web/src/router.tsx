@@ -11,6 +11,7 @@ import PlacesDetail from './routes/places-detail';
 import ArtifactsList from './routes/artifacts-list';
 import ArtifactsDetail from './routes/artifacts-detail';
 import ReviewQueue from './routes/review-queue';
+import { TodosPage } from './features/todos/TodosPage';
 import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
@@ -58,6 +59,7 @@ const ROUTES: RouteObject[] = [
       { path: 'artifacts', element: <ArtifactsList /> },
       { path: 'artifacts/:id', element: <ArtifactsDetail /> },
       { path: 'review-queue', element: <ReviewQueue /> },
+      { path: 'todos', element: <TodosPage /> }, // Story 22.1
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <Inbox /> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },

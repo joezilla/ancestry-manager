@@ -11,6 +11,8 @@ import { FamilyTab, FAMILY_KIND_WHITELIST } from './FamilyTab';
 import { EvidenceTab } from './EvidenceTab';
 import { HeirloomsTab } from './HeirloomsTab';
 import { GalleryTab } from './GalleryTab';
+import { TodoList, todosKey } from '../todos/TodoList';
+import { listTodos } from '../../api/todos';
 import { NotesTab, countParsedNotes } from './NotesTab';
 import { ReviewQueueTab } from './ReviewQueueTab';
 import { StagedWritesBanner } from './StagedWritesBanner';
@@ -70,6 +72,13 @@ export function PersonView() {
     staleTime: 30 * 1000,
   });
 
+  // Story 22.1 — open to-dos for the tab badge (shares the To-dos tab's cache).
+  const todosQuery = useQuery({
+    queryKey: todosKey(id, 'open'),
+    queryFn: ({ signal }) => listTodos({ subject: id!, status: ['open'], limit: 500 }, { signal }),
+    enabled: typeof id === 'string' && id.length > 0,
+  });
+
   if (entityQuery.isError) {
     const err = entityQuery.error;
     const apiErr = err instanceof ApiError ? err : null;
@@ -96,6 +105,7 @@ export function PersonView() {
   const evidenceCount = countDistinctSources(person?.conclusions);
   const notesCount = countParsedNotes(body);
   const reviewCount = stagedWritesQuery.data?.data.total ?? 0;
+  const openTodos = todosQuery.data?.data.total ?? 0;
 
   return (
     <Box>
@@ -120,6 +130,7 @@ export function PersonView() {
           // count up here without paying the fetch on every page load.
           heirlooms: 0,
           notes: notesCount,
+          todos: openTodos,
           review: reviewCount,
         }}
       />
@@ -202,6 +213,9 @@ function TabBody({
   if (tab === 'notes') {
     return <NotesTab person={person} body={body} isLoading={isLoading} />;
   }
+  if (tab === 'todos' && personId) {
+    return <TodoList subject={personId} />;
+  }
   if (tab === 'review' && personId) {
     return <ReviewQueueTab personId={personId} isLoading={isLoading} />;
   }
@@ -220,6 +234,10 @@ const PLACEHOLDER_COPY: Record<Exclude<PersonTabId, 'overview'>, { story: string
   evidence: {
     story: 'Story 12.3',
     body: 'Three-layer evidence chain (Source → Evidence rows → conclusions) arrives in Story 12.3.',
+  },
+  todos: {
+    story: 'Story 22.1',
+    body: 'Things still missing or inconsistent about this person.',
   },
   gallery: {
     story: 'Story 21.6',

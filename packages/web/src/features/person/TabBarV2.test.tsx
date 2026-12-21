@@ -9,6 +9,7 @@ const COUNTS = {
   family: 9,
   evidence: 7,
   gallery: 0,
+  todos: 0,
   heirlooms: 0,
   notes: 2,
   review: 3,
@@ -23,7 +24,7 @@ function renderWith(props: Parameters<typeof TabBarV2>[0]) {
 }
 
 describe('TabBarV2', () => {
-  it('renders all 9 tabs in the documented order (Story 21.6 adds Gallery)', () => {
+  it('renders all 10 tabs in the documented order (21.6 Gallery, 22.1 To-dos)', () => {
     renderWith({ active: 'overview', onChange: () => {}, counts: COUNTS });
     const expectedLabels = [
       'Overview',
@@ -33,6 +34,7 @@ describe('TabBarV2', () => {
       'Gallery',
       'Heirlooms',
       'Notes',
+      'To-dos',
       'Review queue',
       'Life story',
     ];

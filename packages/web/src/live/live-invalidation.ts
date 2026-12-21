@@ -44,6 +44,9 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
       case 'saved_view':
         inv(['tree', 'saved-views']);
         break;
+      case 'todo':
+        inv(['todos']);
+        break;
       case 'smart_group':
         inv(['smart-groups']);
         inv(['smart-group-embed']);
