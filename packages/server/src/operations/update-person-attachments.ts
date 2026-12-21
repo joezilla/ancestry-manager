@@ -62,6 +62,9 @@ const argsSchema: JsonSchemaFragment = {
   additionalProperties: false,
 };
 
+/** Control characters other than a line break. */
+const hasControlChars = (s: string) => [...s].some((c) => c !== '\n' && c.charCodeAt(0) < 0x20);
+
 function parseEdit(raw: unknown, i: number, requestId: string): PersonAttachmentEdit | ProblemDetails {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return validationProblem(requestId, `update_person_attachments: edits[${i}] must be an object`);
@@ -89,7 +92,7 @@ function parseEdit(raw: unknown, i: number, requestId: string): PersonAttachment
   }
   if (e.caption !== undefined) {
     if (e.caption !== null) {
-      if (typeof e.caption !== 'string' || e.caption.length > CAPTION_MAX || /[\u0000-\u001f]/.test(e.caption.replace(/\n/g, ''))) {
+      if (typeof e.caption !== 'string' || e.caption.length > CAPTION_MAX || hasControlChars(e.caption)) {
         return validationProblem(requestId, `update_person_attachments: edits[${i}].caption must be a string ≤${CAPTION_MAX} chars without control characters (or null)`);
       }
     }
