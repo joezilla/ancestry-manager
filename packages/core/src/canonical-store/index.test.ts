@@ -58,9 +58,9 @@ describe('canonical-store paths', () => {
     expect(entityTypeFromPath('/somewhere/random.md')).toBeNull();
   });
 
-  it('ENTITY_DIRECTORIES covers all 8 entity types', () => {
+  it('ENTITY_DIRECTORIES covers all 9 entity types (Story 22.1 adds todo)', () => {
     expect(Object.keys(ENTITY_DIRECTORIES).sort()).toEqual(
-      ['artifact', 'attachment', 'event', 'person', 'place', 'saved_view', 'smart_group', 'source'].sort(),
+      ['artifact', 'attachment', 'event', 'person', 'place', 'saved_view', 'smart_group', 'source', 'todo'].sort(),
     );
   });
 });

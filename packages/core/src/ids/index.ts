@@ -48,6 +48,7 @@ import type {
   SavedViewId,
   SmartGroupId,
   SourceId,
+  TodoId,
 } from '../types/id.js';
 
 /**
@@ -73,6 +74,8 @@ export const ID_PREFIXES = {
   attachment: 'AT',
   /** Story 18.1: saved tree-explorer view. */
   saved_view: 'TV',
+  /** Story 22.1: research to-do. */
+  todo: 'TD',
   evidence: 'EV',
   conclusion: 'CO',
   region: 'REG',
@@ -147,6 +150,11 @@ export function newSavedViewId(): SavedViewId {
   return `${ID_PREFIXES.saved_view}-${ulid()}` as SavedViewId;
 }
 
+/** Story 22.1: research to-do (`TD-<ULID>`). */
+export function newTodoId(): TodoId {
+  return `${ID_PREFIXES.todo}-${ulid()}` as TodoId;
+}
+
 /** Story 13.1: first-class file-attachment entity (`AT-<ULID>`). */
 export function newAttachmentId(): AttachmentId {
   return `${ID_PREFIXES.attachment}-${ulid()}` as AttachmentId;
@@ -174,6 +182,8 @@ export function newEntityId(type: EntityType): EntityId {
       return newAttachmentId();
     case 'saved_view':
       return newSavedViewId();
+    case 'todo':
+      return newTodoId();
   }
 }
 
@@ -238,6 +248,8 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'attachment';
     case 'TV':
       return 'saved_view';
+    case 'TD':
+      return 'todo';
     default:
       return null;
   }

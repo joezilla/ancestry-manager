@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/todo.json",
+  "title": "Todo",
+  "description": "Story 22.1 — a research to-do: something missing, inconsistent or unresolved about a record (usually a Person), flagged by a researcher or an AI agent. To-dos are notes about the research, not claims about the family, so they are written directly (not staged). Details live in the markdown body.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "todo" },
+        "id": { "pattern": "^TD-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One line: what is missing or wrong." },
+        "subject": {
+          "type": "string",
+          "pattern": "^(P|S|AR|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The record the to-do is about (usually a Person)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["missing", "inconsistent", "duplicate", "unsourced", "question", "other"],
+          "description": "missing: something should exist but doesn't (a source, a fact, media); inconsistent: records disagree (dates, places, relations); duplicate: two records for one thing; unsourced: a claim with no evidence; question: an open research question; other."
+        },
+        "priority": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
+        "status": { "type": "string", "enum": ["open", "done", "wontfix"], "default": "open" },
+        "refs": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(P|S|AR|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$"
+          },
+          "description": "What the to-do points at: records, or parts of them (P-…#CO-… a fact, S-…#EV-… an evidence item, P-…#REL-… a relation)."
+        },
+        "resolved_at": { "type": "string", "format": "date-time" },
+        "resolution": { "type": "string", "maxLength": 2000, "description": "How it was resolved (or why it won't be)." }
+      },
+      "required": ["title", "subject", "kind", "status"]
+    }
+  ]
+}

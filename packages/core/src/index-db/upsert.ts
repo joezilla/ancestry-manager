@@ -28,10 +28,39 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     upsertEntityRow(idx, type, filePath, fm);
     replaceTags(idx, fm.id, fm.tags ?? []);
     replaceBacklinks(idx, fm.id, file.body, fm);
-    upsertFts(idx, fm.id, type, fm, file.body);
+    // Story 22.1: to-dos stay out of full-text search (search results are
+    // records with a page); they have their own table instead.
+    if (type === 'todo') upsertTodoRow(idx, fm);
+    else upsertFts(idx, fm.id, type, fm, file.body);
     // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
     replaceAttachmentRefs(idx, fm.id, fm);
   });
+}
+
+/** Story 22.1 — the derived `todos` row for a to-do. */
+function upsertTodoRow(idx: IndexDatabase, fm: FrontmatterBase): void {
+  const f = fm as unknown as Record<string, unknown>;
+  const str = (k: string, d = '') => (typeof f[k] === 'string' ? (f[k] as string) : d);
+  const by = f['created_by'] as Provenance | undefined;
+  idx.db
+    .prepare(
+      `INSERT INTO todos (id, subject_id, status, kind, priority, title, created, updated, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET subject_id = excluded.subject_id, status = excluded.status,
+         kind = excluded.kind, priority = excluded.priority, title = excluded.title,
+         created = excluded.created, updated = excluded.updated, created_by = excluded.created_by`,
+    )
+    .run(
+      fm.id,
+      str('subject'),
+      str('status', 'open'),
+      str('kind', 'other'),
+      str('priority', 'normal'),
+      str('title'),
+      str('created') || null,
+      str('updated') || null,
+      by ? (by.kind === 'agent' ? serializeAgent(by) : 'human') : null,
+    );
 }
 
 /**
@@ -258,6 +287,7 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
     idx.db.prepare('DELETE FROM entity_backlinks WHERE source_id = ?').run(entityId);
     // Story 14.6 — clear attachment refs alongside other per-entity rows.
     idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
+    idx.db.prepare('DELETE FROM todos WHERE id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }

@@ -4,6 +4,7 @@ import type { OperationRegistry } from '../operations/registry.js';
 import { registerGetEntityRoute } from './get-entity.js';
 import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerPersonGalleryRoute } from './person-gallery.js';
+import { registerTodoRoutes } from './todos.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -60,6 +61,7 @@ export async function registerAllRoutes(
   registerGetEntityRoute(app, ctx);
   registerGetBacklinksRoute(app, ctx);
   registerPersonGalleryRoute(app, ctx); // Story 21.6
+  registerTodoRoutes(app, ctx); // Story 22.1
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);

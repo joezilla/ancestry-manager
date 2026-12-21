@@ -15,6 +15,8 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   attachment: 'attachment-records',
   /** Story 18.1: saved tree-explorer views (`TV-<ULID>.md`). */
   saved_view: 'saved-views',
+  /** Story 22.1: research to-dos (`TD-<ULID>.md`). */
+  todo: 'todos',
 };
 
 /**

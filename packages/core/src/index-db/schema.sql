@@ -154,3 +154,19 @@ CREATE TABLE IF NOT EXISTS batches (
   finished_at TEXT,                       -- NULL until end_batch
   total_writes INTEGER NOT NULL DEFAULT 0
 );
+
+-- === Story 22.1 — research to-dos (derived from todos/TD-*.md) ===
+
+CREATE TABLE IF NOT EXISTS todos (
+  id TEXT PRIMARY KEY,
+  subject_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  title TEXT NOT NULL,
+  created TEXT,
+  updated TEXT,
+  created_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_todos_subject ON todos (subject_id, status);
+CREATE INDEX IF NOT EXISTS idx_todos_status ON todos (status, priority);

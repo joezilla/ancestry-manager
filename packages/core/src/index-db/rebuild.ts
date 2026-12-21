@@ -38,6 +38,7 @@ export async function rebuildIndex(
     // refreshes refs for entities STILL on disk; it can't clean rows
     // whose owning entity is gone.
     idx.db.exec('DELETE FROM entity_attachment_refs');
+    idx.db.exec('DELETE FROM todos');
     idx.db.exec('DELETE FROM entities');
   });
 

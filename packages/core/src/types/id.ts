@@ -20,6 +20,8 @@ export type SmartGroupId = Brand<string, 'SmartGroupId'>;
 export type AttachmentId = Brand<string, 'AttachmentId'>;
 /** Story 18.1: saved tree-explorer view. ID format: `TV-<26-char-ULID>`. */
 export type SavedViewId = Brand<string, 'SavedViewId'>;
+/** Story 22.1: research to-do (an issue to resolve). ID format: `TD-<26-char-ULID>`. */
+export type TodoId = Brand<string, 'TodoId'>;
 
 /** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
@@ -42,7 +44,8 @@ export type EntityType =
   | 'event'
   | 'smart_group'
   | 'attachment'
-  | 'saved_view';
+  | 'saved_view'
+  | 'todo';
 
 /** Discriminated union of top-level entity IDs. */
 export type EntityId =
@@ -53,4 +56,5 @@ export type EntityId =
   | EventId
   | SmartGroupId
   | AttachmentId
-  | SavedViewId;
+  | SavedViewId
+  | TodoId;

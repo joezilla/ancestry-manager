@@ -106,13 +106,14 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 31 expected tools via MCP tools/list (Story 20.3 bulk tools, 20.4 upload_attachment, 21.6 update_person_attachments)', async () => {
+  it('lists exactly the 34 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 22.1 to-dos)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         'approve_staged_write',
         'attach_portrait_to_person', // Story 12.4
+        'add_todo', // Story 22.1
         'attach_to_entity',
         'bulk_approve_staged_writes', // Story 20.3
         'bulk_reject_staged_writes', // Story 20.3
@@ -128,6 +129,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'get_entity',
         'list_batches', // Story 7.1 — read tool (no _provenance)
         'list_staged_writes',
+        'list_todos', // Story 22.1
         'mark_disambiguation_relation', // Story 5.3
         'query',
         'reject_staged_write',
@@ -141,6 +143,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_regions', // Story 3.2
+        'update_todo', // Story 22.1
         'upload_attachment', // Story 20.4 — binary upload, not staged
         // Story 6.3 AC9 deviation (captured in Completion Notes): the spec
         // said update_staged_payload should be registered as BOTH an HTTP
@@ -228,7 +231,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
     // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
     // 21.6 update_person_attachments).
-    expect(mcpTools.tools).toHaveLength(31);
+    expect(mcpTools.tools).toHaveLength(34);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

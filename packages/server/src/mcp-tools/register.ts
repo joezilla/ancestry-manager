@@ -1,3 +1,12 @@
+import {
+  TODO_TOOL_DEFS,
+  executeCreateTodo,
+  executeListTodos,
+  executeUpdateTodo,
+  parseCreateTodoArgs,
+  parseListTodosArgs,
+  parseUpdateTodoArgs,
+} from '../operations/todos.js';
 import { UPLOAD_TOOL_DEF, executeUploadAttachmentTool } from './upload-attachment-tool.js';
 import { BULK_TOOL_DEFS, executeMcpBulk } from '../operations/bulk-mcp.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -9,6 +18,7 @@ import type { ServerContext } from '../context.js';
 import { stageOperation } from '../operations/execute.js';
 import {
   validateProvenanceEnvelope,
+  envelopeToAgentProvenance,
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
@@ -53,7 +63,7 @@ const READ_TOOL_DEFS: Array<{
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', pattern: '^(P|S|A|E|PL|SG)-[0-9A-HJKMNP-TV-Z]{26}$' },
+        id: { type: 'string', pattern: '^(P|S|A|AR|E|PL|SG|AT|TD)-[0-9A-HJKMNP-TV-Z]{26}$' },
       },
       required: ['id'],
       additionalProperties: false,
@@ -319,6 +329,7 @@ export function registerAllTools(
       ...STAGING_TOOL_DEFS,
       ...BULK_TOOL_DEFS,
       UPLOAD_TOOL_DEF,
+      ...TODO_TOOL_DEFS,
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -423,6 +434,26 @@ async function dispatchTool(
     if (isProblemDetails(parsed)) return parsed;
     return executeApproveStagedWrite(ctx, registry, requestId, parsed);
   }
+  // Story 22.1 — research to-dos: written directly (not staged), with provenance.
+  if (name === 'list_todos') {
+    const parsed = parseListTodosArgs(args, requestId);
+    if (isProblemDetails(parsed)) return parsed;
+    return executeListTodos(ctx, parsed);
+  }
+  if (name === 'add_todo' || name === 'update_todo') {
+    const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+    if (isProblemDetails(envelope)) return envelope;
+    const by = envelopeToAgentProvenance(envelope as ProvenanceEnvelope);
+    if (name === 'add_todo') {
+      const parsed = parseCreateTodoArgs(args, requestId);
+      if (isProblemDetails(parsed)) return parsed;
+      return executeCreateTodo(ctx, requestId, parsed, by);
+    }
+    const parsed = parseUpdateTodoArgs(args, requestId);
+    if (isProblemDetails(parsed)) return parsed;
+    return executeUpdateTodo(ctx, requestId, parsed, by);
+  }
+
   // Story 20.4 — binary upload (not staged, like POST /api/upload_attachment).
   if (name === 'upload_attachment') {
     return executeUploadAttachmentTool(ctx, requestId, args);

@@ -64,6 +64,7 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   attachment: 'attachment.schema.json',
   /** Story 18.1: saved tree-explorer view. */
   saved_view: 'saved-view.schema.json',
+  todo: 'todo.schema.json',
 };
 
 /**

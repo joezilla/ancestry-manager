@@ -45,3 +45,4 @@ export {
   type ListBatchesArgs,
   type ListBatchesResult,
 } from './batches.js';
+export { listTodos, countOpenTodos, type TodoRow, type ListTodosFilter } from './todos.js';
