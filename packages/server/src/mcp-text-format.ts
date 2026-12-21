@@ -25,6 +25,8 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'relationships, notes and evidence in a second batch.',
   'Files: upload_attachment takes a file as base64 (up to 25 MB; it is stored at once, not staged), then ' +
     'create_attachment with the returned fields and attach_to_entity to link it; give all three the same _batch_id.',
+  'Quality: get_tree_quality shows how solid the tree is and what to fix first (your line weighted most); ' +
+    'pass person_id for one person\'s checklist.',
   'To-dos: when you find something missing, inconsistent, duplicated or unsourced about a record, flag it with add_todo ' +
     '(check list_todos first to avoid duplicates) and close it with update_todo (status done + resolution) once fixed. ' +
     'To-dos are written directly, not staged.',

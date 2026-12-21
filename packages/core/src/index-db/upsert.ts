@@ -44,11 +44,12 @@ function upsertTodoRow(idx: IndexDatabase, fm: FrontmatterBase): void {
   const by = f['created_by'] as Provenance | undefined;
   idx.db
     .prepare(
-      `INSERT INTO todos (id, subject_id, status, kind, priority, title, created, updated, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO todos (id, subject_id, status, kind, priority, title, created, updated, created_by, check_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET subject_id = excluded.subject_id, status = excluded.status,
          kind = excluded.kind, priority = excluded.priority, title = excluded.title,
-         created = excluded.created, updated = excluded.updated, created_by = excluded.created_by`,
+         created = excluded.created, updated = excluded.updated, created_by = excluded.created_by,
+         check_id = excluded.check_id`,
     )
     .run(
       fm.id,
@@ -60,6 +61,7 @@ function upsertTodoRow(idx: IndexDatabase, fm: FrontmatterBase): void {
       str('created') || null,
       str('updated') || null,
       by ? (by.kind === 'agent' ? serializeAgent(by) : 'human') : null,
+      str('check') || null,
     );
 }
 

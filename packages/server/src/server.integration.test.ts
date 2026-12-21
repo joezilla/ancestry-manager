@@ -128,6 +128,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'export_gedcom_7', // Story 7.7 — direct-execute export, no _provenance
         'get_entity',
+        'get_tree_quality', // Epic 23
         'list_batches', // Story 7.1 — read tool (no _provenance)
         'list_staged_writes',
         'list_todos', // Story 22.1
@@ -232,8 +233,9 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // Canary against accidental growth of the MCP surface: 30 tools
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
     // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
-    // 21.6 update_person_attachments; 21.7 delete_conclusion).
-    expect(mcpTools.tools).toHaveLength(35);
+    // 21.6 update_person_attachments; 21.7 delete_conclusion; 22.1 to-dos;
+    // 23 get_tree_quality).
+    expect(mcpTools.tools).toHaveLength(36);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

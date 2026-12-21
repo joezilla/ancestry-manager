@@ -1,3 +1,4 @@
+import { QUALITY_TOOL_DEF, executeQualityTool } from '../quality/mcp.js';
 import {
   TODO_TOOL_DEFS,
   executeCreateTodo,
@@ -330,6 +331,7 @@ export function registerAllTools(
       ...BULK_TOOL_DEFS,
       UPLOAD_TOOL_DEF,
       ...TODO_TOOL_DEFS,
+      QUALITY_TOOL_DEF,
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -434,6 +436,9 @@ async function dispatchTool(
     if (isProblemDetails(parsed)) return parsed;
     return executeApproveStagedWrite(ctx, registry, requestId, parsed);
   }
+  // Epic 23 — tree quality (read-only).
+  if (name === 'get_tree_quality') return executeQualityTool(ctx, requestId, args);
+
   // Story 22.1 — research to-dos: written directly (not staged), with provenance.
   if (name === 'list_todos') {
     const parsed = parseListTodosArgs(args, requestId);

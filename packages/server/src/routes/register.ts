@@ -5,6 +5,7 @@ import { registerGetEntityRoute } from './get-entity.js';
 import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerPersonGalleryRoute } from './person-gallery.js';
 import { registerTodoRoutes } from './todos.js';
+import { registerQualityRoutes } from './quality.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -63,6 +64,7 @@ export async function registerAllRoutes(
   registerGetBacklinksRoute(app, ctx);
   registerPersonGalleryRoute(app, ctx); // Story 21.6
   registerTodoRoutes(app, ctx); // Story 22.1
+  registerQualityRoutes(app, ctx); // Epic 23
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);

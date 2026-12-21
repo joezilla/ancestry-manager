@@ -47,7 +47,7 @@ function cacheFor(ctx: ServerContext): Map<string, CacheEntry> {
   return c;
 }
 
-async function loadPerson(ctx: ServerContext, id: string): Promise<PersonFm | null> {
+export async function loadPerson(ctx: ServerContext, id: string): Promise<PersonFm | null> {
   const file = entityFilePath(ctx.dataRepoRoot, 'person', id);
   const cache = cacheFor(ctx);
   let st;

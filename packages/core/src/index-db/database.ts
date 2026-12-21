@@ -146,6 +146,15 @@ function applyAdditiveMigrations(db: DatabaseType): void {
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att ON entity_attachment_refs (attachment_id)',
   );
+
+  // Story 23.4: to-dos remember which quality check raised them.
+  const todoCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(todos)')
+    .all()
+    .map((r) => r.name);
+  if (todoCols.length > 0 && !todoCols.includes('check_id')) {
+    db.exec('ALTER TABLE todos ADD COLUMN check_id TEXT');
+  }
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

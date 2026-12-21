@@ -54,6 +54,7 @@ export interface TodoDoc {
   created: string;
   updated: string;
   created_by: Provenance;
+  check?: string;
 }
 
 export interface CreateTodoArgs {
@@ -63,7 +64,11 @@ export interface CreateTodoArgs {
   priority?: TodoPriority;
   details?: string;
   refs?: string[];
+  /** Story 23.4: the tree-quality check that raised it. */
+  check?: string;
 }
+
+export const CHECK_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 export interface UpdateTodoArgs {
   id: string;
@@ -118,6 +123,11 @@ export const TODO_TOOL_DEFS = [
       properties: {
         subject: { type: 'string', pattern: SUBJECT_ID.source, description: 'The record it is about: P-… (person), S-…, AR-…, PL-…, E-….' },
         ...prop,
+        check: {
+          type: 'string',
+          pattern: CHECK_ID.source,
+          description: 'Optional: the get_tree_quality check id this to-do resolves (e.g. no-birth), so the quality page shows it as handled.',
+        },
         ...ENVELOPE,
       },
       required: ['subject', 'title', 'kind', '_provenance'],
@@ -221,16 +231,20 @@ export function parseCreateTodoArgs(input: unknown, requestId: string): CreateTo
   const v = strip(input);
   if (!v) return validationProblem(requestId, 'add_todo: args must be an object');
   for (const k of Object.keys(v)) {
-    if (!['subject', 'title', 'kind', 'priority', 'details', 'refs'].includes(k)) return validationProblem(requestId, `add_todo: unexpected property '${k}'`);
+    if (!['subject', 'title', 'kind', 'priority', 'details', 'refs', 'check'].includes(k)) return validationProblem(requestId, `add_todo: unexpected property '${k}'`);
   }
   if (typeof v.subject !== 'string' || !SUBJECT_ID.test(v.subject)) {
     return validationProblem(requestId, 'add_todo: subject must be a record id (P-…, S-…, AR-…, PL-…, E-…)');
   }
   if (v.title === undefined) return validationProblem(requestId, 'add_todo: title is required');
   if (v.kind === undefined) return validationProblem(requestId, `add_todo: kind is required (${TODO_KINDS.join(', ')})`);
+  if (v.check !== undefined && (typeof v.check !== 'string' || !CHECK_ID.test(v.check))) {
+    return validationProblem(requestId, 'add_todo: check must be a quality check id like no-birth');
+  }
   const f = parseFields('add_todo', v, requestId);
   if (isProblem(f)) return f;
   return {
+    ...(typeof v.check === 'string' ? { check: v.check } : {}),
     subject: v.subject,
     title: f.title!,
     kind: f.kind!,
@@ -272,6 +286,7 @@ function toDoc(fm: Record<string, unknown>, body: string): TodoDoc {
     created: String(fm.created ?? ''),
     updated: String(fm.updated ?? ''),
     created_by: (fm.created_by as Provenance) ?? { kind: 'human' },
+    ...(typeof fm.check === 'string' ? { check: fm.check } : {}),
   };
 }
 
@@ -319,6 +334,7 @@ export async function executeCreateTodo(
         priority: args.priority ?? 'normal',
         status: 'open',
         ...(args.refs && args.refs.length ? { refs: args.refs } : {}),
+        ...(args.check ? { check: args.check } : {}),
       };
       const body = bodyFor(args.details);
       tx.writeEntity('todo', { frontmatter, body });

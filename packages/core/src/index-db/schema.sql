@@ -166,7 +166,8 @@ CREATE TABLE IF NOT EXISTS todos (
   title TEXT NOT NULL,
   created TEXT,
   updated TEXT,
-  created_by TEXT
+  created_by TEXT,
+  check_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_todos_subject ON todos (subject_id, status);
 CREATE INDEX IF NOT EXISTS idx_todos_status ON todos (status, priority);
