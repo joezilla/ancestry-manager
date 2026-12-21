@@ -83,6 +83,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Story 14.3. Structured failure reason set when `extraction_status === 'failed'`. Format: `<CODE>: <message>` where CODE is one of CORRUPT_PDF, NO_TEXT_LAYER, TIMEOUT, TOO_MANY_PAGES, or UNKNOWN. Absent on succeeded/pending/not_applicable."
+        },
+        "transcription_language": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Language of the transcription kept in this Attachment's markdown body (the body is the human/agent transcription of the document, e.g. 'nl', 'Early Modern Dutch')."
         }
       },
       "required": ["kind", "mime", "local_path", "sha256", "size_bytes", "extraction_status"]

@@ -1,9 +1,10 @@
-import { Box, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { Badge, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { useState, type ReactNode } from 'react';
 import { Icon } from '../../ui';
 import { getAttachmentUrl } from '../../api/entities';
 import { AttachmentSlot } from './AttachmentSlot';
 import { useAttachmentDetail } from './use-attachment-detail';
+import { TranscriptionPane } from './TranscriptionPane';
 
 /**
  * Story 21.5/21.6 — the media viewer shared by fact cards and the person
@@ -23,11 +24,19 @@ export interface MediaViewerDialogProps {
 }
 
 export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor, side }: MediaViewerDialogProps) {
+  // null: follow the document (open when it has a transcription); true/false: the user's choice.
+  const [transcription, setTranscription] = useState<boolean | null>(null);
+  const detail = useAttachmentDetail(current ?? undefined);
+  const hasText = (detail.data?.data.body ?? '').trim().length > 0;
+  const showText = transcription ?? hasText;
   return (
     <Dialog
       open={current !== null}
-      onClose={onClose}
-      maxWidth={side ? 'lg' : 'md'}
+      onClose={() => {
+        setTranscription(null);
+        onClose();
+      }}
+      maxWidth={showText ? 'xl' : side ? 'lg' : 'md'}
       fullWidth
       onKeyDown={(e) => {
         if (current === null || ids.length < 2) return;
@@ -39,7 +48,19 @@ export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor,
       }}
     >
       {current !== null && (
-        <Viewer ids={ids} current={current} onNavigate={onNavigate} onClose={onClose} titleFor={titleFor} side={side} />
+        <Viewer
+          ids={ids}
+          current={current}
+          onNavigate={onNavigate}
+          onClose={() => {
+            setTranscription(null);
+            onClose();
+          }}
+          titleFor={titleFor}
+          side={side}
+          showText={showText}
+          onToggleText={() => setTranscription(!showText)}
+        />
       )}
     </Dialog>
   );
@@ -52,9 +73,13 @@ function Viewer({
   onClose,
   titleFor,
   side,
-}: Omit<MediaViewerDialogProps, 'current'> & { current: string }) {
+  showText,
+  onToggleText,
+}: Omit<MediaViewerDialogProps, 'current'> & { current: string; showText: boolean; onToggleText: () => void }) {
   const detail = useAttachmentDetail(current);
   const fm = detail.data?.data.frontmatter;
+  const body = detail.data?.data.body ?? '';
+  const hasText = body.trim().length > 0;
   const i = ids.indexOf(current);
   const title = titleFor?.(current) ?? fm?.original_filename ?? current;
   return (
@@ -63,6 +88,23 @@ function Viewer({
         <Typography variant="h6" component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
+        {fm && (
+          <Button
+            size="small"
+            variant={showText ? 'contained' : 'text'}
+            onClick={onToggleText}
+            aria-pressed={showText}
+            data-testid="media-viewer-transcription-toggle"
+            startIcon={
+              <Badge variant="dot" color="secondary" invisible={!hasText || showText}>
+                <Icon name="subject" />
+              </Badge>
+            }
+            sx={{ whiteSpace: 'nowrap' }}
+          >
+            {hasText ? 'Transcription' : 'Add transcription'}
+          </Button>
+        )}
         {ids.length > 1 && (
           <>
             <Typography variant="caption" sx={{ color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>
@@ -80,7 +122,16 @@ function Viewer({
           <Icon name="close" />
         </IconButton>
       </DialogTitle>
-      <DialogContent sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: side ? 'minmax(0,1fr) 300px' : 'minmax(0,1fr)' }, gap: 3 }}>
+      <DialogContent
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: {
+            xs: 'minmax(0,1fr)',
+            md: showText ? 'minmax(0,1.15fr) minmax(0,1fr)' : side ? 'minmax(0,1fr) 300px' : 'minmax(0,1fr)',
+          },
+          gap: 3,
+        }}
+      >
         <Box sx={{ minWidth: 0 }}>
           {fm?.kind === 'img' && typeof fm.local_path === 'string' ? (
             <Box
@@ -94,7 +145,13 @@ function Viewer({
             <AttachmentSlot attachment_id={current} />
           )}
         </Box>
-        {side && <Box sx={{ minWidth: 0 }}>{side(current)}</Box>}
+        {showText ? (
+          <Box sx={{ minWidth: 0, borderLeft: { md: '1px solid var(--border-1)' }, pl: { md: 3 } }}>
+            <TranscriptionPane key={current} attachmentId={current} text={body} language={fm?.transcription_language ?? null} />
+          </Box>
+        ) : (
+          side && <Box sx={{ minWidth: 0 }}>{side(current)}</Box>
+        )}
       </DialogContent>
     </>
   );

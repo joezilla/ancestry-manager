@@ -15,6 +15,8 @@
 export type AttachmentKind = 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
 
 export interface AttachmentFrontmatter {
+  /** Language of the transcription kept in the record's body, if any. */
+  transcription_language?: string;
   id: string;
   type: 'attachment';
   schema_version: number;
