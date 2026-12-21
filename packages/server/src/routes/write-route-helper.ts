@@ -3,16 +3,30 @@ import {
   getProcessedRequestRow,
   newRequestId,
   validateBatchId,
+  withTransaction,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { stageOperation } from '../operations/execute.js';
 import {
   envelopeFromHeaders,
+  envelopeToAgentProvenance,
   validateProvenanceEnvelope,
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+
+export interface WriteRouteOptions {
+  /**
+   * Epic 24 — accept `direct_execute: true` from the web app: parse,
+   * validate, then apply at once in one transaction with human provenance
+   * instead of staging (the user's own edit, not an AI proposal). Route-only:
+   * MCP callers always stage. Returns `{status: 'applied', ...ids}` where ids
+   * are the payload's `*_id` fields (e.g. a created photo_id) and the face
+   * ids minted for `people_add`.
+   */
+  allowDirect?: boolean;
+}
 
 /**
  * Register a single write route — `POST /api/<op>`.
@@ -28,6 +42,7 @@ export function registerWriteRoute(
   ctx: ServerContext,
   registry: OperationRegistry,
   opName: string,
+  options: WriteRouteOptions = {},
 ): void {
   app.post(`/api/${opName}`, async (request: FastifyRequest, reply: FastifyReply) => {
     const op = registry.get(opName);
@@ -62,7 +77,49 @@ export function registerWriteRoute(
       batchId = body._batch_id;
     }
     // Strip server-extension fields before handing to the operation.
-    const args = body ? omit(body, ['_batch_id', '_provenance']) : {};
+    const args = body ? omit(body, ['_batch_id', '_provenance', 'direct_execute']) : {};
+
+    if (options.allowDirect && body?.direct_execute === true) {
+      const parsed = op.parseArgs(args, request.requestId);
+      if (isProblemDetails(parsed)) {
+        sendProblem(reply, parsed);
+        return;
+      }
+      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId };
+      if (op.validateAsync) {
+        const bad = await op.validateAsync(parsed, ectx);
+        if (bad) {
+          sendProblem(reply, bad);
+          return;
+        }
+      }
+      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: { kind: 'human' } };
+      const result = await withTransaction(
+        {
+          dataRepoRoot: ctx.dataRepoRoot,
+          index: ctx.index,
+          validator: ctx.validator,
+          ...(ctx.identity ? { identity: ctx.identity } : {}),
+          meta: {
+            requestId: request.requestId,
+            provenance: { kind: 'human' },
+            operation: opName,
+            summary: op.targetEntity(parsed) ?? opName,
+          },
+          now: ctx.now,
+        },
+        async (tx) => {
+          await op.apply(tx, payload, ctx);
+        },
+      );
+      if (!result.ok) {
+        const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
+        sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
+        return;
+      }
+      if (result.replayed) reply.header('x-replayed', 'true');
+      return { status: 'applied' as const, ...directResultIds(payload) };
+    }
 
     // Story 7.2: detect idempotent replays. If this request_id was
     // already processed, `stageOperation` short-circuits (no counter
@@ -111,3 +168,14 @@ function omit<T extends Record<string, unknown>>(obj: T, keys: string[]): Partia
 
 /** Mint a fresh request_id (used when handlers need a fresh one mid-flow). */
 export const mintRequestId = newRequestId;
+
+/** The ids a direct write minted or touched, for the caller (e.g. a new photo_id). */
+function directResultIds(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (k.endsWith('_id') && typeof v === 'string') out[k] = v;
+  }
+  const faces = payload['people_add'] ?? payload['people'];
+  if (Array.isArray(faces)) out['face_ids'] = faces.map((f) => (f as { id?: string }).id).filter(Boolean);
+  return out;
+}

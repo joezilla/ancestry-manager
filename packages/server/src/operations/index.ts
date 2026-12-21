@@ -20,6 +20,7 @@ import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js'
 // Story 13.4 — Attachment-entity creation.
 import { createAttachmentOperation } from './create-attachment.js';
 import { updatePersonAttachmentsOperation } from './update-person-attachments.js';
+import { PHOTO_OPERATIONS } from './photos.js';
 
 export { OperationRegistry } from './registry.js';
 export type {
@@ -131,5 +132,6 @@ export function buildDefaultRegistry(): OperationRegistry {
   // Story 13.4 — Attachment-entity creation.
   r.register(createAttachmentOperation);
   r.register(updatePersonAttachmentsOperation); // Story 21.6
+  for (const op of PHOTO_OPERATIONS) r.register(op as never); // Epic 24
   return r;
 }

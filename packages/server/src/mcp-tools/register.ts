@@ -1,3 +1,4 @@
+import { PHOTO_READ_TOOL_DEFS, PHOTO_READ_TOOL_NAMES, executePhotoReadTool } from '../photos/mcp.js';
 import { QUALITY_TOOL_DEF, executeQualityTool } from '../quality/mcp.js';
 import {
   TODO_TOOL_DEFS,
@@ -332,6 +333,7 @@ export function registerAllTools(
       UPLOAD_TOOL_DEF,
       ...TODO_TOOL_DEFS,
       QUALITY_TOOL_DEF,
+      ...PHOTO_READ_TOOL_DEFS,
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -438,6 +440,8 @@ async function dispatchTool(
   }
   // Epic 23 — tree quality (read-only).
   if (name === 'get_tree_quality') return executeQualityTool(ctx, requestId, args);
+  // Epic 24 — albums and photos (read-only; writes are registry operations).
+  if (PHOTO_READ_TOOL_NAMES.has(name)) return executePhotoReadTool(ctx, name, requestId, args);
 
   // Story 22.1 — research to-dos: written directly (not staged), with provenance.
   if (name === 'list_todos') {

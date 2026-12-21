@@ -25,6 +25,12 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'relationships, notes and evidence in a second batch.',
   'Files: upload_attachment takes a file as base64 (up to 25 MB; it is stored at once, not staged), then ' +
     'create_attachment with the returned fields and attach_to_entity to link it; give all three the same _batch_id.',
+  'Photos: albums (list_albums, get_album) hold photos (get_photo, find_photos). A photo has a front and often a back ' +
+    'with handwriting. To transcribe a back: find_photos back_untranscribed, read the back image, then update_photo with ' +
+    'back_text {text as written, language, translation} and quote the handwriting in your reasoning; propose people it ' +
+    'names with people_add (person_id, or a label if unsure) and the date or place it gives. Link what a photo shows with ' +
+    'events (a person\'s fact P-…#CO-…, see event_options in get_photo). New photos: upload_attachment + ' +
+    'create_attachment, then create_photo with album_ids.',
   'Quality: get_tree_quality shows how solid the tree is and what to fix first (your line weighted most); ' +
     'pass person_id for one person\'s checklist.',
   'To-dos: when you find something missing, inconsistent, duplicated or unsourced about a record, flag it with add_todo ' +

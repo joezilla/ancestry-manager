@@ -53,10 +53,10 @@ export interface PersonGallery {
   legacy_portrait?: { local_path: string };
 }
 
-type AttMeta = Omit<GalleryItem, 'attachment_id' | 'caption' | 'role' | 'on_person' | 'is_portrait' | 'facts'>;
+export type AttMeta = Omit<GalleryItem, 'attachment_id' | 'caption' | 'role' | 'on_person' | 'is_portrait' | 'facts'>;
 const attachmentMeta = new Map<string, AttMeta | null>();
 
-async function metaOf(ctx: ServerContext, id: string): Promise<AttMeta | null> {
+export async function metaOf(ctx: ServerContext, id: string): Promise<AttMeta | null> {
   if (attachmentMeta.has(id)) return attachmentMeta.get(id)!;
   let meta: AttMeta | null = null;
   try {

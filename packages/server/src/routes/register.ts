@@ -6,6 +6,7 @@ import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerPersonGalleryRoute } from './person-gallery.js';
 import { registerTodoRoutes } from './todos.js';
 import { registerQualityRoutes } from './quality.js';
+import { registerAlbumPhotoRoutes } from './albums-photos.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -65,6 +66,7 @@ export async function registerAllRoutes(
   registerPersonGalleryRoute(app, ctx); // Story 21.6
   registerTodoRoutes(app, ctx); // Story 22.1
   registerQualityRoutes(app, ctx); // Epic 23
+  registerAlbumPhotoRoutes(app, ctx); // Epic 24
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
@@ -99,6 +101,10 @@ export async function registerAllRoutes(
   registerCreatePersonRoute(app, ctx, registry);
   registerUpdatePersonMetadataRoute(app, ctx, registry);
   registerWriteRoute(app, ctx, registry, 'update_person_attachments'); // Story 21.6
+  // Epic 24 — photo albums: staged by default, direct from the web app.
+  for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo']) {
+    registerWriteRoute(app, ctx, registry, name, { allowDirect: true });
+  }
   registerCreateConclusionRoute(app, ctx, registry);
   registerUpdatePersonRelationsRoute(app, ctx, registry);
   registerAttachPortraitToPersonRoute(app, ctx, registry);
