@@ -243,6 +243,8 @@ Structured values (objects) commonly use these keys, all optional: `date`, `plac
 - Statement-level qualifiers (`start_time`, `end_time`).
 - Full provenance and update tracking.
 
+A Person's gallery is its `attachments[]` (role `portrait`, `primary_scan`, `supporting_scan` or `other`, optional `caption`) together with the media on its Conclusions (`attachment_ids`). `update_person_attachments` edits gallery entries — set or clear a caption, change the role, or remove an entry from the person; removing never deletes the Attachment record, which facts or sources may still use (Story 21.6).
+
 ### 7.4 Conflict Preservation
 
 When two Conclusions disagree on the same fact, **both are kept**. Exactly one may be marked `preferred: true`. The `reasoning` field on the preferred Conclusion explains the preference. The non-preferred Conclusions remain visible.

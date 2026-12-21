@@ -23,6 +23,8 @@ export const PERSON_QUERY_KEYS = {
 
   /** Per-Person staged-writes surface (Story 2.6 + Epic 7). */
   stagedWrites: (id: string) => ['staged-writes', id] as const,
+  /** Story 21.6 — the person's Gallery tab. */
+  gallery: (id: string) => ['person-gallery', id] as const,
 
   /** Recent-edits dashboard surface (cross-cutting, not Person-specific). */
   recentEdits: ['recent-edits'] as const,
@@ -38,6 +40,7 @@ export function invalidatePersonQueries(qc: QueryClient, id: string): void {
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.stagedWrites(id) });
+  void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.gallery(id) });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.list });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.recentEdits });
 }

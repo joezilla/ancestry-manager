@@ -6,6 +6,7 @@ export type PersonTabId =
   | 'facts'
   | 'family'
   | 'evidence'
+  | 'gallery'
   | 'heirlooms'
   | 'notes'
   | 'review'
@@ -20,6 +21,7 @@ export const LINKABLE_PERSON_TABS: readonly PersonTabId[] = [
   'facts',
   'family',
   'evidence',
+  'gallery',
   'heirlooms',
   'notes',
   'review',
@@ -37,6 +39,7 @@ export interface TabBarV2Props {
     facts: number;
     family: number;
     evidence: number;
+    gallery: number;
     heirlooms: number;
     notes: number;
     review: number;
@@ -74,6 +77,7 @@ export function TabBarV2({ active, onChange, counts }: TabBarV2Props) {
     { id: 'facts', label: 'Facts', count: counts.facts },
     { id: 'family', label: 'Family', count: counts.family },
     { id: 'evidence', label: 'Evidence', count: counts.evidence },
+    { id: 'gallery', label: 'Gallery', count: counts.gallery },
     { id: 'heirlooms', label: 'Heirlooms', count: counts.heirlooms },
     { id: 'notes', label: 'Notes', count: counts.notes },
     { id: 'review', label: 'Review queue', count: counts.review, tertiary: true },

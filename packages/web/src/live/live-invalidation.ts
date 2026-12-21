@@ -28,6 +28,7 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
       case 'source':
         invalidateSourceQueries(qc, e.id);
         inv(['source', 'detail', e.id]);
+        inv(['person-gallery']); // "From sources" sections (Story 21.6)
         break;
       case 'artifact':
         invalidateArtifactQueries(qc, e.id);
@@ -38,6 +39,7 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
       case 'attachment':
         inv(['attachment', e.id]);
         inv(['attachment-text', e.id]);
+        inv(['person-gallery']); // any gallery may show it (Story 21.6)
         break;
       case 'saved_view':
         inv(['tree', 'saved-views']);

@@ -293,6 +293,13 @@ export interface UpdateConclusionArgs {
    * `preferred: false` in the same write transaction.
    */
   preferred?: boolean;
+  /** Story 21.5 — shallow merge into the fact's object value (null removes a key). */
+  value_patch?: Record<string, unknown>;
+  /** Story 21.5 — media on the fact; replaces the list ([] clears). */
+  attachment_ids?: string[];
+  /** Story 21.5 — evidence citations; replaces the list. */
+  evidence_refs?: string[];
+  _batch_id?: string;
 }
 
 export interface StagedWriteResponse {
@@ -1229,6 +1236,67 @@ export function attachPortraitToPerson(
 ): Promise<ApiResult<StagedWriteResponse | AttachedPortraitResponse>> {
   return apiPost<AttachPortraitToPersonArgs, StagedWriteResponse | AttachedPortraitResponse>(
     '/api/attach_portrait_to_person',
+    args,
+    {
+      headers: HUMAN_UI_PROVENANCE_HEADERS,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
+    },
+  );
+}
+
+
+// ── Story 21.6 — person gallery ───────────────────────────────────────
+
+export interface GalleryFactRef {
+  conclusion_id: string;
+  fact: string;
+  title?: string;
+  date?: string;
+}
+
+export interface GalleryItem {
+  attachment_id: string;
+  kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin' | string;
+  mime?: string;
+  local_path?: string;
+  original_filename?: string;
+  size_bytes?: number;
+  width_px?: number;
+  height_px?: number;
+  page_count?: number;
+  created?: string;
+  caption?: string;
+  role?: string;
+  /** In the person's own gallery (attachments[]); false when only on a fact or a source. */
+  on_person: boolean;
+  is_portrait: boolean;
+  facts: GalleryFactRef[];
+}
+
+export interface PersonGallery {
+  items: GalleryItem[];
+  from_sources: Array<{ source_id: string; title: string | null; items: GalleryItem[] }>;
+  legacy_portrait?: { local_path: string };
+}
+
+export function getPersonGallery(id: string, opts?: { signal?: AbortSignal }): Promise<ApiResult<PersonGallery>> {
+  const params = new URLSearchParams({ id });
+  return apiGet<PersonGallery>(`/api/person_gallery?${params.toString()}`, opts);
+}
+
+export interface PersonAttachmentEdit {
+  attachment_id: string;
+  caption?: string | null;
+  role?: 'portrait' | 'primary_scan' | 'supporting_scan' | 'other';
+  remove?: true;
+}
+
+export function updatePersonAttachments(
+  args: { person_id: string; edits: PersonAttachmentEdit[] },
+  requestId?: RequestId,
+): Promise<ApiResult<StagedWriteResponse>> {
+  return apiPost<{ person_id: string; edits: PersonAttachmentEdit[] }, StagedWriteResponse>(
+    '/api/update_person_attachments',
     args,
     {
       headers: HUMAN_UI_PROVENANCE_HEADERS,

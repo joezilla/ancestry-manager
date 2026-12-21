@@ -18,6 +18,8 @@ export type { PDFViewerProps } from './PDFViewer';
 export { AttachmentPDFViewer } from './AttachmentPDFViewer';
 export type { AttachmentPDFViewerProps } from './AttachmentPDFViewer';
 export { AttachmentSlot } from './AttachmentSlot';
+export { MediaViewerDialog } from './MediaViewerDialog';
+export type { MediaViewerDialogProps } from './MediaViewerDialog';
 export type { AttachmentSlotProps } from './AttachmentSlot';
 export { useAttachmentDetail } from './use-attachment-detail';
 export type { AttachmentFrontmatter, AttachmentResponse, AttachmentKind } from './types';

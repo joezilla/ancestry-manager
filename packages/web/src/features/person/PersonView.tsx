@@ -10,6 +10,7 @@ import { FactsTab } from './FactsTab';
 import { FamilyTab, FAMILY_KIND_WHITELIST } from './FamilyTab';
 import { EvidenceTab } from './EvidenceTab';
 import { HeirloomsTab } from './HeirloomsTab';
+import { GalleryTab } from './GalleryTab';
 import { NotesTab, countParsedNotes } from './NotesTab';
 import { ReviewQueueTab } from './ReviewQueueTab';
 import { StagedWritesBanner } from './StagedWritesBanner';
@@ -111,6 +112,7 @@ export function PersonView() {
           facts: factsCount,
           family: familyCount,
           evidence: evidenceCount,
+          gallery: galleryCount(person),
           // Story 12.3: heirlooms count remains 0 in the tab badge — the
           // client-side reverse-walk happens inside <HeirloomsTab> only
           // when that tab is active. A future server-side
@@ -191,6 +193,9 @@ function TabBody({
       />
     );
   }
+  if (tab === 'gallery') {
+    return <GalleryTab person={person} isLoading={isLoading} />;
+  }
   if (tab === 'heirlooms' && personId) {
     return <HeirloomsTab personId={personId} isLoading={isLoading} />;
   }
@@ -215,6 +220,10 @@ const PLACEHOLDER_COPY: Record<Exclude<PersonTabId, 'overview'>, { story: string
   evidence: {
     story: 'Story 12.3',
     body: 'Three-layer evidence chain (Source → Evidence rows → conclusions) arrives in Story 12.3.',
+  },
+  gallery: {
+    story: 'Story 21.6',
+    body: "The person's pictures and documents.",
   },
   heirlooms: {
     story: 'Story 12.3',
@@ -270,5 +279,13 @@ function countDistinctSources(
   conclusions: { evidence_refs?: string[] }[] | undefined,
 ): number {
   return distinctSourceIds(conclusions).size;
+}
+
+/** Story 21.6 — gallery badge: own media plus media only on facts. */
+function galleryCount(person: PersonFrontmatter | undefined): number {
+  if (!person) return 0;
+  const ids = new Set((person.attachments ?? []).map((a) => a.attachment_id));
+  for (const c of person.conclusions ?? []) for (const id of c.attachment_ids ?? []) ids.add(id);
+  return ids.size;
 }
 

@@ -2110,3 +2110,8 @@ As the user, I want to know when Claude changes what I'm looking at.
 
 As the user, I want the Facts tab to show as much as ancestry.com does — the fact's text and whether media is attached — and Claude to be able to fill it in.
 **Acceptance Criteria:** FactCard renders a structured value's `title` (as the label), `value`, `place_text`, `spouse`/`spouse_ref` (link) and `description` (clamped, "Show more"); conclusions gain optional `attachment_ids` (schema + SPEC), shown as a media badge with thumbnails opening a viewer; `update_conclusion` gains `value_patch` (shallow merge, null removes), `attachment_ids` (replace, [] clears) and `evidence_refs` (replace); `create_conclusion` gains `attachment_ids`; attachments must exist or be created in the same batch; staged-write and provenance rules unchanged.
+
+### Story 21.6: Person Gallery
+
+As the user, I want an Ancestry-style Gallery per person: every picture and document on the person or their facts, plus the scans of the sources that back them, and to manage them there.
+**Acceptance Criteria:** `GET /api/person_gallery` (own + fact media merged, facts per item, source scans grouped by source, legacy portrait); `update_person_attachments` staged op/MCP tool (caption set/clear, role within the person allowlist, remove — record kept); Gallery tab (`?tab=gallery`, badge) with filters, grid, "From sources", shared `MediaViewerDialog` with details and actions (caption, profile photo, link to fact, remove), upload (upload → create_attachment → attach_to_entity in one batch, optional profile photo / fact link); pending changes approved from the tab; live updates refresh it.

@@ -413,6 +413,8 @@ export interface PersonFrontmatter {
    * (Story 12.7 portrait-fix).
    */
   portrait_attachment_id?: string;
+  /** Story 21.6 — the person's gallery: Attachments bound to them. */
+  attachments?: ReadonlyArray<{ attachment_id: string; role?: string; caption?: string }>;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;

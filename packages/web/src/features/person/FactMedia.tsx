@@ -1,8 +1,8 @@
-import { Box, ButtonBase, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { Box, ButtonBase, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Icon } from '../../ui';
 import { getAttachmentUrl } from '../../api/entities';
-import { AttachmentSlot, useAttachmentDetail } from '../attachments';
+import { MediaViewerDialog, useAttachmentDetail } from '../attachments';
 
 /**
  * Story 21.5 — media attached to a fact or event (conclusion.attachment_ids):
@@ -38,9 +38,7 @@ export function FactMedia({ ids }: { ids: readonly string[] }) {
           </ButtonBase>
         )}
       </Box>
-      <Dialog open={open !== null} onClose={() => setOpen(null)} maxWidth="md" fullWidth>
-        {open && <MediaViewer ids={ids} current={open} onNavigate={setOpen} onClose={() => setOpen(null)} />}
-      </Dialog>
+      <MediaViewerDialog ids={ids} current={open} onNavigate={setOpen} onClose={() => setOpen(null)} />
     </>
   );
 }
@@ -74,60 +72,5 @@ function MediaThumb({ id, onOpen }: { id: string; onOpen: () => void }) {
         <Icon name={fm?.kind === 'doc' ? 'description' : fm?.kind === 'audio' ? 'graphic_eq' : fm?.kind === 'video' ? 'movie' : 'attach_file'} aria-hidden />
       )}
     </ButtonBase>
-  );
-}
-
-function MediaViewer({
-  ids,
-  current,
-  onNavigate,
-  onClose,
-}: {
-  ids: readonly string[];
-  current: string;
-  onNavigate: (id: string) => void;
-  onClose: () => void;
-}) {
-  const detail = useAttachmentDetail(current);
-  const fm = detail.data?.data.frontmatter;
-  const i = ids.indexOf(current);
-  return (
-    <>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1 }}>
-        <Typography variant="h6" component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-          {fm?.original_filename ?? current}
-        </Typography>
-        {ids.length > 1 && (
-          <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
-            {i + 1} of {ids.length}
-          </Typography>
-        )}
-        {ids.length > 1 && (
-          <>
-            <IconButton aria-label="Previous media" onClick={() => onNavigate(ids[(i - 1 + ids.length) % ids.length]!)}>
-              <Icon name="chevron_left" />
-            </IconButton>
-            <IconButton aria-label="Next media" onClick={() => onNavigate(ids[(i + 1) % ids.length]!)}>
-              <Icon name="chevron_right" />
-            </IconButton>
-          </>
-        )}
-        <IconButton aria-label="Close" onClick={onClose}>
-          <Icon name="close" />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent>
-        {fm?.kind === 'img' && typeof fm.local_path === 'string' ? (
-          <Box
-            component="img"
-            src={getAttachmentUrl(fm.local_path)}
-            alt={fm.original_filename ?? ''}
-            sx={{ display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }}
-          />
-        ) : (
-          <AttachmentSlot attachment_id={current} />
-        )}
-      </DialogContent>
-    </>
   );
 }
