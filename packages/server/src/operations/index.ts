@@ -21,7 +21,7 @@ import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js'
 import { createAttachmentOperation } from './create-attachment.js';
 import { updatePersonAttachmentsOperation } from './update-person-attachments.js';
 import { PHOTO_OPERATIONS } from './photos.js';
-import { updateAttachmentTranscriptionOperation } from './attachment-transcription.js';
+import { updateAttachmentTranscriptionOperation, updateAttachmentTranslationOperation } from './attachment-transcription.js';
 import { updateEvidenceAttachmentsOperation } from './update-evidence-attachments.js';
 import { updateSourceAttachmentsOperation } from './update-source-attachments.js';
 
@@ -137,6 +137,7 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(updatePersonAttachmentsOperation); // Story 21.6
   for (const op of PHOTO_OPERATIONS) r.register(op as never); // Epic 24
   r.register(updateAttachmentTranscriptionOperation as never); // document transcriptions
+  r.register(updateAttachmentTranslationOperation as never); // …and their translations
   r.register(updateEvidenceAttachmentsOperation as never);
   r.register(updateSourceAttachmentsOperation as never);
   return r;

@@ -26,7 +26,8 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'Files: upload_attachment takes a file as base64 (up to 25 MB; it is stored at once, not staged), then ' +
     'create_attachment with the returned fields and attach_to_entity to link it; give all three the same _batch_id.',
   'Transcriptions: put the transcription of a document (PDF, scan) on the attachment itself with ' +
-    'update_attachment_transcription (Markdown); do not upload it as a separate file.',
+    'update_attachment_transcription (Markdown); do not upload it as a separate file. Translations: ' +
+    'update_attachment_translation with a language code (en, de…), one per language; read with get_attachment_translation.',
   'Photos: albums (list_albums, get_album) hold photos (get_photo, find_photos). A photo has a front and often a back ' +
     'with handwriting. To transcribe a back: find_photos back_untranscribed, read the back image, then update_photo with ' +
     'back_text {text as written, language, translation} and quote the handwriting in your reasoning; propose people it ' +

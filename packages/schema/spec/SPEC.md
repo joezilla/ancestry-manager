@@ -76,6 +76,8 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **Album** | `AL-` | `albums/` | `album.schema.json` | A photo album; nests (parent_id) and holds photos in order; a photo can be in several (Story 24.1). |
 | **Photo** | `PH-` | `photos/` | `photo.schema.json` | A photograph: front and optional back image, date, place, people (with optional face boxes), events it shows, back transcription, notes (Story 24.1). |
 
+**Document text.** A document's transcription (as written) is the Markdown body of its Attachment record (`transcription_language` optional). Its translations are separate Markdown files, one per language code, at `translations/AT-<ULID>/<language>.md` (BCP 47: `en`, `de`, `en-GB`), listed on the Attachment as `translations[]` (language, path, updated). Both are kept in git.
+
 All IDs — top-level and sub-entity — are ULIDs (Crockford-base32, 26 characters) with a type prefix. IDs are **unique across the entire archive forever** (NFR13). The `<TYPE>-` prefix is part of the ID; references must include the prefix.
 
 ---

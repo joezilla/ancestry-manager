@@ -1,3 +1,4 @@
+import { readTranslation } from '../operations/attachment-transcription.js';
 import { PHOTO_READ_TOOL_DEFS, PHOTO_READ_TOOL_NAMES, executePhotoReadTool } from '../photos/mcp.js';
 import { QUALITY_TOOL_DEF, executeQualityTool } from '../quality/mcp.js';
 import {
@@ -334,6 +335,20 @@ export function registerAllTools(
       ...TODO_TOOL_DEFS,
       QUALITY_TOOL_DEF,
       ...PHOTO_READ_TOOL_DEFS,
+      {
+        name: 'get_attachment_translation',
+        description:
+          "One translation of a document attachment, as Markdown. get_entity on the attachment lists its translations (translations[]: language, path) and holds the transcription as its body.",
+        inputSchema: {
+          type: 'object',
+          properties: {
+            attachment_id: { type: 'string', pattern: '^AT-[0-9A-HJKMNP-TV-Z]{26}$' },
+            language: { type: 'string', description: 'BCP 47 code: en, de, en-GB.' },
+          },
+          required: ['attachment_id', 'language'],
+          additionalProperties: false,
+        },
+      },
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
     ],
@@ -442,6 +457,10 @@ async function dispatchTool(
   if (name === 'get_tree_quality') return executeQualityTool(ctx, requestId, args);
   // Epic 24 — albums and photos (read-only; writes are registry operations).
   if (PHOTO_READ_TOOL_NAMES.has(name)) return executePhotoReadTool(ctx, name, requestId, args);
+  if (name === 'get_attachment_translation') {
+    const t = await readTranslation(ctx, String(args.attachment_id ?? ''), String(args.language ?? ''));
+    return t ?? validationProblem(requestId, `get_attachment_translation: no ${String(args.language)} translation of ${String(args.attachment_id)}`);
+  }
 
   // Story 22.1 — research to-dos: written directly (not staged), with provenance.
   if (name === 'list_todos') {

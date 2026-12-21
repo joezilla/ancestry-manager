@@ -67,6 +67,12 @@ export interface TransactionContext {
   writeFile(relativePath: string, contents: string): void;
 
   /**
+   * Delete a non-entity file written earlier with `writeFile` (same path
+   * discipline). Missing files are fine. The deletion is part of the commit.
+   */
+  deleteFile(relativePath: string): void;
+
+  /**
    * Upsert a row into the `staged_writes` table inside the same SQLite
    * transaction as the entity-index updates. Used by `core/staging` for the
    * stage/approve/reject flow: the staging markdown file is written via
@@ -116,7 +122,7 @@ export interface AttachmentTextRow {
 }
 
 /** Allowed top-level directories for `tx.writeFile`. */
-const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports'];
+const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports', 'translations'];
 
 export interface WithTransactionOptions {
   /** Required: the data repo root path. */
@@ -219,6 +225,7 @@ export async function withTransaction<T>(
   const writes: Array<{ type: EntityType; file: EntityFile }> = [];
   const deletes: Array<{ type: EntityType; id: string }> = [];
   const fileWrites: Array<{ relativePath: string; contents: string }> = [];
+  const fileDeletes: string[] = [];
   const stagedWriteOps: Array<
     { kind: 'upsert'; row: StagedWriteRow } | { kind: 'delete'; requestId: string }
   > = [];
@@ -240,6 +247,9 @@ export async function withTransaction<T>(
     },
     writeFile(relativePath, contents) {
       fileWrites.push({ relativePath, contents });
+    },
+    deleteFile(relativePath) {
+      fileDeletes.push(relativePath);
     },
     upsertStagedWrite(row) {
       stagedWriteOps.push({ kind: 'upsert', row });
@@ -286,6 +296,10 @@ export async function withTransaction<T>(
     const err = validateWriteFilePath(f.relativePath);
     if (err) validationErrors.push({ path: f.relativePath, message: err });
   }
+  for (const rel of fileDeletes) {
+    const err = validateWriteFilePath(rel);
+    if (err) validationErrors.push({ path: rel, message: err });
+  }
   if (validationErrors.length > 0) {
     return { ok: false, errors: validationErrors };
   }
@@ -306,6 +320,11 @@ export async function withTransaction<T>(
       const absPath = path.join(dataRepoRoot, f.relativePath);
       await mkdir(path.dirname(absPath), { recursive: true });
       await writeFile(absPath, f.contents, 'utf8');
+      writtenPaths.push(absPath);
+    }
+    for (const rel of fileDeletes) {
+      const absPath = path.join(dataRepoRoot, rel);
+      await rm(absPath, { force: true });
       writtenPaths.push(absPath);
     }
   } catch (err) {

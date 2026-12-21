@@ -78,3 +78,102 @@ export const updateAttachmentTranscriptionOperation: OperationDefinition<UpdateT
     tx.writeEntity('attachment', { frontmatter: fm as never, body: text ? `${text}\n` : '' });
   },
 };
+
+/* ------------------------------------------------------------------
+   Translations: one Markdown file per language, beside the record.
+   translations/AT-<ULID>/<language>.md, listed on the Attachment.
+   ------------------------------------------------------------------ */
+
+export const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+export const translationPath = (attachmentId: string, language: string) => `translations/${attachmentId}/${language}.md`;
+
+export interface UpdateTranslationArgs {
+  attachment_id: string;
+  /** BCP 47 code: en, de, en-GB. */
+  language: string;
+  /** Markdown; '' removes this translation. */
+  translation: string;
+}
+export interface UpdateTranslationPayload extends UpdateTranslationArgs {
+  proposed_by: UpdateTranscriptionPayload['proposed_by'];
+  proposed_at: string;
+}
+
+interface TranslationEntry {
+  language: string;
+  path: string;
+  updated?: string;
+  updated_by?: unknown;
+}
+
+export const updateAttachmentTranslationOperation: OperationDefinition<UpdateTranslationArgs, UpdateTranslationPayload> = {
+  name: 'update_attachment_translation',
+  description:
+    "Add or replace a translation of a document attachment into one language (BCP 47 code: en, de, en-GB), as Markdown. Each translation is its own file; the transcription itself (update_attachment_transcription) stays as written. An empty translation removes it. Staged.",
+  argsSchema: {
+    type: 'object',
+    properties: {
+      attachment_id: { type: 'string', pattern: ATTACHMENT_ID.source },
+      language: { type: 'string', pattern: LANGUAGE_CODE.source, description: 'BCP 47 code: en, de, en-GB.' },
+      translation: { type: 'string', maxLength: TRANSCRIPTION_MAX, description: "Markdown. '' removes this translation." },
+    },
+    required: ['attachment_id', 'language', 'translation'],
+    additionalProperties: false,
+  },
+  parseArgs(input, requestId): UpdateTranslationArgs | ProblemDetails {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return validationProblem(requestId, 'update_attachment_translation: args must be an object');
+    const v = input as Record<string, unknown>;
+    for (const k of Object.keys(v)) {
+      if (!['attachment_id', 'language', 'translation'].includes(k)) return validationProblem(requestId, `update_attachment_translation: unexpected property '${k}'`);
+    }
+    if (typeof v.attachment_id !== 'string' || !ATTACHMENT_ID.test(v.attachment_id)) return validationProblem(requestId, 'update_attachment_translation: attachment_id must be AT-<ULID>');
+    if (typeof v.language !== 'string' || !LANGUAGE_CODE.test(v.language)) {
+      return validationProblem(requestId, "update_attachment_translation: language must be a language code like 'en', 'de' or 'en-GB'");
+    }
+    if (typeof v.translation !== 'string' || v.translation.length > TRANSCRIPTION_MAX || hasControl(v.translation)) {
+      return validationProblem(requestId, `update_attachment_translation: translation must be Markdown text of at most ${TRANSCRIPTION_MAX} characters`);
+    }
+    return { attachment_id: v.attachment_id, language: v.language, translation: v.translation };
+  },
+  async validateAsync(args, ectx) {
+    return getEntityRow(ectx.ctx.index, args.attachment_id)?.type === 'attachment'
+      ? null
+      : validationProblem(ectx.requestId, `update_attachment_translation: no attachment ${args.attachment_id}`);
+  },
+  buildPayload: (args, ectx) => ({ ...args, proposed_by: ectx.provenance, proposed_at: ectx.ctx.now() }),
+  targetEntity: (args) => args.attachment_id,
+  async apply(tx: TransactionContext, p: UpdateTranslationPayload, ctx: ServerContext) {
+    const e = await readEntity(ctx.dataRepoRoot, 'attachment', p.attachment_id);
+    const now = ctx.now();
+    const fm: Record<string, unknown> = { ...(e.frontmatter as unknown as Record<string, unknown>), updated: now, updated_by: p.proposed_by };
+    const path = translationPath(p.attachment_id, p.language);
+    const list = (Array.isArray(fm.translations) ? (fm.translations as TranslationEntry[]) : []).filter((t) => t.language !== p.language);
+    const text = p.translation.replace(/\s+$/, '');
+    if (text) {
+      tx.writeFile(path, `${text}\n`);
+      list.push({ language: p.language, path, updated: now, updated_by: p.proposed_by });
+      list.sort((a, b) => a.language.localeCompare(b.language));
+    } else {
+      tx.deleteFile(path);
+    }
+    if (list.length) fm.translations = list;
+    else delete fm.translations;
+    tx.writeEntity('attachment', { frontmatter: fm as never, body: e.body });
+  },
+};
+
+/** Read one translation (or null). */
+export async function readTranslation(ctx: ServerContext, attachmentId: string, language: string): Promise<{ language: string; text: string; updated: string | null } | null> {
+  if (!ATTACHMENT_ID.test(attachmentId) || !LANGUAGE_CODE.test(language)) return null;
+  try {
+    const fm = (await readEntity(ctx.dataRepoRoot, 'attachment', attachmentId)).frontmatter as unknown as { translations?: TranslationEntry[] };
+    const entry = (fm.translations ?? []).find((t) => t.language === language);
+    if (!entry) return null;
+    const { readFile } = await import('node:fs/promises');
+    const pathMod = await import('node:path');
+    const text = await readFile(pathMod.join(ctx.dataRepoRoot, translationPath(attachmentId, language)), 'utf8');
+    return { language, text, updated: entry.updated ?? null };
+  } catch {
+    return null;
+  }
+}

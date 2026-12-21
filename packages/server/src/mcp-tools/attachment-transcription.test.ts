@@ -112,3 +112,49 @@ describe('update_source_attachments', () => {
     }
   });
 });
+
+describe('update_attachment_translation', () => {
+  it('each language is its own Markdown file, listed on the attachment; empty removes it', async () => {
+    const h = await makeHarness();
+    const app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
+    try {
+      const up = await h.call('upload_attachment', { filename: 't.png', content_base64: TINY_PNG.toString('base64') });
+      const { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename } = up.body;
+      const ca = await h.call('create_attachment', { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename, _provenance: PROV });
+      await h.call('approve_staged_write', { staged_request_id: ca.body.request_id, human_reasoning: 'ok' });
+      const at = attachment_id as string;
+      const post = (payload: Record<string, unknown>) =>
+        app.inject({ method: 'POST', url: '/api/update_attachment_translation', headers: UI, payload: { ...payload, direct_execute: true } });
+
+      expect((await post({ attachment_id: at, language: 'en', translation: '# Will\n\nIn the name of the Lord, amen.' })).statusCode).toBe(200);
+      expect((await post({ attachment_id: at, language: 'de', translation: 'Im Namen des Herrn, amen.' })).statusCode).toBe(200);
+      const fm = (await readEntity(h.ctx.dataRepoRoot, 'attachment', at)).frontmatter as unknown as { translations: Array<{ language: string; path: string }> };
+      expect(fm.translations.map((t) => [t.language, t.path])).toEqual([
+        ['de', `translations/${at}/de.md`],
+        ['en', `translations/${at}/en.md`],
+      ]);
+      const { readFile, stat } = await import('node:fs/promises');
+      expect(await readFile(`${h.ctx.dataRepoRoot}/translations/${at}/en.md`, 'utf8')).toBe('# Will\n\nIn the name of the Lord, amen.\n');
+
+      const get = await app.inject({ method: 'GET', url: `/api/attachments/${at}/translations/en` });
+      expect(get.json()).toMatchObject({ language: 'en', text: '# Will\n\nIn the name of the Lord, amen.\n' });
+      expect((await h.call('get_attachment_translation', { attachment_id: at, language: 'de' })).body).toMatchObject({ text: 'Im Namen des Herrn, amen.\n' });
+
+      // An agent's translation is a proposal.
+      const prop = await h.call('update_attachment_translation', { attachment_id: at, language: 'en', translation: 'Changed', _provenance: PROV });
+      expect(prop.ok).toBe(true);
+      expect(await readFile(`${h.ctx.dataRepoRoot}/translations/${at}/en.md`, 'utf8')).toMatch(/^# Will/);
+
+      // Remove German: the file goes, the list shrinks.
+      expect((await post({ attachment_id: at, language: 'de', translation: '' })).statusCode).toBe(200);
+      await expect(stat(`${h.ctx.dataRepoRoot}/translations/${at}/de.md`)).rejects.toThrow();
+      const after = (await readEntity(h.ctx.dataRepoRoot, 'attachment', at)).frontmatter as unknown as { translations: Array<{ language: string }> };
+      expect(after.translations.map((t) => t.language)).toEqual(['en']);
+      expect((await post({ attachment_id: at, language: 'English', translation: 'x' })).statusCode).toBe(400);
+      expect((await app.inject({ method: 'GET', url: `/api/attachments/${at}/translations/de` })).statusCode).toBe(404);
+    } finally {
+      await app.close();
+      await h.close();
+    }
+  });
+});

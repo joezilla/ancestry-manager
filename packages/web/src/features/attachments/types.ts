@@ -17,6 +17,8 @@ export type AttachmentKind = 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedco
 export interface AttachmentFrontmatter {
   /** Language of the transcription kept in the record's body, if any. */
   transcription_language?: string;
+  /** Translations of the document, one Markdown file per language code. */
+  translations?: Array<{ language: string; path: string; updated?: string }>;
   id: string;
   type: 'attachment';
   schema_version: number;

@@ -7,6 +7,7 @@ import { registerPersonGalleryRoute } from './person-gallery.js';
 import { registerTodoRoutes } from './todos.js';
 import { registerQualityRoutes } from './quality.js';
 import { registerAlbumPhotoRoutes } from './albums-photos.js';
+import { registerAttachmentTranslationRoutes } from './attachment-translations.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -68,6 +69,7 @@ export async function registerAllRoutes(
   registerTodoRoutes(app, ctx); // Story 22.1
   registerQualityRoutes(app, ctx); // Epic 23
   registerAlbumPhotoRoutes(app, ctx); // Epic 24
+  registerAttachmentTranslationRoutes(app, ctx);
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
@@ -105,7 +107,7 @@ export async function registerAllRoutes(
   registerUpdatePersonMetadataRoute(app, ctx, registry);
   registerWriteRoute(app, ctx, registry, 'update_person_attachments', { allowDirect: true }); // Story 21.6
   // Epic 24 — photo albums: staged by default, direct from the web app.
-  for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo', 'update_attachment_transcription', 'update_evidence_attachments', 'update_source_attachments']) {
+  for (const name of ['create_album', 'update_album', 'update_album_items', 'create_photo', 'update_photo', 'update_attachment_transcription', 'update_attachment_translation', 'update_evidence_attachments', 'update_source_attachments']) {
     registerWriteRoute(app, ctx, registry, name, { allowDirect: true });
   }
   registerCreateConclusionRoute(app, ctx, registry);

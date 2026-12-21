@@ -147,7 +147,7 @@ function Viewer({
         </Box>
         {showText ? (
           <Box sx={{ minWidth: 0, borderLeft: { md: '1px solid var(--border-1)' }, pl: { md: 3 } }}>
-            <TranscriptionPane key={current} attachmentId={current} text={body} language={fm?.transcription_language ?? null} />
+            <TranscriptionPane key={current} attachmentId={current} text={body} language={fm?.transcription_language ?? null} translations={fm?.translations ?? []} />
           </Box>
         ) : (
           side && <Box sx={{ minWidth: 0 }}>{side(current)}</Box>
