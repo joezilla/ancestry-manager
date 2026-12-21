@@ -1,3 +1,4 @@
+import { PersonRecordPill } from '../quality/PersonRecordPill';
 import { PersonTagsEditor } from './PersonTagsEditor';
 import { useState } from 'react';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
@@ -380,6 +381,8 @@ export function EnrichedIdentityHeader({
 
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexShrink: 0 }}>
         {/* Tag pill: shows the count and opens the tag editor (was display-only). */}
+        {/* Epic 23 — record quality light; opens the Overview card. */}
+        <PersonRecordPill personId={person.id} />
         <PersonTagsEditor personId={person.id} tags={person.tags ?? []} />
         <Tooltip title="Share (coming soon)" placement="bottom">
           <span>

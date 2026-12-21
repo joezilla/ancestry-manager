@@ -19,6 +19,8 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
   for (const e of event.entities) {
     any = true;
     inv(['entity', e.id]);
+    // Epic 23: scores and statistics depend on people, sources, media and to-dos.
+    if (['person', 'source', 'attachment', 'place', 'todo'].includes(e.type)) inv(['quality']);
     switch (e.type) {
       case 'person':
         invalidatePersonQueries(qc, e.id);

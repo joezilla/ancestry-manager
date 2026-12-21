@@ -2129,3 +2129,25 @@ Added 2026-12-21. The user asked for a per-person list of things still missing o
 
 As the user, I want agents (and me) to flag what's missing or inconsistent about a person and keep that list current.
 **Acceptance Criteria:** entity type `todo` (`TD-`, `todos/`) with title, subject, kind (missing, inconsistent, duplicate, unsourced, question, other), priority, status (open/done/wontfix), refs, resolution, details as body; derived `todos` index table (not in full-text search); MCP `add_todo`, `update_todo`, `list_todos` (direct writes with provenance and `_request_id`); `get_entity` reads TD- ids; HTTP `/api/todos`; person To-dos tab with open-count badge; archive-wide `/todos` page in the menu; live updates refresh lists.
+
+## Epic 23: Tree Quality & Repository Statistics (v1.0)
+
+Added 2026-12-21. A top-level Quality page that scores how solid the tree is and drills into what's wrong, plus repository statistics. Decisions: the score weights the home person's own line (ancestors 1.0, their partners and children 0.5, everyone else 0.15); all four areas; drill-down navigates and turns issues into to-dos; current score only, no history; each person gets a red/amber/green record light (green ≥85, amber 60–84, red <60).
+
+### Story 23.1: Checks and scoring engine
+18 checks in four areas: missing data (no birth/death/parents/sex, vague dates, unlinked places), inconsistencies (died before born, lifespan, parent ages, born after a parent died, conflicting facts, one-sided relations, same-sex parents), evidence gaps (unsourced vitals, low confidence, supporting scans not on a fact, evidence nobody cites) and duplicates (normalised name + given-name prefix + birth within 2 years, minus pairs marked different). A record starts at 100 and loses each check's weight per issue (capped per check).
+
+### Story 23.2: API and MCP tool
+`GET /api/quality`, `/api/quality/issues`, `/api/quality/people`, `/api/quality/person/:id`, `POST /api/quality/scores`; MCP `get_tree_quality` (summary, one check, one person, stats). Cached in memory, recomputed after any commit (mtime-cached file reads).
+
+### Story 23.3: Quality page and drill-down
+Shell section "Quality": tree score ring, red/amber/green split, four area cards (points lost), checks ranked by impact, drill-down table with lineage filter and deep links to the right person tab.
+
+### Story 23.4: To-dos from issues
+To-dos gain an optional `check`; `POST /api/quality/todos` creates one per person (skipping those with one open for the check); `add_todo` accepts `check`.
+
+### Story 23.5: Repository statistics
+Archive contents and coverage, tree shape (pedigree completeness per generation, earliest ancestor, surnames, birthplaces, people by century), git activity (weekly you vs agents, authors, operations, latest changes) and storage.
+
+### Story 23.6: Per-person record score
+Header "Record" light on the person page, "Record quality" card on Overview with Show / Make to-do per problem, People view weakest-first with filters.

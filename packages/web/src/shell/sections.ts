@@ -3,7 +3,7 @@
  * route prefix. Existing pages that predate the shell are filed under the tab
  * they belong to (PLAN.md §1), so the right tab is highlighted on them.
  */
-export type SectionId = 'tree' | 'sources' | 'timeline' | 'places' | 'collaborators';
+export type SectionId = 'tree' | 'sources' | 'timeline' | 'places' | 'quality' | 'collaborators';
 
 export interface Section {
   id: SectionId;
@@ -18,6 +18,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/sources' },
   { id: 'timeline', label: 'Timeline', icon: 'timeline', path: '/timeline' },
   { id: 'places', label: 'Places', icon: 'map', path: '/places' },
+  { id: 'quality', label: 'Quality', icon: 'verified', path: '/quality' },
   { id: 'collaborators', label: 'Collaborators', icon: 'groups', path: '/collaborators' },
 ];
 
@@ -26,6 +27,7 @@ const PREFIXES: Array<[RegExp, SectionId]> = [
   [/^\/(sources|artifacts)(\/|$)/, 'sources'],
   [/^\/timeline(\/|$)/, 'timeline'],
   [/^\/places(\/|$)/, 'places'],
+  [/^\/quality(\/|$)/, 'quality'],
   [/^\/collaborators(\/|$)/, 'collaborators'],
 ];
 

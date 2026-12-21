@@ -68,6 +68,7 @@ function suretyCounts(conclusions: Conclusion[] | undefined): Record<Surety, num
 // Story 12.1 P-MED7 (review): reuse the shared helper to avoid drift
 // between the tab badge (PersonView) and the snapshot card.
 import { distinctSourceIds } from './conclusion-helpers';
+import { PersonQualityCard } from '../quality/PersonQualityCard';
 
 function conflictCount(conclusions: Conclusion[] | undefined): number {
   if (!conclusions || conclusions.length === 0) return 0;
@@ -222,6 +223,9 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
           </Card>
         </Box>
       </Box>
+
+      {/* Epic 23 — red/amber/green record quality with its problems. */}
+      <PersonQualityCard personId={person.id} onJumpToTab={onJumpToTab} />
 
       {/* 3 mini-pillar cards */}
       <Box
