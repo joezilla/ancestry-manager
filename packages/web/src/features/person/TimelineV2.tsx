@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { useMemo } from 'react';
 import { extractYear } from './extract-year';
+import { compareFacts, factSortKey } from './timeline-sort';
 import { computeAge } from './compute-age';
 import {
   BORN_FACTS,
@@ -33,10 +34,14 @@ export interface TimelineV2Props {
 }
 
 interface FactGroup {
+  /** Stable key: the event type for one-off events, otherwise one per record. */
+  key: string;
   fact: string;
   conclusions: Conclusion[];
-  /** Year of the preferred conclusion in the group (for sorting / gutter). */
+  /** Year of the preferred conclusion in the group (for the gutter). */
   groupYear: number | null;
+  /** YYYYMMDD of its (start) date, for ordering. */
+  sortKey: number | null;
 }
 
 function asDateValue(value: Conclusion['value']): DateValue | null {
@@ -66,13 +71,22 @@ function canonicalFact(fact: string): string {
   return FACT_ALIASES[fact.toLowerCase()] ?? fact;
 }
 
+/**
+ * One-off events: two records of the same kind are competing versions of
+ * one event (shown together, preferred first). Everything else — residence,
+ * occupation, education, marriage, custom events… — happens many times, so
+ * each record is its own row in date order.
+ */
+const ONE_OFF_FACTS = new Set(['birth', 'baptism', 'christening', 'death', 'burial', 'cremation', 'name', 'sex']);
+
 function groupByFact(conclusions: Conclusion[]): FactGroup[] {
-  // Bucket by canonical key (so birth+born collapse). The displayed
-  // `fact` per group is the FIRST alias seen, preserving the user's
-  // convention rather than overwriting with the canonical form.
+  // Bucket one-off events by canonical key (so birth+born collapse). The
+  // displayed `fact` per group is the FIRST alias seen, preserving the
+  // user's convention rather than overwriting with the canonical form.
   const map = new Map<string, { displayFact: string; list: Conclusion[] }>();
-  for (const c of conclusions) {
-    const key = canonicalFact(c.fact);
+  for (const [i, c] of conclusions.entries()) {
+    const canonical = canonicalFact(c.fact);
+    const key = ONE_OFF_FACTS.has(canonical) ? canonical : `${canonical}:${c.id ?? i}`;
     const existing = map.get(key);
     if (existing) {
       existing.list.push(c);
@@ -81,19 +95,16 @@ function groupByFact(conclusions: Conclusion[]): FactGroup[] {
     }
   }
   const groups: FactGroup[] = [];
-  for (const { displayFact, list } of map.values()) {
+  for (const [key, { displayFact, list }] of map.entries()) {
     const preferred = pickPreferred(list, list[0]!.fact) ?? list[0]!;
     const yStr = extractYear(preferred.value);
     const groupYear = yStr ? Number.parseInt(yStr, 10) : null;
-    groups.push({ fact: displayFact, conclusions: list, groupYear });
+    groups.push({ key, fact: displayFact, conclusions: list, groupYear, sortKey: factSortKey(preferred.value) ?? (groupYear !== null ? groupYear * 10000 : null) });
   }
-  return groups.sort((a, b) => {
-    // Undated rows sink to the bottom.
-    if (a.groupYear === null && b.groupYear === null) return a.fact.localeCompare(b.fact);
-    if (a.groupYear === null) return 1;
-    if (b.groupYear === null) return -1;
-    return a.groupYear - b.groupYear;
-  });
+  // Stable sort: same-date rows keep their recorded order; undated rows sink to the bottom.
+  return groups.sort((a, b) =>
+    a.sortKey === null && b.sortKey === null ? a.fact.localeCompare(b.fact) : compareFacts(a, b),
+  );
 }
 
 export function TimelineV2({ conclusions, onHoverCitation }: TimelineV2Props) {
@@ -116,7 +127,7 @@ export function TimelineV2({ conclusions, onHoverCitation }: TimelineV2Props) {
     <Box data-testid="timeline-v2">
       {groups.map((g) => (
         <TimelineRow
-          key={g.fact}
+          key={g.key}
           group={g}
           bornDV={bornDV}
           onHoverCitation={onHoverCitation}
@@ -124,6 +135,16 @@ export function TimelineV2({ conclusions, onHoverCitation }: TimelineV2Props) {
       ))}
     </Box>
   );
+}
+
+/** A DateValue for a YYYYMMDD sort key (00 = unknown month/day). */
+function startDateValue(key: number): DateValue {
+  const y = Math.floor(key / 10000);
+  const m = Math.floor(key / 100) % 100;
+  const d = key % 100;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const value = m ? (d ? `${y}-${pad(m)}-${pad(d)}` : `${y}-${pad(m)}`) : String(y);
+  return { precision: 'exact', value, surety: 'medium' } as DateValue;
 }
 
 interface TimelineRowProps {
@@ -134,8 +155,9 @@ interface TimelineRowProps {
 
 function TimelineRow({ group, bornDV, onHoverCitation }: TimelineRowProps) {
   const preferred = pickPreferred(group.conclusions, group.fact) ?? group.conclusions[0]!;
-  const preferredDV = asDateValue(preferred.value);
-  const age = computeAge(bornDV, preferredDV);
+  // Age at the (start) date — a range like 'Jul 1943 - Apr 1944' is read by its
+  // start; a fact with no readable date has no age (never "age today").
+  const age = group.sortKey !== null ? computeAge(bornDV, startDateValue(group.sortKey)) : null;
   const tone = markerTone(group.fact);
   const isConflict = group.conclusions.length > 1;
 

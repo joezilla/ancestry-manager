@@ -107,3 +107,55 @@ describe('TimelineV2', () => {
     expect(screen.getByTestId('conflict-pair')).toBeInTheDocument();
   });
 });
+
+describe('TimelineV2 — repeated facts and date order', () => {
+  it('each residence is its own row, in date order (ranges by their start), not one block at the first year', () => {
+    const conclusions = [
+      c({ id: 'CO-B', fact: 'birth', surety: 'high', value: { date: '22 Jul 1943' } as never }),
+      c({ id: 'CO-R1', fact: 'residence', surety: 'medium', value: { date: '1946', place_text: 'Flensburg' } as never }),
+      c({ id: 'CO-E1', fact: 'education', surety: 'medium', value: { date: '1957 - 1964', place_text: 'Düsseldorf' } as never }),
+      c({ id: 'CO-R2', fact: 'residence', surety: 'medium', value: { date: 'Oct 1983 - 1984', place_text: 'Bel Air' } as never }),
+      c({ id: 'CO-R3', fact: 'residence', surety: 'medium', value: { date: 'Jul 1943 - Apr 1944', place_text: 'Stettin' } as never }),
+    ];
+    renderWith(<TimelineV2 conclusions={conclusions} onHoverCitation={() => {}} />);
+    const rows = screen.getAllByTestId(/^timeline-row-/);
+    expect(rows.map((r) => r.textContent?.match(/Flensburg|Düsseldorf|Bel Air|Stettin/)?.[0] ?? r.getAttribute('data-testid'))).toEqual([
+      'timeline-row-birth',
+      'Stettin',
+      'Flensburg',
+      'Düsseldorf',
+      'Bel Air',
+    ]);
+  });
+
+  it('two birth records are still shown together as competing versions', () => {
+    renderWith(
+      <TimelineV2
+        conclusions={[
+          c({ id: 'CO-B1', fact: 'birth', surety: 'high', preferred: true, value: { date: '22 Jul 1943' } as never }),
+          c({ id: 'CO-B2', fact: 'birth', surety: 'low', value: { date: '1944' } as never }),
+        ]}
+        onHoverCitation={() => {}}
+      />,
+    );
+    expect(screen.getAllByTestId(/^timeline-row-/)).toHaveLength(1);
+  });
+});
+
+describe('TimelineV2 — age on a row', () => {
+  it('is the age at the start of a date range, never the age today', () => {
+    renderWith(
+      <TimelineV2
+        conclusions={[
+          c({ id: 'CO-B', fact: 'birth', surety: 'high', value: { date: '22 Jul 1943' } as never }),
+          c({ id: 'CO-R', fact: 'residence', surety: 'high', value: { date: 'Jan 1946 - Sep 1947', place_text: 'Flensburg' } as never }),
+          c({ id: 'CO-X', fact: 'occupation', surety: 'high', value: { description: 'Engineer' } as never }),
+        ]}
+        onHoverCitation={() => {}}
+      />,
+    );
+    const rows = screen.getAllByTestId(/^timeline-row-/);
+    expect(rows[1]).toHaveTextContent('age 2');
+    expect(rows[2]).not.toHaveTextContent(/age \d/);
+  });
+});
