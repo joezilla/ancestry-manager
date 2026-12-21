@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { search, searchAttachments } from '@ancestry-manager/core';
+import { findAttachmentParents, readEntity, search, searchAttachments } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -173,6 +173,8 @@ export async function executeSearch(
 
   // Story 14.6 — enrich attachment hits with parents + Attachment metadata.
   // Dedup caps per-attachment at 3 page-hits so a 200-page PDF doesn't flood.
+  hits = await describeDocumentHits(ctx, hits);
+
   let attachmentHits: AttachmentHitWithParent[] | undefined;
   if (includeAttachments) {
     attachmentHits = await enrichAttachmentHits(ctx, attachmentHitsRaw);
@@ -217,4 +219,39 @@ export function registerSearchRoute(app: FastifyInstance, ctx: ServerContext): v
     }
     return result;
   });
+}
+
+/**
+ * A document (Attachment) matches as a whole record when its transcription
+ * is indexed. Give such a hit a readable name and the record it belongs to,
+ * so the result can open there: a source or artifact first (they deep-link
+ * to the document), then a person.
+ */
+const PARENT_PREFERENCE = ['source', 'artifact', 'person'] as const;
+
+async function describeDocumentHits(ctx: ServerContext, hits: unknown[]): Promise<unknown[]> {
+  return Promise.all(
+    hits.map(async (raw) => {
+      const hit = raw as { id?: unknown; type?: unknown; displayName?: unknown };
+      if (hit.type !== 'attachment' || typeof hit.id !== 'string') return raw;
+      const parents = findAttachmentParents(ctx.index, hit.id).filter((p) => p.entity_type !== null);
+      const parent =
+        PARENT_PREFERENCE.map((t) => parents.find((p) => p.entity_type === t)).find((p) => p !== undefined) ?? null;
+      let name: string | null = typeof hit.displayName === 'string' && hit.displayName ? hit.displayName : null;
+      if (!name) {
+        try {
+          const fm = (await readEntity(ctx.dataRepoRoot, 'attachment', hit.id)).frontmatter as Record<string, unknown>;
+          const pick = [fm.caption, fm.title, fm.original_filename].find((v) => typeof v === 'string' && v.trim());
+          name = typeof pick === 'string' ? pick : null;
+        } catch {
+          // A missing or unreadable record still shows, by its id.
+        }
+      }
+      return {
+        ...hit,
+        displayName: name,
+        ...(parent ? { parent: { id: parent.entity_id, type: parent.entity_type, displayName: parent.display_name } } : {}),
+      };
+    }),
+  );
 }

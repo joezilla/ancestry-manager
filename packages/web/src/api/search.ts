@@ -11,8 +11,10 @@ import { apiGet, type ApiOptions, type ApiResult } from './client';
 
 export interface SearchHit {
   id: string;
-  type: 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group';
+  type: 'person' | 'source' | 'artifact' | 'place' | 'event' | 'smart_group' | 'attachment' | 'album' | 'photo' | 'todo' | (string & {});
   displayName: string | null;
+  /** For a document (attachment) hit: the record it is attached to, where the result opens. */
+  parent?: { id: string; type: string | null; displayName: string | null };
   /** FTS5 snippet around the matched text; contains `<mark>…</mark>` highlights. */
   snippet: string;
   /** FTS5 relevance score; lower = more relevant by default ranking. */

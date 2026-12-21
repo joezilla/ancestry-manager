@@ -78,4 +78,33 @@ describe('SearchResultItem (Story 8.1 AC10)', () => {
     const link = screen.getByRole('link');
     expect(link.getAttribute('href')).toBe('/artifacts/A-01HX73ARTIFACTAAAAAAAAAAAA');
   });
+
+  it('document hit: names the record it is on and opens there; unknown types still render', () => {
+    renderItem({
+      id: 'AT-01HX73DOCAAA0000000000AAAA',
+      type: 'attachment',
+      displayName: 'testament.pdf',
+      snippet: 'huysvrouw van Jan <mark>Walsh</mark>',
+      rank: -1,
+      parent: { id: 'S-01HX73SOURCEA0000000000AAB', type: 'source', displayName: 'Testament of Patrick Walsh' },
+    });
+    expect(screen.getByText('Document')).toBeDefined();
+    expect(screen.getByText('in Testament of Patrick Walsh')).toBeDefined();
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/sources/S-01HX73SOURCEA0000000000AAB?attachment_id=AT-01HX73DOCAAA0000000000AAAA');
+  });
+
+  it('a document on a person opens their gallery; a type the list does not know is labelled, not a crash', () => {
+    const { unmount } = renderItem({
+      id: 'AT-01HX73DOCAAB0000000000AAAA',
+      type: 'attachment',
+      displayName: null,
+      snippet: 'x',
+      rank: -1,
+      parent: { id: 'P-01HX73PERSONA0000000000AAA', type: 'person', displayName: 'Walsh, Patrick' },
+    });
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/people/P-01HX73PERSONA0000000000AAA?tab=gallery');
+    unmount();
+    renderItem({ id: 'XX-1', type: 'mystery_thing', displayName: 'Something', snippet: 'x', rank: -1 });
+    expect(screen.getByText('mystery thing')).toBeDefined();
+  });
 });

@@ -51,6 +51,20 @@ describe('update_attachment_transcription', () => {
     expect((cleared.frontmatter as unknown as Record<string, unknown>).transcription_language).toBeUndefined();
   });
 
+  it('a transcribed document is a search result with a name and the record it belongs to', async () => {
+    const src = await h.call('create_source', { title: 'Testament of Patrick Walsh', source_type: 'notarial_record', _provenance: PROV });
+    await h.call('approve_staged_write', { staged_request_id: src.body.request_id, human_reasoning: 'ok' });
+    const sid = ((await h.call('query', { type: 'source' })).body.rows as Array<{ id: string }>)[0]!.id;
+    const link = await h.call('attach_to_entity', { target_entity: sid, attachment_id: at, role: 'other', _provenance: PROV });
+    await h.call('approve_staged_write', { staged_request_id: link.body.request_id, human_reasoning: 'ok' });
+    await app.inject({ method: 'POST', url: '/api/update_attachment_transcription', headers: UI, payload: { attachment_id: at, transcription: 'In den name des heeren amen.', language: 'nl', direct_execute: true } });
+
+    const r = await app.inject({ method: 'GET', url: '/api/search?text=heeren' });
+    expect(r.statusCode, r.body).toBe(200);
+    const hit = (r.json() as { hits: Array<Record<string, unknown>> }).hits.find((x) => x.id === at);
+    expect(hit).toMatchObject({ type: 'attachment', displayName: 'testament.png', parent: { id: sid, type: 'source', displayName: 'Testament of Patrick Walsh' } });
+  });
+
   it('an agent proposes it (staged) and it applies on approval', async () => {
     const r = await h.call('update_attachment_transcription', { attachment_id: at, transcription: 'Hochzeit Otto u. Anna', _provenance: PROV });
     expect(r.ok, JSON.stringify(r.body)).toBe(true);

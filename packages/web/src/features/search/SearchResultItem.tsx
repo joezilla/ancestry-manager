@@ -9,7 +9,7 @@ interface TypeChipSpec {
   color: 'primary' | 'secondary' | 'default' | 'info' | 'warning';
 }
 
-const TYPE_CHIP: Record<SearchHit['type'], TypeChipSpec> = {
+const TYPE_CHIP: Record<string, TypeChipSpec> = {
   person: { label: 'Person', color: 'primary' },
   source: { label: 'Source', color: 'secondary' },
   artifact: { label: 'Artifact', color: 'default' },
@@ -19,7 +19,29 @@ const TYPE_CHIP: Record<SearchHit['type'], TypeChipSpec> = {
   // `display_name` column (their `name` frontmatter field). Without this
   // entry, `TYPE_CHIP[hit.type]` was undefined and `chip.label` threw.
   smart_group: { label: 'Smart Group', color: 'default' },
+  attachment: { label: 'Document', color: 'default' },
+  album: { label: 'Album', color: 'default' },
+  photo: { label: 'Photo', color: 'default' },
+  todo: { label: 'To-do', color: 'default' },
 };
+
+/** A record type the list doesn't know yet still shows, labelled by its type. */
+function chipFor(type: string): TypeChipSpec {
+  return TYPE_CHIP[type] ?? { label: type.replace(/_/g, ' '), color: 'default' };
+}
+
+/**
+ * Where a hit opens. A document opens on the record it is attached to — a
+ * source or artifact jumps straight to it, a person opens on their gallery.
+ */
+export function routeForHit(hit: SearchHit): string | null {
+  if (hit.type !== 'attachment') return routeForEntity(hit.id);
+  if (!hit.parent) return null;
+  const base = routeForEntity(hit.parent.id);
+  if (!base) return null;
+  if (hit.parent.id.startsWith('P-')) return `${base}?tab=gallery`;
+  return `${base}?attachment_id=${encodeURIComponent(hit.id)}`;
+}
 
 interface SearchResultItemProps {
   hit: SearchHit;
@@ -34,8 +56,8 @@ interface SearchResultItemProps {
  * in v0.5 — matches `EntityLink`'s event behaviour).
  */
 export function SearchResultItem({ hit }: SearchResultItemProps) {
-  const chip = TYPE_CHIP[hit.type];
-  const route = routeForEntity(hit.id);
+  const chip = chipFor(hit.type);
+  const route = routeForHit(hit);
   const sanitized = sanitizeSnippet(hit.snippet);
 
   const visibleName = hit.displayName || hit.id;
@@ -46,6 +68,11 @@ export function SearchResultItem({ hit }: SearchResultItemProps) {
         <Typography variant="body1" component="span">
           {visibleName}
         </Typography>
+        {hit.type === 'attachment' && hit.parent && (
+          <Typography variant="body2" color="text.secondary" component="span">
+            in {hit.parent.displayName ?? hit.parent.id}
+          </Typography>
+        )}
         {hit.type === 'event' && (
           <Typography variant="caption" color="text.secondary">
             (event)
