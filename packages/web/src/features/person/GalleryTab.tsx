@@ -17,6 +17,7 @@ import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading } from '../../u
 import {
   attachPortraitToPerson,
   bulkApproveStagedWrites,
+  getAttachmentThumbnailUrl,
   getAttachmentUrl,
   getPersonGallery,
   updateConclusion,
@@ -204,6 +205,7 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
           {items.map((i) => (
             <ButtonBase key={i.attachment_id} onClick={() => setViewing(i.attachment_id)} sx={{ display: 'block', textAlign: 'left' }} data-testid={`gallery-item-${i.attachment_id}`}>
               <Tile
+                attachmentId={i.attachment_id}
                 title={i.caption ?? i.original_filename ?? i.attachment_id}
                 kind={i.kind}
                 {...(i.local_path ? { localPath: i.local_path } : {})}
@@ -237,6 +239,7 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
                   title={g.title ?? g.source_id}
                 >
                   <Tile
+                    attachmentId={i.attachment_id}
                     title={(g.title ?? g.source_id) + (g.items.length > 1 ? ` (${n + 1}/${g.items.length})` : '')}
                     kind={i.kind}
                     {...(i.local_path ? { localPath: i.local_path } : {})}
@@ -296,6 +299,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 }
 
 function Tile({
+  attachmentId,
   title,
   kind,
   localPath,
@@ -303,6 +307,7 @@ function Tile({
   portrait,
   facts,
 }: {
+  attachmentId?: string;
   title: string;
   kind: string;
   localPath?: string;
@@ -311,6 +316,10 @@ function Tile({
   facts: number;
 }) {
   const k = (kind in ICON_FOR_KIND ? kind : 'bin') as AttachmentKind;
+  // PDFs show a server-rendered picture of page 1; if that fails (unreadable
+  // PDF, server error) fall back to the icon.
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const showPdfThumb = kind === 'doc' && attachmentId !== undefined && !thumbFailed;
   return (
     <Box
       sx={{
@@ -325,6 +334,24 @@ function Tile({
       <Box sx={{ position: 'relative', aspectRatio: '1', backgroundColor: 'var(--neutral-94)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         {kind === 'img' && localPath ? (
           <Box component="img" src={getAttachmentUrl(localPath)} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        ) : showPdfThumb ? (
+          <>
+            <Box
+              component="img"
+              src={getAttachmentThumbnailUrl(attachmentId)}
+              alt=""
+              loading="lazy"
+              onError={() => setThumbFailed(true)}
+              data-testid="gallery-pdf-thumb"
+              sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block', backgroundColor: '#fff' }}
+            />
+            <Box
+              sx={{ position: 'absolute', bottom: 6, right: 6, px: 0.75, py: 0.25, borderRadius: 999, backgroundColor: 'var(--neutral-10)', color: 'var(--neutral-99)', fontSize: 'var(--text-label)' }}
+            >
+              {KIND_LABEL[k]}
+              {pages ? ` · ${pages} p.` : ''}
+            </Box>
+          </>
         ) : (
           <Stack sx={{ alignItems: 'center', gap: 0.5, color: 'var(--fg-3)', '& .material-symbols-rounded': { fontSize: 36 } }}>
             <Icon name={ICON_FOR_KIND[k]} aria-hidden />

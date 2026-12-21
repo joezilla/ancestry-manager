@@ -13,6 +13,7 @@ import { registerListStagedWritesRoute } from './list-staged-writes.js';
 import { registerGetStagedWriteRoute } from './get-staged-write.js';
 import { registerAttachmentRoute } from './attachment.js';
 import { registerServeAttachmentRoute } from './serve-attachment.js';
+import { registerAttachmentThumbnailRoute } from './attachment-thumbnail.js';
 import { registerUploadAttachmentRoute } from './upload-attachment.js';
 import { registerCreateSourceRoute } from './create-source.js';
 import { registerCreateEvidenceRoute } from './create-evidence.js';
@@ -77,6 +78,8 @@ export async function registerAllRoutes(
   registerAttachmentRoute(app, ctx);
   // Story 14.2 — ID-based serve route w/ entity-mime override.
   registerServeAttachmentRoute(app, ctx);
+  // First-page PNG thumbnails for PDF Attachments (person Gallery tiles).
+  registerAttachmentThumbnailRoute(app, ctx);
 
   // Binary uploads (Story 6.1 inbox).
   registerUploadAttachmentRoute(app, ctx);

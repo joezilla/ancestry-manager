@@ -2121,6 +2121,11 @@ As the user, I want an Ancestry-style Gallery per person: every picture and docu
 Added 2026-12-21. As the user, I want Claude (and me, from the edit page) to be able to delete a wrong or duplicate fact.
 **Acceptance Criteria:** staged op / MCP tool / `POST /api/delete_conclusion` (`entity_id`, `conclusion_id`, optional `reason`) removes the Person Conclusion outright on approval, in one git commit (history keeps it); refused if the person or fact is missing, at stage and at approval; no sibling is promoted when the preferred fact goes; media records the fact linked are kept; the edit page's delete button now sends it on save; the review queue shows the fact being removed and the reason.
 
+### Story 21.8: PDF Thumbnails in the Gallery
+
+Added 2026-12-21. As the user, I want a PDF in a person's Gallery to show a picture of its first page instead of a generic icon.
+**Acceptance Criteria:** `GET /api/attachment_thumbnail/:id` returns a PNG of page 1 (320 px wide) for a `kind: doc` Attachment, drawn on the server with unpdf + `@napi-rs/canvas`; the file is resolved through the same traversal-checked path as the serve routes; the PNG is saved once under `.ancestry-manager-state/thumbs/` keyed by the PDF's mtime and size (a replaced PDF gets a new picture) and served with an ETag (304 on If-None-Match); 400 malformed id, 404 unknown, 415 not a PDF, 422 the PDF cannot be drawn (remembered, not retried on every request; timeouts are retried); Gallery PDF tiles (own items and "From sources") show the picture with a "PDF · N p." badge, and fall back to the icon if it fails to load; clicking still opens the full viewer.
+
 ## Epic 22: Research To-dos (v1.0)
 
 Added 2026-12-21. The user asked for a per-person list of things still missing or inconsistent, which agents can flag and maintain. Decisions: to-dos are their own record type (one list across the archive, room for to-dos on sources), and they are written directly — not staged — since they are notes about the research, not claims about the family.

@@ -89,6 +89,20 @@ describe('GalleryTab', () => {
     expect(screen.getByTestId('gallery-item-AT-STATUTE')).toBeInTheDocument();
   });
 
+  it('a PDF tile shows the server thumbnail of page 1, and the icon if it fails to load', async () => {
+    renderTab();
+    const tile = await screen.findByTestId('gallery-item-AT-PDF');
+    const thumb = within(tile).getByTestId('gallery-pdf-thumb');
+    expect(thumb).toHaveAttribute('src', '/api/attachment_thumbnail/AT-PDF');
+    expect(tile).toHaveTextContent('· 4 p.');
+    // Images keep their own thumbnail.
+    expect(within(screen.getByTestId('gallery-item-AT-STATUTE')).queryByTestId('gallery-pdf-thumb')).toBeNull();
+
+    fireEvent.error(thumb);
+    expect(within(tile).queryByTestId('gallery-pdf-thumb')).toBeNull();
+    expect(tile).toHaveTextContent('· 4 p.');
+  });
+
   it('the viewer stages a caption, a fact link and a profile photo; Approve approves them', async () => {
     renderTab();
     fireEvent.click(await screen.findByTestId('gallery-item-AT-STATUTE'));

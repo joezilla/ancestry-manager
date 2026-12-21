@@ -78,6 +78,11 @@ export function getAttachmentUrl(path: string): string {
   return `/api/attachment?path=${encodeURIComponent(path)}`;
 }
 
+/** First-page PNG of a PDF Attachment (`kind: doc`), rendered and saved by the server. */
+export function getAttachmentThumbnailUrl(attachmentId: string): string {
+  return `/api/attachment_thumbnail/${encodeURIComponent(attachmentId)}`;
+}
+
 export function getPeopleList(args: GetPeopleListArgs = {}): Promise<ApiResult<QueryResponse>> {
   const params = new URLSearchParams();
   params.set('type', 'person');
