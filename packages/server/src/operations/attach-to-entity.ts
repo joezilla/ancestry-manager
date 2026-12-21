@@ -76,7 +76,7 @@ const PREFIX_TO_TYPE: Record<string, TargetEntityType> = {
  *
  * Future extensions (new SmartGroup target, new roles) update this table.
  */
-const ROLES_BY_TARGET_TYPE: Record<TargetEntityType, ReadonlySet<AttachmentRole>> = {
+export const ROLES_BY_TARGET_TYPE: Record<TargetEntityType, ReadonlySet<AttachmentRole>> = {
   person: new Set<AttachmentRole>(['portrait', 'primary_scan', 'supporting_scan', 'other']),
   source: new Set<AttachmentRole>([
     'primary_scan',

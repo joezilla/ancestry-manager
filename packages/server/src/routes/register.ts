@@ -3,6 +3,7 @@ import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { registerGetEntityRoute } from './get-entity.js';
 import { registerGetBacklinksRoute } from './get-backlinks.js';
+import { registerPersonGalleryRoute } from './person-gallery.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
 import { registerListStagedWritesRoute } from './list-staged-writes.js';
@@ -24,6 +25,7 @@ import { registerUpdateArtifactMetadataRoute } from './update-artifact-metadata.
 // Story 12.4 — Person editing routes.
 import { registerCreatePersonRoute } from './create-person.js';
 import { registerUpdatePersonMetadataRoute } from './update-person-metadata.js';
+import { registerWriteRoute } from './write-route-helper.js';
 import { registerCreateConclusionRoute } from './create-conclusion.js';
 import { registerUpdatePersonRelationsRoute } from './update-person-relations.js';
 import { registerAttachPortraitToPersonRoute } from './attach-portrait-to-person.js';
@@ -57,6 +59,7 @@ export async function registerAllRoutes(
   // Reads
   registerGetEntityRoute(app, ctx);
   registerGetBacklinksRoute(app, ctx);
+  registerPersonGalleryRoute(app, ctx); // Story 21.6
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
   registerListStagedWritesRoute(app, ctx);
@@ -89,6 +92,7 @@ export async function registerAllRoutes(
   // registerWriteRoute (registered below as they're added).
   registerCreatePersonRoute(app, ctx, registry);
   registerUpdatePersonMetadataRoute(app, ctx, registry);
+  registerWriteRoute(app, ctx, registry, 'update_person_attachments'); // Story 21.6
   registerCreateConclusionRoute(app, ctx, registry);
   registerUpdatePersonRelationsRoute(app, ctx, registry);
   registerAttachPortraitToPersonRoute(app, ctx, registry);

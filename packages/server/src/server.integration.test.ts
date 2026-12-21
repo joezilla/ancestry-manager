@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 30 expected tools via MCP tools/list (Story 20.3 bulk tools, 20.4 upload_attachment)', async () => {
+  it('lists exactly the 31 expected tools via MCP tools/list (Story 20.3 bulk tools, 20.4 upload_attachment, 21.6 update_person_attachments)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -135,6 +135,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'start_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'update_artifact_metadata', // Story 4.1
         'update_conclusion', // Story 2.6
+        'update_person_attachments', // Story 21.6
         'update_person_metadata', // Story 12.4
         'update_person_relations', // Story 12.4
         'update_place_metadata', // Story 5.1
@@ -225,8 +226,9 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
 
     // Canary against accidental growth of the MCP surface: 30 tools
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
-    // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment).
-    expect(mcpTools.tools).toHaveLength(30);
+    // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
+    // 21.6 update_person_attachments).
+    expect(mcpTools.tools).toHaveLength(31);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

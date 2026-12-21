@@ -18,6 +18,7 @@ import { updatePersonRelationsOperation } from './update-person-relations.js';
 import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
 // Story 13.4 — Attachment-entity creation.
 import { createAttachmentOperation } from './create-attachment.js';
+import { updatePersonAttachmentsOperation } from './update-person-attachments.js';
 
 export { OperationRegistry } from './registry.js';
 export type {
@@ -125,5 +126,6 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(attachPortraitToPersonOperation);
   // Story 13.4 — Attachment-entity creation.
   r.register(createAttachmentOperation);
+  r.register(updatePersonAttachmentsOperation); // Story 21.6
   return r;
 }
