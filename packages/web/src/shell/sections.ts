@@ -17,20 +17,18 @@ export const SECTIONS: readonly Section[] = [
   { id: 'tree', label: 'Tree', icon: 'account_tree', path: '/tree' },
   { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/sources' },
   { id: 'albums', label: 'Albums', icon: 'photo_library', path: '/albums' },
-  { id: 'timeline', label: 'Timeline', icon: 'timeline', path: '/timeline' },
+  // Timeline is hidden for now (the placeholder page stays at /timeline).
   { id: 'places', label: 'Places', icon: 'map', path: '/places' },
   { id: 'quality', label: 'Quality', icon: 'verified', path: '/quality' },
-  { id: 'collaborators', label: 'Collaborators', icon: 'groups', path: '/collaborators' },
+  // Collaborators is hidden for now (the placeholder page stays at /collaborators).
 ];
 
 const PREFIXES: Array<[RegExp, SectionId]> = [
   [/^\/(tree|people)(\/|$)/, 'tree'],
   [/^\/(sources|artifacts)(\/|$)/, 'sources'],
   [/^\/(albums|photos)(\/|$)/, 'albums'],
-  [/^\/timeline(\/|$)/, 'timeline'],
   [/^\/places(\/|$)/, 'places'],
   [/^\/quality(\/|$)/, 'quality'],
-  [/^\/collaborators(\/|$)/, 'collaborators'],
 ];
 
 /** The tab a path belongs to, or null for pages outside the five sections (inbox, review queue, …). */

@@ -274,7 +274,7 @@ describe('router', () => {
     renderAt('/people');
     expect(screen.getByRole('tablist', { name: 'Sections' })).toBeDefined();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(
-      expect.arrayContaining([expect.stringContaining('Tree'), expect.stringContaining('Collaborators')]),
+      expect.arrayContaining([expect.stringContaining('Tree'), expect.stringContaining('Quality')]),
     );
     expect(screen.getByRole('combobox', { name: 'Search people and sources' })).toBeDefined();
   });

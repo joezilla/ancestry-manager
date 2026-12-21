@@ -79,8 +79,8 @@ describe('sectionForPath', () => {
     ['/sources/S-1', 'sources'],
     ['/artifacts', 'sources'],
     ['/places/PL-1', 'places'],
-    ['/timeline', 'timeline'],
-    ['/collaborators', 'collaborators'],
+    ['/timeline', null], // hidden from the tab bar for now
+    ['/collaborators', null], // hidden from the tab bar for now
     ['/inbox', null],
     ['/review-queue', null],
     ['/treehouse', null],
@@ -88,11 +88,11 @@ describe('sectionForPath', () => {
 });
 
 describe('RootlineShell', () => {
-  it('one header: logo, tree switcher, seven tabs (Epic 23 Quality, Epic 24 Albums), search, actions', () => {
+  it('one header: logo, tree switcher, five tabs (Epic 23 Quality, Epic 24 Albums; Timeline and Collaborators hidden), search, actions', () => {
     renderAt('/timeline');
     expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
     expect(screen.getByTitle('Switch family tree (one tree for now)')).toBeDefined();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Albums', 'Timeline', 'Places', 'Quality', 'Collaborators']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Albums', 'Places', 'Quality']);
     expect(search()).toBeDefined();
     expect(screen.getByRole('button', { name: /^Review queue/ })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Inbox' })).toBeDefined();
@@ -109,17 +109,16 @@ describe('RootlineShell', () => {
   });
 
   it('← and → move between tabs (wrapping) and navigate', async () => {
-    const router = renderAt('/timeline');
-    tab('Timeline').focus();
-    fireEvent.keyDown(tab('Timeline'), { key: 'ArrowRight' });
+    const router = renderAt('/albums');
+    tab('Albums').focus();
+    fireEvent.keyDown(tab('Albums'), { key: 'ArrowRight' });
     expect(router.state.location.pathname).toBe('/places');
     await waitFor(() => expect(document.activeElement).toBe(tab('Places')));
     fireEvent.keyDown(tab('Places'), { key: 'ArrowLeft' });
-    fireEvent.keyDown(tab('Timeline'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Albums'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Sources'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Tree'), { key: 'ArrowLeft' });
-    expect(router.state.location.pathname).toBe('/collaborators');
+    expect(router.state.location.pathname).toBe('/quality');
   });
 
   it('⌘K and Ctrl+K focus the global search', () => {
@@ -209,13 +208,13 @@ describe('RootlineShell', () => {
     expect(within(srcNav).getByRole('link', { name: 'Artifacts' }).getAttribute('aria-current')).toBe('page');
     expect(tab('Sources').getAttribute('aria-selected')).toBe('true');
     // sections with a single page have no sub-navigation
-    act(() => void router.navigate('/timeline'));
+    act(() => void router.navigate('/places'));
     expect(screen.queryByRole('navigation', { name: /pages$/ })).toBeNull();
   });
 
   it('the Sources tab returns to the Sources page you were on (Artifacts)', () => {
     const router = renderAt('/artifacts');
-    fireEvent.click(tab('Timeline'));
+    fireEvent.click(tab('Places'));
     fireEvent.click(tab('Sources'));
     expect(router.state.location.pathname).toBe('/artifacts');
   });

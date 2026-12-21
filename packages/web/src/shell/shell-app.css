@@ -26,15 +26,6 @@
   color: var(--secondary-10); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; pointer-events: none; }
 .sh-menu-h { line-height: 32px !important; font-size: 11px !important; font-weight: 600 !important; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3) !important; }
 
-/* Epic 24 — seven sections now (Albums, Quality): keep the header on one line.
-   The tree switcher never wraps; below 1560px tabs tighten, below 1400px the
-   search narrows and tab icons hide (labels stay). */
+/* Keep the header on one line: the tree switcher never wraps and search keeps a usable width. */
 .sh-tree-l { white-space: nowrap; }
 .sh-search { min-width: 200px; }
-@media (max-width: 1560px) {
-  .sh-tab { padding: 0 var(--space-2); }
-}
-@media (max-width: 1400px) {
-  .sh-tab .material-symbols-rounded { display: none; }
-  .sh-search { max-width: 300px; }
-}
