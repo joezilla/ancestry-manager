@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
 import { extractYear } from './extract-year';
-import { computeAge } from './compute-age';
+import { computeAge, lifeStatus } from './compute-age';
 import {
   BORN_FACTS,
   DIED_FACTS,
@@ -176,6 +176,7 @@ export function EnrichedIdentityHeader({
   // Story 12.1 P2 (review): use shared full-Date computeAge — was off by
   // one year for ~half of all real birthdays under prior year-only impl.
   const age = computeAge(bornDV, diedDV);
+  const status = lifeStatus({ bornDV, diedDV, hasDeathRecord: !!diedC, living: (person as { living?: boolean }).living });
 
   // Place reference can live in either:
   //   - qualifiers.place_id (DateValue/structured shape)
@@ -352,27 +353,16 @@ export function EnrichedIdentityHeader({
               )}
             </>
           )}
-          {bornDV && !diedDV && age !== null && (
+          {status.kind === 'living' && (
             <>
               <Box component="span" sx={{ color: 'var(--fg-4)', mx: 0.5 }}>
                 ·
               </Box>
-              <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
-                age {age}
+              <Typography variant="overline" sx={{ color: 'var(--primary-40)' }} data-testid="vitals-living">
+                Living
               </Typography>
-              <Typography
-                component="span"
-                sx={{
-                  ml: 1,
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: 999,
-                  backgroundColor: 'var(--success-container)',
-                  color: 'var(--primary-30)',
-                  fontSize: 'var(--text-label)',
-                }}
-              >
-                living
+              <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
+                age {status.age}
               </Typography>
             </>
           )}

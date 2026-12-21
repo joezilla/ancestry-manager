@@ -116,3 +116,30 @@ const MONTH_INDEX: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
 };
+
+/** Beyond this, someone with no death record is assumed to have died (date unknown). */
+export const MAX_PLAUSIBLE_AGE = 110;
+
+export type LifeStatus =
+  | { kind: 'died'; age: number | null }
+  | { kind: 'living'; age: number }
+  /** No death record, but too old to be alive (or marked not living), or no dates at all. */
+  | { kind: 'unknown' };
+
+/**
+ * Is this person living? A death or burial record (even without a date)
+ * means died; `living: false` with no death record means died, date unknown;
+ * otherwise living when their current age is known and plausible.
+ */
+export function lifeStatus(args: {
+  bornDV: DateValue | null | undefined;
+  diedDV: DateValue | null | undefined;
+  hasDeathRecord: boolean;
+  living?: boolean | undefined;
+}): LifeStatus {
+  if (args.hasDeathRecord) return { kind: 'died', age: args.diedDV ? computeAge(args.bornDV, args.diedDV) : null };
+  if (args.living === false) return { kind: 'unknown' };
+  const age = computeAge(args.bornDV, null);
+  if (age !== null && age <= MAX_PLAUSIBLE_AGE) return { kind: 'living', age };
+  return { kind: 'unknown' };
+}

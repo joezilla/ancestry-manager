@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAge } from './compute-age';
+import { computeAge, lifeStatus } from './compute-age';
 import type { DateValue } from './types';
 
 const ex = (v: string): DateValue => ({ precision: 'exact', value: v, surety: 'medium' });
@@ -46,5 +46,19 @@ describe('computeAge', () => {
 
   it('returns null on unparseable input (NaN avoidance)', () => {
     expect(computeAge(ex('not-a-date'), ex('1900-01-01'))).toBeNull();
+  });
+});
+
+describe('lifeStatus', () => {
+  const dv = (value: string) => ({ precision: 'exact', value, surety: 'high' }) as never;
+  it('living with a plausible age when there is no death record', () => {
+    expect(lifeStatus({ bornDV: dv('1990-01-01'), diedDV: null, hasDeathRecord: false })).toMatchObject({ kind: 'living' });
+  });
+  it('died when there is a death record, even without a date', () => {
+    expect(lifeStatus({ bornDV: dv('1990-01-01'), diedDV: null, hasDeathRecord: true })).toEqual({ kind: 'died', age: null });
+  });
+  it('unknown when too old to be alive or marked not living', () => {
+    expect(lifeStatus({ bornDV: dv('1817-10-18'), diedDV: null, hasDeathRecord: false })).toEqual({ kind: 'unknown' });
+    expect(lifeStatus({ bornDV: dv('1990-01-01'), diedDV: null, hasDeathRecord: false, living: false })).toEqual({ kind: 'unknown' });
   });
 });

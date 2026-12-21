@@ -142,7 +142,7 @@ describe('EnrichedIdentityHeader', () => {
     expect(screen.getByText(/age 78/)).toBeInTheDocument();
   });
 
-  it('shows "living" pill when person has born but no died conclusion', () => {
+  it('says Living with the age when there is a birth but no death record', () => {
     const p = person({
       conclusions: [
         {
@@ -157,7 +157,17 @@ describe('EnrichedIdentityHeader', () => {
     renderWith(
       <EnrichedIdentityHeader person={p} isLoading={false} onEditProfile={() => {}} />,
     );
-    expect(screen.getByText('living')).toBeInTheDocument();
+    expect(screen.getByTestId('vitals-living')).toHaveTextContent('Living');
+    expect(screen.getByTestId('vitals-strip')).toHaveTextContent(/age \d+/);
+    expect(screen.getByTestId('vitals-strip')).not.toHaveTextContent(/Died/i);
+  });
+
+  it('does not call someone born over 110 years ago with no death record living', () => {
+    const p = person({
+      conclusions: [{ id: 'CO-BORN', fact: 'born', value: exact('1817-10-18'), surety: 'high', preferred: true } as Conclusion],
+    });
+    renderWith(<EnrichedIdentityHeader person={p} isLoading={false} onEditProfile={() => {}} />);
+    expect(screen.queryByTestId('vitals-living')).toBeNull();
   });
 
   it('fires onEditProfile when the Edit profile button is clicked', () => {

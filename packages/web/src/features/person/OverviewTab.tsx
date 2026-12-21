@@ -1,7 +1,7 @@
 import { Box, Card, CardContent, Paper, Skeleton, Typography } from '@mui/material';
 import { Icon, SuretyBadge, formatPreciseDate, SectionHeading } from '../../ui';
 import { extractYear } from './extract-year';
-import { computeAge } from './compute-age';
+import { lifeStatus } from './compute-age';
 import {
   BORN_FACTS,
   DIED_FACTS,
@@ -142,7 +142,7 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
   // Story 12.1 P2 (review): use shared computeAge with NaN/clamp guards
   // (prior `parseInt - parseInt` produced "Died · age NaN" for unparseable
   // input and ignored the <150 clamp present in EnrichedIdentityHeader).
-  const age = computeAge(bornDV, diedDV);
+  const status = lifeStatus({ bornDV, diedDV, hasDeathRecord: !!diedC, living: (person as { living?: boolean }).living });
   const counts = suretyCounts(conclusions);
 
   const factsCount = conclusions?.length ?? 0;
@@ -173,13 +173,23 @@ export function OverviewTab({ person, backlinks, isLoading, onJumpToTab, body }:
             label="Born"
             primary={bornDV ? formatPreciseDate(bornDV) : '—'}
           />
-          <VitalCard
-            iconName="history_edu"
-            iconBg="var(--neutral-94)"
-            iconColor="var(--neutral-30)"
-            label={age !== null ? `Died · age ${age}` : 'Died'}
-            primary={diedDV ? formatPreciseDate(diedDV) : age === null && bornDV ? 'still living' : '—'}
-          />
+          {status.kind === 'living' ? (
+            <VitalCard
+              iconName="favorite"
+              iconBg="var(--success-container)"
+              iconColor="var(--primary-30)"
+              label="Living"
+              primary={`Age ${status.age}`}
+            />
+          ) : (
+            <VitalCard
+              iconName="history_edu"
+              iconBg="var(--neutral-94)"
+              iconColor="var(--neutral-30)"
+              label={status.kind === 'died' && status.age !== null ? `Died · age ${status.age}` : 'Died'}
+              primary={diedDV ? formatPreciseDate(diedDV) : status.kind === 'died' ? 'date unknown' : '—'}
+            />
+          )}
           <Card variant="outlined" data-testid="vital-surety">
             <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
               {/* Story 12.1 P-AC4 (review): per AC4 §2 the Surety
