@@ -88,11 +88,11 @@ describe('sectionForPath', () => {
 });
 
 describe('RootlineShell', () => {
-  it('one header: logo, tree switcher, six tabs (Epic 23 adds Quality), search, actions', () => {
+  it('one header: logo, tree switcher, seven tabs (Epic 23 Quality, Epic 24 Albums), search, actions', () => {
     renderAt('/timeline');
     expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
     expect(screen.getByTitle('Switch family tree (one tree for now)')).toBeDefined();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Timeline', 'Places', 'Quality', 'Collaborators']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Albums', 'Timeline', 'Places', 'Quality', 'Collaborators']);
     expect(search()).toBeDefined();
     expect(screen.getByRole('button', { name: /^Review queue/ })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Inbox' })).toBeDefined();
@@ -116,6 +116,7 @@ describe('RootlineShell', () => {
     await waitFor(() => expect(document.activeElement).toBe(tab('Places')));
     fireEvent.keyDown(tab('Places'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Timeline'), { key: 'ArrowLeft' });
+    fireEvent.keyDown(tab('Albums'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Sources'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Tree'), { key: 'ArrowLeft' });
     expect(router.state.location.pathname).toBe('/collaborators');

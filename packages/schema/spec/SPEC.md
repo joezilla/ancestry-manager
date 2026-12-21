@@ -73,6 +73,8 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **Conclusion** | `CO-` | `Person.conclusions[]`, `Place.*`, `Artifact.*`, `Event.*` | `conclusion.schema.json` | The user's inferred fact about an entity. |
 | **Region** | `REG-` | `Source.regions[]` | `region.schema.json` | A rectangular or polygonal region on a Source image with an attached transcription / claim / note. Optional `attachment_id` (which of the Source's attachments it is drawn on) and `page` (1-based, multi-page files); regions without `attachment_id` belong to the Source's main image (Story 20.5). |
 | **To-do** | `TD-` | `todos/` | `todo.schema.json` | A research to-do about a record (usually a Person): something missing, inconsistent, duplicated, unsourced, or an open question, with status open/done/wontfix. Written directly, not staged — notes about the research, not claims (Story 22.1). |
+| **Album** | `AL-` | `albums/` | `album.schema.json` | A photo album; nests (parent_id) and holds photos in order; a photo can be in several (Story 24.1). |
+| **Photo** | `PH-` | `photos/` | `photo.schema.json` | A photograph: front and optional back image, date, place, people (with optional face boxes), events it shows, back transcription, notes (Story 24.1). |
 
 All IDs — top-level and sub-entity — are ULIDs (Crockford-base32, 26 characters) with a type prefix. IDs are **unique across the entire archive forever** (NFR13). The `<TYPE>-` prefix is part of the ID; references must include the prefix.
 

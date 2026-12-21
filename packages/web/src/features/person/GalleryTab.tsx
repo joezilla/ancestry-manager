@@ -24,6 +24,7 @@ import {
   type GalleryItem,
 } from '../../api/entities';
 import { newRequestId } from '../../api/types';
+import { PersonPhotos } from '../photos/PersonPhotos';
 import { MediaViewerDialog } from '../attachments';
 import { ICON_FOR_KIND, KIND_LABEL } from './modals/upload-helpers';
 import type { AttachmentKind } from './modals/attachment-rules';
@@ -214,6 +215,9 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
           ))}
         </Grid>
       )}
+
+      {/* Epic 24 — album photos the person is tagged in. */}
+      {personId && <PersonPhotos personId={personId} />}
 
       {sourceGroups.length > 0 && (
         <Box component="section" sx={{ mt: 4 }} aria-labelledby="gallery-sources-heading">

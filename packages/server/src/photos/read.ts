@@ -68,21 +68,41 @@ async function summarise(ctx: ServerContext, rows: PhotoRow[]): Promise<PhotoSum
 
 export interface AlbumNode extends AlbumTreeRow {
   cover?: ImageRef | null;
+  /** Photos in this album and every album inside it (a photo counted once). */
+  total_photo_count: number;
 }
 
 /** Every album (flat; parent_id makes the tree), with cover image. */
 export async function listAlbums(ctx: ServerContext): Promise<{ albums: AlbumNode[] }> {
   const rows = listAlbumTree(ctx.index);
+  const kids = new Map<string, string[]>();
+  for (const r of rows) if (r.parent_id) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r.album_id]);
+  const own = new Map(rows.map((r) => [r.album_id, albumPhotos(ctx.index, r.album_id).map((p) => p.photo_id)]));
+  const byId = new Map(rows.map((r) => [r.album_id, r]));
+  /** This album and its descendants, depth-first, guarding against cycles. */
+  const subtree = (id: string, seen = new Set<string>()): string[] => {
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [id, ...(kids.get(id) ?? []).flatMap((k) => subtree(k, seen))];
+  };
   const covers = new Map<string, string | null>();
+  const totals = new Map<string, number>();
   for (const r of rows) {
-    const cover = r.cover_photo_id ?? albumPhotos(ctx.index, r.album_id)[0]?.photo_id ?? null;
+    const tree = subtree(r.album_id);
+    totals.set(r.album_id, new Set(tree.flatMap((a) => own.get(a) ?? [])).size);
+    // Own cover, else own first photo, else the first sub-album that has one.
+    let cover: string | null = r.cover_photo_id ?? own.get(r.album_id)?.[0] ?? null;
+    for (const a of tree.slice(1)) {
+      if (cover) break;
+      cover = byId.get(a)?.cover_photo_id ?? own.get(a)?.[0] ?? null;
+    }
     covers.set(r.album_id, cover);
   }
   const albums = await Promise.all(
     rows.map(async (r) => {
       const coverId = covers.get(r.album_id);
       const front = coverId ? ctx.index.db.prepare('SELECT front_attachment_id FROM photos WHERE photo_id = ?').get(coverId) as { front_attachment_id: string } | undefined : undefined;
-      return { ...r, cover: front ? await image(ctx, front.front_attachment_id) : null };
+      return { ...r, total_photo_count: totals.get(r.album_id) ?? r.photo_count, cover: front ? await image(ctx, front.front_attachment_id) : null };
     }),
   );
   return { albums };

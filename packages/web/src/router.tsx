@@ -13,6 +13,8 @@ import ArtifactsDetail from './routes/artifacts-detail';
 import ReviewQueue from './routes/review-queue';
 import { TodosPage } from './features/todos/TodosPage';
 import { QualityPage } from './features/quality/QualityPage';
+import { AlbumsPage } from './features/albums/AlbumsPage';
+import { PhotoViewerPage } from './features/photos/PhotoViewerPage';
 import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
@@ -62,6 +64,11 @@ const ROUTES: RouteObject[] = [
       { path: 'review-queue', element: <ReviewQueue /> },
       { path: 'todos', element: <TodosPage /> }, // Story 22.1
       { path: 'quality', element: <QualityPage /> }, // Epic 23
+      // Epic 24 — photo albums.
+      { path: 'albums', element: <AlbumsPage /> },
+      { path: 'albums/:albumId', element: <AlbumsPage /> },
+      { path: 'albums/:albumId/photos/:photoId', element: <PhotoViewerPage /> },
+      { path: 'photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <Inbox /> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },

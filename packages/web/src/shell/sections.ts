@@ -3,7 +3,7 @@
  * route prefix. Existing pages that predate the shell are filed under the tab
  * they belong to (PLAN.md §1), so the right tab is highlighted on them.
  */
-export type SectionId = 'tree' | 'sources' | 'timeline' | 'places' | 'quality' | 'collaborators';
+export type SectionId = 'tree' | 'sources' | 'albums' | 'timeline' | 'places' | 'quality' | 'collaborators';
 
 export interface Section {
   id: SectionId;
@@ -16,6 +16,7 @@ export interface Section {
 export const SECTIONS: readonly Section[] = [
   { id: 'tree', label: 'Tree', icon: 'account_tree', path: '/tree' },
   { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/sources' },
+  { id: 'albums', label: 'Albums', icon: 'photo_library', path: '/albums' },
   { id: 'timeline', label: 'Timeline', icon: 'timeline', path: '/timeline' },
   { id: 'places', label: 'Places', icon: 'map', path: '/places' },
   { id: 'quality', label: 'Quality', icon: 'verified', path: '/quality' },
@@ -25,6 +26,7 @@ export const SECTIONS: readonly Section[] = [
 const PREFIXES: Array<[RegExp, SectionId]> = [
   [/^\/(tree|people)(\/|$)/, 'tree'],
   [/^\/(sources|artifacts)(\/|$)/, 'sources'],
+  [/^\/(albums|photos)(\/|$)/, 'albums'],
   [/^\/timeline(\/|$)/, 'timeline'],
   [/^\/places(\/|$)/, 'places'],
   [/^\/quality(\/|$)/, 'quality'],

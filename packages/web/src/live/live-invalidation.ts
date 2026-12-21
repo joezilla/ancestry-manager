@@ -49,6 +49,14 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
       case 'todo':
         inv(['todos']);
         break;
+      case 'album':
+        inv(['albums']);
+        break;
+      case 'photo':
+        inv(['photos']);
+        inv(['albums']);
+        inv(['person-gallery']);
+        break;
       case 'smart_group':
         inv(['smart-groups']);
         inv(['smart-group-embed']);

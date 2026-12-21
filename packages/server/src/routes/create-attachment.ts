@@ -16,5 +16,6 @@ export function registerCreateAttachmentRoute(
   ctx: ServerContext,
   registry: OperationRegistry,
 ): void {
-  registerWriteRoute(app, ctx, registry, 'create_attachment');
+  // Epic 24: the web app registers its own uploads directly (photo albums).
+  registerWriteRoute(app, ctx, registry, 'create_attachment', { allowDirect: true });
 }

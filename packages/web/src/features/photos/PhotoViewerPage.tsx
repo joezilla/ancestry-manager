@@ -1,0 +1,144 @@
+import { Box, Button, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { Icon, ProblemDetailsDisplay } from '../../ui';
+import { getAlbum, getPhoto, photoKeys, updatePhoto, type Region } from '../../api/photos';
+import { PhotoStage, type Side } from './PhotoStage';
+import { PhotoDetailsPanel } from './PhotoDetailsPanel';
+
+/**
+ * Epic 24 — one photo, full page: the picture on a dark stage (flip it with
+ * F, ← → for the previous/next photo in the album, T to tag people, Esc
+ * back to the album) and its details on the right.
+ * Routes: /albums/:albumId/photos/:photoId and /photos/:photoId.
+ */
+export function PhotoViewerPage() {
+  const { albumId, photoId } = useParams();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [side, setSide] = useState<Side>('front');
+  const [sideBySide, setSideBySide] = useState(false);
+  const [tagging, setTagging] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const q = useQuery({ queryKey: photoKeys.photo(photoId!), queryFn: ({ signal }) => getPhoto(photoId!, { signal }), enabled: !!photoId });
+  const album = useQuery({ queryKey: photoKeys.album(albumId ?? ''), queryFn: ({ signal }) => getAlbum(albumId!, { signal }), enabled: !!albumId });
+
+  const ids = album.data?.data.photos.map((p) => p.id) ?? [];
+  const i = photoId ? ids.indexOf(photoId) : -1;
+  const prev = i > 0 ? ids[i - 1] : undefined;
+  const next = i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined;
+  const go = useCallback((id: string | undefined) => id && navigate(`/albums/${albumId}/photos/${id}`), [albumId, navigate]);
+  const hasBack = !!q.data?.data.photo.back;
+
+  useEffect(() => {
+    setSide('front');
+    setTagging(false);
+  }, [photoId]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest('input, textarea, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="dialog"], [role="presentation"]')) return;
+      if (e.key === 'f' || e.key === 'F') setSide((s) => (s === 'front' ? 'back' : 'front'));
+      else if (e.key === 't' || e.key === 'T') {
+        setTagging((x) => !x);
+        setSide('front');
+      }
+      else if (e.key === 'ArrowLeft') go(prev);
+      else if (e.key === 'ArrowRight') go(next);
+      else if (e.key === 'Escape' && albumId) navigate(`/albums/${albumId}`);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [prev, next, go, albumId, navigate]);
+
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: photoKeys.photo(photoId!) });
+    await qc.invalidateQueries({ queryKey: ['albums'] });
+  };
+  const onTag = async (f: { region: Region; person_id?: string; label?: string }) => {
+    await updatePhoto({ photo_id: photoId!, people_add: [f] });
+    await refresh();
+  };
+  const onEditFace = async (faceId: string, change: { person_id?: string | null; label?: string | null } | 'remove') => {
+    if (change === 'remove') await updatePhoto({ photo_id: photoId!, people_remove: [faceId] });
+    else await updatePhoto({ photo_id: photoId!, people_update: [{ id: faceId, ...change }] });
+    await refresh();
+  };
+
+  const d = q.data?.data;
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 400px' }, minHeight: 'calc(100vh - 60px)' }} data-testid="photo-viewer">
+      <Box sx={{ backgroundColor: '#1d1c1a', color: '#eee', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <Button
+            component={Link}
+            to={albumId ? `/albums/${albumId}` : '/albums'}
+            startIcon={<Icon name="arrow_back" />}
+            sx={{ color: '#ddd', textTransform: 'none' }}
+          >
+            {album.data?.data.album.title ?? 'Albums'}
+          </Button>
+          {ids.length > 0 && i >= 0 && (
+            <Typography variant="caption" sx={{ color: '#999' }}>
+              {i + 1} of {ids.length}
+            </Typography>
+          )}
+          <Box sx={{ flex: 1 }} />
+          <Stack direction="row" spacing={0.5}>
+            <ToolButton icon="face" label={tagging ? 'Done tagging (T)' : 'Tag people (T)'} active={tagging} onClick={() => (setTagging((x) => !x), setSide('front'))} testId="photo-tag-toggle" />
+            <ToolButton icon="flip" label={side === 'front' ? 'Show the back (F)' : 'Show the front (F)'} active={side === 'back'} onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))} testId="photo-flip-button" disabled={sideBySide} />
+            {hasBack && <ToolButton icon="view_column_2" label="Front and back side by side" active={sideBySide} onClick={() => setSideBySide((x) => !x)} testId="photo-side-by-side-toggle" />}
+            <ToolButton icon="chevron_left" label="Previous (←)" onClick={() => go(prev)} disabled={!prev} />
+            <ToolButton icon="chevron_right" label="Next (→)" onClick={() => go(next)} disabled={!next} />
+          </Stack>
+        </Box>
+        <Box sx={{ flex: 1, p: { xs: 2, md: 4 }, display: 'grid', placeItems: 'center', minHeight: 0 }}>
+          {q.isError ? (
+            <ProblemDetailsDisplay error={q.error} />
+          ) : !d ? (
+            <Skeleton variant="rectangular" width={560} height={420} sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
+          ) : (
+            <PhotoStage photo={d.photo} side={side} sideBySide={sideBySide} tagging={tagging && side === 'front'} highlight={highlight} onHighlight={setHighlight} onTag={onTag} onEditFace={onEditFace} />
+          )}
+        </Box>
+        {tagging && (
+          <Typography variant="caption" sx={{ textAlign: 'center', color: '#bbb', pb: 2 }}>
+            Drag a box around a face, then say who it is. Click a box to change or remove it.
+          </Typography>
+        )}
+      </Box>
+      <Box sx={{ borderLeft: '1px solid var(--border-1)', backgroundColor: 'var(--neutral-99)', p: 3, overflowY: 'auto', maxHeight: { lg: 'calc(100vh - 60px)' } }}>
+        {d ? (
+          <>
+            <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2, mb: 2 }}>
+              {d.photo.display_name}
+            </Typography>
+            <PhotoDetailsPanel detail={d} highlight={highlight} onHighlight={setHighlight} onShowBack={() => (setSideBySide(false), setSide('back'))} />
+          </>
+        ) : (
+          <Skeleton variant="rectangular" height={400} />
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function ToolButton({ icon, label, onClick, active, disabled, testId }: { icon: string; label: string; onClick: () => void; active?: boolean; disabled?: boolean; testId?: string }) {
+  return (
+    <Tooltip title={label}>
+      <span>
+        <IconButton
+          aria-label={label}
+          aria-pressed={active}
+          onClick={onClick}
+          disabled={disabled}
+          data-testid={testId}
+          sx={{ color: active ? '#1d1c1a' : '#ddd', backgroundColor: active ? '#e3f1ea' : 'transparent', '&:hover': { backgroundColor: active ? '#cce6da' : 'rgba(255,255,255,0.08)' }, '&.Mui-disabled': { color: '#555' } }}
+        >
+          <Icon name={icon} />
+        </IconButton>
+      </span>
+    </Tooltip>
+  );
+}

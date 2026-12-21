@@ -2151,3 +2151,25 @@ Archive contents and coverage, tree shape (pedigree completeness per generation,
 
 ### Story 23.6: Per-person record score
 Header "Record" light on the person page, "Record quality" card on Overview with Show / Make to-do per problem, People view weakest-first with filters.
+
+## Epic 24: Photo Albums (v1.0)
+
+Added 2026-12-21. Upload the user's own photos and the family's old albums: nested albums; people tagged in each picture (face boxes or a plain list) with the right person; place, date, notes; the events a picture shows (a person's fact, e.g. a marriage); the front and back of each print, with the handwriting on the back transcribed. Decisions: Photo (PH-) and Album (AL-) are their own record types; the user's own edits apply at once while an agent's are staged for review; face boxes plus "also in this photo"; back: transcription field with translation, agent transcription as a proposal, flip view (no automatic pairing on upload).
+
+### Story 24.1: Album and photo records, schema, index
+`album.schema.json` (title, parent_id, kind, ordered items, cover, date range, original artifact) and `photo.schema.json` (front/back attachment, date as written, place, people with FACE ids and optional normalised region, events, back_text, original artifact, tags; notes in the body). Derived tables album_tree, album_items, photos, photo_people, photo_events; back text searchable; a photo backlinks its people, place and events.
+
+### Story 24.2: Operations and MCP tools
+create_album, update_album (no cycles), update_album_items, create_photo, update_photo (people add/update/remove). Staged over MCP; `registerWriteRoute` gains an opt-in `direct_execute` path for the web app (also enabled for create_attachment). Read: /api/albums, /api/albums/:id, /api/photos/:id, /api/photos?…; MCP list_albums, get_album, get_photo, find_photos (back_untranscribed).
+
+### Story 24.3: Albums section, tree, grid, upload
+Shell tab Albums: nested tree with drag to re-parent, album cards (covers and counts include sub-albums), album page with sub-albums and a photo grid (drag to reorder, select → remove / cover), drop or pick files, uploaded 3 at a time with progress.
+
+### Story 24.4: Photo viewer
+/albums/:id/photos/:id and /photos/:id: dark stage, flip front/back (button or F), side by side, ←/→ through the album, details panel (title, date, place, events from the tagged people's facts, notes, albums).
+
+### Story 24.5: People in photos
+"Tag people" (T): drag a box around a face, pick the person or describe someone unknown; click a box to change or remove; hover shows names; "also in this photo" list. Person Gallery tab gains a Photos section.
+
+### Story 24.6: Back transcription
+Transcription, language and translation on the photo; agent proposals (e.g. from find_photos back_untranscribed) shown on the photo with Accept / Reject.
