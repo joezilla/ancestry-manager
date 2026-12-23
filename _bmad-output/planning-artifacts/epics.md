@@ -2186,19 +2186,55 @@ Added 2026-12-22 by the Sprint Change Proposal (`sprint-change-proposal-2026-12-
 **Targets (NFR30):** during a 200-write MCP batch, person page p95 < 300 ms; tree and search p95 < 1 s; zero MCP client timeouts; event-loop delay p99 < 50 ms.
 
 ### Story 25.1: Measure first — instrumentation and load baseline
-Per-request timing; event-loop delay monitor (`perf_hooks.monitorEventLoopDelay`); per-step timing for git (add, status, commit) and SQLite (query and upsert), logged through Pino. A repeatable load script runs a 200-write MCP batch while issuing concurrent UI reads (person page, tree, search, stats) and writes a baseline report: p50/p95/p99 per endpoint, event-loop delay, the slowest git and SQL steps. **This story gates 25.3 and 25.4:** its report confirms or revises their scope and the targets.
+Per-request timing; event-loop delay monitor (`perf_hooks.monitorEventLoopDelay`); per-step timing for git (add, status, commit) and SQLite (query and upsert), logged through Pino. A repeatable load script runs a 200-write MCP batch while issuing concurrent UI reads (person page, tree, search, stats) and writes a baseline report: p50/p95/p99 per endpoint, event-loop delay, the slowest git and SQL steps. **Done 2026-12-23.** Its report rescoped the rest of the epic (below).
 
-### Story 25.2: Git hot path
-At startup, enable `core.fsmonitor` and `core.untrackedCache` on the data repo (detect support; log when unavailable). Remove the full-tree `git status` from the commit and rollback path; use status limited to the changed paths. Re-run the 25.1 script and record the difference.
+### Rescope 2026-12-23 (from the 25.1 baseline)
 
-### Story 25.3: Reads off the main thread
-A worker-thread pool with its own better-sqlite3 read connections (WAL) serves tree, search, stats and other heavy reads. The main thread never runs a query slower than about 5 ms. Scope confirmed by 25.1.
+The baseline (`implementation-artifacts/perf/25-1-baseline-2026-12-23T20-45-11-263Z.md`) changed the plan:
+- **Two concurrent writers collide on the git lock** (40 conflicts, rollbacks, a bulk approval that never returns). This is the real cause of the MCP timeouts.
+- **The event loop is not blocked:** net p99 17–47 ms, and reads meet NFR30.
+- **There is no full-tree `git status` on the write path:** the old 25.2 premise was wrong.
 
-### Story 25.4: One write queue
-`withTransaction` runs serialized through a single writer (a worker or a strict async queue, chosen from the 25.1 data); reads never wait on writes; MCP requests await their position in the queue with a bounded timeout and clear Problem Details. Graceful shutdown waits for queued writes. Scope confirmed by 25.1.
+Stories after 25.1 were renumbered; none had been started.
 
-### Story 25.5: Coalesce live events
-Commit notifications to the web app are batched in a window of about 250 ms and deduplicated per entity, so a 200-write batch causes a handful of UI refetches, not 200. Amends Epic 21 (follow-up; Epic 21 is not reopened).
+| Story | Change |
+|---|---|
+| 25.2 | **New, first.** Serialize git-touching writes. Absorbs the old 25.4. |
+| 25.3 | The old 25.2, rescoped to stats, git settings and bulk-approval speed. |
+| 25.4 | The old 25.5, coalescing live events, moved up. |
+| 25.5 | The old 25.3, reads off the main thread. Deferred. |
+
+**Added target:** bulk approval of 200 staged writes in under 3 s.
+
+### Story 25.2: Serialize git-touching writes and fix the hung approval
+**Goal:** two writers never run git at the same time.
+
+**Scope:**
+- One in-process async write queue (a mutex, no worker thread: the 25.1 data shows the event loop isn't the bottleneck). It covers every path that touches git or the canonical store: `withTransaction`, chunk flushes (`flushBatchCommits`), bulk approve/reject, `end_batch`, startup recovery, and any direct `git` writer in core.
+- Each commit includes only its own paths. Today `git commit -m` commits whatever is staged, including another writer's files.
+- Find and fix the `bulk_approve_staged_writes` call that never returns after a failed rollback (`git reset --hard` failing on the lock).
+- MCP and HTTP callers wait in the queue with a bounded timeout and get clear Problem Details if it expires.
+- Graceful shutdown drains the queue.
+
+**Acceptance:**
+- The 25.1 S2 scenario (two agents at once) runs with **0 lock conflicts, 0 rollback resets, 0 timeouts**, and every batch is committed and approved.
+- S1 and the reads stay within NFR30.
+- Verified with `perf:baseline`; the new report is kept next to the 25.1 one.
+
+### Story 25.3: Write-path speed: stats, git settings, bulk approval
+- **(a) `/api/stats`:** stop running `git log` over the full history after every commit. Cache by HEAD and update incrementally, or count from the index. Target: stats p95 during writes back near idle (~20 ms).
+- **(b) git settings:** enable `core.fsmonitor` and `core.untrackedCache` on the data repo at startup (detect support, log when unavailable), and measure `staging.flush` before and after.
+- **(c) bulk approval:** instrument its phases and bring it to ≤ 10 ms per item (200 items < 3 s).
+- Verified with `perf:baseline`.
+
+### Story 25.4: Coalesce live events (moved up)
+- Batch commit notifications to the web app in a window of about 250 ms, deduplicated per entity, so a 200-write batch causes a handful of UI refetches, not 200.
+- Add a browser-side measurement (refetches per `changed` event with a person page open) so the "pages hang" symptom is verified.
+- Amends Epic 21 (follow-up; Epic 21 is not reopened).
+
+### Story 25.5: Reads off the main thread (deferred)
+- A worker-thread pool with its own better-sqlite3 read connections (WAL) for tree, search and stats.
+- **Deferred:** the 25.1 data doesn't justify it on the owner's machine. Decide after re-running `perf:baseline` on the Docker/VPS target (Epic 28).
 
 ## v1.5 Platform — Epics 26–29 (stories pending)
 
