@@ -1,6 +1,6 @@
 # Story 25.1: Measure first — instrumentation and load baseline
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 is fast-tracked (Sprint Change Proposal 2026-12-22 §4.1; sprint plan S1). -->
 
@@ -104,34 +104,34 @@ The user reports that while an agent writes in bulk over MCP, **pages hang for s
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Core perf module** (AC 1, 4)
-  - [ ] `packages/core/src/perf/index.ts` (+ `perf.test.ts`): `perfEnabled()` reads `process.env.ANCESTRY_PERF === '1'` **once, at first use, cached**, with a test-only override `setPerfEnabledForTests(boolean)`; `timeSpan` (async), `timeSpanSync`, `countEvent`, `onPerf(listener) → unsubscribe`. Listener errors are swallowed, as in commit-listeners. When disabled, `timeSpan(name, fn)` is just `fn()`.
-  - [ ] Export from `packages/core/src/index.ts`.
-- [ ] **T2 — Instrument core write paths** (AC 4)
-  - [ ] `with-transaction.ts`: wrap each phase (see AC 4 names); `countEvent('tx.replayed')` on the replay branch; `countEvent('tx.rollback_reset', { reason })` before each `gitResetHard`. **Do not reorder or change any logic.** The counter needs a `reason` label, so let `countEvent` accept an optional `labels` object that the server folds into the counter key (e.g. `tx.rollback_reset{reason=index}`).
-  - [ ] `git/exec.ts`: time each call as `git.<args[0]>`, skipping leading `-c key=value` pairs (as `gitCommit` passes); detect lock-conflict stderr → `countEvent('git.lock_conflict')`. Rethrow exactly as before.
-  - [ ] `staging/bulk-approve.ts`, `staging/bulk-reject.ts`: `countEvent('tx.rollback_reset', { reason: 'bulk_approve' | 'bulk_reject' })` before their `gitResetHard`.
-- [ ] **T3 — SQL statement timing** (AC 5)
-  - [ ] In `index-db/database.ts`, when `perfEnabled()`, wrap `db.prepare` so the returned `Statement`'s `run/get/all/iterate` are timed. `iterate` is timed from the call until the iterator finishes or is closed. Preserve `this` binding, return types and thrown errors. `pluck/raw/expand/bind` return the statement, so keep chaining working (wrap via a Proxy, or patch only the four execution methods on the instance).
-  - [ ] Fingerprint helper (collapse whitespace, cut at 80 characters), unit-tested; a test asserts parameter values never appear in emitted events.
-- [ ] **T4 — Server aggregation, logs and stats routes** (AC 2, 3, 5, 6)
-  - [ ] `packages/server/src/perf/aggregator.ts` (+ test): subscribes with `onPerf`; bounded percentile histograms per name; counters; the loop monitor (`monitorEventLoopDelay`, ELU deltas); the interval `perf_loop` log; `perf_slow_sql` logs; `snapshot()` / `reset()`. Clear the timer and unsubscribe on app close (`onClose` hook, like `detachLiveEvents` in `app.ts`).
-  - [ ] `packages/server/src/routes/perf-stats.ts` (+ test via `app.inject`, which can set `remoteAddress` for the 403 case): `GET /api/perf_stats`, `POST /api/perf_reset`; 404 when off; 403 for non-loopback clients, as Problem Details via `problem()` / `ERROR_TYPES` from `problem-details.ts`. Register it in `routes/register.ts` (or in `buildApp` when perf is on).
-  - [ ] `plugins/logging.ts`: add `route` to the `response` log (always on).
-  - [ ] `transport/streamable-http.ts`: measure `build_ms` / `handle_ms`; add them to `mcp_http`; spans in perf mode.
-  - [ ] `mcp-tools/register.ts`: span plus `mcp_tool` log around `dispatchTool` in the CallTool handler.
-  - [ ] `live-events.ts`: `countEvent('live.changed_events')` per published event.
-- [ ] **T5 — Load-test scripts** (AC 7, 8, 9)
-  - [ ] `scripts/perf/prepare.ts`, `scripts/perf/baseline.ts`, `scripts/perf/scenarios.ts`, `scripts/perf/report.ts`, `scripts/perf/safety.ts` (+ `safety.test.ts`, `report.test.ts` for the percentile and table maths). Add `"perf:prepare": "tsx perf/prepare.ts"` and `"perf:baseline": "tsx perf/baseline.ts"` to `scripts/package.json`; add the `@modelcontextprotocol/sdk` dependency.
-  - [ ] Sample IDs and search terms from the sandbox through the server's own read API (`/api/query`, `/api/search`) or the sandbox index. Do not parse markdown yourself.
-  - [ ] Build write payloads from each tool's `inputSchema` (`tools/list`) plus the operation arg schemas in `packages/schema/spec/json-schema/mcp-tools/`. Use the real shapes, and verify on a tiny run (`--writes 10`) that every write is accepted before running the full scenarios.
-  - [ ] Shut the child server down cleanly (SIGTERM; it drains batch buffers, see `index.ts` `shutdown`) and fail loudly if it exits early.
-- [ ] **T6 — Run the real baseline and write findings** (AC 9, 10)
-  - [ ] `perf:prepare --from ~/src/jto-ancestry-tree-data --to <scratch>/perf-sandbox --skip-attachments` (the dev server's repo is set in `run.sh` as `ANCESTRY_DATA_REPO_ROOT`; read it from there if the path differs).
-  - [ ] `perf:baseline` with defaults; keep the `.md` / `.json` under `_bmad-output/implementation-artifacts/perf/`; fill in Findings and Recommendation; copy the key numbers into Completion Notes; delete the sandbox.
-- [ ] **T7 — Verify** (AC 1, 11)
-  - [ ] `pnpm build && pnpm test` green; `pnpm -r typecheck` and lint clean.
-  - [ ] Start the server once **without** `ANCESTRY_PERF` and confirm: no `perf_*` logs, `/api/perf_stats` → 404, and `response` lines carry `route`.
+- [x] **T1 — Core perf module** (AC 1, 4)
+  - [x] `packages/core/src/perf/index.ts` (+ `perf.test.ts`): `perfEnabled()` reads `process.env.ANCESTRY_PERF === '1'` **once, at first use, cached**, with a test-only override `setPerfEnabledForTests(boolean)`; `timeSpan` (async), `timeSpanSync`, `countEvent`, `onPerf(listener) → unsubscribe`. Listener errors are swallowed, as in commit-listeners. When disabled, `timeSpan(name, fn)` is just `fn()`.
+  - [x] Export from `packages/core/src/index.ts`.
+- [x] **T2 — Instrument core write paths** (AC 4)
+  - [x] `with-transaction.ts`: wrap each phase (see AC 4 names); `countEvent('tx.replayed')` on the replay branch; `countEvent('tx.rollback_reset', { reason })` before each `gitResetHard`. **Do not reorder or change any logic.** The counter needs a `reason` label, so let `countEvent` accept an optional `labels` object that the server folds into the counter key (e.g. `tx.rollback_reset{reason=index}`).
+  - [x] `git/exec.ts`: time each call as `git.<args[0]>`, skipping leading `-c key=value` pairs (as `gitCommit` passes); detect lock-conflict stderr → `countEvent('git.lock_conflict')`. Rethrow exactly as before.
+  - [x] `staging/bulk-approve.ts`, `staging/bulk-reject.ts`: `countEvent('tx.rollback_reset', { reason: 'bulk_approve' | 'bulk_reject' })` before their `gitResetHard`.
+- [x] **T3 — SQL statement timing** (AC 5)
+  - [x] In `index-db/database.ts`, when `perfEnabled()`, wrap `db.prepare` so the returned `Statement`'s `run/get/all/iterate` are timed. `iterate` is timed from the call until the iterator finishes or is closed. Preserve `this` binding, return types and thrown errors. `pluck/raw/expand/bind` return the statement, so keep chaining working (wrap via a Proxy, or patch only the four execution methods on the instance).
+  - [x] Fingerprint helper (collapse whitespace, cut at 80 characters), unit-tested; a test asserts parameter values never appear in emitted events.
+- [x] **T4 — Server aggregation, logs and stats routes** (AC 2, 3, 5, 6)
+  - [x] `packages/server/src/perf/aggregator.ts` (+ test): subscribes with `onPerf`; bounded percentile histograms per name; counters; the loop monitor (`monitorEventLoopDelay`, ELU deltas); the interval `perf_loop` log; `perf_slow_sql` logs; `snapshot()` / `reset()`. Clear the timer and unsubscribe on app close (`onClose` hook, like `detachLiveEvents` in `app.ts`).
+  - [x] `packages/server/src/routes/perf-stats.ts` (+ test via `app.inject`, which can set `remoteAddress` for the 403 case): `GET /api/perf_stats`, `POST /api/perf_reset`; 404 when off; 403 for non-loopback clients, as Problem Details via `problem()` / `ERROR_TYPES` from `problem-details.ts`. Register it in `routes/register.ts` (or in `buildApp` when perf is on).
+  - [x] `plugins/logging.ts`: add `route` to the `response` log (always on).
+  - [x] `transport/streamable-http.ts`: measure `build_ms` / `handle_ms`; add them to `mcp_http`; spans in perf mode.
+  - [x] `mcp-tools/register.ts`: span plus `mcp_tool` log around `dispatchTool` in the CallTool handler.
+  - [x] `live-events.ts`: `countEvent('live.changed_events')` per published event.
+- [x] **T5 — Load-test scripts** (AC 7, 8, 9)
+  - [x] `scripts/perf/prepare.ts`, `scripts/perf/baseline.ts`, `scripts/perf/scenarios.ts`, `scripts/perf/report.ts`, `scripts/perf/safety.ts` (+ `safety.test.ts`, `report.test.ts` for the percentile and table maths). Add `"perf:prepare": "tsx perf/prepare.ts"` and `"perf:baseline": "tsx perf/baseline.ts"` to `scripts/package.json`; add the `@modelcontextprotocol/sdk` dependency.
+  - [x] Sample IDs and search terms from the sandbox through the server's own read API (`/api/query`, `/api/search`) or the sandbox index. Do not parse markdown yourself.
+  - [x] Build write payloads from each tool's `inputSchema` (`tools/list`) plus the operation arg schemas in `packages/schema/spec/json-schema/mcp-tools/`. Use the real shapes, and verify on a tiny run (`--writes 10`) that every write is accepted before running the full scenarios.
+  - [x] Shut the child server down cleanly (SIGTERM; it drains batch buffers, see `index.ts` `shutdown`) and fail loudly if it exits early.
+- [x] **T6 — Run the real baseline and write findings** (AC 9, 10)
+  - [x] `perf:prepare --from ~/src/jto-ancestry-tree-data --to <scratch>/perf-sandbox --skip-attachments` (the dev server's repo is set in `run.sh` as `ANCESTRY_DATA_REPO_ROOT`; read it from there if the path differs).
+  - [x] `perf:baseline` with defaults; keep the `.md` / `.json` under `_bmad-output/implementation-artifacts/perf/`; fill in Findings and Recommendation; copy the key numbers into Completion Notes; delete the sandbox.
+- [x] **T7 — Verify** (AC 1, 11)
+  - [x] `pnpm build && pnpm test` green; `pnpm -r typecheck` and lint clean.
+  - [x] Start the server once **without** `ANCESTRY_PERF` and confirm: no `perf_*` logs, `/api/perf_stats` → 404, and `response` lines carry `route`.
 
 ## Dev Notes
 
@@ -201,10 +201,84 @@ The user reports that while an agent writes in bulk over MCP, **pages hang for s
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (worktree `~/src/ancestry_manager-dev`).
+
+### Implementation Plan
+
+- **Core** (`packages/core/src/perf/`): `perfEnabled()` (cached `ANCESTRY_PERF === '1'`, test override), `timeSpan` / `timeSpanSync` / `recordSpan`, `countEvent(name, labels?, n)`, `onPerf()`, `sqlFingerprint()`. Logger-free, using the commit-listeners pattern.
+- **`withTransaction`:** a phase marker (`phase(name)` records the time since the previous mark), so the code keeps its exact structure and early returns. Spans: `tx.idempotency`, `tx.user_fn`, `tx.validate`, `tx.fs_write`, `tx.index`, `tx.git`, `tx.record`, `tx.listeners`, `tx.total`. Two more than the story listed (`tx.idempotency`, `tx.record`) so that the phases add up to `tx.total`. `tx.replayed` and `tx.rollback_reset{reason}` counters.
+- **`git/exec.ts`:** `git.<subcommand>` span (skipping `-c k=v` pairs; `{outcome=error}` label on failure) and a `git.lock_conflict` counter. The error message format is unchanged.
+- **`IndexDatabase`:** in perf mode only, `installStatementTiming()` wraps `db.prepare` and patches `run/get/all/iterate` on each statement instance (chaining keeps working). Emits `sql` events with the fingerprint and row count only.
+- **Server:**
+  - `PerfAggregator`: bounded log-bucket histograms (9 % resolution), counters keyed `name{label=value}`, `monitorEventLoopDelay` plus ELU, `perf_loop` interval log, `perf_slow_sql` log.
+  - `/api/perf_stats` and `/api/perf_reset`: registered in `buildApp`, always present; 404 when perf mode is off, 403 for non-loopback clients.
+  - Log fields: `route` on every `response` line; `build_ms`/`handle_ms` on `mcp_http`.
+  - Spans and counters: `mcp.tool.<name>` span plus an `mcp_tool` log in the CallTool handler; `live.changed_events` counter.
+- **Scripts** (`scripts/perf/`): `prepare.ts` (local clone, sparse checkout without `attachments/`, index + staging rebuild timed, git-excluded marker), `baseline.ts` (spawns the built server, S0/S1/S2, JSON + Markdown), `scenarios.ts` (readers plus an MCP SDK agent), `report.ts` (pure maths/Markdown), `safety.ts` (marker and protected-path guard covering env, `.ancestry-manager.toml` and `run.sh`).
+
 ### Debug Log References
+
+- The first `perf-stats` integration test failed with `ctx.now is not a function`: the test context lacked `now`, a test setup gap, not a code issue. Fixed in the test.
+- `IntervalHistogram` is not exported by the installed `@types/node`; used `ReturnType<typeof monitorEventLoopDelay>`.
+- The smoke run (10 writes) found that one sampled surname produced FTS5 syntax errors (400). The sampler now uses letters-and-spaces terms only; the search bug is recorded as a side finding.
+- Privacy fix during the run: the server log records request URLs (search terms, ids), so the baseline now writes it **inside the sandbox** (deleted with it) instead of the report folder. A check confirmed that none of the 50 sampled terms or 375 ids appear in the kept `.json` / `.md`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
+- All 11 ACs implemented and verified:
+  - **Tests:** full suite **2815 passed / 3 skipped** (338 files); 27 new tests across `perf.test.ts`, `instrumentation.test.ts`, `statement-timing.test.ts`, `aggregator.test.ts`, `perf-stats.test.ts`, `safety.test.ts`, `report.test.ts`.
+  - **Static checks:** `pnpm -r typecheck` exit 0; ESLint clean on every touched file.
+  - **Perf mode off (manual check):** `/api/perf_stats` → 404, zero `perf_*` log lines, and `response` lines carry `route` (e.g. `/api/photos/:id`).
+- **Real baseline** (T6): `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.{md,json}`, against a sandbox clone of `jto-ancestry-tree-data` (53,072 files, 13,098 commits, 14,138 entities; index rebuild 8.2 s). The sandbox was deleted afterwards. Key findings:
+  - **H3 confirmed, severe:** two agents at once → 31 git lock conflicts, failed adds/commits, a bulk-approve rollback, `end_batch` 500, and **a `bulk_approve_staged_writes` call that never returned (60 s client timeout)**. Reproduced twice. This is the strongest match for "MCP calls time out".
+  - **H1 refuted** as the main cause on this hardware: loop delay p99 28/62/32 ms (S0/S1/S2). Reads stayed within NFR30 in all scenarios.
+  - **H2 confirmed but contained:** `git add` p50 67 ms and `git commit` p50 95 ms, once per chunk of 10.
+  - **H4 confirmed:** 204 live events for 200 writes. Browser impact not measured.
+  - **H5 refuted:** MCP server build is 0.28 % of `/mcp` time.
+  - **New H6:** `/api/stats` re-runs `git log` over the full history after every commit (p95 361 ms during writes vs 15 ms idle).
+  - **New H7:** bulk approval of 200 items takes 9.8 s (~49 ms per item).
+- **Recommendation** (in the report): first, serialize every git-touching write (promote and rescope 25.4: a mutex, not a worker), commit only the transaction's own paths, and fix the hung approval. Rescope 25.2 to an incremental `/api/stats`, fsmonitor/untrackedCache, and bulk-approval speed. Raise 25.5's priority and add a browser measurement. Defer 25.3 until the baseline is re-run on the VPS/Docker target. NFR30 stands; add a bulk-approval target.
+- Not done here, by design (the story says measure, don't fix): none of the findings above were fixed.
 
 ### File List
+
+New:
+- `packages/core/src/perf/index.ts`
+- `packages/core/src/perf/perf.test.ts`
+- `packages/core/src/perf/instrumentation.test.ts`
+- `packages/core/src/index-db/statement-timing.test.ts`
+- `packages/server/src/perf/aggregator.ts`
+- `packages/server/src/perf/aggregator.test.ts`
+- `packages/server/src/routes/perf-stats.ts`
+- `packages/server/src/routes/perf-stats.test.ts`
+- `scripts/perf/prepare.ts`
+- `scripts/perf/baseline.ts`
+- `scripts/perf/scenarios.ts`
+- `scripts/perf/report.ts`
+- `scripts/perf/report.test.ts`
+- `scripts/perf/safety.ts`
+- `scripts/perf/safety.test.ts`
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.md`
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.json`
+
+Modified:
+- `packages/core/src/index.ts`
+- `packages/core/src/git/exec.ts`
+- `packages/core/src/index-db/database.ts`
+- `packages/core/src/transaction/with-transaction.ts`
+- `packages/core/src/staging/bulk-approve.ts`
+- `packages/core/src/staging/bulk-reject.ts`
+- `packages/server/src/app.ts`
+- `packages/server/src/live-events.ts`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/plugins/logging.ts`
+- `packages/server/src/transport/streamable-http.ts`
+- `scripts/package.json`
+- `pnpm-lock.yaml`
+- `_bmad-output/implementation-artifacts/25-1-measure-first-instrumentation-and-load-baseline.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-23: Story 25.1 implemented. Opt-in perf instrumentation (`ANCESTRY_PERF=1`) in core and server, `/api/perf_stats` and `/api/perf_reset`, the `perf:prepare` / `perf:baseline` load test, and the first real baseline with findings and recommendation. Status → review.

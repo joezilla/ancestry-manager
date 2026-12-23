@@ -1,6 +1,7 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
 import { gitResetHard } from '../git/commit.js';
+import { countEvent } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -335,6 +336,7 @@ async function processChunk(
     // a zombie staging row (SQLite=rejected, file=proposed) that pre-flight
     // would skip as terminal on retry.
     const recoveryErrors: Array<{ step: string; message: string }> = [];
+    countEvent('tx.rollback_reset', { reason: 'bulk_reject' });
     try {
       await gitResetHard(opts.dataRepoRoot);
     } catch (resetErr) {

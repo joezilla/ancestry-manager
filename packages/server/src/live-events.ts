@@ -1,4 +1,4 @@
-import { onCommitted, type ChangedEvent, type CommitInfo } from '@ancestry-manager/core';
+import { countEvent, onCommitted, type ChangedEvent, type CommitInfo } from '@ancestry-manager/core';
 import type { ServerContext } from './context.js';
 
 /**
@@ -10,6 +10,8 @@ import type { ServerContext } from './context.js';
 export function attachLiveEvents(ctx: ServerContext): () => void {
   return onCommitted(ctx.dataRepoRoot, (info) => {
     ctx.eventHub.publish(toChangedEvent(info, ctx.now()));
+    // Story 25.1 — live-event fan-out (perf mode only).
+    countEvent('live.changed_events');
   });
 }
 

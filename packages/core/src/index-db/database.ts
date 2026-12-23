@@ -2,6 +2,8 @@ import Database, { type Database as DatabaseType } from 'better-sqlite3';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { emitPerf, perfEnabled, sqlFingerprint } from '../perf/index.js';
 
 /**
  * SQLite derived index handle.
@@ -40,6 +42,8 @@ export class IndexDatabase {
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
     applyAdditiveMigrations(db);
+    // Story 25.1 — time every statement in perf mode (ANCESTRY_PERF=1).
+    if (perfEnabled()) installStatementTiming(db);
 
     return new IndexDatabase(db);
   }
@@ -51,6 +55,7 @@ export class IndexDatabase {
     const schemaSql = await loadSchema();
     db.exec(schemaSql);
     applyAdditiveMigrations(db);
+    if (perfEnabled()) installStatementTiming(db);
     return new IndexDatabase(db);
   }
 
@@ -167,4 +172,100 @@ async function loadSchema(): Promise<string> {
     ? path.join(path.dirname(here), '..', '..', 'src', 'index-db', 'schema.sql')
     : path.join(path.dirname(here), 'schema.sql');
   return readFile(schemaPath, 'utf8');
+}
+
+/**
+ * Story 25.1 — wrap `db.prepare` so every statement's `run` / `get` / `all` /
+ * `iterate` emits a `sql` perf event under a fingerprint of its SQL text.
+ * Bound parameter values never reach the event. Return values, thrown errors
+ * and synchronous semantics are unchanged; chaining (`pluck()`, `raw()`,
+ * `bind()`, …) keeps working because those return the same statement object
+ * whose execution methods are patched here.
+ *
+ * Installed only when perf mode is on, so it costs nothing otherwise.
+ */
+export function installStatementTiming(db: DatabaseType): void {
+  const originalPrepare = db.prepare.bind(db);
+  const timedPrepare = (source: string): Statement => {
+    const stmt = originalPrepare(source) as unknown as Statement;
+    instrumentStatement(stmt, sqlFingerprint(source));
+    return stmt;
+  };
+  (db as unknown as { prepare: unknown }).prepare = timedPrepare;
+}
+
+type Statement = {
+  run: (...args: unknown[]) => unknown;
+  get: (...args: unknown[]) => unknown;
+  all: (...args: unknown[]) => unknown[];
+  iterate: (...args: unknown[]) => Iterator<unknown> & Iterable<unknown>;
+};
+
+function emitSql(fingerprint: string, start: number, rows?: number): void {
+  const duration_ms = performance.now() - start;
+  emitPerf(rows === undefined ? { kind: 'sql', fingerprint, duration_ms } : { kind: 'sql', fingerprint, duration_ms, rows });
+}
+
+function instrumentStatement(stmt: Statement, fingerprint: string): void {
+  const run = stmt.run.bind(stmt);
+  const get = stmt.get.bind(stmt);
+  const all = stmt.all.bind(stmt);
+  const iterate = stmt.iterate.bind(stmt);
+  stmt.run = (...args: unknown[]) => {
+    const start = performance.now();
+    try {
+      return run(...args);
+    } finally {
+      emitSql(fingerprint, start);
+    }
+  };
+  stmt.get = (...args: unknown[]) => {
+    const start = performance.now();
+    try {
+      return get(...args);
+    } finally {
+      emitSql(fingerprint, start);
+    }
+  };
+  stmt.all = (...args: unknown[]) => {
+    const start = performance.now();
+    let rows: number | undefined;
+    try {
+      const result = all(...args);
+      rows = result.length;
+      return result;
+    } finally {
+      emitSql(fingerprint, start, rows);
+    }
+  };
+  stmt.iterate = (...args: unknown[]) => {
+    const start = performance.now();
+    const inner = iterate(...args);
+    let finished = false;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      emitSql(fingerprint, start);
+    };
+    const wrapped: Iterator<unknown> & Iterable<unknown> = {
+      next: (...nextArgs: [] | [undefined]) => {
+        try {
+          const r = inner.next(...nextArgs);
+          if (r.done) finish();
+          return r;
+        } catch (err) {
+          finish();
+          throw err;
+        }
+      },
+      return: (value?: unknown) => {
+        finish();
+        return inner.return ? inner.return(value) : { done: true, value };
+      },
+      [Symbol.iterator]() {
+        return wrapped;
+      },
+    };
+    return wrapped;
+  };
 }

@@ -32,6 +32,9 @@ export async function registerLoggingPlugin(app: FastifyInstance): Promise<void>
         msg: 'response',
         method: request.method,
         url: request.url,
+        // Story 25.1 — the route template (e.g. /api/photos/:id) so timings
+        // aggregate per endpoint; falls back to the path without its query.
+        route: request.routeOptions.url ?? request.url.split('?')[0],
         status: reply.statusCode,
         duration_ms: reply.elapsedTime,
         request_id: request.requestId,

@@ -1,7 +1,9 @@
 import { attachLiveEvents } from './live-events.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
-import { KIND_RULES } from '@ancestry-manager/core';
+import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
+import { PerfAggregator } from './perf/aggregator.js';
+import { registerPerfRoutes } from './routes/perf-stats.js';
 import type { ServerContext } from './context.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
@@ -130,6 +132,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerAllRoutes(app, ctx, registry);
 
+  // Story 25.1 — perf mode (ANCESTRY_PERF=1): aggregate core's timing events,
+  // monitor the event loop, and serve /api/perf_stats (404 when off).
+  const perf = perfEnabled() ? new PerfAggregator({ logger: ctx.logger }) : null;
+  perf?.start();
+  registerPerfRoutes(app, perf);
+
   if (mcpSettings) {
     registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings });
     registerSettingsMcpRoutes(app, mcpSettings);
@@ -146,6 +154,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const detachLiveEvents = attachLiveEvents(ctx);
   app.addHook('onClose', async () => {
     detachLiveEvents();
+    perf?.stop();
   });
 
   return app;

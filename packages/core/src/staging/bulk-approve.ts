@@ -1,6 +1,7 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
 import { gitResetHard } from '../git/commit.js';
+import { countEvent } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -475,6 +476,7 @@ async function processChunk(
     // staging row terminal in SQLite while the file said 'proposed' —
     // an unrecoverable zombie because pre-flight skips terminal rows.
     const recoveryErrors: Array<{ step: string; message: string }> = [];
+    countEvent('tx.rollback_reset', { reason: 'bulk_approve' });
     try {
       await gitResetHard(opts.dataRepoRoot);
     } catch (resetErr) {

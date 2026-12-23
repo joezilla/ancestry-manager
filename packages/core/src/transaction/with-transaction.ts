@@ -9,6 +9,8 @@ import {
   runWithPendingOverlay,
 } from './pending-overlay.js';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
+import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
 import { entityFilePath } from '../canonical-store/paths.js';
@@ -199,6 +201,19 @@ export async function withTransaction<T>(
 ): Promise<TransactionResult<T>> {
   const { dataRepoRoot, index, validator, meta } = opts;
 
+  // Story 25.1 — phase timings (perf mode only; one boolean check when off).
+  // `phase(name)` records the time since the previous mark, so the code below
+  // keeps its exact structure and early returns.
+  const perfOn = perfEnabled();
+  const tStart = perfOn ? performance.now() : 0;
+  let tMark = tStart;
+  const phase = (name: string): void => {
+    if (!perfOn) return;
+    const now = performance.now();
+    recordSpan(name, now - tMark);
+    tMark = now;
+  };
+
   // Idempotency check
   const existing = getProcessedRequest(index, meta.requestId);
   if (existing !== null) {
@@ -218,8 +233,10 @@ export async function withTransaction<T>(
         // Observability errors must not corrupt the replay path.
       }
     }
+    countEvent('tx.replayed');
     return { ...stored, replayed: true };
   }
+  phase('tx.idempotency');
 
   // Collect actions
   const writes: Array<{ type: EntityType; file: EntityFile }> = [];
@@ -277,6 +294,7 @@ export async function withTransaction<T>(
     const e = err as Error;
     return { ok: false, errors: [{ path: '/', message: e.message }] };
   }
+  phase('tx.user_fn');
 
   // Validate every entity write
   const validationErrors: Array<{ path: string; message: string }> = [];
@@ -303,6 +321,7 @@ export async function withTransaction<T>(
   if (validationErrors.length > 0) {
     return { ok: false, errors: validationErrors };
   }
+  phase('tx.validate');
 
   // Apply file writes
   const writtenPaths: string[] = [];
@@ -329,6 +348,7 @@ export async function withTransaction<T>(
     }
   } catch (err) {
     // Best-effort rollback of partial file writes via git reset
+    countEvent('tx.rollback_reset', { reason: 'fs_write' });
     try {
       await gitResetHard(dataRepoRoot);
     } catch {
@@ -337,6 +357,7 @@ export async function withTransaction<T>(
     const e = err as Error;
     return { ok: false, errors: [{ path: '/', message: `file I/O failed: ${e.message}` }] };
   }
+  phase('tx.fs_write');
 
   // Update index in a SQLite transaction
   try {
@@ -383,6 +404,7 @@ export async function withTransaction<T>(
     });
   } catch (err) {
     // Roll back file writes
+    countEvent('tx.rollback_reset', { reason: 'index' });
     try {
       await gitResetHard(dataRepoRoot);
     } catch {
@@ -391,6 +413,7 @@ export async function withTransaction<T>(
     const e = err as Error;
     return { ok: false, errors: [{ path: '/', message: `index update failed: ${e.message}` }] };
   }
+  phase('tx.index');
 
   // Stage + commit to git
   // Story 7.2: `skipGitCommit` defers the git commit to a later flush
@@ -417,6 +440,7 @@ export async function withTransaction<T>(
       // run rebuildIndex. In practice git failures at this stage are rare:
       // commit failures usually mean nothing staged (which means our writes
       // already failed) or pre-commit-hook rejection (treated as transient).
+      countEvent('tx.rollback_reset', { reason: 'git' });
       try {
         await gitResetHard(dataRepoRoot);
       } catch {
@@ -425,6 +449,7 @@ export async function withTransaction<T>(
       const e = err as Error;
       return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
     }
+    phase('tx.git');
   }
 
   // Record idempotency entry. When `skipGitCommit` is true, `commitSha`
@@ -433,6 +458,7 @@ export async function withTransaction<T>(
     ? { ok: true, commitSha, data: userResult }
     : { ok: true, data: userResult };
   recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
+  phase('tx.record');
 
   // Story 21.1: tell listeners (the server's live-update event) what changed.
   const changes: CommittedEntityChange[] = [
@@ -457,6 +483,8 @@ export async function withTransaction<T>(
     provenance: meta.provenance,
     ...(commitSha ? { commitSha } : {}),
   });
+  phase('tx.listeners');
+  if (perfOn) recordSpan('tx.total', performance.now() - tStart);
 
   return { ...result, changes };
 }

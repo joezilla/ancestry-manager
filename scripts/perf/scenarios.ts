@@ -1,0 +1,292 @@
+/**
+ * Story 25.1 — load-test building blocks: an HTTP reader loop that calls what
+ * the web app calls, and an MCP "agent" that writes through the real tools.
+ *
+ * Nothing here records entity content: only IDs (in memory, for requests),
+ * latencies and counts.
+ */
+import { performance } from 'node:perf_hooks';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { newRequestId } from '@ancestry-manager/core';
+
+export interface Target {
+  baseUrl: string;
+  token: string;
+}
+
+export interface Samples {
+  personIds: string[];
+  sourceIds: string[];
+  searchTerms: string[];
+  /** person id → conclusion ids (for update_conclusion). */
+  conclusions: Array<{ personId: string; conclusionId: string }>;
+  /** person id → current tags (update_person_metadata replaces the list). */
+  personTags: Map<string, string[]>;
+}
+
+export class Recorder {
+  readonly latencies = new Map<string, number[]>();
+  readonly errors = new Map<string, number>();
+  readonly errorTypes = new Map<string, number>();
+  over10s = 0;
+  over30s = 0;
+  timeouts = 0;
+
+  record(key: string, ms: number): void {
+    let arr = this.latencies.get(key);
+    if (!arr) {
+      arr = [];
+      this.latencies.set(key, arr);
+    }
+    arr.push(ms);
+    if (ms > 10_000) this.over10s += 1;
+    if (ms > 30_000) this.over30s += 1;
+  }
+
+  error(key: string, type: string): void {
+    this.errors.set(key, (this.errors.get(key) ?? 0) + 1);
+    this.errorTypes.set(type, (this.errorTypes.get(type) ?? 0) + 1);
+  }
+}
+
+const pick = <T>(arr: readonly T[], i: number): T => {
+  const v = arr[i % arr.length];
+  if (v === undefined) throw new Error('empty sample');
+  return v;
+};
+
+async function getJson(target: Target, path: string): Promise<unknown> {
+  const res = await fetch(`${target.baseUrl}${path}`);
+  if (!res.ok) throw new HttpError(res.status, await res.text());
+  return res.json();
+}
+
+async function postJson(target: Target, path: string, body: unknown): Promise<unknown> {
+  const res = await fetch(`${target.baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new HttpError(res.status, await res.text());
+  return res.json();
+}
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    body: string,
+  ) {
+    super(`HTTP ${status}`);
+    try {
+      const pd = JSON.parse(body) as { type?: string };
+      this.problemType = pd.type ?? `http_${status}`;
+    } catch {
+      this.problemType = `http_${status}`;
+    }
+  }
+  readonly problemType: string;
+}
+
+export async function resetStats(target: Target): Promise<void> {
+  await postJson(target, '/api/perf_reset', {});
+}
+
+export async function getStats(target: Target): Promise<unknown> {
+  return getJson(target, '/api/perf_stats');
+}
+
+/** Sample IDs and search terms from the sandbox through the server's own read API. */
+export async function collectSamples(target: Target, max = 300): Promise<Samples> {
+  const rowsOf = (v: unknown): Array<Record<string, unknown>> =>
+    (v as { rows?: Array<Record<string, unknown>> }).rows ?? [];
+  const people = rowsOf(await getJson(target, `/api/query?type=person&limit=${max}`));
+  const sources = rowsOf(await getJson(target, `/api/query?type=source&limit=${max}`));
+  const personIds = people.map((r) => String(r.id)).filter((id) => /^P-/.test(id));
+  const sourceIds = sources.map((r) => String(r.id)).filter((id) => /^S-/.test(id));
+  const surnames = new Set<string>();
+  for (const r of people) {
+    const name = typeof r.display_name === 'string' ? r.display_name : '';
+    const surname = name.split(',')[0]?.trim();
+    // Letters and spaces only: punctuation can be FTS5 syntax (a separate,
+    // known search issue) and would add errors that are not about load.
+    if (surname && surname.length >= 3 && /^[\p{L} ]+$/u.test(surname)) surnames.add(surname);
+    if (surnames.size >= 50) break;
+  }
+  const conclusions: Samples['conclusions'] = [];
+  const personTags = new Map<string, string[]>();
+  for (const id of personIds.slice(0, 120)) {
+    const ent = (await getJson(target, `/api/get_entity?id=${encodeURIComponent(id)}`)) as {
+      frontmatter?: { conclusions?: Array<{ id?: unknown }>; tags?: unknown };
+    };
+    const fm = ent.frontmatter ?? {};
+    personTags.set(id, Array.isArray(fm.tags) ? fm.tags.filter((t): t is string => typeof t === 'string') : []);
+    const first = (fm.conclusions ?? []).find((c) => typeof c.id === 'string' && /^CO-/.test(c.id));
+    if (first && typeof first.id === 'string') conclusions.push({ personId: id, conclusionId: first.id });
+  }
+  if (personIds.length === 0 || sourceIds.length === 0) {
+    throw new Error('the sandbox has no people or sources to sample');
+  }
+  return { personIds, sourceIds, searchTerms: [...surnames], conclusions, personTags };
+}
+
+/**
+ * Readers: loop over person page, tree, search, stats and quality until
+ * `stop()` resolves to true. Person page = the three calls the web app makes
+ * in parallel; its latency is the wall time of all three.
+ */
+export async function runReaders(
+  target: Target,
+  samples: Samples,
+  concurrency: number,
+  rec: Recorder,
+  shouldStop: () => boolean,
+): Promise<void> {
+  const kinds = ['person_page', 'tree', 'search', 'stats', 'quality'] as const;
+  let counter = 0;
+  const worker = async (w: number): Promise<void> => {
+    let i = w;
+    while (!shouldStop()) {
+      const kind = kinds[i % kinds.length] ?? 'stats';
+      const n = counter++;
+      const start = performance.now();
+      try {
+        if (kind === 'person_page') {
+          const id = encodeURIComponent(pick(samples.personIds, n));
+          await Promise.all([
+            getJson(target, `/api/get_entity?id=${id}`),
+            getJson(target, `/api/get_backlinks?id=${id}`),
+            getJson(target, `/api/person_gallery?id=${id}`),
+          ]);
+        } else if (kind === 'tree') {
+          const ids = Array.from({ length: 20 }, (_, k) => pick(samples.personIds, n * 7 + k));
+          await postJson(target, '/api/tree_neighborhood', { ids: [...new Set(ids)] });
+        } else if (kind === 'search') {
+          const term = samples.searchTerms.length ? pick(samples.searchTerms, n) : 'a';
+          await getJson(target, `/api/search?text=${encodeURIComponent(term)}&limit=50`);
+        } else if (kind === 'stats') {
+          await getJson(target, '/api/stats');
+        } else {
+          await getJson(target, '/api/quality');
+        }
+        rec.record(kind, performance.now() - start);
+      } catch (err) {
+        rec.record(kind, performance.now() - start);
+        rec.error(kind, err instanceof HttpError ? err.problemType : (err as Error).name);
+      }
+      i += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, (_, w) => worker(w)));
+}
+
+export const PROVENANCE = {
+  model: 'perf-load',
+  version: '2026-12-23',
+  prompt_template_id: 'perf-25-1',
+} as const;
+
+export class McpAgent {
+  private client: Client | null = null;
+
+  constructor(
+    private readonly target: Target,
+    private readonly rec: Recorder,
+    private readonly timeoutMs: number,
+  ) {}
+
+  async connect(): Promise<void> {
+    const transport = new StreamableHTTPClientTransport(new URL(`${this.target.baseUrl}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${this.target.token}` } },
+    });
+    this.client = new Client({ name: 'perf-load', version: '1.0.0' });
+    await this.client.connect(transport);
+  }
+
+  async close(): Promise<void> {
+    await this.client?.close();
+    this.client = null;
+  }
+
+  /** Call a tool; record latency and errors; return the parsed JSON result (or null on error). */
+  async call(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+    if (!this.client) throw new Error('not connected');
+    const start = performance.now();
+    try {
+      const res = await this.client.callTool({ name: tool, arguments: args }, undefined, { timeout: this.timeoutMs });
+      const ms = performance.now() - start;
+      this.rec.record(tool, ms);
+      const content = (res.content as Array<{ type: string; text?: string }> | undefined) ?? [];
+      const text = content.find((c) => c.type === 'text')?.text ?? '{}';
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (res.isError) {
+        this.rec.error(tool, typeof parsed.type === 'string' ? parsed.type : 'tool_error');
+        return null;
+      }
+      return parsed;
+    } catch (err) {
+      const ms = performance.now() - start;
+      this.rec.record(tool, ms);
+      const e = err as { code?: unknown; message?: string; name?: string };
+      const isTimeout = /timed out|timeout/i.test(e.message ?? '') || e.code === -32001;
+      if (isTimeout) this.rec.timeouts += 1;
+      this.rec.error(tool, isTimeout ? 'timeout' : (e.name ?? 'error'));
+      return null;
+    }
+  }
+
+  /** One agent batch: start_batch → N writes → end_batch. Returns batch id and accepted count. */
+  async writeBatch(samples: Samples, n: number, offset: number): Promise<{ batchId: string | null; accepted: number }> {
+    const started = await this.call('start_batch', {
+      description: 'perf load test (Story 25.1)',
+      _provenance: PROVENANCE,
+    });
+    const batchId = started && typeof started.batch_id === 'string' ? started.batch_id : null;
+    let accepted = 0;
+    for (let i = 0; i < n; i++) {
+      const k = offset + i;
+      const common = { _provenance: PROVENANCE, _request_id: newRequestId(), ...(batchId ? { _batch_id: batchId } : {}) };
+      const op = k % 4;
+      let result: Record<string, unknown> | null;
+      if (op === 0) {
+        result = await this.call('create_note', {
+          target_id: pick(samples.personIds, k),
+          body: `Perf load test note ${k}.`,
+          ...common,
+        });
+      } else if (op === 1) {
+        result = await this.call('create_evidence', {
+          target_source_id: pick(samples.sourceIds, k),
+          statement: `Perf load test statement ${k}.`,
+          ...common,
+        });
+      } else if (op === 2) {
+        const personId = pick(samples.personIds, k);
+        const tags = [...new Set([...(samples.personTags.get(personId) ?? []), 'perf-load-25-1'])];
+        if (!samples.personTags.has(personId)) {
+          // Tags unknown for this person: write a note instead of risking a tag wipe.
+          result = await this.call('create_note', { target_id: personId, body: `Perf load test note ${k}.`, ...common });
+        } else {
+          result = await this.call('update_person_metadata', { entity_id: personId, frontmatter: { tags }, ...common });
+        }
+      } else {
+        const c = samples.conclusions.length ? pick(samples.conclusions, k) : null;
+        result = c
+          ? await this.call('update_conclusion', {
+              entity_id: c.personId,
+              conclusion_id: c.conclusionId,
+              reasoning: `Perf load test reasoning ${k}.`,
+              ...common,
+            })
+          : await this.call('create_note', { target_id: pick(samples.personIds, k), body: `Perf load test note ${k}.`, ...common });
+      }
+      if (result) accepted += 1;
+    }
+    if (batchId) await this.call('end_batch', { batch_id: batchId, _provenance: PROVENANCE });
+    return { batchId, accepted };
+  }
+
+  async approveBatch(batchId: string): Promise<void> {
+    await this.call('bulk_approve_staged_writes', { batch_id: batchId, human_reasoning: 'perf load test (Story 25.1)' });
+  }
+}

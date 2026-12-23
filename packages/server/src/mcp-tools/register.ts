@@ -53,7 +53,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { DuplicateBatchError, newRequestId, validateBatchId } from '@ancestry-manager/core';
+import { DuplicateBatchError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -369,8 +369,13 @@ export function registerAllTools(
       );
     }
 
+    // Story 25.1 — per-tool timing for every transport (perf mode only).
+    const perfOn = perfEnabled();
+    const toolStart = perfOn ? performance.now() : 0;
+    let toolOk = false;
     try {
       const result = await dispatchTool(ctx, registry, name, args, requestId);
+      toolOk = !isProblemDetails(result);
       return formatToolResult(result);
     } catch (err) {
       // Unhandled throw — surface as a 500 (not a 400 validation). The
@@ -379,6 +384,15 @@ export function registerAllTools(
       ctx.logger.error({ err, tool: name, request_id: requestId }, 'unhandled MCP tool error');
       const pd = internalProblem(requestId, (err as Error).message ?? 'internal error');
       return formatToolError(pd);
+    } finally {
+      if (perfOn) {
+        const duration = performance.now() - toolStart;
+        recordSpan(`mcp.tool.${name}`, duration);
+        ctx.logger.info(
+          { msg: 'mcp_tool', tool: name, request_id: requestId, duration_ms: Math.round(duration), ok: toolOk },
+          'mcp_tool',
+        );
+      }
     }
   });
 }

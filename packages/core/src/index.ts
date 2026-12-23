@@ -12,6 +12,9 @@
 
 export const CORE_VERSION = '0.1.0' as const;
 
+// === Story 25.1 — perf instrumentation (opt-in, ANCESTRY_PERF=1) ===
+export * from './perf/index.js';
+
 // === Story 1.3 ===
 export * from './ids/index.js';
 export * from './canonical-store/index.js';
