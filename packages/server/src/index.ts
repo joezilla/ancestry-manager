@@ -121,6 +121,14 @@ async function main(): Promise<void> {
           }
         }
       }
+      // Story 25.2: let queued writes finish (max 30 s) before closing the
+      // index and releasing the PID lock.
+      const { whenRepoIdle } = await import('@ancestry-manager/core');
+      const idle = await Promise.race([
+        whenRepoIdle(ctx.dataRepoRoot).then(() => true),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), 30_000).unref()),
+      ]);
+      if (!idle) ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
       // Story 7.6 AC5: end all live SSE streams BEFORE app.close() so
       // long-lived `/api/staged-writes/stream` connections don't block
       // shutdown.

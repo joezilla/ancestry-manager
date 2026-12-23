@@ -5,6 +5,7 @@ export {
   gitAdd,
   gitCommit,
   gitResetHard,
+  gitRestorePaths,
   gitStatus,
   type CommitMeta,
 } from './commit.js';

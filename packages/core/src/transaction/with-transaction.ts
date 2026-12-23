@@ -11,13 +11,14 @@ import {
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
+import { withRepoWriteLock } from './repo-write-lock.js';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
 import { entityFilePath } from '../canonical-store/paths.js';
 import {
   gitAdd,
   gitCommit,
-  gitResetHard,
+  gitRestorePaths,
   type CommitMeta,
 } from '../git/index.js';
 import { type IndexDatabase } from '../index-db/database.js';
@@ -178,6 +179,13 @@ export interface TransactionResult<T = unknown> {
   replayed?: boolean;
   /** Story 21.1 — entities this transaction wrote or deleted (absent on replay). */
   changes?: CommittedEntityChange[];
+  /**
+   * Story 25.2 — repo-relative (POSIX) paths this transaction wrote or
+   * deleted. Callers that commit themselves (`skipGitCommit`, bulk
+   * approve/reject) stage and commit exactly these, never `git add -A`.
+   * Absent on replay.
+   */
+  writtenPaths?: string[];
 }
 
 /**
@@ -196,6 +204,17 @@ export interface TransactionResult<T = unknown> {
  * outside this function. Direct calls to writeEntityFile() are forbidden.
  */
 export async function withTransaction<T>(
+  opts: WithTransactionOptions,
+  fn: (tx: TransactionContext) => T | Promise<T>,
+): Promise<TransactionResult<T>> {
+  // Story 25.2: the whole transaction — idempotency check, read-modify-write
+  // in `fn`, file writes, index, commit — runs under the repo write lock, so
+  // concurrent writers never interleave (and two retries of one request_id
+  // can't both execute). Re-entrant for callers already holding the lock.
+  return withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
+}
+
+async function runTransaction<T>(
   opts: WithTransactionOptions,
   fn: (tx: TransactionContext) => T | Promise<T>,
 ): Promise<TransactionResult<T>> {
@@ -330,6 +349,24 @@ export async function withTransaction<T>(
   }
   phase('tx.validate');
 
+  // Story 25.2 — every path this transaction may touch, computed before any
+  // write, so a rollback restores exactly these (and nothing of another
+  // writer's), even after a partial failure.
+  const toRel = (abs: string): string => path.relative(dataRepoRoot, abs).split(path.sep).join('/');
+  const intendedRelPaths = [
+    ...writes.map((w) => toRel(entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id))),
+    ...deletes.map((d) => toRel(entityFilePath(dataRepoRoot, d.type, d.id))),
+    ...fileWrites.map((f) => toRel(path.join(dataRepoRoot, f.relativePath))),
+    ...fileDeletes.map((rel) => toRel(path.join(dataRepoRoot, rel))),
+  ];
+  const rollback = async (): Promise<void> => {
+    try {
+      await gitRestorePaths(dataRepoRoot, intendedRelPaths);
+    } catch {
+      // tolerate — best effort, as before
+    }
+  };
+
   // Apply file writes
   const writtenPaths: string[] = [];
   try {
@@ -354,13 +391,9 @@ export async function withTransaction<T>(
       writtenPaths.push(absPath);
     }
   } catch (err) {
-    // Best-effort rollback of partial file writes via git reset
-    countEvent('tx.rollback_reset', { reason: 'fs_write' });
-    try {
-      await gitResetHard(dataRepoRoot);
-    } catch {
-      // tolerate — initial commits may have no HEAD to reset to
-    }
+    // Best-effort rollback of partial file writes — own paths only.
+    countEvent('tx.rollback_restore', { reason: 'fs_write' });
+    await rollback();
     const e = err as Error;
     failed('fs_write');
     return { ok: false, errors: [{ path: '/', message: `file I/O failed: ${e.message}` }] };
@@ -411,13 +444,9 @@ export async function withTransaction<T>(
       }
     });
   } catch (err) {
-    // Roll back file writes
-    countEvent('tx.rollback_reset', { reason: 'index' });
-    try {
-      await gitResetHard(dataRepoRoot);
-    } catch {
-      /* tolerate */
-    }
+    // Roll back file writes — own paths only.
+    countEvent('tx.rollback_restore', { reason: 'index' });
+    await rollback();
     const e = err as Error;
     failed('index');
     return { ok: false, errors: [{ path: '/', message: `index update failed: ${e.message}` }] };
@@ -432,7 +461,7 @@ export async function withTransaction<T>(
   let commitSha: string | undefined;
   if (!opts.skipGitCommit) {
     try {
-      const relPaths = writtenPaths.map((p) => path.relative(dataRepoRoot, p));
+      const relPaths = writtenPaths.map(toRel);
       await gitAdd(dataRepoRoot, relPaths);
       commitSha = await gitCommit(
         dataRepoRoot,
@@ -442,6 +471,8 @@ export async function withTransaction<T>(
           provenance: meta.provenance,
         },
         opts.identity,
+        // Story 25.2: commit exactly this transaction's paths.
+        relPaths,
       );
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a
@@ -449,12 +480,8 @@ export async function withTransaction<T>(
       // run rebuildIndex. In practice git failures at this stage are rare:
       // commit failures usually mean nothing staged (which means our writes
       // already failed) or pre-commit-hook rejection (treated as transient).
-      countEvent('tx.rollback_reset', { reason: 'git' });
-      try {
-        await gitResetHard(dataRepoRoot);
-      } catch {
-        /* tolerate */
-      }
+      countEvent('tx.rollback_restore', { reason: 'git' });
+      await rollback();
       const e = err as Error;
       failed('git');
       return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
@@ -496,7 +523,7 @@ export async function withTransaction<T>(
   phase('tx.listeners');
   if (perfOn) recordSpan('tx.total', performance.now() - tStart);
 
-  return { ...result, changes };
+  return { ...result, changes, writtenPaths: writtenPaths.map(toRel) };
 }
 
 /**

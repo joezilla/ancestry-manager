@@ -1,5 +1,6 @@
 import { gitAdd } from '../git/commit.js';
 import { timeSpan } from '../perf/index.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { git } from '../git/exec.js';
 import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buffer.js';
 
@@ -60,7 +61,9 @@ export async function flushBatchCommits(
     .catch(() => undefined)
     // Story 25.1 — one span per chunk flush (git add + commit), which the
     // per-transaction `tx.git` span cannot show for batched writes.
-    .then(() => timeSpan('staging.flush', () => doFlush(opts, batchId)));
+    // Story 25.2 — and the repo write lock, so a flush never runs git at the
+    // same time as another writer.
+    .then(() => withRepoWriteLock(opts.dataRepoRoot, 'flush', () => timeSpan('staging.flush', () => doFlush(opts, batchId))));
   inFlight.set(batchId, next);
   try {
     return await next;
@@ -105,8 +108,11 @@ async function doFlush(
   // commit" — leaving the buffer stuck forever. Check `git diff
   // --cached --name-only` and treat zero-staged as "files were
   // already committed by a previous run; drain the buffer and warn."
+  // Story 25.2: look only at THIS flush's paths — another writer's staged
+  // files must not make an empty flush look non-empty.
+  const pendingPaths = pending.map((e) => e.relPath);
   const stagedOutput = await git(opts.dataRepoRoot, [
-    'diff', '--cached', '--name-only',
+    'diff', '--cached', '--name-only', '--', ...pendingPaths,
   ]);
   if (stagedOutput.trim().length === 0) {
     // Files were staged but already committed (or never made it to
@@ -124,6 +130,8 @@ async function doFlush(
   if (opts.identity) {
     args.unshift('-c', `user.name=${opts.identity.name}`, '-c', `user.email=${opts.identity.email}`);
   }
+  // Story 25.2: commit only this flush's paths.
+  args.push('--', ...pendingPaths);
   await git(opts.dataRepoRoot, args);
   // P6 review patch: trim trailing newline from git rev-parse output.
   const commitSha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();

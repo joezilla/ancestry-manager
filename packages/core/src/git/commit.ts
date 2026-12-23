@@ -1,4 +1,6 @@
 import type { Provenance } from '../types/frontmatter.js';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import { git } from './exec.js';
 
 /**
@@ -101,12 +103,19 @@ export async function gitCommit(
   cwd: string,
   meta: CommitMeta,
   identity?: { name: string; email: string },
+  /**
+   * Story 25.2 — commit ONLY these paths (`git commit -- <paths>`), never
+   * whatever else happens to be staged (another writer's files). Omit only
+   * where the caller owns the whole index (migrations).
+   */
+  paths?: readonly string[],
 ): Promise<string> {
   const message = formatCommitMessage(meta);
   const args = ['commit', '-m', message];
   if (identity) {
     args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
   }
+  if (paths && paths.length > 0) args.push('--', ...paths);
   // Use -F - would be cleaner for multi-line but execFile + arg list handles it
   // since `-m` accepts a literal string with embedded newlines.
   await git(cwd, args);
@@ -117,7 +126,11 @@ export async function gitCommit(
 
 /**
  * Hard-reset working tree to HEAD (rollback uncommitted changes).
- * Used by withTransaction() to undo on failure.
+ *
+ * Story 25.2: only for callers that own the whole working tree (forward-only
+ * migrations at boot). Everything else uses `gitRestorePaths`, because a
+ * hard reset also deletes other writers' uncommitted files (e.g. a batch's
+ * staging files waiting for their chunk commit).
  */
 export async function gitResetHard(cwd: string): Promise<void> {
   await git(cwd, ['reset', '--hard', 'HEAD']);
@@ -138,4 +151,41 @@ export async function gitStatus(cwd: string): Promise<Array<{ status: string; pa
       status: line.slice(0, 2),
       path: line.slice(3),
     }));
+}
+
+const ARG_CHUNK = 200;
+
+function chunks<T>(arr: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Story 25.2 — roll back ONLY these paths (repo-relative) to HEAD:
+ * - paths tracked in HEAD are unstaged and restored to their HEAD content;
+ * - paths new since HEAD are unstaged and deleted from disk.
+ * Every other file — staged, modified or untracked — is left alone.
+ */
+export async function gitRestorePaths(cwd: string, paths: readonly string[]): Promise<void> {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return;
+  const tracked = new Set<string>();
+  for (const part of chunks(unique, ARG_CHUNK)) {
+    try {
+      const out = await git(cwd, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...part]);
+      for (const line of out.split('\n')) if (line) tracked.add(line);
+    } catch {
+      // No HEAD yet (empty repo): nothing is tracked.
+    }
+  }
+  const inHead = unique.filter((p) => tracked.has(p));
+  const added = unique.filter((p) => !tracked.has(p));
+  for (const part of chunks(inHead, ARG_CHUNK)) {
+    await git(cwd, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...part]);
+  }
+  for (const part of chunks(added, ARG_CHUNK)) {
+    await git(cwd, ['rm', '--cached', '-q', '--ignore-unmatch', '--', ...part]);
+  }
+  await Promise.all(added.map((p) => rm(path.join(cwd, p), { force: true })));
 }

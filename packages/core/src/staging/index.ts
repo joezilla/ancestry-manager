@@ -29,7 +29,7 @@ export {
   type RejectOptions,
   type RejectResult,
 } from './reject.js';
-export { rebuild, type RebuildOptions, type RebuildResult } from './rebuild.js';
+export { rebuild, resyncStagedWriteRows, type RebuildOptions, type RebuildResult } from './rebuild.js';
 export { list, type ListFilter, type ListResult } from './list.js';
 export {
   validateBatchId,

@@ -170,7 +170,7 @@ function histTable(rows: Array<[string, ServerHistogram]>, label: string): strin
 }
 
 /** Counters AC 9(d) requires in every scenario, shown even when zero. */
-export const REQUIRED_COUNTERS = ['git.lock_conflict', 'tx.rollback_reset', 'live.changed_events', 'tx.replayed'] as const;
+export const REQUIRED_COUNTERS = ['git.lock_conflict', 'tx.rollback_restore', 'live.changed_events', 'tx.replayed'] as const;
 
 export function counterLines(counters: Record<string, number>): string[] {
   const lines: string[] = [];
@@ -200,7 +200,7 @@ export function hypothesisEvidence(s: ScenarioResult): Record<'H1' | 'H2' | 'H3'
   const slowSql = Object.entries(s.server.sql).filter(([, v]) => v.max_ms >= 20);
   const counters = s.server.counters;
   const resets = Object.entries(counters)
-    .filter(([k]) => k.startsWith('tx.rollback_reset'))
+    .filter(([k]) => k.startsWith('tx.rollback_restore'))
     .map(([k, v]) => `${k}=${v}`)
     .join(', ');
   const writes = s.writes_accepted;
@@ -213,7 +213,7 @@ export function hypothesisEvidence(s: ScenarioResult): Record<'H1' | 'H2' | 'H3'
   return {
     H1: `loop delay p99 ${s.server.loop.delay_ms.p99} ms (max ${s.server.loop.delay_ms.max} ms), ELU ${s.server.loop.elu}; tx.index ${fmt(span('tx.index'))}; top SQL by total: ${topSql ? `\`${topSql[0]}\` ${topSql[1].total_ms} ms over ${topSql[1].count}` : 'none'}; statements with max ≥ 20 ms: ${slowSql.length ? slowSql.map(([k, v]) => `\`${k.slice(0, 40)}…\` ${v.max_ms} ms`).join(', ') : 'none'}`,
     H2: `git.commit ${fmt(span('git.commit'))}; git.add ${fmt(span('git.add'))}; tx.git ${fmt(span('tx.git'))}`,
-    H3: `git.lock_conflict=${counters['git.lock_conflict'] ?? 0}; ${resets || 'tx.rollback_reset=0'}; failed transactions: ${Object.entries(s.server.spans)
+    H3: `git.lock_conflict=${counters['git.lock_conflict'] ?? 0}; ${resets || 'tx.rollback_restore=0'}; failed transactions: ${Object.entries(s.server.spans)
       .filter(([k]) => k.startsWith('tx.failed'))
       .map(([k, v]) => `${k}=${v.count}`)
       .join(', ') || 'none'}; staging.flush ${fmt(span('staging.flush'))}; MCP errors by type: ${JSON.stringify(s.mcp_errors_by_type)}`,

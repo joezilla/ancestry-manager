@@ -146,7 +146,7 @@ describe('perf instrumentation (Story 25.1)', () => {
     events.length = 0;
     await writeFile(path.join(dataRoot, '.git', 'index.lock'), '');
     expect(await writeOnePerson()).toBe(false);
-    const resets = events.filter((e) => e.kind === 'count' && e.name === 'tx.rollback_reset');
+    const resets = events.filter((e) => e.kind === 'count' && e.name === 'tx.rollback_restore');
     expect(resets.map((e) => (e.kind === 'count' ? e.labels?.reason : undefined))).toEqual(['git']);
     const failedSpan = events.find((e) => e.kind === 'span' && e.name === 'tx.failed');
     expect(failedSpan?.kind === 'span' ? failedSpan.labels : undefined).toEqual({ stage: 'git' });

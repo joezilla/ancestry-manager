@@ -25,6 +25,7 @@ import {
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
+  busyProblem,
   internalProblem,
   isProblemDetails,
   validationProblem,
@@ -53,7 +54,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { DuplicateBatchError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
+import { DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -381,6 +382,11 @@ export function registerAllTools(
       toolOk = !isProblemDetails(result);
       return formatToolResult(result);
     } catch (err) {
+      // Story 25.2 — waited too long for the repo write lock: busy, not internal.
+      if (isRepoBusyError(err)) {
+        ctx.logger.warn({ tool: name, request_id: requestId, label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
+        return formatToolError(busyProblem(requestId, err.waitedMs));
+      }
       // Unhandled throw — surface as a 500 (not a 400 validation). The
       // dispatch path returns ProblemDetails for *expected* errors;
       // anything reaching this catch is an internal fault.

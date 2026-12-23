@@ -1,6 +1,6 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
-import { gitResetHard } from '../git/commit.js';
+import { gitAdd, gitRestorePaths } from '../git/commit.js';
 import { countEvent } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
@@ -12,7 +12,8 @@ import {
 import type { ProblemDetails } from '../types/problem-details.js';
 import { buildBulkChunkCommitMessage, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
 import { loadStagingFile } from './load-staging-file.js';
-import { rebuild as rebuildStagingIndex } from './rebuild.js';
+import { resyncStagedWriteRows } from './rebuild.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { serializeStagingFile } from './serialize.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
@@ -198,7 +199,23 @@ export async function bulkReject(
   return result;
 }
 
-async function processChunk(
+/**
+ * Story 25.2 — each chunk (transaction + commit + recovery) runs under the
+ * repo write lock, so other writers can interleave between chunks but never
+ * inside one. The single-item retry inside re-enters the lock.
+ */
+function processChunk(
+  opts: BulkRejectOptions,
+  chunkClassifications: PreflightClassification[],
+  chunkIndex: number,
+  perItem: BulkRejectPerItem[],
+): Promise<{ ok: boolean }> {
+  return withRepoWriteLock(opts.dataRepoRoot, 'bulk_reject', () =>
+    processChunkLocked(opts, chunkClassifications, chunkIndex, perItem),
+  );
+}
+
+async function processChunkLocked(
   opts: BulkRejectOptions,
   chunkClassifications: PreflightClassification[],
   chunkIndex: number,
@@ -316,9 +333,12 @@ async function processChunk(
     stagedRequestIds,
   });
 
+  const chunkPaths = txResult.writtenPaths ?? [];
   let commitSha: string | undefined;
   try {
-    await git(opts.dataRepoRoot, ['add', '-A']);
+    // Story 25.2: stage exactly what this chunk's transaction wrote (never
+    // `git add -A`, which swept in other batches' pending staging files).
+    await gitAdd(opts.dataRepoRoot, chunkPaths);
     const commitArgs = ['commit', '-m', message];
     if (opts.identity) {
       commitArgs.unshift(
@@ -328,6 +348,9 @@ async function processChunk(
         `user.email=${opts.identity.email}`,
       );
     }
+    // A pathspec-less commit would take everything staged — never allow it.
+    if (chunkPaths.length === 0) throw new Error('bulk chunk transaction reported no written paths');
+    commitArgs.push('--', ...chunkPaths);
     await git(opts.dataRepoRoot, commitArgs);
     commitSha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
   } catch (err) {
@@ -336,12 +359,14 @@ async function processChunk(
     // a zombie staging row (SQLite=rejected, file=proposed) that pre-flight
     // would skip as terminal on retry.
     const recoveryErrors: Array<{ step: string; message: string }> = [];
-    countEvent('tx.rollback_reset', { reason: 'bulk_reject' });
+    countEvent('tx.rollback_restore', { reason: 'bulk_reject' });
     try {
-      await gitResetHard(opts.dataRepoRoot);
+      // Story 25.2: restore only this chunk's paths (a hard reset also
+      // deleted other writers' uncommitted files).
+      await gitRestorePaths(opts.dataRepoRoot, chunkPaths);
     } catch (resetErr) {
       recoveryErrors.push({
-        step: 'gitResetHard',
+        step: 'gitRestorePaths',
         message: (resetErr as Error).message,
       });
     }
@@ -362,10 +387,17 @@ async function processChunk(
     }
     if (recoveryErrors.length > 0) {
       try {
-        await rebuildStagingIndex(opts.index, opts.dataRepoRoot);
+        // Story 25.2: resync only this chunk's staging rows. A full rebuild
+        // (~36k files on the real repo) took minutes under load — the hung
+        // approval of the 25.1 baseline.
+        await resyncStagedWriteRows(
+          opts.index,
+          opts.dataRepoRoot,
+          chunkPaths.filter((p) => p.startsWith('staging/')),
+        );
       } catch (rebuildErr) {
         recoveryErrors.push({
-          step: 'rebuildStagingIndex',
+          step: 'resyncStagedWriteRows',
           message: (rebuildErr as Error).message,
         });
       }

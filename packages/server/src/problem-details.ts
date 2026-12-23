@@ -25,7 +25,24 @@ export const ERROR_TYPES = {
   internal: 'https://ancestry-manager.dev/errors/internal',
   /** Story 11.4 — a non-loopback client asked for something other than /mcp. */
   forbidden: 'https://ancestry-manager.dev/errors/forbidden',
+  /** Story 25.2 — the data repo write queue was busy for longer than the wait limit. */
+  busy: 'https://ancestry-manager.dev/errors/busy',
 } as const;
+
+/** Story 25.2 — seconds a client should wait before retrying a busy write. */
+export const BUSY_RETRY_AFTER_SECONDS = 5;
+
+/** Story 25.2 — 503 for a write that waited too long for the repo write lock. */
+export function busyProblem(requestId: string, waitedMs: number): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.busy,
+    title: 'Write queue busy',
+    status: 503,
+    detail: `Another write held the data repo for longer than the wait limit (waited ${Math.round(waitedMs / 1000)} s). Retry in ${BUSY_RETRY_AFTER_SECONDS} s; nothing was written.`,
+    requestId,
+    extras: { retry_after_seconds: BUSY_RETRY_AFTER_SECONDS },
+  });
+}
 
 export interface ProblemArgs {
   type: string;

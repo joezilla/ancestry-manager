@@ -8,6 +8,7 @@ import {
   newBatchId,
   stage,
   type TransactionResult,
+  withRepoWriteLock,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
@@ -302,12 +303,17 @@ export async function stageOperation(
           { batch_id: batchId, request_id: requestId },
           'batch closed during in-flight stage — forcing single-file commit to prevent orphan',
         );
-        await gitAdd(ctx.dataRepoRoot, [result.data.filePath]);
-        const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
-        if (ctx.identity) {
-          args.unshift('-c', `user.name=${ctx.identity.name}`, '-c', `user.email=${ctx.identity.email}`);
-        }
-        await git(ctx.dataRepoRoot, args);
+        // Story 25.2: under the repo write lock, committing only this file.
+        const filePath = result.data.filePath;
+        await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
+          await gitAdd(ctx.dataRepoRoot, [filePath]);
+          const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
+          if (ctx.identity) {
+            args.unshift('-c', `user.name=${ctx.identity.name}`, '-c', `user.email=${ctx.identity.email}`);
+          }
+          args.push('--', filePath);
+          await git(ctx.dataRepoRoot, args);
+        });
       } else {
         const { shouldFlush } = ctx.batchCommitBuffer.appendPending(batchId, {
           relPath: result.data.filePath,

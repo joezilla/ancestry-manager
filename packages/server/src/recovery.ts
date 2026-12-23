@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import { git, gitAdd, gitStatus } from '@ancestry-manager/core';
+import { git, gitAdd, gitStatus, withRepoWriteLock } from '@ancestry-manager/core';
 
 /**
  * Story 7.2 — startup-recovery for orphaned uncommitted staging files.
@@ -32,9 +32,12 @@ export interface RecoveryOptions {
   identity?: { name: string; email: string };
 }
 
-export async function recoverOrphanStagingFiles(
-  opts: RecoveryOptions,
-): Promise<RecoveryResult> {
+export function recoverOrphanStagingFiles(opts: RecoveryOptions): Promise<RecoveryResult> {
+  // Story 25.2: startup recovery takes the repo write lock like every writer.
+  return withRepoWriteLock(opts.dataRepoRoot, 'recovery', () => recoverLocked(opts));
+}
+
+async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
   // git status --porcelain returns lines like `?? staging/2026-05-13/req.md`
   // for untracked or `A  staging/...` / ` M staging/...` for staged/modified.
   // The wrapper `gitStatus()` returns parsed { status, path } entries
@@ -84,6 +87,7 @@ export async function recoverOrphanStagingFiles(
         `user.email=${opts.identity.email}`,
       );
     }
+    args.push('--', ...stagingFiles);
     await git(opts.dataRepoRoot, args);
     // P6 review patch: trim trailing newline from rev-parse output.
     const sha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();

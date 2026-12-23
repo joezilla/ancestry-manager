@@ -36,7 +36,7 @@ function scenario(overrides: Partial<ScenarioResult> = {}): ScenarioResult {
         'tx.index': { count: 2, total_ms: 20, p50_ms: 9, p95_ms: 11, p99_ms: 11, max_ms: 11 },
       },
       sql: { 'SELECT 1': { count: 3, total_ms: 9, p50_ms: 3, p95_ms: 3, p99_ms: 3, max_ms: 3, total_rows: 3 } },
-      counters: { 'live.changed_events': 2, 'tx.rollback_reset{reason=git}': 1 },
+      counters: { 'live.changed_events': 2, 'tx.rollback_restore{reason=git}': 1 },
       loop: { delay_ms: { p50: 11, p95: 30, p99: 80, max: 120 }, elu: 0.7 },
     },
     ...overrides,
@@ -74,10 +74,10 @@ describe('load-test report maths (Story 25.1)', () => {
   });
 
   it('always lists the required counters, zeros included', () => {
-    const lines = counterLines({ 'tx.rollback_reset{reason=git}': 2, 'perf.invalid_duration': 1 });
+    const lines = counterLines({ 'tx.rollback_restore{reason=git}': 2, 'perf.invalid_duration': 1 });
     expect(lines).toEqual([
       '- `git.lock_conflict`: 0',
-      '- `tx.rollback_reset{reason=git}`: 2',
+      '- `tx.rollback_restore{reason=git}`: 2',
       '- `live.changed_events`: 0',
       '- `tx.replayed`: 0',
       '- `perf.invalid_duration`: 1',
@@ -110,7 +110,7 @@ describe('load-test report maths (Story 25.1)', () => {
       expect(md, heading).toContain(heading);
     }
     expect(md).toContain('FAIL (≥1000)');
-    expect(md).toContain('`tx.rollback_reset{reason=git}`: 1');
+    expect(md).toContain('`tx.rollback_restore{reason=git}`: 1');
     expect(md).toContain('`tx.replayed`: 0');
     expect(md).toContain('statements with max ≥ 20 ms: none');
     expect(md).toContain('**H4:** live.changed_events=2');

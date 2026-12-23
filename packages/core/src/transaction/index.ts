@@ -18,3 +18,11 @@ export {
   type CommittedEntityChange,
   type CommittedStagedWrite,
 } from './commit-listeners.js';
+export {
+  withRepoWriteLock,
+  whenRepoIdle,
+  isRepoWriteLocked,
+  isRepoBusyError,
+  RepoBusyError,
+  DEFAULT_WRITE_LOCK_TIMEOUT_MS,
+} from './repo-write-lock.js';

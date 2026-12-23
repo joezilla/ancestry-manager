@@ -94,6 +94,52 @@ export async function rebuild(
   return { count: rows.length, skipped };
 }
 
+/**
+ * Story 25.2 — resync only the given staging files' rows (repo-relative
+ * paths) from disk. Recovery paths use this instead of a full `rebuild`:
+ * on the real data repo a full rebuild reads ~36k staging files one await at
+ * a time, and under concurrent request load that took minutes — the cause of
+ * the bulk approval that "never returned" in the 25.1 baseline (S2).
+ * Missing or unparseable files are reported in `skipped`; their rows are left
+ * as they are.
+ */
+export async function resyncStagedWriteRows(
+  index: IndexDatabase,
+  dataRepoRoot: string,
+  relativePaths: readonly string[],
+): Promise<RebuildResult> {
+  const rows: StagedWriteRow[] = [];
+  const skipped: Array<{ path: string; message: string }> = [];
+  for (const relativePath of new Set(relativePaths)) {
+    try {
+      const raw = await readFile(path.join(dataRepoRoot, relativePath), 'utf8');
+      const fm = parseStagingFile(raw).frontmatter;
+      const shapeErr = validateStagedWriteFrontmatter(fm);
+      if (shapeErr) {
+        skipped.push({ path: relativePath, message: shapeErr });
+        continue;
+      }
+      rows.push({
+        request_id: fm.request_id,
+        batch_id: fm.batch_id,
+        status: fm.status,
+        proposed_by_agent: proposedByAgentString(fm.proposed_by),
+        proposed_at: fm.proposed_at,
+        target_entity: fm.target_entity ?? null,
+        operation: fm.operation,
+        file_path: relativePath,
+        surety: extractSuretyFromPayload(fm.payload),
+      });
+    } catch (err) {
+      skipped.push({ path: relativePath, message: (err as Error).message });
+    }
+  }
+  index.transaction(() => {
+    for (const row of rows) upsertStagedWriteRow(index, row);
+  });
+  return { count: rows.length, skipped };
+}
+
 async function directoryExists(p: string): Promise<boolean> {
   try {
     const st = await stat(p);

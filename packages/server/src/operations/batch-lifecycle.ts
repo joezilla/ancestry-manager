@@ -3,6 +3,7 @@ import {
   finishBatch,
   flushBatchCommits,
   getBatch,
+  isRepoBusyError,
   listBatches,
   newBatchId,
   type BatchRow,
@@ -10,6 +11,7 @@ import {
 import type { ServerContext } from '../context.js';
 import type { ProvenanceEnvelope } from '../provenance/validate.js';
 import {
+  busyProblem,
   ERROR_TYPES,
   notFoundProblem,
   problem,
@@ -181,6 +183,9 @@ export async function executeEndBatch(
       );
     }
   } catch (err) {
+    // Story 25.2 — waited too long for the write lock: tell the caller to
+    // retry (busy), the batch stays open.
+    if (isRepoBusyError(err)) return busyProblem(requestId, err.waitedMs);
     ctx.logger.error(
       { err, batch_id: args.batch_id },
       'end_batch: final flush failed; leaving batch open for retry',

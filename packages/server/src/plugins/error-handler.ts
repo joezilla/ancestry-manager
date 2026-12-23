@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
+import { isRepoBusyError } from '@ancestry-manager/core';
 import {
+  BUSY_RETRY_AFTER_SECONDS,
+  busyProblem,
   internalProblem,
   isProblemDetails,
   problem,
@@ -61,6 +64,15 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
         requestId,
       });
       sendProblem(reply, pd);
+      return;
+    }
+
+    // Story 25.2 — a write that waited too long for the repo write lock:
+    // 503 busy with Retry-After, never a 500.
+    if (isRepoBusyError(err)) {
+      request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
+      reply.header('retry-after', String(BUSY_RETRY_AFTER_SECONDS));
+      sendProblem(reply, busyProblem(requestId, err.waitedMs));
       return;
     }
 

@@ -1,6 +1,6 @@
 # Story 25.2: Serialize git-touching writes and fix the hung approval
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 rescoped from the 25.1 baseline (epics.md "Rescope 2026-12-23"). Sprint plan S1. -->
 
@@ -85,45 +85,45 @@ Code analysis for this story found **three defects**, not one:
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Write lock** (AC 1)
-  - [ ] `packages/core/src/transaction/repo-write-lock.ts` (+ `repo-write-lock.test.ts`): a per-repo waiter queue (a `Map<string, Waiter[]>` plus a held flag; **not** a promise chain, so timed-out waiters can be removed), with re-entrancy via `AsyncLocalStorage<Set<string>>`, a timeout, `RepoBusyError` (its `waitedMs` and `label` fields), `whenRepoIdle`, and perf spans and counter.
-  - [ ] Tests: FIFO order across 5 waiters; re-entrant nesting; release on throw; a timeout removes the waiter and the next one proceeds; two repos run in parallel; `whenRepoIdle`.
-  - [ ] Export from `transaction/index.ts`, and so from `core/src/index.ts`.
-- [ ] **T2 — Path-scoped git primitives** (AC 3, 4)
-  - [ ] `git/commit.ts`: `gitCommit(cwd, meta, identity?, paths?)` adds `-- …paths` when given; new `gitRestorePaths(cwd, paths)`. Keep the `gitResetHard` export (migrations).
-  - [ ] Tests on real temporary repos: commit with a pathspec leaves another staged file staged and uncommitted; restore puts back a modified tracked file, removes a new file, unstages both, and leaves an unrelated dirty file untouched; a deletion commits.
-- [ ] **T3 — `withTransaction`** (AC 2, 3, 4)
-  - [ ] Wrap the whole body in `withRepoWriteLock(dataRepoRoot, 'tx', …)`; the idempotency check moves inside the lock, so two retries of the same `request_id` can't both run.
-  - [ ] Commit with a pathspec (the paths written or deleted).
-  - [ ] Replace the three `gitResetHard` calls with `gitRestorePaths(writtenPaths)`. Rename the counter `tx.rollback_reset` → `tx.rollback_restore{reason}`, and update `scripts/perf/report.ts` `REQUIRED_COUNTERS` and its tests to match.
-  - [ ] Return `writtenPaths` in `TransactionResult` (repo-relative, POSIX).
-  - [ ] **Preserve** phase timings, `skipGitCommit`, `onReplay`, the overlay and the return shapes.
-- [ ] **T4 — Batch flush, bulk approve/reject** (AC 2, 3, 4)
-  - [ ] `flushBatchCommits`: take the write lock inside the per-batch chain (`withRepoWriteLock(root, 'flush', () => timeSpan('staging.flush', doFlush))`); commit with the pending paths as pathspec.
-  - [ ] Re-check the empty-commit trap logic (the `git diff --cached --name-only` check). It must look only at **this flush's** paths (`git diff --cached --name-only -- <paths>`).
-  - [ ] `bulk-approve.ts` / `bulk-reject.ts`: lock per `processChunk` (the single-item retry inside it is re-entrant); `git add -- <writtenPaths>` instead of `-A`; commit with a pathspec; recovery uses `gitRestorePaths(writtenPaths)`; counter reason `bulk_approve` / `bulk_reject`. Fix the misleading "single-writer" comment.
-- [ ] **T5 — Other writers** (AC 2)
-  - [ ] `server/src/recovery.ts`, `server/src/operations/execute.ts` (post-close commit) and `server/src/routes/update-staged-payload.ts` (staging-file write): wrap in the lock with labels `recovery`, `stage_post_close` and `staged_payload`; use pathspec commits where they commit.
-  - [ ] Grep again for any `git(`, `gitAdd(`, `gitCommit(`, `writeFile(` in `core/src` and `server/src` that writes to the data repo, and list the result in Completion Notes (reads such as `git log` in `quality/stats.ts` need no lock).
-- [ ] **T6 — The hung approval** (AC 5)
-  - [ ] Reproduce on the unchanged code first (S2, see "How to reproduce"). Add **temporary** debug logs (`ctx.logger.debug`, never committed) at each await in `executeMcpBulk` → `executeBulkApproveStagedWrites` → core `bulkApprove` → `processChunk` (pre-flight, load staging files, `withTransaction`, `git add`, `git commit`, `rev-parse`, recovery steps, `rebuildStagingIndex`) to find the last step reached. A Node diagnostic report (`node --report-on-signal` + `kill -USR2`) also shows open handles, such as a child process still running.
-  - [ ] Fix the root cause; add a regression test (core-level, real temporary repo) that reproduces the precondition (e.g. a failed rollback or a missing staging file) and asserts the call settles.
-  - [ ] Record cause, evidence and fix in Completion Notes.
-- [ ] **T7 — Busy errors and shutdown** (AC 6, 7)
-  - [ ] `problem-details.ts`: `ERROR_TYPES.busy` plus a `busyProblem(requestId, waitedMs)` helper.
-  - [ ] Map `RepoBusyError` in `plugins/error-handler.ts` (503 + `Retry-After`), in the `mcp-tools/register.ts` CallTool catch, and at the error-to-500 sites (`end_batch` flush catch, `write-route-helper`, bulk routes) so busy stays busy.
-  - [ ] `index.ts` `shutdown()`: await `whenRepoIdle` (30 s cap) after the batch drain.
-  - [ ] Tests: an HTTP write with the lock held past a short timeout → 503 + `Retry-After` + busy type; the MCP tool → `isError` with the busy problem.
-- [ ] **T8 — Concurrency integration tests** (AC 2–4, 9)
-  - [ ] Core, real temporary git repo:
+- [x] **T1 — Write lock** (AC 1)
+  - [x] `packages/core/src/transaction/repo-write-lock.ts` (+ `repo-write-lock.test.ts`): a per-repo waiter queue (a `Map<string, Waiter[]>` plus a held flag; **not** a promise chain, so timed-out waiters can be removed), with re-entrancy via `AsyncLocalStorage<Set<string>>`, a timeout, `RepoBusyError` (its `waitedMs` and `label` fields), `whenRepoIdle`, and perf spans and counter.
+  - [x] Tests: FIFO order across 5 waiters; re-entrant nesting; release on throw; a timeout removes the waiter and the next one proceeds; two repos run in parallel; `whenRepoIdle`.
+  - [x] Export from `transaction/index.ts`, and so from `core/src/index.ts`.
+- [x] **T2 — Path-scoped git primitives** (AC 3, 4)
+  - [x] `git/commit.ts`: `gitCommit(cwd, meta, identity?, paths?)` adds `-- …paths` when given; new `gitRestorePaths(cwd, paths)`. Keep the `gitResetHard` export (migrations).
+  - [x] Tests on real temporary repos: commit with a pathspec leaves another staged file staged and uncommitted; restore puts back a modified tracked file, removes a new file, unstages both, and leaves an unrelated dirty file untouched; a deletion commits.
+- [x] **T3 — `withTransaction`** (AC 2, 3, 4)
+  - [x] Wrap the whole body in `withRepoWriteLock(dataRepoRoot, 'tx', …)`; the idempotency check moves inside the lock, so two retries of the same `request_id` can't both run.
+  - [x] Commit with a pathspec (the paths written or deleted).
+  - [x] Replace the three `gitResetHard` calls with `gitRestorePaths(writtenPaths)`. Rename the counter `tx.rollback_reset` → `tx.rollback_restore{reason}`, and update `scripts/perf/report.ts` `REQUIRED_COUNTERS` and its tests to match.
+  - [x] Return `writtenPaths` in `TransactionResult` (repo-relative, POSIX).
+  - [x] **Preserve** phase timings, `skipGitCommit`, `onReplay`, the overlay and the return shapes.
+- [x] **T4 — Batch flush, bulk approve/reject** (AC 2, 3, 4)
+  - [x] `flushBatchCommits`: take the write lock inside the per-batch chain (`withRepoWriteLock(root, 'flush', () => timeSpan('staging.flush', doFlush))`); commit with the pending paths as pathspec.
+  - [x] Re-check the empty-commit trap logic (the `git diff --cached --name-only` check). It must look only at **this flush's** paths (`git diff --cached --name-only -- <paths>`).
+  - [x] `bulk-approve.ts` / `bulk-reject.ts`: lock per `processChunk` (the single-item retry inside it is re-entrant); `git add -- <writtenPaths>` instead of `-A`; commit with a pathspec; recovery uses `gitRestorePaths(writtenPaths)`; counter reason `bulk_approve` / `bulk_reject`. Fix the misleading "single-writer" comment.
+- [x] **T5 — Other writers** (AC 2)
+  - [x] `server/src/recovery.ts`, `server/src/operations/execute.ts` (post-close commit) and `server/src/routes/update-staged-payload.ts` (staging-file write): wrap in the lock with labels `recovery`, `stage_post_close` and `staged_payload`; use pathspec commits where they commit.
+  - [x] Grep again for any `git(`, `gitAdd(`, `gitCommit(`, `writeFile(` in `core/src` and `server/src` that writes to the data repo, and list the result in Completion Notes (reads such as `git log` in `quality/stats.ts` need no lock).
+- [x] **T6 — The hung approval** (AC 5)
+  - [x] Reproduce on the unchanged code first (S2, see "How to reproduce"). Add **temporary** debug logs (`ctx.logger.debug`, never committed) at each await in `executeMcpBulk` → `executeBulkApproveStagedWrites` → core `bulkApprove` → `processChunk` (pre-flight, load staging files, `withTransaction`, `git add`, `git commit`, `rev-parse`, recovery steps, `rebuildStagingIndex`) to find the last step reached. A Node diagnostic report (`node --report-on-signal` + `kill -USR2`) also shows open handles, such as a child process still running.
+  - [x] Fix the root cause; add a regression test (core-level, real temporary repo) that reproduces the precondition (e.g. a failed rollback or a missing staging file) and asserts the call settles.
+  - [x] Record cause, evidence and fix in Completion Notes.
+- [x] **T7 — Busy errors and shutdown** (AC 6, 7)
+  - [x] `problem-details.ts`: `ERROR_TYPES.busy` plus a `busyProblem(requestId, waitedMs)` helper.
+  - [x] Map `RepoBusyError` in `plugins/error-handler.ts` (503 + `Retry-After`), in the `mcp-tools/register.ts` CallTool catch, and at the error-to-500 sites (`end_batch` flush catch, `write-route-helper`, bulk routes) so busy stays busy.
+  - [x] `index.ts` `shutdown()`: await `whenRepoIdle` (30 s cap) after the batch drain.
+  - [x] Tests: an HTTP write with the lock held past a short timeout → 503 + `Retry-After` + busy type; the MCP tool → `isError` with the busy problem.
+- [x] **T8 — Concurrency integration tests** (AC 2–4, 9)
+  - [x] Core, real temporary git repo:
     - (a) 20 concurrent `withTransaction` writes → 20 commits, each with exactly its own file (`git show --name-only`), no errors;
     - (b) a batch with deferred staging files plus a concurrent bulk approval of another batch → the approval commit contains no file of the deferred batch, and the later flush commits all of them;
     - (c) a failed transaction while another batch has pending files → those files survive.
-  - [ ] Server (`app.inject`): two concurrent bulk approvals of different batches both succeed.
-- [ ] **T9 — Measure** (AC 8)
-  - [ ] `pnpm build`; fresh sandbox; `perf:baseline`; keep the report; delete the sandbox; write Findings and Recommendation; copy the key numbers to Completion Notes.
-- [ ] **T10 — Verify** (AC 9)
-  - [ ] Full suite, typecheck, lint on touched files.
+  - [x] Server (`app.inject`): two concurrent bulk approvals of different batches both succeed.
+- [x] **T9 — Measure** (AC 8)
+  - [x] `pnpm build`; fresh sandbox; `perf:baseline`; keep the report; delete the sandbox; write Findings and Recommendation; copy the key numbers to Completion Notes.
+- [x] **T10 — Verify** (AC 9)
+  - [x] Full suite, typecheck, lint on touched files.
 
 ## Dev Notes
 
@@ -201,10 +201,104 @@ pnpm --filter @ancestry-manager/scripts perf:baseline --sandbox $SB --idle-secon
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (worktree `~/src/ancestry_manager-dev`).
+
+### Implementation Plan
+
+- **Lock** (`core/src/transaction/repo-write-lock.ts`):
+  - A per-repo waiter queue (not a promise chain), so a timed-out waiter leaves without disturbing the order of the others.
+  - Re-entrant via `AsyncLocalStorage`; `RepoBusyError`; `whenRepoIdle`; `isRepoWriteLocked`.
+  - Perf spans `write_lock.wait{label}` and `write_lock.held{label}`, counter `write_lock.timeout{label}`.
+- **Git primitives** (`core/src/git/commit.ts`):
+  - `gitCommit(…, paths?)` commits with `-- <paths>`.
+  - `gitRestorePaths` restores HEAD content for tracked paths (`git restore --source=HEAD --staged --worktree`), and unstages and deletes new paths. Every other file is left alone.
+  - `gitResetHard` is kept for migrations only.
+- **`withTransaction`:**
+  - The whole call runs under the lock, with the idempotency check inside it.
+  - Every path it may touch is computed before any write; rollback restores exactly those.
+  - Commits use a pathspec; it returns `writtenPaths`.
+  - The counter is renamed `tx.rollback_restore{reason}`.
+- **Chunk flush:** the lock sits inside the per-batch chain; the empty-commit check and the commit use this flush's paths only.
+- **Bulk approve/reject:**
+  - Lock per chunk (`processChunk` → `processChunkLocked`).
+  - `gitAdd(writtenPaths)` instead of `git add -A`; pathspec commit; a guard against an empty path list.
+  - Rollback via `gitRestorePaths`.
+  - Recovery resyncs only the chunk's staging rows (`resyncStagedWriteRows`, new in `staging/rebuild.ts`) instead of a full rebuild.
+- **Server:**
+  - Writers locked: startup recovery (`recovery`), the post-close commit (`stage_post_close`), the staged-payload edit (`staged_payload`, the whole load → patch → write). All with pathspec commits.
+  - New `ERROR_TYPES.busy` + `busyProblem` (503, `Retry-After: 5`, `retry_after_seconds`), mapped in the HTTP error handler, the MCP CallTool catch and the `end_batch` flush catch.
+  - `shutdown()` waits for `whenRepoIdle` (30 s cap) before closing.
+
 ### Debug Log References
+
+- **Reproduced the hang on the unchanged code** (S2, `--writes 20`) with temporary markers on stderr (removed; never committed):
+  - The hung call's last marker was `before rebuildStagingIndex`. Its `git add -A` had hit the lock, then its `git reset --hard` failed on the lock, which put it on the full-rebuild recovery path.
+  - Markers inside `rebuild()`: 36,533 files listed in 0.5 s, then ~210 files/s. At 0 s 0 files; at 9.6 s 2,000; at 19.1 s 4,000; at 28.6 s 6,000. 12,000 files when the server was stopped at ~60 s.
+  - The same rebuild takes 3.4 s standalone (`perf:prepare`). A Node diagnostic report (`--report-on-signal`, SIGUSR2) was taken during the hang, and the event loop was idle (net p99 9 ms).
+  - **Root cause:** a full staging rebuild on the request path, made of tens of thousands of sequential awaits that each queue behind concurrent request work, so it took minutes instead of seconds. Triggered only after a failed rollback, which itself was caused by concurrent git writers.
+- **The regression test was proven to discriminate:** with the old full rebuild temporarily restored, `regression (hung approval)` fails (an unrelated tampered row was reset); with the fix it passes. An earlier version of the test did not discriminate, because git removes its own `index.lock` when a commit fails, so the rollback succeeded. The test now makes the rollback fail with a read-only chunk folder.
+- A first assertion in that test expected the chunk's rows to return to `proposed`. When the rollback itself fails, the staging files on disk still say `approved`, and the targeted resync mirrors the disk, as the old rebuild did. The assertion now checks that the index and the disk agree.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
+- **AC 5, hung approval: root cause found, fixed and tested** (see Debug Log). With AC 1–4 in place our own writers can no longer cause the failed rollback that triggered it, and recovery is now cheap even if something else fails a commit.
+- **AC 8, measured** (`perf/25-2-after-2026-12-23T22-30-09-168Z.{md,json,server-extract.jsonl}`, same machine and data as 25.1):
+  - **S2 against the 25.1 baseline:** 16.0 s vs 64.0 s; `git.lock_conflict` 0 vs 40; rollbacks 0 vs 1; MCP timeouts/errors 0/0 vs 1/1; both approvals completed (8.4 s, 11.1 s); 200/200 writes; 0 uncommitted files in the sandbox afterwards.
+  - **Reads:** within NFR30 (S2 person page p95 93 ms, tree 39 ms, search 27 ms).
+  - **Net loop delay p99:** 16, 49 and 39 ms (S0, S1, S2).
+  - **Cost of taking turns in S2:** `write_lock.wait{tx}` p50 0.4 ms, p95 11 ms, p99 245 ms; `write_lock.wait{bulk_approve}` up to 2.9 s (waiting for the other agent's chunk). Lock holds: tx p95 3–7 ms, flush ~225 ms, bulk chunk ~2.8 s. Story 25.3 targets these.
+- **AC 9:** full suite **2845 passed / 3 skipped** (343 files); `pnpm -r typecheck` exit 0; ESLint clean on touched files except one pre-existing warning (`server/src/index.ts:160`, an unused disable directive on the untouched bootstrap line).
+- **Writer sweep (T5):**
+  - Every canonical write goes through `withTransaction` (`tx.writeFile` / `writeEntity`), now locked.
+  - Direct git writers are all locked: flush, bulk approve/reject, recovery, post-close commit. So is the staged-payload file write.
+  - Not locked, by design:
+    - forward-only migrations (`core/migrations/`, at boot, under the documented exception);
+    - the upload route's binary write (a new, unique, untracked file under `attachments/<kind>/`, no git operation; restores never touch it; Epic 26 moves binaries out of git);
+    - the state-folder writers (`server.lock`, MCP settings, PDF thumbnails), which are untracked derived state;
+    - reads (`git log` in `quality/stats.ts`).
+- **Test deviation from T8 as written:**
+  - Core concurrency tests live in `staging/concurrency.test.ts`: 20 concurrent transactions; a bulk approval with another batch's deferred files and an interleaved UI save; a failed transaction with another batch's pending files; the hung-approval regression.
+  - The server-level "two concurrent bulk approvals" check is covered end-to-end by the S2 scenario. `app.inject` tests cover concurrent direct writes and busy handling.
+  - **Gap:** the post-close commit (`stage_post_close`) is wrapped but has no dedicated test, because it needs a batch closed mid-stage.
+  - Per-writer lock tests: transaction, flush with bulk, bulk, startup recovery, staged-payload edit.
 
 ### File List
+
+New:
+- `packages/core/src/transaction/repo-write-lock.ts`
+- `packages/core/src/transaction/repo-write-lock.test.ts`
+- `packages/core/src/git/path-scoped.test.ts`
+- `packages/core/src/staging/concurrency.test.ts`
+- `packages/server/src/write-lock.test.ts`
+- `_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T22-30-09-168Z.md`
+- `_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T22-30-09-168Z.json`
+- `_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T22-30-09-168Z.server-extract.jsonl`
+
+Modified:
+- `packages/core/src/git/commit.ts`
+- `packages/core/src/git/index.ts`
+- `packages/core/src/transaction/index.ts`
+- `packages/core/src/transaction/with-transaction.ts`
+- `packages/core/src/staging/flush-batch-commits.ts`
+- `packages/core/src/staging/bulk-approve.ts`
+- `packages/core/src/staging/bulk-reject.ts`
+- `packages/core/src/staging/rebuild.ts`
+- `packages/core/src/staging/index.ts`
+- `packages/core/src/perf/instrumentation.test.ts`
+- `packages/server/src/index.ts`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/operations/batch-lifecycle.ts`
+- `packages/server/src/operations/execute.ts`
+- `packages/server/src/plugins/error-handler.ts`
+- `packages/server/src/problem-details.ts`
+- `packages/server/src/recovery.ts`
+- `packages/server/src/routes/update-staged-payload.ts`
+- `scripts/perf/report.ts`
+- `scripts/perf/report.test.ts`
+- `_bmad-output/implementation-artifacts/25-2-serialize-git-writes-and-fix-hung-approval.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-23: Story 25.2 implemented. One write lock per data repo; commits and rollbacks limited to their own paths; hung approval root-caused (full staging rebuild on the request path) and fixed with a targeted resync; 503 busy for HTTP and MCP; shutdown drains the queue. S2 now passes with 0 conflicts, 0 rollbacks, 0 timeouts. Status → review.

@@ -8,6 +8,7 @@ import {
   serializeStagingFile,
   upsertStagedWriteRow,
   validateBatchId,
+  withRepoWriteLock,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
@@ -180,7 +181,10 @@ export function registerUpdateStagedPayloadRoute(
 ): void {
   app.post(
     '/api/update_staged_payload',
-    async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    // Story 25.2: load → patch → write of the staging file runs under the repo
+    // write lock, so an approval or flush can't interleave with it.
+    async (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
+      withRepoWriteLock(ctx.dataRepoRoot, 'staged_payload', async (): Promise<void> => {
       const parsed = parseBody(request.body, request.requestId);
       if (isProblemDetails(parsed)) {
         sendProblem(reply, parsed);
@@ -327,6 +331,6 @@ export function registerUpdateStagedPayloadRoute(
         status: 'updated',
         ...(parsed.batch_id !== undefined ? { batch_id: parsed.batch_id } : {}),
       });
-    },
+    }),
   );
 }
