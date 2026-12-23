@@ -12,6 +12,7 @@ import {
 import type { ProblemDetails } from '../types/problem-details.js';
 import { buildBulkChunkCommitMessage, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
 import { loadStagingFile } from './load-staging-file.js';
+import { mapLimit } from '../util/map-limit.js';
 import { resyncStagedWriteRows } from './rebuild.js';
 import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { serializeStagingFile } from './serialize.js';
@@ -256,6 +257,19 @@ async function processChunkLocked(
     perItemRejectionIds.set(c.stagedRequestId, newRequestId());
   }
 
+  // Story 25.3: load the chunk's staging files concurrently up front (still
+  // under the chunk's lock, read-only). The loop below uses them; a failed
+  // load is retried there so the item fails with the same error as before.
+  type Prefetched = Awaited<ReturnType<typeof loadStagingFile>>;
+  const prefetched = new Map<string, Prefetched>();
+  await mapLimit(chunkClassifications, 16, async (c) => {
+    try {
+      prefetched.set(c.stagedRequestId, await loadStagingFile(opts.index, opts.dataRepoRoot, c.stagedRequestId));
+    } catch {
+      // not prefetched — the loop loads it again and reports the error
+    }
+  });
+
   const chunkTransactionRequestId = newRequestId();
   const txResult = await withTransaction<{
     perItem: Array<{ stagedRequestId: string; rejectionRequestId: string }>;
@@ -281,11 +295,9 @@ async function processChunkLocked(
       const now = opts.now?.() ?? new Date().toISOString();
       const perItemDone: Array<{ stagedRequestId: string; rejectionRequestId: string }> = [];
       for (const c of chunkClassifications) {
-        const loaded = await loadStagingFile(
-          opts.index,
-          opts.dataRepoRoot,
-          c.stagedRequestId,
-        );
+        const loaded =
+          prefetched.get(c.stagedRequestId) ??
+          (await loadStagingFile(opts.index, opts.dataRepoRoot, c.stagedRequestId));
         if (loaded.frontmatter.status !== 'proposed') {
           throw new Error(
             `staging row ${c.stagedRequestId} is already ${loaded.frontmatter.status}; terminal`,

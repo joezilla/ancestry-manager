@@ -12,6 +12,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import { withRepoWriteLock } from './repo-write-lock.js';
+import { mapLimit } from '../util/map-limit.js';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
 import { entityFilePath } from '../canonical-store/paths.js';
@@ -388,29 +389,42 @@ async function runTransaction<T>(
     }
   };
 
-  // Apply file writes
+  // Apply file writes. Story 25.3: concurrently (bounded), applying only the
+  // LAST operation per path in the order entity writes → entity deletes →
+  // file writes → file deletes — the same final state the sequential loops
+  // produced (the pending overlay makes a later write to an entity carry the
+  // earlier one's changes).
   const writtenPaths: string[] = [];
+  type FsOp = { abs: string; run: () => Promise<unknown> };
+  const lastOp = new Map<string, FsOp>();
+  for (const w of writes) {
+    const abs = entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id);
+    lastOp.set(abs, { abs, run: () => writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file) });
+  }
+  for (const d of deletes) {
+    const abs = entityFilePath(dataRepoRoot, d.type, d.id);
+    lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
+  }
+  for (const f of fileWrites) {
+    const abs = path.join(dataRepoRoot, f.relativePath);
+    lastOp.set(abs, {
+      abs,
+      run: async () => {
+        await mkdir(path.dirname(abs), { recursive: true });
+        await writeFile(abs, f.contents, 'utf8');
+      },
+    });
+  }
+  for (const rel of fileDeletes) {
+    const abs = path.join(dataRepoRoot, rel);
+    lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
+  }
   try {
-    for (const w of writes) {
-      const filePath = await writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file);
-      writtenPaths.push(filePath);
-    }
-    for (const d of deletes) {
-      const filePath = entityFilePath(dataRepoRoot, d.type, d.id);
-      await rm(filePath, { force: true });
-      writtenPaths.push(filePath);
-    }
-    for (const f of fileWrites) {
-      const absPath = path.join(dataRepoRoot, f.relativePath);
-      await mkdir(path.dirname(absPath), { recursive: true });
-      await writeFile(absPath, f.contents, 'utf8');
-      writtenPaths.push(absPath);
-    }
-    for (const rel of fileDeletes) {
-      const absPath = path.join(dataRepoRoot, rel);
-      await rm(absPath, { force: true });
-      writtenPaths.push(absPath);
-    }
+    const ops = [...lastOp.values()];
+    await mapLimit(ops, 16, async (op) => {
+      await op.run();
+      writtenPaths.push(op.abs);
+    });
   } catch (err) {
     // Best-effort rollback of partial file writes — own paths only.
     countEvent('tx.rollback_restore', { reason: 'fs_write' });

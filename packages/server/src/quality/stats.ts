@@ -33,8 +33,26 @@ interface Cached<T> {
   at: number;
   value: T;
 }
+interface LogEntry {
+  date: string;
+  subject: string;
+  provenance?: string;
+}
+/**
+ * Story 25.3 — the parsed history behind the activity stats, so a new commit
+ * costs one `git log <head>..HEAD` instead of re-reading the whole year.
+ */
+interface ActivityLog {
+  head: string;
+  entries: LogEntry[];
+  total: number;
+  first: string | null;
+}
 interface State {
   activity?: Cached<ActivityStats>;
+  activityLog?: ActivityLog;
+  /** Set by the commit listener: the cached summary is out of date. */
+  activityStale?: boolean;
   storage?: Cached<StorageStats>;
   unsubscribe?: () => void;
 }
@@ -44,7 +62,8 @@ function stateFor(ctx: ServerContext): State {
   if (!s) {
     const st: State = {};
     st.unsubscribe = onCommitted(ctx.dataRepoRoot, () => {
-      delete st.activity;
+      // Story 25.3: keep the parsed history; the next read adds new commits.
+      st.activityStale = true;
     });
     states.set(ctx, (s = st));
   }
@@ -119,21 +138,8 @@ export function summariseLog(
 
 const RS = '\x1e', FS = '\x1f';
 
-export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
-  const st = stateFor(ctx);
-  if (st.activity && Date.now() - st.activity.at < TTL_MS) return st.activity.value;
-  const since = new Date(new Date(ctx.now()).getTime() - 365 * 24 * 3600 * 1000).toISOString();
-  let raw = '';
-  let total = 0;
-  let first: string | null = null;
-  try {
-    raw = await git(ctx.dataRepoRoot, ['log', `--since=${since}`, `--format=${RS}%cI${FS}%s${FS}%b`]);
-    total = Number.parseInt((await git(ctx.dataRepoRoot, ['rev-list', '--count', 'HEAD'])).trim(), 10) || 0;
-    first = (await git(ctx.dataRepoRoot, ['log', '--reverse', '--format=%cI', '--max-parents=0'])).trim().split('\n')[0] || null;
-  } catch {
-    // No commits yet.
-  }
-  const entries = raw
+function parseLog(raw: string): LogEntry[] {
+  return raw
     .split(RS)
     .filter((r) => r.trim())
     .map((r) => {
@@ -141,7 +147,64 @@ export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
       const prov = /^provenance:\s*(.+)$/m.exec(body ?? '')?.[1]?.trim();
       return { date: (date ?? '').trim(), subject: (subject ?? '').trim(), ...(prov ? { provenance: prov } : {}) };
     });
-  const value: ActivityStats = { ...summariseLog(entries, ctx.now()), total_commits: total, first_commit: first };
+}
+
+const LOG_FORMAT = `--format=${RS}%cI${FS}%s${FS}%b`;
+
+async function readFullLog(ctx: ServerContext, head: string, sinceIso: string): Promise<ActivityLog> {
+  const raw = await git(ctx.dataRepoRoot, ['log', `--since=${sinceIso}`, LOG_FORMAT, head]);
+  const total = Number.parseInt((await git(ctx.dataRepoRoot, ['rev-list', '--count', head])).trim(), 10) || 0;
+  const first = (await git(ctx.dataRepoRoot, ['log', '--reverse', '--format=%cI', '--max-parents=0', head])).trim().split('\n')[0] || null;
+  return { head, entries: parseLog(raw), total, first };
+}
+
+/** New commits since the cached head, or null when a full read is needed (no cache, history rewritten). */
+async function readNewCommits(ctx: ServerContext, cached: ActivityLog, head: string): Promise<ActivityLog | null> {
+  if (cached.head === head) return cached;
+  try {
+    await git(ctx.dataRepoRoot, ['merge-base', '--is-ancestor', cached.head, head]);
+  } catch {
+    return null; // not an ancestor (rewrite) or unknown object
+  }
+  const added = parseLog(await git(ctx.dataRepoRoot, ['log', LOG_FORMAT, `${cached.head}..${head}`]));
+  return { head, entries: [...added, ...cached.entries], total: cached.total + added.length, first: cached.first };
+}
+
+/**
+ * Story 25.3 — after a commit, a summary computed less than this long ago is
+ * still served: a year of activity doesn't need to reflect the last few
+ * seconds, and during an AI batch (a commit every ~100 ms) refreshing on
+ * every request kept the page slow.
+ */
+let STALE_REUSE_MS = 5_000;
+/** Test-only: change the stale-reuse window (0 = always refresh after a commit). */
+export function setStatsStaleReuseMsForTests(ms: number | undefined): void {
+  STALE_REUSE_MS = ms ?? 5_000;
+}
+
+export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
+  const st = stateFor(ctx);
+  if (st.activity) {
+    const age = Date.now() - st.activity.at;
+    if (!st.activityStale && age < TTL_MS) return st.activity.value;
+    if (st.activityStale && age < STALE_REUSE_MS) return st.activity.value;
+  }
+  st.activityStale = false;
+  const now = ctx.now();
+  const sinceMs = new Date(now).getTime() - 365 * 24 * 3600 * 1000;
+  const since = new Date(sinceMs).toISOString();
+  let log: ActivityLog = { head: '', entries: [], total: 0, first: null };
+  try {
+    const head = (await git(ctx.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
+    log = (st.activityLog && (await readNewCommits(ctx, st.activityLog, head))) || (await readFullLog(ctx, head, since));
+    // Keep only the last year (the full read's --since does the same).
+    log = { ...log, entries: log.entries.filter((e) => new Date(e.date).getTime() >= sinceMs) };
+    st.activityLog = log;
+  } catch {
+    // No commits yet.
+    delete st.activityLog;
+  }
+  const value: ActivityStats = { ...summariseLog(log.entries, now), total_commits: log.total, first_commit: log.first };
   st.activity = { at: Date.now(), value };
   return value;
 }

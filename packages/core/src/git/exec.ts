@@ -17,7 +17,32 @@ const execFileAsync = promisify(execFile);
  * @returns The stdout string (with trailing newline trimmed).
  * @throws Error with stderr appended if git exits non-zero.
  */
+/**
+ * Story 25.3 — optional per-command git settings for speed. Applied with
+ * `-c` on every call, so the data repo's own `.git/config` is never changed.
+ */
+let perfConfigArgs: string[] = [];
+
+export interface GitPerformanceSettings {
+  /** core.fsmonitor=true (built-in daemon; macOS/Windows, git ≥ 2.36). */
+  fsmonitor: boolean;
+  /** core.untrackedCache=true (no daemon). */
+  untrackedCache: boolean;
+}
+
+export function configureGitPerformance(settings: GitPerformanceSettings): void {
+  perfConfigArgs = [
+    ...(settings.untrackedCache ? ['-c', 'core.untrackedCache=true'] : []),
+    ...(settings.fsmonitor ? ['-c', 'core.fsmonitor=true'] : []),
+  ];
+}
+
+export function gitPerformanceArgs(): readonly string[] {
+  return perfConfigArgs;
+}
+
 export async function git(cwd: string, args: string[], opts: { input?: string } = {}): Promise<string> {
+  if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
   // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).
   const perfOn = perfEnabled();
   const start = perfOn ? performance.now() : 0;

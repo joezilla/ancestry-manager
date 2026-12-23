@@ -206,6 +206,52 @@ describe('concurrent writers (Story 25.2)', () => {
     expect(await readFile(path.join(dataRoot, d.filePath), 'utf8')).toBe(before);
   });
 
+  it('concurrent file writes: the last queued write per path wins (Story 25.3)', async () => {
+    const id = newPersonId();
+    const r = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: ID,
+        now: () => NOW,
+        meta: { operation: 'create_person', scope: 'person', summary: 'thrice', requestId: newRequestId(), provenance: { kind: 'human' } },
+      },
+      (tx) => {
+        tx.writeEntity('person', personFile(id, 'First'));
+        tx.writeEntity('person', personFile(id, 'Second'));
+        // Many other files in the same transaction, written concurrently.
+        for (let i = 0; i < 40; i++) tx.writeEntity('person', personFile(newPersonId(), `Other ${i}`));
+        tx.writeEntity('person', personFile(id, 'Third'));
+      },
+    );
+    expect(r.ok).toBe(true);
+    const shown = await git(dataRoot, ['show', `HEAD:${r.writtenPaths?.find((p) => p.includes(id))}`]);
+    expect(shown).toContain('Third');
+    expect((await filesInCommit('HEAD')).length).toBe(41);
+  });
+
+  it('concurrent file writes: a write followed by a delete of the same entity ends deleted (Story 25.3)', async () => {
+    const id = newPersonId();
+    expect((await writePerson(id, 'Exists')).ok).toBe(true);
+    const r = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: ID,
+        now: () => NOW,
+        meta: { operation: 'delete_person', scope: 'person', summary: 'write+delete', requestId: newRequestId(), provenance: { kind: 'human' } },
+      },
+      (tx) => {
+        tx.writeEntity('person', personFile(id, 'Edited'));
+        tx.deleteEntity('person', id);
+      },
+    );
+    expect(r.ok).toBe(true);
+    expect(await git(dataRoot, ['ls-files'])).not.toContain(id);
+  });
+
   it('a transaction that deletes an entity commits the deletion (path-scoped)', async () => {
     const id = newPersonId();
     expect((await writePerson(id, 'To delete')).ok).toBe(true);

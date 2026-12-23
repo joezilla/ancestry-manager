@@ -1,4 +1,4 @@
-export { git } from './exec.js';
+export { git, configureGitPerformance, gitPerformanceArgs, type GitPerformanceSettings } from './exec.js';
 export {
   formatCommitMessage,
   gitInit,

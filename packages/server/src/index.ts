@@ -23,6 +23,23 @@ import { McpHttpSettings } from './settings/mcp-http-settings.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
 
+/**
+ * Story 25.3 — decide git's speed settings. The built-in fsmonitor daemon
+ * exists only on macOS and Windows; the untracked cache works everywhere.
+ * Default: OFF — measured in the 25.3 report: with both settings on,
+ * `staging.flush` p50 was unchanged and `git commit` only ~8 % faster
+ * (below the 20 % bar). ANCESTRY_GIT_FSMONITOR=1 turns both on.
+ */
+export function resolveGitPerformance(
+  env: string | undefined,
+  platform: NodeJS.Platform,
+): { fsmonitor: boolean; untrackedCache: boolean } {
+  const supported = platform === 'darwin' || platform === 'win32';
+  const on = env === '1' ? true : env === '0' ? false : DEFAULT_GIT_PERFORMANCE;
+  return { fsmonitor: supported && on, untrackedCache: on };
+}
+const DEFAULT_GIT_PERFORMANCE = false;
+
 // Re-export the public surface so downstream packages (and tests) can import
 // from `@ancestry-manager/server` without deep paths.
 export { buildApp } from './app.js';
@@ -35,6 +52,12 @@ export { ERROR_TYPES, problem } from './problem-details.js';
 
 async function main(): Promise<void> {
   const ctx = await buildServerContext();
+  // Story 25.3 — git speed settings, per command (the data repo's config is
+  // never changed). ANCESTRY_GIT_FSMONITOR=1|0 overrides the default.
+  const gitPerf = resolveGitPerformance(process.env.ANCESTRY_GIT_FSMONITOR, process.platform);
+  const { configureGitPerformance } = await import('@ancestry-manager/core');
+  configureGitPerformance(gitPerf);
+  ctx.logger.info({ git_fsmonitor: gitPerf.fsmonitor, git_untracked_cache: gitPerf.untrackedCache }, 'git performance settings');
   // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
   let exposure;
   let mcpSettings;
@@ -143,6 +166,11 @@ async function main(): Promise<void> {
       const { whenRepoIdle } = await import('@ancestry-manager/core');
       if ((await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) === 'timeout') {
         ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
+      }
+      if (gitPerf.fsmonitor) {
+        // Don't leave the built-in fsmonitor daemon running against the repo.
+        const { git } = await import('@ancestry-manager/core');
+        await within(git(ctx.dataRepoRoot, ['fsmonitor--daemon', 'stop']).catch(() => ''), 5_000);
       }
       ctx.index.close();
       ctx.releaseLock?.();
