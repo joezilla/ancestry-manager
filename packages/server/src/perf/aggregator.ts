@@ -104,6 +104,14 @@ export interface PerfAggregatorOptions {
 const round = (n: number): number => Math.round(n * 100) / 100;
 const nsToMs = (ns: number): number => ns / 1e6;
 
+/**
+ * `monitorEventLoopDelay` sampling interval. Its histogram records the time
+ * between samples INCLUDING this interval (an idle loop reads ~10 ms), so
+ * the summaries subtract it to report the actual delay.
+ */
+const LOOP_RESOLUTION_MS = 10;
+const loopDelayMs = (ns: number): number => round(Math.max(0, nsToMs(ns) - LOOP_RESOLUTION_MS));
+
 export function counterKey(name: string, labels?: PerfLabels): string {
   if (!labels) return name;
   const parts = Object.keys(labels)
@@ -112,20 +120,21 @@ export function counterKey(name: string, labels?: PerfLabels): string {
   return parts.length === 0 ? name : `${name}{${parts.join(',')}}`;
 }
 
-function envNumber(name: string, fallback: number): number {
+function envNumber(name: string, fallback: number, opts: { min?: number; allowZero?: boolean } = {}): number {
   const raw = process.env[name];
-  const n = raw === undefined ? Number.NaN : Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  const n = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  if (!Number.isFinite(n) || n < 0 || (n === 0 && !opts.allowZero)) return fallback;
+  return opts.min !== undefined ? Math.max(opts.min, n) : n;
 }
 
 function loopSummary(h: IntervalHistogram, elu: number): LoopSummary {
   const has = h.count > 0;
   return {
     delay_ms: {
-      p50: has ? round(nsToMs(h.percentile(50))) : 0,
-      p95: has ? round(nsToMs(h.percentile(95))) : 0,
-      p99: has ? round(nsToMs(h.percentile(99))) : 0,
-      max: has ? round(nsToMs(h.max)) : 0,
+      p50: has ? loopDelayMs(h.percentile(50)) : 0,
+      p95: has ? loopDelayMs(h.percentile(95)) : 0,
+      p99: has ? loopDelayMs(h.percentile(99)) : 0,
+      max: has ? loopDelayMs(h.max) : 0,
     },
     elu: round(elu),
   };
@@ -151,8 +160,8 @@ export class PerfAggregator {
 
   constructor(options: PerfAggregatorOptions) {
     this.logger = options.logger;
-    this.intervalMs = options.intervalMs ?? envNumber('ANCESTRY_PERF_INTERVAL_MS', 10_000);
-    this.slowSqlMs = options.slowSqlMs ?? envNumber('ANCESTRY_PERF_SLOW_SQL_MS', 20);
+    this.intervalMs = options.intervalMs ?? envNumber('ANCESTRY_PERF_INTERVAL_MS', 10_000, { min: 1000 });
+    this.slowSqlMs = options.slowSqlMs ?? envNumber('ANCESTRY_PERF_SLOW_SQL_MS', 20, { allowZero: true });
     this.now = options.now ?? (() => new Date());
     this.since = this.now();
   }
@@ -184,6 +193,12 @@ export class PerfAggregator {
 
   /** Feed one event (public for tests; `start()` wires it to `onPerf`). */
   handle(e: PerfEvent): void {
+    if (e.kind !== 'count' && !(Number.isFinite(e.duration_ms) && e.duration_ms >= 0)) {
+      // A NaN / negative / infinite duration is a measurement bug: count it
+      // instead of letting it pull the percentiles down as a zero.
+      this.counters.set('perf.invalid_duration', (this.counters.get('perf.invalid_duration') ?? 0) + 1);
+      return;
+    }
     if (e.kind === 'span') {
       this.histogram(this.spans, counterKey(e.name, e.labels)).record(e.duration_ms);
     } else if (e.kind === 'count') {
@@ -213,7 +228,7 @@ export class PerfAggregator {
 
   /** Record a span measured by the server itself (e.g. MCP tool calls). */
   recordSpan(name: string, durationMs: number): void {
-    this.histogram(this.spans, name).record(durationMs);
+    this.handle({ kind: 'span', name, duration_ms: durationMs });
   }
 
   snapshot(): PerfSnapshot {

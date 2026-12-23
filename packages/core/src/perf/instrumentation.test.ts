@@ -87,6 +87,7 @@ describe('perf instrumentation (Story 25.1)', () => {
   it('labels git spans by subcommand, skipping -c pairs', () => {
     expect(gitSubcommand(['-c', 'user.name=x', '-c', 'user.email=y', 'commit', '-m', 'm'])).toBe('commit');
     expect(gitSubcommand(['add', '--', 'a'])).toBe('add');
+    expect(gitSubcommand(['-C', '/repo', '--no-pager', 'log', '-1'])).toBe('log');
     expect(gitSubcommand([])).toBe('unknown');
   });
 
@@ -94,6 +95,7 @@ describe('perf instrumentation (Story 25.1)', () => {
     expect(isLockConflict("fatal: Unable to create '/r/.git/index.lock': File exists.")).toBe(true);
     expect(isLockConflict('Another git process seems to be running in this repository')).toBe(true);
     expect(isLockConflict('fatal: pathspec did not match any files')).toBe(false);
+    expect(isLockConflict("error: cannot lock ref 'refs/heads/main': is at abc but expected def")).toBe(true);
   });
 
   it('emits nothing when perf mode is off', async () => {
@@ -146,6 +148,9 @@ describe('perf instrumentation (Story 25.1)', () => {
     expect(await writeOnePerson()).toBe(false);
     const resets = events.filter((e) => e.kind === 'count' && e.name === 'tx.rollback_reset');
     expect(resets.map((e) => (e.kind === 'count' ? e.labels?.reason : undefined))).toEqual(['git']);
+    const failedSpan = events.find((e) => e.kind === 'span' && e.name === 'tx.failed');
+    expect(failedSpan?.kind === 'span' ? failedSpan.labels : undefined).toEqual({ stage: 'git' });
+    expect(spanNames()).not.toContain('tx.total');
     expect(events.some((e) => e.kind === 'count' && e.name === 'git.lock_conflict')).toBe(true);
     // The plain git wrapper still works once the lock is gone.
     await rm(path.join(dataRoot, '.git', 'index.lock'));

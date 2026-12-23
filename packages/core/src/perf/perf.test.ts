@@ -91,11 +91,23 @@ describe('perf module (Story 25.1)', () => {
     expect(seen).toEqual(['span']);
   });
 
-  it('fingerprints SQL text: collapses whitespace and caps at 80 chars', () => {
+  it('fingerprints SQL text: collapses whitespace, replaces literals', () => {
     expect(sqlFingerprint('  SELECT *\n   FROM entities\tWHERE id = ?  ')).toBe(
       'SELECT * FROM entities WHERE id = ?',
     );
-    const long = `SELECT ${'a, '.repeat(60)}b FROM t`;
-    expect(sqlFingerprint(long)).toHaveLength(80);
+    expect(sqlFingerprint("SELECT * FROM t WHERE name = 'Reppot, Otto' AND n = 42 LIMIT 300 OFFSET 0")).toBe(
+      'SELECT * FROM t WHERE name = ? AND n = ? LIMIT ? OFFSET ?',
+    );
+    expect(sqlFingerprint("SELECT 'it''s' FROM fts5_table")).toBe('SELECT ? FROM fts5_table');
+  });
+
+  it('keeps long statements with a shared prefix apart with a short hash', () => {
+    const prefix = `SELECT ${'col_a, '.repeat(20)}`;
+    const a = sqlFingerprint(`${prefix} x FROM t WHERE type = ?`);
+    const b = sqlFingerprint(`${prefix} x FROM t WHERE tag = ?`);
+    expect(a).not.toBe(b);
+    expect(a).toMatch(/…#[0-9a-f]{8}$/);
+    expect(a.length).toBeLessThanOrEqual(111);
+    expect(sqlFingerprint(`${prefix} x FROM t WHERE type = ?`)).toBe(a);
   });
 });

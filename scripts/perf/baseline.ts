@@ -13,13 +13,13 @@
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { createWriteStream, realpathSync } from 'node:fs';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { SafetyError, assertSafeSandbox, expandHome, protectedRepoPaths } from './safety.js';
 import {
@@ -47,10 +47,11 @@ function arg(argv: string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-function numArg(argv: string[], name: string, fallback: number): number {
+function numArg(argv: string[], name: string, fallback: number, allowZero = false): number {
   const v = arg(argv, name);
   const n = v === undefined ? Number.NaN : Number(v);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  if (!Number.isFinite(n) || n < 0 || (n === 0 && !allowZero)) return fallback;
+  return n;
 }
 
 async function freePort(): Promise<number> {
@@ -68,29 +69,131 @@ async function freePort(): Promise<number> {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** A child that exited normally OR was killed by a signal (exitCode stays null then). */
+const isDead = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
+
+class StartupError extends Error {}
+
 async function waitForServer(target: Target, child: ChildProcess, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`server exited early (code ${child.exitCode}); see server.log`);
+    if (isDead(child)) {
+      throw new StartupError(`server exited early (code ${child.exitCode}, signal ${child.signalCode}); see the server log`);
+    }
     try {
-      const res = await fetch(`${target.baseUrl}/api/perf_stats`);
+      const res = await fetch(`${target.baseUrl}/api/perf_stats`, { signal: AbortSignal.timeout(5000) });
       if (res.status === 200) return;
-      if (res.status === 404) throw new Error('server is up but perf mode is off (ANCESTRY_PERF not applied)');
+      if (res.status === 404) throw new StartupError('server is up but perf mode is off (ANCESTRY_PERF not applied)');
+      if (res.status !== 503) throw new StartupError(`unexpected status ${res.status} from /api/perf_stats`);
     } catch (err) {
-      if ((err as Error).message.includes('perf mode is off')) throw err;
+      if (err instanceof StartupError) throw err;
+      // connection refused / timeout while booting — retry
     }
     await sleep(500);
   }
-  throw new Error(`server did not become ready within ${timeoutMs} ms`);
+  throw new StartupError(`server did not become ready within ${timeoutMs} ms`);
 }
 
-async function stopServer(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null) return;
-  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-  child.kill('SIGTERM');
-  const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
-  await exited;
-  clearTimeout(timer);
+/** The server writes its pid into <data repo>/.ancestry-manager-state/server.lock: prove it opened the sandbox. */
+async function assertServerUsesSandbox(sandbox: string, child: ChildProcess): Promise<void> {
+  let lockPid = '';
+  try {
+    lockPid = (await readFile(path.join(sandbox, '.ancestry-manager-state', 'server.lock'), 'utf8')).trim();
+  } catch {
+    // fall through
+  }
+  if (lockPid !== String(child.pid)) {
+    throw new StartupError(
+      `the server did not take the sandbox's lock (expected pid ${child.pid}, found '${lockPid}'): it may have opened another data repo. Aborting before any write.`,
+    );
+  }
+}
+
+async function stopServer(child: ChildProcess, closed: Promise<void>): Promise<void> {
+  if (!isDead(child)) {
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => {
+      if (!isDead(child)) child.kill('SIGKILL');
+    }, 30_000);
+    await closed;
+    clearTimeout(timer);
+    return;
+  }
+  await closed;
+}
+
+/** Sum of every span and counter count: unchanged across two polls means the server is quiet. */
+function activity(snap: ServerSnapshot): number {
+  return (
+    Object.values(snap.spans).reduce((s, h) => s + h.count, 0) +
+    Object.values(snap.sql).reduce((s, h) => s + h.count, 0) +
+    Object.values(snap.counters).reduce((s, n) => s + n, 0)
+  );
+}
+
+/** Wait (max 30 s) until server-side work from the previous scenario has stopped. */
+async function settle(target: Target): Promise<void> {
+  let last = -1;
+  for (let i = 0; i < 30; i++) {
+    const now = activity((await getStats(target)) as ServerSnapshot);
+    if (now === last) return;
+    last = now;
+    await sleep(1000);
+  }
+}
+
+const rawOf = (rec: Recorder): Record<string, number[]> =>
+  Object.fromEntries([...rec.latencies].map(([k, v]) => [k, v.map((ms) => Math.round(ms * 10) / 10)]));
+
+/** Log fields that hold no entity content (no URLs, no error messages). */
+const EXTRACT_FIELDS = [
+  'time',
+  'level',
+  'msg',
+  'tool',
+  'rpc_method',
+  'status',
+  'duration_ms',
+  'build_ms',
+  'handle_ms',
+  'ok',
+  'request_id',
+  'loop_delay_ms',
+  'elu',
+  'interval_ms',
+  'fingerprint',
+  'rows',
+  'route',
+] as const;
+const EXTRACT_MSGS = new Set(['perf_loop', 'perf_slow_sql', 'mcp_tool', 'mcp_http', 'mcp_http_failed']);
+
+/**
+ * Story 25.1 review decision: the full server log stays in the sandbox (it
+ * records request URLs). A redacted extract — perf, MCP tool and MCP request
+ * lines plus errors, whitelisted fields only — goes next to the report so its
+ * claims stay checkable.
+ */
+export function redactLog(text: string): string {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let d: Record<string, unknown>;
+    try {
+      d = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const level = typeof d.level === 'number' ? d.level : 0;
+    if (!EXTRACT_MSGS.has(String(d.msg)) && level < 50) continue;
+    const kept: Record<string, unknown> = {};
+    for (const f of EXTRACT_FIELDS) if (d[f] !== undefined) kept[f] = d[f];
+    if (level >= 50 && d.err && typeof d.err === 'object') {
+      const e = d.err as { type?: unknown };
+      if (typeof e.type === 'string') kept.err_type = e.type;
+    }
+    out.push(JSON.stringify(kept));
+  }
+  return out.length ? `${out.join('\n')}\n` : '';
 }
 
 function toSummaries(rec: Recorder): Record<string, ReturnType<typeof summarize>> {
@@ -108,6 +211,7 @@ async function runScenario(
   body: (mcpRec: Recorder) => Promise<{ attempted: number; accepted: number }>,
 ): Promise<ScenarioResult> {
   say(`scenario ${name}: ${description}`);
+  await settle(target);
   await resetStats(target);
   const readRec = new Recorder();
   const mcpRec = new Recorder();
@@ -128,7 +232,10 @@ async function runScenario(
     description,
     duration_ms: Math.round(duration),
     reads: toSummaries(readRec),
+    reads_raw_ms: rawOf(readRec),
+    read_errors_by_type: Object.fromEntries(readRec.errorTypes),
     mcp: toSummaries(mcpRec),
+    mcp_raw_ms: rawOf(mcpRec),
     mcp_over_10s: mcpRec.over10s,
     mcp_over_30s: mcpRec.over30s,
     mcp_timeouts: mcpRec.timeouts,
@@ -159,8 +266,8 @@ export async function main(): Promise<void> {
   }
   const sandbox = path.resolve(expandHome(sandboxArg));
   const writes = Math.max(2, Math.floor(numArg(argv, '--writes', 200)));
-  const readers = Math.floor(numArg(argv, '--readers', 4));
-  const idleSeconds = numArg(argv, '--idle-seconds', 60);
+  const readers = Math.floor(numArg(argv, '--readers', 4, true));
+  const idleSeconds = numArg(argv, '--idle-seconds', 60, true);
   const timeoutMs = numArg(argv, '--timeout-ms', 60_000);
   const outDir = path.resolve(expandHome(arg(argv, '--out') ?? path.join(APP_ROOT, '_bmad-output', 'implementation-artifacts', 'perf')));
 
@@ -202,15 +309,24 @@ export async function main(): Promise<void> {
       MCP_TRANSPORT: 'streamable-http',
       MCP_HTTP_TOKEN: token,
       ANCESTRY_PERF: '1',
-      LOG_LEVEL: 'debug',
+      // info, not debug: extra logging would add load to the run being measured.
+      LOG_LEVEL: 'info',
       STATIC_SPA_DISABLED: '1',
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
+  // 'close' fires once the child has exited AND its stderr has drained; the
+  // pipe then ends the log stream itself (no write-after-end).
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+  const logFinished = new Promise<void>((resolve) => log.once('finish', () => resolve()));
+  child.on('error', (err) => say(`server process error: ${err.message}`));
+  log.on('error', (err) => say(`server log error: ${err.message}`));
   child.stderr?.pipe(log);
 
+  let completed = false;
   try {
     await waitForServer(target, child, 180_000);
+    await assertServerUsesSandbox(sandbox, child);
     say('server ready; sampling ids from the sandbox…');
     const samples = await collectSamples(target);
     say(
@@ -302,14 +418,18 @@ export async function main(): Promise<void> {
     const mdPath = path.join(outDir, `25-1-baseline-${stamp}.md`);
     await writeFile(jsonPath, `${JSON.stringify(result, null, 2)}\n`);
     await writeFile(mdPath, buildMarkdown(result));
-    process.stdout.write(`baseline written:\n  ${mdPath}\n  ${jsonPath}\nserver log (stays in the sandbox): ${logPath}\n`);
+    completed = true;
+    process.stdout.write(`baseline written:\n  ${mdPath}\n  ${jsonPath}\n`);
   } finally {
-    await stopServer(child);
-    log.end();
+    await stopServer(child, closed);
+    await logFinished;
+    const extractPath = path.join(outDir, `25-1-baseline-${stamp}.server-extract.jsonl`);
+    await writeFile(extractPath, redactLog(await readFile(logPath, 'utf8')));
+    process.stdout.write(`${completed ? '' : 'run failed — '}redacted server log: ${extractPath}\nfull server log (stays in the sandbox): ${logPath}\n`);
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main().catch((err: unknown) => {
     process.stderr.write(`perf:baseline: ${(err as Error).stack ?? String(err)}\n`);
     process.exit(1);

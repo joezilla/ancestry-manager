@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -6,9 +6,13 @@ import path from 'node:path';
  * Story 25.1 — the load test must NEVER write to the real data repo.
  *
  * `perf:prepare` writes a marker into the throwaway clone; `perf:baseline`
- * refuses to run unless the marker is there and the sandbox is not one of the
- * configured data repos (ANCESTRY_DATA_REPO_ROOT, .ancestry-manager.toml's
- * data_repo_root, or the path run.sh exports).
+ * refuses to run unless the marker is valid and the sandbox neither is,
+ * contains, nor sits inside a configured data repo (ANCESTRY_DATA_REPO_ROOT,
+ * `.ancestry-manager.toml`'s data_repo_root, every ANCESTRY_DATA_REPO_ROOT
+ * assignment in run.sh) or its own source repo.
+ *
+ * Paths that cannot be resolved on disk are still protected, by their
+ * normalized absolute form — never silently dropped.
  */
 
 export const SANDBOX_MARKER = '.ancestry-perf-sandbox';
@@ -27,30 +31,53 @@ export class SafetyError extends Error {
   readonly exitCode = 2 as const;
 }
 
+/** Expand `~`, `$HOME` and `${HOME}` the way a shell would. */
 export function expandHome(p: string): string {
-  if (p === '~') return os.homedir();
-  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
-  return p;
-}
-
-async function resolveReal(p: string): Promise<string | null> {
-  try {
-    return await realpath(expandHome(p));
-  } catch {
-    return null;
-  }
+  const home = os.homedir();
+  let out = p.replace(/\$\{HOME\}|\$HOME\b/g, home);
+  if (out === '~') out = home;
+  else if (out.startsWith('~/')) out = path.join(home, out.slice(2));
+  return out;
 }
 
 /** Parse `data_repo_root = "…"` from a .ancestry-manager.toml text. */
 export function parseTomlDataRepoRoot(text: string): string | null {
-  const m = /^\s*data_repo_root\s*=\s*["']([^"']+)["']/m.exec(text);
-  return m?.[1] ?? null;
+  const m = /^\s*data_repo_root\s*=\s*(?:"([^"]+)"|'([^']+)')/m.exec(text);
+  return m?.[1] ?? m?.[2] ?? null;
 }
 
-/** Parse `export ANCESTRY_DATA_REPO_ROOT=…` from run.sh. */
-export function parseRunShDataRepoRoot(text: string): string | null {
-  const m = /^\s*export\s+ANCESTRY_DATA_REPO_ROOT=["']?([^"'\s]+)["']?/m.exec(text);
-  return m?.[1] ?? null;
+/** Every `[export ]ANCESTRY_DATA_REPO_ROOT=…` assignment in run.sh (quoted values may contain spaces). */
+export function parseRunShDataRepoRoots(text: string): string[] {
+  const out: string[] = [];
+  const re = /^\s*(?:export\s+)?ANCESTRY_DATA_REPO_ROOT=(?:"([^"]*)"|'([^']*)'|([^\s;]+))/gm;
+  for (const m of text.matchAll(re)) {
+    const v = m[1] ?? m[2] ?? m[3];
+    if (v) out.push(v);
+  }
+  return out;
+}
+
+/** Absolute, symlink-resolved form of `p` (relative to `base`); the normalized absolute path if it doesn't exist. */
+export async function resolvePath(p: string, base: string): Promise<string> {
+  const abs = path.resolve(base, expandHome(p));
+  try {
+    return await realpath(abs);
+  } catch {
+    // Not on disk (yet): resolve the deepest existing parent so symlinked
+    // parents (e.g. /tmp → /private/tmp) still compare equal.
+    const parent = path.dirname(abs);
+    if (parent === abs) return abs;
+    return path.join(await resolvePath(parent, base), path.basename(abs));
+  }
+}
+
+/** True when `a` and `b` are the same directory or one contains the other. */
+export function overlaps(a: string, b: string): boolean {
+  const inside = (child: string, parent: string): boolean => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  return inside(a, b) || inside(b, a);
 }
 
 /** Real paths of every data repo the app is configured to use. */
@@ -58,31 +85,63 @@ export async function protectedRepoPaths(
   appRoot: string,
   env: Record<string, string | undefined>,
 ): Promise<string[]> {
-  const candidates: string[] = [];
-  if (env.ANCESTRY_DATA_REPO_ROOT) candidates.push(env.ANCESTRY_DATA_REPO_ROOT);
-  for (const [file, parse] of [
-    ['.ancestry-manager.toml', parseTomlDataRepoRoot],
-    ['run.sh', parseRunShDataRepoRoot],
-  ] as const) {
-    try {
-      const found = parse(await readFile(path.join(appRoot, file), 'utf8'));
-      if (found) candidates.push(found);
-    } catch {
-      // file absent — nothing to protect from it
-    }
+  const found: Array<{ p: string; base: string }> = [];
+  if (env.ANCESTRY_DATA_REPO_ROOT) found.push({ p: env.ANCESTRY_DATA_REPO_ROOT, base: process.cwd() });
+  try {
+    const t = parseTomlDataRepoRoot(await readFile(path.join(appRoot, '.ancestry-manager.toml'), 'utf8'));
+    // The server resolves a relative data_repo_root against its cwd: the app root.
+    if (t) found.push({ p: t, base: appRoot });
+  } catch {
+    // no toml — nothing to protect from it
   }
-  const resolved = await Promise.all(candidates.map(resolveReal));
-  return [...new Set(resolved.filter((p): p is string => p !== null))];
+  try {
+    for (const r of parseRunShDataRepoRoots(await readFile(path.join(appRoot, 'run.sh'), 'utf8'))) {
+      found.push({ p: r, base: appRoot });
+    }
+  } catch {
+    // no run.sh
+  }
+  const resolved = await Promise.all(found.map(({ p, base }) => resolvePath(p, base)));
+  return [...new Set(resolved)];
+}
+
+function parseMarker(text: string): SandboxMarker {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new SafetyError(`refusing to run: ${SANDBOX_MARKER} is not valid JSON. Recreate the sandbox with perf:prepare.`);
+  }
+  const m = raw as Partial<SandboxMarker> | null;
+  const nums = ['index_rebuild_ms', 'indexed', 'index_errors', 'staging_rebuild_ms'] as const;
+  if (
+    !m ||
+    typeof m !== 'object' ||
+    typeof m.source !== 'string' ||
+    typeof m.created_at !== 'string' ||
+    typeof m.skip_attachments !== 'boolean' ||
+    nums.some((k) => typeof m[k] !== 'number')
+  ) {
+    throw new SafetyError(`refusing to run: ${SANDBOX_MARKER} is incomplete. Recreate the sandbox with perf:prepare.`);
+  }
+  return m as SandboxMarker;
 }
 
 /** Throws SafetyError unless `sandbox` is a marked, non-protected sandbox. Returns its marker. */
 export async function assertSafeSandbox(sandbox: string, protectedPaths: string[]): Promise<SandboxMarker> {
-  const real = await resolveReal(sandbox);
-  if (!real) throw new SafetyError(`sandbox not found: ${sandbox}`);
-  if (protectedPaths.includes(real)) {
-    throw new SafetyError(
-      `refusing to run: ${real} is a configured data repo. The load test only runs against a sandbox made by perf:prepare.`,
-    );
+  const real = await resolvePath(sandbox, process.cwd());
+  try {
+    await stat(real);
+  } catch {
+    throw new SafetyError(`sandbox not found: ${sandbox}`);
+  }
+  for (const p of protectedPaths) {
+    if (overlaps(real, p)) {
+      throw new SafetyError(
+        `refusing to run: ${real} is, contains or lies inside the configured data repo ${p}. ` +
+          'The load test only runs against a separate sandbox made by perf:prepare.',
+      );
+    }
   }
   let markerText: string;
   try {
@@ -92,30 +151,30 @@ export async function assertSafeSandbox(sandbox: string, protectedPaths: string[
       `refusing to run: ${real} has no ${SANDBOX_MARKER} marker. Create the sandbox with perf:prepare first.`,
     );
   }
-  const marker = JSON.parse(markerText) as SandboxMarker;
-  const source = await resolveReal(marker.source);
-  if (source === real) throw new SafetyError('refusing to run: the sandbox is its own source repo.');
+  const marker = parseMarker(markerText);
+  // The source is (normally) the real data repo the sandbox was cloned from:
+  // the sandbox must be separate from it.
+  if (overlaps(real, await resolvePath(marker.source, process.cwd()))) {
+    throw new SafetyError('refusing to run: the sandbox is, contains or lies inside its own source repo.');
+  }
   return marker;
 }
 
-/** Throws SafetyError if `target` is protected or exists and is not empty. */
-export async function assertSafePrepareTarget(target: string, protectedPaths: string[]): Promise<void> {
-  const real = await resolveReal(target);
-  if (real && protectedPaths.includes(real)) {
-    throw new SafetyError(`refusing to prepare into ${real}: it is a configured data repo.`);
-  }
-  try {
-    const s = await stat(expandHome(target));
-    if (s.isDirectory()) {
-      const { readdir } = await import('node:fs/promises');
-      if ((await readdir(expandHome(target))).length > 0) {
-        throw new SafetyError(`refusing to prepare into ${target}: the directory is not empty.`);
-      }
-    } else {
-      throw new SafetyError(`refusing to prepare into ${target}: it exists and is not a directory.`);
+/** Throws SafetyError if `target` overlaps a protected path or the source, or exists and is not empty. */
+export async function assertSafePrepareTarget(target: string, protectedPaths: string[], source?: string): Promise<void> {
+  const real = await resolvePath(target, process.cwd());
+  const guarded = source ? [...protectedPaths, await resolvePath(source, process.cwd())] : protectedPaths;
+  for (const p of guarded) {
+    if (overlaps(real, p)) {
+      throw new SafetyError(`refusing to prepare into ${real}: it is, contains or lies inside ${p}.`);
     }
-  } catch (err) {
-    if (err instanceof SafetyError) throw err;
-    // does not exist — fine
   }
+  let s;
+  try {
+    s = await stat(real);
+  } catch {
+    return; // does not exist — fine
+  }
+  if (!s.isDirectory()) throw new SafetyError(`refusing to prepare into ${target}: it exists and is not a directory.`);
+  if ((await readdir(real)).length > 0) throw new SafetyError(`refusing to prepare into ${target}: the directory is not empty.`);
 }

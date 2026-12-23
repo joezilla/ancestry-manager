@@ -325,8 +325,7 @@ export function registerAllTools(
     inputSchema: buildWriteInputSchema(op.argsSchema),
   }));
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [
+  const tools = [
       ...READ_TOOL_DEFS,
       ...writeTools,
       ...STAGING_TOOL_DEFS,
@@ -351,8 +350,12 @@ export function registerAllTools(
       },
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
-    ],
-  }));
+  ];
+  // Story 25.1 — per-tool spans use only published names, so a client can't
+  // grow the stats with arbitrary tool names.
+  const knownToolNames = new Set(tools.map((t) => t.name));
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params.name;
@@ -387,7 +390,7 @@ export function registerAllTools(
     } finally {
       if (perfOn) {
         const duration = performance.now() - toolStart;
-        recordSpan(`mcp.tool.${name}`, duration);
+        recordSpan(`mcp.tool.${knownToolNames.has(name) ? name : 'unknown'}`, duration);
         ctx.logger.info(
           { msg: 'mcp_tool', tool: name, request_id: requestId, duration_ms: Math.round(duration), ok: toolOk },
           'mcp_tool',

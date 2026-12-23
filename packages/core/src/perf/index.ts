@@ -111,11 +111,34 @@ export function countEvent(name: string, labels?: PerfLabels, n = 1): void {
   emitPerf(labels ? { kind: 'count', name, n, labels } : { kind: 'count', name, n });
 }
 
+const FINGERPRINT_PREFIX = 100;
+
 /**
- * SQL fingerprint: whitespace collapsed, trimmed, at most 80 characters.
- * Built from the statement text only — bound values never reach it.
+ * SQL fingerprint, built from the statement text only (bound values never
+ * reach it):
+ * - string and numeric literals are replaced with `?`, so a value inlined
+ *   into the SQL text (e.g. a literal LIMIT) neither leaks nor multiplies
+ *   the number of distinct fingerprints;
+ * - whitespace is collapsed;
+ * - text longer than 100 characters is cut and given a short hash of the
+ *   full normalized text, so statements sharing a long prefix stay apart.
  */
 export function sqlFingerprint(sql: string): string {
-  const collapsed = sql.replace(/\s+/g, ' ').trim();
-  return collapsed.length > 80 ? collapsed.slice(0, 80) : collapsed;
+  const normalized = sql
+    .replace(/'(?:[^']|'')*'/g, '?')
+    .replace(/\b\d+(?:\.\d+)?\b/g, '?')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (normalized.length <= FINGERPRINT_PREFIX) return normalized;
+  return `${normalized.slice(0, FINGERPRINT_PREFIX)}…#${fnv1a(normalized)}`;
+}
+
+/** 32-bit FNV-1a as 8 hex chars — a short, stable, non-cryptographic hash. */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }

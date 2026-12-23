@@ -34,10 +34,16 @@ export interface ScenarioResult {
   name: string;
   description: string;
   duration_ms: number;
-  /** Client-measured latency per reader endpoint (person_page, tree, search, stats, quality). */
+  /** Client-measured latency per reader endpoint (person_page, tree, search, stats, quality). Successful calls only. */
   reads: Record<string, LatencySummary>;
+  /** Raw client latencies (ms, 0.1 ms resolution) behind `reads`, so percentiles can be recomputed. */
+  reads_raw_ms: Record<string, number[]>;
+  /** Failed reads by Problem Details `type` (or `timeout` / error class). */
+  read_errors_by_type: Record<string, number>;
   /** Client-measured latency per MCP tool. */
   mcp: Record<string, LatencySummary>;
+  /** Raw client latencies (ms) behind `mcp`. */
+  mcp_raw_ms: Record<string, number[]>;
   mcp_over_10s: number;
   mcp_over_30s: number;
   mcp_timeouts: number;
@@ -115,12 +121,16 @@ export interface Nfr30Check {
 }
 
 export function checkNfr30(s: ScenarioResult): Nfr30Check {
-  const p95 = (k: string): number | null => (s.reads[k] && s.reads[k].count > 0 ? s.reads[k].p95_ms : null);
-  const lt = (v: number | null, max: number): boolean | null => (v === null ? null : v < max);
+  // Any failed request fails the endpoint: fast errors must never turn into a PASS.
+  const verdict = (k: string, max: number): boolean | null => {
+    const r = s.reads[k];
+    if (!r || (r.count === 0 && r.errors === 0)) return null;
+    return r.errors === 0 && r.p95_ms < max;
+  };
   return {
-    person_page_p95: lt(p95('person_page'), NFR30.person_page_p95_ms),
-    tree_p95: lt(p95('tree'), NFR30.tree_p95_ms),
-    search_p95: lt(p95('search'), NFR30.search_p95_ms),
+    person_page_p95: verdict('person_page', NFR30.person_page_p95_ms),
+    tree_p95: verdict('tree', NFR30.tree_p95_ms),
+    search_p95: verdict('search', NFR30.search_p95_ms),
     zero_mcp_timeouts: s.mcp_timeouts === 0,
     loop_delay_p99: s.server.loop.delay_ms.p99 < NFR30.loop_delay_p99_ms,
   };
@@ -132,7 +142,14 @@ function latencyTable(rows: Record<string, LatencySummary>, target?: Record<stri
   const lines = ['| endpoint | n | errors | p50 ms | p95 ms | p99 ms | max ms | NFR30 |', '|---|---:|---:|---:|---:|---:|---:|---|'];
   for (const [k, v] of Object.entries(rows)) {
     const t = target?.[k];
-    const verdict = t === undefined || v.count === 0 ? '' : v.p95_ms < t ? `PASS (<${t})` : `FAIL (≥${t})`;
+    const verdict =
+      t === undefined || (v.count === 0 && v.errors === 0)
+        ? ''
+        : v.errors > 0
+          ? `FAIL (${v.errors} errors)`
+          : v.p95_ms < t
+            ? `PASS (<${t})`
+            : `FAIL (≥${t})`;
     lines.push(`| ${k} | ${v.count} | ${v.errors} | ${v.p50_ms} | ${v.p95_ms} | ${v.p99_ms} | ${v.max_ms} | ${verdict} |`);
   }
   return lines.join('\n');
@@ -152,6 +169,22 @@ function histTable(rows: Array<[string, ServerHistogram]>, label: string): strin
   return lines.join('\n');
 }
 
+/** Counters AC 9(d) requires in every scenario, shown even when zero. */
+export const REQUIRED_COUNTERS = ['git.lock_conflict', 'tx.rollback_reset', 'live.changed_events', 'tx.replayed'] as const;
+
+export function counterLines(counters: Record<string, number>): string[] {
+  const lines: string[] = [];
+  for (const name of REQUIRED_COUNTERS) {
+    const matching = Object.entries(counters).filter(([k]) => k === name || k.startsWith(`${name}{`));
+    if (matching.length === 0) lines.push(`- \`${name}\`: 0`);
+    else for (const [k, v] of matching) lines.push(`- \`${k}\`: ${v}`);
+  }
+  for (const [k, v] of Object.entries(counters)) {
+    if (!REQUIRED_COUNTERS.some((n) => k === n || k.startsWith(`${n}{`))) lines.push(`- \`${k}\`: ${v}`);
+  }
+  return lines;
+}
+
 const READ_TARGETS: Record<string, number> = {
   person_page: NFR30.person_page_p95_ms,
   tree: NFR30.tree_p95_ms,
@@ -164,6 +197,7 @@ export function hypothesisEvidence(s: ScenarioResult): Record<'H1' | 'H2' | 'H3'
   const fmt = (h: ServerHistogram | undefined): string =>
     h ? `n=${h.count}, p50 ${h.p50_ms} ms, p95 ${h.p95_ms} ms, p99 ${h.p99_ms} ms, max ${h.max_ms} ms, total ${h.total_ms} ms` : 'not observed';
   const topSql = topBy(s.server.sql, 'total_ms', 1)[0];
+  const slowSql = Object.entries(s.server.sql).filter(([, v]) => v.max_ms >= 20);
   const counters = s.server.counters;
   const resets = Object.entries(counters)
     .filter(([k]) => k.startsWith('tx.rollback_reset'))
@@ -177,9 +211,12 @@ export function hypothesisEvidence(s: ScenarioResult): Record<'H1' | 'H2' | 'H3'
       ? `${r2((mcpBuild.total_ms / (mcpHandle.total_ms + mcpBuild.total_ms)) * 100)}% of /mcp time`
       : 'n/a';
   return {
-    H1: `loop delay p99 ${s.server.loop.delay_ms.p99} ms (max ${s.server.loop.delay_ms.max} ms), ELU ${s.server.loop.elu}; tx.index ${fmt(span('tx.index'))}; top SQL by total: ${topSql ? `\`${topSql[0]}\` ${topSql[1].total_ms} ms over ${topSql[1].count}` : 'none'}`,
+    H1: `loop delay p99 ${s.server.loop.delay_ms.p99} ms (max ${s.server.loop.delay_ms.max} ms), ELU ${s.server.loop.elu}; tx.index ${fmt(span('tx.index'))}; top SQL by total: ${topSql ? `\`${topSql[0]}\` ${topSql[1].total_ms} ms over ${topSql[1].count}` : 'none'}; statements with max ≥ 20 ms: ${slowSql.length ? slowSql.map(([k, v]) => `\`${k.slice(0, 40)}…\` ${v.max_ms} ms`).join(', ') : 'none'}`,
     H2: `git.commit ${fmt(span('git.commit'))}; git.add ${fmt(span('git.add'))}; tx.git ${fmt(span('tx.git'))}`,
-    H3: `git.lock_conflict=${counters['git.lock_conflict'] ?? 0}; ${resets || 'tx.rollback_reset=0'}; MCP errors by type: ${JSON.stringify(s.mcp_errors_by_type)}`,
+    H3: `git.lock_conflict=${counters['git.lock_conflict'] ?? 0}; ${resets || 'tx.rollback_reset=0'}; failed transactions: ${Object.entries(s.server.spans)
+      .filter(([k]) => k.startsWith('tx.failed'))
+      .map(([k, v]) => `${k}=${v.count}`)
+      .join(', ') || 'none'}; staging.flush ${fmt(span('staging.flush'))}; MCP errors by type: ${JSON.stringify(s.mcp_errors_by_type)}`,
     H4: `live.changed_events=${counters['live.changed_events'] ?? 0} for ${writes} accepted writes (+ approvals)`,
     H5: `mcp.build_server ${fmt(mcpBuild)}; mcp.handle ${fmt(mcpHandle)}; build share ${buildShare}`,
   };
@@ -200,6 +237,14 @@ export function buildMarkdown(result: BaselineResult): string {
   out.push(`- Data repo (sandbox clone): ${d.tracked_files} tracked files, ${d.commits} commits, attachments ${d.skip_attachments ? 'skipped (sparse checkout)' : 'checked out'}`);
   out.push(`- Index rebuild from scratch: ${r2(d.index_rebuild_ms / 1000)} s for ${d.indexed} entities; staging index rebuild ${r2(d.staging_rebuild_ms / 1000)} s`);
   out.push(`- Load: ${st.writes} writes, ${st.readers} concurrent readers, idle phase ${st.idle_seconds} s, batch chunk size ${st.batch_chunk_size}, MCP client timeout ${st.mcp_timeout_ms} ms`);
+  out.push('');
+  out.push('## Method notes');
+  out.push('');
+  out.push('- **Readers are closed-loop:** each reader sends its next request as soon as the last one returns, with no think time. The event loop is therefore close to fully busy (utilization ≈ 1) even in S0, and loop delay partly reflects queueing between readers. Treat it as a stress figure, not as what a single person in a browser sees.');
+  out.push('- **Loop delay** is reported net of the monitor\'s 10 ms sampling interval (an idle loop reads ~0 ms).');
+  out.push('- **Client latencies** count successful requests only; failures are listed per endpoint and fail the NFR30 verdict.');
+  out.push('- **Scenario boundaries:** the stats are reset only after the server has gone quiet, but server work from a client-side timeout can still run on into the next scenario.');
+  out.push('- **Samples:** people and sources are a shuffled sample from the sandbox. The tree read sends 20 person ids per request, as the tree explorer does when it expands. Tree reads benefit from the server\'s per-person cache once warm.');
   out.push('');
   out.push('## NFR30 summary');
   out.push('');
@@ -246,8 +291,11 @@ export function buildMarkdown(result: BaselineResult): string {
     out.push('');
     out.push('### Counters');
     out.push('');
-    const counters = Object.entries(s.server.counters);
-    out.push(counters.length ? counters.map(([k, v]) => `- \`${k}\`: ${v}`).join('\n') : '- none');
+    out.push(counterLines(s.server.counters).join('\n'));
+    if (Object.keys(s.read_errors_by_type).length > 0) {
+      out.push('');
+      out.push(`Reader errors by type: \`${JSON.stringify(s.read_errors_by_type)}\``);
+    }
     out.push('');
     out.push('### Evidence per hypothesis');
     out.push('');

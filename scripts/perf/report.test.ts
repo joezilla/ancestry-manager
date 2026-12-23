@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildMarkdown, checkNfr30, percentile, summarize, type BaselineResult, type ScenarioResult } from './report.js';
+import {
+  buildMarkdown,
+  checkNfr30,
+  counterLines,
+  percentile,
+  summarize,
+  type BaselineResult,
+  type ScenarioResult,
+} from './report.js';
 
 function scenario(overrides: Partial<ScenarioResult> = {}): ScenarioResult {
   return {
@@ -11,7 +19,10 @@ function scenario(overrides: Partial<ScenarioResult> = {}): ScenarioResult {
       tree: summarize([500, 900, 1500]),
       search: summarize([]),
     },
+    reads_raw_ms: { person_page: [100, 200, 250, 290] },
+    read_errors_by_type: {},
     mcp: { create_note: summarize([30, 40], 1) },
+    mcp_raw_ms: { create_note: [30, 40] },
     mcp_over_10s: 0,
     mcp_over_30s: 0,
     mcp_timeouts: 0,
@@ -57,6 +68,22 @@ describe('load-test report maths (Story 25.1)', () => {
     expect(c.loop_delay_p99).toBe(false);
   });
 
+  it('fails an endpoint that had errors, however fast its successes were', () => {
+    const s = scenario({ reads: { person_page: summarize([10, 20], 3) } });
+    expect(checkNfr30(s).person_page_p95).toBe(false);
+  });
+
+  it('always lists the required counters, zeros included', () => {
+    const lines = counterLines({ 'tx.rollback_reset{reason=git}': 2, 'perf.invalid_duration': 1 });
+    expect(lines).toEqual([
+      '- `git.lock_conflict`: 0',
+      '- `tx.rollback_reset{reason=git}`: 2',
+      '- `live.changed_events`: 0',
+      '- `tx.replayed`: 0',
+      '- `perf.invalid_duration`: 1',
+    ]);
+  });
+
   it('renders the Markdown report with every required section', () => {
     const result: BaselineResult = {
       created_at: '2026-12-23T12:00:00.000Z',
@@ -76,6 +103,7 @@ describe('load-test report maths (Story 25.1)', () => {
       '### Top SQL statements by total time',
       '### Counters',
       '### Evidence per hypothesis',
+      '## Method notes',
       '## Findings',
       '## Recommendation',
     ]) {
@@ -83,6 +111,8 @@ describe('load-test report maths (Story 25.1)', () => {
     }
     expect(md).toContain('FAIL (≥1000)');
     expect(md).toContain('`tx.rollback_reset{reason=git}`: 1');
+    expect(md).toContain('`tx.replayed`: 0');
+    expect(md).toContain('statements with max ≥ 20 ms: none');
     expect(md).toContain('**H4:** live.changed_events=2');
   });
 });

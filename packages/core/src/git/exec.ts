@@ -35,7 +35,9 @@ export async function git(cwd: string, args: string[]): Promise<string> {
     const e = err as { stderr?: string; message?: string; code?: number };
     if (perfOn) {
       recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start, { outcome: 'error' });
-      if (isLockConflict(`${e.stderr ?? ''}\n${e.message ?? ''}`)) countEvent('git.lock_conflict');
+      // stderr only: e.message holds the whole command line (commit messages,
+      // paths), which could match by accident.
+      if (isLockConflict(e.stderr ?? '')) countEvent('git.lock_conflict');
     }
     const stderr = e.stderr ? `\n${e.stderr}` : '';
     throw new Error(
@@ -45,16 +47,19 @@ export async function git(cwd: string, args: string[]): Promise<string> {
 }
 
 /**
- * The git subcommand for timing labels: the first argument after any
- * leading `-c key=value` pairs (as `gitCommit` passes for identity).
+ * The git subcommand for timing labels: the first argument after any leading
+ * global options (`-c key=value` and `-C dir` take a value; `--no-pager`,
+ * `--git-dir=…` and the like don't).
  */
 export function gitSubcommand(args: readonly string[]): string {
   let i = 0;
-  while (i < args.length && args[i] === '-c') i += 2;
+  while (i < args.length && (args[i] ?? '').startsWith('-')) {
+    i += args[i] === '-c' || args[i] === '-C' ? 2 : 1;
+  }
   return args[i] ?? 'unknown';
 }
 
 /** True when git failed because another git process holds a lock. */
 export function isLockConflict(output: string): boolean {
-  return /index\.lock|Another git process seems to be running|Unable to create '.*\.lock'/.test(output);
+  return /index\.lock|Another git process seems to be running|Unable to create '.*\.lock'|cannot lock ref/.test(output);
 }

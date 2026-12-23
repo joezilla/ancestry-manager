@@ -8,14 +8,17 @@
  * - Local `git clone` (objects hardlinked, fast, no network).
  * - `--skip-attachments`: sparse checkout without `attachments/`.
  * - Builds the SQLite index (entities + staging) and records how long it took.
+ * - Removes the `origin` remote (it would point at the real repo).
  * - Writes the `.ancestry-perf-sandbox` marker (git-excluded) that
  *   `perf:baseline` requires.
+ * - Removes the half-made sandbox if any step fails, so a retry can start clean.
  */
 import { execFile } from 'node:child_process';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { IndexDatabase, indexDatabasePath, rebuild as rebuildStaging, rebuildIndex } from '@ancestry-manager/core';
 import {
@@ -47,17 +50,32 @@ const say = (msg: string): void => {
 export async function prepareSandbox(opts: { from: string; to: string; skipAttachments: boolean }): Promise<SandboxMarker> {
   const from = path.resolve(expandHome(opts.from));
   const to = path.resolve(expandHome(opts.to));
-  await assertSafePrepareTarget(to, await protectedRepoPaths(APP_ROOT, process.env));
+  await assertSafePrepareTarget(to, await protectedRepoPaths(APP_ROOT, process.env), from);
   await mkdir(path.dirname(to), { recursive: true });
+  try {
+    return await buildSandbox(from, to, opts.skipAttachments);
+  } catch (err) {
+    // The target was empty or absent (checked above), so removing it only
+    // removes what this run created.
+    await rm(to, { recursive: true, force: true });
+    throw err;
+  }
+}
 
-  say(`cloning ${from} → ${to}${opts.skipAttachments ? ' (without attachments/)' : ''}`);
+async function buildSandbox(from: string, to: string, skipAttachments: boolean): Promise<SandboxMarker> {
+  say(`cloning ${from} → ${to}${skipAttachments ? ' (without attachments/)' : ''}`);
   await execFileAsync('git', ['clone', '--local', '--no-checkout', from, to], { maxBuffer: 1024 * 1024 * 50 });
-  if (opts.skipAttachments) {
+  // The clone's origin is the real data repo: remove it so nothing in the
+  // sandbox can ever push or fetch back into it.
+  await git(to, ['remote', 'remove', 'origin']);
+  if (skipAttachments) {
+    // `--no-cone` needs git ≥ 2.35.
     await git(to, ['sparse-checkout', 'set', '--no-cone', '/*', '!/attachments/']);
   }
   const branch = await git(from, ['rev-parse', '--abbrev-ref', 'HEAD']);
   await git(to, ['checkout', branch]);
   // Keep the marker and app state out of `git status` in the sandbox.
+  await mkdir(path.join(to, '.git', 'info'), { recursive: true });
   await appendFile(path.join(to, '.git', 'info', 'exclude'), `\n${SANDBOX_MARKER}\n.ancestry-manager-state/\n`);
 
   say('building the SQLite index (entities)…');
@@ -75,7 +93,7 @@ export async function prepareSandbox(opts: { from: string; to: string; skipAttac
   const marker: SandboxMarker = {
     source: from,
     created_at: new Date().toISOString(),
-    skip_attachments: opts.skipAttachments,
+    skip_attachments: skipAttachments,
     index_rebuild_ms: Math.round(indexMs),
     indexed: built.indexed,
     index_errors: built.errors.length,
@@ -102,6 +120,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   void main();
 }

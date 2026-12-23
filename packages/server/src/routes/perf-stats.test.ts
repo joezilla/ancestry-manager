@@ -110,7 +110,10 @@ describe('perf stats routes (Story 25.1)', () => {
     // Privacy: no entity content in the stats.
     expect(JSON.stringify(snap)).not.toContain('Perf, Test');
 
-    const reset = await r.app.inject({ method: 'POST', url: '/api/perf_reset' });
+    // A cross-site "simple" POST (no JSON content type) is refused.
+    const plain = await r.app.inject({ method: 'POST', url: '/api/perf_reset', headers: { 'content-type': 'text/plain' }, payload: 'x' });
+    expect(plain.statusCode).toBe(415);
+    const reset = await r.app.inject({ method: 'POST', url: '/api/perf_reset', headers: { 'content-type': 'application/json' }, payload: {} });
     expect(reset.statusCode).toBe(200);
     const after = (await r.app.inject({ method: 'GET', url: '/api/perf_stats' })).json() as PerfSnapshot;
     expect(after.spans['tx.total']).toBeUndefined();

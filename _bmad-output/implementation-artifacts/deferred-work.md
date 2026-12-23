@@ -545,3 +545,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **AbortController + `submitting` state interplay during `reset()`** — Race-window concerns where `reset()` nulls `abortControllerRef.current` while a previous controller may still be propagating abort, or focal-person changes mid-pipeline. Narrow edges; full modal-lifecycle audit better as a dedicated cleanup pass.
 - **No CSP / data-URL sandbox on `<img src={dataUrl}>`** — The img-only `<input accept>` and `KIND_RULES.img.mimes` don't include SVG, so data URLs are safe image bytes. Defense-in-depth belongs at the CSP layer, not the modal.
 - **Test coupling to user-facing copy and vendor MIMEs** — Tests assert on `KIND_LABEL[doc]` ('PDF / document') and on third-party tokens (`text/vnd.familysearch.gedcom`). Any copy/MIME refinement breaks tests. Acceptable while Epic 13 is the source of truth for both.
+
+## Deferred from: code review of 25-1-measure-first-instrumentation-and-load-baseline (2026-12-23)
+
+- The loopback-only guard on `/api/perf_stats` and `/api/perf_reset` (`isLoopbackIp(request.ip)`) can be bypassed by a local reverse proxy (tailscale serve, cloudflared, nginx), because every client then appears as 127.0.0.1. Reason for deferring: Epic 27 (identity and access) replaces loopback trust with real auth across all routes.

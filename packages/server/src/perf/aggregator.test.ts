@@ -70,6 +70,8 @@ describe('PerfAggregator (Story 25.1)', () => {
     expect(snap.counters).toEqual({ 'live.changed_events': 3, 'tx.rollback_reset{reason=git}': 1 });
     expect(snap.sql['SELECT 1']).toMatchObject({ count: 2, total_rows: 4 });
     expect(snap.loop.delay_ms).toHaveProperty('p99');
+    // Loop delay excludes the 10 ms sampling interval, so it is never negative.
+    expect(snap.loop.delay_ms.p50).toBeGreaterThanOrEqual(0);
     expect(typeof snap.since).toBe('string');
     const slow = lines.filter((l) => l.msg === 'perf_slow_sql');
     expect(slow).toHaveLength(1);
@@ -80,6 +82,20 @@ describe('PerfAggregator (Story 25.1)', () => {
     expect(after.spans).toEqual({});
     expect(after.counters).toEqual({});
     expect(after.sql).toEqual({});
+  });
+
+  it('counts invalid durations instead of recording them', () => {
+    setPerfEnabledForTests(true);
+    const { logger } = captureLogger();
+    agg = new PerfAggregator({ logger });
+    agg.handle({ kind: 'span', name: 'x', duration_ms: Number.NaN });
+    agg.handle({ kind: 'span', name: 'x', duration_ms: -5 });
+    agg.handle({ kind: 'sql', fingerprint: 'SELECT 1', duration_ms: Number.POSITIVE_INFINITY });
+    agg.recordSpan('x', 4);
+    const snap = agg.snapshot();
+    expect(snap.counters['perf.invalid_duration']).toBe(3);
+    expect(snap.spans.x?.count).toBe(1);
+    expect(snap.sql).toEqual({});
   });
 
   it('stops listening after stop()', () => {

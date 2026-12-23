@@ -1,4 +1,5 @@
 import { gitAdd } from '../git/commit.js';
+import { timeSpan } from '../perf/index.js';
 import { git } from '../git/exec.js';
 import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buffer.js';
 
@@ -57,7 +58,9 @@ export async function flushBatchCommits(
   const prev = inFlight.get(batchId) ?? Promise.resolve();
   const next = prev
     .catch(() => undefined)
-    .then(() => doFlush(opts, batchId));
+    // Story 25.1 — one span per chunk flush (git add + commit), which the
+    // per-transaction `tx.git` span cannot show for batched writes.
+    .then(() => timeSpan('staging.flush', () => doFlush(opts, batchId)));
   inFlight.set(batchId, next);
   try {
     return await next;

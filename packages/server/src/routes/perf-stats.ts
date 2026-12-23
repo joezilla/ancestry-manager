@@ -54,6 +54,23 @@ export function registerPerfRoutes(app: FastifyInstance, perf: PerfAggregator | 
 
   app.post('/api/perf_reset', async (request, reply) => {
     if (!guard(request, reply) || !perf) return reply;
+    // Require JSON: a cross-site "simple" POST (text/plain, form) from a page
+    // in the developer's browser can't send it without a CORS preflight.
+    if (!(request.headers['content-type'] ?? '').startsWith('application/json')) {
+      reply
+        .code(415)
+        .type('application/problem+json')
+        .send(
+          problem({
+            type: ERROR_TYPES.validation,
+            title: 'Unsupported Media Type',
+            status: 415,
+            detail: 'perf_reset requires content-type: application/json.',
+            requestId: request.requestId,
+          }),
+        );
+      return reply;
+    }
     perf.reset();
     return reply.send({ ok: true, since: perf.snapshot().since });
   });

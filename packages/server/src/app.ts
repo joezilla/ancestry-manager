@@ -135,7 +135,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // Story 25.1 — perf mode (ANCESTRY_PERF=1): aggregate core's timing events,
   // monitor the event loop, and serve /api/perf_stats (404 when off).
   const perf = perfEnabled() ? new PerfAggregator({ logger: ctx.logger }) : null;
-  perf?.start();
+  if (perf) {
+    perf.start();
+    // Registered right away so a later failure in buildApp still stops it.
+    app.addHook('onClose', async () => {
+      perf.stop();
+    });
+  }
   registerPerfRoutes(app, perf);
 
   if (mcpSettings) {
@@ -154,7 +160,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const detachLiveEvents = attachLiveEvents(ctx);
   app.addHook('onClose', async () => {
     detachLiveEvents();
-    perf?.stop();
   });
 
   return app;

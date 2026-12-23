@@ -24,7 +24,7 @@ import { buildMcpServer } from '../mcp.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { MCP_HTTP_BODY_LIMIT } from '../mcp-tools/limits.js';
-import { recordSpan } from '@ancestry-manager/core';
+import { perfEnabled, recordSpan } from '@ancestry-manager/core';
 
 export const MCP_HTTP_PATH = '/mcp';
 
@@ -77,7 +77,9 @@ export function registerMcpHttpRoute(
       const start = performance.now();
       const server = await buildMcpServer({ ctx, registry });
       // Story 25.1 — how much of each call is spent building the per-request
-      // MCP server (stateless transport) versus handling the request.
+      // MCP server (stateless transport) versus handling the request. Perf
+      // mode only: outside it the log line is unchanged.
+      const perfOn = perfEnabled();
       const buildMs = performance.now() - start;
       recordSpan('mcp.build_server', buildMs);
       // No sessionIdGenerator = stateless (no Mcp-Session-Id), see the header comment.
@@ -87,12 +89,13 @@ export function registerMcpHttpRoute(
         void transport.close();
         void server.close();
       });
+      const handleStart = performance.now();
+      let handleOutcome = 'error';
       try {
-        const handleStart = performance.now();
         await server.connect(transport);
         await transport.handleRequest(request.raw, reply.raw, request.body);
+        handleOutcome = 'ok';
         const handleMs = performance.now() - handleStart;
-        recordSpan('mcp.handle', handleMs);
         const body = request.body as { method?: unknown; params?: { name?: unknown } } | undefined;
         request.log.info(
           {
@@ -102,8 +105,7 @@ export function registerMcpHttpRoute(
             tool: typeof body?.params?.name === 'string' ? body.params.name : undefined,
             status: reply.raw.statusCode,
             duration_ms: Math.round(performance.now() - start),
-            build_ms: Math.round(buildMs * 100) / 100,
-            handle_ms: Math.round(handleMs),
+            ...(perfOn ? { build_ms: Math.round(buildMs * 100) / 100, handle_ms: Math.round(handleMs) } : {}),
           },
           'mcp_http',
         );
@@ -113,6 +115,9 @@ export function registerMcpHttpRoute(
           reply.raw.writeHead(500, { 'content-type': 'application/json' });
           reply.raw.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null }));
         }
+      } finally {
+        // Failed or aborted calls are timed too (label distinguishes them).
+        recordSpan('mcp.handle', performance.now() - handleStart, handleOutcome === 'ok' ? undefined : { outcome: handleOutcome });
       }
     },
   });

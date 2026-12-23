@@ -33,8 +33,10 @@ export async function registerLoggingPlugin(app: FastifyInstance): Promise<void>
         method: request.method,
         url: request.url,
         // Story 25.1 — the route template (e.g. /api/photos/:id) so timings
-        // aggregate per endpoint; falls back to the path without its query.
-        route: request.routeOptions.url ?? request.url.split('?')[0],
+        // aggregate per endpoint.
+        // Unmatched paths (404s, scanners) share one value instead of
+        // putting arbitrary paths into the field.
+        route: request.routeOptions?.url ?? '<not_found>',
         status: reply.statusCode,
         duration_ms: reply.elapsedTime,
         request_id: request.requestId,

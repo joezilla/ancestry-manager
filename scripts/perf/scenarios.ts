@@ -50,6 +50,30 @@ export class Recorder {
   }
 }
 
+/** Per-request timeout for reader HTTP calls (a hung server must not hang the scenario). */
+export const READ_TIMEOUT_MS = 30_000;
+const ERROR_BACKOFF_MS = 200;
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Deterministic shuffle (mulberry32) so runs are comparable. */
+export function shuffled<T>(arr: readonly T[], seed = 25_1): T[] {
+  let a = seed >>> 0;
+  const rand = (): number => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
 const pick = <T>(arr: readonly T[], i: number): T => {
   const v = arr[i % arr.length];
   if (v === undefined) throw new Error('empty sample');
@@ -57,7 +81,7 @@ const pick = <T>(arr: readonly T[], i: number): T => {
 };
 
 async function getJson(target: Target, path: string): Promise<unknown> {
-  const res = await fetch(`${target.baseUrl}${path}`);
+  const res = await fetch(`${target.baseUrl}${path}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
   if (!res.ok) throw new HttpError(res.status, await res.text());
   return res.json();
 }
@@ -67,6 +91,7 @@ async function postJson(target: Target, path: string, body: unknown): Promise<un
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   if (!res.ok) throw new HttpError(res.status, await res.text());
   return res.json();
@@ -97,11 +122,23 @@ export async function getStats(target: Target): Promise<unknown> {
 }
 
 /** Sample IDs and search terms from the sandbox through the server's own read API. */
-export async function collectSamples(target: Target, max = 300): Promise<Samples> {
+export async function collectSamples(target: Target, max = 2000): Promise<Samples> {
   const rowsOf = (v: unknown): Array<Record<string, unknown>> =>
     (v as { rows?: Array<Record<string, unknown>> }).rows ?? [];
-  const people = rowsOf(await getJson(target, `/api/query?type=person&limit=${max}`));
-  const sources = rowsOf(await getJson(target, `/api/query?type=source&limit=${max}`));
+  // A shuffled sample from a large pool, so readers don't walk the same
+  // first rows (and caches) in a fixed order.
+  // /api/query caps `limit` at 500, so page through with `offset`.
+  const pool = async (type: string): Promise<Array<Record<string, unknown>>> => {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let offset = 0; offset < max; offset += 500) {
+      const page = rowsOf(await getJson(target, `/api/query?type=${type}&limit=${Math.min(500, max - offset)}&offset=${offset}`));
+      rows.push(...page);
+      if (page.length < 500) break;
+    }
+    return rows;
+  };
+  const people = shuffled(await pool('person'));
+  const sources = shuffled(await pool('source'));
   const personIds = people.map((r) => String(r.id)).filter((id) => /^P-/.test(id));
   const sourceIds = sources.map((r) => String(r.id)).filter((id) => /^S-/.test(id));
   const surnames = new Set<string>();
@@ -159,6 +196,7 @@ export async function runReaders(
             getJson(target, `/api/person_gallery?id=${id}`),
           ]);
         } else if (kind === 'tree') {
+          // 20 ids per request, as the tree explorer sends when it expands.
           const ids = Array.from({ length: 20 }, (_, k) => pick(samples.personIds, n * 7 + k));
           await postJson(target, '/api/tree_neighborhood', { ids: [...new Set(ids)] });
         } else if (kind === 'search') {
@@ -171,8 +209,11 @@ export async function runReaders(
         }
         rec.record(kind, performance.now() - start);
       } catch (err) {
-        rec.record(kind, performance.now() - start);
-        rec.error(kind, err instanceof HttpError ? err.problemType : (err as Error).name);
+        // Failures are counted, never mixed into the latency samples.
+        const e = err as Error;
+        const type = err instanceof HttpError ? err.problemType : e.name === 'TimeoutError' ? 'timeout' : e.name;
+        rec.error(kind, type);
+        await sleep(ERROR_BACKOFF_MS);
       }
       i += 1;
     }
@@ -218,9 +259,17 @@ export class McpAgent {
       this.rec.record(tool, ms);
       const content = (res.content as Array<{ type: string; text?: string }> | undefined) ?? [];
       const text = content.find((c) => c.type === 'text')?.text ?? '{}';
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      // Parse separately: a non-JSON result must not be counted twice by the
+      // outer catch, nor turn a success into a "SyntaxError" failure.
+      let parsed: Record<string, unknown> = {};
+      let jsonOk = true;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        jsonOk = false;
+      }
       if (res.isError) {
-        this.rec.error(tool, typeof parsed.type === 'string' ? parsed.type : 'tool_error');
+        this.rec.error(tool, typeof parsed.type === 'string' ? parsed.type : jsonOk ? 'tool_error' : 'tool_error_non_json');
         return null;
       }
       return parsed;
@@ -242,6 +291,9 @@ export class McpAgent {
       _provenance: PROVENANCE,
     });
     const batchId = started && typeof started.batch_id === 'string' ? started.batch_id : null;
+    // Without a batch the writes would go through unbatched and the approval
+    // would silently be skipped — a different scenario. Stop instead.
+    if (!batchId) throw new Error('start_batch failed; the scenario cannot run as designed');
     let accepted = 0;
     for (let i = 0; i < n; i++) {
       const k = offset + i;

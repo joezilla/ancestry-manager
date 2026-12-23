@@ -182,7 +182,14 @@ async function loadSchema(): Promise<string> {
  * `bind()`, …) keeps working because those return the same statement object
  * whose execution methods are patched here.
  *
- * Installed only when perf mode is on, so it costs nothing otherwise.
+ * Installed only when perf mode is on, so it costs nothing otherwise. The
+ * decision is made when the database is opened: turning perf mode on later
+ * does not time statements of an already-open database (nor the statements
+ * prepared by the schema migrations before installation).
+ *
+ * `iterate()` is timed as wall time from the call until the iterator finishes
+ * or is closed — it includes the caller's own work between rows. Nothing in
+ * the app uses `iterate()` today.
  */
 export function installStatementTiming(db: DatabaseType): void {
   const originalPrepare = db.prepare.bind(db);
@@ -261,6 +268,11 @@ function instrumentStatement(stmt: Statement, fingerprint: string): void {
       return: (value?: unknown) => {
         finish();
         return inner.return ? inner.return(value) : { done: true, value };
+      },
+      throw: (error?: unknown) => {
+        finish();
+        if (inner.throw) return inner.throw(error);
+        throw error;
       },
       [Symbol.iterator]() {
         return wrapped;

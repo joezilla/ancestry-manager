@@ -213,6 +213,11 @@ export async function withTransaction<T>(
     recordSpan(name, now - tMark);
     tMark = now;
   };
+  // A failed transaction records its total time as `tx.failed{stage=…}`, so
+  // the slow, contended failures are not missing from the numbers.
+  const failed = (stage: string): void => {
+    if (perfOn) recordSpan('tx.failed', performance.now() - tStart, { stage });
+  };
 
   // Idempotency check
   const existing = getProcessedRequest(index, meta.requestId);
@@ -292,6 +297,7 @@ export async function withTransaction<T>(
     userResult = await runWithPendingOverlay(dataRepoRoot, async () => fn(ctx));
   } catch (err) {
     const e = err as Error;
+    failed('user_fn');
     return { ok: false, errors: [{ path: '/', message: e.message }] };
   }
   phase('tx.user_fn');
@@ -319,6 +325,7 @@ export async function withTransaction<T>(
     if (err) validationErrors.push({ path: rel, message: err });
   }
   if (validationErrors.length > 0) {
+    failed('validate');
     return { ok: false, errors: validationErrors };
   }
   phase('tx.validate');
@@ -355,6 +362,7 @@ export async function withTransaction<T>(
       // tolerate — initial commits may have no HEAD to reset to
     }
     const e = err as Error;
+    failed('fs_write');
     return { ok: false, errors: [{ path: '/', message: `file I/O failed: ${e.message}` }] };
   }
   phase('tx.fs_write');
@@ -411,6 +419,7 @@ export async function withTransaction<T>(
       /* tolerate */
     }
     const e = err as Error;
+    failed('index');
     return { ok: false, errors: [{ path: '/', message: `index update failed: ${e.message}` }] };
   }
   phase('tx.index');
@@ -447,6 +456,7 @@ export async function withTransaction<T>(
         /* tolerate */
       }
       const e = err as Error;
+      failed('git');
       return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
     }
     phase('tx.git');

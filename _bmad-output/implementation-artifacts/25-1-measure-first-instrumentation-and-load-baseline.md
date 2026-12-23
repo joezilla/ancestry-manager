@@ -1,6 +1,6 @@
 # Story 25.1: Measure first — instrumentation and load baseline
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 is fast-tracked (Sprint Change Proposal 2026-12-22 §4.1; sprint plan S1). -->
 
@@ -70,7 +70,8 @@ The user reports that while an agent writes in bulk over MCP, **pages hang for s
      - Builds the SQLite index (reuse core's existing rebuild; **time it and record the duration**).
    - `pnpm --filter @ancestry-manager/scripts perf:baseline --sandbox <dir> [--writes 200] [--readers 4] [--out <dir>]`
      - **Safety:** refuses (exit code 2, clear message) unless the marker exists, and refuses if the sandbox's realpath equals the realpath of `ANCESTRY_DATA_REPO_ROOT` or of `data_repo_root` in `.ancestry-manager.toml`. **It never writes to the real data repo.**
-     - Starts the built server (`packages/server/dist/index.js`; it fails fast with a hint to run `pnpm build` if the build is missing) as a child process with `ANCESTRY_DATA_REPO_ROOT=<sandbox>`, a free `PORT`, `MCP_TRANSPORT=streamable-http`, a random 48-character `MCP_HTTP_TOKEN`, `ANCESTRY_PERF=1` and `LOG_LEVEL=debug`. Server stderr goes to `<out>/server.log`.
+     - Starts the built server (`packages/server/dist/index.js`; it fails fast with a hint to run `pnpm build` if the build is missing) as a child process with `ANCESTRY_DATA_REPO_ROOT=<sandbox>`, a free `PORT`, `MCP_TRANSPORT=streamable-http`, a random 48-character `MCP_HTTP_TOKEN`, `ANCESTRY_PERF=1` and `LOG_LEVEL=info`.
+     - **Amended 2026-12-23 (code review decision 1):** the full server stderr goes to `<sandbox>/.ancestry-manager-state/perf-server-<stamp>.log`, deleted with the sandbox, because its request lines carry URLs with search terms and IDs. A redacted extract goes to `<out>/25-1-baseline-<stamp>.server-extract.jsonl`: perf, MCP tool and MCP request lines plus errors, with whitelisted fields only (no URLs, no error messages).
      - Drives writes through the real MCP SDK client (`Client` + `StreamableHTTPClientTransport` from `@modelcontextprotocol/sdk`, the same major/minor as the server's `^1.32`).
 8. **The scenarios reproduce the user's experience.** Each scenario resets the stats first (`perf_reset`) and snapshots them afterwards (`perf_stats`).
    - **S0 idle reads (60 s):** readers only.
@@ -99,6 +100,7 @@ The user reports that while an agent writes in bulk over MCP, **pages hang for s
     - All logs go to **stderr** (stdout carries MCP JSON-RPC under the stdio transport).
     - No request or response bodies, SQL parameter values or entity content appear in any log or report.
     - No `console.*` in committed code except the existing bootstrap line. Scripts use the `pino` logger to stderr, or `process.stdout.write` for the final CLI summary only.
+    - **Amended 2026-12-23 (code review decision 2):** CLI progress lines may also use `process.stderr.write`.
     - TypeScript strict, no `any`, snake_case in every JSON/report field.
     - No new runtime dependencies in `core` or `server`. `scripts` may add `@modelcontextprotocol/sdk` (same version range as the server) as a dependency.
 
@@ -132,6 +134,37 @@ The user reports that while an agent writes in bulk over MCP, **pages hang for s
 - [x] **T7 — Verify** (AC 1, 11)
   - [x] `pnpm build && pnpm test` green; `pnpm -r typecheck` and lint clean.
   - [x] Start the server once **without** `ANCESTRY_PERF` and confirm: no `perf_*` logs, `/api/perf_stats` → 404, and `response` lines carry `route`.
+
+### Review Findings
+
+<!-- Code review 2026-12-23 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 2 decision-needed, 21 patch, 1 defer, 1 dismissed. -->
+
+- [x] [Review][Decision] Server log location vs AC 7 — **resolved 2026-12-23: option (a).** Amend AC 7: the full log stays in the sandbox, and a redacted extract (perf_*, mcp_tool, mcp_http lines with `url` removed) goes to `<out>`. Becomes a patch below.
+- [x] [Review][Patch] Write a redacted server-log extract to `<out>` and amend AC 7 accordingly [scripts/perf/baseline.ts, story AC 7]
+- [x] [Review][Decision] Script progress output vs AC 11 — **resolved 2026-12-23: option (a).** Amend AC 11 to allow `process.stderr.write` for CLI progress. Becomes a patch below.
+- [x] [Review][Patch] Amend AC 11: CLI progress may use `process.stderr.write` [story AC 11]
+- [x] [Review][Patch] `stopServer` / `waitForServer` ignore a child killed by a signal (`signalCode`), so the script hangs or silently exits 0 with no report [scripts/perf/baseline.ts:74,88]
+- [x] [Review][Patch] Event-loop delay includes the 10 ms sampling resolution (verified: idle min 10.04 ms). Subtract the resolution, clamped at 0, and regenerate the baseline [packages/server/src/perf/aggregator.ts:loopSummary]
+- [x] [Review][Patch] Report corrections: the H1 text "no SQL reached 20 ms" contradicts the tables (20.14 / 29.54 ms); add the caveat that ELU ≈ 1 comes from closed-loop readers; always list the four required counters, including zeros (AC 9d) [scripts/perf/report.ts, perf/25-1-baseline-*.md]
+- [x] [Review][Patch] The JSON holds summaries, not the raw client latencies AC 9 asks for; reader error types are dropped [scripts/perf/baseline.ts:toSummaries]
+- [x] [Review][Patch] Failed transactions emit no total. Add a `tx.failed{stage}` span; record `mcp.handle` in a `finally`; add a `staging.flush` span around chunk flushes so flush-level git cost is visible [with-transaction.ts, streamable-http.ts, flush-batch-commits.ts]
+- [x] [Review][Patch] `build_ms`/`handle_ms` are logged outside perf mode (AC 1 vs AC 3); `route` falls back to the raw path on 404s. Use the constant `<not_found>` [streamable-http.ts, plugins/logging.ts]
+- [x] [Review][Patch] Reader `fetch` calls have no timeout; failed reads are counted as latency samples and can produce a false NFR30 PASS. Add a backoff after errors [scripts/perf/scenarios.ts:getJson/postJson/runReaders, report.ts:checkNfr30]
+- [x] [Review][Patch] `McpAgent.call` counts a call twice, as a SyntaxError, when the tool result is not JSON [scripts/perf/scenarios.ts:call]
+- [x] [Review][Patch] Safety guard hardening: resolve relative toml/run.sh paths against the app root; expand `$HOME`; make `export` optional; collect every match; check containment in both directions; compare `marker.source` with protected paths; invalid marker → SafetyError (exit 2) [scripts/perf/safety.ts]
+- [x] [Review][Patch] Sandbox: remove the `origin` remote, which points at the real repo; check at runtime that the server opened the sandbox (pid in `server.lock`); `prepare` cleans up after a failure and creates `.git/info` [scripts/perf/prepare.ts, baseline.ts]
+- [x] [Review][Patch] SQL fingerprint: replace literals with `?`; use a longer prefix plus a short hash of the full text so long shared prefixes don't merge [packages/core/src/perf/index.ts:sqlFingerprint]
+- [x] [Review][Patch] The baseline runs the server with `LOG_LEVEL=debug`, which adds logging load to the run being measured. Use `info` [scripts/perf/baseline.ts:spawn]
+- [x] [Review][Patch] Readers cycle through the first 300 people in a fixed order. Sample a shuffled set from a larger pool; document the tree request of 20 IDs [scripts/perf/scenarios.ts:collectSamples]
+- [x] [Review][Patch] `POST /api/perf_reset` can be triggered by a cross-site request. Require `content-type: application/json` [packages/server/src/routes/perf-stats.ts]
+- [x] [Review][Patch] Aggregator: it leaks if `buildApp` throws after `start()`; NaN or negative durations should be dropped and counted; clamp the env intervals [aggregator.ts, app.ts]
+- [x] [Review][Patch] Any tool name a client sends adds a span key with no limit. Record unknown names as `mcp.tool.unknown` [packages/server/src/mcp-tools/register.ts]
+- [x] [Review][Patch] `isLockConflict` should match stderr only and also catch "cannot lock ref"; `gitSubcommand` should skip leading global options [packages/core/src/git/exec.ts]
+- [x] [Review][Patch] Harness robustness: entry-point check via `pathToFileURL`; `numArg` should allow 0; `waitForServer` should fail fast on an unexpected status and time out its fetch; add child/log error listeners and end the log on `close`; abort the scenario if `start_batch` fails [scripts/perf/baseline.ts, prepare.ts, scenarios.ts]
+- [x] [Review][Patch] Statement-timing wrapper: document that `iterate()` measures wall time; add `throw()`; document that perf mode is decided at `open()` [packages/core/src/index-db/database.ts]
+- [x] [Review][Patch] Server work from a timed-out call can carry over into the next scenario's stats. Add a settle wait before `perf_reset` and a caveat in the report [scripts/perf/baseline.ts:runScenario]
+- [x] [Review][Patch] The Dev Agent Record says 27 new tests; the diff has 33 [25-1 story file, Dev Agent Record]
+- [x] [Review][Defer] The loopback-only guard on perf routes can be bypassed by a local reverse proxy (all clients appear as 127.0.0.1) [packages/server/src/routes/perf-stats.ts] — deferred. Belongs with Epic 27 (identity and access), which replaces loopback trust with real auth.
 
 ## Dev Notes
 
@@ -227,19 +260,23 @@ Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (work
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
 - All 11 ACs implemented and verified:
-  - **Tests:** full suite **2815 passed / 3 skipped** (338 files); 27 new tests across `perf.test.ts`, `instrumentation.test.ts`, `statement-timing.test.ts`, `aggregator.test.ts`, `perf-stats.test.ts`, `safety.test.ts`, `report.test.ts`.
+  - **Tests:** full suite **2825 passed / 3 skipped** (339 files) after the review fixes; 43 new tests across `perf.test.ts`, `instrumentation.test.ts`, `statement-timing.test.ts`, `aggregator.test.ts`, `perf-stats.test.ts`, `safety.test.ts`, `report.test.ts`, `redact.test.ts`. (The first version of this record said 27; the correct count before the review fixes was 33.)
   - **Static checks:** `pnpm -r typecheck` exit 0; ESLint clean on every touched file.
   - **Perf mode off (manual check):** `/api/perf_stats` → 404, zero `perf_*` log lines, and `response` lines carry `route` (e.g. `/api/photos/:id`).
-- **Real baseline** (T6): `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.{md,json}`, against a sandbox clone of `jto-ancestry-tree-data` (53,072 files, 13,098 commits, 14,138 entities; index rebuild 8.2 s). The sandbox was deleted afterwards. Key findings:
-  - **H3 confirmed, severe:** two agents at once → 31 git lock conflicts, failed adds/commits, a bulk-approve rollback, `end_batch` 500, and **a `bulk_approve_staged_writes` call that never returned (60 s client timeout)**. Reproduced twice. This is the strongest match for "MCP calls time out".
-  - **H1 refuted** as the main cause on this hardware: loop delay p99 28/62/32 ms (S0/S1/S2). Reads stayed within NFR30 in all scenarios.
-  - **H2 confirmed but contained:** `git add` p50 67 ms and `git commit` p50 95 ms, once per chunk of 10.
+- **Real baseline** (T6; re-run after the code review fixes, replacing the first run): `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-45-11-263Z.{md,json,server-extract.jsonl}`, against a sandbox clone of `jto-ancestry-tree-data` (53,072 files, 13,098 commits, 14,138 entities; index rebuild 8.2 s). The sandbox was deleted afterwards. Key findings:
+  - **H3 confirmed, severe:** two agents at once → 40 git lock conflicts, failed adds/commits, a bulk-approve rollback, `end_batch` 500, and **a `bulk_approve_staged_writes` call that never returned (60 s client timeout); the redacted extract shows no completion line for it**. Reproduced in three runs. This is the strongest match for "MCP calls time out".
+  - **H1 refuted** as the main cause on this hardware: net loop delay p99 17/47/21 ms (S0/S1/S2), within the 50 ms target. Reads stayed within NFR30 in all scenarios. ELU ≈ 1 comes from the closed-loop readers.
+  - **H2 confirmed but contained:** `staging.flush` p50 159 ms per chunk of 10 (`git add` p50 57 ms, `git commit` p50 80 ms).
   - **H4 confirmed:** 204 live events for 200 writes. Browser impact not measured.
-  - **H5 refuted:** MCP server build is 0.28 % of `/mcp` time.
-  - **New H6:** `/api/stats` re-runs `git log` over the full history after every commit (p95 361 ms during writes vs 15 ms idle).
-  - **New H7:** bulk approval of 200 items takes 9.8 s (~49 ms per item).
+  - **H5 refuted:** MCP server build is 0.27 % of `/mcp` time.
+  - **New H6:** `/api/stats` re-runs `git log` over the full history after every commit (p95 301 ms during writes vs 17 ms idle).
+  - **New H7:** bulk approval of 200 items takes 9.3 s (~46 ms per item).
 - **Recommendation** (in the report): first, serialize every git-touching write (promote and rescope 25.4: a mutex, not a worker), commit only the transaction's own paths, and fix the hung approval. Rescope 25.2 to an incremental `/api/stats`, fsmonitor/untrackedCache, and bulk-approval speed. Raise 25.5's priority and add a browser measurement. Defer 25.3 until the baseline is re-run on the VPS/Docker target. NFR30 stands; add a bulk-approval target.
 - Not done here, by design (the story says measure, don't fix): none of the findings above were fixed.
+- **Code review 2026-12-23:** 2 decisions (resolved as amendments to AC 7 and AC 11), 23 patches applied, 1 deferred (proxy bypass of the loopback guard, belongs with Epic 27), 1 dismissed (Findings/Recommendation are written by hand by design, T6).
+  - **Fixes:** loop delay net of the 10 ms resolution; signal-aware server stop; the server must hold the sandbox's lock before any write; `origin` removed from sandboxes; hardened safety guard (relative and `$HOME` paths, nesting, invalid markers → exit 2); fetch timeouts; failed reads kept out of latency and failing NFR30; raw latencies in the JSON; required counters always shown; `tx.failed{stage}` and `staging.flush` spans; `mcp.handle` timed on failure; perf-only MCP log fields; `<not_found>` route; literal-normalized and hashed SQL fingerprints; `perf_reset` requires JSON; unknown tool names → `mcp.tool.unknown`; settle wait between scenarios; redacted log extract.
+  - **Not applied as suggested:** comparing `marker.source` with the protected paths. The source *is* the real repo by design, so the guard instead requires the sandbox to be separate from its source.
+  - **Pre-existing lint findings, out of scope:** `core/src/index-db/upsert.ts:110` (unused disable directive) and `core/src/staging/bulk-approve.test.ts:98` (`import()` type annotation). Neither file is touched by this story.
 
 ### File List
 
@@ -259,8 +296,10 @@ New:
 - `scripts/perf/report.test.ts`
 - `scripts/perf/safety.ts`
 - `scripts/perf/safety.test.ts`
-- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.md`
-- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.json`
+- `scripts/perf/redact.test.ts`
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-45-11-263Z.md`
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-45-11-263Z.json`
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-45-11-263Z.server-extract.jsonl`
 
 Modified:
 - `packages/core/src/index.ts`
@@ -269,6 +308,7 @@ Modified:
 - `packages/core/src/transaction/with-transaction.ts`
 - `packages/core/src/staging/bulk-approve.ts`
 - `packages/core/src/staging/bulk-reject.ts`
+- `packages/core/src/staging/flush-batch-commits.ts`
 - `packages/server/src/app.ts`
 - `packages/server/src/live-events.ts`
 - `packages/server/src/mcp-tools/register.ts`
@@ -278,7 +318,12 @@ Modified:
 - `pnpm-lock.yaml`
 - `_bmad-output/implementation-artifacts/25-1-measure-first-instrumentation-and-load-baseline.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+
+Deleted:
+- `_bmad-output/implementation-artifacts/perf/25-1-baseline-2026-12-23T20-11-41-349Z.{md,json}` (first run, replaced)
 
 ## Change Log
 
 - 2026-12-23: Story 25.1 implemented. Opt-in perf instrumentation (`ANCESTRY_PERF=1`) in core and server, `/api/perf_stats` and `/api/perf_reset`, the `perf:prepare` / `perf:baseline` load test, and the first real baseline with findings and recommendation. Status → review.
+- 2026-12-23: Code review: 23 patches applied, ACs 7 and 11 amended by decision, 1 item deferred to Epic 27. Baseline re-run with the corrected instrumentation. Status → done.
