@@ -78,6 +78,7 @@ describe('load-test report maths (Story 25.1)', () => {
     expect(lines).toEqual([
       '- `git.lock_conflict`: 0',
       '- `tx.rollback_restore{reason=git}`: 2',
+      '- `write_lock.timeout`: 0',
       '- `live.changed_events`: 0',
       '- `tx.replayed`: 0',
       '- `perf.invalid_duration`: 1',

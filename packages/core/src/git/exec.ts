@@ -17,18 +17,25 @@ const execFileAsync = promisify(execFile);
  * @returns The stdout string (with trailing newline trimmed).
  * @throws Error with stderr appended if git exits non-zero.
  */
-export async function git(cwd: string, args: string[]): Promise<string> {
+export async function git(cwd: string, args: string[], opts: { input?: string } = {}): Promise<string> {
   // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).
   const perfOn = perfEnabled();
   const start = perfOn ? performance.now() : 0;
   try {
-    const { stdout } = await execFileAsync('git', args, {
+    const pending = execFileAsync('git', args, {
       cwd,
       // Prevent runaway commands consuming all memory in pathological cases.
       maxBuffer: 1024 * 1024 * 100,
       // Use POSIX line endings on output regardless of platform git config.
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      // Story 25.2 review: GIT_LITERAL_PATHSPECS — paths are always literal
+      // (a file name with `[`, `*` or `?` must never match another file).
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' },
     });
+    // Story 25.2 review: long path lists go through stdin
+    // (`--pathspec-from-file=-`) instead of argv, which has a size limit.
+    if (opts.input !== undefined) pending.child.stdin?.end(opts.input);
+    else pending.child.stdin?.end();
+    const { stdout } = await pending;
     if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start);
     return stdout.replace(/\n$/, '');
   } catch (err) {

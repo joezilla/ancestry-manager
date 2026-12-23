@@ -393,6 +393,13 @@ export async function main(): Promise<void> {
       ),
     );
 
+    // Story 25.2 review: record (not just eyeball) whether every write ended
+    // up committed. The server is quiet after settle().
+    await settle(target);
+    const porcelain = (await execFileAsync('git', ['status', '--porcelain'], { cwd: sandbox })).stdout
+      .split('\n')
+      .filter((l) => l.trim() && !l.includes('.ancestry-perf-sandbox')).length;
+
     const cpus = os.cpus();
     const result: BaselineResult = {
       created_at: new Date().toISOString(),
@@ -407,6 +414,7 @@ export async function main(): Promise<void> {
         tracked_files: repo.tracked_files,
         commits: repo.commits,
         skip_attachments: marker.skip_attachments,
+        uncommitted_after: porcelain,
         index_rebuild_ms: marker.index_rebuild_ms,
         indexed: marker.indexed,
         staging_rebuild_ms: marker.staging_rebuild_ms,

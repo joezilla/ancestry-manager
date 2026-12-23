@@ -88,9 +88,26 @@ async function main(): Promise<void> {
 
   const shutdown = async (signal: string): Promise<void> => {
     ctx.logger.info({ signal }, 'shutting down');
+    // Story 25.2 review: bounded wait helper for each shutdown step.
+    const within = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> =>
+      Promise.race([p, new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), ms).unref())]);
     try {
+      // Story 25.2 review — order matters:
+      //   1. stop accepting new work (SSE streams, HTTP, MCP) and let
+      //      in-flight requests finish;
+      //   2. flush the batch buffers (each flush takes the write lock);
+      //   3. wait for the write queue to go idle;
+      //   4. only then close the index and release the PID lock.
+      // Story 7.6 AC5: end all live SSE streams BEFORE app.close() so
+      // long-lived `/api/staged-writes/stream` connections don't block
+      // shutdown.
+      closeAllStreams();
+      if ((await within(app.close(), 30_000)) === 'timeout') {
+        ctx.logger.warn({ signal }, 'shutdown: HTTP requests still running after 30 s; continuing');
+      }
+      await within(mcp.close(), 5_000);
       // Story 7.2 P9: drain any pending chunked-commit buffers BEFORE
-      // closing Fastify/MCP/index. AC2 mandates shutdown as the third
+      // closing the index. AC2 mandates shutdown as the third
       // flush trigger. The recovery hook would catch missed ones on
       // next boot, but draining now keeps the working tree clean.
       const pendingBatches = ctx.batchCommitBuffer.batchesWithPending();
@@ -121,20 +138,12 @@ async function main(): Promise<void> {
           }
         }
       }
-      // Story 25.2: let queued writes finish (max 30 s) before closing the
-      // index and releasing the PID lock.
+      // Story 25.2: nothing new can arrive now — wait for queued writes
+      // (e.g. background extraction) to finish before closing the index.
       const { whenRepoIdle } = await import('@ancestry-manager/core');
-      const idle = await Promise.race([
-        whenRepoIdle(ctx.dataRepoRoot).then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 30_000).unref()),
-      ]);
-      if (!idle) ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
-      // Story 7.6 AC5: end all live SSE streams BEFORE app.close() so
-      // long-lived `/api/staged-writes/stream` connections don't block
-      // shutdown.
-      closeAllStreams();
-      await app.close();
-      await mcp.close();
+      if ((await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) === 'timeout') {
+        ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
+      }
       ctx.index.close();
       ctx.releaseLock?.();
       process.exit(0);

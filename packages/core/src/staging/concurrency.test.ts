@@ -16,6 +16,8 @@ import { git } from '../git/exec.js';
 import { withTransaction, type TransactionContext } from '../transaction/with-transaction.js';
 import { stage } from './stage.js';
 import { bulkApprove } from './bulk-approve.js';
+import { bulkReject } from './bulk-reject.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BatchCommitBuffer } from './batch-commit-buffer.js';
 import { flushBatchCommits } from './flush-batch-commits.js';
 import { getStagedWriteRow, upsertStagedWriteRow } from '../index-db/staged-writes.js';
@@ -179,9 +181,107 @@ describe('concurrent writers (Story 25.2)', () => {
     expect(status).not.toContain(failingId);
     const after = await Promise.all(deferred.map((d) => readFile(path.join(dataRoot, d.filePath), 'utf8')));
     expect(after).toEqual(before);
+
+    // …and their later flush still commits them.
+    await rm(hook);
+    const buffer = new BatchCommitBuffer({ chunkSize: 10 });
+    for (const d of deferred) buffer.appendPending('batch-pending', { relPath: d.filePath, requestId: d.stagedRequestId, operation: 'create_person' });
+    expect(await flushBatchCommits({ dataRepoRoot: dataRoot, buffer, identity: ID }, 'batch-pending')).not.toBeNull();
+    expect((await filesInCommit('HEAD')).sort()).toEqual(deferred.map((d) => d.filePath).sort());
   });
 
-  it('regression (hung approval): a failed bulk-chunk commit recovers without rebuilding the whole staging index', async () => {
+  it('a failed bulk-chunk commit restores another batch’s pending file at the same path instead of deleting it', async () => {
+    // The chunk approves a staging file that is itself still uncommitted
+    // (deferred batch): its rollback must put back the pending version.
+    const deferred = await stageN(1, 'batch-deferred-own', 'batched');
+    const d = deferred[0];
+    if (!d) throw new Error('seed failed');
+    const before = await readFile(path.join(dataRoot, d.filePath), 'utf8');
+    const hook = path.join(dataRoot, '.git', 'hooks', 'pre-commit');
+    await mkdir(path.dirname(hook), { recursive: true });
+    await writeFile(hook, '#!/bin/sh\nexit 1\n');
+    await chmod(hook, 0o755);
+    const result = await approveAll([d.stagedRequestId]);
+    expect(result.failed).toBe(1);
+    expect(await readFile(path.join(dataRoot, d.filePath), 'utf8')).toBe(before);
+  });
+
+  it('a transaction that deletes an entity commits the deletion (path-scoped)', async () => {
+    const id = newPersonId();
+    expect((await writePerson(id, 'To delete')).ok).toBe(true);
+    const del = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: ID,
+        now: () => NOW,
+        meta: { operation: 'delete_person', scope: 'person', summary: 'delete', requestId: newRequestId(), provenance: { kind: 'human' } },
+      },
+      (tx) => tx.deleteEntity('person', id),
+    );
+    expect(del.ok).toBe(true);
+    const files = await filesInCommit('HEAD');
+    expect(files).toHaveLength(1);
+    expect(files[0]).toContain(id);
+    expect(await git(dataRoot, ['ls-files'])).not.toContain(id);
+  });
+
+  it('a flush waits for the write lock', async () => {
+    const deferred = await stageN(2, 'batch-wait', 'batched');
+    const buffer = new BatchCommitBuffer({ chunkSize: 10 });
+    for (const x of deferred) buffer.appendPending('batch-wait', { relPath: x.filePath, requestId: x.stagedRequestId, operation: 'create_person' });
+    const order: string[] = [];
+    const holder = withRepoWriteLock(dataRoot, 'test_holder', async () => {
+      await new Promise((r) => setTimeout(r, 80));
+      order.push('holder');
+    });
+    const flush = flushBatchCommits({ dataRepoRoot: dataRoot, buffer, identity: ID }, 'batch-wait').then(() => order.push('flush'));
+    await Promise.all([holder, flush]);
+    expect(order).toEqual(['holder', 'flush']);
+  });
+
+  it('a bulk reject commits only its own paths', async () => {
+    const rejected = await stageN(3, 'batch-reject', 'immediate');
+    const deferred = await stageN(2, 'batch-deferred-r', 'batched');
+    const result = await bulkReject({
+      dataRepoRoot: dataRoot,
+      index: idx,
+      validator,
+      identity: ID,
+      now: () => LATER,
+      args: { stagedRequestIds: rejected.map((r) => r.stagedRequestId), humanReasoning: 'test', bulkRequestId: newRequestId() },
+    });
+    expect(result.succeeded).toBe(3);
+    const files = await filesInCommit('HEAD');
+    expect(files.sort()).toEqual(rejected.map((r) => r.filePath).sort());
+    for (const x of deferred) expect(files).not.toContain(x.filePath);
+  });
+
+  it('a busy error part-way through a bulk approval returns a partial result', async () => {
+    const prev = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+    const items = await stageN(55, 'batch-busy', 'immediate'); // 2 chunks (50 + 5)
+    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '100';
+    try {
+      // Chunk 0 takes the lock straight away; this holder queues behind it,
+      // so chunk 1 waits past its 100 ms limit.
+      const approval = approveAll(items.map((i) => i.stagedRequestId));
+      const holder = withRepoWriteLock(dataRoot, 'test_holder', () => new Promise((r) => setTimeout(r, 600)), { timeoutMs: 60_000 });
+      const result = await approval;
+      await holder;
+      expect(result.succeeded).toBe(50);
+      expect(result.failed).toBe(5);
+      const busy = result.per_item.filter((p) => p.status === 'failed');
+      expect(busy.every((p) => (p.problem as { type?: string } | undefined)?.type === 'https://ancestry-manager.dev/errors/busy')).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
+      else process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = prev;
+    }
+  });
+
+  // chmod has no effect for root (e.g. Docker CI), so the forced rollback
+  // failure can't be set up there.
+  it.skipIf(process.getuid?.() === 0)('regression (hung approval): a failed bulk-chunk commit recovers without rebuilding the whole staging index', async () => {
     // Unrelated staged writes, committed, plus a tampered index row for one
     // of them: a full rebuild would reset it; a targeted resync must not.
     const unrelated = await stageN(30, 'batch-unrelated', 'immediate');
@@ -198,7 +298,7 @@ describe('concurrent writers (Story 25.2)', () => {
     const chunkDir = path.join(dataRoot, path.dirname(chunk[0]?.filePath ?? 'staging/x/y.md'));
     const hook = path.join(dataRoot, '.git', 'hooks', 'pre-commit');
     await mkdir(path.dirname(hook), { recursive: true });
-    await writeFile(hook, `#!/bin/sh\nchmod a-w "${chunkDir}"\nexit 1\n`);
+    await writeFile(hook, `#!/bin/sh\nchmod a-w "${chunkDir}"/* "${chunkDir}"\nexit 1\n`);
     await chmod(hook, 0o755);
 
     const started = Date.now();
@@ -207,10 +307,11 @@ describe('concurrent writers (Story 25.2)', () => {
       result = await approveAll(chunk.map((c) => c.stagedRequestId));
     } finally {
       await chmod(chunkDir, 0o755);
+      for (const c of chunk) await chmod(path.join(dataRoot, c.filePath), 0o644).catch(() => undefined);
     }
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(result.failed).toBe(5);
-    expect(JSON.stringify(result.per_item[0]?.problem)).toContain('gitRestorePaths');
+    expect(JSON.stringify(result.per_item[0]?.problem)).toContain('restoreSnapshot');
 
     // The tampered unrelated row was not touched → no full rebuild ran.
     expect(getStagedWriteRow(idx, tampered.stagedRequestId)?.status).toBe('approved');

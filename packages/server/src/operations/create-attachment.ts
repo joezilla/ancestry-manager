@@ -31,7 +31,7 @@
  * validation all run through the existing `withTransaction` infrastructure.
  */
 
-import { lstat, open, realpath } from 'node:fs/promises';
+import { lstat, open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -45,7 +45,7 @@ import {
   type AttachmentKind,
   type TransactionContext,
 } from '@ancestry-manager/core';
-import { extractPdfText, ExtractError } from '../attachments/extract-pdf-text.js';
+import { extractPdfText, ExtractError, type PdfExtractResult } from '../attachments/extract-pdf-text.js';
 import { extractAvMetadata, type AVMetadata } from '../attachments/extract-av-metadata.js';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
@@ -225,6 +225,209 @@ function provenanceLogString(p: {
   prompt_template_id: string;
 }): string {
   return `agent:${p.model}@${p.version}/${p.prompt_template_id}`;
+}
+
+type ExtractionOutcome =
+  | { status: 'not_applicable' }
+  | { status: 'succeeded'; result: PdfExtractResult }
+  | { status: 'pending'; enqueue: true }
+  | { status: 'failed'; error: ExtractError };
+
+interface ApplyInputs {
+  avFm: AVMetadata;
+  outcome: ExtractionOutcome;
+  extractionStart: number;
+  absPath: string;
+  fileStat: { size: number; mtimeMs: number; ino: number };
+}
+
+/**
+ * The expensive part of approving an attachment: symlink check, SHA-256
+ * re-verify (TOCTOU guard), ffprobe metadata and sync PDF text extraction.
+ *
+ * Story 25.2 review: this runs BEFORE the repo write lock is taken (via
+ * `prepareApply`), so a bulk chunk of attachments doesn't hold the lock for
+ * minutes. Inside the lock, `apply` reuses the result only if the file is
+ * provably unchanged (same inode, size and mtime); otherwise it recomputes.
+ */
+async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<ApplyInputs> {
+    // Story 13.4 review D1/P13: re-verify SHA-256 at apply time. Closes the
+    // propose→approve TOCTOU window — the file on disk may have been
+    // replaced, truncated, or symlink-redirected during the (potentially
+    // long) review-queue dwell. Throwing here causes withTransaction to
+    // roll back the canonical-store commit + SQLite update; the staged
+    // write remains in `proposed` so the curator can re-evaluate.
+    const dataRoot = await realpath(ctx.dataRepoRoot).catch(() =>
+      path.resolve(ctx.dataRepoRoot),
+    );
+    const absPath = path.resolve(dataRoot, payload.local_path);
+    // Defense-in-depth: a symlink swap during the review window must not
+    // hash an arbitrary external file. Reject any symlink at apply time
+    // (validateAsync already rejected at propose time; this is the second
+    // check across the TOCTOU window).
+    const linkStat = await lstat(absPath);
+    if (linkStat.isSymbolicLink()) {
+      throw new Error(
+        `create_attachment.apply: local_path '${payload.local_path}' became a symlink between propose and approve; refusing to commit`,
+      );
+    }
+    const st = await stat(absPath);
+    const actualSha = await computeFileSha256(absPath);
+    if (actualSha !== payload.sha256) {
+      throw new Error(
+        `create_attachment.apply: SHA-256 mismatch — file at '${payload.local_path}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
+      );
+    }
+
+    // Story 14.4 — Optional audio/video metadata extraction via ffprobe.
+    // Gated on `ctx.ffprobeStatus.available === true`. Best-effort — any
+    // throw or timeout leaves fields unset; the entity still writes. No
+    // impact on Story 14.3's `extraction_status` (that's PDF-only).
+    let avFm: AVMetadata = {};
+    if (
+      (payload.kind === 'audio' || payload.kind === 'video') &&
+      ctx.ffprobeStatus?.available === true
+    ) {
+      // Review patch P1 (AC7) — explicit realpath + containment defense
+      // mirroring Story 14.3 patch P13 in extraction-queue.ts. The
+      // upstream `absPath` is already realpath-resolved (line ~650) and
+      // the SHA re-verify above proves the path actually points at the
+      // legitimate binary, but defense-in-depth says assert containment
+      // explicitly. Reject if the resolved path escapes `dataRoot`.
+      if (absPath !== dataRoot && !absPath.startsWith(dataRoot + path.sep)) {
+        ctx.logger.warn(
+          {
+            attachment_id: payload.attachment_id,
+            msg: 'ffprobe_skipped',
+            reason: 'path_escapes_data_repo_root',
+          },
+          'ffprobe_skipped: containment check failed; entity tampered?',
+        );
+      } else {
+        const ffprobeStart = performance.now();
+        try {
+          avFm = await extractAvMetadata(absPath, { timeoutMs: 30_000 });
+          // Review patch P7 (M4) — cover-art width/height pollution. MP3s
+          // with embedded cover art expose a video stream `streams[0]`
+          // with real JPEG dimensions; the entity would get spurious
+          // `width_px`/`height_px`. Filter for audio kind.
+          if (payload.kind === 'audio') {
+            delete avFm.width_px;
+            delete avFm.height_px;
+          }
+          const fieldsPopulated = Object.keys(avFm);
+          ctx.logger.info(
+            {
+              msg: 'ffprobe_done',
+              attachment_id: payload.attachment_id,
+              status: 'succeeded',
+              duration_ms: Math.round(performance.now() - ffprobeStart),
+              fields_populated: fieldsPopulated,
+            },
+            'ffprobe_done',
+          );
+        } catch (err) {
+          // Review patch P11 (L11) — sanitize error message to remove
+          // absPath fragments that ffprobe's stderr may have leaked
+          // ("/Users/.../private-file.m4a: Invalid data..."). Strip
+          // anything that looks like an absolute path.
+          const rawMessage = err instanceof Error ? err.message : String(err);
+          const message = sanitizeFfprobeError(rawMessage, dataRoot);
+          ctx.logger.warn(
+            {
+              msg: 'ffprobe_failed',
+              attachment_id: payload.attachment_id,
+              error_message: message,
+              duration_ms: Math.round(performance.now() - ffprobeStart),
+            },
+            'ffprobe_failed',
+          );
+          // best-effort: leave avFm = {}; continue
+        }
+      }
+    }
+
+    // Story 14.3 — PDF text extraction for `kind === 'doc'`.
+    // Routing (review patch P10/P11 — drop caller's untrusted page_count from
+    // the gate; size_bytes alone decides sync vs deferred):
+    //   - kind !== 'doc'          → extraction_status: 'not_applicable'
+    //   - kind === 'doc' + small  → sync extract; write FTS rows; status='succeeded'
+    //   - kind === 'doc' + large  → status='pending'; enqueue post-tx
+    //   - TOO_MANY_PAGES on sync  → re-route to 'pending' (P9 — small-by-size
+    //                               PDF with actual >50 pages doesn't fail;
+    //                               the queue path can handle up to 200 pages)
+    //   - extraction throws (else) → status='failed' + extraction_error
+    //
+    // unpdf MUST run BEFORE `tx.writeEntity` (and BEFORE we start collecting
+    // tx mutations) so the multi-second extraction doesn't hold the SQLite
+    // write lock. The tx body only fires the cheap INSERTs.
+    const PDF_SIZE_THRESHOLD = 10 * 1024 * 1024; // 10 MiB
+    const MAX_PAGES_SYNC_AND_QUEUE = 200; // unified (P12)
+    const extractionStart = performance.now();
+    let outcome: ExtractionOutcome;
+
+    if (payload.kind !== 'doc') {
+      outcome = { status: 'not_applicable' };
+    } else {
+      const isLarge = payload.size_bytes > PDF_SIZE_THRESHOLD;
+      if (isLarge) {
+        outcome = { status: 'pending', enqueue: true };
+      } else {
+        try {
+          const result = await extractPdfText(absPath, {
+            timeoutMs: 30_000,
+            maxPages: MAX_PAGES_SYNC_AND_QUEUE,
+          });
+          outcome = { status: 'succeeded', result };
+        } catch (err) {
+          const extractErr =
+            err instanceof ExtractError
+              ? err
+              : new ExtractError(
+                  'UNKNOWN',
+                  err instanceof Error ? err.message : String(err),
+                );
+          // P9 — TOO_MANY_PAGES on the sync path re-routes to pending so the
+          // queue (with the same cap, but no time-budget contention against
+          // the request thread) can re-try.
+          if (extractErr.code === 'TOO_MANY_PAGES') {
+            outcome = { status: 'pending', enqueue: true };
+          } else {
+            outcome = { status: 'failed', error: extractErr };
+          }
+        }
+      }
+    }
+
+  return {
+    avFm,
+    outcome,
+    extractionStart,
+    absPath,
+    fileStat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino },
+  };
+}
+
+const PREPARED_TTL_MS = 15 * 60_000;
+const prepared = new Map<string, { inputs: ApplyInputs; expires: number }>();
+const preparedKey = (p: CreateAttachmentPayload): string => `${p.attachment_id}:${p.sha256}:${p.local_path}`;
+
+/** Take a prepared result if it still matches the file on disk (cheap stat checks). */
+async function takePreparedInputs(payload: CreateAttachmentPayload): Promise<ApplyInputs | undefined> {
+  const key = preparedKey(payload);
+  const entry = prepared.get(key);
+  if (!entry) return undefined;
+  prepared.delete(key);
+  if (entry.expires < Date.now()) return undefined;
+  try {
+    const link = await lstat(entry.inputs.absPath);
+    if (link.isSymbolicLink()) return undefined;
+    const { size, mtimeMs, ino } = entry.inputs.fileStat;
+    if (link.size !== size || link.mtimeMs !== mtimeMs || link.ino !== ino) return undefined;
+  } catch {
+    return undefined;
+  }
+  return entry.inputs;
 }
 
 export const createAttachmentOperation: OperationDefinition<
@@ -559,7 +762,7 @@ export const createAttachmentOperation: OperationDefinition<
     // Story 13.4 review P3: open ONCE, then stat-via-fd and stream-hash-via-fd.
     // Closes the in-validateAsync race where the file could be replaced
     // between a separate stat() call and createReadStream() open.
-    let fh: import('node:fs/promises').FileHandle | null = null;
+    let fh: FileHandle | null = null;
     let actualSha: string;
     let statsSize: number;
     try {
@@ -657,162 +860,29 @@ export const createAttachmentOperation: OperationDefinition<
     return null;
   },
 
+  /**
+   * Story 25.2 review: run the expensive checks and extraction before the
+   * approval takes the repo write lock. Failures are not cached: `apply`
+   * then recomputes inside the lock and fails the transaction as before.
+   */
+  async prepareApply(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<void> {
+    try {
+      const inputs = await computeApplyInputs(payload, ctx);
+      const now = Date.now();
+      for (const [k, v] of prepared) if (v.expires < now) prepared.delete(k);
+      prepared.set(preparedKey(payload), { inputs, expires: now + PREPARED_TTL_MS });
+    } catch {
+      // not cached — apply recomputes and reports the error inside the transaction
+    }
+  },
+
   async apply(
     tx: TransactionContext,
     payload: CreateAttachmentPayload,
     ctx: ServerContext,
   ): Promise<void> {
-    // Story 13.4 review D1/P13: re-verify SHA-256 at apply time. Closes the
-    // propose→approve TOCTOU window — the file on disk may have been
-    // replaced, truncated, or symlink-redirected during the (potentially
-    // long) review-queue dwell. Throwing here causes withTransaction to
-    // roll back the canonical-store commit + SQLite update; the staged
-    // write remains in `proposed` so the curator can re-evaluate.
-    const dataRoot = await realpath(ctx.dataRepoRoot).catch(() =>
-      path.resolve(ctx.dataRepoRoot),
-    );
-    const absPath = path.resolve(dataRoot, payload.local_path);
-    // Defense-in-depth: a symlink swap during the review window must not
-    // hash an arbitrary external file. Reject any symlink at apply time
-    // (validateAsync already rejected at propose time; this is the second
-    // check across the TOCTOU window).
-    const linkStat = await lstat(absPath);
-    if (linkStat.isSymbolicLink()) {
-      throw new Error(
-        `create_attachment.apply: local_path '${payload.local_path}' became a symlink between propose and approve; refusing to commit`,
-      );
-    }
-    const actualSha = await computeFileSha256(absPath);
-    if (actualSha !== payload.sha256) {
-      throw new Error(
-        `create_attachment.apply: SHA-256 mismatch — file at '${payload.local_path}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
-      );
-    }
-
-    // Story 14.4 — Optional audio/video metadata extraction via ffprobe.
-    // Gated on `ctx.ffprobeStatus.available === true`. Best-effort — any
-    // throw or timeout leaves fields unset; the entity still writes. No
-    // impact on Story 14.3's `extraction_status` (that's PDF-only).
-    let avFm: AVMetadata = {};
-    if (
-      (payload.kind === 'audio' || payload.kind === 'video') &&
-      ctx.ffprobeStatus?.available === true
-    ) {
-      // Review patch P1 (AC7) — explicit realpath + containment defense
-      // mirroring Story 14.3 patch P13 in extraction-queue.ts. The
-      // upstream `absPath` is already realpath-resolved (line ~650) and
-      // the SHA re-verify above proves the path actually points at the
-      // legitimate binary, but defense-in-depth says assert containment
-      // explicitly. Reject if the resolved path escapes `dataRoot`.
-      if (absPath !== dataRoot && !absPath.startsWith(dataRoot + path.sep)) {
-        ctx.logger.warn(
-          {
-            attachment_id: payload.attachment_id,
-            msg: 'ffprobe_skipped',
-            reason: 'path_escapes_data_repo_root',
-          },
-          'ffprobe_skipped: containment check failed; entity tampered?',
-        );
-      } else {
-        const ffprobeStart = performance.now();
-        try {
-          avFm = await extractAvMetadata(absPath, { timeoutMs: 30_000 });
-          // Review patch P7 (M4) — cover-art width/height pollution. MP3s
-          // with embedded cover art expose a video stream `streams[0]`
-          // with real JPEG dimensions; the entity would get spurious
-          // `width_px`/`height_px`. Filter for audio kind.
-          if (payload.kind === 'audio') {
-            delete avFm.width_px;
-            delete avFm.height_px;
-          }
-          const fieldsPopulated = Object.keys(avFm);
-          ctx.logger.info(
-            {
-              msg: 'ffprobe_done',
-              attachment_id: payload.attachment_id,
-              status: 'succeeded',
-              duration_ms: Math.round(performance.now() - ffprobeStart),
-              fields_populated: fieldsPopulated,
-            },
-            'ffprobe_done',
-          );
-        } catch (err) {
-          // Review patch P11 (L11) — sanitize error message to remove
-          // absPath fragments that ffprobe's stderr may have leaked
-          // ("/Users/.../private-file.m4a: Invalid data..."). Strip
-          // anything that looks like an absolute path.
-          const rawMessage = err instanceof Error ? err.message : String(err);
-          const message = sanitizeFfprobeError(rawMessage, dataRoot);
-          ctx.logger.warn(
-            {
-              msg: 'ffprobe_failed',
-              attachment_id: payload.attachment_id,
-              error_message: message,
-              duration_ms: Math.round(performance.now() - ffprobeStart),
-            },
-            'ffprobe_failed',
-          );
-          // best-effort: leave avFm = {}; continue
-        }
-      }
-    }
-
-    // Story 14.3 — PDF text extraction for `kind === 'doc'`.
-    // Routing (review patch P10/P11 — drop caller's untrusted page_count from
-    // the gate; size_bytes alone decides sync vs deferred):
-    //   - kind !== 'doc'          → extraction_status: 'not_applicable'
-    //   - kind === 'doc' + small  → sync extract; write FTS rows; status='succeeded'
-    //   - kind === 'doc' + large  → status='pending'; enqueue post-tx
-    //   - TOO_MANY_PAGES on sync  → re-route to 'pending' (P9 — small-by-size
-    //                               PDF with actual >50 pages doesn't fail;
-    //                               the queue path can handle up to 200 pages)
-    //   - extraction throws (else) → status='failed' + extraction_error
-    //
-    // unpdf MUST run BEFORE `tx.writeEntity` (and BEFORE we start collecting
-    // tx mutations) so the multi-second extraction doesn't hold the SQLite
-    // write lock. The tx body only fires the cheap INSERTs.
-    const PDF_SIZE_THRESHOLD = 10 * 1024 * 1024; // 10 MiB
-    const MAX_PAGES_SYNC_AND_QUEUE = 200; // unified (P12)
-    const extractionStart = performance.now();
-    type ExtractionOutcome =
-      | { status: 'not_applicable' }
-      | { status: 'succeeded'; result: import('../attachments/extract-pdf-text.js').PdfExtractResult }
-      | { status: 'pending'; enqueue: true }
-      | { status: 'failed'; error: ExtractError };
-    let outcome: ExtractionOutcome;
-
-    if (payload.kind !== 'doc') {
-      outcome = { status: 'not_applicable' };
-    } else {
-      const isLarge = payload.size_bytes > PDF_SIZE_THRESHOLD;
-      if (isLarge) {
-        outcome = { status: 'pending', enqueue: true };
-      } else {
-        try {
-          const result = await extractPdfText(absPath, {
-            timeoutMs: 30_000,
-            maxPages: MAX_PAGES_SYNC_AND_QUEUE,
-          });
-          outcome = { status: 'succeeded', result };
-        } catch (err) {
-          const extractErr =
-            err instanceof ExtractError
-              ? err
-              : new ExtractError(
-                  'UNKNOWN',
-                  err instanceof Error ? err.message : String(err),
-                );
-          // P9 — TOO_MANY_PAGES on the sync path re-routes to pending so the
-          // queue (with the same cap, but no time-budget contention against
-          // the request thread) can re-try.
-          if (extractErr.code === 'TOO_MANY_PAGES') {
-            outcome = { status: 'pending', enqueue: true };
-          } else {
-            outcome = { status: 'failed', error: extractErr };
-          }
-        }
-      }
-    }
+    const { avFm, outcome, extractionStart } =
+      (await takePreparedInputs(payload)) ?? (await computeApplyInputs(payload, ctx));
 
     const fm = newFrontmatterBase({
       id: payload.attachment_id,

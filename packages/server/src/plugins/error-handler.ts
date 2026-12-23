@@ -3,6 +3,7 @@ import { isRepoBusyError } from '@ancestry-manager/core';
 import {
   BUSY_RETRY_AFTER_SECONDS,
   busyProblem,
+  ERROR_TYPES,
   internalProblem,
   isProblemDetails,
   problem,
@@ -69,12 +70,7 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
 
     // Story 25.2 — a write that waited too long for the repo write lock:
     // 503 busy with Retry-After, never a 500.
-    if (isRepoBusyError(err)) {
-      request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
-      reply.header('retry-after', String(BUSY_RETRY_AFTER_SECONDS));
-      sendProblem(reply, busyProblem(requestId, err.waitedMs));
-      return;
-    }
+    if (sendBusyIfBusy(request, reply, err)) return;
 
     // Anything else: 500 internal. Log with the error attached so the
     // operator can diagnose; never include raw bodies.
@@ -86,8 +82,23 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
 
 /** Send a ProblemDetails with the RFC 9457 content type. */
 export function sendProblem(reply: FastifyReply, pd: ProblemDetails): void {
+  // Story 25.2 review: every busy (503) response carries Retry-After,
+  // whichever route sends it.
+  if (pd.type === ERROR_TYPES.busy) reply.header('retry-after', String(BUSY_RETRY_AFTER_SECONDS));
   reply
     .status(pd.status)
     .header('content-type', 'application/problem+json; charset=utf-8')
     .send(pd);
+}
+
+/**
+ * Story 25.2 review — if `err` is a write-lock timeout, send 503 busy (with
+ * Retry-After) and return true. Route-level catch-alls call this first, so
+ * a busy write never turns into a 500.
+ */
+export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err: unknown): boolean {
+  if (!isRepoBusyError(err)) return false;
+  request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
+  sendProblem(reply, busyProblem(request.requestId ?? 'unknown', err.waitedMs));
+  return true;
 }

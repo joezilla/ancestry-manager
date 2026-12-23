@@ -14,9 +14,9 @@ import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buff
  *   - `end_batch` (final drain).
  *   - Server shutdown (best-effort).
  *
- * Concurrency: per-batch serialization. Two callers requesting flush for
- * the SAME batch_id at once will serialize via the in-process promise
- * chain (`inFlight` map). Flush across DIFFERENT batches runs in parallel.
+ * Concurrency (Story 25.2): every flush runs under the repo write lock, so
+ * flushes — of the same or different batches — and all other writers run
+ * one at a time.
  *
  * Idempotency (AC8): once the buffer is drained, a subsequent call with
  * the same batch_id returns `null` (no-op).
@@ -46,34 +46,17 @@ export interface FlushSuccessInfo {
   request_ids: string[];
 }
 
-/** Per-batch async-mutex registry (module-scoped). */
-const inFlight = new Map<string, Promise<unknown>>();
 
 export async function flushBatchCommits(
   opts: FlushBatchCommitsOptions,
   batchId: string,
 ): Promise<FlushSuccessInfo | null> {
-  // Serialize per batch: chain onto whatever flush is already in flight
-  // for this batchId. Swallow the previous chain's rejection so a failed
-  // flush doesn't poison subsequent attempts.
-  const prev = inFlight.get(batchId) ?? Promise.resolve();
-  const next = prev
-    .catch(() => undefined)
-    // Story 25.1 — one span per chunk flush (git add + commit), which the
-    // per-transaction `tx.git` span cannot show for batched writes.
-    // Story 25.2 — and the repo write lock, so a flush never runs git at the
-    // same time as another writer.
-    .then(() => withRepoWriteLock(opts.dataRepoRoot, 'flush', () => timeSpan('staging.flush', () => doFlush(opts, batchId))));
-  inFlight.set(batchId, next);
-  try {
-    return await next;
-  } finally {
-    // Only clean up the map entry if `next` is still the value we set —
-    // a later flush may have already taken its place.
-    if (inFlight.get(batchId) === next) {
-      inFlight.delete(batchId);
-    }
-  }
+  // Story 25.2 review: the repo write lock serializes flushes (of every
+  // batch) with all other writers; it replaces the old per-batch promise
+  // chain, which could stall when a flush was requested from code already
+  // holding the lock. A failed flush doesn't poison later ones: each call
+  // re-reads the buffer. Story 25.1 — one span per chunk flush.
+  return withRepoWriteLock(opts.dataRepoRoot, 'flush', () => timeSpan('staging.flush', () => doFlush(opts, batchId)));
 }
 
 async function doFlush(

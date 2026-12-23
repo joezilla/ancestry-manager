@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { IndexDatabase } from '../index-db/database.js';
 import {
   clearStagedWrites,
+  deleteStagedWriteRow,
   upsertStagedWriteRow,
   type StagedWriteRow,
 } from '../index-db/staged-writes.js';
@@ -110,6 +111,7 @@ export async function resyncStagedWriteRows(
 ): Promise<RebuildResult> {
   const rows: StagedWriteRow[] = [];
   const skipped: Array<{ path: string; message: string }> = [];
+  const missingRequestIds: string[] = [];
   for (const relativePath of new Set(relativePaths)) {
     try {
       const raw = await readFile(path.join(dataRepoRoot, relativePath), 'utf8');
@@ -132,10 +134,16 @@ export async function resyncStagedWriteRows(
       });
     } catch (err) {
       skipped.push({ path: relativePath, message: (err as Error).message });
+      // Story 25.2 review: a staging file that no longer exists drops its
+      // row (as a full rebuild would), so no zombie row points at nothing.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        missingRequestIds.push(path.basename(relativePath, '.md'));
+      }
     }
   }
   index.transaction(() => {
     for (const row of rows) upsertStagedWriteRow(index, row);
+    for (const id of missingRequestIds) deleteStagedWriteRow(index, id);
   });
   return { count: rows.length, skipped };
 }

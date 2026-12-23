@@ -68,6 +68,12 @@ export interface OperationDefinition<TArgs, TPayload> {
    * frontmatter) and performs canonical writes via the transaction context.
    */
   apply: (tx: TransactionContext, payload: TPayload, ctx: ServerContext) => Promise<void> | void;
+  /**
+   * Story 25.2 review — optional expensive preparation (hashing, metadata,
+   * text extraction) that approval runs BEFORE taking the repo write lock.
+   * `apply` must still be correct without it (it may recompute).
+   */
+  prepareApply?: (payload: TPayload, ctx: ServerContext) => Promise<void>;
 }
 
 /**

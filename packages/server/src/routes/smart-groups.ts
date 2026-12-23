@@ -13,7 +13,7 @@ import {
   problem,
   validationProblem,
 } from '../problem-details.js';
-import { sendProblem } from '../plugins/error-handler.js';
+import { sendProblem, sendBusyIfBusy } from '../plugins/error-handler.js';
 import {
   executeCreateSmartGroup,
   parseCreateSmartGroupArgs,
@@ -460,6 +460,7 @@ function handleUnexpected(
   op: string,
   err: unknown,
 ): void {
+  if (sendBusyIfBusy(request, reply, err)) return; // Story 25.2 review
   // P7 review patch: `(err as Error).message` crashed if anything other than
   // an Error was thrown (e.g., `throw null`). The TS `as` is a no-op at
   // runtime. Guard with `instanceof Error` first.

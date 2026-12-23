@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { queryEntities } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem } from '../problem-details.js';
-import { sendProblem } from '../plugins/error-handler.js';
+import { sendProblem, sendBusyIfBusy } from '../plugins/error-handler.js';
 import {
   executeCreateSavedView,
   executeDeleteSavedView,
@@ -97,6 +97,7 @@ export function registerSavedViewsRoutes(app: FastifyInstance, ctx: ServerContex
 }
 
 function internal(request: FastifyRequest, reply: FastifyReply, ctx: ServerContext, op: string, err: unknown): void {
+  if (sendBusyIfBusy(request, reply, err)) return; // Story 25.2 review
   const raw = err instanceof Error ? err.message : 'internal error';
   request.log.error({ msg: `${op}_failed`, request_id: request.requestId, err }, `${op}_failed`);
   sendProblem(

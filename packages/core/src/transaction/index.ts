@@ -20,6 +20,7 @@ export {
 } from './commit-listeners.js';
 export {
   withRepoWriteLock,
+  runOutsideWriteLock,
   whenRepoIdle,
   isRepoWriteLocked,
   isRepoBusyError,

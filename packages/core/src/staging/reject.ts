@@ -13,6 +13,7 @@ import {
   validateRequestId,
   type StagedWriteFrontmatter,
 } from './types.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 
 export interface RejectArgs {
   stagedRequestId: string;
@@ -41,9 +42,13 @@ export interface RejectResult {
  * Idempotent via `withTransaction`'s `processed_requests` table keyed off
  * `rejectionRequestId`. Terminal-state guard reads the staging file (AC5).
  */
-export async function reject(
-  opts: RejectOptions,
-): Promise<TransactionResult<RejectResult>> {
+export function reject(opts: RejectOptions): Promise<TransactionResult<RejectResult>> {
+  // Story 25.2 review: the status check and the write run under the repo
+  // write lock (see approve).
+  return withRepoWriteLock(opts.dataRepoRoot, 'reject', () => rejectLocked(opts));
+}
+
+async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<RejectResult>> {
   const { args } = opts;
 
   const reqErr = validateRequestId(args.stagedRequestId);

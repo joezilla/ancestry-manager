@@ -9,7 +9,7 @@ import {
   isProblemDetails,
   problem,
 } from '../problem-details.js';
-import { sendProblem } from '../plugins/error-handler.js';
+import { sendProblem, sendBusyIfBusy } from '../plugins/error-handler.js';
 
 /**
  * Story 7.7 — `POST /api/export_gedcom_7`.
@@ -42,6 +42,7 @@ export function registerExportGedcom7Route(
         }
         return result;
       } catch (err) {
+        if (sendBusyIfBusy(request, reply, err)) return; // Story 25.2 review
         // Top-10 Rule "Never throw past a handler". Surface as 500 with a
         // safe detail — never leak internal paths or stack traces. Strip the
         // data repo root from any embedded path in the error message; fs

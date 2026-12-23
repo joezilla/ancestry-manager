@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
@@ -13,7 +14,12 @@ import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
  *
  * - FIFO per resolved repo path; different repos don't block each other.
  * - Re-entrant: a nested call in the same async context (AsyncLocalStorage)
- *   runs straight away, so `bulkApprove` → `withTransaction` doesn't deadlock.
+ *   runs straight away, so `bulkApprove` → `withTransaction` doesn't deadlock
+ *   — but only while that acquisition still holds the lock. Work started
+ *   inside the lock that outlives it (a `.then()` queue, a timer) inherits
+ *   the context; once the holder has released, such work queues normally.
+ *   Work that must never inherit the lock should start via
+ *   `runOutsideWriteLock`.
  * - Bounded wait: a waiter that times out leaves the queue (without disturbing
  *   the order of the others) and gets `RepoBusyError`.
  * - Released on success, throw and rejection.
@@ -45,19 +51,33 @@ interface Waiter {
 
 interface RepoQueue {
   held: boolean;
+  /** Token of the current acquisition (identifies who holds the lock). */
+  holder: symbol | null;
   waiters: Waiter[];
   idle: Array<() => void>;
 }
 
 const queues = new Map<string, RepoQueue>();
-const heldInContext = new AsyncLocalStorage<ReadonlySet<string>>();
+/** repo key → token of the acquisition this async context runs under. */
+const heldInContext = new AsyncLocalStorage<ReadonlyMap<string, symbol>>();
 
-const keyOf = (dataRepoRoot: string): string => path.resolve(dataRepoRoot);
+/** Largest delay `setTimeout` accepts; larger values fire after ~1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+const keyOf = (dataRepoRoot: string): string => {
+  const resolved = path.resolve(dataRepoRoot);
+  try {
+    // One key per repo however it's spelled (symlinks, /var vs /private/var).
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+};
 
 function queueFor(key: string): RepoQueue {
   let q = queues.get(key);
   if (!q) {
-    q = { held: false, waiters: [], idle: [] };
+    q = { held: false, holder: null, waiters: [], idle: [] };
     queues.set(key, q);
   }
   return q;
@@ -66,7 +86,7 @@ function queueFor(key: string): RepoQueue {
 function envTimeout(): number {
   const raw = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
   const n = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : DEFAULT_WRITE_LOCK_TIMEOUT_MS;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_MS) : DEFAULT_WRITE_LOCK_TIMEOUT_MS;
 }
 
 function acquire(key: string, label: string, timeoutMs: number): Promise<void> {
@@ -88,7 +108,9 @@ function acquire(key: string, label: string, timeoutMs: number): Promise<void> {
       if (i >= 0) q.waiters.splice(i, 1);
       countEvent('write_lock.timeout', { label });
       reject(new RepoBusyError(label, performance.now() - start));
-    }, timeoutMs);
+    }, Math.min(Math.max(timeoutMs, 0), MAX_TIMEOUT_MS));
+    // A waiter must not keep the process alive on its own (shutdown).
+    timer.unref();
     q.waiters.push(waiter);
   });
 }
@@ -96,6 +118,7 @@ function acquire(key: string, label: string, timeoutMs: number): Promise<void> {
 function release(key: string): void {
   const q = queues.get(key);
   if (!q) return;
+  q.holder = null;
   const next = q.waiters.shift();
   if (next) {
     // Hand the lock straight to the next waiter (held stays true).
@@ -120,15 +143,19 @@ export async function withRepoWriteLock<T>(
 ): Promise<T> {
   const key = keyOf(dataRepoRoot);
   const held = heldInContext.getStore();
-  if (held?.has(key)) return fn(); // re-entrant: this context already holds it
+  const myToken = held?.get(key);
+  // Re-entrant only while this context's acquisition still holds the lock.
+  if (myToken !== undefined && queues.get(key)?.holder === myToken) return fn();
 
   const perfOn = perfEnabled();
   const waitStart = perfOn ? performance.now() : 0;
   await acquire(key, label, opts.timeoutMs ?? envTimeout());
   const heldStart = perfOn ? performance.now() : 0;
   if (perfOn) recordSpan('write_lock.wait', heldStart - waitStart, { label });
-  const nextHeld = new Set(held ?? []);
-  nextHeld.add(key);
+  const token = Symbol(label);
+  queueFor(key).holder = token;
+  const nextHeld = new Map(held ?? []);
+  nextHeld.set(key, token);
   try {
     return await heldInContext.run(nextHeld, fn);
   } finally {
@@ -148,4 +175,12 @@ export function whenRepoIdle(dataRepoRoot: string): Promise<void> {
   const q = queues.get(keyOf(dataRepoRoot));
   if (!q || (!q.held && q.waiters.length === 0)) return Promise.resolve();
   return new Promise((resolve) => q.idle.push(resolve));
+}
+
+/**
+ * Run `fn` outside any write-lock context: work it starts (queues, timers)
+ * never counts as holding the lock, even if this is called from inside it.
+ */
+export function runOutsideWriteLock<T>(fn: () => T): T {
+  return heldInContext.exit(fn);
 }

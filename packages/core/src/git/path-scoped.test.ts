@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
-import { gitAdd, gitCommit, gitInit, gitRestorePaths } from './commit.js';
+import { committablePaths, gitAdd, gitCommit, gitInit, restoreSnapshot, snapshotPaths } from './commit.js';
 
 /**
  * Story 25.2 — commits and rollbacks touch only their own paths.
@@ -51,31 +51,65 @@ describe('path-scoped git (Story 25.2)', () => {
     expect(await git(repo, ['ls-files'])).not.toContain('people/b.md');
   });
 
-  it('restores only its own paths: modified → HEAD, new → gone, others untouched', async () => {
-    await writeFile(path.join(repo, 'people', 'a.md'), 'a dirty\n');
-    await writeFile(path.join(repo, 'people', 'new.md'), 'new\n');
-    await gitAdd(repo, ['people/a.md', 'people/new.md']);
-    // Another writer's pending files: one staged, one only on disk.
+  it('restores a snapshot: earlier uncommitted contents come back, new files go, others are untouched', async () => {
+    // Before the "transaction": another writer's pending (untracked) staging
+    // file at a path this transaction will overwrite, and an uncommitted edit
+    // of a tracked file.
     await mkdir(path.join(repo, 'staging', 'B1'), { recursive: true });
-    await writeFile(path.join(repo, 'staging', 'B1', 'x.md'), 'pending\n');
-    await writeFile(path.join(repo, 'people', 'b.md'), 'b edited by someone else\n');
+    await writeFile(path.join(repo, 'staging', 'B1', 'pending.md'), 'pending v1\n');
+    await writeFile(path.join(repo, 'people', 'a.md'), 'a edited, not committed\n');
+    const snap = await snapshotPaths(repo, ['staging/B1/pending.md', 'people/a.md', 'people/new.md']);
+
+    // The "transaction" writes and stages all three, then fails.
+    await writeFile(path.join(repo, 'staging', 'B1', 'pending.md'), 'approved by tx\n');
+    await writeFile(path.join(repo, 'people', 'a.md'), 'a by tx\n');
+    await writeFile(path.join(repo, 'people', 'new.md'), 'new by tx\n');
+    await gitAdd(repo, ['staging/B1/pending.md', 'people/a.md', 'people/new.md']);
+    // Someone else's staged change must survive.
+    await writeFile(path.join(repo, 'people', 'b.md'), 'b staged by someone else\n');
     await gitAdd(repo, ['people/b.md']);
 
-    await gitRestorePaths(repo, ['people/a.md', 'people/new.md']);
+    await restoreSnapshot(repo, snap);
 
-    expect(await readFile(path.join(repo, 'people', 'a.md'), 'utf8')).toBe('a v1\n');
+    expect(await readFile(path.join(repo, 'staging', 'B1', 'pending.md'), 'utf8')).toBe('pending v1\n');
+    expect(await readFile(path.join(repo, 'people', 'a.md'), 'utf8')).toBe('a edited, not committed\n');
     expect(existsSync(path.join(repo, 'people', 'new.md'))).toBe(false);
-    expect(await readFile(path.join(repo, 'staging', 'B1', 'x.md'), 'utf8')).toBe('pending\n');
-    expect(await readFile(path.join(repo, 'people', 'b.md'), 'utf8')).toBe('b edited by someone else\n');
     const status = await git(repo, ['status', '--porcelain']);
-    expect(status).toContain('M  people/b.md');
     expect(status).toContain('?? staging/');
-    expect(status).not.toContain('people/a.md');
+    expect(status).toContain(' M people/a.md');
+    expect(status).toContain('M  people/b.md');
     expect(status).not.toContain('people/new.md');
   });
 
-  it('is a no-op for an empty list and tolerates paths that never existed', async () => {
-    await expect(gitRestorePaths(repo, [])).resolves.toBeUndefined();
-    await expect(gitRestorePaths(repo, ['people/never.md'])).resolves.toBeUndefined();
+  it('commits paths with glob characters literally', async () => {
+    await writeFile(path.join(repo, 'people', 'scan1.md'), 'one\n');
+    await writeFile(path.join(repo, 'people', 'scan[1].md'), 'bracket\n');
+    await gitAdd(repo, ['people/scan1.md', 'people/scan[1].md']);
+    await gitCommit(repo, META, ID, ['people/scan[1].md']);
+    expect(await committedFiles()).toEqual(['people/scan[1].md']);
+  });
+
+  it('handles path lists longer than the command-line limit via stdin', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => `people/bulk-${i}.md`);
+    for (const p of many) await writeFile(path.join(repo, p), `${p}\n`);
+    await gitAdd(repo, many);
+    await gitCommit(repo, META, ID, many);
+    expect((await committedFiles()).length).toBe(150);
+  });
+
+  it('refuses to commit with an empty path list', async () => {
+    await expect(gitCommit(repo, META, ID, [])).rejects.toThrow(/empty path list/);
+  });
+
+  it('committablePaths drops deleted paths git never tracked', async () => {
+    await rm(path.join(repo, 'people', 'b.md'));
+    expect(await committablePaths(repo, ['people/b.md', 'people/never.md', 'people/a.md'])).toEqual([
+      'people/b.md',
+      'people/a.md',
+    ]);
+  });
+
+  it('snapshot restore is a no-op for an empty snapshot', async () => {
+    await expect(restoreSnapshot(repo, new Map())).resolves.toBeUndefined();
   });
 });

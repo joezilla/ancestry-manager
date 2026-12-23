@@ -3,6 +3,7 @@ import { onPerf, setPerfEnabledForTests, type PerfEvent } from '../perf/index.js
 import {
   RepoBusyError,
   isRepoWriteLocked,
+  runOutsideWriteLock,
   whenRepoIdle,
   withRepoWriteLock,
 } from './repo-write-lock.js';
@@ -74,6 +75,44 @@ describe('withRepoWriteLock (Story 25.2)', () => {
     const other = withRepoWriteLock('/repo-f', 'fast', () => order.push('f'));
     await Promise.all([slow, other]);
     expect(order).toEqual(['f', 'e']);
+  });
+
+  it('work started inside the lock that outlives it does not skip the lock afterwards', async () => {
+    const order: string[] = [];
+    let detached: Promise<unknown> = Promise.resolve();
+    await withRepoWriteLock('/repo-i', 'outer', async () => {
+      // A queue step registered inside the lock, run after it was released.
+      detached = sleep(30).then(() =>
+        withRepoWriteLock('/repo-i', 'detached', () => {
+          order.push('detached');
+        }),
+      );
+    });
+    // Another writer takes the lock before the detached step runs.
+    const other = withRepoWriteLock('/repo-i', 'other', async () => {
+      await sleep(80);
+      order.push('other');
+    });
+    await Promise.all([detached, other]);
+    expect(order).toEqual(['other', 'detached']);
+  });
+
+  it('runOutsideWriteLock starts work that never inherits the lock', async () => {
+    const order: string[] = [];
+    let inner: Promise<unknown> = Promise.resolve();
+    const outer = withRepoWriteLock('/repo-j', 'outer', async () => {
+      inner = runOutsideWriteLock(() => withRepoWriteLock('/repo-j', 'inner', () => order.push('inner')));
+      await sleep(40);
+      order.push('outer');
+    });
+    await Promise.all([outer, inner]);
+    expect(order).toEqual(['outer', 'inner']);
+  });
+
+  it('clamps an oversized timeout instead of firing at once', async () => {
+    const holder = withRepoWriteLock('/repo-k', 'holder', () => sleep(30));
+    await expect(withRepoWriteLock('/repo-k', 'w', () => 'ok', { timeoutMs: 1e12 })).resolves.toBe('ok');
+    await holder;
   });
 
   it('whenRepoIdle resolves once the queue drains', async () => {

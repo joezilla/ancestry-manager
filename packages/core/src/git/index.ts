@@ -5,7 +5,10 @@ export {
   gitAdd,
   gitCommit,
   gitResetHard,
-  gitRestorePaths,
+  committablePaths,
+  snapshotPaths,
+  restoreSnapshot,
+  type PathSnapshot,
   gitStatus,
   type CommitMeta,
 } from './commit.js';

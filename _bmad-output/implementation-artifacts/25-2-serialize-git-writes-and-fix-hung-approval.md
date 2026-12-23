@@ -1,6 +1,6 @@
 # Story 25.2: Serialize git-touching writes and fix the hung approval
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 rescoped from the 25.1 baseline (epics.md "Rescope 2026-12-23"). Sprint plan S1. -->
 
@@ -125,6 +125,30 @@ Code analysis for this story found **three defects**, not one:
 - [x] **T10 — Verify** (AC 9)
   - [x] Full suite, typecheck, lint on touched files.
 
+### Review Findings
+
+<!-- Code review 2026-12-23 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 1 decision-needed, 17 patch, 0 defer, 2 dismissed. -->
+
+- [x] [Review][Decision] Heavy attachment work runs inside the write lock — **resolved 2026-12-23: option (b), fix now in 25.2.** Becomes a patch below.
+- [x] [Review][Patch] Move the heavy attachment work out of the lock: compute checksum, ffprobe metadata and PDF text before taking the lock, and re-check cheaply inside (same file, size and sha256) [operations/create-attachment.ts]
+- [x] [Review][Patch] Detached work inherits "lock held" and writes without the lock. The extraction queue is enqueued inside the attachment transaction; its `.then()` keeps the AsyncLocalStorage context and its later `withTransaction` skips the lock. Fix: re-entry only while this acquisition still holds the lock (token check), run the extraction queue outside the lock context, and re-enqueue on busy instead of marking the extraction failed [repo-write-lock.ts, attachments/extraction-queue.ts]
+- [x] [Review][Patch] Rollback deletes or reverts files it never created. `gitRestorePaths` deletes every path not in HEAD (another batch's untracked staging file, an upload) and restores tracked paths to HEAD, losing earlier uncommitted edits; `intendedRelPaths` includes paths never written; the `ls-tree` catch swallows all errors and C-quotes non-ASCII paths. Fix: snapshot each path's pre-transaction content and restore exactly that (delete only paths that didn't exist before), unstage independently (allSettled), and expose `rollback()` on the transaction result for `skipGitCommit` callers (bulk) [git/commit.ts, with-transaction.ts, bulk-approve.ts, bulk-reject.ts]
+- [x] [Review][Patch] An empty path list still commits everything staged. A transaction with no written paths calls `gitCommit` without a pathspec. Fix: `gitCommit` refuses an empty path list [git/commit.ts, with-transaction.ts]
+- [x] [Review][Patch] A busy error part-way through a bulk run discards results that are already committed. `RepoBusyError` escapes `bulkApprove`/`bulkReject` after earlier chunks committed and returns 503 "nothing was written"; bulk-reject then skips unlinking binaries. Fix: catch busy per chunk, mark that chunk's items failed with a busy problem, return the partial result, and don't cache idempotency [bulk-approve.ts, bulk-reject.ts]
+- [x] [Review][Patch] Shutdown waits for idle while still accepting writes. Fix: stop HTTP/MCP first, then flush buffers, `whenRepoIdle` (cap), then close the index and release the PID lock [server/src/index.ts]
+- [x] [Review][Patch] Busy still becomes 500 in places, and the busy response is incomplete. smart-groups, saved-views and export-gedcom catch-alls turn busy into 500; HTTP `end_batch` busy has no `Retry-After`; "waited 0 s" for sub-second waits. Fix: rethrow busy in those catches; `sendProblem` sets `Retry-After` for every busy problem; show ms under 1 s [routes/smart-groups.ts, routes/saved-views.ts, routes/export-gedcom-7.ts, plugins/error-handler.ts, problem-details.ts]
+- [x] [Review][Patch] Single approve/reject check the status and build the payload before taking the lock. Concurrent decisions on one staged write can both pass the check. Fix: run core `approve`/`reject` entirely under the lock [staging/approve.ts, staging/reject.ts]
+- [x] [Review][Patch] Resync leaves zombie rows for missing staging files. Fix: a missing file (ENOENT) deletes its staged row, as the full rebuild did [staging/rebuild.ts]
+- [x] [Review][Patch] `end_batch` and the post-stage batch re-check race outside the lock; flushing from inside a locked context can stall on the per-batch chain. Fix: run flush + `removeBatch` + `finishBatch` under one lock; run the post-stage re-check + `appendPending` (+ flush) under the lock; `flushBatchCommits` uses the repo lock instead of its own per-batch chain [batch-lifecycle.ts, execute.ts, flush-batch-commits.ts]
+- [x] [Review][Patch] Git treats paths as globs (`[`, `*`, `?`), which can match another writer's file. Fix: `GIT_LITERAL_PATHSPECS=1` for every git call [git/exec.ts]
+- [x] [Review][Patch] add/commit pathspecs have no length limit (E2BIG on large recoveries or imports). Fix: `--pathspec-from-file=- --pathspec-file-nul` through stdin for long lists [git/exec.ts, git/commit.ts, flush, bulk, recovery]
+- [x] [Review][Patch] Deleting a path that git never tracked makes add/commit fail ("pathspec did not match"). Fix: leave untracked missing paths out of the add/commit pathspec [git/commit.ts]
+- [x] [Review][Patch] Lock robustness: key by realpath, clamp the timeout to `setTimeout`'s maximum, unref waiter timers [repo-write-lock.ts]
+- [x] [Review][Patch] An idempotent replay now waits for the lock and can get 503. Fix: check `processed_requests` before taking the lock as a fast path, keeping the check inside the lock [with-transaction.ts]
+- [x] [Review][Patch] Report script: H3 must match both counter names; add `write_lock.timeout` to `REQUIRED_COUNTERS`; the harness records the number of uncommitted sandbox files after the run [scripts/perf/report.ts, baseline.ts]
+- [x] [Review][Patch] Test gaps: a transaction that deletes an entity (through `withTransaction`); the rollback test continuing with a flush; a flush that waits for the lock; bulk reject commits only its own paths; the regression test skipped when run as root (chmod has no effect there); detached work does not skip the lock; a busy error part-way through a bulk run returns a partial result [tests]
+- [x] [Review][Patch] Report and record corrections: add S1 `write_lock.wait`; state that the clean-sandbox figure came from a manual check; correct the AC 5 evidence wording (the loop was not "idle": low delay, utilization ≈ 1 from closed-loop readers; per-await slowness inferred, not measured directly) [perf/25-2-after-*.md, story Dev Agent Record]
+
 ## Dev Notes
 
 ### How to reproduce (needs the 25.1 harness)
@@ -234,8 +258,8 @@ Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (work
 - **Reproduced the hang on the unchanged code** (S2, `--writes 20`) with temporary markers on stderr (removed; never committed):
   - The hung call's last marker was `before rebuildStagingIndex`. Its `git add -A` had hit the lock, then its `git reset --hard` failed on the lock, which put it on the full-rebuild recovery path.
   - Markers inside `rebuild()`: 36,533 files listed in 0.5 s, then ~210 files/s. At 0 s 0 files; at 9.6 s 2,000; at 19.1 s 4,000; at 28.6 s 6,000. 12,000 files when the server was stopped at ~60 s.
-  - The same rebuild takes 3.4 s standalone (`perf:prepare`). A Node diagnostic report (`--report-on-signal`, SIGUSR2) was taken during the hang, and the event loop was idle (net p99 9 ms).
-  - **Root cause:** a full staging rebuild on the request path, made of tens of thousands of sequential awaits that each queue behind concurrent request work, so it took minutes instead of seconds. Triggered only after a failed rollback, which itself was caused by concurrent git writers.
+  - The same rebuild takes 3.4 s standalone (`perf:prepare`). A Node diagnostic report (`--report-on-signal`, SIGUSR2) was taken during the hang. The event loop's delay was low (net p99 9 ms), but the loop was **busy, not idle**: the closed-loop readers keep utilization at ≈ 1 (corrected after code review).
+  - **Root cause:** a full staging rebuild on the request path, made of tens of thousands of sequential awaits, which ran ~50× slower than standalone under concurrent request load, so it took minutes instead of seconds. That each await waited behind queued request work is an inference from those numbers, not a direct measurement. Triggered only after a failed rollback, which itself was caused by concurrent git writers.
 - **The regression test was proven to discriminate:** with the old full rebuild temporarily restored, `regression (hung approval)` fails (an unrelated tampered row was reset); with the fix it passes. An earlier version of the test did not discriminate, because git removes its own `index.lock` when a commit fails, so the rollback succeeded. The test now makes the rollback fail with a read-only chunk folder.
 - A first assertion in that test expected the chunk's rows to return to `proposed`. When the rollback itself fails, the staging files on disk still say `approved`, and the targeted resync mirrors the disk, as the old rebuild did. The assertion now checks that the index and the disk agree.
 
@@ -299,6 +323,39 @@ Modified:
 - `_bmad-output/implementation-artifacts/25-2-serialize-git-writes-and-fix-hung-approval.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
 
+## Code review fixes (2026-12-23)
+
+All findings from the review are resolved: 1 decision (heavy attachment work moved out of the lock, done now), 17 patches plus that one, 0 deferred, 2 dismissed (bulk pre-flight runs outside the lock, but bulk re-checks inside the transaction; a busy error swallowed in the post-close commit, which startup recovery covers).
+
+**Fixes:**
+- **Lock:** re-entry only while this acquisition still holds the lock (token); `runOutsideWriteLock`; realpath key; timeout clamped to `setTimeout`'s maximum; waiter timers unref'd.
+- **Extraction queue:** starts its steps outside the lock context; a busy error re-enqueues (bounded) instead of marking the extraction failed.
+- **Rollback:** pre-write snapshot plus `restoreSnapshot` (earlier uncommitted contents come back; only paths that didn't exist are deleted; unstaging is independent and all errors are reported); `TransactionResult.rollback()` for `skipGitCommit` callers; bulk approve/reject use it. `gitRestorePaths` and its `ls-tree` classification are removed.
+- **Commits:** `gitCommit` refuses an empty path list; `committablePaths` drops deleted paths git never tracked; `GIT_LITERAL_PATHSPECS=1` for every git call; long path lists go through stdin (`--pathspec-from-file`).
+- **Bulk:** a busy error per chunk becomes busy failures for that chunk's items, and the partial result is returned.
+- **Single approve/reject:** run entirely under the lock.
+- **Resync:** a missing staging file drops its row.
+- **Batches:** `end_batch` (flush + `removeBatch` + `finishBatch`) runs under one lock; the post-stage re-check, append and flush run under the lock; `flushBatchCommits` uses the repo lock instead of its per-batch chain.
+- **Attachments:** `prepareApply` hook; `create_attachment` computes the checksum, ffprobe metadata and PDF text before the lock, and reuses them inside only if the file is unchanged (inode, size, mtime).
+- **Busy responses:** busy in the saved-views, smart-groups and export catch-alls; `Retry-After` on every busy problem (`sendProblem`); sub-second waits shown in ms.
+- **Shutdown:** stop HTTP/MCP first, then flush, wait for idle, close.
+- **Idempotency:** a replay fast path before the lock.
+- **Report script:** H3 matches both counter names; `write_lock.timeout` required; the harness records `uncommitted_after`.
+- **Tests added:** transaction deletion; rollback then flush; a deferred file at the chunk's own path restored, not deleted; flush waits for the lock; bulk reject commits only its own paths; busy part-way through a bulk run; detached work and `runOutsideWriteLock`; timeout clamp; literal and glob paths; long path lists; empty path list; `committablePaths`; busy on saved views and HTTP `end_batch`; regression test skipped as root.
+- **Lint:** also fixed two existing `import()` type annotations in `create-attachment.ts`.
+
+**Re-measured** (`perf/25-2-after-2026-12-23T23-00-44-326Z.*`; the earlier 25.2 report was replaced):
+- **S2:** 15.9 s; 0 lock conflicts, rollbacks, timeouts and errors; both approvals completed (8.1 s, 11.0 s); 200/200 writes; `uncommitted_after` 0 (recorded).
+- **Reads and loop delay:** within NFR30.
+- **`write_lock.wait`:** S1 tx p95/p99 0.01/0.02 ms; S2 tx p95/p99 22/245 ms.
+
+**Suite:** 2859 passed / 3 skipped; typecheck exit 0; ESLint clean on touched files (one existing warning in `server/src/index.ts`).
+
+**Not covered by a dedicated test:**
+- The post-close commit (needs a batch closed mid-stage).
+- The extraction queue's own `runOutsideWriteLock` use: the lock-level tests cover the mechanism. The queue itself isn't exercised end-to-end.
+
 ## Change Log
 
 - 2026-12-23: Story 25.2 implemented. One write lock per data repo; commits and rollbacks limited to their own paths; hung approval root-caused (full staging rebuild on the request path) and fixed with a targeted resync; 503 busy for HTTP and MCP; shutdown drains the queue. S2 now passes with 0 conflicts, 0 rollbacks, 0 timeouts. Status → review.
+- 2026-12-23: Code review: 1 decision + 17 patches applied (detached-work lock leak, snapshot rollback, empty-pathspec guard, bulk partial busy, shutdown order, busy mapping, single approve/reject under the lock, end_batch under the lock, literal pathspecs, long path lists, heavy attachment work out of the lock, and more). Re-measured. Status → done.

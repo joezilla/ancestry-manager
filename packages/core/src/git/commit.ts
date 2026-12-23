@@ -1,5 +1,5 @@
 import type { Provenance } from '../types/frontmatter.js';
-import { rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { git } from './exec.js';
 
@@ -86,9 +86,24 @@ export async function gitInit(cwd: string): Promise<void> {
 /**
  * Stage one or more paths (relative to cwd).
  */
-export async function gitAdd(cwd: string, paths: string[]): Promise<void> {
+export async function gitAdd(cwd: string, paths: readonly string[]): Promise<void> {
   if (paths.length === 0) return;
-  await git(cwd, ['add', '--', ...paths]);
+  await git(cwd, ['add', ...pathspecArgs(paths)], pathspecInput(paths));
+}
+
+/**
+ * Story 25.2 review: up to this many paths go on the command line; longer
+ * lists go through stdin (`--pathspec-from-file=- --pathspec-file-nul`),
+ * which has no size limit.
+ */
+const ARGV_PATH_LIMIT = 100;
+
+function pathspecArgs(paths: readonly string[]): string[] {
+  return paths.length > ARGV_PATH_LIMIT ? ['--pathspec-from-file=-', '--pathspec-file-nul'] : ['--', ...paths];
+}
+
+function pathspecInput(paths: readonly string[]): { input?: string } {
+  return paths.length > ARGV_PATH_LIMIT ? { input: paths.join('\0') } : {};
 }
 
 /**
@@ -115,10 +130,15 @@ export async function gitCommit(
   if (identity) {
     args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
   }
-  if (paths && paths.length > 0) args.push('--', ...paths);
+  if (paths !== undefined) {
+    // An empty pathspec would commit everything staged — another writer's
+    // files. Refuse instead.
+    if (paths.length === 0) throw new Error('gitCommit: refusing to commit with an empty path list');
+    args.push(...pathspecArgs(paths));
+  }
   // Use -F - would be cleaner for multi-line but execFile + arg list handles it
   // since `-m` accepts a literal string with embedded newlines.
-  await git(cwd, args);
+  await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
 
   const sha = await git(cwd, ['rev-parse', 'HEAD']);
   return sha;
@@ -153,39 +173,94 @@ export async function gitStatus(cwd: string): Promise<Array<{ status: string; pa
     }));
 }
 
-const ARG_CHUNK = 200;
+/**
+ * Story 25.2 review — of `paths`, those git can add and commit: the ones that
+ * exist on disk or are tracked in the index. A path that was deleted but
+ * never tracked (e.g. clearing a translation that was never written) has
+ * nothing to commit, and `git add` / `git commit --` would fail on it.
+ */
+export async function committablePaths(cwd: string, paths: readonly string[]): Promise<string[]> {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return [];
+  const missing: string[] = [];
+  const present: string[] = [];
+  await Promise.all(
+    unique.map(async (p) => {
+      try {
+        await lstat(path.join(cwd, p));
+        present.push(p);
+      } catch {
+        missing.push(p);
+      }
+    }),
+  );
+  if (missing.length === 0) return unique;
+  const tracked = new Set(
+    (await git(cwd, ['ls-files', '-z', ...pathspecArgs(missing)], pathspecInput(missing)))
+      .split('\0')
+      .filter(Boolean),
+  );
+  return unique.filter((p) => present.includes(p) || tracked.has(p));
+}
 
-function chunks<T>(arr: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
+/** Pre-write contents of each path (null = did not exist). */
+export type PathSnapshot = Map<string, Buffer | null>;
+
+/**
+ * Story 25.2 review — record what each path holds before a write, so a
+ * rollback can put back exactly that. (Restoring "to HEAD" deleted files
+ * another writer had not committed yet, and lost earlier uncommitted edits.)
+ */
+export async function snapshotPaths(cwd: string, paths: readonly string[]): Promise<PathSnapshot> {
+  const snap: PathSnapshot = new Map();
+  await Promise.all(
+    [...new Set(paths)].map(async (p) => {
+      try {
+        snap.set(p, await readFile(path.join(cwd, p)));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        snap.set(p, null);
+      }
+    }),
+  );
+  return snap;
 }
 
 /**
- * Story 25.2 — roll back ONLY these paths (repo-relative) to HEAD:
- * - paths tracked in HEAD are unstaged and restored to their HEAD content;
- * - paths new since HEAD are unstaged and deleted from disk.
- * Every other file — staged, modified or untracked — is left alone.
+ * Story 25.2 review — roll back to a snapshot: rewrite each path's previous
+ * contents (or delete it if it did not exist), then unstage those paths.
+ * Every step runs even if another fails; all failures are reported together.
+ * No other file is touched.
  */
-export async function gitRestorePaths(cwd: string, paths: readonly string[]): Promise<void> {
-  const unique = [...new Set(paths)];
-  if (unique.length === 0) return;
-  const tracked = new Set<string>();
-  for (const part of chunks(unique, ARG_CHUNK)) {
+export async function restoreSnapshot(cwd: string, snap: PathSnapshot): Promise<void> {
+  const errors: string[] = [];
+  await Promise.all(
+    [...snap].map(async ([p, before]) => {
+      const abs = path.join(cwd, p);
+      try {
+        if (before === null) await rm(abs, { force: true });
+        else {
+          await mkdir(path.dirname(abs), { recursive: true });
+          await writeFile(abs, before);
+        }
+      } catch (err) {
+        errors.push(`${p}: ${(err as Error).message}`);
+      }
+    }),
+  );
+  const paths = [...snap.keys()];
+  if (paths.length > 0) {
     try {
-      const out = await git(cwd, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...part]);
-      for (const line of out.split('\n')) if (line) tracked.add(line);
-    } catch {
-      // No HEAD yet (empty repo): nothing is tracked.
+      // Unstage: the index entry goes back to HEAD (or away if not in HEAD).
+      await git(cwd, ['reset', '-q', 'HEAD', ...pathspecArgs(paths)], pathspecInput(paths));
+    } catch (err) {
+      try {
+        // No HEAD yet (empty repository): just drop the index entries.
+        await git(cwd, ['rm', '--cached', '-q', '-r', '--ignore-unmatch', ...pathspecArgs(paths)], pathspecInput(paths));
+      } catch {
+        errors.push(`unstage: ${(err as Error).message}`);
+      }
     }
   }
-  const inHead = unique.filter((p) => tracked.has(p));
-  const added = unique.filter((p) => !tracked.has(p));
-  for (const part of chunks(inHead, ARG_CHUNK)) {
-    await git(cwd, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...part]);
-  }
-  for (const part of chunks(added, ARG_CHUNK)) {
-    await git(cwd, ['rm', '--cached', '-q', '--ignore-unmatch', '--', ...part]);
-  }
-  await Promise.all(added.map((p) => rm(path.join(cwd, p), { force: true })));
+  if (errors.length > 0) throw new Error(`restoreSnapshot failed: ${errors.join('; ')}`);
 }

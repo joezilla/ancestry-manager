@@ -18,7 +18,9 @@ import { entityFilePath } from '../canonical-store/paths.js';
 import {
   gitAdd,
   gitCommit,
-  gitRestorePaths,
+  committablePaths,
+  restoreSnapshot,
+  snapshotPaths,
   type CommitMeta,
 } from '../git/index.js';
 import { type IndexDatabase } from '../index-db/database.js';
@@ -186,6 +188,12 @@ export interface TransactionResult<T = unknown> {
    * Absent on replay.
    */
   writtenPaths?: string[];
+  /**
+   * Story 25.2 review — for `skipGitCommit` callers that commit themselves
+   * (bulk approve/reject): put this transaction's paths back exactly as they
+   * were before it (contents and index), touching nothing else.
+   */
+  rollback?: () => Promise<void>;
 }
 
 /**
@@ -211,6 +219,10 @@ export async function withTransaction<T>(
   // in `fn`, file writes, index, commit — runs under the repo write lock, so
   // concurrent writers never interleave (and two retries of one request_id
   // can't both execute). Re-entrant for callers already holding the lock.
+  // Fast path: a pure idempotent replay needs no lock (and must not get a
+  // busy error under load). The check is repeated inside the lock.
+  const replay = getProcessedRequest(opts.index, opts.meta.requestId);
+  if (replay !== null) return runTransaction(opts, fn);
   return withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
 }
 
@@ -359,9 +371,18 @@ async function runTransaction<T>(
     ...fileWrites.map((f) => toRel(path.join(dataRepoRoot, f.relativePath))),
     ...fileDeletes.map((rel) => toRel(path.join(dataRepoRoot, rel))),
   ];
+  // Snapshot what those paths hold now, so a rollback restores exactly that
+  // (another writer's uncommitted file at the same path survives).
+  let snapshot: Awaited<ReturnType<typeof snapshotPaths>>;
+  try {
+    snapshot = await snapshotPaths(dataRepoRoot, intendedRelPaths);
+  } catch (err) {
+    failed('fs_write');
+    return { ok: false, errors: [{ path: '/', message: `snapshot failed: ${(err as Error).message}` }] };
+  }
   const rollback = async (): Promise<void> => {
     try {
-      await gitRestorePaths(dataRepoRoot, intendedRelPaths);
+      await restoreSnapshot(dataRepoRoot, snapshot);
     } catch {
       // tolerate — best effort, as before
     }
@@ -461,7 +482,10 @@ async function runTransaction<T>(
   let commitSha: string | undefined;
   if (!opts.skipGitCommit) {
     try {
-      const relPaths = writtenPaths.map(toRel);
+      // Only paths git can commit (a deleted-but-never-tracked path has
+      // nothing to commit, and an empty list must not commit anything).
+      const relPaths = await committablePaths(dataRepoRoot, writtenPaths.map(toRel));
+      if (relPaths.length > 0) {
       await gitAdd(dataRepoRoot, relPaths);
       commitSha = await gitCommit(
         dataRepoRoot,
@@ -474,6 +498,7 @@ async function runTransaction<T>(
         // Story 25.2: commit exactly this transaction's paths.
         relPaths,
       );
+      }
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a
       // full rebuild, so we record a pseudo-failure and recommend the operator
@@ -523,7 +548,12 @@ async function runTransaction<T>(
   phase('tx.listeners');
   if (perfOn) recordSpan('tx.total', performance.now() - tStart);
 
-  return { ...result, changes, writtenPaths: writtenPaths.map(toRel) };
+  return {
+    ...result,
+    changes,
+    writtenPaths: writtenPaths.map(toRel),
+    ...(opts.skipGitCommit ? { rollback: () => restoreSnapshot(dataRepoRoot, snapshot) } : {}),
+  };
 }
 
 /**

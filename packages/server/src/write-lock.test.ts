@@ -10,6 +10,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
+  newPersonId,
   withRepoWriteLock,
 } from '@ancestry-manager/core';
 import { buildApp } from './app.js';
@@ -109,6 +110,32 @@ describe('repo write lock at the server boundary (Story 25.2)', () => {
       ),
     );
     expect(results.map((r) => r.statusCode)).toEqual(Array(8).fill(200));
+  });
+
+  it('HTTP: a route with its own catch-all (saved views) answers busy, not 500', async () => {
+    const { app, ctx } = await makeApp();
+    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    const center = newPersonId();
+    const view = { center, visible: [center], parent_choice: {}, pinned: {}, zoom: 1 };
+    const holder = holdLock(ctx.dataRepoRoot, 400);
+    const res = await app.inject({ method: 'POST', url: '/api/saved_views', headers: { 'content-type': 'application/json' }, payload: { name: 'Busy view', view } });
+    await holder;
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
+    expect((res.json() as { type: string }).type).toBe(ERROR_TYPES.busy);
+  });
+
+  it('HTTP: end_batch blocked past the wait limit answers busy with Retry-After', async () => {
+    const { app, ctx } = await makeApp();
+    const agent = { 'content-type': 'application/json', 'x-ai-model': 'test-model', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'lock-test-v1' };
+    const started = await app.inject({ method: 'POST', url: '/api/start_batch', headers: agent, payload: { description: 'busy end_batch' } });
+    const batchId = (started.json() as { batch_id: string }).batch_id;
+    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '50';
+    const holder = holdLock(ctx.dataRepoRoot, 400);
+    const res = await app.inject({ method: 'POST', url: '/api/end_batch', headers: agent, payload: { batch_id: batchId } });
+    await holder;
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
   });
 
   it('startup recovery waits for the write lock', async () => {

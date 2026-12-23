@@ -5,6 +5,7 @@ import {
   getBatch,
   isRepoBusyError,
   listBatches,
+  withRepoWriteLock,
   newBatchId,
   type BatchRow,
 } from '@ancestry-manager/core';
@@ -134,7 +135,18 @@ export function parseEndBatchArgs(
   return { batch_id: v.batch_id };
 }
 
-export async function executeEndBatch(
+export function executeEndBatch(
+  ctx: ServerContext,
+  requestId: string,
+  args: EndBatchArgs,
+): Promise<EndBatchResult | ProblemDetails> {
+  // Story 25.2 review: flush + drop the buffer + close the batch as one step
+  // under the repo write lock, so a concurrent stage for this batch can't
+  // append between the flush and the close (its file would be orphaned).
+  return withRepoWriteLock(ctx.dataRepoRoot, 'end_batch', () => endBatchLocked(ctx, requestId, args));
+}
+
+async function endBatchLocked(
   ctx: ServerContext,
   requestId: string,
   args: EndBatchArgs,

@@ -38,7 +38,7 @@ export function busyProblem(requestId: string, waitedMs: number): ProblemDetails
     type: ERROR_TYPES.busy,
     title: 'Write queue busy',
     status: 503,
-    detail: `Another write held the data repo for longer than the wait limit (waited ${Math.round(waitedMs / 1000)} s). Retry in ${BUSY_RETRY_AFTER_SECONDS} s; nothing was written.`,
+    detail: `Another write held the data repo for longer than the wait limit (waited ${waitedMs < 1000 ? `${Math.round(waitedMs)} ms` : `${Math.round(waitedMs / 1000)} s`}). Retry in ${BUSY_RETRY_AFTER_SECONDS} s; nothing was written.`,
     requestId,
     extras: { retry_after_seconds: BUSY_RETRY_AFTER_SECONDS },
   });

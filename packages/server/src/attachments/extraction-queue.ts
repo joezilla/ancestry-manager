@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { readEntity } from '@ancestry-manager/core';
+import { isRepoBusyError, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
@@ -38,6 +38,16 @@ export class ExtractionQueue {
   }
 
   enqueue(attachment_id: string): void {
+    // Story 25.2 review: `enqueue` is called from inside the attachment's
+    // approval transaction (inside the repo write lock). Register the queue
+    // step OUTSIDE that async context, so the later write takes the lock on
+    // its own instead of inheriting "already held".
+    runOutsideWriteLock(() => this.enqueueStep(attachment_id));
+  }
+
+  private readonly busyRetries = new Map<string, number>();
+
+  private enqueueStep(attachment_id: string): void {
     this.pendingCount += 1;
     this.chain = this.chain.then(async () => {
       this.pendingCount -= 1;
@@ -151,6 +161,22 @@ export class ExtractionQueue {
       );
       return 'succeeded';
     } catch (err) {
+      // Story 25.2 review: the write queue was busy — that is not an
+      // extraction failure. Retry later (bounded) and leave the attachment
+      // `pending` rather than writing `failed`.
+      if (isRepoBusyError(err)) {
+        const tries = (this.busyRetries.get(attachment_id) ?? 0) + 1;
+        if (tries <= 5) {
+          this.busyRetries.set(attachment_id, tries);
+          this.ctx.logger.warn({ attachment_id, tries }, 'extraction_queue: write queue busy — will retry');
+          setTimeout(() => this.enqueue(attachment_id), 2000 * tries).unref();
+        } else {
+          this.busyRetries.delete(attachment_id);
+          this.ctx.logger.warn({ attachment_id }, 'extraction_queue: write queue busy 5 times — left pending for the next startup');
+        }
+        return 'skipped';
+      }
+      this.busyRetries.delete(attachment_id);
       const extractErr =
         err instanceof ExtractError
           ? err

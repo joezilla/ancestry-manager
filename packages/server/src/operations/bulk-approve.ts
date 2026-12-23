@@ -2,6 +2,7 @@ import {
   bulkApprove as coreBulkApprove,
   BULK_MAX_ITEMS,
   getStagedWriteRow,
+  loadStagingFile,
   newRequestId,
   type BulkApproveResult,
   type TransactionContext,
@@ -165,6 +166,18 @@ export async function executeBulkApproveStagedWrites(
   // dependencies apply in the correct order (create_attachment before
   // attach_to_entity within the same batch). Cross-batch order preserved.
   const orderedIds = reorderForChainedFlow(ctx, args.staged_request_ids);
+
+  // Story 25.2 review: expensive preparation (hashing, metadata, text
+  // extraction) runs before any chunk takes the repo write lock.
+  for (const id of orderedIds) {
+    const row = getStagedWriteRow(ctx.index, id);
+    const op = row && row.status === 'proposed' ? registry.get(row.operation) : undefined;
+    if (!op?.prepareApply) continue;
+    const payload = await loadStagingFile(ctx.index, ctx.dataRepoRoot, id)
+      .then((l) => l.frontmatter.payload as unknown)
+      .catch(() => undefined);
+    if (payload !== undefined && payload !== null) await op.prepareApply(payload, ctx);
+  }
 
   const result = await coreBulkApprove({
     dataRepoRoot: ctx.dataRepoRoot,

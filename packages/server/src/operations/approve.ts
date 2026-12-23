@@ -421,6 +421,19 @@ export async function executeApproveStagedWrite(
     editPayloadForCore = handler.buildPayloadForApply(staged, args.edit_payload);
   }
 
+  // Story 25.2 review: expensive preparation (hashing, metadata, text
+  // extraction) runs before the approval takes the repo write lock.
+  if (op?.prepareApply) {
+    const payloadForPrepare =
+      editPayloadForCore ??
+      (await loadStagingFile(ctx.index, ctx.dataRepoRoot, args.staged_request_id)
+        .then((l) => l.frontmatter.payload as unknown)
+        .catch(() => undefined));
+    if (payloadForPrepare !== undefined && payloadForPrepare !== null) {
+      await op.prepareApply(payloadForPrepare, ctx);
+    }
+  }
+
   const result = await coreApprove({
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,

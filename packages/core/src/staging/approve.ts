@@ -14,6 +14,7 @@ import {
   validateRequestId,
   type StagedWriteFrontmatter,
 } from './types.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 
 export interface ApproveArgs {
   /** ULID of the original staged write to approve. */
@@ -73,9 +74,14 @@ export interface ApproveResult {
  * `approvalRequestId`. Terminal-state guard reads the staging file (AC5) —
  * approving an already-approved (or rejected) staging file fails fast.
  */
-export async function approve(
-  opts: ApproveOptions,
-): Promise<TransactionResult<ApproveResult>> {
+export function approve(opts: ApproveOptions): Promise<TransactionResult<ApproveResult>> {
+  // Story 25.2 review: load → status check → payload build → transaction all
+  // run under the repo write lock, so two decisions on the same staged write
+  // can't both pass the "still proposed" check.
+  return withRepoWriteLock(opts.dataRepoRoot, 'approve', () => approveLocked(opts));
+}
+
+async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<ApproveResult>> {
   const { args } = opts;
 
   const reqErr = validateRequestId(args.stagedRequestId);

@@ -67,6 +67,8 @@ export interface BaselineResult {
     tracked_files: number;
     commits: number;
     skip_attachments: boolean;
+    /** Uncommitted files (`git status --porcelain` lines) in the sandbox after the last scenario. */
+    uncommitted_after?: number;
     index_rebuild_ms: number;
     indexed: number;
     staging_rebuild_ms: number;
@@ -170,7 +172,7 @@ function histTable(rows: Array<[string, ServerHistogram]>, label: string): strin
 }
 
 /** Counters AC 9(d) requires in every scenario, shown even when zero. */
-export const REQUIRED_COUNTERS = ['git.lock_conflict', 'tx.rollback_restore', 'live.changed_events', 'tx.replayed'] as const;
+export const REQUIRED_COUNTERS = ['git.lock_conflict', 'tx.rollback_restore', 'write_lock.timeout', 'live.changed_events', 'tx.replayed'] as const;
 
 export function counterLines(counters: Record<string, number>): string[] {
   const lines: string[] = [];
@@ -200,7 +202,7 @@ export function hypothesisEvidence(s: ScenarioResult): Record<'H1' | 'H2' | 'H3'
   const slowSql = Object.entries(s.server.sql).filter(([, v]) => v.max_ms >= 20);
   const counters = s.server.counters;
   const resets = Object.entries(counters)
-    .filter(([k]) => k.startsWith('tx.rollback_restore'))
+    .filter(([k]) => k.startsWith('tx.rollback_restore') || k.startsWith('tx.rollback_reset'))
     .map(([k, v]) => `${k}=${v}`)
     .join(', ');
   const writes = s.writes_accepted;
@@ -235,6 +237,7 @@ export function buildMarkdown(result: BaselineResult): string {
   const st = result.settings;
   out.push(`- Node ${e.node} · ${e.platform} · ${e.cpu} × ${e.cpus} · ${e.total_mem_gb} GB RAM`);
   out.push(`- Data repo (sandbox clone): ${d.tracked_files} tracked files, ${d.commits} commits, attachments ${d.skip_attachments ? 'skipped (sparse checkout)' : 'checked out'}`);
+  if (d.uncommitted_after !== undefined) out.push(`- Uncommitted files in the sandbox after the last scenario: ${d.uncommitted_after}`);
   out.push(`- Index rebuild from scratch: ${r2(d.index_rebuild_ms / 1000)} s for ${d.indexed} entities; staging index rebuild ${r2(d.staging_rebuild_ms / 1000)} s`);
   out.push(`- Load: ${st.writes} writes, ${st.readers} concurrent readers, idle phase ${st.idle_seconds} s, batch chunk size ${st.batch_chunk_size}, MCP client timeout ${st.mcp_timeout_ms} ms`);
   out.push('');

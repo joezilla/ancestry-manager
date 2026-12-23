@@ -1,6 +1,6 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
-import { gitAdd, gitRestorePaths } from '../git/commit.js';
+import { committablePaths, gitAdd } from '../git/commit.js';
 import { countEvent } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
@@ -13,7 +13,7 @@ import type { ProblemDetails } from '../types/problem-details.js';
 import { buildBulkChunkCommitMessage, BULK_CHUNK_SIZE, BULK_MAX_ITEMS } from './bulk-approve.js';
 import { loadStagingFile } from './load-staging-file.js';
 import { resyncStagedWriteRows } from './rebuild.js';
-import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { serializeStagingFile } from './serialize.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
@@ -83,6 +83,7 @@ const PROBLEM_TYPE_NOT_FOUND =
   'https://ancestry-manager.dev/errors/not-found';
 const PROBLEM_TYPE_VALIDATION =
   'https://ancestry-manager.dev/errors/validation';
+const PROBLEM_TYPE_BUSY = 'https://ancestry-manager.dev/errors/busy';
 const PROBLEM_TYPE_INTERNAL =
   'https://ancestry-manager.dev/errors/internal';
 
@@ -166,7 +167,26 @@ export async function bulkReject(
     const chunkClassifications = eligible.slice(cursor, cursor + BULK_CHUNK_SIZE);
     const chunkIndex = chunkCount;
     chunkCount += 1;
-    const r = await processChunk(opts, chunkClassifications, chunkIndex, perItem);
+    let r: { ok: boolean };
+    try {
+      r = await processChunk(opts, chunkClassifications, chunkIndex, perItem);
+    } catch (err) {
+      // Story 25.2 review: this chunk waited too long for the write lock.
+      // Earlier chunks are committed, so return a partial result: this
+      // chunk's items fail as "busy" (retryable), and the next chunk tries
+      // again with its own wait.
+      if (!isRepoBusyError(err)) throw err;
+      const problem = makeProblem(
+        503,
+        'Write queue busy',
+        `${err.message}; this chunk was not written — retry these items`,
+        PROBLEM_TYPE_BUSY,
+      );
+      for (const c of chunkClassifications) {
+        perItem.push({ staged_request_id: c.stagedRequestId, status: 'failed', problem });
+      }
+      r = { ok: false };
+    }
     if (!r.ok) hadChunkFailure = true;
   }
 
@@ -333,7 +353,8 @@ async function processChunkLocked(
     stagedRequestIds,
   });
 
-  const chunkPaths = txResult.writtenPaths ?? [];
+  // Story 25.2 review: only paths git can commit.
+  const chunkPaths = await committablePaths(opts.dataRepoRoot, txResult.writtenPaths ?? []);
   let commitSha: string | undefined;
   try {
     // Story 25.2: stage exactly what this chunk's transaction wrote (never
@@ -361,12 +382,13 @@ async function processChunkLocked(
     const recoveryErrors: Array<{ step: string; message: string }> = [];
     countEvent('tx.rollback_restore', { reason: 'bulk_reject' });
     try {
-      // Story 25.2: restore only this chunk's paths (a hard reset also
-      // deleted other writers' uncommitted files).
-      await gitRestorePaths(opts.dataRepoRoot, chunkPaths);
+      // Story 25.2: put this chunk's paths back exactly as they were before
+      // the transaction (contents and index); nothing else is touched.
+      if (!txResult.rollback) throw new Error('transaction result has no rollback');
+      await txResult.rollback();
     } catch (resetErr) {
       recoveryErrors.push({
-        step: 'gitRestorePaths',
+        step: 'restoreSnapshot',
         message: (resetErr as Error).message,
       });
     }

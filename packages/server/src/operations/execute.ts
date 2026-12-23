@@ -290,60 +290,67 @@ export async function stageOperation(
   // recovery hook on next startup will commit it.
   if (useBatchedFlush && result.data) {
     try {
-      // P2 review patch: re-check the batch state AFTER stage() returns.
-      // If `end_batch` landed between our up-front open-check and now,
-      // appending to the buffer would orphan the file (the batch's
-      // buffer was drained + removed; no future flush will pick it up).
-      // Force an immediate single-file commit instead.
-      const postBatchRow = getBatch(ctx.index, batchId);
-      const batchClosedDuringStage =
-        postBatchRow === undefined || postBatchRow.finished_at !== null;
-      if (batchClosedDuringStage) {
-        ctx.logger.warn(
-          { batch_id: batchId, request_id: requestId },
-          'batch closed during in-flight stage — forcing single-file commit to prevent orphan',
-        );
-        // Story 25.2: under the repo write lock, committing only this file.
-        const filePath = result.data.filePath;
-        await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
-          await gitAdd(ctx.dataRepoRoot, [filePath]);
-          const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
-          if (ctx.identity) {
-            args.unshift('-c', `user.name=${ctx.identity.name}`, '-c', `user.email=${ctx.identity.email}`);
-          }
-          args.push('--', filePath);
-          await git(ctx.dataRepoRoot, args);
-        });
-      } else {
-        const { shouldFlush } = ctx.batchCommitBuffer.appendPending(batchId, {
-          relPath: result.data.filePath,
-          requestId,
-          operation: op.name,
-        });
-        if (shouldFlush) {
-          const info = await flushBatchCommits(
-            {
-              dataRepoRoot: ctx.dataRepoRoot,
-              buffer: ctx.batchCommitBuffer,
-              ...(ctx.identity ? { identity: ctx.identity } : {}),
-            },
-            batchId,
+      // Story 25.2 review: the post-stage batch re-check, the append and the
+      // flush run under the repo write lock, so end_batch (which flushes,
+      // drops the buffer and closes the batch under the same lock) can't
+      // interleave and orphan this file.
+      const stagedFilePath = result.data.filePath;
+      await withRepoWriteLock(ctx.dataRepoRoot, 'stage_batch', async () => {
+        // P2 review patch: re-check the batch state AFTER stage() returns.
+        // If `end_batch` landed between our up-front open-check and now,
+        // appending to the buffer would orphan the file (the batch's
+        // buffer was drained + removed; no future flush will pick it up).
+        // Force an immediate single-file commit instead.
+        const postBatchRow = getBatch(ctx.index, batchId);
+        const batchClosedDuringStage =
+          postBatchRow === undefined || postBatchRow.finished_at !== null;
+        if (batchClosedDuringStage) {
+          ctx.logger.warn(
+            { batch_id: batchId, request_id: requestId },
+            'batch closed during in-flight stage — forcing single-file commit to prevent orphan',
           );
-          if (info) {
-            ctx.logger.info(
+          // Story 25.2: under the repo write lock, committing only this file.
+          const filePath = stagedFilePath;
+          await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
+            await gitAdd(ctx.dataRepoRoot, [filePath]);
+            const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
+            if (ctx.identity) {
+              args.unshift('-c', `user.name=${ctx.identity.name}`, '-c', `user.email=${ctx.identity.email}`);
+            }
+            args.push('--', filePath);
+            await git(ctx.dataRepoRoot, args);
+          });
+        } else {
+          const { shouldFlush } = ctx.batchCommitBuffer.appendPending(batchId, {
+            relPath: stagedFilePath,
+            requestId,
+            operation: op.name,
+          });
+          if (shouldFlush) {
+            const info = await flushBatchCommits(
               {
-                msg: 'batch_chunk_flushed',
-                batch_id: info.batch_id,
-                chunk_index: info.chunk_index,
-                chunk_size: info.chunk_size,
-                commit_sha: info.commit_sha,
-                request_ids: info.request_ids,
+                dataRepoRoot: ctx.dataRepoRoot,
+                buffer: ctx.batchCommitBuffer,
+                ...(ctx.identity ? { identity: ctx.identity } : {}),
               },
-              'batch_chunk_flushed',
+              batchId,
             );
+            if (info) {
+              ctx.logger.info(
+                {
+                  msg: 'batch_chunk_flushed',
+                  batch_id: info.batch_id,
+                  chunk_index: info.chunk_index,
+                  chunk_size: info.chunk_size,
+                  commit_sha: info.commit_sha,
+                  request_ids: info.request_ids,
+                },
+                'batch_chunk_flushed',
+              );
+            }
           }
         }
-      }
+      });
     } catch (err) {
       ctx.logger.warn(
         { err, batch_id: batchId, request_id: requestId },
