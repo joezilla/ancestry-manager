@@ -2178,3 +2178,33 @@ Shell tab Albums: nested tree with drag to re-parent, album cards (covers and co
 
 ### Story 24.6: Back transcription
 Transcription, language and translation on the photo; agent proposals (e.g. from find_photos back_untranscribed) shown on the photo with Accept / Reject.
+
+## Epic 25: Performance & Concurrency Under MCP Load (v1.5 Platform — fast-tracked)
+
+Added 2026-12-22 by the Sprint Change Proposal (`sprint-change-proposal-2026-12-22.md`, §4.1), approved and fast-tracked ahead of the rest of v1.5. Problem: while an AI peer writes in bulk over MCP, pages hang for seconds, MCP calls time out, and tree and search are the worst affected. Suspected causes: synchronous better-sqlite3 blocking the single event loop; a full-tree `git status` (about 40k files, `core.fsmonitor` and `core.untrackedCache` off) on the commit path; one live-event refetch per commit. **Measure first.**
+
+**Targets (NFR30):** during a 200-write MCP batch, person page p95 < 300 ms; tree and search p95 < 1 s; zero MCP client timeouts; event-loop delay p99 < 50 ms.
+
+### Story 25.1: Measure first — instrumentation and load baseline
+Per-request timing; event-loop delay monitor (`perf_hooks.monitorEventLoopDelay`); per-step timing for git (add, status, commit) and SQLite (query and upsert), logged through Pino. A repeatable load script runs a 200-write MCP batch while issuing concurrent UI reads (person page, tree, search, stats) and writes a baseline report: p50/p95/p99 per endpoint, event-loop delay, the slowest git and SQL steps. **This story gates 25.3 and 25.4:** its report confirms or revises their scope and the targets.
+
+### Story 25.2: Git hot path
+At startup, enable `core.fsmonitor` and `core.untrackedCache` on the data repo (detect support; log when unavailable). Remove the full-tree `git status` from the commit and rollback path; use status limited to the changed paths. Re-run the 25.1 script and record the difference.
+
+### Story 25.3: Reads off the main thread
+A worker-thread pool with its own better-sqlite3 read connections (WAL) serves tree, search, stats and other heavy reads. The main thread never runs a query slower than about 5 ms. Scope confirmed by 25.1.
+
+### Story 25.4: One write queue
+`withTransaction` runs serialized through a single writer (a worker or a strict async queue, chosen from the 25.1 data); reads never wait on writes; MCP requests await their position in the queue with a bounded timeout and clear Problem Details. Graceful shutdown waits for queued writes. Scope confirmed by 25.1.
+
+### Story 25.5: Coalesce live events
+Commit notifications to the web app are batched in a window of about 250 ms and deduplicated per entity, so a 200-write batch causes a handful of UI refetches, not 200. Amends Epic 21 (follow-up; Epic 21 is not reopened).
+
+## v1.5 Platform — Epics 26–29 (stories pending)
+
+Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Full stories and acceptance criteria are written by `bmad-create-epics-and-stories` after the PRD edit and the ADRs land. Until then, the proposal holds the authoritative story list.
+
+- **Epic 26: Blob Storage & Data-Repo Layout** — BlobStore (R2 holds the master copy, local driver + cache), hash-bucket folders, one-time migration + history rewrite, archive of decided staged writes. **Story 26.8 (full export & import) is v1.0.**
+- **Epic 27: Identity & Access** — users and roles, per-user MCP tokens, living-person filter, share links, optional MCP OAuth.
+- **Epic 28: Hosted Split Deployment** — Vercel static front-end + API container, under $10/month (amends Epic 11-3).
+- **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
