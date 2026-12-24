@@ -549,3 +549,16 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 25-1-measure-first-instrumentation-and-load-baseline (2026-12-23)
 
 - The loopback-only guard on `/api/perf_stats` and `/api/perf_reset` (`isLoopbackIp(request.ip)`) can be bypassed by a local reverse proxy (tailscale serve, cloudflared, nginx), because every client then appears as 127.0.0.1. Reason for deferring: Epic 27 (identity and access) replaces loopback trust with real auth across all routes.
+
+## Deferred at Epic 25 close (2026-12-24, owner decision: wrap up performance work)
+
+- **Story 25.6 — bulk approval ≤ 3 s.** It now takes ~3.5 s for 200 items, which meets 25.3's ≤ 4 s target. Next step if picked up: prefetch the target entities concurrently inside the chunk lock.
+- **Story 25.5 — reads off the main thread.** Revisit after running `perf:baseline` on the Docker/VPS target (Epic 28).
+- **NFR30 not met under write load:**
+  - S1 event-loop delay p99 is ~57–61 ms against a 50 ms target. It comes from the write work itself; write concurrency was ruled out.
+  - `/api/stats` p95 is ~85–90 ms against a ≤ 50 ms target, from general load.
+
+  Re-measure on the hosted target (Epic 28) before deciding whether to revise NFR30 or fix it.
+- **Review-queue refetches during staging.** Not measured: the 25.4 follower models only the person page. Every staged write invalidates the review-queue queries.
+- **Real-browser check of 25.4 coalescing** (DevTools network panel during an AI batch). Left to the owner.
+

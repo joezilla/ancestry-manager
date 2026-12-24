@@ -2232,12 +2232,15 @@ Stories after 25.1 were renumbered; none had been started.
 - Add a browser-side measurement (refetches per `changed` event with a person page open) so the "pages hang" symptom is verified.
 - Amends Epic 21 (follow-up; Epic 21 is not reopened).
 
-### Story 25.6: Bulk approval ≤ 3 s: prefetch target entities (added 2026-12-23 from the 25.3 review)
+### Story 25.6: Bulk approval ≤ 3 s: prefetch target entities (added 2026-12-23 from the 25.3 review; deferred 2026-12-24)
 - **Context:** 25.3 brought a 200-item bulk approval from 11.0 s to 4.1 s, narrowly missing its ≤ 4 s target. The remaining dominant phase is the sequential `apply` loop: each item awaits its target entity's read.
 - **Scope:** inside the chunk's lock, prefetch every item's target entity concurrently (read-only, `mapLimit`). `apply` reads it from a per-transaction read cache that defers to the pending overlay (Story 20.3), so later items still see earlier items' writes.
 - **Target:** S1 bulk approval of 200 ≤ 3 s; chunk lock hold p50 ≤ 0.75 s; all 25.2 guarantees unchanged.
 
 ### Story 25.5: Reads off the main thread (deferred)
+
+> **Epic 25 closed 2026-12-24** by the owner. 25.1–25.4 done; 25.5 and 25.6 deferred (see `implementation-artifacts/deferred-work.md`). Outcome: two concurrent agents went from MCP timeouts (64 s with a hung call) to 8.8 s with 0 conflicts; a 200-item bulk approval went from 11.0 s to ~3.5 s.
+
 - A worker-thread pool with its own better-sqlite3 read connections (WAL) for tree, search and stats.
 - **Deferred:** the 25.1 data doesn't justify it on the owner's machine. Decide after re-running `perf:baseline` on the Docker/VPS target (Epic 28).
 
