@@ -36,6 +36,8 @@ export interface ScenarioResult {
   duration_ms: number;
   /** Client-measured latency per reader endpoint (person_page, tree, search, stats, quality). Successful calls only. */
   reads: Record<string, LatencySummary>;
+  /** Story 25.4 — the page follower, when enabled. */
+  follower?: { policy: string; events: number; rounds: number; requests: number; aborted: number };
   /** Raw client latencies (ms, 0.1 ms resolution) behind `reads`, so percentiles can be recomputed. */
   reads_raw_ms: Record<string, number[]>;
   /** Failed reads by Problem Details `type` (or `timeout` / error class). */
@@ -263,6 +265,11 @@ export function buildMarkdown(result: BaselineResult): string {
     out.push('');
     out.push(`${s.description} Duration ${r2(s.duration_ms / 1000)} s. Writes accepted ${s.writes_accepted}/${s.writes_attempted}.`);
     out.push('');
+    if (s.follower) {
+      const f = s.follower;
+      out.push(`Page follower (${f.policy} policy): ${f.events} live events → ${f.rounds} refresh rounds, ${f.requests} requests (${f.aborted} aborted).`);
+      out.push('');
+    }
     out.push('### Reads (client-measured)');
     out.push('');
     out.push(latencyTable(s.reads, READ_TARGETS));

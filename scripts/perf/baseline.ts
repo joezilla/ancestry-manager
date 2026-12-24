@@ -29,6 +29,9 @@ import {
   getStats,
   resetStats,
   runReaders,
+  runFollower,
+  type FollowerPolicy,
+  type FollowerStats,
   type Samples,
   type Target,
 } from './scenarios.js';
@@ -209,6 +212,7 @@ async function runScenario(
   samples: Samples,
   readers: number,
   body: (mcpRec: Recorder) => Promise<{ attempted: number; accepted: number }>,
+  follower: FollowerPolicy | null = null,
 ): Promise<ScenarioResult> {
   say(`scenario ${name}: ${description}`);
   await settle(target);
@@ -218,6 +222,9 @@ async function runScenario(
   let stop = false;
   const start = performance.now();
   const readersDone = runReaders(target, samples, readers, readRec, () => stop);
+  const followerDone: Promise<FollowerStats | null> = follower
+    ? runFollower(target, samples, follower, () => stop)
+    : Promise.resolve(null);
   let outcome: { attempted: number; accepted: number };
   try {
     outcome = await body(mcpRec);
@@ -225,12 +232,14 @@ async function runScenario(
     stop = true;
     await readersDone;
   }
+  const followerStats = await followerDone;
   const duration = performance.now() - start;
   const server = (await getStats(target)) as ServerSnapshot;
   const result: ScenarioResult = {
     name,
     description,
     duration_ms: Math.round(duration),
+    ...(followerStats ? { follower: followerStats } : {}),
     reads: toSummaries(readRec),
     reads_raw_ms: rawOf(readRec),
     read_errors_by_type: Object.fromEntries(readRec.errorTypes),
@@ -269,6 +278,8 @@ export async function main(): Promise<void> {
   const readers = Math.floor(numArg(argv, '--readers', 4, true));
   const idleSeconds = numArg(argv, '--idle-seconds', 60, true);
   const timeoutMs = numArg(argv, '--timeout-ms', 60_000);
+  const followerArg = arg(argv, '--follower') ?? 'off';
+  const follower: FollowerPolicy | null = followerArg === 'old' || followerArg === 'new' ? followerArg : null;
   const outDir = path.resolve(expandHome(arg(argv, '--out') ?? path.join(APP_ROOT, '_bmad-output', 'implementation-artifacts', 'perf')));
 
   let marker;
@@ -367,6 +378,7 @@ export async function main(): Promise<void> {
             await agent.close();
           }
         },
+        follower,
       ),
     );
     scenarios.push(
@@ -390,6 +402,7 @@ export async function main(): Promise<void> {
             await Promise.all(agents.map((a) => a.close()));
           }
         },
+        follower,
       ),
     );
 

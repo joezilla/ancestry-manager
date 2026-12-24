@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { InvalidateQueryFilters, QueryClient } from '@tanstack/react-query';
 import type { ChangedEvent } from '../api/sse';
 import { invalidatePersonQueries } from '../features/person/person-query-keys';
 import { invalidateSourceQueries } from '../features/source/source-query-keys';
@@ -89,4 +89,23 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
       }
     }
   }
+}
+
+/**
+ * Story 25.4 — the invalidations `invalidateForChange` would make for these
+ * events, deduplicated: each filter appears once however many events ask
+ * for it. Collected through a stand-in client so the per-feature helpers
+ * stay the single definition of their keys.
+ */
+export function collectInvalidations(events: readonly ChangedEvent[]): InvalidateQueryFilters[] {
+  const seen = new Map<string, InvalidateQueryFilters>();
+  const collector = {
+    invalidateQueries: (filters: InvalidateQueryFilters) => {
+      const key = JSON.stringify(filters);
+      if (!seen.has(key)) seen.set(key, filters);
+      return Promise.resolve();
+    },
+  } as unknown as QueryClient;
+  for (const e of events) invalidateForChange(collector, e);
+  return [...seen.values()];
 }

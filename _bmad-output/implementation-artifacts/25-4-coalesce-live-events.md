@@ -1,6 +1,6 @@
 # Story 25.4: Coalesce live events (fewer UI refetches per AI batch)
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 (rescoped 2026-12-23, moved up). Sprint plan S1. -->
 
@@ -48,12 +48,12 @@ so that the browser and the server aren't flooded with refetches, and pages stay
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Key collection** (AC 1): refactor `invalidateForChange` into `collectInvalidationKeys(event): unknown[][]` (pure) plus a thin wrapper. The per-feature helpers (`invalidatePersonQueries` etc.) must also expose their keys: add a `…QueryKeys(id)` export next to each helper, or a collecting adapter. Keep the old function for any other caller.
-- [ ] **T2 — Provider** (AC 1–3): merge keys per flush (dedupe by `JSON.stringify(key)`), `invalidateQueries({ queryKey }, { cancelRefetch: false })`, leading delay of 250 ms plus a max interval of 1000 ms, trailing flush; subscribers unchanged.
-- [ ] **T3 — Web measurement test** (AC 4): old vs new fetch counts for a 200-event burst; assert new ≤ 5 per query; include a final-refresh assertion.
-- [ ] **T4 — Harness follower** (AC 5): `scripts/perf/scenarios.ts` adds an SSE client for `/api/events` (fetch-stream parsing; no new dependency) and the `old`/`new` policies; `baseline.ts` adds the `--follower` flag and reports follower counts.
-- [ ] **T5 — Measure** (AC 5): S1/S2 with `--follower old` and `--follower new` (short idle phase); keep the `new` run as `perf/25-4-after-*`, with the old/new comparison in its Findings.
-- [ ] **T6 — Verify** (AC 6).
+- [x] **T1 — Key collection** (AC 1): refactor `invalidateForChange` into `collectInvalidationKeys(event): unknown[][]` (pure) plus a thin wrapper. The per-feature helpers (`invalidatePersonQueries` etc.) must also expose their keys: add a `…QueryKeys(id)` export next to each helper, or a collecting adapter. Keep the old function for any other caller.
+- [x] **T2 — Provider** (AC 1–3): merge keys per flush (dedupe by `JSON.stringify(key)`), `invalidateQueries({ queryKey }, { cancelRefetch: false })`, leading delay of 250 ms plus a max interval of 1000 ms, trailing flush; subscribers unchanged.
+- [x] **T3 — Web measurement test** (AC 4): old vs new fetch counts for a 200-event burst; assert new ≤ 5 per query; include a final-refresh assertion.
+- [x] **T4 — Harness follower** (AC 5): `scripts/perf/scenarios.ts` adds an SSE client for `/api/events` (fetch-stream parsing; no new dependency) and the `old`/`new` policies; `baseline.ts` adds the `--follower` flag and reports follower counts.
+- [x] **T5 — Measure** (AC 5): S1/S2 with `--follower old` and `--follower new` (short idle phase); keep the `new` run as `perf/25-4-after-*`, with the old/new comparison in its Findings.
+- [x] **T6 — Verify** (AC 6).
 
 ## Dev Notes
 
@@ -69,10 +69,50 @@ so that the browser and the server aren't flooded with refetches, and pages stay
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (worktree `~/src/ancestry_manager-dev`).
+
+### Implementation Plan
+
+- **T1:** `collectInvalidations(events)` in `web/src/live/live-invalidation.ts` runs the existing `invalidateForChange` against a stand-in client that only records filters, deduplicated by `JSON.stringify`. The per-feature helpers stay the single definition of their keys (no `…QueryKeys` exports needed).
+- **T2:** `LiveUpdatesProvider` makes one `invalidateQueries(filters, { cancelRefetch: false })` per collected filter per flush. Scheduling: the first flush `coalesceMs` (250 ms) after a quiet period, then at most one per `maxFlushIntervalMs` (1000 ms), with a trailing flush always scheduled. Subscribers and reconnect are unchanged.
+- **T3:** `web/src/live/coalescing.test.tsx`: dedupe, `cancelRefetch: false`, the burst throttle (first ≥ 250 ms, then ≥ 1 s apart, a trailing flush after the last event), and the old-vs-new fetch measurement.
+- **T4:** `scripts/perf/scenarios.ts` adds `runFollower`: an SSE reader over `fetch` that parses frames for `event: changed`, with the old and new policies and request, round and abort counts. `baseline.ts` adds `--follower off|old|new` (default off); `report.ts` prints the follower line per scenario.
+
 ### Debug Log References
+
+- **Web measurement** (unit test, 200 events at 15 ms, 5 page queries, 40 ms requests): old policy quality 200, backlinks 208, search 200, person 8, gallery 8 fetches; new policy 4 each.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
+- **AC 1–3:** implemented and tested. The existing live tests pass unchanged (the old 50 ms window test still sees both keys).
+- **AC 4:** fetches per page query 200–208 → **4** (≤ 5 met), and the final state is refreshed.
+- **AC 5** (`perf/25-4-after-2026-12-24T00-07-29-921Z.*`, new policy; the old-policy run is kept outside the repo):
+  - S1 follower requests 1,020 (905 aborted) → **50 (0)**; S2 1,020 (950) → 45 (0).
+  - S1 person page p95 120 → 102 ms; stats 103 → 90 ms.
+  - Loop delay p99 S1 58.8 → 57.3 ms; S2 53.5 → 50.8 ms. Marginal: the remaining loop load comes from the write work itself, as found in 25.3.
+- **AC 6:** S1/S2 0 timeouts and errors; `uncommitted_after` 0; full suite **2880 passed / 3 skipped**; typecheck exit 0; ESLint clean on touched files. No server or API change beyond the harness.
+- **Deviation from the epic text** (disclosed in the story context): coalescing happens in the web client, not on the server, so the change notice can keep recognising the user's own writes by `request_id`.
+- **Not done:** a real-browser check (DevTools network panel) is left to the owner; the unit-test measurement and the harness follower stand in for it.
+- **Still open from Epic 25:** S1 loop-delay p99 ~57 ms (NFR30 50 ms not met under a single-agent bulk write); Story 25.6 (bulk approval ≤ 3 s).
 
 ### File List
+
+New:
+- `packages/web/src/live/coalescing.test.tsx`
+- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.md`
+- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.json`
+- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.server-extract.jsonl`
+
+Modified:
+- `packages/web/src/live/LiveUpdatesProvider.tsx`
+- `packages/web/src/live/live-invalidation.ts`
+- `scripts/perf/scenarios.ts`
+- `scripts/perf/baseline.ts`
+- `scripts/perf/report.ts`
+- `_bmad-output/implementation-artifacts/25-4-coalesce-live-events.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-24: Story 25.4 implemented. The web client invalidates each query once per flush (no restarts) and throttles to ≤ 1 flush/s during bursts. Measured: page refetches during a 200-event batch 200 → 4 per query; harness follower requests 1,020 → 50. Status → review.

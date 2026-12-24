@@ -227,6 +227,119 @@ export const PROVENANCE = {
   prompt_template_id: 'perf-25-1',
 } as const;
 
+export type FollowerPolicy = 'old' | 'new';
+
+export interface FollowerStats {
+  policy: FollowerPolicy;
+  /** `changed` events received over SSE. */
+  events: number;
+  /** Refresh rounds started (each round = the person page's requests). */
+  rounds: number;
+  /** HTTP requests sent by the follower. */
+  requests: number;
+  /** Requests aborted by a newer round (old policy restarts fetches). */
+  aborted: number;
+}
+
+/**
+ * Story 25.4 — a stand-in for an open person page in the web app: it listens
+ * to `/api/events` and refreshes the page's requests the way the client does.
+ *   old: every event of a 250 ms window starts a round, aborting the previous
+ *        one (pre-25.4 provider + TanStack's default cancelRefetch).
+ *   new: one round per flush; first 250 ms after a quiet period, then at most
+ *        one per 1000 ms, plus a final one (25.4 provider).
+ */
+export async function runFollower(
+  target: Target,
+  samples: Samples,
+  policy: FollowerPolicy,
+  shouldStop: () => boolean,
+): Promise<FollowerStats> {
+  const stats: FollowerStats = { policy, events: 0, rounds: 0, requests: 0, aborted: 0 };
+  const personId = encodeURIComponent(pick(samples.personIds, 0));
+  const term = encodeURIComponent(samples.searchTerms[0] ?? 'a');
+  const pageUrls = [
+    `/api/get_entity?id=${personId}`,
+    `/api/get_backlinks?id=${personId}`,
+    `/api/person_gallery?id=${personId}`,
+    '/api/quality',
+    `/api/search?text=${term}&limit=50`,
+  ];
+  let current: AbortController | null = null;
+  const inFlight = new Set<Promise<unknown>>();
+  const round = (): void => {
+    if (policy === 'old' && current) current.abort();
+    const ctrl = new AbortController();
+    current = ctrl;
+    stats.rounds += 1;
+    for (const u of pageUrls) {
+      stats.requests += 1;
+      const p = fetch(`${target.baseUrl}${u}`, { signal: ctrl.signal })
+        .then((r) => r.arrayBuffer())
+        .catch((err: Error) => {
+          if (err.name === 'AbortError') stats.aborted += 1;
+        });
+      inFlight.add(p);
+      void p.finally(() => inFlight.delete(p));
+    }
+  };
+
+  let pending = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastFlushAt = -Infinity;
+  const flush = (): void => {
+    timer = null;
+    lastFlushAt = Date.now();
+    const n = pending;
+    pending = 0;
+    if (policy === 'old') for (let i = 0; i < n; i++) round();
+    else if (n > 0) round();
+  };
+  const onChanged = (): void => {
+    stats.events += 1;
+    pending += 1;
+    if (timer !== null) return;
+    const delay = policy === 'old' ? 250 : Math.max(250, lastFlushAt + 1000 - Date.now());
+    timer = setTimeout(flush, delay);
+  };
+
+  const sse = new AbortController();
+  const reading = (async () => {
+    try {
+      const res = await fetch(`${target.baseUrl}/api/events`, { signal: sse.signal, headers: { accept: 'text/event-stream' } });
+      if (!res.body) return;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          if (/^event: changed$/m.test(frame)) onChanged();
+        }
+      }
+    } catch {
+      // aborted at the end of the scenario
+    }
+  })();
+
+  while (!shouldStop()) await sleep(100);
+  // Let the final flush happen, then stop.
+  await sleep(1300);
+  if (timer !== null) {
+    clearTimeout(timer);
+    flush();
+  }
+  await Promise.allSettled([...inFlight]);
+  sse.abort();
+  await reading;
+  return stats;
+}
+
 export class McpAgent {
   private client: Client | null = null;
 
