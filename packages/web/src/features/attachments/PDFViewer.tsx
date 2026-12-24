@@ -24,7 +24,7 @@ export interface PDFViewerProps {
    * The PDF to render. Accepts any shape `react-pdf`'s `<Document file>`
    * accepts:
    *   - URL string (rendered via fetch — used by `<AttachmentPDFViewer>`
-   *     to point at `/api/attachment?path=…`)
+   *     to point at `/api/serve_attachment/<id>`)
    *   - File / Blob (rendered from in-memory bytes — used by
    *     `SourceUploadModal` to preview the just-picked file BEFORE upload,
    *     no server round-trip)
@@ -76,7 +76,7 @@ export interface PDFViewerProps {
  *
  * Entity resolution lives one layer up in `<AttachmentPDFViewer
  * attachment_id="AT-…">`, which fetches the Attachment entity, constructs
- * the bytes URL via `getAttachmentUrl(local_path)`, then delegates to this
+ * the bytes URL from the id (`getServeAttachmentUrl`), then delegates to this
  * component.
  *
  * Only renders ONE page at a time (Story 14.1 AC #7 lazy mode). Multi-page

@@ -3,10 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
 import {
   createAlbum,
   getAlbum,
+  imageRefUrl,
   listAlbums,
   photoKeys,
   updateAlbum,
@@ -17,6 +17,7 @@ import {
   type PhotoSummary,
 } from '../../api/photos';
 import { AlbumTree, childrenOf } from './AlbumTree';
+import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { AlbumDialog } from './AlbumDialog';
 import { useUploadQueue } from './use-upload-queue';
 
@@ -93,9 +94,10 @@ export function AlbumsPage() {
 
 function Cover({ a, size = 180 }: { a: AlbumNode; size?: number }) {
   return (
-    <Box sx={{ height: size, borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)', display: 'grid', placeItems: 'center' }}>
-      {a.cover?.local_path ? (
-        <Box component="img" src={getAttachmentUrl(a.cover.local_path)} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+    <Box sx={{ position: 'relative', height: size, borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)', display: 'grid', placeItems: 'center' }}>
+      <UploadPendingBadge sha256={a.cover?.sha256} overlay />
+      {imageRefUrl(a.cover) ? (
+        <Box component="img" src={imageRefUrl(a.cover)!} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
         <Icon name="photo_library" style={{ fontSize: 40, color: 'var(--fg-3)' }} />
       )}
@@ -471,9 +473,10 @@ function PhotoTile({
       }}
     >
       <Link to={`/albums/${albumId}/photos/${p.id}`} aria-label={`Open ${p.display_name}`} style={{ display: 'block' }}>
-        <Box sx={{ aspectRatio: '1 / 1' }}>
-          {p.front.local_path ? (
-            <Box component="img" src={getAttachmentUrl(p.front.local_path)} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        <Box sx={{ position: 'relative', aspectRatio: '1 / 1' }}>
+          <UploadPendingBadge sha256={p.front.sha256} overlay />
+          {imageRefUrl(p.front) ? (
+            <Box component="img" src={imageRefUrl(p.front)!} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           ) : (
             <Box sx={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}>
               <Icon name="image" />

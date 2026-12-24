@@ -21,6 +21,14 @@ describe('PersonAvatar', () => {
     expect(screen.getByTestId('tree-avatar-photo').className).toContain('x4-av-photo');
   });
 
+  it('a portrait record is shown by id (git or blob; Story 26.4b); a legacy filename by path', () => {
+    const { container, unmount } = renderAvatar({ ...base, portrait_attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X' });
+    expect(container.querySelector('img')!.getAttribute('src')).toBe('/api/serve_attachment/AT-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+    unmount();
+    const git = renderAvatar({ ...base, portrait: 'attachments/img/a.jpg', portrait_attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X' });
+    expect(git.container.querySelector('img')!.getAttribute('src')).toBe('/api/serve_attachment/AT-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+  });
+
   it('falls back to initials without a photo, or when it fails to load', () => {
     const { container, unmount } = renderAvatar(base);
     expect(container.querySelector('img')).toBeNull();

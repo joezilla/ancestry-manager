@@ -23,6 +23,7 @@ export interface ImageRef {
   /** Story 26.4 — blob images have no local_path; the web serves them by id. */
   storage?: 'blob' | 'git';
   local_path?: string;
+  sha256?: string;
   mime?: string;
   width_px?: number;
   height_px?: number;
@@ -46,6 +47,7 @@ async function image(ctx: ServerContext, attachmentId: string | null | undefined
     attachment_id: attachmentId,
     ...(m?.storage ? { storage: m.storage } : {}),
     ...(m?.local_path ? { local_path: m.local_path } : {}),
+    ...(m?.sha256 ? { sha256: m.sha256 } : {}),
     ...(m?.mime ? { mime: m.mime } : {}),
     ...(m?.width_px !== undefined ? { width_px: m.width_px } : {}),
     ...(m?.height_px !== undefined ? { height_px: m.height_px } : {}),

@@ -36,8 +36,10 @@ export interface TreePerson {
   unknown?: boolean;
   /** ISO timestamp the record was created; drives "new since saved". */
   added?: string;
-  /** Profile photo path (data-repo relative), served by /api/attachment. */
+  /** Profile photo path (data-repo relative), served by /api/attachment: a legacy filename portrait, or a git record's path. */
   portrait?: string;
+  /** Story 26.4 — the role-`portrait` Attachment record's id (set for git and blob records; absent for a legacy filename portrait). */
+  portrait_attachment_id?: string;
 }
 export interface TreeUnion {
   id: string;

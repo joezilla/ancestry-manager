@@ -18,6 +18,8 @@ import {
   attachPortraitToPerson,
   attachToEntity,
   createAttachment,
+  createAttachmentFieldsFromUpload,
+  isBlobUpload,
   updateConclusion,
   uploadAttachment,
 } from '../../api/entities';
@@ -65,12 +67,7 @@ export function GalleryUploadModal({
       const up = (await uploadAttachment(file, newRequestId(), batch)).data;
       const created = await createAttachment(
         {
-          attachment_id: up.attachment_id,
-          kind: up.kind,
-          mime: up.mime,
-          local_path: up.local_path,
-          sha256: up.sha256,
-          size_bytes: up.size_bytes,
+          ...createAttachmentFieldsFromUpload(up),
           original_filename: up.original_filename,
           _batch_id: batch,
         },
@@ -88,7 +85,10 @@ export function GalleryUploadModal({
         newRequestId(),
       );
       staged.push(attached.data.request_id);
-      if (asPortrait && up.kind === 'img') {
+      // The role `portrait` above makes it the profile photo; the legacy
+      // filename portrait is set too for a git upload (Story 26.4b: a blob
+      // upload has no file under attachments/img/).
+      if (asPortrait && up.kind === 'img' && up.local_path !== undefined && !isBlobUpload(up)) {
         const p = await attachPortraitToPerson({ person_id: personId, attachment_id: up.local_path.slice(up.local_path.lastIndexOf('/') + 1) }, newRequestId());
         if ('request_id' in p.data) staged.push(p.data.request_id);
       }

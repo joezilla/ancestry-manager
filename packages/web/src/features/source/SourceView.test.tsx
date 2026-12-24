@@ -344,18 +344,18 @@ describe('SourceView — Story 20.5 scans', () => {
     // Default scan = the first attachment: its own region + the untagged one.
     expect(await screen.findByLabelText('2 regions on this image')).toBeInTheDocument();
     const img = screen.getByTestId('region-annotator-image') as HTMLImageElement;
-    expect(img.src).toContain('p14.png');
+    expect(img.src).toContain(`/api/serve_attachment/${AT1}`);
 
     expect(screen.getByText('Scan 1 of 2')).toBeInTheDocument();
 
     screen.getByRole('button', { name: 'show p15.png' }).click();
     expect(await screen.findByLabelText('1 region on this image')).toBeInTheDocument();
-    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain('p15.png'));
+    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain(`/api/serve_attachment/${AT2}`));
     expect(screen.getByText('Scan 2 of 2')).toBeInTheDocument();
 
     // Next wraps around to the first scan.
     screen.getByRole('button', { name: 'Next scan' }).click();
-    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain('p14.png'));
+    await waitFor(() => expect((screen.getByTestId('region-annotator-image') as HTMLImageElement).src).toContain(`/api/serve_attachment/${AT1}`));
     // The scans are in the filmstrip, so the right column doesn't repeat them.
     expect(document.querySelectorAll('[data-testid="attachment-slot"][data-kind="img"]')).toHaveLength(0);
   });

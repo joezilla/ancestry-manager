@@ -2,8 +2,8 @@ import { Box, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { SectionHeading } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
-import { findPhotos, photoKeys } from '../../api/photos';
+import { findPhotos, imageRefUrl, photoKeys } from '../../api/photos';
+import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 
 /** Epic 24 — on a person's Gallery tab: album photos they are tagged in. */
 export function PersonPhotos({ personId }: { personId: string }) {
@@ -21,9 +21,10 @@ export function PersonPhotos({ personId }: { personId: string }) {
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1.5 }}>
         {rows.map((p) => (
           <Box key={p.id} component={Link} to={`/photos/${p.id}`} sx={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
-            <Box sx={{ aspectRatio: '1 / 1', borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)' }}>
-              {p.front.local_path && (
-                <Box component="img" src={getAttachmentUrl(p.front.local_path)} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            <Box sx={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)' }}>
+              <UploadPendingBadge sha256={p.front.sha256} overlay />
+              {imageRefUrl(p.front) && (
+                <Box component="img" src={imageRefUrl(p.front)!} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
               )}
             </Box>
             <Typography variant="caption" sx={{ color: 'var(--fg-2)', display: 'block', mt: 0.5 }} noWrap>

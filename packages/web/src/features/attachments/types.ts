@@ -32,8 +32,13 @@ export interface AttachmentFrontmatter {
   kind: AttachmentKind;
   /** Detected MIME (post RFC 6838 parameter strip). */
   mime: string;
-  /** `attachments/<kind>/<basename>` — relative path from data-repo root. */
-  local_path: string;
+  /**
+   * Story 26.4 — where the bytes live: `blob` (the blob store, keyed by
+   * sha256; no `local_path`) or `git`. Absent on schema_version 1 (git).
+   */
+  storage?: 'blob' | 'git' | undefined;
+  /** `attachments/<kind>/<basename>` — relative path from data-repo root. Absent for blob records. */
+  local_path?: string | undefined;
   /** 64-char hex SHA-256 of the binary's full content. */
   sha256: string;
   /** Exact byte count of the binary (≥ 1). */

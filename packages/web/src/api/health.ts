@@ -28,3 +28,14 @@ export interface HealthResponse {
 export function getHealth(opts?: ApiOptions): Promise<ApiResult<HealthResponse>> {
   return apiGet<HealthResponse>('/api/health', opts);
 }
+
+/** Story 26.4b — `GET /api/blob_queue`: the blobs waiting in the outbox. */
+export interface BlobQueueResponse {
+  configured: boolean;
+  queued: Array<{ sha256: string; size: number; since?: string }>;
+  truncated?: boolean;
+}
+
+export function getBlobQueue(opts?: ApiOptions): Promise<ApiResult<BlobQueueResponse>> {
+  return apiGet<BlobQueueResponse>('/api/blob_queue', opts);
+}

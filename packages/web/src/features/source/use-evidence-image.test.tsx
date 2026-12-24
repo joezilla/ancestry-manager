@@ -9,7 +9,9 @@ const AT_PRIMARY = 'AT-01JAAAAAAAAAAAAAAAAAAAAAAA';
 const AT_OTHER = 'AT-01JBBBBBBBBBBBBBBBBBBBBBBB';
 const AT_PDF = 'AT-01JCCCCCCCCCCCCCCCCCCCCCCC';
 
-const att: Record<string, { kind: string; local_path: string }> = {
+const AT_BLOB = 'AT-01JDDDDDDDDDDDDDDDDDDDDDDD';
+const att: Record<string, { kind: string; local_path?: string; storage?: string }> = {
+  [AT_BLOB]: { kind: 'img', storage: 'blob' },
   [AT_PRIMARY]: { kind: 'img', local_path: 'attachments/img/primary.jpg' },
   [AT_OTHER]: { kind: 'img', local_path: 'attachments/img/other.jpg' },
   [AT_PDF]: { kind: 'doc', local_path: 'attachments/doc/transcript.pdf' },
@@ -49,7 +51,15 @@ describe('useEvidenceImage', () => {
     });
     const { result } = renderHook(() => useEvidenceImage(s, ev()), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.url).toContain('primary.jpg');
+    expect(result.current.url).toBe(`/api/serve_attachment/${AT_PRIMARY}`);
+  });
+
+  it('a blob image (no local_path) is chosen and served by id (Story 26.4b)', async () => {
+    mockFetch();
+    const s = source({ attachments: [{ attachment_id: AT_BLOB, role: 'primary_scan' }] });
+    const { result } = renderHook(() => useEvidenceImage(s, ev()), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.url).toBe(`/api/serve_attachment/${AT_BLOB}`);
   });
 
   it('prefers the scan the evidence cites', async () => {
@@ -62,7 +72,7 @@ describe('useEvidenceImage', () => {
     });
     const { result } = renderHook(() => useEvidenceImage(s, ev({ attachment_ids: [AT_OTHER] })), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.url).toContain('other.jpg');
+    expect(result.current.url).toBe(`/api/serve_attachment/${AT_OTHER}`);
     expect(result.current.attachmentId).toBe(AT_OTHER);
   });
 

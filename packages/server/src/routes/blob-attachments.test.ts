@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import FormData from 'form-data';
-import { BlobUnavailableError, auditBlobs, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, ENTITY_DIRECTORIES, auditBlobs, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -253,6 +253,49 @@ describe('attachments in the blob store (Story 26.4)', () => {
     const res = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${String(attachment_id)}` });
     expect(res.statusCode).toBe(500);
     expect((res.json() as { title: string }).title).toBe('No blob store configured');
+  });
+
+  it('Story 26.4b inbox flow: create_attachment + create_source + attach_to_entity in one batch apply in order, even when approved out of order', async () => {
+    const bytes = Buffer.concat([PNG, Buffer.from([42])]);
+    const up = await h.call('upload_attachment', { filename: 'inbox.png', content_base64: bytes.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes, batch_id } = up.body;
+    const sourceId = 'S-01HX5K3J9P0E2VKQ8M2NWNZA0S';
+    const att = await h.call('create_attachment', { attachment_id, kind, mime, storage: 'blob', sha256, size_bytes, _batch_id: batch_id, _provenance: PROV });
+    expect(att.ok, JSON.stringify(att.body)).toBe(true);
+    const link = await h.call('attach_to_entity', { target_entity: sourceId, attachment_id, role: 'primary_scan', _batch_id: batch_id, _provenance: PROV });
+    expect(link.ok, JSON.stringify(link.body)).toBe(true);
+    const src = await h.call('create_source', { source_id: sourceId, _batch_id: batch_id, _provenance: PROV });
+    expect(src.ok, JSON.stringify(src.body)).toBe(true);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/bulk_approve_staged_writes',
+      headers: { 'content-type': 'application/json' },
+      payload: { staged_request_ids: [link.body.request_id, src.body.request_id, att.body.request_id], human_reasoning: 'inbox' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { per_item: Array<{ status: string }> }).per_item.map((i) => i.status)).toEqual(['approved', 'approved', 'approved']);
+    const source = (await readEntity(h.ctx.dataRepoRoot, 'source', sourceId)).frontmatter as { attachments?: Array<{ attachment_id: string; role?: string }>; image_local_path?: string };
+    expect(source.attachments).toEqual([expect.objectContaining({ attachment_id, role: 'primary_scan' })]);
+    expect(source.image_local_path).toBeUndefined();
+    expect((await readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).frontmatter).toMatchObject({ storage: 'blob', schema_version: 2 });
+  });
+
+  it('Story 26.4b: attach_to_entity accepts direct_execute from the web app (blob portrait upload)', async () => {
+    const bytes = Buffer.concat([PNG, Buffer.from([43])]);
+    const up = await h.call('upload_attachment', { filename: 'portrait.png', content_base64: bytes.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    const person = await h.call('create_person', { display_name: 'Synthetic Person', _provenance: PROV });
+    expect(person.ok, JSON.stringify(person.body)).toBe(true);
+    await approve(person);
+    const personFile = (await readdir(path.join(h.ctx.dataRepoRoot, ENTITY_DIRECTORIES.person))).find((f) => f.startsWith('P-'))!;
+    const personId = personFile.replace(/\.md$/, '');
+    const json = { 'content-type': 'application/json', 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'spa-reasoning-edit-v1' };
+    const created = await app.inject({ method: 'POST', url: '/api/create_attachment', headers: json, payload: { attachment_id, kind, mime, storage: 'blob', sha256, size_bytes, direct_execute: true } });
+    expect(created.statusCode, created.body).toBeLessThan(300);
+    const attached = await app.inject({ method: 'POST', url: '/api/attach_to_entity', headers: json, payload: { target_entity: personId, attachment_id, role: 'portrait', direct_execute: true } });
+    expect(attached.statusCode, attached.body).toBeLessThan(300);
+    const fm = (await readEntity(h.ctx.dataRepoRoot, 'person', personId)).frontmatter as { attachments?: Array<{ attachment_id: string; role?: string }> };
+    expect(fm.attachments).toEqual([expect.objectContaining({ attachment_id, role: 'portrait' })]);
   });
 
   it('an empty upload is refused instead of leaving an orphan that can never be referenced', async () => {

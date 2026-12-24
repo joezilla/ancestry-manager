@@ -60,12 +60,15 @@ export function getSourcesList(args: GetSourcesListArgs = {}): Promise<ApiResult
 }
 
 /**
- * Story 3.1 — URL builder for the binary attachment endpoint.
+ * Story 3.1 — URL builder for the PATH-based binary endpoint.
  *
- * Returns the `<img src>` URL for a Source's `image_local_path`. NOT a fetch
- * — the browser's `<img>` makes the request natively, which preserves
- * progressive decoding, range requests, and caching. The SPA never reads the
- * bytes itself.
+ * Story 26.4b: use this only for legacy files that are not Attachment
+ * records — a Source's `image_local_path`, a person's filename
+ * `portrait_attachment_id`, an artifact's legacy filename `attachment_id`.
+ * Anything with an Attachment id goes through `attachmentFileUrl` (id-based,
+ * works for blob records, which have no path). NOT a fetch — the browser's
+ * `<img>` makes the request natively (progressive decoding and caching; no
+ * Range support on either route until Story 26.5).
  *
  * Story 3.1 review patch P6: use `encodeURIComponent` directly rather than
  * `URLSearchParams`. The latter encodes spaces as `+` and leaves literal `+`
@@ -114,6 +117,17 @@ export function getSourceById(id: string): Promise<ApiResult<SourceResponse>> {
  */
 export function getServeAttachmentUrl(id: string): string {
   return `/api/serve_attachment/${encodeURIComponent(id)}`;
+}
+
+/**
+ * Story 26.4b — the one rule for an attachment's bytes URL: by Attachment id
+ * whenever one is known (every record: v1, git or blob), else by path for the
+ * legacy files that are not records. Returns null when neither is known.
+ */
+export function attachmentFileUrl(ref: { attachment_id?: string | null | undefined; legacy_path?: string | null | undefined }): string | null {
+  if (ref.attachment_id) return getServeAttachmentUrl(ref.attachment_id);
+  if (ref.legacy_path) return getAttachmentUrl(ref.legacy_path);
+  return null;
 }
 
 /**
@@ -819,8 +833,10 @@ export interface UploadAttachmentResponse {
   mime: string;
   /** Bytes actually written to disk. */
   size_bytes: number;
-  /** Relative path under data-repo root. */
-  local_path: string;
+  /** Story 26.4 — `blob` (in the blob store, no `local_path`) or `git` (file under attachments/). */
+  storage?: 'blob' | 'git' | undefined;
+  /** Relative path under data-repo root (git uploads only). */
+  local_path?: string | undefined;
   /** Sanitized filename (basename only). */
   original_filename: string;
   /** Story 13.6 — batch_id (caller-supplied or server-minted). Always populated. */
@@ -881,7 +897,10 @@ export interface CreateAttachmentArgs {
   attachment_id: string;
   kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
   mime: string;
-  local_path: string;
+  /** Story 26.4 — as returned by upload_attachment. */
+  storage?: 'blob' | 'git' | undefined;
+  /** Git uploads only; never sent for a blob upload. */
+  local_path?: string | undefined;
   sha256: string;
   size_bytes: number;
   original_filename?: string;
@@ -892,7 +911,35 @@ export interface CreateAttachmentArgs {
   extracted_text_sha256?: string;
   /** Story 13.6 — chain to upload + attach_to_entity via shared batch. */
   _batch_id?: string;
+  /** Story 26.4b — apply at once (human edit from the web app). */
+  direct_execute?: true;
 }
+
+/**
+ * Story 26.4b — the content fields of `create_attachment`, from an upload
+ * response: `storage: 'blob'` for a blob upload (no `local_path`), else the
+ * `local_path` exactly as before (no `storage` key, so requests without a
+ * blob store are unchanged). Key order matches the pre-26.4b requests.
+ */
+export function createAttachmentFieldsFromUpload(
+  up: Pick<UploadAttachmentResponse, 'attachment_id' | 'kind' | 'mime' | 'storage' | 'local_path' | 'sha256' | 'size_bytes'>,
+): Pick<CreateAttachmentArgs, 'attachment_id' | 'kind' | 'mime' | 'storage' | 'local_path' | 'sha256' | 'size_bytes'> {
+  return {
+    attachment_id: up.attachment_id,
+    kind: up.kind,
+    mime: up.mime,
+    ...(up.storage === 'blob' ? { storage: 'blob' as const } : { local_path: up.local_path }),
+    sha256: up.sha256,
+    size_bytes: up.size_bytes,
+  };
+}
+
+/**
+ * Story 26.4b — the uploaded file is in the blob store (no `local_path`).
+ * Only an explicit `storage: 'blob'` counts: anything else (an older server,
+ * `storage: 'git'`) is the git flow exactly as before.
+ */
+export const isBlobUpload = (up: Pick<UploadAttachmentResponse, 'storage'>): boolean => up.storage === 'blob';
 
 /**
  * Story 13.4 — Stage a `create_attachment` op via the HTTP route.
@@ -928,6 +975,8 @@ export interface AttachToEntityArgs {
   caption?: string;
   /** Story 13.6 — chain to upload + create_attachment via shared batch. */
   _batch_id?: string;
+  /** Story 26.4b — apply at once (human edit from the web app). */
+  direct_execute?: true;
 }
 
 /**
@@ -967,6 +1016,8 @@ export interface CreateSourceArgs {
    * pattern; when omitted, the server mints one.
    */
   source_id?: string;
+  /** Story 26.4b — chain with create_attachment + attach_to_entity (bulk approve applies the batch in order). */
+  _batch_id?: string;
 }
 
 /**
@@ -1288,7 +1339,11 @@ export interface GalleryItem {
   attachment_id: string;
   kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin' | string;
   mime?: string;
+  /** Story 26.4 — `blob` records have no `local_path`. */
+  storage?: 'blob' | 'git' | undefined;
   local_path?: string;
+  /** Story 26.4b — for the "waiting to upload" badge. */
+  sha256?: string | undefined;
   original_filename?: string;
   size_bytes?: number;
   width_px?: number;
@@ -1322,10 +1377,10 @@ export interface PersonAttachmentEdit {
 }
 
 export function updatePersonAttachments(
-  args: { person_id: string; edits: PersonAttachmentEdit[] },
+  args: { person_id: string; edits: PersonAttachmentEdit[]; direct_execute?: true },
   requestId?: RequestId,
 ): Promise<ApiResult<StagedWriteResponse>> {
-  return apiPost<{ person_id: string; edits: PersonAttachmentEdit[] }, StagedWriteResponse>(
+  return apiPost<{ person_id: string; edits: PersonAttachmentEdit[]; direct_execute?: true }, StagedWriteResponse>(
     '/api/update_person_attachments',
     args,
     {

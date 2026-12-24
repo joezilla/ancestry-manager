@@ -4,6 +4,7 @@ import fastifyMultipart from '@fastify/multipart';
 import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
 import { PerfAggregator } from './perf/aggregator.js';
 import { registerPerfRoutes } from './routes/perf-stats.js';
+import { registerBlobMaintenanceRoutes } from './routes/blob-maintenance.js';
 import type { ServerContext } from './context.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
@@ -143,6 +144,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   }
   registerPerfRoutes(app, perf);
+  // Story 26.4b — Storage maintenance screen (human-only; never MCP).
+  registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
 
   if (mcpSettings) {
     registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings });

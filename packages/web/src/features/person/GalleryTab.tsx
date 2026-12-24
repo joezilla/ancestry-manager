@@ -18,6 +18,7 @@ import {
   attachPortraitToPerson,
   bulkApproveStagedWrites,
   getAttachmentThumbnailUrl,
+  attachmentFileUrl,
   getAttachmentUrl,
   getPersonGallery,
   updateConclusion,
@@ -26,7 +27,7 @@ import {
 } from '../../api/entities';
 import { newRequestId } from '../../api/types';
 import { PersonPhotos } from '../photos/PersonPhotos';
-import { MediaViewerDialog } from '../attachments';
+import { MediaViewerDialog, UploadPendingBadge } from '../attachments';
 import { ICON_FOR_KIND, KIND_LABEL } from './modals/upload-helpers';
 import type { AttachmentKind } from './modals/attachment-rules';
 import { factLabel } from './FactCard';
@@ -209,6 +210,7 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
                 title={i.caption ?? i.original_filename ?? i.attachment_id}
                 kind={i.kind}
                 {...(i.local_path ? { localPath: i.local_path } : {})}
+                {...(i.sha256 ? { sha256: i.sha256 } : {})}
                 {...(i.page_count ? { pages: i.page_count } : {})}
                 portrait={i.is_portrait}
                 facts={i.facts.length}
@@ -243,6 +245,7 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
                     title={(g.title ?? g.source_id) + (g.items.length > 1 ? ` (${n + 1}/${g.items.length})` : '')}
                     kind={i.kind}
                     {...(i.local_path ? { localPath: i.local_path } : {})}
+                    {...(i.sha256 ? { sha256: i.sha256 } : {})}
                     {...(i.page_count ? { pages: i.page_count } : {})}
                     portrait={false}
                     facts={i.facts.length}
@@ -270,6 +273,8 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
               source={entry.source}
               personId={person.id}
               facts={facts}
+              otherPortraitIds={(data?.items ?? []).filter((x) => x.on_person && x.role === 'portrait' && x.attachment_id !== id).map((x) => x.attachment_id)}
+              hasLegacyPortrait={!!data?.legacy_portrait}
               onStage={run}
               onRemoved={() => setViewing(null)}
             />
@@ -303,6 +308,7 @@ function Tile({
   title,
   kind,
   localPath,
+  sha256,
   pages,
   portrait,
   facts,
@@ -311,6 +317,8 @@ function Tile({
   title: string;
   kind: string;
   localPath?: string;
+  /** Story 26.4b — shows "waiting to upload" while the blob is in the outbox. */
+  sha256?: string;
   pages?: number;
   portrait: boolean;
   facts: number;
@@ -320,6 +328,8 @@ function Tile({
   // PDF, server error) fall back to the icon.
   const [thumbFailed, setThumbFailed] = useState(false);
   const showPdfThumb = kind === 'doc' && attachmentId !== undefined && !thumbFailed;
+  // Story 26.4b: records by id (blob records have no path); only the legacy profile photo by path.
+  const imageUrl = attachmentFileUrl({ attachment_id: attachmentId, legacy_path: localPath });
   return (
     <Box
       sx={{
@@ -332,8 +342,9 @@ function Tile({
       }}
     >
       <Box sx={{ position: 'relative', aspectRatio: '1', backgroundColor: 'var(--neutral-94)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        {kind === 'img' && localPath ? (
-          <Box component="img" src={getAttachmentUrl(localPath)} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        <UploadPendingBadge sha256={sha256} overlay />
+        {kind === 'img' && imageUrl ? (
+          <Box component="img" src={imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         ) : showPdfThumb ? (
           <>
             <Box
@@ -386,6 +397,8 @@ function ItemPanel({
   source,
   personId,
   facts,
+  otherPortraitIds = [],
+  hasLegacyPortrait = false,
   onStage,
   onRemoved,
 }: {
@@ -393,6 +406,10 @@ function ItemPanel({
   source: { id: string; title: string | null } | undefined;
   personId: string;
   facts: readonly Conclusion[];
+  /** Other gallery entries with role portrait (demoted when this one becomes the portrait). */
+  otherPortraitIds?: readonly string[];
+  /** The person has a legacy filename profile photo, which still wins until the 26.7 migration. */
+  hasLegacyPortrait?: boolean;
   onStage: (fn: () => Promise<{ data: { request_id?: string } }>) => Promise<void>;
   onRemoved: () => void;
 }) {
@@ -499,7 +516,30 @@ function ItemPanel({
         </Stack>
       )}
 
-      {item.on_person && item.kind === 'img' && item.local_path && !item.is_portrait && (
+      {item.on_person && item.kind === 'img' && !item.is_portrait && (item.storage === 'blob' || !item.local_path ? (
+        // Story 26.4b — a blob image becomes the profile photo by role (it has no
+        // file under attachments/img/ for the filename-based portrait).
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<Icon name="account_circle" />}
+          disabled={hasLegacyPortrait}
+          title={hasLegacyPortrait ? 'The current profile photo is an older file kept in git; it stays until the storage migration.' : undefined}
+          onClick={() =>
+            onStage(() =>
+              updatePersonAttachments(
+                {
+                  person_id: personId,
+                  edits: [{ attachment_id: item.attachment_id, role: 'portrait' }, ...otherPortraitIds.map((id) => ({ attachment_id: id, role: 'other' as const }))],
+                },
+                newRequestId(),
+              ),
+            )
+          }
+        >
+          Use as profile photo
+        </Button>
+      ) : (
         <Button
           size="small"
           variant="outlined"
@@ -508,7 +548,7 @@ function ItemPanel({
         >
           Use as profile photo
         </Button>
-      )}
+      ))}
 
       {item.on_person &&
         (confirmRemove ? (

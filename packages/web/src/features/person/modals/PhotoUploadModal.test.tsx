@@ -296,4 +296,38 @@ describe('PhotoUploadModal (Story 12.7 AC1)', () => {
     expect(calls.some((u) => u.includes('/api/upload_attachment'))).toBe(true);
     expect(calls.some((u) => u.includes('/api/attach_portrait_to_person'))).toBe(false);
   });
+
+  it('Story 26.4b: a blob upload marked primary creates the record, attaches it as the portrait and demotes the old one — all direct; no filename portrait', async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': '01HXSTUB000000000000000000' } });
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/upload_attachment')) {
+        return Promise.resolve(
+          json({ attachment_id: 'AT-01HXATTACH00000000000000Z', sha256: 'a'.repeat(64), kind: 'img', mime: 'image/jpeg', size_bytes: 1024, storage: 'blob', original_filename: 'photo.jpg', batch_id: 'B', bytes_written: 1024, content_type: 'image/jpeg', suggested_create_source_request_id: 'R' }),
+        );
+      }
+      if (url.includes('/api/get_entity')) {
+        return Promise.resolve(json({ frontmatter: { id: 'P-FOCAL000000000000000000A', attachments: [{ attachment_id: 'AT-OLDPORTRAIT', role: 'portrait' }] }, body: '' }));
+      }
+      return Promise.resolve(json({ status: 'applied' }));
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const handleClose = vi.fn();
+    renderWith(<PhotoUploadModal open onClose={handleClose} focalPersonId="P-FOCAL000000000000000000A" />);
+    const input = screen.getByTestId('photo-upload-file-input') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File(['fake'], 'otto.jpg', { type: 'image/jpeg' })] });
+    fireEvent.change(input);
+    await waitFor(() => expect(screen.getByTestId('photo-upload-save')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('photo-upload-save'));
+    await waitFor(() => expect(handleClose).toHaveBeenCalled());
+    const body = (path: string) => {
+      const call = fetchMock.mock.calls.find((c) => (c[0] as string).includes(path));
+      return call ? (JSON.parse(call[1]!.body as string) as Record<string, unknown>) : undefined;
+    };
+    expect(body('/api/attach_portrait_to_person')).toBeUndefined();
+    expect(body('/api/create_attachment')).toMatchObject({ attachment_id: 'AT-01HXATTACH00000000000000Z', storage: 'blob', direct_execute: true });
+    expect(body('/api/create_attachment')).not.toHaveProperty('local_path');
+    expect(body('/api/attach_to_entity')).toMatchObject({ target_entity: 'P-FOCAL000000000000000000A', role: 'portrait', direct_execute: true });
+    expect(body('/api/update_person_attachments')).toMatchObject({ edits: [{ attachment_id: 'AT-OLDPORTRAIT', role: 'other' }], direct_execute: true });
+  });
 });

@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ulid } from 'ulid';
 import {
+  attachToEntity,
+  createAttachment,
+  createAttachmentFieldsFromUpload,
   createSource,
+  isBlobUpload,
   uploadAttachment,
   type CreateSourceArgs,
   type ExifPayload,
+  type UploadAttachmentResponse,
 } from '../../api/entities';
+import { ROLE_FOR_SOURCE } from '../person/modals/SourceUploadModal';
 import { newRequestId, type RequestId } from '../../api';
 import type { ProblemDetails } from '../../api/problem-details';
 
@@ -15,6 +21,13 @@ import type { ProblemDetails } from '../../api/problem-details';
  * Each enqueued `File` flows through two server calls:
  *   1. POST /api/upload_attachment (binary; not staged) → image_local_path
  *   2. POST /api/create_source ({ image_local_path }) → staged-write request_id
+ *
+ * Story 26.4b — when the upload went to the blob store (`storage: 'blob'`,
+ * no `local_path`), the item instead stages, in one `_batch_id`:
+ * `create_attachment` → `create_source` (client-minted `S-` id) →
+ * `attach_to_entity` (the scan on the Source). Bulk approve applies the
+ * batch in that order; the card approves or rejects all three together.
+ * Without a store the flow above is unchanged.
  *
  * Per-item state transitions:
  *   queued → uploading → staging → staged   (happy path)
@@ -72,6 +85,16 @@ export interface InboxItem {
   bulkApplyError?: ProblemDetails | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
+  /** Story 26.4b — the blob upload's response (kept for retries: no re-upload). */
+  blobUpload?: UploadAttachmentResponse | undefined;
+  /** Story 26.4b — the batch the three blob-flow writes share. */
+  batchId?: string | undefined;
+  /** Story 26.4b — blob-flow steps already staged (retry resumes after them). */
+  blobSteps?: ReadonlyArray<'attachment' | 'source' | 'attach'> | undefined;
+  /** Story 26.4b — every staged request of the item (the blob flow has three). */
+  requestIds?: RequestId[] | undefined;
+  /** Story 26.4b — the uploaded file's sha256 (the "waiting to upload" badge). */
+  sha256?: string | undefined;
 }
 
 interface State {
@@ -171,6 +194,52 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
     dispatch(a);
   }, []);
 
+  /**
+   * Story 26.4b — stage the blob flow's three writes in one batch, skipping
+   * the ones a previous attempt already staged. Throws on the first failure
+   * (the item goes to `failed`; Retry resumes here without re-uploading).
+   */
+  const stageBlobItem = useCallback(
+    async (id: string, up: UploadAttachmentResponse, item: InboxItem): Promise<void> => {
+      const batchId = item.batchId ?? `inbox-${ulid()}`;
+      const done = new Set(item.blobSteps ?? []);
+      const requestIds = [...(item.requestIds ?? [])];
+      const sourceId = item.sourceId ?? `S-${ulid()}`;
+      const mark = (patch: Partial<InboxItem>) =>
+        safeDispatch({ type: 'mark', id, patch: { batchId, sourceId, blobSteps: [...done], requestIds: [...requestIds], ...patch } });
+      safeDispatch({ type: 'mark', id, patch: { status: 'staging', batchId, sourceId } });
+      if (!done.has('attachment')) {
+        const r = await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, _batch_id: batchId }, newRequestId());
+        if (dismissedRef.current.has(id)) return;
+        requestIds.push(r.data.request_id as RequestId);
+        done.add('attachment');
+        mark({});
+      }
+      let sourceRequestId = item.requestId;
+      if (!done.has('source')) {
+        const args: CreateSourceArgs = {
+          source_id: sourceId,
+          ...(item.exif !== undefined ? { exif: item.exif } : up.exif !== undefined ? { exif: up.exif } : {}),
+          _batch_id: batchId,
+        };
+        const r = await createSource(args, up.suggested_create_source_request_id as unknown as RequestId);
+        if (dismissedRef.current.has(id)) return;
+        sourceRequestId = r.data.request_id as RequestId;
+        requestIds.push(sourceRequestId);
+        done.add('source');
+        mark({ requestId: sourceRequestId });
+      }
+      if (!done.has('attach')) {
+        const r = await attachToEntity({ target_entity: sourceId, attachment_id: up.attachment_id, role: ROLE_FOR_SOURCE[up.kind], _batch_id: batchId }, newRequestId());
+        if (dismissedRef.current.has(id)) return;
+        requestIds.push(r.data.request_id as RequestId);
+        done.add('attach');
+      }
+      mark({ status: 'staged', ...(sourceRequestId !== undefined ? { requestId: sourceRequestId } : {}) });
+    },
+    [safeDispatch],
+  );
+
   const processOne = useCallback(async (id: string): Promise<void> => {
     // Snapshot the item *before* slot accounting so the early-return path
     // (no startItem) doesn't strand the reserved slot. P1 review patch.
@@ -186,6 +255,11 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
       // step (item is being retried after a failed staging), skip directly
       // to staging. Re-uploading the same File would orphan the previous
       // server-side bytes.
+      // Story 26.4b — blob flow (resumed on retry, or right after the upload).
+      if (startItem.blobUpload) {
+        await stageBlobItem(id, startItem.blobUpload, startItem);
+        return;
+      }
       let image_local_path: string;
       let stageReq: RequestId;
       let exif: ExifPayload | undefined;
@@ -199,13 +273,28 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
         safeDispatch({ type: 'mark', id, patch: { status: 'staging' } });
       } else {
         const uploadReq = newRequestId();
+        // No `_batch_id` on the upload (the request stays as before without a
+        // store); the blob flow reuses the batch id the server minted.
         const uploadResult = await uploadAttachment(startItem.file, uploadReq);
         if (dismissedRef.current.has(id)) return;
+        if (isBlobUpload(uploadResult.data)) {
+          const patch: Partial<InboxItem> = {
+            status: 'staging',
+            blobUpload: uploadResult.data,
+            batchId: uploadResult.data.batch_id,
+            sha256: uploadResult.data.sha256,
+            bytesUploaded: uploadResult.data.bytes_written,
+            ...(uploadResult.data.exif !== undefined ? { exif: uploadResult.data.exif } : {}),
+          };
+          safeDispatch({ type: 'mark', id, patch });
+          await stageBlobItem(id, uploadResult.data, { ...startItem, ...patch });
+          return;
+        }
         // Story 13.3: `image_local_path` is now an optional back-compat alias
         // of `local_path` (set only when `kind === 'img'`). Inbox uploads here
         // are image-only by design, so prefer the canonical `local_path` which
         // is always populated.
-        image_local_path = uploadResult.data.local_path;
+        image_local_path = uploadResult.data.local_path!; // git upload: always set
         stageReq = uploadResult.data.suggested_create_source_request_id as unknown as RequestId;
         exif = uploadResult.data.exif;
         safeDispatch({
@@ -254,7 +343,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
       // Drain the queue — fill empty slots until parallelism cap hits.
       scheduleNext();
     }
-  }, [safeDispatch]);
+  }, [safeDispatch, stageBlobItem]);
 
   const scheduleNext = useCallback((): void => {
     while (inFlightRef.current.size < MAX_PARALLEL_UPLOADS) {

@@ -22,6 +22,7 @@ export { MediaViewerDialog } from './MediaViewerDialog';
 export type { MediaViewerDialogProps } from './MediaViewerDialog';
 export type { AttachmentSlotProps } from './AttachmentSlot';
 export { useAttachmentDetail } from './use-attachment-detail';
+export { UploadPendingBadge, useQueuedBlobs } from './UploadPendingBadge';
 export type { AttachmentFrontmatter, AttachmentResponse, AttachmentKind } from './types';
 // Story 14.2 — audio / video / transcript renderers + helpers.
 export { AudioPlayer } from './AudioPlayer';

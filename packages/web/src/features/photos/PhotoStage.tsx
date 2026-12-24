@@ -1,8 +1,7 @@
 import { Box, Button, Popover, Stack, TextField, Typography } from '@mui/material';
 import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { Icon, PersonPicker } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
-import type { PhotoDetail, PhotoPerson, Region } from '../../api/photos';
+import { imageRefUrl, type PhotoDetail, type PhotoPerson, type Region } from '../../api/photos';
 
 /**
  * Epic 24 — the picture: flip the print over (button or F) to read the
@@ -30,8 +29,9 @@ export const faceName = (f: PhotoPerson) => f.person_name ?? f.label ?? 'Unknown
 
 export function PhotoStage(props: PhotoStageProps) {
   const { photo, side, sideBySide } = props;
-  const front = photo.front?.local_path ? getAttachmentUrl(photo.front.local_path) : null;
-  const back = photo.back?.local_path ? getAttachmentUrl(photo.back.local_path) : null;
+  // Story 26.4b: by id — blob images have no local_path.
+  const front = imageRefUrl(photo.front);
+  const back = imageRefUrl(photo.back);
 
   if (sideBySide && back) {
     return (

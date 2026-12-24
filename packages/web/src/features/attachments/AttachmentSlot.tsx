@@ -1,5 +1,6 @@
 import { Box, ButtonBase, Skeleton, Stack, Typography } from '@mui/material';
-import { getAttachmentUrl } from '../../api/entities';
+import { getServeAttachmentUrl } from '../../api/entities';
+import { UploadPendingBadge } from './UploadPendingBadge';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { AttachmentPDFViewer } from './AttachmentPDFViewer';
@@ -113,9 +114,10 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   // Story 20.5 follow-up: image attachments used to be a bare file row, so a
   // Source whose scans are attachments (no legacy image_local_path) had no
   // way to view them. Show a thumbnail that opens the image.
-  if (fm.kind === 'img' && typeof fm.local_path === 'string') {
+  // Story 26.4b: by id — blob records have no local_path.
+  if (fm.kind === 'img') {
     if (hideImage) return null;
-    const url = getAttachmentUrl(fm.local_path);
+    const url = getServeAttachmentUrl(attachment_id);
     const name = fm.original_filename ?? fm.id;
     const inner = (
       <>
@@ -139,6 +141,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
             {formatSizeKB(fm.size_bytes)} · {labelForKind(fm.kind)} · {fm.mime}
           </Typography>
         </Stack>
+        <UploadPendingBadge sha256={fm.sha256} />
       </>
     );
     const rowSx = {

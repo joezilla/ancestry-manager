@@ -6,7 +6,7 @@ import { registerGetBacklinksRoute } from './get-backlinks.js';
 import { registerPersonGalleryRoute } from './person-gallery.js';
 import { registerTodoRoutes } from './todos.js';
 import { registerQualityRoutes } from './quality.js';
-import { registerHealthRoute } from './health.js';
+import { registerBlobQueueRoute, registerHealthRoute } from './health.js';
 import { registerAlbumPhotoRoutes } from './albums-photos.js';
 import { registerAttachmentTranslationRoutes } from './attachment-translations.js';
 import { registerQueryRoute } from './query.js';
@@ -65,6 +65,7 @@ export async function registerAllRoutes(
 ): Promise<void> {
   // Reads
   registerHealthRoute(app, ctx); // Story 26.3
+  registerBlobQueueRoute(app, ctx); // Story 26.4b
   registerGetEntityRoute(app, ctx);
   registerGetBacklinksRoute(app, ctx);
   registerPersonGalleryRoute(app, ctx); // Story 21.6

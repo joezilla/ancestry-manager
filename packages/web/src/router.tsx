@@ -26,6 +26,7 @@ import CategoriesRoute from './routes/categories';
 import CategoriesBrowseRoute from './routes/categories-browse';
 import NotFound from './routes/not-found';
 import Settings from './routes/settings';
+import Maintenance from './routes/maintenance';
 
 /**
  * Single source of truth for the SPA's route tree.
@@ -50,6 +51,7 @@ const ROUTES: RouteObject[] = [
       { path: 'places', element: <LaterPage section="places" /> },
       { path: 'collaborators', element: <LaterPage section="collaborators" /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'maintenance', element: <Maintenance /> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },
       // Story 12.1 placeholder — Story 12.5 wires the real edit page.

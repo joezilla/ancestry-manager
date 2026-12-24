@@ -26,7 +26,7 @@ import { buildServerContext, type ServerContext } from '../context.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV } from '../mcp-tools/test-harness.js';
 import { ERROR_TYPES } from '../problem-details.js';
-import type { HealthResponse } from './health.js';
+import type { BlobQueueResponse, HealthResponse } from './health.js';
 
 /**
  * Story 26.3 — GET /api/health (blob store + upload queue), the
@@ -132,6 +132,36 @@ describe('GET /api/health (Story 26.3)', () => {
     expect(res.statusCode).toBe(200);
     expect((res.json() as HealthResponse).blob_store).toMatchObject({ configured: true, outbox_error: 'the upload queue could not be read' });
     expect(res.body).not.toContain(root);
+  });
+});
+
+describe('GET /api/blob_queue (Story 26.4b)', () => {
+  it('no store: configured false, nothing queued; local driver (no outbox): configured, nothing queued', async () => {
+    expect((await (await makeApp()).inject({ method: 'GET', url: '/api/blob_queue' })).json()).toEqual({ configured: false, queued: [] });
+    const root = await tempDir('ancestry-queue-local-');
+    const local = await createLocalBlobStore({ dir: path.join(root, 'blobs') });
+    expect((await (await makeApp({ blobStore: local })).inject({ method: 'GET', url: '/api/blob_queue' })).json()).toEqual({ configured: true, queued: [] });
+  });
+
+  it('lists the sha256s waiting in the outbox (offline remote), without paths', async () => {
+    const root = await tempDir('ancestry-queue-');
+    const { remote, setOffline } = switchable(await createLocalBlobStore({ dir: path.join(root, 'remote') }));
+    const cache: CachedBlobStore = await createCachedBlobStore(remote, { cacheDir: path.join(root, 'cache'), outboxDir: path.join(root, 'outbox'), maxBytes: 1 << 20 });
+    cleanups.push(() => cache.close());
+    const app = await makeApp({ blobStore: cache, blobCache: cache });
+    setOffline(true);
+    const data = Buffer.from('waiting to upload');
+    const sha = createHash('sha256').update(data).digest('hex');
+    await cache.put({ sha256: sha, size: data.length }, Readable.from([data]));
+    const res = await app.inject({ method: 'GET', url: '/api/blob_queue' });
+    const body = res.json() as BlobQueueResponse;
+    expect(body.configured).toBe(true);
+    expect(body.queued).toEqual([expect.objectContaining({ sha256: sha, size: data.length })]);
+    expect(res.body).not.toContain(root);
+    // Once uploaded, it is no longer listed.
+    setOffline(false);
+    await cache.drainNow();
+    expect(((await app.inject({ method: 'GET', url: '/api/blob_queue' })).json() as BlobQueueResponse).queued).toEqual([]);
   });
 });
 

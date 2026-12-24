@@ -53,7 +53,13 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
       { label: 'To-dos', to: '/todos', icon: 'checklist' },
     ],
   },
-  { label: 'Data', pages: [{ label: 'Export GEDCOM', to: '/export', icon: 'download' }] },
+  {
+    label: 'Data',
+    pages: [
+      { label: 'Export GEDCOM', to: '/export', icon: 'download' },
+      { label: 'Storage maintenance', to: '/maintenance', icon: 'cleaning_services' },
+    ],
+  },
   { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
 ];
 

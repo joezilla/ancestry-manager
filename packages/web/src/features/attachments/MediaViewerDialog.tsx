@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
+import { getServeAttachmentUrl } from '../../api/entities';
 import { AttachmentSlot } from './AttachmentSlot';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { TranscriptionPane } from './TranscriptionPane';
@@ -133,10 +133,10 @@ function Viewer({
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {fm?.kind === 'img' && typeof fm.local_path === 'string' ? (
+          {fm?.kind === 'img' && current ? (
             <Box
               component="img"
-              src={getAttachmentUrl(fm.local_path)}
+              src={getServeAttachmentUrl(current)}
               alt={title}
               data-testid="media-viewer-image"
               sx={{ display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }}

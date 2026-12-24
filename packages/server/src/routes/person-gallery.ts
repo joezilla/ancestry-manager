@@ -36,6 +36,8 @@ export interface GalleryItem {
   /** Story 26.4 — where the binary lives; blob items have no local_path and are served by id. */
   storage?: 'blob' | 'git';
   local_path?: string;
+  /** Story 26.4b — lets the web show "waiting to upload" while the blob is in the outbox. */
+  sha256?: string;
   original_filename?: string;
   size_bytes?: number;
   width_px?: number;
@@ -70,6 +72,7 @@ export async function metaOf(ctx: ServerContext, id: string): Promise<AttMeta | 
       ...(s('mime') ? { mime: s('mime')! } : {}),
       storage: fm['storage'] === 'blob' ? 'blob' : 'git',
       ...(s('local_path') ? { local_path: s('local_path')! } : {}),
+      ...(s('sha256') ? { sha256: s('sha256')! } : {}),
       ...(s('original_filename') ? { original_filename: s('original_filename')! } : {}),
       ...(n('size_bytes') !== undefined ? { size_bytes: n('size_bytes')! } : {}),
       ...(n('width_px') !== undefined ? { width_px: n('width_px')! } : {}),

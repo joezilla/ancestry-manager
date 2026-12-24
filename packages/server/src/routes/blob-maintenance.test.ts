@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, utimes } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { blobKey, createLocalBlobStore, git, recordBlobUpload, withRepoWriteLock, type BlobStore } from '@ancestry-manager/core';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../app.js';
+import { buildDefaultRegistry } from '../operations/index.js';
+import { makeHarness, type Harness } from '../mcp-tools/test-harness.js';
+import { ERROR_TYPES } from '../problem-details.js';
+import { blobGcGate } from '../attachments/blob-gc-gate.js';
+
+/**
+ * Story 26.4b — the maintenance screen's human-only routes on a real repo and
+ * a real local store: audit, unused files, and the guarded delete (write lock,
+ * upload/GC gate, upstream check, report commit).
+ */
+
+const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+const DAY = 24 * 60 * 60 * 1000;
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+describe('blob maintenance routes (Story 26.4b)', () => {
+  let h: Harness;
+  let app: FastifyInstance;
+  let blobDir: string;
+  let store: BlobStore;
+  const orphan = Buffer.from('an old upload nothing references');
+
+  beforeEach(async () => {
+    blobDir = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-'));
+    store = await createLocalBlobStore({ dir: blobDir });
+    h = await makeHarness({ blobStore: store });
+    await git(h.ctx.dataRepoRoot, ['config', 'user.name', 'Test User']);
+    await git(h.ctx.dataRepoRoot, ['config', 'user.email', 'test@example.com']);
+    app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
+    await store.put({ sha256: sha(orphan), size: orphan.length }, Readable.from([orphan]));
+    const old = new Date(Date.now() - 30 * DAY);
+    await utimes(path.join(blobDir, blobKey(sha(orphan))), old, old);
+  });
+  afterEach(async () => {
+    await app.close();
+    await h.close();
+    await rm(blobDir, { recursive: true, force: true });
+  });
+
+  const del = (payload: unknown, headers: Record<string, string> = JSON_HEADERS) =>
+    app.inject({ method: 'POST', url: '/api/blobs/delete_unreferenced', headers, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) });
+
+  it('audit and unused-file lists', async () => {
+    const audit = await app.inject({ method: 'GET', url: '/api/blobs/audit' });
+    expect(audit.statusCode, audit.body).toBe(200);
+    expect((audit.json() as { unreferenced_blobs: Array<{ sha256: string }> }).unreferenced_blobs.map((b) => b.sha256)).toEqual([sha(orphan)]);
+    const unref = await app.inject({ method: 'GET', url: '/api/blobs/unreferenced' });
+    expect((unref.json() as { deletable: Array<{ sha256: string }>; grace_days: number }).deletable.map((b) => b.sha256)).toEqual([sha(orphan)]);
+    expect((await app.inject({ method: 'GET', url: '/api/blobs/unreferenced?grace_days=99999' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/blobs/unreferenced?grace_days=40' })).json()).toMatchObject({ deletable: [], grace_days: 40 });
+  });
+
+  it('delete refuses without confirmed: true, without JSON, from another Host, with bad hashes or extra keys — and deletes nothing', async () => {
+    expect((await del({ sha256s: [sha(orphan)] })).statusCode).toBe(400);
+    expect((await del({ sha256s: [sha(orphan)], confirmed: 'yes' })).statusCode).toBe(400);
+    expect((await del(`sha256s=${sha(orphan)}&confirmed=true`, { 'content-type': 'application/x-www-form-urlencoded' })).statusCode).toBe(415);
+    expect((await del({ sha256s: [sha(orphan)], confirmed: true }, { ...JSON_HEADERS, host: 'evil.example' })).statusCode).toBe(403);
+    expect((await del({ sha256s: ['NOTAHASH'], confirmed: true })).statusCode).toBe(400);
+    expect((await del({ sha256s: [], confirmed: true })).statusCode).toBe(400);
+    expect((await del({ sha256s: [sha(orphan)], confirmed: true, grace_days: 0 })).statusCode).toBe(400);
+    expect(await store.has(sha(orphan))).toBe(true);
+  });
+
+  it('deletes after confirmation, commits the report, and says there is no upstream', async () => {
+    const res = await del({ sha256s: [sha(orphan)], confirmed: true });
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as { deleted: Array<{ sha256: string }>; report_path: string; upstream: string | null };
+    expect(body.deleted.map((d) => d.sha256)).toEqual([sha(orphan)]);
+    expect(body.upstream).toBeNull();
+    expect(body.report_path).toMatch(/^reports\/maintenance\//);
+    expect(await store.has(sha(orphan))).toBe(false);
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%s'])).toContain('maintenance: deleted 1 unreferenced blobs');
+  });
+
+  it('refuses (409) when the clone is behind its upstream', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-remote-'));
+    try {
+      const repo = h.ctx.dataRepoRoot;
+      await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+      const branch = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+      const remote = path.join(root, 'remote.git');
+      await git(root, ['init', '-q', '--bare', remote]);
+      await git(repo, ['remote', 'add', 'origin', remote]);
+      await git(repo, ['push', '-q', '-u', 'origin', branch]);
+      const other = path.join(root, 'other');
+      await git(root, ['clone', '-q', '-b', branch, remote, other]);
+      await git(other, ['-c', 'user.name=Other', '-c', 'user.email=other@example.com', 'commit', '-q', '--allow-empty', '-m', 'test: elsewhere']);
+      await git(other, ['push', '-q']);
+      const res = await del({ sha256s: [sha(orphan)], confirmed: true });
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { type: string; detail: string }).type).toBe(ERROR_TYPES.conflict);
+      expect((res.json() as { detail: string }).detail).toContain('behind');
+      expect(await store.has(sha(orphan))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('the delete waits for an upload holding the gate (put + ledger), then re-checks and keeps the re-uploaded blob', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    // Exactly what upload_attachment's blob branch does inside the gate:
+    // put (dedupes: 'existed', the stored time stays old) and the ledger entry.
+    const upload = blobGcGate(h.ctx).shared(async () => {
+      await held;
+      expect(await store.put({ sha256: sha(orphan), size: orphan.length }, Readable.from([orphan]))).toBe('existed');
+      await recordBlobUpload(h.ctx.dataRepoRoot, sha(orphan));
+    });
+    let done = false;
+    const deleting = del({ sha256s: [sha(orphan)], confirmed: true }).then((r) => {
+      done = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(done).toBe(false);
+    expect(blobGcGate(h.ctx).state.writersWaiting).toBe(1);
+    release();
+    await upload;
+    const res = await deleting;
+    expect(res.statusCode, res.body).toBe(200);
+    // The re-check saw the fresh upload in the ledger: recently used, so kept.
+    expect((res.json() as { deleted: unknown[]; skipped: Array<{ reason: string }> }).deleted).toEqual([]);
+    expect(await store.has(sha(orphan))).toBe(true);
+  });
+
+  it('the delete holds the repo write lock (waits for a running write, blocks the next one)', async () => {
+    let release!: () => void;
+    const holder = withRepoWriteLock(h.ctx.dataRepoRoot, 'test-holder', () => new Promise<void>((r) => (release = r)));
+    let done = false;
+    const deleting = del({ sha256s: [sha(orphan)], confirmed: true }).then((r) => {
+      done = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(done).toBe(false);
+    release();
+    await holder;
+    expect((await deleting).statusCode).toBe(200);
+  });
+
+  it('MCP still has no delete tool and no verify (52 tools)', async () => {
+    const tools = (await h.client.listTools()).tools.map((t) => t.name);
+    expect(tools).toHaveLength(52);
+    expect(tools.some((t) => /delete.*(blob|unreferenced)|blobs?_?maint/.test(t))).toBe(false);
+  });
+});
+
+describe('blob maintenance routes without a store (Story 26.4b)', () => {
+  it('answer 404 "no blob store is configured"', async () => {
+    const h = await makeHarness();
+    const app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
+    try {
+      for (const res of [
+        await app.inject({ method: 'GET', url: '/api/blobs/audit' }),
+        await app.inject({ method: 'POST', url: '/api/blobs/delete_unreferenced', headers: JSON_HEADERS, payload: JSON.stringify({ sha256s: ['a'.repeat(64)], confirmed: true }) }),
+      ]) {
+        expect(res.statusCode).toBe(404);
+        expect((res.json() as { detail: string }).detail).toContain('no blob store is configured');
+      }
+    } finally {
+      await app.close();
+      await h.close();
+    }
+  });
+});

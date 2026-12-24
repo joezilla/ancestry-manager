@@ -36,6 +36,8 @@ function uploadResponse(overrides?: {
   size_bytes?: number;
   original_filename?: string;
   batch_id?: string;
+  /** Story 26.4b — a blob upload: `storage: 'blob'`, no local_path / image_local_path. */
+  blob?: boolean;
 }) {
   const kind = overrides?.kind ?? 'img';
   const mime = overrides?.mime ?? 'image/jpeg';
@@ -50,10 +52,10 @@ function uploadResponse(overrides?: {
       kind,
       mime,
       size_bytes,
-      local_path,
+      ...(overrides?.blob ? { storage: 'blob' } : { local_path }),
       original_filename,
       batch_id,
-      ...(kind === 'img' ? { image_local_path: local_path } : {}),
+      ...(kind === 'img' && !overrides?.blob ? { image_local_path: local_path } : {}),
       bytes_written: size_bytes,
       content_type: mime,
       suggested_create_source_request_id: '01HXSTUB000000000000000000',
@@ -403,6 +405,34 @@ describe('SourceUploadModal — Story 13.7 multi-format upload', () => {
     expect(sourceBody.image_local_path).toBe('attachments/img/01HXATTACH00000000000000Z-scan.jpg');
     const attachBody = JSON.parse(attachCall![1]!.body as string);
     expect(attachBody.role).toBe('primary_scan');
+  });
+
+  async function saveImageUpload(blob: boolean) {
+    setupFetchMock({ kind: 'img', mime: 'image/jpeg', blob });
+    const handleClose = vi.fn();
+    renderWith(<SourceUploadModal open onClose={handleClose} focalPersonId="P-FOCAL000000000000000000A" />);
+    fireEvent.change(screen.getByTestId('source-upload-file-input') as HTMLInputElement, { target: { files: [fileOfType('scan.jpg', 'image/jpeg')] } });
+    fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Scan' } });
+    fireEvent.click(screen.getByTestId('source-upload-continue'));
+    fireEvent.click(screen.getByTestId('source-upload-save'));
+    await waitFor(() => expect(handleClose).toHaveBeenCalled());
+    const calls = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    const body = (path: string) => JSON.parse(calls.find((c) => (c[0] as string).includes(path))![1]!.body as string) as Record<string, unknown>;
+    return { createAttachment: body('/api/create_attachment'), createSource: body('/api/create_source'), attach: body('/api/attach_to_entity') };
+  }
+
+  it('Story 26.4b: a blob upload sends storage blob (no local_path) and no image_local_path, and still links the scan', async () => {
+    const b = await saveImageUpload(true);
+    expect(b.createAttachment.storage).toBe('blob');
+    expect(b.createAttachment).not.toHaveProperty('local_path');
+    expect(b.createSource).not.toHaveProperty('image_local_path');
+    expect(b.attach.role).toBe('primary_scan');
+  });
+
+  it('Story 26.4b: without a store the create_attachment request is unchanged (same keys, same order, no storage)', async () => {
+    const b = await saveImageUpload(false);
+    expect(Object.keys(b.createAttachment)).toEqual(['attachment_id', 'kind', 'mime', 'local_path', 'sha256', 'size_bytes', 'original_filename', '_batch_id']);
+    expect(b.createSource.image_local_path).toBe('attachments/img/01HXATTACH00000000000000Z-scan.jpg');
   });
 
   it('AC #3: PDF upload does NOT set image_local_path on Source (no legacy dual-write for non-img)', async () => {

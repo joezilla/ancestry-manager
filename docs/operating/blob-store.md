@@ -78,7 +78,10 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - New uploads of every kind except text go to the blob store; nothing is written under `attachments/`. Text files (`.txt`, `.md`, `.srt`) stay in git.
 - Their records say `storage: blob` (schema version 2) and have no `local_path`; `GET /api/serve_attachment/<AT-id>` serves them.
 - Without a store configured, nothing changes: uploads are saved under `attachments/` exactly as before.
-- Until Story 26.4b, some web screens still open files by their git path, so new blob attachments don't show there yet. Use a store for testing only until then.
+- The web app opens every attachment record by its id (`/api/serve_attachment/<id>`), so files in the store show everywhere: galleries, sources, the media viewer, albums and photos, the tree and the person header. Older files that are not records (a Source's `image_local_path`, a filename profile photo, an old artifact image) still open by path until the migration (Story 26.7).
+- Every upload dialog works with a store. The inbox stages three changes for each file (the attachment, a Source and the link between them); approve or reject them together from the inbox card.
+- A stored image becomes a profile photo by its role in the person's gallery. An older filename profile photo still wins until the migration, so the gallery disables "Use as profile photo" while one exists.
+- While a file waits in the upload queue (R2 offline), its tile or row shows a small "waiting to upload" badge.
 
 ## Audit and clean-up
 
@@ -94,6 +97,14 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - **One store, several clones:** the clean-up only knows this clone's records, open proposals and queued uploads. If other clones or machines use the same bucket, run it only where everything is pulled and pushed: it refuses when this clone is ahead of or behind its upstream, and other clones must have pushed their proposals first. With no upstream it assumes this is the only clone.
 - AI agents can run the audit (`audit_blobs`, `find_unreferenced_attachments`) but can't delete anything, and can't run `--verify` (it reads every file).
 - Files kept in git (text files, and everything uploaded before a store was configured) are never touched by the clean-up.
+
+## Maintenance screen
+
+- **Storage maintenance** (user menu → Data) shows the same audit as `blobs:audit` (without `--verify`) and the unused files, split into "can be deleted", "too recent" and "unknown age".
+- **Delete N unused files…** lists the files and their total size; tick the checkbox to enable Delete. Each file is checked again just before deletion, and a report is committed to `reports/maintenance/`.
+- It works while the server runs. The delete holds the data repo's write lock and pauses uploads to the store for its duration. As with the command, it refuses when this copy is ahead of or behind its upstream.
+- Only from this machine: the routes behind it refuse other clients and other host names, and AI agents have no tool for them.
+- Without a store the page only says that files are kept in git.
 
 ## Developer tests (MinIO)
 

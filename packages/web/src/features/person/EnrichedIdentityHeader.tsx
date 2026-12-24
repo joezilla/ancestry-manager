@@ -11,7 +11,7 @@ import {
   DIED_FACTS,
   pickPreferredAcrossFacts,
 } from './conclusion-helpers';
-import { getAttachmentUrl } from '../../api/entities';
+import { attachmentFileUrl } from '../../api/entities';
 import { formatPreciseDate, Icon, PlacePill } from '../../ui';
 import type { Conclusion, DateValue, PersonFrontmatter } from './types';
 import { PhotoUploadModal } from './modals';
@@ -161,10 +161,19 @@ export function EnrichedIdentityHeader({
   // `attachments/img/` to form the path the /api/attachment endpoint
   // expects. MUI Avatar auto-falls-back to the initials child when src
   // is undefined OR fails to load.
-  const portraitUrl =
+  // Story 26.4b — same precedence as the tree (server `tree/derive.ts`): the
+  // legacy filename portrait (by path), else the first gallery entry with role
+  // `portrait` (by id: works for blob records, which have no path).
+  const legacyPortrait =
     typeof person.portrait_attachment_id === 'string' && person.portrait_attachment_id.length > 0
-      ? getAttachmentUrl(`attachments/img/${person.portrait_attachment_id}`)
+      ? `attachments/img/${person.portrait_attachment_id}`
       : undefined;
+  const portraitUrl =
+    attachmentFileUrl(
+      legacyPortrait
+        ? { legacy_path: legacyPortrait }
+        : { attachment_id: person.attachments?.find((a) => a.role === 'portrait')?.attachment_id },
+    ) ?? undefined;
 
   // Story 12.1 P-DATA2 (post-review): accept both schema-doc convention
   // ('born'/'died') and GEDCOM-importer convention ('birth'/'death').

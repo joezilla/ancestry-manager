@@ -14,6 +14,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { EntityLink } from '../../ui';
 import { PendingReviewChip } from '../person/PendingReviewChip';
+import { InboxBatchReview } from './InboxBatchReview';
+import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import type { InboxItem } from './use-inbox-upload-queue';
 
 /**
@@ -122,9 +124,10 @@ export function InboxItemCard({
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {humanBytes(item.file.size)}
-            {item.imageLocalPath ? ` → ${item.imageLocalPath}` : ''}
+            {item.imageLocalPath ? ` → ${item.imageLocalPath}` : item.blobUpload ? ` → ${item.blobUpload.original_filename}` : ''}
           </Typography>
         </Box>
+        <UploadPendingBadge sha256={item.sha256} />
         <Chip
           size="small"
           label={STATUS_LABEL[item.status]}
@@ -146,7 +149,10 @@ export function InboxItemCard({
                 its id. Falls back to plain text if the server didn't supply
                 target_entity (shouldn't happen for create_source). */}
             {item.sourceId && <EntityLink id={item.sourceId} />}
-            {item.requestId && (
+            {/* Story 26.4b — the blob flow's three writes are approved together. */}
+            {item.requestIds && item.requestIds.length > 1 ? (
+              <InboxBatchReview requestIds={item.requestIds} fileName={item.file.name} {...(onDismiss ? { onResolved: onDismiss } : {})} />
+            ) : item.requestId && (
               <PendingReviewChip
                 requestId={item.requestId}
                 scope={

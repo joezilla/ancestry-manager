@@ -114,8 +114,12 @@ export function parseBulkApproveArgs(
 // writes of its batch (evidence and regions can now cite an attachment that
 // the same batch attaches to their Source). Everything else stays at 0, in
 // proposal order.
+// Story 26.4b: `create_source` sits between them — the inbox's blob flow
+// batches create_attachment + create_source + attach_to_entity (the attach
+// targets the Source the same batch creates).
 const OPERATION_PRIORITY: Record<string, number> = {
   create_attachment: -2,
+  create_source: -1.5,
   attach_to_entity: -1,
 };
 

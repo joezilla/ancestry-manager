@@ -54,8 +54,8 @@ const gallery: PersonGallery = {
   ],
 };
 
-function renderTab() {
-  (api.getPersonGallery as ReturnType<typeof vi.fn>).mockResolvedValue({ data: gallery, request_id: 'x' });
+function renderTab(data: PersonGallery = gallery) {
+  (api.getPersonGallery as ReturnType<typeof vi.fn>).mockResolvedValue({ data, request_id: 'x' });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -139,6 +139,66 @@ describe('GalleryTab', () => {
         human_reasoning: 'Approved from the gallery',
       }),
     );
+  });
+
+  it('Story 26.4b: image tiles load by id; a blob image (no local_path) shows its picture', async () => {
+    renderTab({
+      items: [...gallery.items, { attachment_id: 'AT-BLOB', kind: 'img', storage: 'blob', original_filename: 'blob.png', on_person: true, is_portrait: false, facts: [] }],
+      from_sources: [],
+    });
+    const blob = await screen.findByTestId('gallery-item-AT-BLOB');
+    expect(blob.querySelector('img')).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB');
+    expect(screen.getByTestId('gallery-item-AT-STATUTE').querySelector('img')).toHaveAttribute('src', '/api/serve_attachment/AT-STATUTE');
+  });
+
+  it('Story 26.4b: "Use as profile photo" on a blob image sets role portrait (and demotes another portrait entry)', async () => {
+    renderTab({
+      items: [
+        { attachment_id: 'AT-OLD', kind: 'img', storage: 'blob', role: 'portrait', on_person: true, is_portrait: true, facts: [] },
+        { attachment_id: 'AT-BLOB', kind: 'img', storage: 'blob', original_filename: 'blob.png', on_person: true, is_portrait: false, facts: [] },
+      ],
+      from_sources: [],
+    });
+    fireEvent.click(await screen.findByTestId('gallery-item-AT-BLOB'));
+    const panel = await screen.findByTestId('gallery-item-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Use as profile photo' }));
+    await waitFor(() =>
+      expect(api.updatePersonAttachments).toHaveBeenCalledWith(
+        { person_id: P, edits: [{ attachment_id: 'AT-BLOB', role: 'portrait' }, { attachment_id: 'AT-OLD', role: 'other' }] },
+        expect.any(String),
+      ),
+    );
+    expect(api.attachPortraitToPerson).not.toHaveBeenCalled();
+  });
+
+  it('Story 26.4b: with a legacy filename portrait, a blob image cannot replace it yet (button disabled)', async () => {
+    renderTab({
+      items: [{ attachment_id: 'AT-BLOB', kind: 'img', storage: 'blob', on_person: true, is_portrait: false, facts: [] }],
+      from_sources: [],
+      legacy_portrait: { local_path: 'attachments/img/old.jpg' },
+    } as PersonGallery);
+    fireEvent.click(await screen.findByTestId('gallery-item-AT-BLOB'));
+    const panel = await screen.findByTestId('gallery-item-panel');
+    expect(within(panel).getByRole('button', { name: 'Use as profile photo' })).toBeDisabled();
+  });
+
+  it('Story 26.4b: a blob upload "as profile photo" stages storage blob + role portrait, never the filename portrait (no crash)', async () => {
+    (api.uploadAttachment as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      data: { attachment_id: 'AT-NEW', kind: 'img', mime: 'image/png', storage: 'blob', sha256: 'a'.repeat(64), size_bytes: 9, original_filename: 'new.png' },
+      request_id: 'x',
+    });
+    renderTab();
+    fireEvent.click(await screen.findByTestId('gallery-upload'));
+    fireEvent.change(screen.getByTestId('gallery-upload-input'), { target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'new.png', { type: 'image/png' })] } });
+    fireEvent.click(screen.getByLabelText('Use as profile photo'));
+    fireEvent.click(screen.getByTestId('gallery-upload-save'));
+    await waitFor(() => expect(api.attachToEntity).toHaveBeenCalled());
+    const created = (api.createAttachment as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Record<string, unknown>;
+    expect(created.storage).toBe('blob');
+    expect(created).not.toHaveProperty('local_path');
+    expect((api.attachToEntity as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toMatchObject({ role: 'portrait' });
+    expect(api.attachPortraitToPerson).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Upload failed/)).toBeNull();
   });
 
   it('upload runs upload → create_attachment → attach_to_entity in one batch', async () => {

@@ -68,7 +68,7 @@ import { ModalShell } from './ModalShell';
 // keyed by the detected file kind. Source's allowlist (Story 13.5):
 // primary_scan / supporting_scan / transcript / audio_clip / video_clip /
 // gedcom_export / other.
-const ROLE_FOR_SOURCE: Record<AttachmentKind, AttachmentRole> = {
+export const ROLE_FOR_SOURCE: Record<AttachmentKind, AttachmentRole> = {
   img: 'primary_scan',
   doc: 'primary_scan',
   audio: 'audio_clip',
@@ -309,7 +309,9 @@ export function SourceUploadModal({
         uploadShaRef.current = uploadResult.data.sha256;
         uploadSizeRef.current = uploadResult.data.size_bytes;
         uploadOriginalFilenameRef.current = uploadResult.data.original_filename;
-        imagePathRef.current = uploadResult.data.local_path;
+        // Story 26.4b — a blob upload has no local_path (null, not undefined,
+        // so the `!== null` checks below stay meaningful).
+        imagePathRef.current = uploadResult.data.storage === 'blob' ? null : (uploadResult.data.local_path ?? null);
         stagedOpsRef.current.add('upload');
       }
 
@@ -331,7 +333,7 @@ export function SourceUploadModal({
             attachment_id: attachmentIdRef.current,
             kind: uploadKindRef.current!,
             mime: uploadMimeRef.current!,
-            local_path: imagePathRef.current!,
+            ...(imagePathRef.current !== null ? { local_path: imagePathRef.current } : { storage: 'blob' as const }),
             sha256: uploadShaRef.current!,
             size_bytes: uploadSizeRef.current!,
             ...(uploadOriginalFilenameRef.current !== null

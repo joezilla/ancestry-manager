@@ -5,7 +5,7 @@
  */
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, git, loadBlobStoreConfig, openConfiguredBlobStore, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, UpstreamFetchError, loadBlobStoreConfig, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -76,26 +76,20 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
  * other users of one bucket), and the clean-up only sees THIS clone's records,
  * proposals and queued uploads. Refuse unless this clone is level with its
  * upstream, so at least everything pushed is known here. No upstream: warn.
+ * (The check itself lives in core, shared with the web maintenance screen.)
  */
 export async function assertLevelWithUpstream(repo: string): Promise<void> {
-  let upstream: string;
+  let status;
   try {
-    upstream = (await git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])).trim();
-  } catch {
+    status = await upstreamStatus(repo);
+  } catch (err) {
+    if (err instanceof UpstreamFetchError) throw new UsageError(`${err.message}; nothing was deleted`);
+    throw err;
+  }
+  if (status.upstream === null) {
     say('this data repo has no upstream: the clean-up assumes this is the only clone that uses this blob store');
     return;
   }
-  const remote = upstream.split('/')[0] ?? 'origin';
-  try {
-    await git(repo, ['fetch', '--quiet', remote]);
-  } catch (err) {
-    throw new UsageError(`could not fetch ${remote} to check this clone is up to date (${(err as Error).message.split('\n')[0]}); nothing was deleted`);
-  }
-  const [ahead, behind] = (await git(repo, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`])).trim().split(/\s+/).map(Number);
-  if (ahead || behind) {
-    throw new UsageError(
-      `this clone is ${ahead ?? 0} commit(s) ahead of and ${behind ?? 0} behind ${upstream}; pull and push first. The clean-up only knows this clone's records, so other clones must have pushed their work (nothing was deleted)`,
-    );
-  }
-  say(`level with ${upstream}. Note: proposals and queued uploads that exist only in other clones are invisible here`);
+  if (!status.level) throw new UsageError(notLevelMessage(status));
+  say(`level with ${status.upstream}. Note: proposals and queued uploads that exist only in other clones are invisible here`);
 }

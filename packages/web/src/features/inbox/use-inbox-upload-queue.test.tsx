@@ -196,4 +196,92 @@ describe('useInboxUploadQueue (Story 6.1 review patches)', () => {
     // The item also caches the EXIF for retry-skip-upload (Story 6.2 + 6.1 P2).
     expect(result.current.items[0]?.exif).toEqual(exifFromServer);
   });
+
+  const blobUpload = {
+    attachment_id: 'AT-01HXATTACH00000000000000Z',
+    sha256: 'b'.repeat(64),
+    kind: 'img',
+    mime: 'image/png',
+    size_bytes: 4,
+    storage: 'blob',
+    original_filename: 'blob.png',
+    batch_id: '01HXBATCH00000000000000000',
+    bytes_written: 4,
+    content_type: 'image/png',
+    suggested_create_source_request_id: '01HXSTAGE0000000000000000A',
+  };
+
+  it('Story 26.4b: a blob upload stages create_attachment, create_source and attach_to_entity in the upload batch', async () => {
+    const bodies: Record<string, Record<string, unknown>> = {};
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) return Promise.resolve(jsonResponse(blobUpload));
+      const op = u.replace(/^.*\/api\//, '');
+      bodies[op] = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+      return Promise.resolve(jsonResponse({ request_id: `01HXREQ-${op}`, status: 'staged', target_entity: 'ignored' }));
+    });
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('blob.png')]);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('staged'));
+    const item = result.current.items[0]!;
+    expect(bodies.create_attachment).toMatchObject({ attachment_id: blobUpload.attachment_id, storage: 'blob', _batch_id: blobUpload.batch_id });
+    expect(bodies.create_attachment).not.toHaveProperty('local_path');
+    expect(bodies.create_source).toMatchObject({ _batch_id: blobUpload.batch_id });
+    expect(bodies.create_source).not.toHaveProperty('image_local_path');
+    expect(String(bodies.create_source!.source_id)).toMatch(/^S-/);
+    expect(bodies.attach_to_entity).toEqual({ target_entity: bodies.create_source!.source_id, attachment_id: blobUpload.attachment_id, role: 'primary_scan', _batch_id: blobUpload.batch_id });
+    expect(item.sourceId).toBe(bodies.create_source!.source_id);
+    expect(item.requestIds).toEqual(['01HXREQ-create_attachment', '01HXREQ-create_source', '01HXREQ-attach_to_entity']);
+    expect(item.requestId).toBe('01HXREQ-create_source'); // bulk tagging edits the create_source proposal
+    expect(item.sha256).toBe(blobUpload.sha256);
+  });
+
+  it('Story 26.4b: a blob item that failed at attach_to_entity retries only that step (no re-upload, same source id)', async () => {
+    const calls: string[] = [];
+    let attachTries = 0;
+    fetchSpy.mockImplementation((url) => {
+      const u = String(url);
+      calls.push(u.replace(/^.*\/api\//, ''));
+      if (u.includes('/api/upload_attachment')) return Promise.resolve(jsonResponse(blobUpload));
+      if (u.includes('/api/attach_to_entity') && ++attachTries === 1) return Promise.resolve(problemResponse());
+      return Promise.resolve(jsonResponse({ request_id: `01HXREQ-${calls.length}`, status: 'staged' }));
+    });
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('blob.png')]);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('failed'));
+    const sourceId = result.current.items[0]!.sourceId;
+    act(() => {
+      result.current.retry(result.current.items[0]!.id);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('staged'));
+    expect(calls).toEqual(['upload_attachment', 'create_attachment', 'create_source', 'attach_to_entity', 'attach_to_entity']);
+    expect(result.current.items[0]!.sourceId).toBe(sourceId);
+    expect(result.current.items[0]!.requestIds).toHaveLength(3);
+  });
+
+  it('Story 26.4b: without a store the requests are unchanged (no _batch_id on the upload; create_source gets image_local_path only)', async () => {
+    let uploadForm: FormData | undefined;
+    let sourceBody: Record<string, unknown> | undefined;
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) {
+        uploadForm = (init as RequestInit).body as FormData;
+        return Promise.resolve(jsonResponse({ ...blobUpload, storage: undefined, local_path: 'attachments/img/x.png', image_local_path: 'attachments/img/x.png' }));
+      }
+      sourceBody = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+      return Promise.resolve(jsonResponse({ request_id: '01HXREQ000000000000000000000', status: 'staged', target_entity: 'S-01HX00000000000000000000000' }));
+    });
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('x.png')]);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('staged'));
+    expect(uploadForm?.get('_batch_id')).toBeNull();
+    expect(sourceBody).toEqual({ image_local_path: 'attachments/img/x.png' });
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]).replace(/^.*\/api\//, ''))).toEqual(['upload_attachment', 'create_source']);
+  });
 });

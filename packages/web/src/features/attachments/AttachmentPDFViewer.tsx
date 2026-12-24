@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Box, Skeleton } from '@mui/material';
 import { ProblemDetailsDisplay } from '../../ui';
-import { getAttachmentUrl } from '../../api/entities';
+import { getServeAttachmentUrl } from '../../api/entities';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { PDFViewer } from './PDFViewer';
 
@@ -41,10 +41,10 @@ export function AttachmentPDFViewer({
 
   // Story 14.1 pitfall #4: stabilize the URL string reference so PDFViewer's
   // `useMemo(stableFile)` doesn't see a new reference each render.
-  const fileUrl = useMemo<string | null>(() => {
-    const path = detail.data?.data.frontmatter.local_path;
-    return path ? getAttachmentUrl(path) : null;
-  }, [detail.data?.data.frontmatter.local_path]);
+  // Story 26.4b: by id once the record is loaded — blob records have no
+  // local_path (the path-based URL left the Skeleton up forever for them).
+  const loaded = detail.data !== undefined;
+  const fileUrl = useMemo<string | null>(() => (loaded ? getServeAttachmentUrl(attachment_id) : null), [loaded, attachment_id]);
 
   if (detail.isError) {
     return (

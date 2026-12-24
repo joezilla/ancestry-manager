@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { getAttachmentEntity, getAttachmentUrl } from '../../api/entities';
+import { getAttachmentEntity, getAttachmentUrl, getServeAttachmentUrl } from '../../api/entities';
 import { sortByRolePriority } from '../attachments';
 import type { Region, SourceFrontmatter } from '../person/types';
 
@@ -31,7 +31,8 @@ export interface Scan {
 
 export interface ImageAttachmentInfo {
   id: string;
-  local_path: string;
+  /** Git records only (Story 26.4: blob records have none); used to match the legacy image. */
+  local_path?: string | undefined;
   label: string;
   caption?: string;
 }
@@ -44,13 +45,14 @@ export function buildScans(
   const scans: Scan[] = [];
   let legacyMatched = false;
   for (const img of images) {
-    const isLegacy = legacy !== null && legacy.localPath !== undefined && legacy.localPath === img.local_path;
+    const isLegacy = legacy !== null && legacy.localPath !== undefined && img.local_path !== undefined && legacy.localPath === img.local_path;
     if (isLegacy) legacyMatched = true;
     scans.push({
       key: img.id,
       label: img.label,
       ...(img.caption ? { caption: img.caption } : {}),
-      imageUrl: getAttachmentUrl(img.local_path),
+      // Story 26.4b: by id — works for blob records too.
+      imageUrl: getServeAttachmentUrl(img.id),
       attachmentId: img.id,
       isDefault: false,
     });
@@ -62,7 +64,7 @@ export function buildScans(
   const legacyIdx = legacy
     ? scans.findIndex((s) =>
         s.key === 'legacy' ||
-        images.some((i) => i.id === s.attachmentId && i.local_path === legacy.localPath),
+        images.some((i) => i.id === s.attachmentId && i.local_path !== undefined && i.local_path === legacy.localPath),
       )
     : -1;
   const def = legacyIdx >= 0 ? legacyIdx : 0;
@@ -141,10 +143,10 @@ export function useSourceScans(source: SourceFrontmatter): {
   results.forEach((r, i) => {
     const fm = r.data?.data.frontmatter;
     const ref = refs[i]!;
-    if (fm && fm.kind === 'img' && typeof fm.local_path === 'string') {
+    if (fm && fm.kind === 'img') {
       images.push({
         id: ref.attachment_id,
-        local_path: fm.local_path,
+        ...(typeof fm.local_path === 'string' ? { local_path: fm.local_path } : {}),
         label: ref.caption?.trim() || fm.original_filename || `Scan ${images.length + 1}`,
         ...(ref.caption?.trim() ? { caption: ref.caption.trim() } : {}),
       });

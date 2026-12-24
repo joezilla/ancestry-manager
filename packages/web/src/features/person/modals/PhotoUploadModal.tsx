@@ -12,7 +12,14 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   attachPortraitToPerson,
+  attachToEntity,
+  createAttachment,
+  createAttachmentFieldsFromUpload,
+  getPersonById,
+  isBlobUpload,
+  updatePersonAttachments,
   uploadAttachment,
+  type UploadAttachmentResponse,
 } from '../../../api/entities';
 import { newRequestId } from '../../../api';
 import { Icon, ProblemDetailsDisplay } from '../../../ui';
@@ -77,6 +84,8 @@ export function PhotoUploadModal({
   // retry doesn't re-upload or re-attach.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const imagePathRef = useRef<string | null>(null);
+  // Story 26.4b — a blob upload has no path: keep the whole response for retries.
+  const uploadRef = useRef<UploadAttachmentResponse | null>(null);
   // Review patch (MED-P12): FileReader cleanup guard.
   const latestReadRef = useRef(0);
   useEffect(() => () => {
@@ -95,6 +104,7 @@ export function PhotoUploadModal({
     setSubmitError(null);
     stagedOpsRef.current = new Set();
     imagePathRef.current = null;
+    uploadRef.current = null;
   }, []);
 
   const handleClose = useCallback(() => {
@@ -152,10 +162,36 @@ export function PhotoUploadModal({
         const uploadResult = await uploadAttachment(file, newRequestId());
         // Story 13.3: prefer canonical `local_path` over the optional
         // back-compat `image_local_path` alias.
-        imagePathRef.current = uploadResult.data.local_path;
+        uploadRef.current = uploadResult.data;
+        imagePathRef.current = uploadResult.data.local_path ?? null;
         stagedOpsRef.current.add('upload');
       }
-      if (primary && !stagedOpsRef.current.has('attach')) {
+      const up = uploadRef.current;
+      if (primary && up && isBlobUpload(up)) {
+        // Story 26.4b — a blob image has no file under attachments/img/ for the
+        // filename portrait: create its record, add it to the person as the
+        // portrait and demote any other portrait entry, all applied at once.
+        if (!stagedOpsRef.current.has('create')) {
+          await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, direct_execute: true }, newRequestId());
+          stagedOpsRef.current.add('create');
+        }
+        if (!stagedOpsRef.current.has('attach')) {
+          await attachToEntity({ target_entity: focalPersonId, attachment_id: up.attachment_id, role: 'portrait', direct_execute: true }, newRequestId());
+          stagedOpsRef.current.add('attach');
+        }
+        if (!stagedOpsRef.current.has('demote')) {
+          const others = ((await getPersonById(focalPersonId)).data.frontmatter.attachments ?? []).filter(
+            (a) => a.role === 'portrait' && a.attachment_id !== up.attachment_id,
+          );
+          if (others.length > 0) {
+            await updatePersonAttachments(
+              { person_id: focalPersonId, edits: others.map((a) => ({ attachment_id: a.attachment_id, role: 'other' as const })), direct_execute: true },
+              newRequestId(),
+            );
+          }
+          stagedOpsRef.current.add('demote');
+        }
+      } else if (primary && !stagedOpsRef.current.has('attach')) {
         const imagePath = imagePathRef.current!;
         const attachmentId = imagePath.split('/').pop() ?? imagePath;
         // Story 12.7 portrait-fix: direct_execute=true so the portrait

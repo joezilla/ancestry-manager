@@ -32,14 +32,14 @@ function stagedResponse() {
  * shape. Returns a valid AT- id so the chained pipeline (createAttachment
  * + attachToEntity) can proceed.
  */
-function uploadAttachmentResponse(kind: string, mime: string, extension: string) {
+function uploadAttachmentResponse(kind: string, mime: string, extension: string, blob = false) {
   return new Response(
     JSON.stringify({
       attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA5T',
       sha256: 'a'.repeat(64),
       kind,
       mime,
-      local_path: `attachments/${kind}/AT-01HX5K3J9P0E2VKQ8M2NWNZA5T-file${extension}`,
+      ...(blob ? { storage: 'blob' } : { local_path: `attachments/${kind}/AT-01HX5K3J9P0E2VKQ8M2NWNZA5T-file${extension}` }),
       size_bytes: 12345,
       original_filename: `file${extension}`,
     }),
@@ -58,10 +58,10 @@ function uploadAttachmentResponse(kind: string, mime: string, extension: string)
  * upload-shaped response (with AT- id); everything else gets the
  * staging-shaped 202.
  */
-function routeAwareFetch(kind = 'img', mime = 'image/jpeg', extension = '.jpg') {
+function routeAwareFetch(kind = 'img', mime = 'image/jpeg', extension = '.jpg', blob = false) {
   return vi.fn().mockImplementation((url: string) => {
     if (typeof url === 'string' && url.includes('/api/upload_attachment')) {
-      return Promise.resolve(uploadAttachmentResponse(kind, mime, extension));
+      return Promise.resolve(uploadAttachmentResponse(kind, mime, extension, blob));
     }
     return Promise.resolve(stagedResponse());
   });
@@ -310,6 +310,31 @@ describe('ArtifactUploadModal (Story 12.7 AC3 + AC11)', () => {
     // Post-Story-13.2 canonical prefix is `AR-` (single-char `A-` is the
     // pre-migration legacy; attach_to_entity rejects it).
     expect(createBody.artifact_id).toMatch(/^AR-[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+
+  it('Story 26.4b: a blob upload sends storage blob to create_attachment (no local_path); a git upload sends local_path as before', async () => {
+    for (const blob of [true, false]) {
+      globalThis.fetch = routeAwareFetch('doc', 'application/pdf', '.pdf', blob) as unknown as typeof fetch;
+      const handleClose = vi.fn();
+      const { unmount } = renderWith(<ArtifactUploadModal open onClose={handleClose} focalPersonId="P-FOCAL000000000000000000A" />);
+      fireEvent.change(screen.getByTestId('artifact-upload-file-input') as HTMLInputElement, {
+        target: { files: [new File(['%PDF-1.4 fake'], 'deed.pdf', { type: 'application/pdf' })] },
+      });
+      fireEvent.change(screen.getByLabelText('Name the heirloom *'), { target: { value: 'Deed' } });
+      fireEvent.click(screen.getByTestId('artifact-upload-save'));
+      await waitFor(() => expect(handleClose).toHaveBeenCalled());
+      const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+      const call = fetchMock.mock.calls.find((c) => (c[0] as string).includes('/api/create_attachment'))!;
+      const body = JSON.parse(call[1].body as string) as Record<string, unknown>;
+      if (blob) {
+        expect(body.storage).toBe('blob');
+        expect(body).not.toHaveProperty('local_path');
+      } else {
+        expect(body).not.toHaveProperty('storage');
+        expect(body.local_path).toBe('attachments/doc/AT-01HX5K3J9P0E2VKQ8M2NWNZA5T-file.pdf');
+      }
+      unmount();
+    }
   });
 
   it('Story 14.5: save flow chains upload → createAttachment → createArtifact → updateArtifactMetadata → attachToEntity with shared _batch_id', async () => {

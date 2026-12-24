@@ -20,6 +20,7 @@ import {
   validateBatchId,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
+import { blobGcGate } from '../attachments/blob-gc-gate.js';
 import {
   blobIntegrityProblem,
   blobUnavailableProblem,
@@ -855,10 +856,14 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
     const sha256 = hasher.finalize();
     const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
     try {
-      await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
-      // Review fix: note the upload (deduplicated ones too), so GC treats the
-      // blob as recently used until its record comes, however old the blob is.
-      await recordBlobUpload(ctx.dataRepoRoot, sha256);
+      // Story 26.4b: shared side of the upload/GC gate, so a web clean-up can't
+      // delete this blob between the put and the ledger entry.
+      await blobGcGate(ctx).shared(async () => {
+        await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
+        // Review fix: note the upload (deduplicated ones too), so GC treats the
+        // blob as recently used until its record comes, however old the blob is.
+        await recordBlobUpload(ctx.dataRepoRoot, sha256);
+      });
     } catch (err) {
       if (err instanceof BlobUnavailableError) return blobUnavailableProblem(requestId, err.message);
       if (err instanceof BlobIntegrityError) return blobIntegrityProblem(requestId, `upload_attachment: ${err.message}`);

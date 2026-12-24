@@ -7,12 +7,13 @@ import type { AttachmentResponse } from './types';
  * Story 14.1 — fetch one Attachment entity by AT-<ULID>.
  *
  * Powers `<PDFViewer>`, `<AttachmentSlot>`, and (future Story 14.2) audio /
- * video / transcript renderers. The Attachment entity carries `local_path`,
- * `kind`, `mime`, `size_bytes` — everything the renderer needs to construct
- * the bytes URL via `getAttachmentUrl(local_path)` and dispatch on kind.
+ * video / transcript renderers. The Attachment entity carries `kind`,
+ * `mime`, `size_bytes` (and `local_path` for git records) — the renderer
+ * dispatches on kind and builds the bytes URL from the id
+ * (`getServeAttachmentUrl`, Story 26.4b: blob records have no path).
  *
  * No `staleTime` configured: Attachment entities are **immutable** after
- * upload — once created, their `local_path` / `kind` / `mime` never change
+ * upload — once created, their `kind` / `mime` / bytes never change
  * (the only mutating operation is delete, and a deleted Attachment surfaces
  * as a 404 on the next fetch, which TanStack surfaces via `isError`).
  *

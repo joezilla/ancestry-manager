@@ -220,6 +220,27 @@ describe('EnrichedIdentityHeader', () => {
     );
   });
 
+  it('Story 26.4b: without a legacy filename, the role-portrait gallery entry is shown by id; the legacy filename wins when both exist', () => {
+    const AT = 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+    const { unmount } = renderWith(
+      <EnrichedIdentityHeader
+        person={person({ attachments: [{ attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Y', role: 'other' }, { attachment_id: AT, role: 'portrait' }] })}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('identity-header-portrait').querySelector('img')!.getAttribute('src')).toBe(`/api/serve_attachment/${AT}`);
+    unmount();
+    renderWith(
+      <EnrichedIdentityHeader
+        person={person({ portrait_attachment_id: '01HX2YZ3AB04-otto.jpg', attachments: [{ attachment_id: AT, role: 'portrait' }] })}
+        isLoading={false}
+        onEditProfile={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('identity-header-portrait').querySelector('img')!.getAttribute('src')).toContain('/api/attachment?path=');
+  });
+
   it('portrait-fix: falls back to initials when portrait_attachment_id is unset', () => {
     renderWith(
       <EnrichedIdentityHeader

@@ -1,5 +1,5 @@
 import { apiGet, apiPost, type ApiResult } from './client';
-import { HUMAN_UI_PROVENANCE_HEADERS, uploadAttachment, type UploadAttachmentResponse } from './entities';
+import { HUMAN_UI_PROVENANCE_HEADERS, createAttachmentFieldsFromUpload, getServeAttachmentUrl, uploadAttachment, type UploadAttachmentResponse } from './entities';
 import { newRequestId } from './types';
 
 /**
@@ -11,10 +11,24 @@ export type AlbumKind = 'personal' | 'family-history' | 'other';
 
 export interface ImageRef {
   attachment_id: string;
+  /** Story 26.4 — `blob` records have no `local_path`. */
+  storage?: 'blob' | 'git' | undefined;
   local_path?: string;
+  /** Story 26.4b — for the "waiting to upload" badge. */
+  sha256?: string | undefined;
   mime?: string;
   width_px?: number;
   height_px?: number;
+}
+
+/**
+ * Story 26.4b — the bytes URL of an album/photo image, by id (blob records
+ * have no local_path). Null when there is no image or its record could not be
+ * read (the server then sends the id alone, without `storage`).
+ */
+export function imageRefUrl(ref: ImageRef | null | undefined): string | null {
+  if (!ref?.attachment_id || (ref.storage === undefined && !ref.local_path)) return null;
+  return getServeAttachmentUrl(ref.attachment_id);
 }
 
 export interface AlbumNode {
@@ -168,8 +182,8 @@ export const updatePhoto = (patch: PhotoPatch) => direct('update_photo', patch);
 /** Upload one image and register it as an Attachment at once (your own upload). */
 export async function uploadImage(file: File, signal?: AbortSignal): Promise<UploadAttachmentResponse> {
   const up = (await uploadAttachment(file, undefined, undefined, signal)).data;
-  const { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename } = up;
-  await direct('create_attachment', { attachment_id, kind, mime, local_path, sha256, size_bytes, original_filename });
+  // Story 26.4b — `storage: 'blob'` for a blob upload; the same request as before otherwise.
+  await direct('create_attachment', { ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename });
   return up;
 }
 

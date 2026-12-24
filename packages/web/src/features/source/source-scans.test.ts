@@ -24,6 +24,14 @@ describe('Story 20.5 — source scans', () => {
     expect(scans.map((s) => s.isDefault)).toEqual([true, false]);
   });
 
+  it('a blob scan (no local_path) is served by id and never matched to the legacy image (Story 26.4b)', () => {
+    const scans = buildScans({ imageUrl: '/api/attachment?path=a', localPath: 'attachments/img/a.jpg' }, [{ id: AT1, label: 'p1' }]);
+    expect(scans.map((s) => [s.key, s.imageUrl, s.isDefault])).toEqual([
+      ['legacy', '/api/attachment?path=a', true],
+      [AT1, `/api/serve_attachment/${AT1}`, false],
+    ]);
+  });
+
   it('a legacy image without an attachment comes first; attachments only: the first is default', () => {
     const withLegacy = buildScans({ imageUrl: 'https://x/img.jpg' }, [{ id: AT1, local_path: 'attachments/img/a.jpg', label: 'p1' }]);
     expect(withLegacy.map((s) => [s.key, s.isDefault])).toEqual([['legacy', true], [AT1, false]]);

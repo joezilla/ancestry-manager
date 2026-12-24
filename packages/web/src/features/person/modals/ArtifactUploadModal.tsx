@@ -167,7 +167,9 @@ export function ArtifactUploadModal({
     sha256: string;
     kind: AttachmentKind;
     mime: string;
-    local_path: string;
+    /** Story 26.4b — git uploads only (blob uploads have none). */
+    local_path: string | undefined;
+    storage: 'blob' | 'git' | undefined;
     size_bytes: number;
     original_filename: string | undefined;
   } | null>(null);
@@ -295,6 +297,7 @@ export function ArtifactUploadModal({
           kind: uploadResult.data.kind,
           mime: uploadResult.data.mime,
           local_path: uploadResult.data.local_path,
+          storage: uploadResult.data.storage,
           size_bytes: uploadResult.data.size_bytes,
           original_filename: uploadResult.data.original_filename,
         };
@@ -313,7 +316,7 @@ export function ArtifactUploadModal({
             attachment_id: ur.attachment_id,
             kind: ur.kind,
             mime: ur.mime,
-            local_path: ur.local_path,
+            ...(ur.storage === 'blob' ? { storage: 'blob' as const } : { local_path: ur.local_path }),
             sha256: ur.sha256,
             size_bytes: ur.size_bytes,
             ...(ur.original_filename !== undefined
