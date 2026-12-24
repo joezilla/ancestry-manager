@@ -25,6 +25,7 @@
 
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { repoLayout } from '../canonical-store/layout.js';
 import path from 'node:path';
 
 import { ATTACHMENT_KINDS, type AttachmentKind, KIND_RULES } from '../attachments/rules.js';
@@ -657,6 +658,15 @@ async function rollbackToPreMigration(
 }
 
 async function run(opts: MigrationOptions): Promise<MigrationReport> {
+  // Story 26.6: this migration predates the hash-bucket layout and walks the
+  // flat entity folders itself. It only ever applies to a repo from before
+  // May 2026, which is flat; on a bucketed repo it refuses rather than seeing
+  // nothing and reporting success.
+  if (repoLayout(opts.dataRepoRoot) !== 'flat') {
+    throw new Error(
+      'migration 2026-05-18-attachments-as-entities reads the flat entity folders; this repo uses the bucketed layout (.ancestry-layout.json), so the migration does not apply',
+    );
+  }
   const now = opts.now ? opts.now() : new Date().toISOString();
   const dryRun = opts.dryRun === true;
   const counts = emptyCounts();

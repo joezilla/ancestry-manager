@@ -31,23 +31,48 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 
 ```
 <data-repo>/
-├── people/         (P-<ULID>.md)
-├── sources/        (S-<ULID>.md)
-├── places/         (PL-<ULID>.md)
-├── artifacts/      (A-<ULID>.md)
-├── events/         (E-<ULID>.md)
+├── people/              (P-<ULID>.md)
+├── sources/             (S-<ULID>.md)
+├── places/              (PL-<ULID>.md)
+├── artifacts/           (AR-<ULID>.md; A-<ULID>.md before Story 13.2's migration)
+├── events/              (E-<ULID>.md)
+├── smart-groups/        (SG-<ULID>.md)
+├── attachment-records/  (AT-<ULID>.md)
+├── saved-views/         (TV-<ULID>.md)
+├── todos/               (TD-<ULID>.md)
+├── albums/              (AL-<ULID>.md)
+├── photos/              (PH-<ULID>.md)
 ├── inbox/          (untriaged Source files + attached scans before classification)
-├── staging/        (AI-peer staged writes, batch-organized, git-tracked)
+├── staging/        (AI-peer staged writes, batch-organized, git-tracked; never bucketed)
 ├── attachments/    (binary files: scan images, photos, audio, PDFs)
 │   ├── img/
 │   └── doc/
 ├── reports/        (generated artifacts — GEDCOM fidelity reports, backup-restore tests)
-├── .ancestry-manager.toml         (runtime config)
+├── .ancestry-layout.json          (entity folder layout; absent = flat — see below)
 └── .ancestry-manager-state/       (derived index — gitignored; rebuildable)
     └── index.db
 ```
 
+The app's runtime settings file, `.ancestry-manager.toml`, lives in the **app** folder (where the server is started), not in the data repo.
+
 `inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
+
+### 2.1 Entity folder layouts: flat and hash buckets (Story 26.6)
+
+An entity folder has one of two layouts, recorded for the whole repo by the tracked file `.ancestry-layout.json` at the repo root:
+
+| Layout | Marker | Entity file path |
+|---|---|---|
+| **flat** | no `.ancestry-layout.json` (or `"entity_layout": "flat"`) | `<folder>/<ID>.md`, e.g. `people/P-01HX5K3J9P0E2VKQ8M2NWNZA0X.md` |
+| **bucketed-v1** | `{ "entity_layout": "bucketed-v1", "since": "<ISO time>" }` | `<folder>/<c>/<ID>.md`, e.g. `people/X/P-01HX5K3J9P0E2VKQ8M2NWNZA0X.md` |
+
+- **The bucket `<c>`** is the **last character of the ID** (of the ULID part after the prefix), uppercase. It is one of the 32 Crockford base32 characters `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, so files spread evenly over 32 folders. No two buckets differ only in case, so the layout is safe on case-insensitive disks.
+- **Only one-character bucket folders hold entities.** Any other subfolder (for example `people/notes/`) and anything deeper is not an entity file. A file in the wrong bucket for its ID is not an entity either: the app reports it and doesn't read it.
+- **The marker is written only by the one-time reshard** (Story 26.7, which moves the files in the same commit). An unknown `entity_layout` value stops the app rather than letting it guess.
+- **Readers accept both layouts** (they look in the repo's layout first). Writers use the repo's layout, and a write removes any copy left in the other layout in the same commit, so an ID is never in two places.
+- **`staging/` is never bucketed.**
+- **Git history has both layouts:** commits before the reshard use flat paths. Reverting such a commit in a bucketed repo is refused, because it would recreate flat files.
+- **External scripts** that open entity files directly must follow this rule (or simply look in both places), and must not assume `<folder>/<ID>.md`.
 
 ---
 

@@ -1,6 +1,6 @@
 # Story 26.6: Hash-bucket entity folders and path resolver
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §6; architecture.md ADR-P2 (hash buckets). Prepares 26.7 stage C (the reshard commit) and keeps 26.8's countAtRev in step. No data moves in this story. A read-only survey of every entity-path reader and writer was done before writing. -->
 
@@ -111,14 +111,14 @@ so that the repo stays browsable and fast as it grows, and moving the files in 2
 
 ## Tasks / Subtasks
 
-- [ ] T1 Resolver and marker (AC 1, 2): `paths.ts` (`bucketOf`, `entityRelPath`, `entityFilePath`, `resolveEntityPath`, `listEntityFiles`, `isEntityRelPath`), `layout.ts` (`repoLayout`, `refreshRepoLayout`, `layoutAtRev`, `writeRepoLayout`), exported `ULID_BODY_PATTERN` or a Crockford helper from `ids/`; unit tests.
-- [ ] T2 Writers (AC 3): `writeEntityFile`, `withTransaction` (write, delete, intended paths, snapshot); tests in both layouts.
-- [ ] T3 Readers (AC 4): `readEntity`, quality `loadSource`, tree `loadPerson`, `rebuildIndex`, GEDCOM emitter, audit, extraction resume, migration; tests.
-- [ ] T4 Counting (AC 5): `countAtRev` on `isEntityRelPath` with dedupe; duplicate reporting in `rebuildIndex`; backup tests in both layouts; comment fixes.
-- [ ] T5 `gitRevert` refusal (AC 6) with tests.
-- [ ] T6 Guard test (AC 4) and the `readdir(people)` test helpers (AC 7).
-- [ ] T7 SPEC.md §2 (AC 8); spec §6 and ADR-P2 "as built" notes.
-- [ ] T8 Verification (AC 9, 10): full suite; the real-data dry run on a scratch copy (record counts and timings only, never names); mutation checks on `bucketOf`, the counting predicate, the dedupe, the write-moves-flat rule and the revert refusal.
+- [x] T1 Resolver and marker (AC 1, 2): `paths.ts` (`bucketOf`, `entityRelPath`, `entityFilePath`, `resolveEntityPath`, `listEntityFiles`, `isEntityRelPath`), `layout.ts` (`repoLayout`, `refreshRepoLayout`, `layoutAtRev`, `writeRepoLayout`), exported `ULID_BODY_PATTERN` or a Crockford helper from `ids/`; unit tests.
+- [x] T2 Writers (AC 3): `writeEntityFile`, `withTransaction` (write, delete, intended paths, snapshot); tests in both layouts.
+- [x] T3 Readers (AC 4): `readEntity`, quality `loadSource`, tree `loadPerson`, `rebuildIndex`, GEDCOM emitter, audit, extraction resume, migration; tests.
+- [x] T4 Counting (AC 5): `countAtRev` on `isEntityRelPath` with dedupe; duplicate reporting in `rebuildIndex`; backup tests in both layouts; comment fixes.
+- [x] T5 `gitRevert` refusal (AC 6) with tests.
+- [x] T6 Guard test (AC 4) and the `readdir(people)` test helpers (AC 7).
+- [x] T7 SPEC.md §2 (AC 8); spec §6 and ADR-P2 "as built" notes.
+- [x] T8 Verification (AC 9, 10): full suite; the real-data dry run on a scratch copy (record counts and timings only, never names); mutation checks on `bucketOf`, the counting predicate, the dedupe, the write-moves-flat rule and the revert refusal.
 
 ## Dev Notes
 
@@ -152,6 +152,8 @@ so that the repo stays browsable and fast as it grows, and moving the files in 2
 
 - `docs/design/blob-storage-spec.md` §6; `_bmad-output/planning-artifacts/architecture.md` ADR-P2; epics.md Story 26.6; the 26.8 story (`countAtRev`); `packages/schema/spec/SPEC.md` §2.
 
+### Owner answers (2026-12-24): all three defaults accepted — tracked `.ancestry-layout.json` marker; new repos start flat; reverting across the reshard is refused.
+
 ### Questions for the owner (defaults in bold; the story is written to the defaults)
 
 1. **Layout marker:** a small tracked file at the data repo root, `.ancestry-layout.json` (written by 26.7 together with the move), so every clone and export knows the layout, and old revisions can be read in theirs. **Default: yes.**
@@ -162,12 +164,110 @@ so that the repo stays browsable and fast as it grows, and moving the files in 2
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- A transaction test expected separate add and delete entries, but git reported the move as a rename (`R093`). The test now uses `git show --no-renames`.
+- **Mutation M4 at first changed nothing** (`[] && x` still runs `x`) and so reported "survived"; with `strays = []; void …` it is caught.
+- **M10 survived at first** because every misplaced file in the tests also had a correct copy, which the dedupe hid. Added a case where the only copy is in the wrong bucket.
+- **Stale build after M9:** restoring the mutated file kept its old timestamp, so `tsc -b` didn't rebuild core and `dist` kept the mutation. One full-suite run failed because of it. Fixed with `tsc -b --force`; the source was always right. The dry run and server check don't call the audit, so they weren't affected.
+- **Lint:** `eslint $FILES` in zsh passes the list as one argument; ran it through `xargs` instead.
+- **Pre-existing lint findings in touched files, left as they were:** unused `readdir` in the migration test, unused `newRequestId` in `12-4-integration.test.ts`, and `import()` types in the migration.
 
 ### Completion Notes List
 
+- **Owner decisions implemented:**
+  - a tracked `.ancestry-layout.json` marker (absent = flat; `bucketed-v1`);
+  - new repos start flat (26.7 is the one switch);
+  - `gitRevert` across the reshard is refused.
+- **Resolver** (`canonical-store/paths.ts`):
+  - `bucketOf`: the last character of the ID, uppercase, prefix-agnostic. Crockford aliases I/L→1 and O→0 apply only to hand-made test ids; anything else throws `InvalidEntityIdError`.
+  - `entityRelPath(type, id, layout)`.
+  - `entityFilePath`: the write path for the repo's layout, so flat repos are unchanged.
+  - `entityPathCandidates` / `resolveEntityPath` / `statEntity`: the current layout first, so one probe on a hit. A non-bucketable id can only be flat.
+  - `isEntityRelPath` + `countEntityRelPaths`: THE counting rule.
+  - `scanEntityFiles` / `listEntityFiles`: both layouts, one per id (the current layout's copy wins), duplicates and misplaced files reported.
+  - `entityTypeFromPath`: rewritten on the counting rule, with an optional root, so a root containing an entity folder name no longer misleads it.
+- **Layout** (`canonical-store/layout.ts`): `repoLayout` (cached per root), `refreshRepoLayout`, `layoutAtRev`, `writeRepoLayout`; `RepoLayoutError` for an unknown value or broken JSON.
+- **Decision on misplaced files** (a bucketed file in the wrong bucket):
+  - Readers can't find them by id, so they are **not entities**: not listed, indexed or counted.
+  - `rebuildIndex` reports them as errors.
+  - The blob audit still reads them and keeps their sha256 as a reference, reported in `invalid_records`, so GC can never delete a blob because of a misplaced record.
+- **Writers:** `withTransaction` probes each written or deleted entity's other-layout path (one `lstat`). An existing copy is removed in the same transaction, with snapshot/rollback and the commit including both paths. So a write in a bucketed repo moves a still-flat file, and a delete removes both copies. `readEntity` tries the candidates with `readFile` (one read on a hit, as before).
+- **Readers:**
+  - `rebuildIndex`: `scanEntityFiles`; duplicates and misplaced files become errors.
+  - GEDCOM 7 export: `listEntityFiles`.
+  - Blob audit: `scanEntityFiles` plus misplaced files.
+  - Extraction resume: `scanEntityFiles`.
+  - Quality `loadSource` and tree `loadPerson`: `statEntity`; the cache entry keeps the path, so a moved file re-reads.
+  - The 2026-05-18 migration **refuses** a bucketed repo (chosen over porting it: it only ever applies to pre-May-2026 flat repos).
+- **Counting:** `countAtRev` = `countEntityRelPaths` over `git ls-tree -r`, the same rule as `rebuildIndex`. The `manifest.ts` comment and the 26.8 story text are corrected.
+- **`gitRevert`:** `RevertRefusedError`:
+  - `across_reshard`: HEAD's marker is bucketed and `git diff-tree --root` shows a flat entity path;
+  - `merge_commit`: any merge.
+  - Reverts within one layout, and pre-reshard commits that touch no entity file, still work.
+- **Guard test** (`path-guard.test.ts`): scans core, server and scripts (excluding tests) for hand-built entity paths and folder listings, with a reasoned allowlist of 6 files; it also checks its own patterns.
+- **Tests:**
+  - Changed: the 6 test files that `readdir(people)` now use `scanEntityFiles`. Flat fixtures elsewhere are unchanged (flat stays readable).
+  - Added: `paths-layout.test.ts` (resolver and marker), `transaction/layout.test.ts` (writers: move, delete, duplicate removal, rollback), `layout-readers.test.ts` (rebuild, count, export/import, GEDCOM; flat and bucketed; duplicates and misplaced), `revert-layout.test.ts`, `server/src/layout-26-6.test.ts` (audit, misplaced record, extraction resume, tree and quality loaders, writes after reshard), and a migration refusal test.
+  - Test helper `reshardForTests` (not exported from the package index).
+- **Docs:**
+  - SPEC.md §2: all 11 folders, §2.1 on layouts, bucket rule, marker, staging flat, history and reverts, external scripts; `.ancestry-manager.toml` moved to the app folder.
+  - Spec §6 "as built"; ADR-P2 "as built".
+- **Verification:**
+  - Full suite: 379 files passed / 2 skipped; 3203 tests passed / 33 skipped. Typecheck clean. Lint clean on changed files apart from the pre-existing findings.
+  - Mutations: 11 of 11 caught (two after test fixes, see the debug log): bucket = first character, any one-character folder as a bucket, no dedupe in the count, no stray removal, no revert refusal, rebuild flat-only, `readEntity` current-layout-only, emitter flat-only, audit ignoring misplaced, misplaced counted, extraction resume flat-only.
+  - **Real-data dry run** on a scratch clone of the owner's data repo; counts and timings only, the clone was deleted afterwards:
+    - flat: 14,139 entities indexed, 0 errors; `countAtRev` 14,139; rebuild 6.4 s, count 0.06 s;
+    - moving into buckets: 14,139 files in 1.3 s, commit 0.7 s, 0 flat files left;
+    - bucketed: 14,139 indexed, 0 errors, identical per-type counts; rebuild 6.1 s; 165 bucket folders, the largest 188 files (was up to 5,014).
+  - **Real server** on the bucketed clone (after building its index; the server never rebuilds an index at startup, whatever the layout):
+    - `get_entity` for a person, a source and an attachment record (all bucketed): 200;
+    - stats show 2,295 people / 3,223 sources / 2,443 attachments;
+    - quality 200 (2,295 people); search 200; tree 200 (46 people from 5 bucketed ids);
+    - no error lines in the log.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/26-6-hash-bucket-entity-folders.md`
+- `_bmad-output/implementation-artifacts/26-8-full-export-and-import.md`
+- `_bmad-output/planning-artifacts/architecture.md`
+- `docs/design/blob-storage-spec.md`
+- `packages/schema/spec/SPEC.md`
+- `packages/core/src/canonical-store/layout.ts` (new)
+- `packages/core/src/canonical-store/paths.ts`
+- `packages/core/src/canonical-store/index.ts`
+- `packages/core/src/canonical-store/read.ts`
+- `packages/core/src/canonical-store/write.ts`
+- `packages/core/src/canonical-store/reshard-for-tests.ts` (new, test helper)
+- `packages/core/src/canonical-store/paths-layout.test.ts` (new)
+- `packages/core/src/canonical-store/layout-readers.test.ts` (new)
+- `packages/core/src/canonical-store/path-guard.test.ts` (new)
+- `packages/core/src/transaction/with-transaction.ts`
+- `packages/core/src/transaction/layout.test.ts` (new)
+- `packages/core/src/index-db/rebuild.ts`
+- `packages/core/src/backup/repo-facts.ts`
+- `packages/core/src/backup/manifest.ts`
+- `packages/core/src/gedcom/emitter-7.ts`
+- `packages/core/src/gedcom/gedcom.integration.test.ts`
+- `packages/core/src/gedcom/parser-551.test.ts`
+- `packages/core/src/attachments/audit.ts`
+- `packages/core/src/git/log.ts`
+- `packages/core/src/git/index.ts`
+- `packages/core/src/git/revert-layout.test.ts` (new)
+- `packages/core/src/migrations/2026-05-18-attachments-as-entities.ts`
+- `packages/core/src/migrations/2026-05-18-attachments-as-entities.test.ts`
+- `packages/server/src/attachments/extraction-resume.ts`
+- `packages/server/src/quality/compute.ts`
+- `packages/server/src/routes/tree-neighborhood.ts`
+- `packages/server/src/layout-26-6.test.ts` (new)
+- `packages/server/src/operations/12-4-integration.test.ts`
+- `packages/server/src/operations/18-1-pedigree.integration.test.ts`
+- `packages/server/src/routes/create-person.test.ts`
+- `packages/server/src/routes/blob-attachments.test.ts`
 
 ## Change Log
 
 - 2026-12-24 — Story created (bmad-create-story) from a read-only survey of every entity-path reader and writer.
+- 2026-12-24 — Built (bmad-dev-story): resolver, tracked layout marker, writers and readers on the resolver, one counting rule, revert refusal, guard test, SPEC §2.1; real-data dry run matched (14,139 flat = 14,139 bucketed). Status → review.

@@ -19,9 +19,9 @@
  *
  * HTTP-only, read-only, not an MCP tool.
  */
-import { stat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { entityFilePath, getEntityRow, parseFrontmatter, readEntity } from '@ancestry-manager/core';
+import { getEntityRow, parseFrontmatter, readEntity, statEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -36,6 +36,7 @@ const READ_CONCURRENCY = 32;
    same people; re-parsing YAML for each is the dominant cost.
    ------------------------------------------------------------ */
 interface CacheEntry {
+  file: string;
   mtimeMs: number;
   size: number;
   fm: PersonFm;
@@ -48,23 +49,19 @@ function cacheFor(ctx: ServerContext): Map<string, CacheEntry> {
 }
 
 export async function loadPerson(ctx: ServerContext, id: string): Promise<PersonFm | null> {
-  const file = entityFilePath(ctx.dataRepoRoot, 'person', id);
   const cache = cacheFor(ctx);
-  let st;
-  try {
-    st = await stat(file);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      cache.delete(id);
-      return null;
-    }
-    throw err;
+  // Story 26.6: wherever the file is (either folder layout); ENOENT → null.
+  const found = await statEntity(ctx.dataRepoRoot, 'person', id);
+  if (!found) {
+    cache.delete(id);
+    return null;
   }
+  const { path: file, stats: st } = found;
   const hit = cache.get(id);
-  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.fm;
+  if (hit && hit.file === file && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.fm;
   const parsed = parseFrontmatter(await readFile(file, 'utf8'));
   const fm = { ...(parsed.frontmatter as Record<string, unknown>), id } as PersonFm;
-  cache.set(id, { mtimeMs: st.mtimeMs, size: st.size, fm });
+  cache.set(id, { file, mtimeMs: st.mtimeMs, size: st.size, fm });
   return fm;
 }
 

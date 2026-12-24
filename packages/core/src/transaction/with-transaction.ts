@@ -8,14 +8,14 @@ import {
   recordPendingWrite,
   runWithPendingOverlay,
 } from './pending-overlay.js';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, rm, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import { withRepoWriteLock } from './repo-write-lock.js';
 import { mapLimit } from '../util/map-limit.js';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
-import { entityFilePath } from '../canonical-store/paths.js';
+import { entityFilePath, entityPathCandidates } from '../canonical-store/paths.js';
 import {
   gitAdd,
   gitCommit,
@@ -369,9 +369,23 @@ async function runTransaction<T>(
   // write, so a rollback restores exactly these (and nothing of another
   // writer's), even after a partial failure.
   const toRel = (abs: string): string => path.relative(dataRepoRoot, abs).split(path.sep).join('/');
+  // Story 26.6 — a copy of a written or deleted entity in the OTHER layout
+  // (flat vs bucketed) is removed in the same transaction, so an entity is
+  // never in two places. Only copies that exist are touched (one probe each).
+  let strays: string[];
+  try {
+    strays = await existingOtherLayoutCopies(dataRepoRoot, [
+      ...writes.map((w) => ({ type: w.type, id: String(w.file.frontmatter.id) })),
+      ...deletes.map((d) => ({ type: d.type, id: d.id })),
+    ]);
+  } catch (err) {
+    failed('fs_write');
+    return { ok: false, errors: [{ path: '/', message: `layout probe failed: ${(err as Error).message}` }] };
+  }
   const intendedRelPaths = [
     ...writes.map((w) => toRel(entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id))),
     ...deletes.map((d) => toRel(entityFilePath(dataRepoRoot, d.type, d.id))),
+    ...strays.map(toRel),
     ...fileWrites.map((f) => toRel(path.join(dataRepoRoot, f.relativePath))),
     ...fileDeletes.map((rel) => toRel(path.join(dataRepoRoot, rel))),
   ];
@@ -411,6 +425,9 @@ async function runTransaction<T>(
   }
   for (const d of deletes) {
     const abs = entityFilePath(dataRepoRoot, d.type, d.id);
+    lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
+  }
+  for (const abs of strays) {
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
   }
   for (const f of fileWrites) {
@@ -605,4 +622,28 @@ function validateWriteFilePath(relativePath: string): string | null {
     return `writeFile is restricted to ${ALLOWED_WRITE_FILE_ROOTS.join(', ')}; got '${root}'`;
   }
   return null;
+}
+
+/**
+ * Story 26.6 — existing copies of these entities in the layout that is not
+ * the repo's current one (the write path is always the current layout).
+ */
+async function existingOtherLayoutCopies(dataRepoRoot: string, entities: Array<{ type: EntityType; id: string }>): Promise<string[]> {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  await Promise.all(
+    entities.map(async ({ type, id }) => {
+      for (const p of entityPathCandidates(dataRepoRoot, type, id).slice(1)) {
+        if (seen.has(p)) continue;
+        seen.add(p);
+        try {
+          if ((await lstat(p)).isFile()) out.push(p);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
+        }
+      }
+    }),
+  );
+  return out;
 }

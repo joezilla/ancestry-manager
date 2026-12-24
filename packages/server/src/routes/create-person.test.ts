@@ -1,4 +1,4 @@
-import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,8 @@ import {
   SchemaValidator,
   BatchCommitBuffer,
   StagedWritesEventHub,
+  scanEntityFiles,
+  resolveEntityPath,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -114,11 +116,10 @@ describe('POST /api/create_person', () => {
     expect(body.status).toBe('created');
     expect(body.person_id).toMatch(/^P-[0-9A-HJKMNP-TV-Z]{26}$/);
     // The canonical Person file should exist with HumanProvenance.
-    const peopleDir = path.join(ctx.dataRepoRoot, 'people');
-    const files = await readdir(peopleDir);
+    const files = (await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`);
     const file = files.find((f) => f.startsWith(body.person_id));
     expect(file).toBeDefined();
-    const content = await readFile(path.join(peopleDir, file!), 'utf8');
+    const content = await readFile((await resolveEntityPath(ctx.dataRepoRoot, 'person', file!.replace(/\.md$/, '')))!, 'utf8');
     expect(content).toContain('kind: human');
     // YAML may quote strings containing commas; accept either form.
     expect(content).toMatch(/display_name: ['"]?Reppot, Otto['"]?/);
@@ -135,11 +136,10 @@ describe('POST /api/create_person', () => {
     });
     expect(r.statusCode).toBe(200);
     const body = r.json() as { person_id: string };
-    const peopleDir = path.join(ctx.dataRepoRoot, 'people');
-    const files = await readdir(peopleDir);
+    const files = (await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`);
     // Exactly one Person file should exist.
     expect(files.filter((f) => f.startsWith('P-')).length).toBe(1);
-    const content = await readFile(path.join(peopleDir, files[0]!), 'utf8');
+    const content = await readFile((await resolveEntityPath(ctx.dataRepoRoot, 'person', files[0]!.replace(/\.md$/, '')))!, 'utf8');
     expect(content).toContain(`id: ${body.person_id}`);
   });
 

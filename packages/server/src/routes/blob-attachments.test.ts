@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import FormData from 'form-data';
-import { BlobUnavailableError, ENTITY_DIRECTORIES, auditBlobs, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, auditBlobs, scanEntityFiles, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -287,7 +287,7 @@ describe('attachments in the blob store (Story 26.4)', () => {
     const person = await h.call('create_person', { display_name: 'Synthetic Person', _provenance: PROV });
     expect(person.ok, JSON.stringify(person.body)).toBe(true);
     await approve(person);
-    const personFile = (await readdir(path.join(h.ctx.dataRepoRoot, ENTITY_DIRECTORIES.person))).find((f) => f.startsWith('P-'))!;
+    const personFile = ((await scanEntityFiles(h.ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).find((f) => f.startsWith('P-'))!;
     const personId = personFile.replace(/\.md$/, '');
     const json = { 'content-type': 'application/json', 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'spa-reasoning-edit-v1' };
     const created = await app.inject({ method: 'POST', url: '/api/create_attachment', headers: json, payload: { attachment_id, kind, mime, storage: 'blob', sha256, size_bytes, direct_execute: true } });

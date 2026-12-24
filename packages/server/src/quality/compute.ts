@@ -6,8 +6,8 @@
  * stale by every committed write (onCommitted) and recomputed on the next
  * request; concurrent requests share one computation.
  */
-import { readFile, stat } from 'node:fs/promises';
-import { entityFilePath, onCommitted, parseFrontmatter } from '@ancestry-manager/core';
+import { readFile } from 'node:fs/promises';
+import { onCommitted, parseFrontmatter, statEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { PersonFm } from '../tree/derive.js';
 import { loadPerson } from '../routes/tree-neighborhood.js';
@@ -21,6 +21,7 @@ interface SourceInfo {
   attachments: number;
 }
 interface SourceCacheEntry {
+  file: string;
   mtimeMs: number;
   size: number;
   info: SourceInfo;
@@ -74,16 +75,15 @@ const ids = (ctx: ServerContext, type: string): string[] =>
   (ctx.index.db.prepare('SELECT id FROM entities WHERE type = ? ORDER BY id').all(type) as Array<{ id: string }>).map((r) => r.id);
 
 async function loadSource(ctx: ServerContext, st: State, id: string): Promise<SourceInfo | null> {
-  const file = entityFilePath(ctx.dataRepoRoot, 'source', id);
-  let s;
-  try {
-    s = await stat(file);
-  } catch {
+  // Story 26.6: wherever the file is (either folder layout).
+  const found = await statEntity(ctx.dataRepoRoot, 'source', id).catch(() => null);
+  if (!found) {
     st.sources.delete(id);
     return null;
   }
+  const { path: file, stats: s } = found;
   const hit = st.sources.get(id);
-  if (hit && hit.mtimeMs === s.mtimeMs && hit.size === s.size) return hit.info;
+  if (hit && hit.file === file && hit.mtimeMs === s.mtimeMs && hit.size === s.size) return hit.info;
   const fm = parseFrontmatter(await readFile(file, 'utf8')).frontmatter as Record<string, unknown>;
   const evidence = (Array.isArray(fm.evidence) ? (fm.evidence as Array<Record<string, unknown>>) : [])
     .filter((e) => e && typeof e.id === 'string')
@@ -97,7 +97,7 @@ async function loadSource(ctx: ServerContext, st: State, id: string): Promise<So
     evidence,
     attachments: (Array.isArray(fm.attachments) ? fm.attachments.length : 0) + (typeof fm.image_local_path === 'string' ? 1 : 0),
   };
-  st.sources.set(id, { mtimeMs: s.mtimeMs, size: s.size, info });
+  st.sources.set(id, { file, mtimeMs: s.mtimeMs, size: s.size, info });
   return info;
 }
 

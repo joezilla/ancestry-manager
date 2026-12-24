@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
 
 import { migration } from './2026-05-18-attachments-as-entities.js';
+import { writeRepoLayout } from '../canonical-store/layout.js';
 import { gitInit, gitLog } from '../git/index.js';
 import { git } from '../git/exec.js';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
@@ -226,6 +227,12 @@ describe('migration: 2026-05-18-attachments-as-entities', () => {
     // So: 2 new attachments created (one for portrait-or-bible bytes, one for parish.jpg), 2 dedups.
     expect(report.counts.attachments_created).toBe(2);
     expect(report.counts.attachments_deduped).toBe(2);
+  });
+
+  it('Story 26.6: refuses a bucketed repo instead of seeing nothing', async () => {
+    await writeRepoLayout(dataRoot, 'bucketed-v1');
+    await expect(migration.run({ dataRepoRoot: dataRoot, now: () => NOW, identity: IDENTITY })).rejects.toThrow(/bucketed layout/);
+    await expect(stat(path.join(dataRoot, 'artifacts', `A-${ARTIFACT_A_ULID}.md`))).resolves.toBeDefined(); // untouched
   });
 
   it('renames A- to AR- preserving the ULID body', async () => {

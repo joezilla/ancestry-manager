@@ -1,4 +1,6 @@
 import { git } from './exec.js';
+import { layoutAtRev } from '../canonical-store/layout.js';
+import { isEntityRelPath } from '../canonical-store/paths.js';
 
 /**
  * Result of a `git log` query — one entry per matching commit.
@@ -103,15 +105,51 @@ function parseCommitMeta(body: string): GitLogEntry['parsedMeta'] {
 }
 
 /**
+ * Story 26.6 — a revert that would bring back flat entity files into a
+ * bucketed repo (the commit predates the reshard), or of a merge commit.
+ */
+export class RevertRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly reason: 'across_reshard' | 'merge_commit',
+    readonly sha: string,
+  ) {
+    super(message);
+    this.name = 'RevertRefusedError';
+  }
+}
+
+/**
  * Revert a single commit by SHA. Creates a new commit recording the revert.
  * Used for audit-trail-protected merge reversibility (FR55).
+ *
+ * Story 26.6: refused (`RevertRefusedError`) for a merge commit, and when the
+ * repo is bucketed at HEAD but the commit touches flat entity paths — it
+ * predates the reshard, and reverting it would recreate flat files beside the
+ * bucketed ones.
  */
 export async function gitRevert(
   cwd: string,
   sha: string,
   identity?: { name: string; email: string },
 ): Promise<string> {
-  const args = ['revert', '--no-edit', sha];
+  const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/);
+  const full = parents[0] ?? sha;
+  if (parents.length > 2) {
+    throw new RevertRefusedError(`commit ${full.slice(0, 12)} is a merge; reverting a merge is not supported`, 'merge_commit', full);
+  }
+  if ((await layoutAtRev(cwd, 'HEAD')) !== 'flat') {
+    const touched = (await git(cwd, ['diff-tree', '--no-commit-id', '--root', '-r', '--name-only', '--no-renames', '-z', full])).split('\0').filter(Boolean);
+    const flat = touched.filter((p) => isEntityRelPath(p)?.layout === 'flat');
+    if (flat.length > 0) {
+      throw new RevertRefusedError(
+        `commit ${full.slice(0, 12)} predates the move to bucket folders (it changes ${flat.length} entity file(s) at the old flat paths, e.g. ${flat[0]}); reverting it would recreate flat files beside the bucketed ones, so it is refused — make the change again by hand instead`,
+        'across_reshard',
+        full,
+      );
+    }
+  }
+  const args = ['revert', '--no-edit', full];
   if (identity) {
     args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
   }

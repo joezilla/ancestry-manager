@@ -12,7 +12,8 @@
  * startup).
  */
 
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { scanEntityFiles } from '@ancestry-manager/core';
 import path from 'node:path';
 import type { ServerContext } from '../context.js';
 import type { ExtractionQueue } from './extraction-queue.js';
@@ -52,38 +53,30 @@ export async function resumePendingExtractions(
   ctx: ServerContext,
   queue: ExtractionQueue,
 ): Promise<void> {
-  const recordsDir = path.join(ctx.dataRepoRoot, 'attachment-records');
-  let entries: string[];
+  // Story 26.6: both folder layouts, through the core resolver.
+  let files: Array<{ id: string; absPath: string }>;
   try {
-    entries = await readdir(recordsDir);
+    files = (await scanEntityFiles(ctx.dataRepoRoot, 'attachment')).files;
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      // No attachment-records/ yet (fresh repo) — nothing to resume.
-      ctx.logger.info({ msg: 'extraction_resume', pending_count: 0 }, 'extraction_resume');
-      return;
-    }
     ctx.logger.error(
-      { err, dir: recordsDir },
-      'extraction_resume: readdir failed — server starting without re-enqueue',
+      { err },
+      'extraction_resume: listing attachment records failed — server starting without re-enqueue',
     );
     return;
   }
 
   let pendingCount = 0;
-  for (const entry of entries) {
-    if (!entry.endsWith('.md')) continue;
-    if (!/^AT-[0-9A-HJKMNP-TV-Z]{26}\.md$/.test(entry)) continue;
-    const full = path.join(recordsDir, entry);
+  for (const entry of files) {
+    if (!/^AT-[0-9A-HJKMNP-TV-Z]{26}$/.test(entry.id)) continue;
     try {
-      const raw = await readFile(full, 'utf8');
+      const raw = await readFile(entry.absPath, 'utf8');
       const { id, extraction_status } = probeFrontmatter(raw);
       if (id === undefined || extraction_status !== 'pending') continue;
       queue.enqueue(id);
       pendingCount += 1;
     } catch (err) {
       ctx.logger.warn(
-        { err, entry },
+        { err, entry: path.basename(entry.absPath) },
         'extraction_resume: file read/parse failed — skipping',
       );
     }

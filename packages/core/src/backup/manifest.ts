@@ -25,7 +25,7 @@ export interface ExportManifest {
   bundle: { file: string; sha256: string; size: number };
   /** Blob-store blobs (Epic 26), sorted by sha256. Empty while binaries live in git. */
   blobs: Array<{ sha256: string; size: number }>;
-  /** `.md` files per entity type at HEAD (recursive, so hash-bucket folders count too). */
+  /** Entity files per type at HEAD, by the counting rule `rebuildIndex` uses (flat and Story 26.6 bucket folders; each id once). */
   entity_counts: Record<string, number>;
   /** Files under `staging/` at HEAD. */
   staging_count: number;

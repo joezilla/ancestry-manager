@@ -1,7 +1,6 @@
-import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
-import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
+import { ENTITY_DIRECTORIES, scanEntityFiles } from '../canonical-store/paths.js';
 import { readFile } from 'node:fs/promises';
 import type { EntityType } from '../types/id.js';
 import type { IndexDatabase } from './database.js';
@@ -12,7 +11,8 @@ import { deleteEntity, upsertEntity } from './upsert.js';
  *
  * Strategy:
  *   1. Clear all entities (and CASCADE clears tags + backlinks + FTS).
- *   2. For each entity-type directory, read every .md file.
+ *   2. For each entity type, read every entity file (both folder layouts,
+ *      Story 26.6 — `scanEntityFiles`, the same rule `countAtRev` counts by).
  *   3. parseFrontmatter + upsertEntity per file.
  *
  * Used when:
@@ -47,18 +47,16 @@ export async function rebuildIndex(
   const errors: Array<{ file: string; error: string }> = [];
 
   for (const [type, dir] of Object.entries(ENTITY_DIRECTORIES) as [EntityType, string][]) {
-    const dirPath = path.join(dataRepoRoot, dir);
-    let entries: string[];
-    try {
-      entries = await readdir(dirPath);
-    } catch {
-      // Directory missing is fine — empty canonical stores skip the entity type.
-      continue;
+    // Story 26.6: both layouts, by THE counting rule (`countAtRev` counts the same files).
+    const scan = await scanEntityFiles(dataRepoRoot, type);
+    for (const d of scan.duplicates) {
+      errors.push({ file: path.join(dataRepoRoot, d.ignored), error: `duplicate of ${d.kept} (the same id in both folder layouts); indexed ${d.kept}, ignored this copy` });
     }
-
-    for (const filename of entries) {
-      if (!filename.endsWith('.md')) continue;
-      const fullPath = path.join(dirPath, filename);
+    for (const rel of scan.misplaced) {
+      errors.push({ file: path.join(dataRepoRoot, rel), error: 'in the wrong bucket folder for its id; not indexed (move it to the folder named by the last character of its id)' });
+    }
+    for (const f of scan.files) {
+      const fullPath = f.absPath;
       try {
         const raw = await readFile(fullPath, 'utf8');
         const file = parseFrontmatter(raw);

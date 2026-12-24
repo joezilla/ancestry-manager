@@ -1,6 +1,6 @@
 import { lstat, realpath, statfs } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
+import { countEntityRelPaths } from '../canonical-store/paths.js';
 import { git } from '../git/exec.js';
 import { BackupError } from './manifest.js';
 
@@ -18,27 +18,16 @@ export interface TreeCounts {
 /**
  * Entity files per type, staging files and all files at `rev`.
  *
- * Entities are counted with the SAME rule `rebuildIndex` uses: `.md` files
- * directly inside each entity folder. Story 26.6 (hash-bucket folders)
- * must change both together.
+ * Story 26.6: entities are counted with THE counting rule
+ * (`countEntityRelPaths`, the same one `rebuildIndex` indexes by): `.md` files
+ * directly in an entity folder (flat) or in one of its 32 bucket folders,
+ * each id once, misplaced files not counted.
  */
 export async function countAtRev(repo: string, rev: string): Promise<TreeCounts> {
   const out = await git(repo, ['ls-tree', '-r', '--full-tree', '--name-only', '-z', rev]);
   const files = out.split('\0').filter((f) => f.length > 0);
-  const byDir = new Map<string, string>(Object.entries(ENTITY_DIRECTORIES).map(([type, dir]) => [dir, type]));
-  const entity_counts: Record<string, number> = {};
-  for (const type of byDir.values()) entity_counts[type] = 0;
-  let staging_count = 0;
-  for (const f of files) {
-    if (f.startsWith('staging/')) {
-      staging_count += 1;
-      continue;
-    }
-    const slash = f.indexOf('/');
-    if (slash < 0 || f.indexOf('/', slash + 1) >= 0 || !f.endsWith('.md')) continue;
-    const type = byDir.get(f.slice(0, slash));
-    if (type) entity_counts[type] = (entity_counts[type] ?? 0) + 1;
-  }
+  const staging_count = files.filter((f) => f.startsWith('staging/')).length;
+  const entity_counts: Record<string, number> = countEntityRelPaths(files);
   return { entity_counts, staging_count, tracked_files: files.length };
 }
 

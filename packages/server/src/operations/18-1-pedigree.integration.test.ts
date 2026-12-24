@@ -2,7 +2,7 @@
  * Story 18.1 — `pedigree` on parent/child relations flows through
  * update_person_relations (add + patch) and is mirrored onto the reciprocal.
  */
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
+  scanEntityFiles,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -133,7 +134,7 @@ describe('Story 18.1 — relation pedigree end-to-end', () => {
   it('add with pedigree: candidate mirrors onto the parent; patch to adoptive updates both sides', async () => {
     await stageAndApprove(app, '/api/create_person', { display_name: 'Walsh, Patrick', sex: 'male' });
     await stageAndApprove(app, '/api/create_person', { display_name: 'Walsh, Denis', sex: 'male' });
-    const files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) => f.startsWith('P-')).sort();
+    const files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) => f.startsWith('P-')).sort();
     const [childId, parentId] = files.map((f) => f.replace(/\.md$/, '')) as [string, string];
 
     await stageAndApprove(app, '/api/update_person_relations', {

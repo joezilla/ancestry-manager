@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { entityFilePath } from './paths.js';
+import { entityFilePath, entityPathCandidates } from './paths.js';
 import { parseFrontmatter } from './parse-frontmatter.js';
 import { pendingEntity } from '../transaction/pending-overlay.js';
 
@@ -35,6 +35,20 @@ export async function readEntity(
     }
     return pending;
   }
-  const raw = await readFile(filePath, 'utf8');
+  // Story 26.6: wherever it is — the repo's layout first, then the other one
+  // (one read on a hit, as before).
+  let raw: string | null = null;
+  let miss: unknown = null;
+  for (const candidate of entityPathCandidates(dataRepoRoot, type, id)) {
+    try {
+      raw = await readFile(candidate, 'utf8');
+      break;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
+      miss ??= err;
+    }
+  }
+  if (raw === null) throw miss ?? Object.assign(new Error(`ENOENT: ${filePath}`), { code: 'ENOENT', path: filePath });
   return parseFrontmatter(raw);
 }

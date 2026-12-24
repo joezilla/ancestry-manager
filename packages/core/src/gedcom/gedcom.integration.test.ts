@@ -23,6 +23,7 @@ import {
   newRequestId,
   parseFrontmatter,
   SchemaValidator,
+  scanEntityFiles,
 } from '../index.js';
 import { git } from '../git/exec.js';
 import { emitGedcom7 } from './emitter-7.js';
@@ -104,8 +105,7 @@ describe('GEDCOM round-trip (parse → emit) integration', () => {
     expect(importResult.commitSha).toBeDefined();
 
     // === Phase 2: ancestry_record_id preserved verbatim on every Person ===
-    const { readdir } = await import('node:fs/promises');
-    const personFiles = await readdir(path.join(dataRoot, 'people'));
+    const personFiles = (await scanEntityFiles(dataRoot, 'person')).files.map((f) => `${f.id}.md`);
     expect(personFiles).toHaveLength(3);
     const personFrontmatter = await Promise.all(
       personFiles.map(async (f) => {

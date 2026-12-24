@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import {
   gitInit,
   initializeDataRepo,
   newRequestId,
+  scanEntityFiles,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -137,7 +138,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
       sex: 'male',
     });
 
-    let files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) =>
+    let files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) =>
       f.startsWith('P-'),
     );
     expect(files.length).toBe(1);
@@ -175,7 +176,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
       display_name: 'Reppot, Maria',
       sex: 'female',
     });
-    files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) =>
+    files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) =>
       f.startsWith('P-'),
     );
     expect(files.length).toBe(2);
@@ -208,7 +209,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
     // create Otto + 2 born conclusions; the second is preferred and should
     // demote the first.
     await stageAndApprove(app, '/api/create_person', { display_name: 'Otto P-flip' });
-    const ottoId = (await readdir(path.join(ctx.dataRepoRoot, 'people')))
+    const ottoId = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`))
       .find((f) => f.startsWith('P-'))!
       .replace(/\.md$/, '');
 
@@ -250,7 +251,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
     // false works for any kind — no mirror write attempted.)
     await stageAndApprove(app, '/api/create_person', { display_name: 'A' });
     await stageAndApprove(app, '/api/create_person', { display_name: 'B' });
-    const files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) =>
+    const files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) =>
       f.startsWith('P-'),
     );
     const aId = files[0]!.replace(/\.md$/, '');
@@ -279,7 +280,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
       await stageAndApprove(app, '/api/create_person', { display_name: 'Otto' });
       await stageAndApprove(app, '/api/create_person', { display_name: 'Maria-Old' });
       await stageAndApprove(app, '/api/create_person', { display_name: 'Maria-New' });
-      const files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) =>
+      const files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) =>
         f.startsWith('P-'),
       );
       // Three person files; map by display_name in markdown body / frontmatter.
@@ -338,7 +339,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
     async () => {
       await stageAndApprove(app, '/api/create_person', { display_name: 'Otto-K' });
       await stageAndApprove(app, '/api/create_person', { display_name: 'Maria-K' });
-      const files = (await readdir(path.join(ctx.dataRepoRoot, 'people'))).filter((f) =>
+      const files = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`)).filter((f) =>
         f.startsWith('P-'),
       );
       const ids = files.map((f) => f.replace(/\.md$/, ''));
@@ -393,7 +394,7 @@ describe('Story 12.4 AC12 — end-to-end Person editing chain', () => {
   // created when the rule is violated.
   it('H10: create_conclusion rejects surety:certain with no evidence and no reasoning AT STAGE TIME', async () => {
     await stageAndApprove(app, '/api/create_person', { display_name: 'NoReason' });
-    const noReasonId = (await readdir(path.join(ctx.dataRepoRoot, 'people')))
+    const noReasonId = ((await scanEntityFiles(ctx.dataRepoRoot, 'person')).files.map((f) => `${f.id}.md`))
       .find((f) => f.startsWith('P-'))!
       .replace(/\.md$/, '');
 

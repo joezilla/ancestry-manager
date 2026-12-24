@@ -45,7 +45,7 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
      - `refs`: name → SHA for everything in the bundle;
      - `bundle`: `{ file, sha256, size }`;
      - `blobs`: `[{ sha256, size }]`, sorted;
-     - `entity_counts`: per entity type, `.md` files **at HEAD**, counted recursively under each `ENTITY_DIRECTORIES` folder, so 26.6's hash buckets don't break it;
+     - `entity_counts`: per entity type, `.md` files **at HEAD**, counted by the index's rule (as corrected in review; since Story 26.6, `countEntityRelPaths`: flat and bucket folders, each id once), so 26.6's hash buckets don't break it;
      - `staging_count` and `tracked_files`.
    - **No secrets or derived state** in the export: no `.ancestry-manager-state/` content (not the index, not thumbnails, not `mcp-http.json`), no remote URLs (they can embed credentials).
    - Remote **names** are recorded as `remotes: ["origin"]`, without URLs, so the restore notes can tell the owner which remotes to re-add.
@@ -112,7 +112,7 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
   - [x] Preconditions: commits exist, not shallow (`git rev-parse --is-shallow-repository`), clean (`git status --porcelain=v1 -z`, bounded listing), `outDir` free, free space (`statfs`; pack size from `git count-objects -v`, `size-pack` in KiB).
   - [x] Bundle: `git bundle create <partial>/repo.bundle --branches --tags HEAD`.
   - [x] Refs: `git for-each-ref refs/heads refs/tags`. HEAD: `git symbolic-ref -q HEAD`, or `rev-parse HEAD` when detached.
-  - [x] Counts: `git ls-tree -r --name-only -z HEAD`, `.md` files per `ENTITY_DIRECTORIES` prefix (recursive), plus `staging/`.
+  - [x] Counts: `git ls-tree -r --name-only -z HEAD`, `.md` files per `ENTITY_DIRECTORIES` folder (top level as built; Story 26.6 moved this to the shared counting rule), plus `staging/`.
   - [x] Blobs: copy and verify from the source.
   - [x] Write the manifest last, then rename; remove the partial directory on error.
   - [x] All git calls go through core's `git()` helper (direct git outside core is forbidden; project-context lines 173–175).

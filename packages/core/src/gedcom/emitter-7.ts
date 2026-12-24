@@ -11,10 +11,9 @@
  * derived index, so it works after a fresh clone before the index is rebuilt.
  */
 
-import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { readEntity } from '../canonical-store/read.js';
-import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
+import { listEntityFiles } from '../canonical-store/paths.js';
 import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { ulidBodyOf } from '../ids/index.js';
@@ -355,17 +354,9 @@ async function loadEntitiesOfType(
   dataRepoRoot: string,
   type: EntityType,
 ): Promise<EntityFile[]> {
-  const dir = path.join(dataRepoRoot, ENTITY_DIRECTORIES[type]);
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return [];
-  }
+  // Story 26.6: both folder layouts, through the resolver.
   const out: EntityFile[] = [];
-  for (const name of names) {
-    if (!name.endsWith('.md')) continue;
-    const id = name.replace(/\.md$/, '');
+  for await (const { id } of listEntityFiles(dataRepoRoot, type)) {
     try {
       const file = await readEntity(dataRepoRoot, type, id);
       out.push(file);

@@ -208,6 +208,22 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 - **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message.
 - **The SPEC.md layout section is updated in 26.6.**
 
+*As built (2026-12-24):*
+- **Marker:** the tracked `.ancestry-layout.json` at the repo root (`entity_layout: flat | bucketed-v1`; absent = flat). `repoLayout` caches it per root; `refreshRepoLayout` re-reads it (26.7 calls this after stage C); `layoutAtRev` reads it at a revision; `writeRepoLayout` writes it (26.7, tests). New repos start flat; 26.7 is the one switch point.
+- **Resolver** (`canonical-store/paths.ts`):
+  - `bucketOf`: the last ULID character, with Crockford aliases for hand-made ids.
+  - `entityRelPath(type, id, layout)`; `entityFilePath`: the write path in the current layout.
+  - `entityPathCandidates`, `resolveEntityPath`, `statEntity`: the current layout first, so one probe on a hit.
+  - `scanEntityFiles` / `listEntityFiles`: both layouts, one per id, duplicates and misplaced files reported.
+  - `isEntityRelPath` and `countEntityRelPaths`: **the counting rule**, shared by `rebuildIndex`, `scanEntityFiles` and `countAtRev`.
+- **Misplaced files** (wrong bucket) are not entities: not read, indexed or counted, only reported. The blob audit still treats a misplaced attachment record as a reference, so GC never deletes its blob.
+- **Writes:** `withTransaction` removes an entity's copy in the other layout in the same commit (with snapshot and rollback). `deleteEntity` removes both.
+- **Readers moved onto the resolver:** `readEntity`, `rebuildIndex`, GEDCOM export, the blob audit, extraction resume, and the quality and tree loaders. The 2026-05-18 migration refuses a bucketed repo. A guard test forbids hand-built entity paths in core, server and scripts.
+- **`gitRevert`** throws `RevertRefusedError`:
+  - `across_reshard`: HEAD's marker is bucketed and the commit touches a flat entity path;
+  - `merge_commit`: any merge.
+- **Not covered:** per-entity history across layouts (`gitLog({path})` has no caller); Epic 29 will need both pathspecs.
+
 ## 7. Archiving decided proposals (26.9)
 
 - The commit that records a decision (approve, reject, bulk) **removes** the staged file from `staging/`.

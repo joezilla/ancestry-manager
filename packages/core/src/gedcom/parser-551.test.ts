@@ -11,6 +11,7 @@ import {
   parseFrontmatter,
   readEntity,
   SchemaValidator,
+  scanEntityFiles,
 } from '../index.js';
 import { parseGedcomFile } from './parser-551.js';
 
@@ -118,8 +119,7 @@ describe('parseGedcomFile (orchestrator)', () => {
     expect(result.ok).toBe(true);
 
     // Walk the people/ directory and parse each frontmatter.
-    const { readdir } = await import('node:fs/promises');
-    const personFiles = await readdir(path.join(dataRoot, 'people'));
+    const personFiles = (await scanEntityFiles(dataRoot, 'person')).files.map((f) => `${f.id}.md`);
     const ancestryIds: string[] = [];
     for (const f of personFiles) {
       const content = await readFile(path.join(dataRoot, 'people', f), 'utf8');
@@ -218,8 +218,7 @@ describe('parseGedcomFile (orchestrator)', () => {
     });
     expect(result.ok).toBe(true);
     // Find the person file for @I1@ Otto.
-    const { readdir } = await import('node:fs/promises');
-    const files = await readdir(path.join(dataRoot, 'people'));
+    const files = (await scanEntityFiles(dataRoot, 'person')).files.map((f) => `${f.id}.md`);
     let found = false;
     for (const f of files) {
       const id = f.replace(/\.md$/, '');

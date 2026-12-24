@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
+import { ENTITY_DIRECTORIES, scanEntityFiles } from '../canonical-store/paths.js';
+import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { readEntity } from '../canonical-store/read.js';
 import { isSha256 } from '../blobs/keys.js';
 import type { BlobListing, BlobStore } from '../blobs/types.js';
@@ -62,16 +63,6 @@ interface RecordRef {
   storage: 'blob' | 'git';
 }
 
-/** `readdir`, a missing folder as empty; any other error is thrown. */
-async function readdirIfPresent(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
-}
-
 function withFile<T>(rel: string, fn: () => Promise<T>): Promise<T> {
   return fn().catch((err: unknown) => {
     throw new Error(`blob audit: cannot read ${rel}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
@@ -80,13 +71,25 @@ function withFile<T>(rel: string, fn: () => Promise<T>): Promise<T> {
 
 /** Every Attachment record's content reference. A sha256 alone makes a reference. */
 async function attachmentRecords(dataRepoRoot: string): Promise<{ records: RecordRef[]; invalid: BlobAuditReport['invalid_records'] }> {
-  const dirRel = ENTITY_DIRECTORIES.attachment;
   const records: RecordRef[] = [];
   const invalid: BlobAuditReport['invalid_records'] = [];
-  for (const name of await readdirIfPresent(path.join(dataRepoRoot, dirRel))) {
-    if (!/^AT-[0-9A-HJKMNP-TV-Z]{26}\.md$/.test(name)) continue;
-    const id = name.slice(0, -3);
-    const fm = (await withFile(`${dirRel}/${name}`, () => readEntity(dataRepoRoot, 'attachment', id))).frontmatter as Record<string, unknown>;
+  // Story 26.6: both folder layouts (the resolver's scan). A record in the
+  // wrong bucket folder can't be opened by id, but its file still references
+  // a blob: it is read directly, kept as a reference (so GC never deletes
+  // its blob) and reported.
+  const scan = await scanEntityFiles(dataRepoRoot, 'attachment');
+  const entries: Array<{ id: string; rel: string; misplaced: boolean }> = [
+    ...scan.files.map((f) => ({ id: f.id, rel: f.relPath, misplaced: false })),
+    ...scan.misplaced.map((rel) => ({ id: path.posix.basename(rel, '.md'), rel, misplaced: true })),
+  ];
+  for (const { id, rel, misplaced } of entries) {
+    if (!/^AT-[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) continue;
+    const fm = (
+      await withFile(rel, async () =>
+        misplaced ? parseFrontmatter(await readFile(path.join(dataRepoRoot, ...rel.split('/')), 'utf8')) : readEntity(dataRepoRoot, 'attachment', id),
+      )
+    ).frontmatter as Record<string, unknown>;
+    if (misplaced) invalid.push({ attachment_id: id, problem: `record file is in the wrong bucket folder (${rel})` });
     const storage = fm['storage'] === 'blob' ? 'blob' : 'git';
     const sha = typeof fm['sha256'] === 'string' ? fm['sha256'].toLowerCase() : undefined;
     if (!sha || !isSha256(sha)) {

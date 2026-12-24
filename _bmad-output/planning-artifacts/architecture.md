@@ -1096,6 +1096,11 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 - The index rebuild walks one more level.
 
 **Affects:** NFR3 (unchanged), the index-rebuild budget (PRD performance table), SPEC.md (layout), Stories 26.6, 26.7, 26.9, 26.8 (`countAtRev`), Epic 29.
+- *As built in 26.6 (2026-12-24):*
+  - **Marker:** the layout is recorded in a tracked `.ancestry-layout.json` (absent = flat). 26.7's stage C writes it with the move; new repos start flat.
+  - **Resolver:** one resolver in `canonical-store/paths.ts`. Reads find both layouts, the current one first; writes use the current layout and remove any other-layout copy in the same commit.
+  - **Counting:** one counting rule (`isEntityRelPath` / `countEntityRelPaths`) for `rebuildIndex` and `countAtRev`. Each id counts once; misplaced files are reported, not counted.
+  - **Reverts:** reverting a pre-reshard commit that touches flat entity paths is **refused** (no path mapping); merge commits too.
 
 #### Decisions for the owner (Story 26.1)
 

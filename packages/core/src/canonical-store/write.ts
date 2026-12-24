@@ -33,9 +33,11 @@ export async function writeEntityFile(
 
 /**
  * Initialize the canonical-store directory structure under a fresh data repo.
- * Creates `people/`, `sources/`, `places/`, `artifacts/`, `events/`,
- * `inbox/`, `staging/`, `attachments/{img,doc}/`, and `reports/` per
- * SPEC.md § 2.
+ * Creates every entity folder (`ENTITY_DIRECTORIES`), `inbox/`, `staging/`,
+ * `attachments/{img,doc}/` and `reports/` per SPEC.md § 2. A new repo
+ * starts in the flat layout (no `.ancestry-layout.json`); Story 26.7's
+ * reshard is the one switch to buckets. Bucket folders are created on
+ * demand by writes.
  *
  * Idempotent — safe to call against an existing initialized repo.
  */
