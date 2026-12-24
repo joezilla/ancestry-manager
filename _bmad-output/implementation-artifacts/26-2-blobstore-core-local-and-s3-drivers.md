@@ -1,6 +1,6 @@
 # Story 26.2: BlobStore core — local and S3 drivers
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §1–2 and ADR-P1 (Accepted 2026-12-23). Sprint plan S2. -->
 
@@ -84,15 +84,15 @@ so that the next stories can move binaries out of git onto a store that never ke
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Interface, errors, keys** (AC 1): `blobs/{types.ts,errors.ts,keys.ts,index.ts}`. Reuse or move 26.8's `blobKey`, `verifyingStream` and `hashingStream`, keeping a single copy.
-- [ ] **T2 — Local driver** (AC 2): `blobs/local.ts`, plus the inside-repo guard.
-- [ ] **T3 — Conformance suite on the local driver** (AC 5), red then green: `blobs/conformance.ts`, `blobs/local.test.ts`.
-- [ ] **T4 — Dependencies** (AC 6): add them and check `pnpm install` and the build.
-- [ ] **T5 — S3 driver** (AC 3): `blobs/s3.ts`, lazily imported via `createBlobStore`.
-- [ ] **T6 — MinIO harness** (AC 5): `blobs/s3.test.ts` with testcontainers, or a given endpoint; a clear skip otherwise. Run it with Docker started.
-- [ ] **T7 — Config** (AC 4): `blobs/config.ts`, with tests (env vs toml precedence, missing keys, secret redaction).
-- [ ] **T8 — Smoke script and docs** (AC 7): `scripts/blobs/smoke.ts`, `docs/operating/blob-store.md`.
-- [ ] **T9 — Verify** (AC 8).
+- [x] **T1 — Interface, errors, keys** (AC 1): `blobs/{types.ts,errors.ts,keys.ts,index.ts}`. Reuse or move 26.8's `blobKey`, `verifyingStream` and `hashingStream`, keeping a single copy.
+- [x] **T2 — Local driver** (AC 2): `blobs/local.ts`, plus the inside-repo guard.
+- [x] **T3 — Conformance suite on the local driver** (AC 5), red then green: `blobs/conformance.ts`, `blobs/local.test.ts`.
+- [x] **T4 — Dependencies** (AC 6): add them and check `pnpm install` and the build.
+- [x] **T5 — S3 driver** (AC 3): `blobs/s3.ts`, lazily imported via `createBlobStore`.
+- [x] **T6 — MinIO harness** (AC 5): `blobs/s3.test.ts` with testcontainers, or a given endpoint; a clear skip otherwise. Run it with Docker started.
+- [x] **T7 — Config** (AC 4): `blobs/config.ts`, with tests (env vs toml precedence, missing keys, secret redaction).
+- [x] **T8 — Smoke script and docs** (AC 7): `scripts/blobs/smoke.ts`, `docs/operating/blob-store.md`.
+- [x] **T9 — Verify** (AC 8).
 
 ## Dev Notes
 
@@ -134,10 +134,62 @@ so that the next stories can move binaries out of git onto a store that never ke
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
+- **Core `blobs/`:**
+  - `types.ts` (`BlobRef`, `BlobSource`, `BlobSink`, `BlobStore`), `errors.ts`, `keys.ts`, `streams.ts`;
+  - `local.ts` (atomic temp+fsync+rename, verify while streaming, inside-repo guard, a damaged copy gets replaced);
+  - `s3.ts` (HEAD first; single conditional put after verifying into a temp file; multipart above the threshold through a verifying stream; `x-amz-meta-sha256`; Range; presign with RFC 5987 disposition; store and network errors become `BlobUnavailableError` without secrets);
+  - `config.ts` (env over `[blob_store]`, defaults of 900 s and 10 GiB, `createBlobStore` with the S3 driver imported on demand).
+- **One copy of the shared helpers:** 26.8's `blob-io.ts` moved to `blobs/streams.ts` + `blobs/types.ts`. `backup/blob-io.ts` re-exports them, and the backup module's wrapper became `exportBlobPath` (it delegates to `blobKey`), avoiding two public `blobKey` exports.
+- **Conformance suite:** `blobs/blob-store.conformance.ts` (spec tests 1–11). It is excluded from `dist` (`**/*.conformance.ts` in core's tsconfig), because it imports vitest. **Deviation:** the spec named it `blobs/conformance.ts`.
+- **MinIO:**
+  - **MinIO stopped publishing its free Docker images in October 2025** (`minio/minio` and `quay.io/minio/minio` are no longer pullable).
+  - The tests use **Chainguard's free MinIO build** (`cgr.dev/chainguard/minio:latest`, MinIO RELEASE.2026-12-21), overridable with `ANCESTRY_TEST_MINIO_IMAGE`. The `@testcontainers/minio` helper works with it unchanged. Still MinIO, as approved; only the image source differs.
+- **Results:**
+  - local driver: 11 conformance tests plus 3 driver-specific ones;
+  - **S3 against a real MinIO: 11 conformance tests plus 2** (wrong secret / unreachable endpoint without a secret leak; disposition encoding);
+  - config: 7.
+  - Without MinIO the S3 suite is reported as skipped.
+  - **Mutation check:** removing verification from the S3 single put fails conformance test 3.
+- **Lazy loading:** in `dist`, the only reference to `s3.js` is the dynamic `import()` in `config.js`; no other core module imports the AWS SDK.
+- **Dependencies (approved):**
+  - core runtime: `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` `~3.1197.0`;
+  - core dev: `testcontainers`, `@testcontainers/minio` `~12.2.3`;
+  - root `pnpm.neverBuiltDependencies` gained `cpu-features` and `ssh2`. These are optional native builds pulled in by testcontainers' Docker client; they failed for lack of node-gyp and aren't needed.
+- **`blobs:smoke`** (owner-run) checked against a throwaway MinIO: put/has/get/range/signed URL/delete all ok, and no secret in the output. Docs: `docs/operating/blob-store.md`, including the R2 setup steps.
+- **Not done (optional in AC 4):** the server startup log line. The server is unchanged (AC 8).
+- **Verification (AC 8):**
+  - Full suite: **2934 passed, 15 skipped** (the 3 skipped before + the 12 S3 tests, which run with `ANCESTRY_TEST_MINIO=1` and pass: 13 of 13). That run used `--maxWorkers=4`.
+  - Two earlier default-parallel runs had different, unrelated timeouts each time (web component tests, worker-start timeouts) while the Mac's load average was 86 from macOS background services. Every one of those files passed when re-run alone.
+  - `pnpm -r typecheck` exit 0; ESLint clean on the touched files (one type-import fix in `s3.ts`).
 
 ### File List
+
+New:
+- `packages/core/src/blobs/{types.ts,errors.ts,keys.ts,local.ts,s3.ts,config.ts,index.ts}`
+- `packages/core/src/blobs/streams.ts` (moved from `backup/blob-io.ts`)
+- `packages/core/src/blobs/blob-store.conformance.ts`
+- `packages/core/src/blobs/{local.test.ts,s3.test.ts,config.test.ts}`
+- `scripts/blobs/smoke.ts`
+- `docs/operating/blob-store.md`
+
+Modified:
+- `packages/core/src/backup/blob-io.ts` (now re-exports), `backup/manifest.ts` (`exportBlobPath`), `backup/export.ts`, `backup/import.ts`, `backup/index.ts`, `backup/backup.test.ts`
+- `packages/core/src/index.ts` (exports `blobs/`)
+- `packages/core/tsconfig.json` (excludes `*.conformance.ts`)
+- `packages/core/package.json`, `pnpm-lock.yaml` (dependencies)
+- `package.json` (`neverBuiltDependencies`)
+- `scripts/package.json` (`blobs:smoke`)
+- `_bmad-output/implementation-artifacts/26-2-blobstore-core-local-and-s3-drivers.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-23: Story created; the owner approved the dependencies and Docker for MinIO.
+- 2026-12-23: Implemented the BlobStore core, the local and S3 drivers, config, the conformance suite (MinIO via Chainguard's image), the smoke script and docs. Status → review.

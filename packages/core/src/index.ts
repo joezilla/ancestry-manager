@@ -49,6 +49,9 @@ export * from './attachments/index.js';
 
 // Story 26.8 — full export and import (verified backup and restore).
 export * from './backup/index.js';
+
+// Story 26.2 — blob store (interface, keys, streams, drivers).
+export * from './blobs/index.js';
 export type {
   AttachmentRole,
   AttachmentRef,

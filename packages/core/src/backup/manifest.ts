@@ -1,3 +1,5 @@
+import { blobKey as storeBlobKey } from '../blobs/keys.js';
+
 /**
  * Story 26.8 — the export manifest: what a full export contains, with
  * checksums, so an import can prove the archive is complete before it
@@ -66,10 +68,13 @@ export class BackupError extends Error {
 const SHA256 = /^[0-9a-f]{64}$/;
 const GIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
-/** The blob's path inside an export (and the blob-store key scheme of SCP §4.2). */
-export function blobKey(sha256: string): string {
-  if (!SHA256.test(sha256)) throw new BackupError('bad_manifest', `not a sha256: ${sha256}`);
-  return `${BLOBS_DIR}/${sha256.slice(0, 2)}/${sha256.slice(2, 4)}/${sha256}`;
+/** The blob's path inside an export (the blob-store key, `blobs/<aa>/<bb>/<sha256>`); a bad hash is a bad manifest. */
+export function exportBlobPath(sha256: string): string {
+  try {
+    return storeBlobKey(sha256);
+  } catch {
+    throw new BackupError('bad_manifest', `not a sha256: ${sha256}`);
+  }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

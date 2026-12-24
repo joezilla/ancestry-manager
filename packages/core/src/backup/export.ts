@@ -13,7 +13,7 @@ import {
   EXPORT_FORMAT,
   EXPORT_FORMAT_VERSION,
   MANIFEST_FILE,
-  blobKey,
+  exportBlobPath,
   type ExportManifest,
 } from './manifest.js';
 import {
@@ -214,7 +214,7 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
     if (opts.blobSource && blobs.length > 0) {
       say(`copying ${blobs.length} blobs…`);
       for (const b of blobs) {
-        const dest = path.join(partial, blobKey(b.sha256));
+        const dest = path.join(partial, exportBlobPath(b.sha256));
         await mkdir(path.dirname(dest), { recursive: true });
         try {
           await pipeline(await opts.blobSource.open(b.sha256), verifyingStream(b.sha256, b.size), createWriteStream(dest, { flags: 'wx' }));

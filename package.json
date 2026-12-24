@@ -43,7 +43,9 @@
       "@types/node": "^24.0.0"
     },
     "neverBuiltDependencies": [
-      "better-sqlite3"
+      "better-sqlite3",
+      "cpu-features",
+      "ssh2"
     ]
   }
 }

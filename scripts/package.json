@@ -15,7 +15,8 @@
     "perf:prepare": "tsx perf/prepare.ts",
     "perf:baseline": "tsx perf/baseline.ts",
     "backup:export": "tsx backup/export.ts",
-    "backup:import": "tsx backup/import.ts"
+    "backup:import": "tsx backup/import.ts",
+    "blobs:smoke": "tsx blobs/smoke.ts"
   },
   "dependencies": {
     "@ancestry-manager/core": "workspace:*",

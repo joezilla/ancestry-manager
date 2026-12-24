@@ -8,7 +8,7 @@ import { IndexDatabase, STATE_DIR_GITIGNORE, indexDatabasePath } from '../index-
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { rebuild as rebuildStaging } from '../staging/rebuild.js';
 import { sha256File, verifyingStream, type BlobSink } from './blob-io.js';
-import { BUNDLE_FILE, BackupError, MANIFEST_FILE, blobKey, parseManifest, type ExportManifest } from './manifest.js';
+import { BUNDLE_FILE, BackupError, MANIFEST_FILE, exportBlobPath, parseManifest, type ExportManifest } from './manifest.js';
 import {
   CASE_INSENSITIVE_FS,
   assertFreeSpace,
@@ -157,7 +157,7 @@ export async function verifyExport(exportDir: string): Promise<ExportManifest> {
   }
   for (const b of manifest.blobs) {
     const got = await readOrExplain(`blob ${b.sha256}`, `blob ${b.sha256} is missing from the export`, 'checksum', () =>
-      sha256File(path.join(exportDir, blobKey(b.sha256))),
+      sha256File(path.join(exportDir, exportBlobPath(b.sha256))),
     );
     if (got.sha256 !== b.sha256 || got.size !== b.size) throw new BackupError('checksum', `blob ${b.sha256} does not match its checksum`);
   }
@@ -335,7 +335,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
           report.blobs.already_present += 1;
           continue;
         }
-        const src = createReadStream(path.join(exportDir, blobKey(b.sha256)));
+        const src = createReadStream(path.join(exportDir, exportBlobPath(b.sha256)));
         const checked = verifyingStream(b.sha256, b.size);
         src.on('error', (e) => checked.destroy(e));
         src.pipe(checked);

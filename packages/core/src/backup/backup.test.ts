@@ -18,12 +18,12 @@ import {
   MANIFEST_FILE,
   IMPORT_MARKER,
   RestoreVerificationError,
-  blobKey,
   exportArchive,
   importArchive,
   type BlobSink,
   type BlobSource,
 } from './index.js';
+import { blobKey } from '../blobs/keys.js';
 
 /**
  * Story 26.8 — export and import round-trip on real ephemeral git repos with
