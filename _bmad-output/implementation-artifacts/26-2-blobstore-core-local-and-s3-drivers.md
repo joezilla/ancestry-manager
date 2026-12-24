@@ -1,6 +1,6 @@
 # Story 26.2: BlobStore core — local and S3 drivers
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §1–2 and ADR-P1 (Accepted 2026-12-23). Sprint plan S2. -->
 
@@ -93,6 +93,41 @@ so that the next stories can move binaries out of git onto a store that never ke
 - [x] **T7 — Config** (AC 4): `blobs/config.ts`, with tests (env vs toml precedence, missing keys, secret redaction).
 - [x] **T8 — Smoke script and docs** (AC 7): `scripts/blobs/smoke.ts`, `docs/operating/blob-store.md`.
 - [x] **T9 — Verify** (AC 8).
+
+### Review Findings
+
+Code review 2026-12-24 (three reviewers: change only, edge cases, acceptance criteria).
+
+- [x] [Review][Patch] backup.test.ts imports `BlobSink`/`BlobSource` from the backup barrel, which no longer exports them (hidden because test files aren't typechecked); stale comment in blob-io.ts [packages/core/src/backup/backup.test.ts:23]
+- [x] [Review][Patch] S3 `put` reports `existed` for a wrong-size or metadata-less copy; a 412 is never re-checked, so such an object blocks the real one forever; a 409 conflict isn't deduped [packages/core/src/blobs/s3.ts:147,226]
+- [x] [Review][Patch] Single S3 put sends no `ChecksumSHA256`, so the server never checks the bytes against the known hash [packages/core/src/blobs/s3.ts:134]
+- [x] [Review][Patch] A missing or misnamed bucket (`NoSuchBucket`) reads as "blob not found"; `delete` swallows errors from deleting derived files [packages/core/src/blobs/s3.ts:61,255]
+- [x] [Review][Patch] `delete` ignores per-key `Errors` from `DeleteObjects`; derived files are deleted after the source, so a failure orphans them [packages/core/src/blobs/s3.ts:186]
+- [x] [Review][Patch] `list` and derived-delete stop silently when a store says "truncated" without a continuation token [packages/core/src/blobs/s3.ts:187,251]
+- [x] [Review][Patch] Large uploads classify the caller's own stream failure (ECONNRESET, AbortError) as "store unavailable" [packages/core/src/blobs/s3.ts:174]
+- [x] [Review][Patch] `put` doesn't destroy the source stream when head/stat/mkdtemp throws, and an early source error can go unhandled [packages/core/src/blobs/s3.ts:226; local.ts:125]
+- [x] [Review][Patch] Integrity failures are recognised by message prefix (a not-found error matches it); make `verifyingStream` throw a typed error [packages/core/src/blobs/streams.ts; local.ts:76; s3.ts:130,172; backup/export.ts:222]
+- [x] [Review][Patch] Single S3 put leaves the temp file's read stream open on 412 or early errors [packages/core/src/blobs/s3.ts:138]
+- [x] [Review][Patch] No fallback for S3-compatible servers that reject `If-None-Match` (AC 3) [packages/core/src/blobs/s3.ts:147]
+- [x] [Review][Patch] No connection/request timeouts on the S3 client, so a stalled connection hangs forever [packages/core/src/blobs/s3.ts:96]
+- [x] [Review][Patch] Multipart buffers up to 256 MiB per upload (4 × 64 MiB parts); use 8 MiB parts [packages/core/src/blobs/s3.ts:164]
+- [x] [Review][Patch] The "outside the data repo" check is opt-in; require `dataRepoRoot` for the local driver and reject relative or `~` folders (AC 2) [packages/core/src/blobs/config.ts:100,126; local.ts:57]
+- [x] [Review][Patch] Config parsing: an empty env var hides the TOML value; `[blob_store] # comment` or `[ blob_store ]` is silently ignored; TOML escapes are mis-decoded; a parse error can echo a secret line; numbers like `0x10`/`1e3` accepted; endpoint not validated as a URL and may carry a path [packages/core/src/blobs/config.ts]
+- [x] [Review][Patch] Local `list` swallows EACCES/EIO, so an export could silently miss blobs [packages/core/src/blobs/local.ts:141]
+- [x] [Review][Patch] Local durability: newly created parent folders aren't fsynced; `.tmp-*` files left by a crash are never removed [packages/core/src/blobs/local.ts:69]
+- [x] [Review][Patch] Local `get`/`getDerived` stat then open, so a concurrent delete gives a raw ENOENT from the stream; open first [packages/core/src/blobs/local.ts:111,165]
+- [x] [Review][Patch] Range on an empty blob: local returns an empty stream, S3 throws RangeError; make both RangeError [packages/core/src/blobs/local.ts:51]
+- [x] [Review][Patch] `inlineDisposition` throws URIError on a filename with a lone surrogate [packages/core/src/blobs/s3.ts:91]
+- [x] [Review][Patch] Smoke script: a failing cleanup hides the original error [scripts/blobs/smoke.ts:44]
+- [x] [Review][Patch] Tests: the large-object integrity failure path is untested (and, on S3, that no multipart upload is left behind); test 2's "nothing rewritten" isn't checked [packages/core/src/blobs/blob-store.conformance.ts]
+- [x] [Review][Patch] Spec still names `blobs/conformance.ts`; operating doc lacks the lifecycle rule that aborts incomplete multipart uploads [docs/design/blob-storage-spec.md:76; docs/operating/blob-store.md]
+- [x] [Review][Defer] A same-size corrupt local copy counts as present (needs hashing) [packages/core/src/blobs/local.ts:125] — deferred to `blobs:audit` (26.4)
+- [x] [Review][Defer] SDK retry of `PutObject` re-sends an already-read file stream [packages/core/src/blobs/s3.ts:134] — deferred: the 26.3 outbox retries whole puts
+- [x] [Review][Defer] Errors mid-read (ECONNRESET, ENOENT) aren't mapped to Blob errors [packages/core/src/blobs/s3.ts:210] — deferred to serving (26.5)
+- [x] [Review][Defer] Signed-URL content type is caller-controlled with an inline disposition [packages/core/src/blobs/s3.ts:266] — deferred to the serving allow-list (26.5)
+- [x] [Review][Defer] Multipart parts carry no server-side checksum [packages/core/src/blobs/s3.ts:160] — deferred until R2's per-part SHA-256 support is confirmed
+- [x] [Review][Defer] Test files aren't typechecked (`*.test.ts` excluded in tsconfig) [packages/core/tsconfig.json] — deferred, pre-existing and repo-wide
+- [x] [Review][Defer] HEAD can't tell a missing bucket from a missing key (404 without a body) [packages/core/src/blobs/s3.ts:113] — deferred: `blobs:smoke` and a future startup check catch it
 
 ## Dev Notes
 
@@ -193,3 +228,4 @@ Modified:
 
 - 2026-12-23: Story created; the owner approved the dependencies and Docker for MinIO.
 - 2026-12-23: Implemented the BlobStore core, the local and S3 drivers, config, the conformance suite (MinIO via Chainguard's image), the smoke script and docs. Status → review.
+- 2026-12-24: Code review (three reviewers). Applied all 23 patches: S3 put re-checks a refused conditional put and replaces invalid copies, sends `ChecksumSHA256`, has timeouts, 8 MiB parts and a fallback for servers without conditional puts; a missing bucket is a store failure; delete and list surface partial failures; integrity failures are a typed error from `verifyingStream`; the local driver needs an absolute folder and (via `createBlobStore`) the data repo root, opens before reading, fsyncs new folders and sweeps stale temp files; stricter `[blob_store]` parsing; more conformance tests (large-path failures, leftovers, nothing rewritten, empty-blob ranges). 7 items deferred (see deferred-work.md). Suite 2944 passed / 20 skipped; S3 suite 18/18 on MinIO; 4 mutation checks caught. Status → done.

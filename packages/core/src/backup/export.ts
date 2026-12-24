@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pipeline } from 'node:stream/promises';
+import { BlobIntegrityError } from '../blobs/errors.js';
 import { git } from '../git/exec.js';
 import { sha256File, verifyingStream, type BlobSource } from './blob-io.js';
 import {
@@ -219,7 +220,7 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
         try {
           await pipeline(await opts.blobSource.open(b.sha256), verifyingStream(b.sha256, b.size), createWriteStream(dest, { flags: 'wx' }));
         } catch (err) {
-          if ((err as Error).message.startsWith(`blob ${b.sha256}`)) throw new BackupError('checksum', (err as Error).message);
+          if (err instanceof BlobIntegrityError) throw new BackupError('checksum', err.message);
           throw err;
         }
         await fsyncPath(dest);

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Transform } from 'node:stream';
+import { BlobIntegrityError } from './errors.js';
 
 /** SHA-256 and byte count of a file, streamed (the bundle is gigabytes). */
 export async function sha256File(file: string): Promise<{ sha256: string; size: number }> {
@@ -42,7 +43,8 @@ export function hashingStream(): Transform & { result: () => { sha256: string; s
 /**
  * A pass-through stream that fails — before it ends — unless exactly the
  * expected bytes went through. Consumers that commit only on a clean end
- * (atomic sinks) therefore never keep corrupt data.
+ * (atomic sinks) therefore never keep corrupt data. A mismatch fails with
+ * `BlobIntegrityError`, so callers can tell it apart from a source failure.
  */
 export function verifyingStream(expectedSha256: string, expectedSize: number): Transform {
   const hash = createHash('sha256');
@@ -51,7 +53,7 @@ export function verifyingStream(expectedSha256: string, expectedSize: number): T
     transform(chunk: Buffer, _enc, cb) {
       size += chunk.length;
       if (size > expectedSize) {
-        cb(new Error(`blob ${expectedSha256}: more than the expected ${expectedSize} bytes`));
+        cb(new BlobIntegrityError(`blob ${expectedSha256}: more than the expected ${expectedSize} bytes`));
         return;
       }
       hash.update(chunk);
@@ -60,7 +62,7 @@ export function verifyingStream(expectedSha256: string, expectedSize: number): T
     flush(cb) {
       const got = hash.digest('hex');
       if (got !== expectedSha256 || size !== expectedSize) {
-        cb(new Error(`blob ${expectedSha256}: read back as ${got} (${size} bytes, expected ${expectedSize})`));
+        cb(new BlobIntegrityError(`blob ${expectedSha256}: read back as ${got} (${size} bytes, expected ${expectedSize})`));
       } else cb();
     },
   });

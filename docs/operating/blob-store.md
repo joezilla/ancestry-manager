@@ -22,8 +22,8 @@ Set environment variables, or put a `[blob_store]` table in `.ancestry-manager.t
 | Environment variable | `[blob_store]` key | Meaning |
 |---|---|---|
 | `ANCESTRY_BLOB_DRIVER` | `driver` | `s3` or `local`; unset = no blob store |
-| `ANCESTRY_BLOB_DIR` | `dir` | local driver: the folder (must be outside the data repo) |
-| `ANCESTRY_S3_ENDPOINT` | `s3_endpoint` | R2: `https://<account id>.r2.cloudflarestorage.com` |
+| `ANCESTRY_BLOB_DIR` | `dir` | local driver: the folder, as an **absolute path** (`~` is not expanded), outside the data repo |
+| `ANCESTRY_S3_ENDPOINT` | `s3_endpoint` | R2: `https://<account id>.r2.cloudflarestorage.com` (no path; the bucket goes in the next setting) |
 | `ANCESTRY_S3_BUCKET` | `s3_bucket` | bucket name |
 | `ANCESTRY_S3_REGION` | `s3_region` | `auto` for R2 (default) |
 | `ANCESTRY_S3_ACCESS_KEY_ID` | `s3_access_key_id` | from the R2 API token |
@@ -40,8 +40,9 @@ Set environment variables, or put a `[blob_store]` table in `.ancestry-manager.t
    - **apply to this bucket only**.
    
    Copy the access key ID and the secret access key. The secret is shown once.
-3. Note your account ID; the endpoint is `https://<account id>.r2.cloudflarestorage.com`.
-4. Set the variables, for example in your shell profile:
+3. In the bucket's **Settings**, under **Object lifecycle rules**, check that a rule aborts **incomplete multipart uploads** (R2 adds one for 7 days by default; keep it, or add it). Large uploads that are interrupted are then cleaned up instead of being billed forever.
+4. Note your account ID; the endpoint is `https://<account id>.r2.cloudflarestorage.com`.
+5. Set the variables, for example in your shell profile:
    ```sh
    export ANCESTRY_BLOB_DRIVER=s3
    export ANCESTRY_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
@@ -49,7 +50,7 @@ Set environment variables, or put a `[blob_store]` table in `.ancestry-manager.t
    export ANCESTRY_S3_ACCESS_KEY_ID=…
    export ANCESTRY_S3_SECRET_ACCESS_KEY=…
    ```
-5. Check the setup:
+6. Check the setup:
    ```sh
    pnpm --filter @ancestry-manager/scripts blobs:smoke
    ```

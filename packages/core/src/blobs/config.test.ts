@@ -55,6 +55,45 @@ describe('blob store config', () => {
     expect(() => parseBlobStoreToml('[blob_store]\ndriver = local without quotes\n')).toThrow(/driver/);
   });
 
+  it('a parse error names the line, never its content (it may be a secret)', () => {
+    const toml = `[blob_store]\ns3_secret_access_key = """\n${SECRET}"""\n`;
+    let err: Error | null = null;
+    try {
+      parseBlobStoreToml(toml);
+    } catch (e) {
+      err = e as Error;
+    }
+    expect(err).toBeInstanceOf(BlobConfigError);
+    expect(err?.message).toMatch(/line 2/);
+    expect(err?.message).not.toContain(SECRET);
+  });
+
+  it('accepts a commented or spaced table header and decodes TOML escapes', () => {
+    expect(parseBlobStoreToml('[blob_store] # R2\ndriver = "s3"\n')).toEqual({ driver: 's3' });
+    expect(parseBlobStoreToml('[ blob_store ]\ndriver = "s3"\n')).toEqual({ driver: 's3' });
+    expect(parseBlobStoreToml('[blob_store]\nbucket = "caf\\u00e9\\ttab \\"q\\" \\\\"\n')).toEqual({ bucket: 'café\ttab "q" \\' });
+    expect(() => parseBlobStoreToml('[blob_store]\ndir = "C:\\path"\n')).toThrow(BlobConfigError);
+    expect(parseBlobStoreToml("[blob_store]\ndir = 'C:\\path'\n")).toEqual({ dir: 'C:\\path' });
+  });
+
+  it('an empty environment variable does not hide the toml value', () => {
+    const toml = '[blob_store]\ndriver = "local"\ndir = "/from/toml"\n';
+    expect(loadBlobStoreConfig({ ANCESTRY_BLOB_DRIVER: '', ANCESTRY_BLOB_DIR: '' }, toml)).toMatchObject({ driver: 'local', dir: '/from/toml' });
+  });
+
+  it('rejects loose numbers, relative folders and endpoints with a path', () => {
+    for (const v of ['0x10', '1e3', ' 5 ', '1.0', '-1']) {
+      expect(() => loadBlobStoreConfig({ ...s3Env, ANCESTRY_SIGNED_URL_SECONDS: v })).toThrow(/whole number/);
+    }
+    expect(() => loadBlobStoreConfig({ ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: 'blobs' })).toThrow(/absolute path/);
+    expect(() => loadBlobStoreConfig({ ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: '~/blobs' })).toThrow(/absolute path/);
+    expect(() => loadBlobStoreConfig({ ...s3Env, ANCESTRY_BLOB_CACHE_DIR: 'cache' })).toThrow(/absolute path/);
+    expect(() => loadBlobStoreConfig({ ...s3Env, ANCESTRY_S3_ENDPOINT: 'https://acct.r2.cloudflarestorage.com/family-archive' })).toThrow(/must not include a path/);
+    expect(() => loadBlobStoreConfig({ ...s3Env, ANCESTRY_S3_ENDPOINT: 'http://host:99999' })).toThrow(/http\(s\) URL/);
+    expect(() => loadBlobStoreConfig({ ...s3Env, ANCESTRY_S3_ENDPOINT: 'http://[x' })).toThrow(/http\(s\) URL/);
+    expect(loadBlobStoreConfig({ ...s3Env, ANCESTRY_S3_ENDPOINT: 'http://127.0.0.1:9000/' })).toMatchObject({ endpoint: 'http://127.0.0.1:9000/' });
+  });
+
   it('the log description has no secret', () => {
     const cfg = loadBlobStoreConfig(s3Env);
     expect(describeBlobStoreConfig(cfg)).toBe('blob store: s3 bucket family-archive at example-account.r2.cloudflarestorage.com');
@@ -70,11 +109,12 @@ describe('blob store config', () => {
       await rm(dir, { recursive: true, force: true });
     });
 
-    it('creates a local store, refusing a folder inside the data repo', async () => {
+    it('creates a local store, refusing a folder inside the data repo and requiring the repo root', async () => {
       const cfg = loadBlobStoreConfig({ ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: path.join(dir, 'blobs') });
       if (!cfg) throw new Error('expected a config');
-      expect((await createBlobStore(cfg)).driver).toBe('local');
+      expect((await createBlobStore(cfg, { dataRepoRoot: path.join(dir, 'data') })).driver).toBe('local');
       await expect(createBlobStore(cfg, { dataRepoRoot: dir })).rejects.toBeInstanceOf(BlobConfigError);
+      await expect(createBlobStore(cfg)).rejects.toThrow(/data repo root/);
     });
 
     it('creates an S3 store (SDK loaded on demand) without contacting it', async () => {

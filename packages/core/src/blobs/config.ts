@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { BlobConfigError } from './errors.js';
 import { createLocalBlobStore } from './local.js';
 import type { BlobStore } from './types.js';
@@ -48,25 +49,47 @@ const KEYS = {
 } as const;
 type EnvKey = keyof typeof KEYS;
 
+const TABLE_HEADER = /^\[\s*blob_store\s*\]\s*(?:#.*)?$/;
+const SIMPLE_ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+
+/** Decode a TOML basic string's escapes; an unknown escape is an error (never silently mangled). */
+function decodeBasic(raw: string, key: string): string {
+  return raw.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (_m, esc: string) => {
+    if (esc.length > 1) {
+      const cp = Number.parseInt(esc.slice(1), 16);
+      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw new BlobConfigError(`[blob_store] ${key}: invalid \\${esc[0]} escape`);
+      return String.fromCodePoint(cp);
+    }
+    const out = SIMPLE_ESCAPES[esc];
+    if (out === undefined) throw new BlobConfigError(`[blob_store] ${key}: unsupported escape in a "…" string (use '…' for literal backslashes)`);
+    return out;
+  });
+}
+
 /**
  * The `[blob_store]` table of a TOML text: `key = "string"`, `key = 'string'`
  * or `key = 123` lines until the next table. (The app's config is small; a
- * full TOML parser isn't needed.)
+ * full TOML parser isn't needed.) Errors name the line number and key, never
+ * the line's content (it may hold a secret).
  */
 export function parseBlobStoreToml(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   let inTable = false;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = (lines[i] ?? '').trim();
     if (line.startsWith('[')) {
-      inTable = line === '[blob_store]';
+      inTable = TABLE_HEADER.test(line);
       continue;
     }
     if (!inTable || line === '' || line.startsWith('#')) continue;
-    const m = /^([A-Za-z0-9_]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([0-9_]+))\s*(?:#.*)?$/.exec(line);
-    if (!m) throw new BlobConfigError(`[blob_store]: cannot read the line for "${line.split('=')[0]?.trim() ?? line}"`);
+    const m = /^([A-Za-z0-9_]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([0-9][0-9_]*))\s*(?:#.*)?$/.exec(line);
+    if (!m) {
+      const key = /^([A-Za-z0-9_]+)\s*=/.exec(line)?.[1];
+      throw new BlobConfigError(`[blob_store] line ${i + 1}${key ? ` (${key})` : ''} cannot be read: use key = "text", key = 'text' or key = 123 on one line`);
+    }
     const [, key, dq, sq, num] = m as unknown as [string, string, string | undefined, string | undefined, string | undefined];
-    out[key] = dq !== undefined ? dq.replace(/\\(.)/g, '$1') : (sq ?? (num ?? '').replace(/_/g, ''));
+    out[key] = dq !== undefined ? decodeBasic(dq, key) : (sq ?? (num ?? '').replace(/_/g, ''));
   }
   return out;
 }
@@ -74,7 +97,9 @@ export function parseBlobStoreToml(text: string): Record<string, string> {
 export function loadBlobStoreConfig(env: Record<string, string | undefined>, tomlText?: string): BlobStoreConfig | null {
   const toml = tomlText ? parseBlobStoreToml(tomlText) : {};
   const get = (k: EnvKey): string | undefined => {
-    const v = env[k] ?? toml[KEYS[k]];
+    // An empty environment variable counts as unset, so it doesn't hide the toml value.
+    const e = env[k];
+    const v = e !== undefined && e !== '' ? e : toml[KEYS[k]];
     return v === undefined || v === '' ? undefined : v;
   };
   const name = (k: EnvKey): string => `${k} (or ${KEYS[k]} in [blob_store])`;
@@ -86,7 +111,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const integer = (k: EnvKey, fallback: number, min: number, max: number): number => {
     const v = get(k);
     if (v === undefined) return fallback;
-    const n = Number(v);
+    const n = /^[0-9]+$/.test(v) ? Number(v) : Number.NaN;
     if (!Number.isSafeInteger(n) || n < min || n > max) throw new BlobConfigError(`${name(k)} must be a whole number from ${min} to ${max}`);
     return n;
   };
@@ -97,10 +122,26 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const cacheDir = get('ANCESTRY_BLOB_CACHE_DIR');
   const cache: CacheConfig = { ...(cacheDir ? { dir: cacheDir } : {}), maxBytes: integer('ANCESTRY_BLOB_CACHE_MAX_BYTES', DEFAULT_CACHE_MAX_BYTES, 0, Number.MAX_SAFE_INTEGER) };
 
-  if (driver === 'local') return { driver, dir: required('ANCESTRY_BLOB_DIR'), signedUrlSeconds, cache };
+  if (cacheDir && !path.isAbsolute(cacheDir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_CACHE_DIR')} must be an absolute path ("~" is not expanded)`);
+  if (driver === 'local') {
+    const dir = required('ANCESTRY_BLOB_DIR');
+    if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
+    return { driver, dir, signedUrlSeconds, cache };
+  }
   if (driver === 's3') {
     const endpoint = required('ANCESTRY_S3_ENDPOINT');
-    if (!/^https?:\/\/[^/\s]+/.test(endpoint)) throw new BlobConfigError(`${name('ANCESTRY_S3_ENDPOINT')} must be an http(s) URL`);
+    let url: URL | undefined;
+    try {
+      url = new URL(endpoint);
+    } catch {
+      url = undefined;
+    }
+    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+      throw new BlobConfigError(`${name('ANCESTRY_S3_ENDPOINT')} must be an http(s) URL`);
+    }
+    if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+      throw new BlobConfigError(`${name('ANCESTRY_S3_ENDPOINT')} must not include a path; give the bucket in ANCESTRY_S3_BUCKET`);
+    }
     return {
       driver,
       endpoint,
@@ -122,10 +163,14 @@ export function describeBlobStoreConfig(config: BlobStoreConfig | null): string 
   return `blob store: s3 bucket ${config.bucket} at ${new URL(config.endpoint).host}`;
 }
 
-/** Create the configured store. The S3 driver (and the AWS SDK) is loaded only when used. */
+/**
+ * Create the configured store. The S3 driver (and the AWS SDK) is loaded only when used.
+ * The local driver needs `dataRepoRoot`: its folder is checked to lie outside the data repo.
+ */
 export async function createBlobStore(config: BlobStoreConfig, ctx: { dataRepoRoot?: string } = {}): Promise<BlobStore> {
   if (config.driver === 'local') {
-    return createLocalBlobStore({ dir: config.dir, ...(ctx.dataRepoRoot ? { dataRepoRoot: ctx.dataRepoRoot } : {}) });
+    if (!ctx.dataRepoRoot) throw new BlobConfigError('the local blob driver needs the data repo root, to check that its folder lies outside the repo');
+    return createLocalBlobStore({ dir: config.dir, dataRepoRoot: ctx.dataRepoRoot });
   }
   const { createS3BlobStore } = await import('./s3.js');
   return createS3BlobStore({

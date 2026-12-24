@@ -20,9 +20,8 @@ import {
   RestoreVerificationError,
   exportArchive,
   importArchive,
-  type BlobSink,
-  type BlobSource,
 } from './index.js';
+import type { BlobSink, BlobSource } from '../blobs/types.js';
 import { blobKey } from '../blobs/keys.js';
 
 /**

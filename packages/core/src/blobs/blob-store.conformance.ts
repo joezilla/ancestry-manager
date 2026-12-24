@@ -23,9 +23,20 @@ export interface ConformanceTarget {
   /** Set to skip the whole suite, with the reason shown in the test name. */
   skipReason?: string | undefined;
   /** A fresh, empty store for one test. */
-  make(): Promise<{ store: BlobStore; cleanup: () => Promise<void> }>;
+  make(): Promise<StoreUnderTest>;
   /** Size that forces the driver's large-object path (multipart for S3). */
   largeBytes: number;
+}
+
+export interface StoreUnderTest {
+  store: BlobStore;
+  cleanup: () => Promise<void>;
+  /** Driver-level leftovers a failed write must not leave (temp files, open multipart uploads). */
+  leftovers?: () => Promise<string[]>;
+  /** An identity of the stored object that changes when it is rewritten (inode + mtime, ETag + Last-Modified). */
+  version?: (sha256: string) => Promise<string>;
+  /** Wait this long before a re-put, so a rewrite would show in `version` (S3 timestamps have 1 s resolution). */
+  versionDelayMs?: number;
 }
 
 export const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
@@ -44,7 +55,7 @@ async function collect<T>(it: AsyncIterable<T>): Promise<T[]> {
   for await (const x of it) out.push(x);
   return out;
 }
-/** A stream that yields some bytes, then fails. */
+/** A stream that yields some bytes, then fails like a dropped client connection (ECONNRESET). */
 function failingSource(first: Buffer): Readable {
   let sent = false;
   return new Readable({
@@ -52,7 +63,7 @@ function failingSource(first: Buffer): Readable {
       if (!sent) {
         sent = true;
         this.push(first);
-      } else this.destroy(new Error('source failed mid-stream'));
+      } else this.destroy(Object.assign(new Error('source failed mid-stream'), { code: 'ECONNRESET' }));
     },
   });
 }
@@ -76,12 +87,20 @@ export function blobStoreConformance(target: ConformanceTarget): void {
       }
     }), 120_000);
 
-    it('2. a second put of the same blob reports existed', withStore(async (store) => {
-      const b = bytes(1000);
-      await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
-      expect(await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]))).toBe('existed');
-      expect((await readAll(await store.get(sha(b)))).equals(b)).toBe(true);
-    }));
+    it('2. a second put of the same blob reports existed, with nothing rewritten', async () => {
+      const t = await target.make();
+      try {
+        const b = bytes(1000);
+        await t.store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
+        const before = await t.version?.(sha(b));
+        if (t.versionDelayMs) await new Promise((r) => setTimeout(r, t.versionDelayMs));
+        expect(await t.store.put({ sha256: sha(b), size: b.length }, Readable.from([b]))).toBe('existed');
+        if (t.version) expect(await t.version(sha(b))).toBe(before);
+        expect((await readAll(await t.store.get(sha(b)))).equals(b)).toBe(true);
+      } finally {
+        await t.cleanup();
+      }
+    }, 30_000);
 
     it('3. wrong bytes or a wrong size are refused and nothing is stored', withStore(async (store) => {
       const b = bytes(500);
@@ -100,12 +119,47 @@ export function blobStoreConformance(target: ConformanceTarget): void {
       expect(await collect(store.list())).toEqual([]);
     }));
 
-    it('5. range reads: start only, start and end, last byte', withStore(async (store) => {
+    it('3b/4b. on the large-object path, wrong bytes and a failing source leave nothing behind', async () => {
+      const t = await target.make();
+      try {
+        const n = target.largeBytes + 4096;
+        const b = bytes(n, 4);
+        const other = bytes(n, 5);
+        await expect(t.store.put({ sha256: sha(b), size: n }, Readable.from([other]))).rejects.toBeInstanceOf(BlobIntegrityError);
+        const failure = await t.store.put({ sha256: sha(b), size: n }, failingSource(b.subarray(0, 1024 * 1024))).catch((e: unknown) => e);
+        // The caller's own stream failed: reported as that failure, not as a store outage.
+        expect(String((failure as Error).message)).toContain('source failed mid-stream');
+        expect(await t.store.has(sha(b))).toBe(false);
+        expect(await collect(t.store.list())).toEqual([]);
+        if (t.leftovers) expect(await t.leftovers()).toEqual([]);
+      } finally {
+        await t.cleanup();
+      }
+    }, 120_000);
+
+    it('3c. a refused small write leaves no driver leftovers', async () => {
+      const t = await target.make();
+      try {
+        const b = bytes(500);
+        await expect(t.store.put({ sha256: sha(b), size: b.length }, Readable.from([bytes(500, 9)]))).rejects.toBeInstanceOf(BlobIntegrityError);
+        await expect(t.store.put({ sha256: sha(b), size: b.length }, failingSource(b.subarray(0, 100)))).rejects.toThrow('source failed mid-stream');
+        if (t.leftovers) expect(await t.leftovers()).toEqual([]);
+      } finally {
+        await t.cleanup();
+      }
+    });
+
+    it('5. range reads: start only, start and end, last byte; an empty blob has no range', withStore(async (store) => {
       const b = bytes(4096, 3);
       await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
       expect((await readAll(await store.get(sha(b), { start: 4000 }))).equals(b.subarray(4000))).toBe(true);
       expect((await readAll(await store.get(sha(b), { start: 10, end: 19 }))).equals(b.subarray(10, 20))).toBe(true);
       expect((await readAll(await store.get(sha(b), { start: 4095, end: 4095 }))).equals(b.subarray(4095))).toBe(true);
+      const empty = Buffer.alloc(0);
+      expect(await store.put({ sha256: sha(empty), size: 0 }, Readable.from([empty]))).toBe('stored');
+      expect((await readAll(await store.get(sha(empty)))).length).toBe(0);
+      await expect(store.get(sha(empty), { start: 0 })).rejects.toThrow(RangeError);
+      await expect(store.get(sha(b), { start: 4096 })).rejects.toThrow(RangeError);
     }));
 
     it('6. stat and has for absent and present blobs; get of an absent blob is not-found', withStore(async (store) => {

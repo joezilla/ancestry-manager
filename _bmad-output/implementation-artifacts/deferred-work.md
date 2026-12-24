@@ -568,3 +568,13 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - The export's free-space estimate ignores objects borrowed through `objects/info/alternates`. Revisit if shared or `--reference` clones are ever used.
 - `git()` buffers output up to 100 MB. A huge untracked tree, or a much larger repo, gives a raw maxBuffer error during export. Fixing it needs a streaming git runner in core.
 - No SIGINT/SIGTERM cleanup during an export or import. An interrupted run leaves `<out>.partial` or a marked target, and the next run explains what to remove.
+
+## Deferred from: code review of 26-2-blobstore-core-local-and-s3-drivers (2026-12-24)
+
+- A local blob whose size is right but whose bytes are corrupt counts as present: `has` and `put` only compare sizes. Catching it needs hashing, which belongs to `blobs:audit` (26.4).
+- The AWS SDK's own retry of `PutObject` re-sends a file stream that was already read. The 26.3 outbox retries whole puts, so handle it there (or with `maxAttempts: 1` for puts).
+- Errors during a read (ECONNRESET from S3, ENOENT locally) reach the caller as raw stream errors, not Blob errors. Map them in serving (26.5).
+- `signedUrl` takes the content type from the caller and always uses an inline disposition. Add an allow-list in the serving policy (26.5) so HTML or SVG is never served inline.
+- Multipart parts carry no server-side checksum (single puts now send `ChecksumSHA256`). Add per-part SHA-256 once R2's support for it is confirmed.
+- Test files are not typechecked: core's tsconfig excludes `*.test.ts`, so type errors in tests go unnoticed. Pre-existing and repo-wide.
+- On S3, HEAD returns a 404 with no body for both a missing bucket and a missing key, so `has()` can't tell them apart. Rely on `blobs:smoke`, or add a startup bucket check when the server first uses the store (26.4).

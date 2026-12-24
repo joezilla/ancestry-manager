@@ -73,7 +73,7 @@ export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (c
 
 Secrets are never logged and never written to the data repo or to exports.
 
-**Shared conformance suite** (`blobs/conformance.ts`). One suite runs against both drivers; the S3 run uses a **real local MinIO** (never mocked). It covers:
+**Shared conformance suite** (`blobs/blob-store.conformance.ts`; renamed in Story 26.2 so the `*.conformance.ts` pattern keeps it out of the published build). One suite runs against both drivers; the S3 run uses a **real local MinIO** (never mocked). It covers:
 1. Put then get round trip, including a 0-length-adjacent small blob and a blob larger than the multipart threshold.
 2. A second put of the same blob gives `existed`, with nothing rewritten.
 3. A put with wrong bytes, or a wrong size, gives `BlobIntegrityError`, and `has()` is false afterwards.

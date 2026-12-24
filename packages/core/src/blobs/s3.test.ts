@@ -1,8 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { CreateBucketCommand, DeleteBucketCommand, DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import { Readable } from 'node:stream';
+import {
+  CreateBucketCommand,
+  DeleteBucketCommand,
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  ListMultipartUploadsCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blobStoreConformance } from './blob-store.conformance.js';
+import { blobStoreConformance, sha } from './blob-store.conformance.js';
 import { BlobUnavailableError } from './errors.js';
+import { blobKey } from './keys.js';
 import { createS3BlobStore, inlineDisposition } from './s3.js';
 
 /**
@@ -70,7 +81,16 @@ blobStoreConformance({
   make: async () => {
     const { bucket, drop } = await freshBucket();
     const store = createS3BlobStore({ endpoint, bucket, region: 'us-east-1', accessKeyId, secretAccessKey, multipartThresholdBytes: PART });
-    return { store, cleanup: drop };
+    return {
+      store,
+      cleanup: drop,
+      leftovers: async () => ((await admin().send(new ListMultipartUploadsCommand({ Bucket: bucket }))).Uploads ?? []).map((u) => `multipart ${u.Key}`),
+      version: async (sha256) => {
+        const h = await admin().send(new HeadObjectCommand({ Bucket: bucket, Key: blobKey(sha256) }));
+        return `${h.ETag}:${h.LastModified?.toISOString()}`;
+      },
+      versionDelayMs: 1100,
+    };
   },
 });
 
@@ -89,11 +109,51 @@ blobStoreConformance({
       await drop();
     }
   }, 60_000);
+
+  it('replaces an object without our metadata, or of the wrong size, instead of calling it existed', async () => {
+    const { bucket, drop } = await freshBucket();
+    try {
+      const store = createS3BlobStore({ endpoint, bucket, region: 'us-east-1', accessKeyId, secretAccessKey });
+      const a = Buffer.from('copied in by another tool');
+      await admin().send(new PutObjectCommand({ Bucket: bucket, Key: blobKey(sha(a)), Body: a }));
+      expect(await store.has(sha(a))).toBe(false);
+      expect(await store.put({ sha256: sha(a), size: a.length }, Readable.from([a]))).toBe('stored');
+      expect(await store.has(sha(a))).toBe(true);
+
+      const b = Buffer.from('the full and correct bytes');
+      await admin().send(new PutObjectCommand({ Bucket: bucket, Key: blobKey(sha(b)), Body: b.subarray(0, 5), Metadata: { sha256: sha(b) } }));
+      expect(await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]))).toBe('stored');
+      expect(await store.stat(sha(b))).toEqual({ sha256: sha(b), size: b.length });
+    } finally {
+      await drop();
+    }
+  }, 60_000);
+
+  it('sends the SHA-256 so the server checks the bytes itself', async () => {
+    const { bucket, drop } = await freshBucket();
+    try {
+      const store = createS3BlobStore({ endpoint, bucket, region: 'us-east-1', accessKeyId, secretAccessKey });
+      const b = Buffer.from('checked by the server');
+      await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
+      const h = await admin().send(new HeadObjectCommand({ Bucket: bucket, Key: blobKey(sha(b)), ChecksumMode: 'ENABLED' }));
+      expect(h.ChecksumSHA256).toBe(Buffer.from(sha(b), 'hex').toString('base64'));
+    } finally {
+      await drop();
+    }
+  }, 60_000);
+
+  it('a missing bucket is a store failure, not a missing blob', async () => {
+    const store = createS3BlobStore({ endpoint, bucket: `missing-${randomBytes(4).toString('hex')}`, region: 'us-east-1', accessKeyId, secretAccessKey });
+    await expect(store.get('a'.repeat(64))).rejects.toBeInstanceOf(BlobUnavailableError);
+    await expect(store.delete('a'.repeat(64))).rejects.toBeInstanceOf(BlobUnavailableError);
+  }, 60_000);
 });
 
 describe('inlineDisposition', () => {
   it('encodes non-ASCII names per RFC 5987 with an ASCII fallback', () => {
     expect(inlineDisposition()).toBe('inline');
     expect(inlineDisposition('Ölbild "1901".png')).toBe(`inline; filename="_lbild _1901_.png"; filename*=UTF-8''%C3%96lbild%20%221901%22.png`);
+    // A lone surrogate becomes U+FFFD instead of throwing.
+    expect(inlineDisposition('scan\uD800.png')).toBe(`inline; filename="scan_.png"; filename*=UTF-8''scan%EF%BF%BD.png`);
   });
 });
