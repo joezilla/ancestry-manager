@@ -27,7 +27,24 @@ export const ERROR_TYPES = {
   forbidden: 'https://ancestry-manager.dev/errors/forbidden',
   /** Story 25.2 — the data repo write queue was busy for longer than the wait limit. */
   busy: 'https://ancestry-manager.dev/errors/busy',
+  /** Story 26.3 — the blob store (R2) is unreachable and the blob isn't cached. */
+  blob_unavailable: 'https://ancestry-manager.dev/errors/blob-unavailable',
 } as const;
+
+/** Story 26.3 — seconds a client should wait before retrying while the blob store is unreachable. */
+export const BLOB_RETRY_AFTER_SECONDS = 30;
+
+/** Story 26.3 — 503 when the blob store can't be reached and the file isn't in the local cache. */
+export function blobUnavailableProblem(requestId: string, detail: string): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.blob_unavailable,
+    title: 'File storage unavailable',
+    status: 503,
+    detail: `${detail}. The file isn't in the local cache; retry in ${BLOB_RETRY_AFTER_SECONDS} s.`,
+    requestId,
+    extras: { retry_after_seconds: BLOB_RETRY_AFTER_SECONDS },
+  });
+}
 
 /** Story 25.2 — seconds a client should wait before retrying a busy write. */
 export const BUSY_RETRY_AFTER_SECONDS = 5;

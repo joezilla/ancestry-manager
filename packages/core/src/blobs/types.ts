@@ -39,7 +39,8 @@ export interface BlobSink {
  * visible only once all its bytes are stored and verified.
  */
 export interface BlobStore extends BlobSource, BlobSink {
-  readonly driver: 'local' | 's3';
+  /** `cached` = a local cache + outbox around a remote store (Story 26.3). */
+  readonly driver: 'local' | 's3' | 'cached';
   /** Complete and verified copy present. */
   has(sha256: string): Promise<boolean>;
   stat(sha256: string): Promise<BlobRef | null>;

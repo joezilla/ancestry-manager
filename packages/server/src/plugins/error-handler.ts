@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
-import { isRepoBusyError } from '@ancestry-manager/core';
+import { BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
 import {
+  BLOB_RETRY_AFTER_SECONDS,
+  blobUnavailableProblem,
   BUSY_RETRY_AFTER_SECONDS,
   busyProblem,
   ERROR_TYPES,
@@ -85,6 +87,8 @@ export function sendProblem(reply: FastifyReply, pd: ProblemDetails): void {
   // Story 25.2 review: every busy (503) response carries Retry-After,
   // whichever route sends it.
   if (pd.type === ERROR_TYPES.busy) reply.header('retry-after', String(BUSY_RETRY_AFTER_SECONDS));
+  // Story 26.3 — likewise for an unreachable blob store.
+  if (pd.type === ERROR_TYPES.blob_unavailable) reply.header('retry-after', String(BLOB_RETRY_AFTER_SECONDS));
   reply
     .status(pd.status)
     .header('content-type', 'application/problem+json; charset=utf-8')
@@ -97,6 +101,12 @@ export function sendProblem(reply: FastifyReply, pd: ProblemDetails): void {
  * a busy write never turns into a 500.
  */
 export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err: unknown): boolean {
+  // Story 26.3 — an unreachable blob store is also a retryable 503 (blob_unavailable), never a 500.
+  if (err instanceof BlobUnavailableError) {
+    request.log.warn({ err: err.message }, 'blob store unavailable');
+    sendProblem(reply, blobUnavailableProblem(request.requestId ?? 'unknown', err.message));
+    return true;
+  }
   if (!isRepoBusyError(err)) return false;
   request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
   sendProblem(reply, busyProblem(request.requestId ?? 'unknown', err.waitedMs));

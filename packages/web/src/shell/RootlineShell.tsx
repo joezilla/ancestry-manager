@@ -11,6 +11,7 @@
  * Every other route renders in the body through <Outlet>.
  */
 import { LiveChangeNotice } from '../live/LiveChangeNotice';
+import { UploadQueueChip } from './UploadQueueChip';
 import '@rootline/shell-css';
 import '../ui-kit/kit.css';
 import './shell-app.css';
@@ -151,6 +152,7 @@ export function RootlineShell() {
         </nav>
         <ShellSearch />
         <div className="sh-actions">
+          <UploadQueueChip />
           <IconButton icon="ios_share" title="Share (not available yet)" />
           <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} />
           <span className="sh-bell">

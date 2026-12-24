@@ -98,9 +98,10 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 - **Unreachable remote:** a cache hit is served; a miss gives `BlobUnavailableError`.
 - **Eviction:** LRU by last access time (an index file in the cache folder), down to 90 % of `maxBytes`. Outbox entries never count and are never evicted.
 - **Outbox** (`.ancestry-manager-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
+  - *As built (26.3):* `put()` **always** writes the verified blob to the outbox first, then uploads from that file. A source stream can't be replayed after a failed upload; a file can, so every upload is retryable. On success the file moves into the cache. A blob the remote refuses for good (not a network error) is moved to `blob-outbox/failed/` with a reason file, never deleted.
   - A drainer retries with backoff (1 s → 5 min); each blob goes up with a conditional put, then moves into the cache.
   - `outboxStatus()` returns `{ pending: number, bytes: number, oldest?: ISO }` for the UI and `/api/health`.
-- **Export source:** `list()` and `open()` cover remote ∪ outbox.
+- **Export source:** `list()` and `open()` cover remote ∪ outbox. *As built (26.3, owner decision):* while the remote is unreachable, `list()` throws `BlobUnavailableError`, so an export refuses rather than writing an incomplete backup.
 - **Local-driver-only mode** uses no `CachedBlobStore`.
 
 ## 4. Attachment record v2 (26.4)

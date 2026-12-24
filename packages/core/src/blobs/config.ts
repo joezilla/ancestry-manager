@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { BlobConfigError } from './errors.js';
+import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
 import { createLocalBlobStore } from './local.js';
 import type { BlobStore } from './types.js';
 
@@ -180,4 +181,42 @@ export async function createBlobStore(config: BlobStoreConfig, ctx: { dataRepoRo
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
   });
+}
+
+/** Story 26.3 — the store the app runs with: S3 behind the cache + outbox; local bare. */
+export interface ConfiguredBlobStore {
+  store: BlobStore;
+  /** Present for S3: the cache + outbox (start/stop its drainer, `outboxStatus()`). */
+  cached?: CachedBlobStore | undefined;
+  /** Secret-free one-liner for logs. */
+  describe: string;
+}
+
+/**
+ * Story 26.3 — build the configured store for the app (spec §3):
+ * - no driver → `null`;
+ * - `local` → the local driver, bare (no cache, no outbox);
+ * - `s3` → the S3 driver wrapped in a `CachedBlobStore`; cache in `cache_dir`
+ *   (default `<repo>/.ancestry-manager-state/blob-cache`), outbox in
+ *   `<repo>/.ancestry-manager-state/blob-outbox`, cap `cache_max_bytes`.
+ *
+ * The drainer is not started here: the caller starts it once the app is up.
+ */
+export async function openConfiguredBlobStore(args: {
+  config: BlobStoreConfig | null;
+  dataRepoRoot: string;
+  logger?: BlobLogger | undefined;
+}): Promise<ConfiguredBlobStore | null> {
+  const { config, dataRepoRoot } = args;
+  if (!config) return null;
+  const describe = describeBlobStoreConfig(config);
+  if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe };
+  const stateDir = path.join(path.resolve(dataRepoRoot), '.ancestry-manager-state');
+  const cached = await createCachedBlobStore(await createBlobStore(config, { dataRepoRoot }), {
+    cacheDir: config.cache.dir ?? path.join(stateDir, 'blob-cache'),
+    outboxDir: path.join(stateDir, 'blob-outbox'),
+    maxBytes: config.cache.maxBytes,
+    logger: args.logger,
+  });
+  return { store: cached, cached, describe };
 }

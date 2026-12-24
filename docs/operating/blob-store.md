@@ -60,6 +60,17 @@ For off-site backups (Story 28.5), create a second, **read-only** token.
 
 **Cost:** today's archive (about 3.6 GB) fits R2's free tier (10 GB-month of storage, 1M write and 10M read operations a month, no egress fees). Above that, storage costs $0.015 per GB-month.
 
+## Cache and offline uploads (R2 setups)
+
+With the `s3` driver the app keeps a **local cache** and an **upload queue** (the "outbox"); the `local` driver needs neither.
+
+- **Cache:** files read from R2 are kept in `cache_dir` (default `<data repo>/.ancestry-manager-state/blob-cache/`), checked against their SHA-256 before they're kept. When it passes `cache_max_bytes` (default 10 GiB), the least recently used files are removed until it is at 90 %. Cached files keep opening while offline.
+- **Upload queue:** every new file is saved and checked in `<data repo>/.ancestry-manager-state/blob-outbox/` first, then uploaded. If R2 can't be reached it stays queued and the app retries (1 s, doubling, up to every 5 minutes), also after a restart. Queued files are never removed by the cache cleanup.
+- **The header chip** "N uploads waiting" appears while files are queued; its tooltip says whether R2 is reachable and since when files are waiting. `GET /api/health` shows the same (`blob_store.outbox`).
+- **"N uploads failed"** means R2 refused a file for good (for example, its bytes no longer match its checksum). The file is kept in `blob-outbox/failed/<sha256>` with a `.reason.txt`; nothing is deleted. Check the reason, then remove the file once you've dealt with it (re-adding the original document uploads it again).
+- **Backups while offline:** `backup:export` needs R2 to list every file, so it refuses while R2 is unreachable instead of writing an incomplete backup. Queued files are always included.
+- Both folders are inside the state folder, which git ignores. Don't delete `blob-outbox/` while it holds files: those files exist only on this machine until they're uploaded.
+
 ## Developer tests (MinIO)
 
 The S3 driver is tested against a real MinIO server, never a mock:

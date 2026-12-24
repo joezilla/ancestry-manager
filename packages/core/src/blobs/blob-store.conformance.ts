@@ -26,6 +26,8 @@ export interface ConformanceTarget {
   make(): Promise<StoreUnderTest>;
   /** Size that forces the driver's large-object path (multipart for S3). */
   largeBytes: number;
+  /** Whether `signedUrl` returns real URLs (S3, or a cache over S3). Default: driver === 's3'. */
+  signedUrls?: boolean;
 }
 
 export interface StoreUnderTest {
@@ -209,7 +211,7 @@ export function blobStoreConformance(target: ConformanceTarget): void {
       const b = bytes(2048, 5);
       await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
       const url = await store.signedUrl(sha(b), { expiresSeconds: 60, contentType: 'image/png', filename: 'Ölbild 1901.png' });
-      if (store.driver === 'local') {
+      if (!(target.signedUrls ?? store.driver === 's3')) {
         expect(url).toBeNull();
         return;
       }

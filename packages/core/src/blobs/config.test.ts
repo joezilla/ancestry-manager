@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfig, parseBlobStoreToml } from './config.js';
+import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfig, openConfiguredBlobStore, parseBlobStoreToml } from './config.js';
 import { BlobConfigError } from './errors.js';
 
 /** Story 26.2 — blob-store configuration: env vs toml, missing keys, no secrets in errors or logs. */
@@ -115,6 +115,22 @@ describe('blob store config', () => {
       expect((await createBlobStore(cfg, { dataRepoRoot: path.join(dir, 'data') })).driver).toBe('local');
       await expect(createBlobStore(cfg, { dataRepoRoot: dir })).rejects.toBeInstanceOf(BlobConfigError);
       await expect(createBlobStore(cfg)).rejects.toThrow(/data repo root/);
+    });
+
+    it('openConfiguredBlobStore: none → null; local → bare; s3 → behind the cache + outbox in the state folder (Story 26.3)', async () => {
+      const repo = path.join(dir, 'data');
+      expect(await openConfiguredBlobStore({ config: null, dataRepoRoot: repo })).toBeNull();
+      const local = await openConfiguredBlobStore({ config: loadBlobStoreConfig({ ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: path.join(dir, 'blobs') }), dataRepoRoot: repo });
+      expect(local?.store.driver).toBe('local');
+      expect(local?.cached).toBeUndefined();
+      const s3 = await openConfiguredBlobStore({ config: loadBlobStoreConfig(s3Env), dataRepoRoot: repo });
+      expect(s3?.store.driver).toBe('cached');
+      expect(s3?.cached?.remoteDriver).toBe('s3');
+      expect(s3?.describe).not.toContain(SECRET);
+      expect(await s3?.cached?.outboxStatus()).toMatchObject({ pending: 0, failed: 0 });
+      await expect(stat(path.join(repo, '.ancestry-manager-state', 'blob-outbox'))).resolves.toBeTruthy();
+      await expect(stat(path.join(repo, '.ancestry-manager-state', 'blob-cache'))).resolves.toBeTruthy();
+      await s3?.cached?.close();
     });
 
     it('creates an S3 store (SDK loaded on demand) without contacting it', async () => {

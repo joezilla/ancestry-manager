@@ -25,6 +25,7 @@ import {
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
+  blobUnavailableProblem,
   busyProblem,
   internalProblem,
   isProblemDetails,
@@ -54,7 +55,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
+import { BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -386,6 +387,11 @@ export function registerAllTools(
       if (isRepoBusyError(err)) {
         ctx.logger.warn({ tool: name, request_id: requestId, label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
         return formatToolError(busyProblem(requestId, err.waitedMs));
+      }
+      // Story 26.3 — the blob store is unreachable and the file isn't cached: retryable, not internal.
+      if (err instanceof BlobUnavailableError) {
+        ctx.logger.warn({ tool: name, request_id: requestId, err: err.message }, 'blob store unavailable');
+        return formatToolError(blobUnavailableProblem(requestId, err.message));
       }
       // Unhandled throw — surface as a 500 (not a 400 validation). The
       // dispatch path returns ProblemDetails for *expected* errors;

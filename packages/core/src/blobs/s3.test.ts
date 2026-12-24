@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
   CreateBucketCommand,
@@ -12,6 +15,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blobStoreConformance, sha } from './blob-store.conformance.js';
+import { createCachedBlobStore } from './cached.js';
 import { BlobUnavailableError } from './errors.js';
 import { blobKey } from './keys.js';
 import { createS3BlobStore, inlineDisposition } from './s3.js';
@@ -85,6 +89,47 @@ blobStoreConformance({
       store,
       cleanup: drop,
       leftovers: async () => ((await admin().send(new ListMultipartUploadsCommand({ Bucket: bucket }))).Uploads ?? []).map((u) => `multipart ${u.Key}`),
+      version: async (sha256) => {
+        const h = await admin().send(new HeadObjectCommand({ Bucket: bucket, Key: blobKey(sha256) }));
+        return `${h.ETag}:${h.LastModified?.toISOString()}`;
+      },
+      versionDelayMs: 1100,
+    };
+  },
+});
+
+// Story 26.3 — the cache + outbox around the real S3 driver.
+blobStoreConformance({
+  name: 'cached store over S3 (MinIO)',
+  skipReason: enabled ? undefined : 'set ANCESTRY_TEST_MINIO=1 (Docker running) or ANCESTRY_TEST_MINIO_ENDPOINT',
+  largeBytes: PART,
+  signedUrls: true,
+  make: async () => {
+    const { bucket, drop } = await freshBucket();
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-cached-s3-'));
+    const remote = createS3BlobStore({ endpoint, bucket, region: 'us-east-1', accessKeyId, secretAccessKey, multipartThresholdBytes: PART });
+    const store = await createCachedBlobStore(remote, { cacheDir: path.join(root, 'cache'), outboxDir: path.join(root, 'outbox'), maxBytes: 64 * 1024 * 1024 });
+    const walk = async (d: string): Promise<string[]> => {
+      const out: string[] = [];
+      for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) out.push(...(await walk(p)));
+        else out.push(p);
+      }
+      return out;
+    };
+    return {
+      store,
+      cleanup: async () => {
+        await store.close();
+        await rm(root, { recursive: true, force: true });
+        await drop();
+      },
+      leftovers: async () => [
+        ...((await admin().send(new ListMultipartUploadsCommand({ Bucket: bucket }))).Uploads ?? []).map((u) => `multipart ${u.Key}`),
+        ...(await walk(root)).filter((f) => path.basename(f).startsWith('.tmp-')),
+        ...(await walk(path.join(root, 'outbox', 'blobs'))).map((f) => `queued ${path.basename(f)}`),
+      ],
       version: async (sha256) => {
         const h = await admin().send(new HeadObjectCommand({ Bucket: bucket, Key: blobKey(sha256) }));
         return `${h.ETag}:${h.LastModified?.toISOString()}`;

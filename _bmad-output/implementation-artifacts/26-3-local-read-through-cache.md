@@ -1,6 +1,6 @@
 # Story 26.3: Local read-through cache and offline outbox
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §3 and ADR-P1 (Accepted 2026-12-23). Builds on 26.2 (BlobStore, local + S3 drivers, reviewed, commit f74c68f). -->
 
@@ -89,18 +89,18 @@ so that local mode stays usable without a network connection.
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Fault switch + cached-store skeleton** (AC 1, 8): `blobs/cached.ts` with `createCachedBlobStore`; a test-only `offlineSwitch(remote)` wrapper in `blobs/cached.test.ts`. Red: conformance over a local remote fails.
-- [ ] **T2 — Read path and fills** (AC 1): outbox/cache/remote order, verified fill via the local driver, in-flight dedupe, ranges from the local copy.
-- [ ] **T3 — Cache index and eviction** (AC 2): `cache-index.json`, debounce, rebuild, LRU to 90 %, derived files evicted with their blob, `maxBytes: 0`.
-- [ ] **T4 — Outbox-first put** (AC 3): outbox write, upload from the file, move into cache (`EXDEV` fallback), error routing.
-- [ ] **T5 — Drainer** (AC 4, 5): start/stop/close, backoff with jitter (injectable clock/timers for tests), `failed/` handling, `outboxStatus()`.
-- [ ] **T6 — list/delete/signedUrl/derived** (AC 6).
-- [ ] **T7 — Conformance + offline tests** (AC 7, 8), local always, MinIO when enabled.
-- [ ] **T8 — `openConfiguredBlobStore`** (AC 9) + exports from `blobs/index.ts`.
-- [ ] **T9 — Server wiring, health, problem type** (AC 10, 11, 12): context, index.ts start/shutdown, `routes/health.ts`, error handler, MCP wrapper, tests (integration test with a local-remote cached store via env).
-- [ ] **T10 — Web chip** (AC 13): API client function, `UploadQueueChip` component + test, mounted in `RootlineShell`.
-- [ ] **T11 — Docs and spec** (AC 14).
-- [ ] **T12 — Verify** (AC 15): full suite (`--maxWorkers=4` if the machine is loaded), typecheck, lint, MinIO run, mutation check (drop verification on fill → a test fails; drop "outbox never evicted" → a test fails).
+- [x] **T1 — Fault switch + cached-store skeleton** (AC 1, 8): `blobs/cached.ts` with `createCachedBlobStore`; a test-only `offlineSwitch(remote)` wrapper in `blobs/cached.test.ts`. Red: conformance over a local remote fails.
+- [x] **T2 — Read path and fills** (AC 1): outbox/cache/remote order, verified fill via the local driver, in-flight dedupe, ranges from the local copy.
+- [x] **T3 — Cache index and eviction** (AC 2): `cache-index.json`, debounce, rebuild, LRU to 90 %, derived files evicted with their blob, `maxBytes: 0`.
+- [x] **T4 — Outbox-first put** (AC 3): outbox write, upload from the file, move into cache (`EXDEV` fallback), error routing.
+- [x] **T5 — Drainer** (AC 4, 5): start/stop/close, backoff with jitter (injectable clock/timers for tests), `failed/` handling, `outboxStatus()`.
+- [x] **T6 — list/delete/signedUrl/derived** (AC 6).
+- [x] **T7 — Conformance + offline tests** (AC 7, 8), local always, MinIO when enabled.
+- [x] **T8 — `openConfiguredBlobStore`** (AC 9) + exports from `blobs/index.ts`.
+- [x] **T9 — Server wiring, health, problem type** (AC 10, 11, 12): context, index.ts start/shutdown, `routes/health.ts`, error handler, MCP wrapper, tests (integration test with a local-remote cached store via env).
+- [x] **T10 — Web chip** (AC 13): API client function, `UploadQueueChip` component + test, mounted in `RootlineShell`.
+- [x] **T11 — Docs and spec** (AC 14).
+- [x] **T12 — Verify** (AC 15): full suite (`--maxWorkers=4` if the machine is loaded), typecheck, lint, MinIO run, mutation check (drop verification on fill → a test fails; drop "outbox never evicted" → a test fails).
 
 ## Dev Notes
 
@@ -171,12 +171,57 @@ so that local mode stays usable without a network connection.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Owner accepted both default answers (2026-12-24): an offline export refuses; the per-attachment badge moves to 26.4.
+- Lint: `packages/server/src/context.ts` (two `import()` type annotations) and `index.ts` (an unused eslint-disable) are flagged at HEAD too; untouched lines, left as they were.
 
 ### Completion Notes List
 
+- **`CachedBlobStore`** (`blobs/cached.ts`): cache and outbox are two 26.2 local-driver folders (atomic, verified writes; no second copy of that logic). Reads go outbox → cache (size checked against the index) → verified fill from the remote; concurrent misses share one fill; non-Blob errors during a fill become `BlobUnavailableError`. Ranges are served from the local copy.
+- **Outbox-first `put`**: the blob is verified into the outbox (and a `meta/<sha>.json` with content type and queue time) before anything else, then uploaded from that file; success moves the file into the cache (rename, `EXDEV` → verified copy); `BlobUnavailableError` keeps it queued and wakes the drainer (`'stored'`); any other refusal drops the entry and rethrows. One upload per blob at a time (shared promise), so `put` and the drainer never race. Closes the 26.2 SDK-retry deferral.
+- **Drainer**: start/stop/close/drainNow; oldest first; backoff 1 s doubling to 5 min with ±20 % jitter, reset on success; a refused blob is parked in `blob-outbox/failed/<sha>` with a `.reason.txt` and logged at `error`; `stop()` waits up to 10 s for a pass. Timers are `unref()`ed.
+- **Eviction**: `cache-index.json` (`version: 1`, atomic write, debounced, written on close). The folder is the truth on start (the index only supplies access times), so a crash or corrupt index can't hide files. LRU down to 90 % of `maxBytes`, never evicting the blob about to be served; the outbox is never counted. `maxBytes: 0` = no cache.
+- **list/delete/signedUrl/derived** per AC 6; `list()` is remote ∪ outbox and throws offline, so an export refuses (test: `exportArchive` rejects with `BlobUnavailableError`).
+- **`openConfiguredBlobStore`** (`blobs/config.ts`): none → null; local → bare; s3 → cached, folders in `.ancestry-manager-state/`.
+- **Server**: `buildServerContext` reads `[blob_store]` (env over the cwd toml) before opening anything; `BlobConfigError` fails startup; `ctx.blobStore` / `ctx.blobCache`. `index.ts` starts the drainer after `listen`, closes it on a failed listen and during shutdown (bounded 15 s, after MCP close, before the index closes). `GET /api/health`. Problem `blob_unavailable` (503, `Retry-After: 30`) via `sendBusyIfBusy` (used by the error handler and route catch-alls) and the MCP tool wrapper.
+- **Web**: `api/health.ts` (type mirror) and `UploadQueueChip` in the shell header (hidden at 0 or with no store; error colour for failed; tooltip and aria-label with online state, queue time, last error). Polls 30 s, 5 s while pending.
+- **Conformance**: the suite gained a `signedUrls` target flag; it passes for the cached store over a local remote (always) and over S3 on MinIO.
+- **Verification**:
+  - Full suite (`--maxWorkers=4`): 356 files passed / 2 skipped; 2979 tests passed / 33 skipped (the MinIO suites). Typecheck exit 0. ESLint clean on the changed files apart from the pre-existing findings above.
+  - With `ANCESTRY_TEST_MINIO=1`: `packages/core/src/blobs` 88/88 (S3 driver, cached-over-S3 conformance).
+  - Mutation checks (each caught by a test): no size check on a cache hit; eviction to 100 % instead of 90 %; `list` without the outbox; no promotion into the cache; a swallowed fill integrity error; a refused entry deleted instead of parked.
+  - Real boot of the built server with an S3 config pointing at an unreachable endpoint: `/api/health` answered with the outbox status, the secret never appeared in the log, SIGTERM shut down cleanly and wrote `cache-index.json`.
+
 ### File List
+
+- `packages/core/src/blobs/cached.ts` (new)
+- `packages/core/src/blobs/cached.test.ts` (new)
+- `packages/core/src/blobs/config.ts`
+- `packages/core/src/blobs/config.test.ts`
+- `packages/core/src/blobs/index.ts`
+- `packages/core/src/blobs/types.ts`
+- `packages/core/src/blobs/blob-store.conformance.ts`
+- `packages/core/src/blobs/s3.test.ts`
+- `packages/server/src/context.ts`
+- `packages/server/src/index.ts`
+- `packages/server/src/problem-details.ts`
+- `packages/server/src/plugins/error-handler.ts`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/routes/register.ts`
+- `packages/server/src/routes/health.ts` (new)
+- `packages/server/src/routes/health.test.ts` (new)
+- `packages/web/src/api/health.ts` (new)
+- `packages/web/src/shell/UploadQueueChip.tsx` (new)
+- `packages/web/src/shell/UploadQueueChip.test.tsx` (new)
+- `packages/web/src/shell/RootlineShell.tsx`
+- `docs/design/blob-storage-spec.md`
+- `docs/operating/blob-store.md`
+- `_bmad-output/implementation-artifacts/26-3-local-read-through-cache.md`
 
 ## Change Log
 
 - 2026-12-24: Story created (ready-for-dev).
+- 2026-12-24: Implemented the cache, outbox and drainer, `openConfiguredBlobStore`, server wiring (`/api/health`, `blob_unavailable`), the header chip, docs and spec notes. Status → review.

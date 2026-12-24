@@ -5,7 +5,12 @@ import { unlinkSync } from 'node:fs';
 import path from 'node:path';
 import {
   BatchCommitBuffer,
+  type BlobStore,
+  type BlobStoreConfig,
+  type CachedBlobStore,
   IndexDatabase,
+  loadBlobStoreConfig,
+  openConfiguredBlobStore,
   indexDatabasePath,
   type KindRule,
   type AttachmentKind,
@@ -84,6 +89,14 @@ export interface ServerContext {
    * contexts that build a ctx literal — treated as "not available".
    */
   ffprobeStatus?: import('./attachments/ffprobe-availability.js').FfprobeStatus;
+  /**
+   * Story 26.3 — the configured blob store (`[blob_store]` / `ANCESTRY_BLOB_*`),
+   * or undefined when none is configured (binaries stay in git). Nothing
+   * reads or writes through it until Story 26.4.
+   */
+  blobStore?: BlobStore;
+  /** Story 26.3 — for S3: the cache + outbox around it (drainer, `outboxStatus()`). */
+  blobCache?: CachedBlobStore;
 }
 
 export interface BuildServerContextOptions {
@@ -97,6 +110,11 @@ export interface BuildServerContextOptions {
   useInMemoryIndex?: boolean;
   /** Custom now() for deterministic tests. */
   now?: () => string;
+  /**
+   * Story 26.3 — blob-store settings (test injection). Default: read from the
+   * environment and `[blob_store]` in `.ancestry-manager.toml`. `null` = none.
+   */
+  blobStoreConfig?: BlobStoreConfig | null;
 }
 
 /**
@@ -124,6 +142,10 @@ export async function buildServerContext(
   }
 
   const identity = await readIdentityFromConfig();
+  // Story 26.3 — blob-store settings. Read (and validated) before anything is
+  // opened: a BlobConfigError fails startup with its message (never secrets).
+  const blobConfig =
+    options.blobStoreConfig !== undefined ? options.blobStoreConfig : loadBlobStoreConfig(process.env, await readConfigFileText());
   const port = options.port ?? Number.parseInt(process.env.PORT ?? '3000', 10);
 
   // CRITICAL: write Pino logs to STDERR (fd 2), never stdout (fd 1).
@@ -205,6 +227,21 @@ export async function buildServerContext(
     batchCommitBuffer,
     releaseLock,
   };
+
+  // Story 26.3 — open the configured blob store (S3 behind the cache + outbox).
+  // The drainer is started by index.ts once the server listens.
+  try {
+    const configured = await openConfiguredBlobStore({ config: blobConfig, dataRepoRoot, logger });
+    if (configured) {
+      ctx.blobStore = configured.store;
+      if (configured.cached) ctx.blobCache = configured.cached;
+      logger.info({ driver: configured.store.driver }, configured.describe);
+    }
+  } catch (err) {
+    releaseLock();
+    index.close();
+    throw err;
+  }
 
   // Story 14.3 — instantiate the extraction queue + scan for pending PDFs
   // left over from a previous crash. Resume is non-fatal; the server starts
@@ -382,6 +419,15 @@ async function readIdentityFromConfig(): Promise<
   const email = await readTomlString('git_identity_email');
   if (name && email) return { name, email };
   return undefined;
+}
+
+/** Story 26.3 — the whole `.ancestry-manager.toml` text (for `[blob_store]`), or undefined. */
+async function readConfigFileText(): Promise<string | undefined> {
+  try {
+    return await readFile(path.join(process.cwd(), '.ancestry-manager.toml'), 'utf8');
+  } catch {
+    return undefined;
+  }
 }
 
 async function readTomlString(key: string): Promise<string | undefined> {

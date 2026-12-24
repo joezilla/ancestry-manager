@@ -121,6 +121,7 @@ async function main(): Promise<void> {
     // Port-bind failure (or any other listen failure) — release the
     // single-writer lock before propagating so a second bootstrap
     // attempt isn't blocked by a stale lockfile.
+    await ctx.blobCache?.close().catch(() => undefined);
     ctx.releaseLock?.();
     ctx.index.close();
     throw err;
@@ -129,6 +130,9 @@ async function main(): Promise<void> {
     { port: ctx.port, host: exposure.host, network_exposed: exposure.networkExposed },
     `http server listening on ${exposure.host}`,
   );
+
+  // Story 26.3 — upload what the outbox holds (now and whenever more is queued).
+  ctx.blobCache?.start();
 
   if (exposure.mcpStdio) {
     await attachStdioTransport(mcp);
@@ -165,6 +169,10 @@ async function main(): Promise<void> {
         ctx.logger.warn({ signal }, 'shutdown: HTTP requests still running after 30 s; continuing');
       }
       await within(mcp.close(), 5_000);
+      // Story 26.3 — stop the blob drainer (an upload in progress settles, bounded) and save the cache index.
+      if (ctx.blobCache && (await within(ctx.blobCache.close(), 15_000)) === 'timeout') {
+        ctx.logger.warn({ signal }, 'shutdown: blob uploads still running after 15 s; they resume on next start');
+      }
       // Story 7.2 P9: drain any pending chunked-commit buffers BEFORE
       // closing the index. AC2 mandates shutdown as the third
       // flush trigger. The recovery hook would catch missed ones on
