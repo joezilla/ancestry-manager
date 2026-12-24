@@ -1,0 +1,331 @@
+import { createReadStream } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newFrontmatterBase, initializeDataRepo, writeEntityFile } from '../canonical-store/write.js';
+import { git } from '../git/exec.js';
+import { gitInit } from '../git/commit.js';
+import { newPersonId, newSourceId, newRequestId } from '../ids/index.js';
+import { buildStagingBody, serializeStagingFile } from '../staging/serialize.js';
+import type { StagedWriteFrontmatter } from '../staging/types.js';
+import type { EntityFile } from '../types/frontmatter.js';
+import {
+  BUNDLE_FILE,
+  BackupError,
+  MANIFEST_FILE,
+  RestoreVerificationError,
+  blobKey,
+  exportArchive,
+  importArchive,
+  type BlobSink,
+  type BlobSource,
+} from './index.js';
+
+/**
+ * Story 26.8 — export and import round-trip on real ephemeral git repos with
+ * synthetic data (never mocked git, never real ancestors).
+ */
+
+const NOW = '2026-12-24T10:00:00.000Z';
+const ID = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+const BINARY = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3, 255, 254, 253]);
+
+async function commitAll(repo: string, message: string): Promise<void> {
+  await git(repo, ['add', '-A']);
+  await git(repo, [...ID, 'commit', '-q', '-m', message]);
+}
+
+function person(name: string): EntityFile {
+  return {
+    frontmatter: {
+      ...newFrontmatterBase({ id: newPersonId(), type: 'person', schemaVersion: 1, now: NOW, by: { kind: 'human' } }),
+      display_name: name,
+    },
+    body: '',
+  };
+}
+
+async function stagingFile(repo: string, batch: string): Promise<void> {
+  const requestId = newRequestId();
+  const fm: StagedWriteFrontmatter = {
+    request_id: requestId,
+    batch_id: batch,
+    status: 'proposed',
+    proposed_by: { kind: 'agent', model: 'test-model', version: '1', prompt_template_id: 'test' },
+    proposed_at: NOW,
+    target_entity: null,
+    operation: 'create_note',
+    payload: { hello: 'world' },
+    human_decision: null,
+    human_reasoning: null,
+    updated: NOW,
+    updated_by: { kind: 'agent', model: 'test-model', version: '1', prompt_template_id: 'test' },
+  };
+  await mkdir(path.join(repo, 'staging', batch), { recursive: true });
+  await writeFile(path.join(repo, 'staging', batch, `${requestId}.md`), serializeStagingFile(fm, buildStagingBody()), 'utf8');
+}
+
+/** A small synthetic data repo: people, a source, staging, a binary, two branches, a tag. */
+async function makeRepo(root: string): Promise<string> {
+  const repo = path.join(root, 'data');
+  await mkdir(repo);
+  await gitInit(repo);
+  await initializeDataRepo(repo);
+  for (const n of ['Ada Example', 'Bert Sample', 'Clara Testfall']) {
+    const p = person(n);
+    await writeEntityFile(repo, 'person', p.frontmatter.id, p);
+  }
+  const src: EntityFile = {
+    frontmatter: {
+      ...newFrontmatterBase({ id: newSourceId(), type: 'source', schemaVersion: 1, now: NOW, by: { kind: 'human' } }),
+      title: 'Synthetic parish register',
+    },
+    body: 'A synthetic source.',
+  };
+  await writeEntityFile(repo, 'source', src.frontmatter.id, src);
+  await writeFile(path.join(repo, 'attachments', 'img', 'scan.png'), BINARY);
+  await stagingFile(repo, 'B-1');
+  await stagingFile(repo, 'B-1');
+  await commitAll(repo, 'initial');
+  await git(repo, [...ID, 'tag', '-a', 'v1', '-m', 'first tag']);
+  // A second branch with its own commit, then back to main with one more commit.
+  await git(repo, ['checkout', '-q', '-b', 'side']);
+  const side = person('Dora Branchperson');
+  await writeEntityFile(repo, 'person', side.frontmatter.id, side);
+  await commitAll(repo, 'side branch');
+  await git(repo, ['checkout', '-q', 'main']);
+  const more = person('Emil Mainline');
+  await writeEntityFile(repo, 'person', more.frontmatter.id, more);
+  await commitAll(repo, 'main again');
+  // A remote-tracking ref that must NOT be exported.
+  await git(repo, ['update-ref', 'refs/remotes/origin/main', 'HEAD~1']);
+  await git(repo, ['remote', 'add', 'origin', 'https://user:secret-token@example.com/data.git']);
+  return repo;
+}
+
+/** A blob source/sink pair over a folder of `<sha256>` files. */
+function folderBlobs(dir: string): BlobSource & BlobSink {
+  return {
+    async *list() {
+      for (const f of await readdir(dir).catch(() => [])) yield { sha256: f, size: (await stat(path.join(dir, f))).size };
+    },
+    open: async (sha) => createReadStream(path.join(dir, sha)),
+    has: async (sha) => stat(path.join(dir, sha)).then(() => true, () => false),
+    write: async (sha, _size, data) => {
+      await mkdir(dir, { recursive: true });
+      const chunks: Buffer[] = [];
+      for await (const c of data) chunks.push(c as Buffer);
+      await writeFile(path.join(dir, sha), Buffer.concat(chunks));
+    },
+  };
+}
+
+const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+
+describe('full export and import (Story 26.8)', () => {
+  let root: string;
+  let repo: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'ancestry-backup-'));
+    repo = await makeRepo(root);
+  });
+
+  afterEach(async () => {
+    await chmod(root, 0o755).catch(() => undefined);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('round-trips refs, tree, binary bytes, counts and the index', async () => {
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+
+    expect(Object.keys(manifest.refs).sort()).toEqual(['refs/heads/main', 'refs/heads/side', 'refs/tags/v1']);
+    expect(manifest.head).toEqual({ ref: 'refs/heads/main', sha: await git(repo, ['rev-parse', 'HEAD']) });
+    expect(manifest.entity_counts.person).toBe(4); // at HEAD (main), not side's extra person
+    expect(manifest.entity_counts.source).toBe(1);
+    expect(manifest.staging_count).toBe(2);
+    expect(manifest.remotes).toEqual(['origin']);
+    expect(JSON.stringify(manifest)).not.toContain('secret-token');
+    expect(manifest.blobs).toEqual([]);
+    expect(await readdir(path.join(out, 'blobs'))).toEqual([]);
+
+    const target = path.join(root, 'restored');
+    const report = await importArchive({ exportDir: out, targetDir: target });
+
+    expect(report.refs_matched).toBe(3);
+    expect(report.index).toMatchObject({ entities: 5, errors: 0, staging_rows: 2 });
+    expect(report.remotes_to_readd).toEqual(['origin']);
+    for (const ref of ['refs/heads/main', 'refs/heads/side', 'refs/tags/v1']) {
+      expect(await git(target, ['rev-parse', ref])).toBe(await git(repo, ['rev-parse', ref]));
+    }
+    expect(await git(target, ['symbolic-ref', 'HEAD'])).toBe('refs/heads/main');
+    expect(await git(target, ['ls-tree', '-r', 'HEAD'])).toBe(await git(repo, ['ls-tree', '-r', 'HEAD']));
+    expect(await readFile(path.join(target, 'attachments', 'img', 'scan.png'))).toEqual(BINARY);
+    // No remote, no remote-tracking refs, and the restored tree is clean (state folder ignored).
+    expect(await git(target, ['remote'])).toBe('');
+    expect(await git(target, ['for-each-ref', 'refs/remotes'])).toBe('');
+    expect(await git(target, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('a detached HEAD is restored as detached', async () => {
+    await git(repo, ['checkout', '-q', '--detach', 'side']);
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+    expect(manifest.head).toEqual({ detached: await git(repo, ['rev-parse', 'side']) });
+    const target = path.join(root, 'restored');
+    await importArchive({ exportDir: out, targetDir: target });
+    expect(await git(target, ['rev-parse', 'HEAD'])).toBe(await git(repo, ['rev-parse', 'side']));
+    await expect(git(target, ['symbolic-ref', '-q', 'HEAD'])).rejects.toThrow();
+  });
+
+  it('import refuses a corrupted bundle, a bad manifest or a newer format, and creates no target', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const target = path.join(root, 'restored');
+    const bundle = path.join(out, BUNDLE_FILE);
+    const original = await readFile(bundle);
+
+    const flipped = Buffer.from(original);
+    const mid = Math.floor(flipped.length / 2);
+    flipped[mid] = (flipped[mid] ?? 0) ^ 0xff;
+    await writeFile(bundle, flipped);
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'checksum' });
+    await expect(stat(target)).rejects.toThrow();
+
+    // A broken bundle whose checksum was updated to match still fails `git bundle verify`.
+    const manifestPath0 = path.join(out, MANIFEST_FILE);
+    const savedManifest = await readFile(manifestPath0, 'utf8');
+    const truncated = original.subarray(0, Math.floor(original.length * 0.6));
+    await writeFile(bundle, truncated);
+    const m0 = JSON.parse(savedManifest) as { bundle: { sha256: string; size: number } };
+    m0.bundle = { ...m0.bundle, sha256: sha256(truncated), size: truncated.length };
+    await writeFile(manifestPath0, JSON.stringify(m0));
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'bundle_invalid' });
+    await expect(stat(target)).rejects.toThrow();
+    await writeFile(manifestPath0, savedManifest);
+    await writeFile(bundle, original);
+
+    const manifestPath = path.join(out, MANIFEST_FILE);
+    const m = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+    await writeFile(manifestPath, JSON.stringify({ ...m, format_version: 2 }));
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'bad_manifest' });
+    await writeFile(manifestPath, '{ not json');
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'bad_manifest' });
+    await expect(stat(target)).rejects.toThrow();
+  });
+
+  it('import refuses a non-empty target and accepts an empty one', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const target = path.join(root, 'restored');
+    await mkdir(target);
+    await writeFile(path.join(target, 'keep.txt'), 'x');
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'target_not_empty' });
+    expect(await readFile(path.join(target, 'keep.txt'), 'utf8')).toBe('x');
+    await rm(path.join(target, 'keep.txt'));
+    await expect(importArchive({ exportDir: out, targetDir: target })).resolves.toMatchObject({ refs_matched: 3 });
+  });
+
+  it('a content mismatch after restore fails verification and keeps the target', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const manifestPath = path.join(out, MANIFEST_FILE);
+    const m = JSON.parse(await readFile(manifestPath, 'utf8')) as { entity_counts: Record<string, number> };
+    m.entity_counts.person = 99; // the manifest claims more people than the bundle holds
+    await writeFile(manifestPath, JSON.stringify(m));
+    const target = path.join(root, 'restored');
+    const err = await importArchive({ exportDir: out, targetDir: target }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RestoreVerificationError);
+    expect((err as RestoreVerificationError).problems.join('\n')).toMatch(/person: 4 files, expected 99/);
+    expect((await stat(target)).isDirectory()).toBe(true);
+  });
+
+  it('export refuses a dirty tree unless allowed, and records it', async () => {
+    await writeFile(path.join(repo, 'people', 'stray.md'), 'uncommitted');
+    const out = path.join(root, 'export');
+    await expect(exportArchive({ repoRoot: repo, outDir: out })).rejects.toMatchObject({ code: 'dirty' });
+    await expect(stat(out)).rejects.toThrow();
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out, allowDirty: true });
+    expect(manifest.dirty_at_export).toEqual({ count: 1 });
+    expect(manifest.entity_counts.person).toBe(4); // the stray file is not exported
+  });
+
+  it('export refuses an empty repo, an existing folder and a folder inside the repo', async () => {
+    const empty = path.join(root, 'empty');
+    await mkdir(empty);
+    await gitInit(empty);
+    await expect(exportArchive({ repoRoot: empty, outDir: path.join(root, 'e1') })).rejects.toMatchObject({ code: 'no_commits' });
+
+    const busy = path.join(root, 'busy');
+    await mkdir(busy);
+    await writeFile(path.join(busy, 'x'), 'x');
+    await expect(exportArchive({ repoRoot: repo, outDir: busy })).rejects.toMatchObject({ code: 'out_exists' });
+    await expect(exportArchive({ repoRoot: repo, outDir: path.join(repo, 'exports', 'full') })).rejects.toMatchObject({ code: 'usage' });
+  });
+
+  it('a failure mid-export leaves neither the folder nor a .partial', async () => {
+    const out = path.join(root, 'export');
+    const failing: BlobSource = {
+      async *list() {
+        yield { sha256: sha256(Buffer.from('a')), size: 1 };
+      },
+      open: async () => {
+        throw new Error('blob store unreachable');
+      },
+    };
+    await expect(exportArchive({ repoRoot: repo, outDir: out, blobSource: failing })).rejects.toThrow('blob store unreachable');
+    await expect(stat(out)).rejects.toThrow();
+    await expect(stat(`${out}.partial`)).rejects.toThrow();
+  });
+
+  it('blobs round-trip through a source and a sink; corrupted or unreceivable blobs are refused', async () => {
+    const store = path.join(root, 'store');
+    await mkdir(store);
+    const a = Buffer.from('blob A bytes');
+    const b = Buffer.from('blob B, a little longer');
+    await writeFile(path.join(store, sha256(a)), a);
+    await writeFile(path.join(store, sha256(b)), b);
+
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out, blobSource: folderBlobs(store) });
+    expect(manifest.blobs.map((x) => x.sha256)).toEqual([sha256(a), sha256(b)].sort());
+    expect(await readFile(path.join(out, blobKey(sha256(a))))).toEqual(a);
+
+    // No sink: refused before anything is created.
+    const target = path.join(root, 'restored');
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'no_blob_sink' });
+    await expect(stat(target)).rejects.toThrow();
+
+    // With a sink that already has one of them.
+    const restoredStore = path.join(root, 'restored-store');
+    await mkdir(restoredStore);
+    await writeFile(path.join(restoredStore, sha256(a)), a);
+    const report = await importArchive({ exportDir: out, targetDir: target, blobSink: folderBlobs(restoredStore) });
+    expect(report.blobs).toEqual({ written: 1, already_present: 1 });
+    expect(await readFile(path.join(restoredStore, sha256(b)))).toEqual(b);
+
+    // A corrupted blob in the export is refused.
+    await writeFile(path.join(out, blobKey(sha256(b))), Buffer.from('tampered'));
+    await expect(
+      importArchive({ exportDir: out, targetDir: path.join(root, 'restored-2'), blobSink: folderBlobs(path.join(root, 's2')) }),
+    ).rejects.toMatchObject({ code: 'checksum' });
+  });
+
+  it('export refuses a blob whose bytes do not match its name', async () => {
+    const lying: BlobSource = {
+      async *list() {
+        yield { sha256: sha256(Buffer.from('claimed')), size: 7 };
+      },
+      open: async () => Readable.from([Buffer.from('actual!')]),
+    };
+    const out = path.join(root, 'export');
+    const err = await exportArchive({ repoRoot: repo, outDir: out, blobSource: lying }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BackupError);
+    expect((err as BackupError).code).toBe('checksum');
+    await expect(stat(out)).rejects.toThrow();
+  });
+});

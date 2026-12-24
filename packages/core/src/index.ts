@@ -46,6 +46,9 @@ export * from './dates/validate-date-value.js';
 
 // === Story 13.1 (Attachments Foundation) ===
 export * from './attachments/index.js';
+
+// Story 26.8 — full export and import (verified backup and restore).
+export * from './backup/index.js';
 export type {
   AttachmentRole,
   AttachmentRef,

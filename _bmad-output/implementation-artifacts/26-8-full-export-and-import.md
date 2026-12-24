@@ -1,6 +1,6 @@
 # Story 26.8: Full export and import (verified backup and restore)
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26 (v1.5 Platform; this story is v1.0 scope per SCP 2026-12-22 §3). Sprint plan S2: built first ("backup before anything risky"), 26.1 written alongside. -->
 
@@ -105,37 +105,37 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Core `backup/` module skeleton** (AC 1, 6): `packages/core/src/backup/{manifest.ts,blob-io.ts,export.ts,import.ts,index.ts}`; export from `core/src/index.ts`.
-  - [ ] `manifest.ts`: the `ExportManifest` type, `FORMAT`, `FORMAT_VERSION = 1`, `parseManifest(json)` validation (hand-written guard; no new dependency), and `blobKey(sha256)` → `blobs/<aa>/<bb>/<sha256>`.
-  - [ ] `blob-io.ts`: `BlobSource` and `BlobSink`, plus `sha256File(path)` and `sha256Stream`, streamed (the bundle is about 2.8 GB; never `readFile` it).
-- [ ] **T2 — Export** (AC 1, 2):
-  - [ ] Preconditions: commits exist, not shallow (`git rev-parse --is-shallow-repository`), clean (`git status --porcelain=v1 -z`, bounded listing), `outDir` free, free space (`statfs`; pack size from `git count-objects -v`, `size-pack` in KiB).
-  - [ ] Bundle: `git bundle create <partial>/repo.bundle --branches --tags HEAD`.
-  - [ ] Refs: `git for-each-ref refs/heads refs/tags`. HEAD: `git symbolic-ref -q HEAD`, or `rev-parse HEAD` when detached.
-  - [ ] Counts: `git ls-tree -r --name-only -z HEAD`, `.md` files per `ENTITY_DIRECTORIES` prefix (recursive), plus `staging/`.
-  - [ ] Blobs: copy and verify from the source.
-  - [ ] Write the manifest last, then rename; remove the partial directory on error.
-  - [ ] All git calls go through core's `git()` helper (direct git outside core is forbidden; project-context lines 173–175).
-- [ ] **T3 — Import** (AC 3, 4, 5):
-  - [ ] Verify everything first (manifest, sha256 checks, `git bundle verify <bundle>`, run from any cwd).
-  - [ ] Restore:
+- [x] **T1 — Core `backup/` module skeleton** (AC 1, 6): `packages/core/src/backup/{manifest.ts,blob-io.ts,export.ts,import.ts,index.ts}`; export from `core/src/index.ts`.
+  - [x] `manifest.ts`: the `ExportManifest` type, `FORMAT`, `FORMAT_VERSION = 1`, `parseManifest(json)` validation (hand-written guard; no new dependency), and `blobKey(sha256)` → `blobs/<aa>/<bb>/<sha256>`.
+  - [x] `blob-io.ts`: `BlobSource` and `BlobSink`, plus `sha256File(path)` and `sha256Stream`, streamed (the bundle is about 2.8 GB; never `readFile` it).
+- [x] **T2 — Export** (AC 1, 2):
+  - [x] Preconditions: commits exist, not shallow (`git rev-parse --is-shallow-repository`), clean (`git status --porcelain=v1 -z`, bounded listing), `outDir` free, free space (`statfs`; pack size from `git count-objects -v`, `size-pack` in KiB).
+  - [x] Bundle: `git bundle create <partial>/repo.bundle --branches --tags HEAD`.
+  - [x] Refs: `git for-each-ref refs/heads refs/tags`. HEAD: `git symbolic-ref -q HEAD`, or `rev-parse HEAD` when detached.
+  - [x] Counts: `git ls-tree -r --name-only -z HEAD`, `.md` files per `ENTITY_DIRECTORIES` prefix (recursive), plus `staging/`.
+  - [x] Blobs: copy and verify from the source.
+  - [x] Write the manifest last, then rename; remove the partial directory on error.
+  - [x] All git calls go through core's `git()` helper (direct git outside core is forbidden; project-context lines 173–175).
+- [x] **T3 — Import** (AC 3, 4, 5):
+  - [x] Verify everything first (manifest, sha256 checks, `git bundle verify <bundle>`, run from any cwd).
+  - [x] Restore:
     - `git init <target>`, then `git fetch <bundle> 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'`. Use `--update-head-ok` if needed; `init.defaultBranch` must not matter.
     - Then `git checkout`, or `symbolic-ref` plus `reset`, onto `manifest.head`.
     - Assert every ref equals `manifest.refs` exactly, with no extras.
-  - [ ] Blobs go to the sink.
-  - [ ] Verify the restore: recount, index build (open `IndexDatabase` at `indexDatabasePath(target)`, run `rebuildIndex` and the staging `rebuild`, close), `git fsck --connectivity-only`.
-  - [ ] Cleanup rules from AC 4 and 5.
-- [ ] **T4 — CLI** (AC 7): `scripts/backup/export.ts` and `scripts/backup/import.ts`, plus the `backup:export` / `backup:import` package scripts.
-  - [ ] Write to stdout/stderr with `process.stdout.write` / `process.stderr.write`, like the perf CLIs (no `console.log`).
-  - [ ] Refuse an import target that resolves (realpath) to the source repo, or to a path inside it.
-- [ ] **T5 — Tests** (AC 8): `packages/core/src/backup/backup.test.ts` with real tmpdir git repos and synthetic fixtures. Add a CLI argument test in `scripts/backup/cli.test.ts` (target-inside-source refusal, unknown flags).
-- [ ] **T6 — Real-data rehearsal** (AC 9):
-  - [ ] Snapshot the real repo's `git status --porcelain`, `for-each-ref` and HEAD before and after.
-  - [ ] Use scratch directories under the session scratchpad. Check free space first: the export plus the restore need about 6 GB.
-  - [ ] Write the rehearsal report, run the privacy grep, delete the scratch copies.
-- [ ] **T7 — Docs and verify** (AC 10):
-  - [ ] A short `docs/operating/backup-restore-procedure.md` (create the folder): the commands, what is and isn't in an export (secrets, derived state, remotes), and how to re-add a remote. Epic 10.3 extends this file.
-  - [ ] Full suite, typecheck, lint.
+  - [x] Blobs go to the sink.
+  - [x] Verify the restore: recount, index build (open `IndexDatabase` at `indexDatabasePath(target)`, run `rebuildIndex` and the staging `rebuild`, close), `git fsck --connectivity-only`.
+  - [x] Cleanup rules from AC 4 and 5.
+- [x] **T4 — CLI** (AC 7): `scripts/backup/export.ts` and `scripts/backup/import.ts`, plus the `backup:export` / `backup:import` package scripts.
+  - [x] Write to stdout/stderr with `process.stdout.write` / `process.stderr.write`, like the perf CLIs (no `console.log`).
+  - [x] Refuse an import target that resolves (realpath) to the source repo, or to a path inside it.
+- [x] **T5 — Tests** (AC 8): `packages/core/src/backup/backup.test.ts` with real tmpdir git repos and synthetic fixtures. Add a CLI argument test in `scripts/backup/cli.test.ts` (target-inside-source refusal, unknown flags).
+- [x] **T6 — Real-data rehearsal** (AC 9):
+  - [x] Snapshot the real repo's `git status --porcelain`, `for-each-ref` and HEAD before and after.
+  - [x] Use scratch directories under the session scratchpad. Check free space first: the export plus the restore need about 6 GB.
+  - [x] Write the rehearsal report, run the privacy grep, delete the scratch copies.
+- [x] **T7 — Docs and verify** (AC 10):
+  - [x] A short `docs/operating/backup-restore-procedure.md` (create the folder): the commands, what is and isn't in an export (secrets, derived state, remotes), and how to re-add a remote. Epic 10.3 extends this file.
+  - [x] Full suite, typecheck, lint.
 
 ## Dev Notes
 
@@ -196,10 +196,68 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-24).
+- **Core** (`packages/core/src/backup/`):
+  - `exportArchive` and `importArchive`, plus `verifyExport`, the manifest with a hand-written validator, `BlobSource`/`BlobSink`, streamed sha256, and repo facts (counts at a revision, dirty paths, free space, bundle heads).
+  - All git calls go through core's `git()` helper.
+- **Deviations and findings during implementation:**
+  - **`git bundle verify` does not check the pack data.** A truncated bundle whose checksum had been updated to match passed it. Pack integrity is checked by the restore's `git fetch` (index-pack verifies every object): a failure there is reported as `bundle_invalid` and the target is removed. The sha256 in the manifest still catches any corruption that happens after export. A test covers this path.
+  - **Manifest refs come from `git bundle list-heads`**, which is what the bundle actually holds, not a separate `for-each-ref`, so a commit landing during the export can't make the manifest disagree with the bundle. The HEAD branch's SHA is taken from the bundle too.
+  - **Import writes `.ancestry-manager-state/.gitignore`**, the same content the server writes. Without it the restored tree shows the state folder as untracked, and a later export of the restored repo would be refused as dirty.
+  - **Export also refuses an `--out` inside the repo being exported** (`usage`). Such an export would make the tree dirty and include itself.
+  - **The CLI guard reuses `scripts/perf/safety.ts`** (`resolvePath`, `overlaps`, `protectedRepoPaths`) instead of moving `expandHome`. It refuses targets that are, contain or sit inside any configured data repo.
+- **Tests:**
+  - `backup.test.ts`, 10 tests on real ephemeral git repos with synthetic data:
+    - a round trip of refs, tree, binary bytes, counts, index, no remote and a clean tree;
+    - a detached HEAD;
+    - a corrupted bundle, a broken bundle with a matching checksum, a newer format and invalid JSON, each refused with no target created;
+    - a non-empty target refused and an empty one accepted;
+    - a count mismatch, where the target is kept;
+    - a dirty tree, refused and then accepted with `allowDirty`;
+    - an empty repo, an existing folder and a folder inside the repo;
+    - no `.partial` left after a failure;
+    - blob round trip, skipping blobs already present, no sink, a corrupted blob;
+    - a blob whose bytes don't match its name.
+  - `scripts/backup/cli.test.ts`, 3 tests: flag parsing, and the target guard against the env setting and the toml config.
+- **Real-data rehearsal (AC 9)**, reported in `backup/26-8-rehearsal-2026-12-24.md`:
+  - **Export: 17.3 s, 2.99 GB bundle.**
+  - **Import and verify: 39.1 s.** 3 of 3 refs, every count matched, index 14,139 entities with 0 errors, fsck ok.
+  - Independent checks: identical refs and HEAD tree, a sample binary identical with `cmp`, a clean restored tree.
+  - The real repo was unchanged. The scratch copies were deleted. The privacy grep is clean.
+  - Peak memory of the process tree was 3.3 GB on export and 2.9 GB on import, mostly git mapping its packs.
+- **AC 10:** full suite 2902 passed / 3 skipped; `pnpm -r typecheck` exit 0; ESLint clean on the new files; no server, API or schema change.
+- **Docs:** `docs/operating/backup-restore-procedure.md` (new).
 
 ### File List
+
+New:
+- `packages/core/src/backup/manifest.ts`
+- `packages/core/src/backup/blob-io.ts`
+- `packages/core/src/backup/repo-facts.ts`
+- `packages/core/src/backup/export.ts`
+- `packages/core/src/backup/import.ts`
+- `packages/core/src/backup/index.ts`
+- `packages/core/src/backup/backup.test.ts`
+- `scripts/backup/cli.ts`
+- `scripts/backup/export.ts`
+- `scripts/backup/import.ts`
+- `scripts/backup/cli.test.ts`
+- `docs/operating/backup-restore-procedure.md`
+- `_bmad-output/implementation-artifacts/backup/26-8-rehearsal-2026-12-24.md`
+
+Modified:
+- `packages/core/src/index.ts` (exports `backup/`)
+- `scripts/package.json` (`backup:export`, `backup:import`)
+- `_bmad-output/implementation-artifacts/26-8-full-export-and-import.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-24: Story created.
+- 2026-12-24: Implemented the full export and import (core and CLI) with tests and a real-data rehearsal (pass). Status → review.
