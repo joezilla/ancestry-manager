@@ -12,6 +12,7 @@
 //   - AI-provenance validation (provenance/validate.ts)
 //   - OperationRegistry (operations/registry.ts)
 
+import { spawnSync } from 'node:child_process';
 import { buildApp } from './app.js';
 import { buildServerContext } from './context.js';
 import { buildMcpServer } from './mcp.js';
@@ -40,6 +41,19 @@ export function resolveGitPerformance(
 }
 const DEFAULT_GIT_PERFORMANCE = false;
 
+/** git >= 2.36 with the built-in fsmonitor daemon available. */
+export async function fsmonitorUsable(cwd: string): Promise<boolean> {
+  const { git } = await import('@ancestry-manager/core');
+  try {
+    const m = /git version (\d+)\.(\d+)/.exec(await git(cwd, ['version']));
+    if (!m || Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 36)) return false;
+    const status = await git(cwd, ['fsmonitor--daemon', 'status']).catch((e: Error) => e.message);
+    return !/not supported|unsupported|unknown/i.test(status);
+  } catch {
+    return false;
+  }
+}
+
 // Re-export the public surface so downstream packages (and tests) can import
 // from `@ancestry-manager/server` without deep paths.
 export { buildApp } from './app.js';
@@ -55,8 +69,30 @@ async function main(): Promise<void> {
   // Story 25.3 — git speed settings, per command (the data repo's config is
   // never changed). ANCESTRY_GIT_FSMONITOR=1|0 overrides the default.
   const gitPerf = resolveGitPerformance(process.env.ANCESTRY_GIT_FSMONITOR, process.platform);
+  if (gitPerf.fsmonitor && !(await fsmonitorUsable(ctx.dataRepoRoot))) {
+    // 25.3 review: on git < 2.36 `core.fsmonitor=true` would run `true` as a
+    // hook that reports "nothing changed" — never enable it there.
+    ctx.logger.warn({}, 'git fsmonitor requested but unavailable (needs git >= 2.36 with the built-in daemon); leaving it off');
+    gitPerf.fsmonitor = false;
+  }
   const { configureGitPerformance } = await import('@ancestry-manager/core');
   configureGitPerformance(gitPerf);
+  if (gitPerf.fsmonitor) {
+    // 25.3 review: stop the daemon on every exit path, not only SIGINT/SIGTERM.
+    const stopDaemon = (): void => {
+      try {
+        spawnSync('git', ['fsmonitor--daemon', 'stop'], { cwd: ctx.dataRepoRoot, timeout: 3000, stdio: 'ignore' });
+      } catch {
+        // best effort
+      }
+    };
+    process.once('exit', stopDaemon);
+    process.once('uncaughtException', (err) => {
+      ctx.logger.error({ err }, 'uncaught exception');
+      stopDaemon();
+      process.exit(1);
+    });
+  }
   ctx.logger.info({ git_fsmonitor: gitPerf.fsmonitor, git_untracked_cache: gitPerf.untrackedCache }, 'git performance settings');
   // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
   let exposure;

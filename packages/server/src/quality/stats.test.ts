@@ -96,6 +96,49 @@ describe('incremental activity stats (Story 25.3)', () => {
     expect(events.filter((e) => e.kind === 'span' && e.name.startsWith('git.'))).toHaveLength(0);
   });
 
+  it('notices commits that never notified the listener (chunk flushes, bulk commits)', async () => {
+    await commit(false);
+    const live = ctxFor();
+    await getActivity(live);
+    await commit(true); // no markCommitted()
+    const after = await getActivity(live);
+    expect(after.total_commits).toBe(2);
+    expect(after).toEqual(await getActivity(ctxFor()));
+  });
+
+  it('concurrent callers share one refresh', async () => {
+    await commit(false);
+    const live = ctxFor();
+    await getActivity(live);
+    for (let i = 0; i < 3; i++) await commit(true);
+    markCommitted();
+    setPerfEnabledForTests(true);
+    const events: PerfEvent[] = [];
+    const off = onPerf((e) => events.push(e));
+    const [a, b, c] = await Promise.all([getActivity(live), getActivity(live), getActivity(live)]);
+    off();
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+    expect(events.filter((e) => e.kind === 'span' && e.name === 'git.merge-base')).toHaveLength(1);
+  });
+
+  it('a transient git failure keeps the previous summary instead of caching zero commits', async () => {
+    await commit(false);
+    await commit(true);
+    const live = ctxFor();
+    const before = await getActivity(live);
+    markCommitted();
+    const { rename } = await import('node:fs/promises');
+    await rename(path.join(repo, '.git'), path.join(repo, '.git-hidden'));
+    try {
+      const during = await getActivity(live);
+      expect(during).toBe(before);
+      expect(during.total_commits).toBe(2);
+    } finally {
+      await rename(path.join(repo, '.git-hidden'), path.join(repo, '.git'));
+    }
+  });
+
   it('returns empty stats for a repo with no commits', async () => {
     const stats = await getActivity(ctxFor());
     expect(stats.total_commits).toBe(0);

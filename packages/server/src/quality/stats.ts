@@ -53,6 +53,10 @@ interface State {
   activityLog?: ActivityLog;
   /** Set by the commit listener: the cached summary is out of date. */
   activityStale?: boolean;
+  /** When HEAD was last confirmed unchanged (for commits that don't notify). */
+  activityCheckedAt?: number;
+  /** One refresh at a time per state, shared by concurrent callers. */
+  activityRefresh?: Promise<ActivityStats>;
   storage?: Cached<StorageStats>;
   unsubscribe?: () => void;
 }
@@ -185,27 +189,69 @@ export function setStatsStaleReuseMsForTests(ms: number | undefined): void {
 export async function getActivity(ctx: ServerContext): Promise<ActivityStats> {
   const st = stateFor(ctx);
   if (st.activity) {
-    const age = Date.now() - st.activity.at;
-    if (!st.activityStale && age < TTL_MS) return st.activity.value;
-    if (st.activityStale && age < STALE_REUSE_MS) return st.activity.value;
+    const age = Date.now() - Math.max(st.activity.at, st.activityCheckedAt ?? 0);
+    // A summary computed (or confirmed) moments ago is served as is.
+    if (age < STALE_REUSE_MS) return st.activity.value;
+    if (!st.activityStale && Date.now() - st.activity.at < TTL_MS && st.activityLog) {
+      // 25.3 review: chunk flushes and bulk commits don't notify the commit
+      // listener — a cheap HEAD check (at most every STALE_REUSE_MS) catches them.
+      const head = await git(ctx.dataRepoRoot, ['rev-parse', 'HEAD']).then((h) => h.trim(), () => null);
+      if (head !== null && head === st.activityLog.head) {
+        st.activityCheckedAt = Date.now();
+        return st.activity.value;
+      }
+    }
   }
+  // 25.3 review: concurrent callers share one refresh, so an older result
+  // can never overwrite a newer one.
+  st.activityRefresh ??= refreshActivity(ctx, st).finally(() => {
+    delete st.activityRefresh;
+  });
+  return st.activityRefresh;
+}
+
+async function refreshActivity(ctx: ServerContext, st: State): Promise<ActivityStats> {
   st.activityStale = false;
   const now = ctx.now();
   const sinceMs = new Date(now).getTime() - 365 * 24 * 3600 * 1000;
   const since = new Date(sinceMs).toISOString();
-  let log: ActivityLog = { head: '', entries: [], total: 0, first: null };
+  // A full read when the TTL has run out keeps the first-commit date (and
+  // everything else) honest even if incremental reads missed something.
+  const ttlExpired = !st.activity || Date.now() - st.activity.at >= TTL_MS;
+  let log: ActivityLog;
   try {
     const head = (await git(ctx.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
-    log = (st.activityLog && (await readNewCommits(ctx, st.activityLog, head))) || (await readFullLog(ctx, head, since));
-    // Keep only the last year (the full read's --since does the same).
-    log = { ...log, entries: log.entries.filter((e) => new Date(e.date).getTime() >= sinceMs) };
+    let next: ActivityLog | null = null;
+    if (st.activityLog && !ttlExpired) {
+      // Any failure of the incremental read falls back to a full read.
+      next = await readNewCommits(ctx, st.activityLog, head).catch(() => null);
+    }
+    next ??= await readFullLog(ctx, head, since);
+    // Keep only the last year (the full read's --since does the same); keep
+    // entries whose date doesn't parse rather than silently dropping them.
+    log = {
+      ...next,
+      entries: next.entries.filter((e) => {
+        const t = new Date(e.date).getTime();
+        return Number.isNaN(t) || t >= sinceMs;
+      }),
+    };
     st.activityLog = log;
   } catch {
+    if (st.activity && st.activityLog) {
+      // 25.3 review: a transient git failure keeps the previous summary (and
+      // retries soon) instead of caching zero commits for the TTL.
+      st.activityStale = true;
+      st.activityCheckedAt = Date.now();
+      return st.activity.value;
+    }
     // No commits yet.
     delete st.activityLog;
+    log = { head: '', entries: [], total: 0, first: null };
   }
   const value: ActivityStats = { ...summariseLog(log.entries, now), total_commits: log.total, first_commit: log.first };
   st.activity = { at: Date.now(), value };
+  delete st.activityCheckedAt;
   return value;
 }
 

@@ -130,6 +130,9 @@ export interface AttachmentTextRow {
 /** Allowed top-level directories for `tx.writeFile`. */
 const ALLOWED_WRITE_FILE_ROOTS = ['reports', 'attachments', 'staging', 'exports', 'translations'];
 
+/** Story 25.3 — how many of a transaction's file writes run at once. */
+export const TX_WRITE_CONCURRENCY = Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) > 0 ? Number(process.env.ANCESTRY_TX_WRITE_CONCURRENCY) : 16;
+
 export interface WithTransactionOptions {
   /** Required: the data repo root path. */
   dataRepoRoot: string;
@@ -396,7 +399,12 @@ async function runTransaction<T>(
   // earlier one's changes).
   const writtenPaths: string[] = [];
   type FsOp = { abs: string; run: () => Promise<unknown> };
-  const lastOp = new Map<string, FsOp>();
+  // 25.3 review: on case-insensitive file systems (macOS, Windows) two
+  // spellings of one file must collapse to one op, never run concurrently.
+  const foldCase = process.platform === 'darwin' || process.platform === 'win32';
+  const opKey = (abs: string): string => (foldCase ? abs.normalize('NFC').toLowerCase() : abs.normalize('NFC'));
+  const ops = new Map<string, FsOp>();
+  const lastOp = { set: (abs: string, op: FsOp): void => void ops.set(opKey(abs), op) };
   for (const w of writes) {
     const abs = entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id);
     lastOp.set(abs, { abs, run: () => writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file) });
@@ -420,8 +428,9 @@ async function runTransaction<T>(
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
   }
   try {
-    const ops = [...lastOp.values()];
-    await mapLimit(ops, 16, async (op) => {
+    // mapLimit stops on the first error and waits for in-flight writes, so
+    // the rollback below never races with a write that is still running.
+    await mapLimit([...ops.values()], TX_WRITE_CONCURRENCY, async (op) => {
       await op.run();
       writtenPaths.push(op.abs);
     });

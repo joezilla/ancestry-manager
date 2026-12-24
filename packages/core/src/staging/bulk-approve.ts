@@ -1,7 +1,7 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
 import { committablePaths, gitAdd } from '../git/commit.js';
-import { countEvent } from '../perf/index.js';
+import { countEvent, timeSpan } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
@@ -363,13 +363,15 @@ async function processChunkLocked(
   // load is retried there so the item fails with the same error as before.
   type Prefetched = Awaited<ReturnType<typeof loadStagingFile>>;
   const prefetched = new Map<string, Prefetched>();
-  await mapLimit(chunkClassifications, 16, async (c) => {
-    try {
-      prefetched.set(c.stagedRequestId, await loadStagingFile(opts.index, opts.dataRepoRoot, c.stagedRequestId));
-    } catch {
-      // not prefetched — the loop loads it again and reports the error
-    }
-  });
+  await timeSpan('bulk.prefetch', () =>
+    mapLimit(chunkClassifications, 16, async (c) => {
+      try {
+        prefetched.set(c.stagedRequestId, await loadStagingFile(opts.index, opts.dataRepoRoot, c.stagedRequestId));
+      } catch {
+        // not prefetched — the loop loads it again and reports the error
+      }
+    }),
+  );
 
   const chunkTransactionRequestId = newRequestId();
   const txResult = await withTransaction<{

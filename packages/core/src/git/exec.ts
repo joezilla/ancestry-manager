@@ -6,20 +6,10 @@ import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 const execFileAsync = promisify(execFile);
 
 /**
- * Run a git command as a child process.
- *
- * Shells out to standard `git` only — no custom transports, no LFS, no
- * submodules (NFR28). The execFile (vs exec) variant avoids shell interpolation
- * vulnerabilities; arguments are passed as a list.
- *
- * @param cwd  Working directory (the data repo root).
- * @param args Git CLI arguments, e.g. ['add', '--all'].
- * @returns The stdout string (with trailing newline trimmed).
- * @throws Error with stderr appended if git exits non-zero.
- */
-/**
  * Story 25.3 — optional per-command git settings for speed. Applied with
- * `-c` on every call, so the data repo's own `.git/config` is never changed.
+ * `-c` on every call, so the data repo's `.git/config` is never changed.
+ * (`core.untrackedCache` does store a cache extension inside `.git/index`;
+ * git manages it and drops it again when the setting is off.)
  */
 let perfConfigArgs: string[] = [];
 
@@ -41,6 +31,18 @@ export function gitPerformanceArgs(): readonly string[] {
   return perfConfigArgs;
 }
 
+/**
+ * Run a git command as a child process.
+ *
+ * Shells out to standard `git` only — no custom transports, no LFS, no
+ * submodules (NFR28). The execFile (vs exec) variant avoids shell interpolation
+ * vulnerabilities; arguments are passed as a list.
+ *
+ * @param cwd  Working directory (the data repo root).
+ * @param args Git CLI arguments, e.g. ['add', '--all'].
+ * @returns The stdout string (with trailing newline trimmed).
+ * @throws Error with stderr appended if git exits non-zero.
+ */
 export async function git(cwd: string, args: string[], opts: { input?: string } = {}): Promise<string> {
   if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
   // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).

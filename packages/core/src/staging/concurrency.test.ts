@@ -226,9 +226,40 @@ describe('concurrent writers (Story 25.2)', () => {
       },
     );
     expect(r.ok).toBe(true);
-    const shown = await git(dataRoot, ['show', `HEAD:${r.writtenPaths?.find((p) => p.includes(id))}`]);
+    const rel = r.writtenPaths?.find((p) => p.includes(id)) ?? '';
+    const shown = await git(dataRoot, ['show', `HEAD:${rel}`]);
     expect(shown).toContain('Third');
+    // …and on disk.
+    expect(await readFile(path.join(dataRoot, rel), 'utf8')).toContain('Third');
     expect((await filesInCommit('HEAD')).length).toBe(41);
+  });
+
+  it('a write that fails mid-pool rolls back cleanly: no stray files, nothing staged (25.3 review)', async () => {
+    // Block one target path with a directory so its write fails (EISDIR)
+    // while dozens of other writes are in flight.
+    await mkdir(path.join(dataRoot, 'reports', 'blocked.md'), { recursive: true });
+    const ids = Array.from({ length: 40 }, () => newPersonId());
+    const r = await withTransaction(
+      {
+        dataRepoRoot: dataRoot,
+        index: idx,
+        validator,
+        identity: ID,
+        now: () => NOW,
+        meta: { operation: 'create_person', scope: 'person', summary: 'fails', requestId: newRequestId(), provenance: { kind: 'human' } },
+      },
+      (tx) => {
+        for (let i = 0; i < 20; i++) tx.writeEntity('person', personFile(ids[i] as string, `Before ${i}`));
+        tx.writeFile('reports/blocked.md', 'cannot be written\n');
+        for (let i = 20; i < 40; i++) tx.writeEntity('person', personFile(ids[i] as string, `After ${i}`));
+      },
+    );
+    expect(r.ok).toBe(false);
+    // Wait a moment: nothing may still be landing after the call returned.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const status = await git(dataRoot, ['status', '--porcelain', '--untracked-files=all']);
+    for (const id of ids) expect(status).not.toContain(id);
+    expect(status.trim()).toBe('');
   });
 
   it('concurrent file writes: a write followed by a delete of the same entity ends deleted (Story 25.3)', async () => {

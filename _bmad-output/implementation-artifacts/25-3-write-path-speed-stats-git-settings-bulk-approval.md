@@ -1,6 +1,6 @@
 # Story 25.3: Write-path speed: bulk approval, batch commits, stats
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 (rescoped 2026-12-23). Sprint plan S1. -->
 
@@ -48,6 +48,7 @@ From `_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T23-00-44-
 5. **The stats page updates its history incrementally.**
    - `getActivity` keeps its parsed log entries, the HEAD they cover, the total commit count and the first-commit date.
    - After a commit it marks itself stale (instead of discarding everything). The next call reads only the new commits (`git log <last-head>..HEAD`), adds them, drops entries older than one year, and recomputes the summary in memory.
+   - **Amended 2026-12-23 (code review decision 1):** a summary computed less than 5 s ago may be served after a commit, so the activity summary may lag a commit by up to 5 s.
    - It falls back to a full read when the old HEAD is not an ancestor of the new one (history rewrite), or when there is no cache.
    - The result is identical to a full recompute. Test: incremental and full give the same `ActivityStats` after a series of commits, including a rewrite fallback.
    - Target: `/api/stats` p95 during S1 ≤ 50 ms (from ~300 ms), and `git.log` calls in S1 ≤ 10 % of today's count (or each call < 15 ms).
@@ -80,6 +81,28 @@ From `_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T23-00-44-
   - [x] Fresh sandbox; baseline with the chosen default and once with the opposite fsmonitor setting; keep the main report; write Findings and Recommendation; delete the sandbox.
 - [x] **T6 — Verify** (AC 6)
   - [x] Full suite, typecheck, lint on touched files.
+
+### Review Findings
+
+<!-- Code review 2026-12-23 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 2 decision-needed, 14 patch, 0 defer, 6 dismissed. -->
+
+- [x] [Review][Decision] The 5 s stats reuse departs from AC 5 — **resolved 2026-12-23: option (a).** Keep it and amend AC 5: the activity summary may lag a commit by up to 5 s. Becomes part of the report/record patch.
+- [x] [Review][Decision] The AC 3 target is narrowly missed — **resolved 2026-12-23: option (a).** Accept the miss and add follow-up Story 25.6 (prefetch target entities before the `apply` loop; bulk approval ≤ 3 s).
+- [x] [Review][Patch] Add Story 25.6 to epics.md and sprint-status (bulk approval ≤ 3 s: prefetch target entities) [epics.md, sprint-status.yaml]
+- [x] [Review][Patch] When one parallel write fails, the rest keep writing after the rollback ran and the lock was released. Fix: `mapLimit` stops taking new items after the first error and waits for in-flight work before rethrowing; add a test (a write fails mid-pool → no stray files after rollback) [util/map-limit.ts, with-transaction.ts]
+- [x] [Review][Patch] The AC 1 test checks the commit but not the file on disk; add the on-disk assertion [staging/concurrency.test.ts]
+- [x] [Review][Patch] `ANCESTRY_GIT_FSMONITOR=1` on git < 2.36 runs `true` as the fsmonitor hook (could hide changes). Fix: check `git version` ≥ 2.36 and daemon support at startup, otherwise force it off and warn. Also correct the comment: `core.untrackedCache` does write an index extension [server/index.ts, core/git/exec.ts]
+- [x] [Review][Patch] The fsmonitor daemon is stopped only on SIGINT/SIGTERM. Fix: also stop it on `exit` and `uncaughtException` (synchronous, best effort) [server/index.ts]
+- [x] [Review][Patch] Stats miss commits that don't notify (chunk flush, bulk commits) for up to the TTL. Fix: once the reuse window has passed, a read cheaply compares `HEAD` with the cached head and refreshes if it moved [quality/stats.ts]
+- [x] [Review][Patch] Concurrent `getActivity` calls can finish out of order and store older stats. Fix: share one in-flight refresh per state [quality/stats.ts]
+- [x] [Review][Patch] A failed range read (or any git error) caches zero stats for the TTL. Fix: an incremental failure falls back to a full read; a total failure keeps the previous value [quality/stats.ts]
+- [x] [Review][Patch] `first_commit` is never recomputed while the cache lives (a merge of unrelated history). Fix: a full read when the TTL expires [quality/stats.ts]
+- [x] [Review][Patch] Entries with an unparseable date are dropped by the 1-year filter (they were kept before). Fix: keep them [quality/stats.ts]
+- [x] [Review][Patch] Last op per path is keyed on the exact string; two spellings of one file (case or Unicode form on macOS/Windows) run concurrently. Fix: fold the dedupe key (NFC + lowercase) on case-insensitive platforms [with-transaction.ts]
+- [x] [Review][Patch] The JSDoc of `git()` ended up on the new perf settings block [core/git/exec.ts]
+- [x] [Review][Patch] The new prefetch has no span, so ~370 ms per chunk is unattributed. Fix: a `bulk.prefetch` span [bulk-approve.ts, bulk-reject.ts]
+- [x] [Review][Patch] S1 loop-delay p99 fails NFR30 (58 ms, vs 45 ms in 25.2); concurrent write bursts are suspected. Fix: measure concurrency 8 vs 16 and keep the better setting, or report the miss as an AC 6 failure, not a "watch item" [with-transaction.ts, report]
+- [x] [Review][Patch] Report and record corrections: AC 4 p95 and means for the cache on and off from the kept comparison runs, with the histogram-resolution caveat (123 vs 134 ms is within one bucket); state the S1 loop-delay failure plainly; the "four runs" claim names only the runs that were kept; record the AC 5 deviation per the decision [perf/25-3-after-*.md, story record]
 
 ## Dev Notes
 
@@ -124,16 +147,13 @@ Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (work
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
-- **Results** (`perf/25-3-after-2026-12-23T23-15-13-964Z.*`, final defaults; the fsmonitor on/off comparison runs were kept in the scratchpad only):
-  - **AC 3, bulk approval 200 items (S1): 4.1 s** (from 11.0 s / 8.7 s). **Target ≤ 4 s missed by 0.11 s (~3 %)**; stretch ≤ 3 s not met. Chunk lock hold p50 1.06 s (target ≤ 1 s, **missed by ~6 %**). The remaining dominant phase is the sequential `apply` loop (each item awaits its target entity read). Recommended follow-up: prefetch target entities.
-  - **AC 4:** measured both ways; default off; documented.
-  - **AC 5:** stats incremental and equal to a full recompute (tested, including the rewrite fallback). `git log` calls in S1: 1 (from 112): met. **`/api/stats` p95 during S1: 82 ms against a target of ≤ 50 ms: missed.** The remainder is general read slowdown under write load: the quality page, which uses no git, has p95 107 ms in the same run.
-  - **AC 6:** S2 8.8 s (from 15.9 s) with 0 conflicts, rollbacks, timeouts and errors; `uncommitted_after` 0. Reads within NFR30. **S1 loop-delay p99 58 ms in the final run** (45–58 ms across four runs; the 50 ms NFR30 line): watch item, see the report.
-- **Tests:** full suite **2871 passed / 3 skipped**; typecheck exit 0; ESLint clean on touched files (one existing warning in `server/src/index.ts`). New tests:
-  - `util/map-limit.test.ts`;
-  - concurrency tests (last write per path wins across 41 files; write then delete ends deleted);
-  - `quality/stats.test.ts` (incremental equals full, only the range is read; rewrite fallback; 5 s reuse; empty repo);
-  - `git-performance.test.ts`.
+- **Final results** (`perf/25-3-after-2026-12-23T23-58-17-801Z.*`, after the code-review fixes, default settings; this replaces the first 25.3 report):
+  - **AC 3:** bulk approval of 200 (S1) **3.52 s, met** (≤ 4 s); chunk lock hold p50 0.97 s, met (≤ 1 s). The first 25.3 run (before the review fixes) measured 4.11 s; the five runs since measured 3.49–3.78 s. The ≤ 3 s stretch is not met, so follow-up **Story 25.6** was added (prefetch target entities).
+  - **AC 4:** measured on and off with p50, p95 and means. The gain is ≤ 4 % by mean (histogram buckets are ~9 %, so p50 differences are noise), so the default is off. The fsmonitor version check and the daemon stop on every exit path were added.
+  - **AC 5:** stats incremental, with a HEAD check for commits that don't notify, one shared refresh, a full read when the TTL expires, and fallback or kept-previous on errors. The 5 s reuse is an amendment to AC 5, approved in review. `git log` calls in S1: 1 (from 112). **The `/api/stats` p95 target of ≤ 50 ms is not met** (87 ms); the quality page, which uses no git, is 105 ms in the same run, so the remainder is general load.
+  - **AC 6:** S2 8.8 s with 0 conflicts, rollbacks, timeouts and errors; `uncommitted_after` 0; reads within NFR30. **S1 loop-delay p99 is not met:** 63 ms (58–61 ms in the comparison runs) vs 45 ms in 25.2. Write concurrency was ruled out (8 vs 16 equal). The most likely cause is the same write work packed into half the time (S1 16.5 s → 8.7 s; reads/s 157 → 129). This is an inference; 25.4 targets it.
+- **Code review:** 2 decisions (AC 5 amended; AC 3 accepted, with follow-up 25.6), 15 patches applied, 6 dismissed (`-c` labels: `gitSubcommand` already skips them; prefetch staleness: every staging write is under the same lock; prefetched-object mutation: no retries, no mutation; half-written paths: rollback restores the snapshot of every intended path; process-wide git settings: by design, opt-in; cross-category order: identical to before).
+- **Suite:** **2876 passed / 3 skipped**; typecheck exit 0; ESLint clean on touched files (one existing warning in `server/src/index.ts`).
 
 ### File List
 
@@ -142,9 +162,9 @@ New:
 - `packages/core/src/util/map-limit.test.ts`
 - `packages/server/src/quality/stats.test.ts`
 - `packages/server/src/git-performance.test.ts`
-- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-15-13-964Z.md`
-- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-15-13-964Z.json`
-- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-15-13-964Z.server-extract.jsonl`
+- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-58-17-801Z.md`
+- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-58-17-801Z.json`
+- `_bmad-output/implementation-artifacts/perf/25-3-after-2026-12-23T23-58-17-801Z.server-extract.jsonl`
 
 Modified:
 - `packages/core/src/transaction/with-transaction.ts`
@@ -155,9 +175,12 @@ Modified:
 - `packages/core/src/git/index.ts`
 - `packages/server/src/index.ts`
 - `packages/server/src/quality/stats.ts`
+- `packages/core/src/util/map-limit.test.ts`
+- `_bmad-output/planning-artifacts/epics.md` (Story 25.6)
 - `_bmad-output/implementation-artifacts/25-3-write-path-speed-stats-git-settings-bulk-approval.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
 
 ## Change Log
 
 - 2026-12-23: Story 25.3 implemented. Concurrent transaction file writes, prefetched bulk staging loads, incremental stats with 5 s reuse, opt-in git speed settings (measured: off by default). Bulk approval 11.0 s → 4.1 s (target missed by ~3 %), S2 15.9 s → 8.8 s, stats `git log` 112 → 1 call. Status → review.
+- 2026-12-23: Code review: 2 decisions (AC 5 amended for the 5 s reuse; AC 3 handled by follow-up 25.6), 15 patches (pool stops and settles on error, fsmonitor safety, stats correctness, key folding, prefetch span, report corrections). Re-measured: bulk approval 3.52 s (met); S1 loop delay not met (explained). Status → done.
