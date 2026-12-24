@@ -15,6 +15,7 @@ import {
   type KindRule,
   type AttachmentKind,
   SchemaValidator,
+  repoLayout,
   StagedWritesEventHub,
 } from '@ancestry-manager/core';
 
@@ -146,6 +147,10 @@ export async function buildServerContext(
       'data_repo_root is not configured. Set ANCESTRY_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .ancestry-manager.toml.',
     );
   }
+
+  // Story 26.6 — read the entity folder layout marker now: an unknown value
+  // or broken JSON stops startup with its message (never a silent guess).
+  repoLayout(dataRepoRoot);
 
   const identity = await readIdentityFromConfig();
   // Story 26.3 — blob-store settings. Read (and validated) before anything is

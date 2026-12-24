@@ -27,6 +27,8 @@ export async function main(argv: readonly string[]): Promise<void> {
       onProgress: say,
     });
     say(`restored and verified ${report.target} in ${(report.timings_ms.total / 1000).toFixed(1)} s`);
+    const warnings = report.index.warnings ?? [];
+    if (warnings.length > 0) say(`warning: ${warnings.length} entity file(s) are duplicated across folder layouts or in the wrong bucket, e.g. ${warnings.slice(0, 3).map((w) => w.file).join(', ')} (see the report)`);
     if (report.remotes_to_readd.length > 0) {
       say(`no remote is configured; re-add: ${report.remotes_to_readd.map((r) => `git remote add ${r} <url>`).join(', ')}`);
     }

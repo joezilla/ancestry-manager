@@ -8,14 +8,15 @@ import {
   recordPendingWrite,
   runWithPendingOverlay,
 } from './pending-overlay.js';
-import { lstat, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 import { withRepoWriteLock } from './repo-write-lock.js';
 import { mapLimit } from '../util/map-limit.js';
 import path from 'node:path';
 import { writeEntityFile } from '../canonical-store/write.js';
-import { entityFilePath, entityPathCandidates } from '../canonical-store/paths.js';
+import { entityFilePath, entityPathCandidates, InvalidEntityIdError } from '../canonical-store/paths.js';
+import { refreshRepoLayout } from '../canonical-store/layout.js';
 import {
   gitAdd,
   gitCommit,
@@ -235,6 +236,14 @@ async function runTransaction<T>(
   fn: (tx: TransactionContext) => T | Promise<T>,
 ): Promise<TransactionResult<T>> {
   const { dataRepoRoot, index, validator, meta } = opts;
+  // Story 26.6 review: re-read the layout marker under the write lock, so a
+  // marker that arrived by pull, reset or revert is honoured by this write
+  // (a stale layout would move records back and delete the real copy).
+  try {
+    refreshRepoLayout(dataRepoRoot);
+  } catch (err) {
+    return { ok: false, errors: [{ path: '/', message: (err as Error).message }] };
+  }
 
   // Story 25.1 — phase timings (perf mode only; one boolean check when off).
   // `phase(name)` records the time since the previous mark, so the code below
@@ -372,19 +381,39 @@ async function runTransaction<T>(
   // Story 26.6 — a copy of a written or deleted entity in the OTHER layout
   // (flat vs bucketed) is removed in the same transaction, so an entity is
   // never in two places. Only copies that exist are touched (one probe each).
+  // Story 26.6 review: every entity path is resolved once, here. A write
+  // needs the current layout's path (an id that can't be bucketed in a
+  // bucketed repo is a validation error, not a throw); a delete targets the
+  // first candidate (flat for such an id), and any other existing copy is a
+  // stray removed below.
+  const writePaths = new Map<(typeof writes)[number], string>();
+  const pathErrors: Array<{ path: string; message: string }> = [];
+  for (const w of writes) {
+    try {
+      writePaths.set(w, entityFilePath(dataRepoRoot, w.type, String(w.file.frontmatter.id)));
+    } catch (err) {
+      if (!(err instanceof InvalidEntityIdError)) throw err;
+      pathErrors.push({ path: String(w.file.frontmatter.id), message: err.message });
+    }
+  }
+  if (pathErrors.length > 0) {
+    failed('validate');
+    return { ok: false, errors: pathErrors };
+  }
+  const deletePath = (d: (typeof deletes)[number]): string => entityPathCandidates(dataRepoRoot, d.type, d.id)[0]!;
   let strays: string[];
   try {
     strays = await existingOtherLayoutCopies(dataRepoRoot, [
-      ...writes.map((w) => ({ type: w.type, id: String(w.file.frontmatter.id) })),
-      ...deletes.map((d) => ({ type: d.type, id: d.id })),
+      ...writes.map((w) => ({ type: w.type, id: String(w.file.frontmatter.id), primary: writePaths.get(w)! })),
+      ...deletes.map((d) => ({ type: d.type, id: d.id, primary: deletePath(d) })),
     ]);
   } catch (err) {
     failed('fs_write');
     return { ok: false, errors: [{ path: '/', message: `layout probe failed: ${(err as Error).message}` }] };
   }
   const intendedRelPaths = [
-    ...writes.map((w) => toRel(entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id))),
-    ...deletes.map((d) => toRel(entityFilePath(dataRepoRoot, d.type, d.id))),
+    ...writes.map((w) => toRel(writePaths.get(w)!)),
+    ...deletes.map((d) => toRel(deletePath(d))),
     ...strays.map(toRel),
     ...fileWrites.map((f) => toRel(path.join(dataRepoRoot, f.relativePath))),
     ...fileDeletes.map((rel) => toRel(path.join(dataRepoRoot, rel))),
@@ -420,16 +449,16 @@ async function runTransaction<T>(
   const ops = new Map<string, FsOp>();
   const lastOp = { set: (abs: string, op: FsOp): void => void ops.set(opKey(abs), op) };
   for (const w of writes) {
-    const abs = entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id);
+    const abs = writePaths.get(w)!;
     lastOp.set(abs, { abs, run: () => writeEntityFile(dataRepoRoot, w.type, w.file.frontmatter.id, w.file) });
   }
   for (const d of deletes) {
-    const abs = entityFilePath(dataRepoRoot, d.type, d.id);
+    const abs = deletePath(d);
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
   }
-  for (const abs of strays) {
-    lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
-  }
+  // Story 26.6 review: other-layout copies are removed only AFTER every
+  // write has landed, so a reader probing both layouts never finds neither.
+  const strayOps: FsOp[] = strays.filter((abs) => !ops.has(opKey(abs))).map((abs) => ({ abs, run: () => rm(abs, { force: true }) }));
   for (const f of fileWrites) {
     const abs = path.join(dataRepoRoot, f.relativePath);
     lastOp.set(abs, {
@@ -451,6 +480,10 @@ async function runTransaction<T>(
       await op.run();
       writtenPaths.push(op.abs);
     });
+    await mapLimit(strayOps, TX_WRITE_CONCURRENCY, async (op) => {
+      await op.run();
+      writtenPaths.push(op.abs);
+    });
   } catch (err) {
     // Best-effort rollback of partial file writes — own paths only.
     countEvent('tx.rollback_restore', { reason: 'fs_write' });
@@ -465,7 +498,7 @@ async function runTransaction<T>(
   try {
     index.transaction(() => {
       for (const w of writes) {
-        const relPath = path.relative(dataRepoRoot, entityFilePath(dataRepoRoot, w.type, w.file.frontmatter.id));
+        const relPath = path.relative(dataRepoRoot, writePaths.get(w)!);
         upsertEntity(index, { type: w.type, filePath: relPath, file: w.file });
       }
       for (const d of deletes) {
@@ -628,22 +661,23 @@ function validateWriteFilePath(relativePath: string): string | null {
  * Story 26.6 — existing copies of these entities in the layout that is not
  * the repo's current one (the write path is always the current layout).
  */
-async function existingOtherLayoutCopies(dataRepoRoot: string, entities: Array<{ type: EntityType; id: string }>): Promise<string[]> {
-  const seen = new Set<string>();
+async function existingOtherLayoutCopies(
+  dataRepoRoot: string,
+  entities: Array<{ type: EntityType; id: string; primary: string }>,
+): Promise<string[]> {
+  const probes = new Set<string>();
+  for (const { type, id, primary } of entities) {
+    for (const p of entityPathCandidates(dataRepoRoot, type, id)) if (p !== primary) probes.add(p);
+  }
   const out: string[] = [];
-  await Promise.all(
-    entities.map(async ({ type, id }) => {
-      for (const p of entityPathCandidates(dataRepoRoot, type, id).slice(1)) {
-        if (seen.has(p)) continue;
-        seen.add(p);
-        try {
-          if ((await lstat(p)).isFile()) out.push(p);
-        } catch (err) {
-          const code = (err as NodeJS.ErrnoException).code;
-          if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
-        }
-      }
-    }),
-  );
+  // Bounded, like the writes (a whole batch approval can touch thousands).
+  await mapLimit([...probes], TX_WRITE_CONCURRENCY, async (p) => {
+    try {
+      if ((await stat(p)).isFile()) out.push(p);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
+    }
+  });
   return out;
 }

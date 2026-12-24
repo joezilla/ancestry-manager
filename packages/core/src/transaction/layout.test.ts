@@ -119,4 +119,36 @@ describe('withTransaction across layouts (Story 26.6)', () => {
     expect(await readFile(path.join(root, FLAT), 'utf8')).toContain('display_name: A');
     expect(await exists(BUCKET)).toBe(false);
   });
+
+  it('a marker that arrives from outside (pull, reset) is honoured by the next write — no stale cache', async () => {
+    await run((tx) => void tx.writeEntity('person', person('A')));
+    expect((await readEntity(root, 'person', ID)).frontmatter.display_name).toBe('A'); // layout cached as flat
+    // Another clone reshards; this clone pulls: files and marker change on disk, no refresh call.
+    await mkdir(path.join(root, 'people', 'X'), { recursive: true });
+    await git(root, ['mv', FLAT, BUCKET]);
+    await writeFile(path.join(root, '.ancestry-layout.json'), JSON.stringify({ entity_layout: 'bucketed-v1' }));
+    await git(root, ['add', '-A']);
+    await git(root, ['-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'pulled reshard']);
+    expect((await run((tx) => void tx.writeEntity('person', person('B')))).ok).toBe(true);
+    expect(await tracked()).toEqual([BUCKET]); // not moved back to flat
+    expect(await readFile(path.join(root, BUCKET), 'utf8')).toContain('display_name: B');
+  });
+
+  it('a write of an id that cannot be bucketed, in a bucketed repo, is refused as {ok:false} (never a throw)', async () => {
+    await reshard();
+    const odd = { ...person('A'), frontmatter: { ...person('A').frontmatter, id: 'P-U' } };
+    const r = await run((tx) => void tx.writeEntity('person', odd as never));
+    expect(r.ok).toBe(false);
+  });
+
+  it('a delete of a flat file whose id cannot be bucketed works in a bucketed repo', async () => {
+    await reshard();
+    await writeFile(path.join(root, 'people', 'P-odd_U.md'), serializeFrontmatter({ ...person('Odd'), frontmatter: { ...person('Odd').frontmatter, id: 'P-odd_U' } } as never));
+    await git(root, ['add', '-A']);
+    await git(root, ['-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'odd']);
+    const r = await run((tx) => void tx.deleteEntity('person', 'P-odd_U'));
+    expect(r.ok).toBe(true);
+    expect(await exists('people/P-odd_U.md')).toBe(false);
+  });
 });
+

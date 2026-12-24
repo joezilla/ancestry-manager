@@ -1,4 +1,4 @@
-import { lstat, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import path from 'node:path';
 import type { EntityType } from '../types/id.js';
@@ -36,6 +36,8 @@ const TYPE_BY_DIR = new Map(Object.entries(ENTITY_DIRECTORIES).map(([type, dir])
 /** Crockford base32 (the ULID alphabet): the 32 bucket names. */
 export const BUCKETS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const BUCKET_SET = new Set(BUCKETS);
+/** What an entity file name (without `.md`) must look like: a prefix, a dash, the rest. */
+const ID_SHAPE = /^[A-Za-z]+-[^/]+$/;
 
 export class InvalidEntityIdError extends Error {
   constructor(id: string) {
@@ -101,7 +103,8 @@ export function entityPathCandidates(dataRepoRoot: string, type: EntityType, id:
 export async function resolveEntityPath(dataRepoRoot: string, type: EntityType, id: string): Promise<string | null> {
   for (const p of entityPathCandidates(dataRepoRoot, type, id)) {
     try {
-      const s = await lstat(p);
+      // Follows symlinks, like readEntity and statEntity (one rule everywhere).
+      const s = await stat(p);
       if (s.isFile()) return p;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && (err as NodeJS.ErrnoException).code !== 'ENOTDIR') throw err;
@@ -138,7 +141,8 @@ export interface EntityRelPathMatch {
 /**
  * THE counting rule (shared by `listEntityFiles`, `rebuildIndex` and 26.8's
  * `countAtRev`): `<dir>/<name>.md` (flat) or `<dir>/<c>/<name>.md` with `<c>`
- * one Crockford character (bucketed). Anything deeper, other folders, and
+ * one Crockford character (bucketed), where `<name>` looks like an ID
+ * (`<PREFIX>-…`). Anything deeper, other folders, non-ID names and
  * `staging/` are not entity files. POSIX rel paths.
  */
 export function isEntityRelPath(relPath: string): EntityRelPathMatch | null {
@@ -146,17 +150,23 @@ export function isEntityRelPath(relPath: string): EntityRelPathMatch | null {
   const type = TYPE_BY_DIR.get(parts[0] ?? '');
   if (!type) return null;
   const name = parts[parts.length - 1] ?? '';
-  if (!name.endsWith('.md') || name.length <= 3) return null;
+  if (!name.endsWith('.md')) return null;
   const id = name.slice(0, -3);
+  // 26.6 review: only ID-shaped names (`<PREFIX>-<rest>`) are entity files;
+  // a README or notes file in an entity folder is ignored by every rule.
+  if (!ID_SHAPE.test(id)) return null;
   if (parts.length === 2) return { type, id, layout: 'flat', misplaced: false };
-  if (parts.length === 3 && parts[1]!.length === 1 && BUCKET_SET.has(parts[1]!)) {
+  const bucket = parts[1] ?? '';
+  // A lowercase bucket folder (e.g. made on a case-insensitive disk) is
+  // reported as misplaced, never silently skipped.
+  if (parts.length === 3 && bucket.length === 1 && BUCKET_SET.has(bucket.toUpperCase())) {
     let expected: string | null;
     try {
       expected = bucketOf(id);
     } catch {
       expected = null;
     }
-    return { type, id, layout: 'bucketed-v1', misplaced: expected !== parts[1] };
+    return { type, id, layout: 'bucketed-v1', misplaced: expected !== bucket };
   }
   return null;
 }
@@ -210,17 +220,32 @@ export async function scanEntityFiles(dataRepoRoot: string, type: EntityType): P
   const dir = ENTITY_DIRECTORIES[type];
   const current = repoLayout(dataRepoRoot);
   const found: EntityFile[] = [];
-  for (const e of await readdirIfPresent(path.join(dataRepoRoot, dir))) {
-    if (e.isFile()) {
+  // Symlinks are followed (as readEntity and git's tree listing see them).
+  const kind = async (parent: string, e: Dirent): Promise<'file' | 'dir' | null> => {
+    if (e.isFile()) return 'file';
+    if (e.isDirectory()) return 'dir';
+    if (!e.isSymbolicLink()) return null;
+    try {
+      const s = await stat(path.join(parent, e.name));
+      return s.isFile() ? 'file' : s.isDirectory() ? 'dir' : null;
+    } catch {
+      return null; // dangling link
+    }
+  };
+  const top = path.join(dataRepoRoot, dir);
+  for (const e of await readdirIfPresent(top)) {
+    const k = await kind(top, e);
+    if (k === 'file') {
       const rel = `${dir}/${e.name}`;
       const m = isEntityRelPath(rel);
-      if (m) found.push({ id: m.id, absPath: path.join(dataRepoRoot, dir, e.name), relPath: rel, layout: 'flat', misplaced: false });
-    } else if (e.isDirectory() && e.name.length === 1 && BUCKET_SET.has(e.name)) {
-      for (const f of await readdirIfPresent(path.join(dataRepoRoot, dir, e.name))) {
-        if (!f.isFile()) continue;
+      if (m) found.push({ id: m.id, absPath: path.join(top, e.name), relPath: rel, layout: 'flat', misplaced: false });
+    } else if (k === 'dir' && e.name.length === 1 && BUCKET_SET.has(e.name.toUpperCase())) {
+      const sub = path.join(top, e.name);
+      for (const f of await readdirIfPresent(sub)) {
+        if ((await kind(sub, f)) !== 'file') continue;
         const rel = `${dir}/${e.name}/${f.name}`;
         const m = isEntityRelPath(rel);
-        if (m) found.push({ id: m.id, absPath: path.join(dataRepoRoot, dir, e.name, f.name), relPath: rel, layout: m.layout, misplaced: m.misplaced });
+        if (m) found.push({ id: m.id, absPath: path.join(sub, f.name), relPath: rel, layout: m.layout, misplaced: m.misplaced });
       }
     }
   }

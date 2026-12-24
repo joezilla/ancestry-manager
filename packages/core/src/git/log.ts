@@ -1,5 +1,6 @@
 import { git } from './exec.js';
-import { layoutAtRev } from '../canonical-store/layout.js';
+import { LAYOUT_FILE, layoutAtRev, refreshRepoLayout } from '../canonical-store/layout.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { isEntityRelPath } from '../canonical-store/paths.js';
 
 /**
@@ -111,7 +112,7 @@ function parseCommitMeta(body: string): GitLogEntry['parsedMeta'] {
 export class RevertRefusedError extends Error {
   constructor(
     message: string,
-    readonly reason: 'across_reshard' | 'merge_commit',
+    readonly reason: 'across_reshard' | 'merge_commit' | 'layout_uncommitted' | 'invalid_commit',
     readonly sha: string,
   ) {
     super(message);
@@ -123,36 +124,65 @@ export class RevertRefusedError extends Error {
  * Revert a single commit by SHA. Creates a new commit recording the revert.
  * Used for audit-trail-protected merge reversibility (FR55).
  *
- * Story 26.6: refused (`RevertRefusedError`) for a merge commit, and when the
- * repo is bucketed at HEAD but the commit touches flat entity paths — it
- * predates the reshard, and reverting it would recreate flat files beside the
- * bucketed ones.
+ * Story 26.6: refused (`RevertRefusedError`) when
+ * - `sha` is not a commit id (hex), or names a merge commit;
+ * - the working tree's layout marker differs from HEAD's (a reshard written
+ *   but not committed);
+ * - the commit touches entity files in the layout HEAD does NOT use — a
+ *   commit from before the reshard (it would recreate flat files beside the
+ *   bucketed ones), or one made after it that removed an old flat copy
+ *   (reverting would bring the copy back as a duplicate), or bucketed paths
+ *   in a flat repo.
+ * Runs under the repo write lock and re-reads the layout afterwards (the
+ * commit may have changed the marker).
  */
 export async function gitRevert(
   cwd: string,
   sha: string,
   identity?: { name: string; email: string },
 ): Promise<string> {
-  const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/);
-  const full = parents[0] ?? sha;
-  if (parents.length > 2) {
-    throw new RevertRefusedError(`commit ${full.slice(0, 12)} is a merge; reverting a merge is not supported`, 'merge_commit', full);
+  if (!/^[0-9a-f]{4,64}$/i.test(sha)) {
+    throw new RevertRefusedError(`not a commit id: ${JSON.stringify(sha.slice(0, 80))}`, 'invalid_commit', sha);
   }
-  if ((await layoutAtRev(cwd, 'HEAD')) !== 'flat') {
-    const touched = (await git(cwd, ['diff-tree', '--no-commit-id', '--root', '-r', '--name-only', '--no-renames', '-z', full])).split('\0').filter(Boolean);
-    const flat = touched.filter((p) => isEntityRelPath(p)?.layout === 'flat');
-    if (flat.length > 0) {
+  return withRepoWriteLock(cwd, 'revert', async () => {
+    const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', '--end-of-options', sha])).trim().split(/\s+/);
+    const full = parents[0] ?? sha;
+    const short = full.slice(0, 12);
+    if (parents.length > 2) {
+      throw new RevertRefusedError(`commit ${short} is a merge; reverting a merge is not supported`, 'merge_commit', full);
+    }
+    const head = await layoutAtRev(cwd, 'HEAD');
+    if (refreshRepoLayout(cwd) !== head) {
       throw new RevertRefusedError(
-        `commit ${full.slice(0, 12)} predates the move to bucket folders (it changes ${flat.length} entity file(s) at the old flat paths, e.g. ${flat[0]}); reverting it would recreate flat files beside the bucketed ones, so it is refused — make the change again by hand instead`,
-        'across_reshard',
+        `the entity folder layout in the working tree (${LAYOUT_FILE}) differs from the last commit's; commit or undo that change before reverting ${short}`,
+        'layout_uncommitted',
         full,
       );
     }
-  }
-  const args = ['revert', '--no-edit', full];
-  if (identity) {
-    args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
-  }
-  await git(cwd, args);
-  return git(cwd, ['rev-parse', 'HEAD']);
+    const touched = (await git(cwd, ['diff-tree', '--no-commit-id', '--root', '-r', '--name-only', '--no-renames', '-z', full])).split('\0').filter(Boolean);
+    const foreign = touched.filter((p) => {
+      const m = isEntityRelPath(p);
+      return m !== null && m.layout !== head;
+    });
+    if (foreign.length > 0) {
+      const own = await layoutAtRev(cwd, full);
+      const message =
+        head === 'flat'
+          ? `commit ${short} changes ${foreign.length} entity file(s) in bucket folders (e.g. ${foreign[0]}), but this repo uses the flat layout; reverting it would put files where the app doesn't look, so it is refused`
+          : own === head
+            ? `commit ${short} was made after the move to bucket folders and removed ${foreign.length} old flat copy(ies) (e.g. ${foreign[0]}); reverting it would bring them back as duplicates, so it is refused — make the change again by hand instead`
+            : `commit ${short} predates the move to bucket folders (it changes ${foreign.length} entity file(s) at the old flat paths, e.g. ${foreign[0]}); reverting it would recreate flat files beside the bucketed ones, so it is refused — make the change again by hand instead`;
+      throw new RevertRefusedError(message, 'across_reshard', full);
+    }
+    const args = ['revert', '--no-edit', full];
+    if (identity) {
+      args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
+    }
+    try {
+      await git(cwd, args);
+    } finally {
+      refreshRepoLayout(cwd);
+    }
+    return git(cwd, ['rev-parse', 'HEAD']);
+  });
 }

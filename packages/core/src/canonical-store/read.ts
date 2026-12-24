@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { entityFilePath, entityPathCandidates } from './paths.js';
+import { entityPathCandidates } from './paths.js';
 import { parseFrontmatter } from './parse-frontmatter.js';
 import { pendingEntity } from '../transaction/pending-overlay.js';
 
@@ -23,7 +23,10 @@ export async function readEntity(
   type: EntityType,
   id: string,
 ): Promise<EntityFile> {
-  const filePath = entityFilePath(dataRepoRoot, type, id);
+  // 26.6 review: the candidates never throw for an odd id (a non-bucketable
+  // id can only be flat), so a missing entity is always ENOENT.
+  const candidates = entityPathCandidates(dataRepoRoot, type, id);
+  const filePath = candidates[0]!;
   // Story 20.3: inside a transaction, see its own queued writes first.
   const pending = pendingEntity(dataRepoRoot, type, id);
   if (pending !== undefined) {
@@ -39,7 +42,7 @@ export async function readEntity(
   // (one read on a hit, as before).
   let raw: string | null = null;
   let miss: unknown = null;
-  for (const candidate of entityPathCandidates(dataRepoRoot, type, id)) {
+  for (const candidate of candidates) {
     try {
       raw = await readFile(candidate, 'utf8');
       break;

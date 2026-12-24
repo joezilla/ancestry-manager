@@ -1,6 +1,6 @@
 # Story 26.6: Hash-bucket entity folders and path resolver
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §6; architecture.md ADR-P2 (hash buckets). Prepares 26.7 stage C (the reshard commit) and keeps 26.8's countAtRev in step. No data moves in this story. A read-only survey of every entity-path reader and writer was done before writing. -->
 
@@ -120,6 +120,43 @@ so that the repo stays browsable and fast as it grows, and moving the files in 2
 - [x] T7 SPEC.md §2 (AC 8); spec §6 and ADR-P2 "as built" notes.
 - [x] T8 Verification (AC 9, 10): full suite; the real-data dry run on a scratch copy (record counts and timings only, never names); mutation checks on `bucketOf`, the counting predicate, the dedupe, the write-moves-flat rule and the revert refusal.
 
+### Review Findings
+
+Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 3 decisions, 17 patches, 0 deferred, 7 dismissed.
+
+- [x] [Review][Decision] (owner: B, warnings) Duplicate and misplaced files fail a backup import — `rebuildIndex` lists them as errors, and import refuses on any index error, although `countAtRev` and the index still agree. Option A: keep them as errors (import refuses a damaged repo). Option B: report them as warnings (`rebuildIndex` gets a separate `warnings` list and import shows them but still succeeds).
+- [x] [Review][Decision] (owner: A, ID-shaped names only) Non-ID `.md` files directly in an entity folder (e.g. `people/README.md`) — today they count as entities, fail indexing with a type error, and make reverting an edit to them look like crossing the reshard. Option A: entity files must be ID-shaped (`<PREFIX>-<id>.md`), and other files are ignored by every rule. Option B: keep today's behaviour.
+- [x] [Review][Decision] (owner: A, refuse with an accurate message) Reverting a post-reshard commit that removed an old flat copy is refused with the wrong reason ("predates the move"). Reverting it would bring the flat copy back as a duplicate. Option A: keep refusing, with an accurate message. Option B: allow it; the next write of that record removes the flat copy again.
+- [x] [Review][Patch] Layout cache goes stale after a pull, reset or revert of the marker; writes then move records back and delete the real copy as a "stray". Fix: re-read the marker at the start of every transaction under the write lock; take the lock in `writeRepoLayout`; key the cache on the real path; `gitRevert` runs under the write lock and refreshes afterwards [layout.ts, with-transaction.ts, log.ts]
+- [x] [Review][Patch] A non-bucketable ID throws `InvalidEntityIdError` from `readEntity` (it should be ENOENT) and from `withTransaction` (it should return `{ok:false}`); a delete must reach a flat copy [read.ts:26, with-transaction.ts:386]
+- [x] [Review][Patch] The blob audit ignores the second copy of a duplicate (its blob becomes deletable) and counts an ID with both a correct and a misplaced copy twice [audit.ts:79]
+- [x] [Review][Patch] An unknown or broken marker doesn't stop the server at startup (AC2); extraction resume swallows the error [context.ts, extraction-resume.ts]
+- [x] [Review][Patch] `layoutAtRev` turns every git error into `flat`, which silently skips the revert guard [layout.ts:71]
+- [x] [Review][Patch] `gitRevert`: an option-shaped sha goes unchecked; no reverse-direction check (HEAD flat, commit touches bucketed paths); no check that the working-tree marker matches HEAD [log.ts:131]
+- [x] [Review][Patch] Marker written in place (a crash leaves broken JSON); a bad marker is re-read synchronously on every call [layout.ts]
+- [x] [Review][Patch] Quality `loadSource` swallows every error as "deleted", including a bad marker [quality/compute.ts:79]
+- [x] [Review][Patch] Extraction resume says nothing about misplaced or duplicate records [extraction-resume.ts:59]
+- [x] [Review][Patch] A move removes the old copy concurrently with the new write, so a reader can briefly see neither; remove strays after the writes [with-transaction.ts]
+- [x] [Review][Patch] The stray probe runs an unbounded `Promise.all` of `lstat` calls over every write; use `mapLimit` [with-transaction.ts]
+- [x] [Review][Patch] Symlinks: `scanEntityFiles` skips symlinked files and folders (a regression for the audit), while `countAtRev` counts them and `readEntity` follows them; pick one rule (follow them) everywhere [paths.ts]
+- [x] [Review][Patch] A lowercase bucket folder on a case-insensitive disk hides its files; report it as misplaced [paths.ts]
+- [x] [Review][Patch] Test gaps: the "pre-reshard commit with no entity file" revert case actually runs after the reshard; audit, extraction resume and export/import aren't each run flat and bucketed (AC7) [revert-layout.test.ts, layout-26-6.test.ts, layout-readers.test.ts]
+- [x] [Review][Patch] Guard test gaps: double quotes, a bare `join(`, `path.posix.join`, string concatenation `'/people/' +`, and a folder held in a variable after `;` [path-guard.test.ts]
+- [x] [Review][Patch] SPEC §3's Attachment row still gives the flat record path [SPEC.md]
+- [x] [Review][Patch] Decision 1B: `rebuildIndex` returns duplicate and misplaced files as `warnings`; import shows them without failing [rebuild.ts, import.ts]
+- [x] [Review][Patch] Decision 2A: entity file names must be ID-shaped in `isEntityRelPath`; other `.md` files are ignored by every rule [paths.ts]
+- [x] [Review][Patch] Decision 3A: an accurate revert message when a post-reshard commit removed an old flat copy [log.ts]
+- [x] [Review][Patch] The AC10 record is missing the bucketed `countAtRev` timing and value [story Dev Agent Record]
+
+Dismissed:
+- the AC6 class name (`RevertRefusedError` with a `reason` instead of `RevertAcrossReshardError`; documented in spec §6);
+- "stray removal loses an untracked file" (the snapshot holds its bytes and rollback restores them);
+- `listEntityFiles` not listing misplaced files (`scanEntityFiles` reports them; documented);
+- `resolveEntityPath` unused in production (the readers use the equivalent `readFile`/`stat` probe);
+- the converted tests still being flat-only (flat fixtures by design; both layouts are covered by the new tests);
+- flat repos also scanning bucket folders, plus one extra probe per write (needed to read both layouts before the reshard);
+- the raw git error on an empty repo (pre-existing).
+
 ## Dev Notes
 
 ### Guardrails
@@ -221,12 +258,48 @@ Claude Opus 5.5 (claude-opus-5-5)
   - **Real-data dry run** on a scratch clone of the owner's data repo; counts and timings only, the clone was deleted afterwards:
     - flat: 14,139 entities indexed, 0 errors; `countAtRev` 14,139; rebuild 6.4 s, count 0.06 s;
     - moving into buckets: 14,139 files in 1.3 s, commit 0.7 s, 0 flat files left;
-    - bucketed: 14,139 indexed, 0 errors, identical per-type counts; rebuild 6.1 s; 165 bucket folders, the largest 188 files (was up to 5,014).
+    - bucketed: 14,139 indexed, 0 errors, identical per-type counts (`countAtRev` 14,139 in 0.07 s); rebuild 6.1 s; 165 bucket folders, the largest 188 files (was up to 5,014).
   - **Real server** on the bucketed clone (after building its index; the server never rebuilds an index at startup, whatever the layout):
     - `get_entity` for a person, a source and an attachment record (all bucketed): 200;
     - stats show 2,295 people / 3,223 sources / 2,443 attachments;
     - quality 200 (2,295 people); search 200; tree 200 (46 people from 5 bucketed ids);
     - no error lines in the log.
+
+- **Code review fixes (2026-12-24):**
+  - **Owner decisions:**
+    - 1B: duplicates and misplaced files are `rebuildIndex` **warnings**; a backup import shows them and still succeeds.
+    - 2A: only ID-shaped file names count. On the real data, 0 of 14,139 top-level entity files are affected.
+    - 3A: a post-reshard commit that removed an old flat copy is refused, with an accurate message.
+  - **Layout reads:**
+    - Every transaction re-reads the marker under the write lock (fixes the stale cache that could move records back and delete the real copy).
+    - `writeRepoLayout` is atomic and takes the lock.
+    - The cache is keyed on the real path, and a broken marker is cached as its error.
+    - The server reads the marker at startup and refuses a bad one; a real boot exits with code 1 and names the bad value.
+  - **Odd IDs:** an ID that can't be bucketed reads as ENOENT (`readEntity` no longer calls `entityFilePath`), a write returns `{ok:false}`, and a delete reaches the flat copy.
+  - **Writes:** other-layout copies are removed after all writes land; probes are bounded with `mapLimit`; each path is resolved once per transaction.
+  - **Blob audit:** it reads the ignored copy of a duplicate directly (its blob stays protected), reports it, and counts each ID once.
+  - **`gitRevert`:**
+    - accepts only hex IDs and runs under the write lock;
+    - refuses `layout_uncommitted` when the working-tree marker differs from HEAD's;
+    - checks both directions;
+    - refreshes the layout after the revert;
+    - `layoutAtRev` returns flat only when the marker is absent.
+  - **Smaller fixes:**
+    - symlinks are followed everywhere;
+    - lowercase bucket folders are reported as misplaced;
+    - quality and extraction resume no longer swallow a bad marker, and extraction resume logs records it skips;
+    - the guard test catches more patterns;
+    - SPEC §2.1/§3 and spec §6 are updated;
+    - AC10's bucketed `countAtRev` timing is recorded.
+  - **Tests added:**
+    - layout readers: flat-vs-bucketed export/import, a duplicate restores with a warning, README ignored, odd-ID read;
+    - transactions: a pulled marker is honoured, odd-ID write and delete;
+    - reverts: the pre-reshard no-entity case (now really before the reshard), post-reshard stray message, flat repo with bucket paths, uncommitted marker, non-hex sha, marker revert refresh;
+    - server: audit flat equals bucketed, duplicate protects both blobs, extraction resume flat/bucketed/duplicate warning, startup refuses a bad marker;
+    - resolver: cached error and atomic write, symlinked root, `layoutAtRev` errors, symlink and lowercase scan.
+  - **Verification:**
+    - full suite 379 files / 3218 tests passed (33 skipped); typecheck clean; lint clean apart from the older findings in `context.ts`;
+    - mutations: 13 of 14 caught. The surviving one, the `InvalidEntityIdError` guard on writes, is equivalent: schema validation rejects such an ID first, so the guard is defence in depth.
 
 ### File List
 
@@ -267,7 +340,11 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/server/src/routes/create-person.test.ts`
 - `packages/server/src/routes/blob-attachments.test.ts`
 
+- `packages/core/src/backup/import.ts` (review)
+- `packages/server/src/context.ts` (review)
+- `scripts/backup/import.ts` (review)
 ## Change Log
 
 - 2026-12-24 — Story created (bmad-create-story) from a read-only survey of every entity-path reader and writer.
 - 2026-12-24 — Built (bmad-dev-story): resolver, tracked layout marker, writers and readers on the resolver, one counting rule, revert refusal, guard test, SPEC §2.1; real-data dry run matched (14,139 flat = 14,139 bucketed). Status → review.
+- 2026-12-24 — Code review: 3 decisions (1B warnings, 2A ID-shaped names, 3A refuse with accurate message) and 20 patches applied, 7 dismissed. Status → done.

@@ -13,7 +13,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { scanEntityFiles } from '@ancestry-manager/core';
+import { RepoLayoutError, scanEntityFiles } from '@ancestry-manager/core';
 import path from 'node:path';
 import type { ServerContext } from '../context.js';
 import type { ExtractionQueue } from './extraction-queue.js';
@@ -56,8 +56,17 @@ export async function resumePendingExtractions(
   // Story 26.6: both folder layouts, through the core resolver.
   let files: Array<{ id: string; absPath: string }>;
   try {
-    files = (await scanEntityFiles(ctx.dataRepoRoot, 'attachment')).files;
+    const scan = await scanEntityFiles(ctx.dataRepoRoot, 'attachment');
+    files = scan.files;
+    // 26.6 review: records the scan can't use are named, not skipped silently.
+    if (scan.misplaced.length > 0 || scan.duplicates.length > 0) {
+      ctx.logger.warn(
+        { misplaced: scan.misplaced.slice(0, 20), duplicates: scan.duplicates.slice(0, 20).map((d) => d.ignored), misplaced_count: scan.misplaced.length, duplicate_count: scan.duplicates.length },
+        'extraction_resume: some attachment record files are in the wrong bucket folder or in both folder layouts; they are not resumed',
+      );
+    }
   } catch (err) {
+    if (err instanceof RepoLayoutError) throw err;
     ctx.logger.error(
       { err },
       'extraction_resume: listing attachment records failed — server starting without re-enqueue',

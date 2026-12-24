@@ -25,11 +25,14 @@ const ALLOW = new Map<string, string>([
 ]);
 
 const DIRS = Object.values(ENTITY_DIRECTORIES).map((d) => d.replace(/-/g, '\\-')).join('|');
+const Q = `['"\`]`; // any quote
 const RULES: Array<{ name: string; re: RegExp }> = [
-  { name: 'path.join/resolve with ENTITY_DIRECTORIES', re: /path\.(?:join|resolve)\([^;]*ENTITY_DIRECTORIES/ },
-  { name: 'readdir of an entity folder', re: new RegExp(`readdir\\([^;]*(?:ENTITY_DIRECTORIES|'(?:${DIRS})')`) },
-  { name: 'path.join/resolve with an entity folder literal', re: new RegExp(`path\\.(?:join|resolve)\\([^;]*'(?:${DIRS})'`) },
-  { name: 'template path into an entity folder', re: new RegExp(`\`(?:\\$\\{[^}]*\\}/)?(?:${DIRS})/\\$\\{`) },
+  { name: 'join/resolve with ENTITY_DIRECTORIES', re: /\b(?:join|resolve)\([^)]*ENTITY_DIRECTORIES/ },
+  { name: 'readdir of an entity folder', re: new RegExp(`readdir\\([^)]*(?:ENTITY_DIRECTORIES|${Q}(?:${DIRS})/?${Q})`) },
+  { name: 'join/resolve with an entity folder literal', re: new RegExp(`\\b(?:join|resolve)\\([^)]*${Q}(?:${DIRS})/?${Q}`) },
+  { name: 'template path into an entity folder', re: new RegExp(`(?:^|[^A-Za-z0-9_-])(?:${DIRS})/\\$\\{`) },
+  { name: 'string concatenation into an entity folder', re: new RegExp(`${Q}/?(?:${DIRS})/${Q}\\s*\\+`) },
+  { name: 'an entity folder held in a variable, then joined', re: /=\s*ENTITY_DIRECTORIES\[/ },
 ];
 
 async function* sources(dir: string): AsyncGenerator<string> {
@@ -67,6 +70,15 @@ describe('entity path guard (Story 26.6)', () => {
     expect(hit("const names = await readdir(path.join(root, 'attachment-records'));")).toBe(true);
     expect(hit('const p = `people/${id}.md`;')).toBe(true);
     expect(hit("const dir = path.join(ctx.dataRepoRoot, 'people');")).toBe(true);
+    expect(hit('const dir = path.join(root, "people", id);')).toBe(true);
+    expect(hit("const d = join(root, 'sources');")).toBe(true);
+    expect(hit("const d = path.posix.join('todos', name);")).toBe(true);
+    expect(hit("const p = root + '/people/' + id;")).toBe(true);
+    expect(hit('const dir = ENTITY_DIRECTORIES[type]; const f = path.join(root, dir, x);')).toBe(true);
+    expect(hit('const p = `${root}/attachment-records/${id}.md`;')).toBe(true);
     expect(hit("const p = path.join(root, 'staging', batch);")).toBe(false);
+    expect(hit("const people = Array.isArray(f['people']) ? f['people'] : [];")).toBe(false);
+    expect(hit("setOrClear('events', p.events);")).toBe(false);
+    expect(hit('`${ENTITY_DIRECTORIES.attachment}/`,')).toBe(false); // a recursive git pathspec, not a file path
   });
 });

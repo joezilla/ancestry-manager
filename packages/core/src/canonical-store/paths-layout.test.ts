@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -51,14 +51,18 @@ describe('entityRelPath / isEntityRelPath', () => {
     expect(isEntityRelPath(`people/${P1}.md`)).toEqual({ type: 'person', id: P1, layout: 'flat', misplaced: false });
     expect(isEntityRelPath(`people/X/${P1}.md`)).toEqual({ type: 'person', id: P1, layout: 'bucketed-v1', misplaced: false });
     expect(isEntityRelPath(`people/7/${P1}.md`)).toEqual({ type: 'person', id: P1, layout: 'bucketed-v1', misplaced: true });
+    // A lowercase bucket folder is reported as misplaced (never silently skipped).
+    expect(isEntityRelPath(`people/x/${P1}.md`)).toEqual({ type: 'person', id: P1, layout: 'bucketed-v1', misplaced: true });
     for (const no of [
       'people/notes/README.md', // deeper folder name is not a bucket
-      `people/x/${P1}.md`, // lowercase is not a bucket
+      'people/README.md', // not ID-shaped (26.6 review)
+      'people/notes.md',
       `people/U/${P1}.md`, // U is not Crockford
       `people/X/Y/${P1}.md`, // too deep
       `staging/b/${P1}.md`,
       `inbox/${P1}.md`,
       'people/.md',
+      'people/X/README.md',
       `people/${P1}.txt`,
       'people',
     ]) {
@@ -164,5 +168,64 @@ describe('layout marker and resolver', () => {
     g('commit', '-qm', 'reshard');
     expect(await layoutAtRev(root, 'HEAD~1')).toBe('flat');
     expect(await layoutAtRev(root, 'HEAD')).toBe('bucketed-v1');
+  });
+});
+
+describe('Story 26.6 review — resolver edge cases', () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'layout-review-'));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+  const put = async (rel: string, text = '---\n---\n') => {
+    await mkdir(path.dirname(path.join(root, rel)), { recursive: true });
+    await writeFile(path.join(root, rel), text);
+  };
+
+  it('a broken marker is remembered as its error until refreshed (no re-read per call); the write is atomic', async () => {
+    await writeFile(path.join(root, LAYOUT_FILE), '{nope');
+    expect(() => refreshRepoLayout(root)).toThrow(RepoLayoutError);
+    await writeFile(path.join(root, LAYOUT_FILE), JSON.stringify({ entity_layout: 'bucketed-v1' }));
+    expect(() => repoLayout(root)).toThrow(RepoLayoutError); // cached error
+    expect(refreshRepoLayout(root)).toBe('bucketed-v1');
+    await writeRepoLayout(root, 'flat');
+    expect(JSON.parse(await readFile(path.join(root, LAYOUT_FILE), 'utf8'))).toMatchObject({ entity_layout: 'flat' });
+    expect((await readdir(root)).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('one cache entry per repo, whatever the spelling (a symlinked path)', async () => {
+    const link = `${root}-link`;
+    await symlink(root, link);
+    try {
+      expect(repoLayout(link)).toBe('flat');
+      await writeRepoLayout(root, 'bucketed-v1');
+      expect(repoLayout(link)).toBe('bucketed-v1');
+    } finally {
+      await rm(link, { force: true });
+    }
+  });
+
+  it('layoutAtRev: a missing marker is flat, a bad revision is an error (never read as flat)', async () => {
+    execFileSync('git', ['-C', root, 'init', '-q']);
+    await put('a.md');
+    execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@x', 'add', '-A']);
+    execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'one']);
+    expect(await layoutAtRev(root, 'HEAD')).toBe('flat');
+    await expect(layoutAtRev(root, 'no-such-rev')).rejects.toThrow();
+    await expect(layoutAtRev(root, '--output=x')).rejects.toThrow();
+  });
+
+  it('scan follows symlinks and reports a lowercase bucket folder as misplaced', async () => {
+    await put(`elsewhere/${P1}.md`);
+    await mkdir(path.join(root, 'people'), { recursive: true });
+    await symlink(path.join(root, 'elsewhere', `${P1}.md`), path.join(root, 'people', `${P1}.md`));
+    await put(`people/7/${P2}.md`);
+    await put(`people/z/P-01HX5K3J9P0E2VKQ8M2NWNZA0Z.md`);
+    const scan = await scanEntityFiles(root, 'person');
+    expect(scan.files.map((f) => f.id).sort()).toEqual([P1, P2].sort());
+    expect(await resolveEntityPath(root, 'person', P1)).toBe(path.join(root, 'people', `${P1}.md`));
+    if (!(await readdir(path.join(root, 'people'))).includes('Z')) expect(scan.misplaced).toEqual(['people/z/P-01HX5K3J9P0E2VKQ8M2NWNZA0Z.md']);
   });
 });

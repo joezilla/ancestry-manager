@@ -59,7 +59,7 @@ export interface ImportReport {
   counts: Record<string, { expected: number; found: number }>;
   staging: { expected: number; found: number };
   tracked_files: { expected: number; found: number };
-  index: { entities: number; errors: number; staging_rows: number; staging_skipped: number };
+  index: { entities: number; errors: number; staging_rows: number; staging_skipped: number; warnings?: Array<{ file: string; warning: string }> };
   blobs: { written: number; already_present: number; total: number };
   fsck: 'ok' | 'failed' | 'not_run';
   remotes_to_readd: string[];
@@ -298,7 +298,14 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     try {
       const built = await rebuildIndex(index, target);
       const staging = await rebuildStaging(index, target);
-      report.index = { entities: built.indexed, errors: built.errors.length, staging_rows: staging.count, staging_skipped: staging.skipped.length };
+      report.index = {
+        entities: built.indexed,
+        errors: built.errors.length,
+        staging_rows: staging.count,
+        staging_skipped: staging.skipped.length,
+        // Story 26.6 review: duplicates / misplaced files — shown, not a failure.
+        ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+      };
       const expectedEntities = Object.values(manifest.entity_counts).reduce((s, n) => s + n, 0);
       if (built.errors.length > 0) {
         problems.push(`index: ${built.errors.length} file(s) failed to index, e.g. ${built.errors.slice(0, 3).map((e) => path.basename(e.file)).join(', ')}`);

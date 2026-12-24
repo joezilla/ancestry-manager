@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
 import { gitRevert, RevertRefusedError } from './log.js';
-import { writeRepoLayout } from '../canonical-store/layout.js';
+import { repoLayout, writeRepoLayout } from '../canonical-store/layout.js';
 import { reshardForTests } from '../canonical-store/reshard-for-tests.js';
 
 /** Story 26.6 — gitRevert refuses to cross the reshard, and refuses merges. */
@@ -45,6 +45,8 @@ describe('gitRevert across the reshard (Story 26.6)', () => {
     await commit('one');
     await put(`people/${P}.md`, 'b\n');
     const two = await commit('two');
+    await put('reports/r.md', 'x\n');
+    const report = await commit('report (pre-reshard, no entity file)');
     await reshardForTests(repo);
     const reshard = await commit('reshard');
     const err = await gitRevert(repo, two, ID).catch((e: unknown) => e);
@@ -52,9 +54,41 @@ describe('gitRevert across the reshard (Story 26.6)', () => {
     expect(err).toMatchObject({ reason: 'across_reshard', message: expect.stringMatching(/predates the move to bucket folders.*people\/P-/) });
     expect(await git(repo, ['rev-parse', 'HEAD'])).toBe(reshard); // nothing changed
     // A pre-reshard commit that touched no entity file is still revertable.
-    await put('reports/r.md', 'x\n');
-    const report = await commit('report');
     await gitRevert(repo, report, ID);
+    await expect(readFile(path.join(repo, 'reports', 'r.md'))).rejects.toThrow();
+  });
+
+  it('a post-reshard commit that removed an old flat copy is refused with the right reason (owner decision)', async () => {
+    await put(`people/${P}.md`, 'a\n');
+    await commit('one');
+    await writeRepoLayout(repo, 'bucketed-v1');
+    await commit('marker only; file still flat');
+    await mkdir(path.join(repo, 'people', 'X'), { recursive: true });
+    await git(repo, ['mv', `people/${P}.md`, `people/X/${P}.md`]);
+    const moved = await commit('edit moved the record out of the flat layout');
+    await expect(gitRevert(repo, moved, ID)).rejects.toMatchObject({ reason: 'across_reshard', message: expect.stringMatching(/made after the move to bucket folders and removed 1 old flat copy/) });
+  });
+
+  it('a flat repo refuses a commit that touches bucket folders; an uncommitted marker change is refused; a non-hex sha is refused', async () => {
+    await put(`people/X/${P}.md`, 'a\n');
+    const odd = await commit('bucketed path in a flat repo');
+    await expect(gitRevert(repo, odd, ID)).rejects.toMatchObject({ reason: 'across_reshard', message: expect.stringMatching(/uses the flat layout/) });
+    await put('notes.txt', 'n\n');
+    const plain = await commit('plain');
+    await writeRepoLayout(repo, 'bucketed-v1'); // written, not committed
+    await expect(gitRevert(repo, plain, ID)).rejects.toMatchObject({ reason: 'layout_uncommitted' });
+    await expect(gitRevert(repo, '--all', ID)).rejects.toMatchObject({ reason: 'invalid_commit' });
+    await expect(gitRevert(repo, 'HEAD', ID)).rejects.toMatchObject({ reason: 'invalid_commit' });
+  });
+
+  it('reverting the marker commit refreshes the layout the app uses', async () => {
+    await put(`people/${P}.md`, 'a\n');
+    await commit('one');
+    await writeRepoLayout(repo, 'bucketed-v1');
+    const marker = await commit('marker');
+    expect(repoLayout(repo)).toBe('bucketed-v1');
+    await gitRevert(repo, marker, ID);
+    expect(repoLayout(repo)).toBe('flat');
   });
 
   it('bucketed repo: reverting a commit made after the reshard works', async () => {

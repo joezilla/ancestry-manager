@@ -222,6 +222,22 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 - **`gitRevert`** throws `RevertRefusedError`:
   - `across_reshard`: HEAD's marker is bucketed and the commit touches a flat entity path;
   - `merge_commit`: any merge.
+- **Code review (2026-12-24):**
+  - **Layout reads:**
+    - Every transaction re-reads the marker under the write lock, so a marker that arrives by pull, reset or revert is honoured by the next write.
+    - `writeRepoLayout` writes atomically under the lock, and the cache is keyed on the real path.
+    - A broken marker is cached as its error and stops server startup.
+  - **Odd IDs:** an ID that can't be bucketed reads as ENOENT, fails a write as `{ok:false}`, and a delete reaches its flat copy.
+  - **Writes:** other-layout copies are removed only after the writes land, with bounded probes.
+  - **What counts as an entity file** (owner decision): ID-shaped names only. Symlinks are followed everywhere. Lowercase bucket folders are reported as misplaced.
+  - **Warnings, not failures** (owner decision): `rebuildIndex` lists duplicates and misplaced files as `warnings`; backup import shows them and still succeeds.
+  - **Blob audit:** it protects the blob of the ignored copy of a duplicate and counts each ID once.
+  - **`gitRevert`** runs under the lock, accepts only hex IDs, and refuses with a reason:
+    - `layout_uncommitted`: the working-tree marker differs from HEAD's;
+    - `across_reshard`: entity paths in the layout HEAD doesn't use, in either direction, with an accurate message for pre-reshard commits and for post-reshard commits that removed a flat copy (owner decision: refuse);
+    - it re-reads the layout afterwards.
+  - **`layoutAtRev`:** only a missing marker means flat.
+  - **Guard test:** it also catches double quotes, a bare `join(`, `path.posix.join`, string concatenation, and a folder held in a variable. A `path.join(` call split over several lines is still not caught.
 - **Not covered:** per-entity history across layouts (`gitLog({path})` has no caller); Epic 29 will need both pathspecs.
 
 ## 7. Archiving decided proposals (26.9)

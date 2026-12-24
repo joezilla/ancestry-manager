@@ -75,14 +75,14 @@ describe('folder readers in both layouts (Story 26.6)', () => {
 
   it('rebuildIndex and countAtRev agree, flat and bucketed', async () => {
     const flat = await facts();
-    expect(flat.built).toEqual({ indexed: 4, errors: [] });
+    expect(flat.built).toEqual({ indexed: 4, errors: [], warnings: [] });
     expect(flat.counted.entity_counts).toMatchObject({ person: 3, source: 1 });
 
     expect(await reshardForTests(repo)).toBe(4);
     await commit('reshard');
     expect(await git(repo, ['ls-files', 'people'])).toMatch(/people\/[0-9A-Z]\/P-/);
     const bucketed = await facts();
-    expect(bucketed.built).toEqual({ indexed: 4, errors: [] });
+    expect(bucketed.built).toEqual({ indexed: 4, errors: [], warnings: [] });
     expect(bucketed.counted.entity_counts).toEqual(flat.counted.entity_counts);
     for (const id of people) expect((await readEntity(repo, 'person', id)).frontmatter.id).toBe(id);
   });
@@ -98,20 +98,54 @@ describe('folder readers in both layouts (Story 26.6)', () => {
     await commit('mess');
     const { built, counted } = await facts();
     expect(built.indexed).toBe(4);
-    expect(built.errors.map((e) => e.error)).toEqual([expect.stringMatching(/^duplicate of people\/[0-9A-Z]\//), expect.stringMatching(/wrong bucket/)]);
+    expect(built.errors).toEqual([]);
+    expect(built.warnings.map((e) => e.warning)).toEqual([expect.stringMatching(/^duplicate of people\/[0-9A-Z]\//), expect.stringMatching(/wrong bucket/)]);
+    expect(built.warnings[0]!.file).toBe(`people/${a}.md`); // repo-relative
     expect(counted.entity_counts.person).toBe(3);
     expect((await readEntity(repo, 'person', a)).frontmatter.display_name).toBe('P0'); // the bucketed copy wins
   });
 
-  it('export and import round-trip a bucketed repo (counts verified against the index)', async () => {
+  it('export and import round-trip, flat and bucketed (counts verified against the index)', async () => {
+    const roundTrip = async (tag: string) => {
+      const out = path.join(root, `export-${tag}`);
+      const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+      const report = await importArchive({ exportDir: out, targetDir: path.join(root, `restored-${tag}`) });
+      return { counts: manifest.entity_counts, index: report.index, person: report.counts['person'] };
+    };
+    const flat = await roundTrip('flat');
+    expect(flat.counts).toMatchObject({ person: 3, source: 1 });
+    expect(flat.index).toMatchObject({ entities: 4, errors: 0 });
     await reshardForTests(repo);
     await commit('reshard');
+    const bucketed = await roundTrip('bucketed');
+    expect(bucketed).toEqual(flat);
+    expect(bucketed.person).toEqual({ expected: 3, found: 3 });
+  });
+
+  it('a repo with a duplicate still restores; the duplicate is a warning in the report (owner decision)', async () => {
+    await reshardForTests(repo);
+    const [a] = people as [string];
+    await writeFile(path.join(repo, 'people', `${a}.md`), serializeFrontmatter(person(a, 'old')));
+    await commit('dup');
     const out = path.join(root, 'export');
-    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
-    expect(manifest.entity_counts).toMatchObject({ person: 3, source: 1 });
+    await exportArchive({ repoRoot: repo, outDir: out });
     const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored') });
-    expect(report.index).toMatchObject({ entities: 4, errors: 0 });
-    expect(report.counts['person']).toEqual({ expected: 3, found: 3 });
+    expect(report.index).toMatchObject({ entities: 4, errors: 0, warnings: [{ file: `people/${a}.md`, warning: expect.stringMatching(/duplicate/) }] });
+  });
+
+  it('a README directly in an entity folder is not an entity (owner decision): not counted, not indexed', async () => {
+    await writeFile(path.join(repo, 'people', 'README.md'), '# about these files\n');
+    await commit('readme');
+    const { built, counted } = await facts();
+    expect(built).toEqual({ indexed: 4, errors: [], warnings: [] });
+    expect(counted.entity_counts.person).toBe(3);
+  });
+
+  it('readEntity of an id that cannot be bucketed, in a bucketed repo: the flat copy, or ENOENT', async () => {
+    await reshardForTests(repo);
+    await writeFile(path.join(repo, 'people', 'P-odd_U.md'), serializeFrontmatter(person('P-odd_U', 'Odd')));
+    expect((await readEntity(repo, 'person', 'P-odd_U')).frontmatter.display_name).toBe('Odd');
+    await expect(readEntity(repo, 'person', 'P-missing.')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('GEDCOM 7 export finds every person, flat and bucketed', async () => {

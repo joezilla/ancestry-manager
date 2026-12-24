@@ -70,26 +70,31 @@ function withFile<T>(rel: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Every Attachment record's content reference. A sha256 alone makes a reference. */
-async function attachmentRecords(dataRepoRoot: string): Promise<{ records: RecordRef[]; invalid: BlobAuditReport['invalid_records'] }> {
+async function attachmentRecords(dataRepoRoot: string): Promise<{ records: RecordRef[]; invalid: BlobAuditReport['invalid_records']; extraRefs: RecordRef[] }> {
   const records: RecordRef[] = [];
+  /** Blob references from a second copy of an id already listed (protect the blob; not a separate record). */
+  const extraRefs: RecordRef[] = [];
   const invalid: BlobAuditReport['invalid_records'] = [];
   // Story 26.6: both folder layouts (the resolver's scan). A record in the
-  // wrong bucket folder can't be opened by id, but its file still references
-  // a blob: it is read directly, kept as a reference (so GC never deletes
-  // its blob) and reported.
+  // wrong bucket folder, or the ignored copy of an id found in both layouts,
+  // can't be opened by id, but its file still references a blob: it is read
+  // directly, kept as a reference (so GC never deletes its blob) and
+  // reported. Each id counts once in the totals.
   const scan = await scanEntityFiles(dataRepoRoot, 'attachment');
-  const entries: Array<{ id: string; rel: string; misplaced: boolean }> = [
-    ...scan.files.map((f) => ({ id: f.id, rel: f.relPath, misplaced: false })),
-    ...scan.misplaced.map((rel) => ({ id: path.posix.basename(rel, '.md'), rel, misplaced: true })),
+  const entries: Array<{ id: string; rel: string; direct: string | null }> = [
+    ...scan.files.map((f) => ({ id: f.id, rel: f.relPath, direct: null })),
+    ...scan.misplaced.map((rel) => ({ id: path.posix.basename(rel, '.md'), rel, direct: `record file is in the wrong bucket folder (${rel})` })),
+    ...scan.duplicates.map((d) => ({ id: d.id, rel: d.ignored, direct: `record exists in both folder layouts (${d.kept} is used, ${d.ignored} is ignored)` })),
   ];
-  for (const { id, rel, misplaced } of entries) {
+  const seen = new Set<string>();
+  for (const { id, rel, direct } of entries) {
     if (!/^AT-[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) continue;
     const fm = (
       await withFile(rel, async () =>
-        misplaced ? parseFrontmatter(await readFile(path.join(dataRepoRoot, ...rel.split('/')), 'utf8')) : readEntity(dataRepoRoot, 'attachment', id),
+        direct !== null ? parseFrontmatter(await readFile(path.join(dataRepoRoot, ...rel.split('/')), 'utf8')) : readEntity(dataRepoRoot, 'attachment', id),
       )
     ).frontmatter as Record<string, unknown>;
-    if (misplaced) invalid.push({ attachment_id: id, problem: `record file is in the wrong bucket folder (${rel})` });
+    if (direct !== null) invalid.push({ attachment_id: id, problem: direct });
     const storage = fm['storage'] === 'blob' ? 'blob' : 'git';
     const sha = typeof fm['sha256'] === 'string' ? fm['sha256'].toLowerCase() : undefined;
     if (!sha || !isSha256(sha)) {
@@ -98,9 +103,16 @@ async function attachmentRecords(dataRepoRoot: string): Promise<{ records: Recor
     }
     const size = typeof fm['size_bytes'] === 'number' && Number.isSafeInteger(fm['size_bytes']) ? fm['size_bytes'] : undefined;
     if (size === undefined && storage === 'blob') invalid.push({ attachment_id: id, problem: 'blob record without a valid size_bytes' });
+    if (seen.has(id)) {
+      // A second copy of an id already listed: its blob is protected, but it
+      // is not a separate record (totals count each id once).
+      extraRefs.push({ id, sha256: sha, size, storage });
+      continue;
+    }
+    seen.add(id);
     records.push({ id, sha256: sha, size, storage });
   }
-  return { records, invalid };
+  return { records, invalid, extraRefs };
 }
 
 /**
@@ -174,7 +186,7 @@ async function storedBlobs(store: BlobStore): Promise<Map<string, BlobListing>> 
 
 /** Read-only audit of records against the store. */
 export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } = {}): Promise<BlobAuditReport> {
-  const [{ records, invalid }, staged, queued, stored] = await Promise.all([
+  const [{ records, invalid, extraRefs }, staged, queued, stored] = await Promise.all([
     attachmentRecords(ctx.dataRepoRoot),
     stagedReferences(ctx.dataRepoRoot),
     queuedReferences(ctx.blobStore),
@@ -182,11 +194,12 @@ export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } =
   ]);
   const bySha = new Map<string, RecordRef[]>();
   for (const r of records) bySha.set(r.sha256, [...(bySha.get(r.sha256) ?? []), r]);
+  const extraShas = new Set(extraRefs.map((r) => r.sha256));
 
   const report: BlobAuditReport = {
     missing_blobs: records.filter((r) => r.storage === 'blob' && !stored.has(r.sha256)).map((r) => ({ attachment_id: r.id, sha256: r.sha256 })),
     unreferenced_blobs: [...stored.values()]
-      .filter((b) => !bySha.has(b.sha256) && !staged.has(b.sha256) && !queued.has(b.sha256))
+      .filter((b) => !bySha.has(b.sha256) && !extraShas.has(b.sha256) && !staged.has(b.sha256) && !queued.has(b.sha256))
       .map((b) => ({ sha256: b.sha256, size: b.size, ...(b.modified ? { modified: b.modified } : {}) })),
     size_mismatches: records
       .filter((r) => r.size !== undefined && stored.has(r.sha256) && stored.get(r.sha256)!.size !== r.size)

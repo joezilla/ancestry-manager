@@ -7,7 +7,7 @@
  * request; concurrent requests share one computation.
  */
 import { readFile } from 'node:fs/promises';
-import { onCommitted, parseFrontmatter, statEntity } from '@ancestry-manager/core';
+import { onCommitted, parseFrontmatter, RepoLayoutError, statEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { PersonFm } from '../tree/derive.js';
 import { loadPerson } from '../routes/tree-neighborhood.js';
@@ -76,7 +76,8 @@ const ids = (ctx: ServerContext, type: string): string[] =>
 
 async function loadSource(ctx: ServerContext, st: State, id: string): Promise<SourceInfo | null> {
   // Story 26.6: wherever the file is (either folder layout).
-  const found = await statEntity(ctx.dataRepoRoot, 'source', id).catch(() => null);
+  // ENOENT-class misses are null; any other error (EACCES, a bad layout marker) is thrown, not read as "deleted".
+  const found = await statEntity(ctx.dataRepoRoot, 'source', id);
   if (!found) {
     st.sources.delete(id);
     return null;
@@ -113,8 +114,10 @@ async function compute(ctx: ServerContext, st: State): Promise<BaseAnalysis> {
     try {
       const fm = await loadPerson(ctx, id);
       if (fm) people.set(id, fm);
-    } catch {
-      // An unreadable file is skipped rather than failing the whole page.
+    } catch (err) {
+      // An unreadable file is skipped rather than failing the whole page —
+      // but a broken layout marker is not one file's problem (26.6 review).
+      if (err instanceof RepoLayoutError) throw err;
     }
   });
   const evidenceBySubject = new Map<string, EvidenceMention[]>();
@@ -123,7 +126,8 @@ async function compute(ctx: ServerContext, st: State): Promise<BaseAnalysis> {
     let info: SourceInfo | null = null;
     try {
       info = await loadSource(ctx, st, id);
-    } catch {
+    } catch (err) {
+      if (err instanceof RepoLayoutError) throw err;
       return;
     }
     if (!info) return;

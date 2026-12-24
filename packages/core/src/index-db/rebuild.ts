@@ -25,7 +25,7 @@ import { deleteEntity, upsertEntity } from './upsert.js';
 export async function rebuildIndex(
   idx: IndexDatabase,
   dataRepoRoot: string,
-): Promise<{ indexed: number; errors: Array<{ file: string; error: string }> }> {
+): Promise<{ indexed: number; errors: Array<{ file: string; error: string }>; warnings: Array<{ file: string; warning: string }> }> {
   // Wipe everything in one transaction.
   idx.transaction(() => {
     idx.db.exec('DELETE FROM entity_fts');
@@ -45,15 +45,19 @@ export async function rebuildIndex(
 
   let indexed = 0;
   const errors: Array<{ file: string; error: string }> = [];
+  const warnings: Array<{ file: string; warning: string }> = [];
 
   for (const [type, dir] of Object.entries(ENTITY_DIRECTORIES) as [EntityType, string][]) {
     // Story 26.6: both layouts, by THE counting rule (`countAtRev` counts the same files).
     const scan = await scanEntityFiles(dataRepoRoot, type);
+    // 26.6 review (owner): duplicates and misplaced files are warnings, not
+    // errors — the index and countAtRev still agree, and a backup of a
+    // slightly messy repo must still restore. Repo-relative paths.
     for (const d of scan.duplicates) {
-      errors.push({ file: path.join(dataRepoRoot, d.ignored), error: `duplicate of ${d.kept} (the same id in both folder layouts); indexed ${d.kept}, ignored this copy` });
+      warnings.push({ file: d.ignored, warning: `duplicate of ${d.kept} (the same id in both folder layouts); indexed ${d.kept}, ignored this copy` });
     }
     for (const rel of scan.misplaced) {
-      errors.push({ file: path.join(dataRepoRoot, rel), error: 'in the wrong bucket folder for its id; not indexed (move it to the folder named by the last character of its id)' });
+      warnings.push({ file: rel, warning: 'in the wrong bucket folder for its id; not indexed (move it to the folder named by the last character of its id)' });
     }
     for (const f of scan.files) {
       const fullPath = f.absPath;
@@ -80,7 +84,7 @@ export async function rebuildIndex(
     }
   }
 
-  return { indexed, errors };
+  return { indexed, errors, warnings };
 }
 
 /** Remove a specific entity from the index (used when canonical file is deleted). */
