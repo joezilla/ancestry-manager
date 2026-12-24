@@ -943,7 +943,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 #### ADR-P1: Blob storage
 
-**Status:** Proposed (2026-12-23). It becomes Accepted when the owner approves Story 26.1; the answers to "Decisions for the owner" are recorded at the end.
+**Status:** Accepted (2026-12-23, approved by the owner with Story 26.1; the answers to "Decisions for the owner" are recorded at the end).
 
 **Context.**
 - Binaries are committed to the data repo: 2,218 images (3.0 GB), 221 documents (565 MB) and 5 text files (2.1 MB). `.git` is about 2.9 GB.
@@ -1063,7 +1063,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 #### ADR-P2: Data-repo layout
 
-**Status:** Proposed (2026-12-23). It becomes Accepted with ADR-P1.
+**Status:** Accepted (2026-12-23, together with ADR-P1).
 
 **Context.**
 - Entity folders are flat: `todos/` 5,014 files, `sources/` 3,223, `attachment-records/` 2,443, `people/` 2,295, `places/` 1,159 and `staging/` 36,493. GitHub's web view and many tools stop listing large folders.

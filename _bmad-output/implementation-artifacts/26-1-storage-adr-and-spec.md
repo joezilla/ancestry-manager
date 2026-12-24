@@ -1,6 +1,6 @@
 # Story 26.1: Storage ADR and spec (blob store and data-repo layout)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 26 (v1.5 Platform). Sprint plan S2, written alongside 26.8 (done). Gate: no Epic 26 implementation story (26.2–26.7, 26.9) starts before this ADR is approved by the owner. -->
 
@@ -177,7 +177,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **PRD:** NFR21 reworded, NFR28 amended, FR75 and FR76 added, changelog entry (and `lastEdited`). The rest of SCP §4.7 is left for `bmad-edit-prd`.
 - **epics.md:** a full Epic 26 section, with stories 26.1–26.9 and their acceptance criteria; 15.4 and 15.5 marked as absorbed into 26.4. The sprint-status keys 26-2…26-9 already existed.
 - **No code changes** (AC 7).
-- **Awaiting the owner:** the five "Decisions for the owner" at the end of ADR-P2. ADR status → Accepted after approval.
+- **Owner decisions (2026-12-23):** R2 + cache + outbox; derived blobs in the store; 15-minute links; 10 GiB cache (all as recommended). Other clones are still open (asked before 26.7). **The owner approved ADR-P1/P2, so their status is Accepted.**
 
 ### File List
 
@@ -192,3 +192,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-23: Story created.
 - 2026-12-23: ADR-P1/P2 (Proposed), implementation spec, PRD storage items and Epic 26 stories written; status → review, awaiting the owner's decisions.
+- 2026-12-23: The owner answered the decisions and approved ADR-P1/P2 (Accepted). Status → done.

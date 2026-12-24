@@ -2256,7 +2256,7 @@ Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Epi
 
 Binaries live in a content-hash blob store (R2 holds the master copy; a local driver and a verified cache keep local mode offline-capable). The data repo holds only text, in even hash-bucket folders. Decided proposals leave `staging/`, and history is rewritten without binaries. Contract: ADR-P1/P2 in `architecture.md` and `docs/design/blob-storage-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P1/P2 are Accepted (Story 26.1).
 
-### Story 26.1: Storage ADR and spec *(review)*
+### Story 26.1: Storage ADR and spec *(done 2026-12-23; ADR-P1/P2 Accepted)*
 ADR-P1 (blob storage) and ADR-P2 (data-repo layout) in `architecture.md`; the implementation spec; the PRD storage items (NFR21, NFR28, FR75, FR76). Story file: `implementation-artifacts/26-1-storage-adr-and-spec.md`.
 
 ### Story 26.2: BlobStore core — local and S3 drivers (spec §1–2)
