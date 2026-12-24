@@ -2,8 +2,10 @@
 stepsCompleted: ['step-01-init', 'step-02-discovery', 'step-02b-vision', 'step-02c-executive-summary', 'step-03-success', 'step-04-journeys', 'step-05-domain-skipped', 'step-06-innovation', 'step-07-project-type', 'step-08-scoping', 'step-09-functional', 'step-10-nonfunctional', 'step-11-polish', 'step-12-complete', 'step-e-01-discovery', 'step-e-02-review', 'step-e-03-edit']
 status: complete
 completedAt: '2026-05-10'
-lastEdited: '2026-05-18'
+lastEdited: '2026-12-23'
 editHistory:
+  - date: '2026-12-23'
+    changes: 'Storage items of SCP 2026-12-22 §4.7, made with Story 26.1 (ADR-P1/P2): NFR21 reworded (binaries may live in an S3-compatible store the user owns; free complete export; provider switch = config + copy); NFR28 amended (binaries outside git by content hash, git holds references); FR75 (content-hash blob store, v1.5) and FR76 (full export/import, v1.0, done in Story 26.8) added. The rest of §4.7 (v1.5 section, FR56/65/66, NFR16/19, FR71–74/77–80, NFR30–33) is still pending bmad-edit-prd.'
   - date: '2026-05-18'
     changes: 'Folded findings from technical-non-image-attachments-research-2026-05-18.md into the PRD. Broadened FR16/FR17 to attachment-flavored language (was image-only). Added 7 new FRs (FR16a-e in Sources & Artifacts; FR32a in Capture & Ingest for GEDCOM-7 OBJE round-trip; FR54a in Audit/Backup for orphan-cleanup maintenance). Added 5 new NFRs (NFR15a-c for per-kind size caps, repo-size monitoring, SHA-256 integrity; NFR29a-b for magic-byte content sniffing, optional ffprobe dependency). Added Innovation paragraph framing Attachment-as-first-class-entity as an AI-peer enabler. Added Project Scoping bullets positioning the three-phase rollout in v0.5/v1.0. Document Map FR count updated from 70 to 77. Executive Summary left untouched.'
     inputResearch: '_bmad-output/planning-artifacts/research/technical-non-image-attachments-research-2026-05-18.md'
@@ -779,6 +781,8 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 - **FR68:** System represents per-entity visibility classifications (private / family-only / public) in the data model, even though the web UI does not surface them in MVP.
 - **FR69:** System never charges for, paywalls, or otherwise gates core data integrity features (export, history, raw access, backup) regardless of any future monetization.
 - **FR70:** System never surfaces AI suggestions or hints as an interruption stream — AI-originated proposals appear only in the explicit review queue surface.
+- **FR75 (v1.5):** Binary attachments are stored in a content-hash blob store (S3-compatible, such as Cloudflare R2, or a local folder), deduplicated by SHA-256. The data repository holds only text records that reference them. Local mode keeps working offline through a verified read-through cache and an upload outbox (ADR-P1, Epic 26).
+- **FR76 (v1.0):** User can produce a complete export of the archive (git bundle of all branches and tags, every blob, and a checksummed manifest) and restore it into a fresh location, with the restore verified before use: refs, counts, full index build and `git fsck` (Story 26.8).
 
 ## Non-Functional Requirements
 
@@ -823,7 +827,12 @@ The product handles uniquely sensitive data — family genealogical research inc
 - **NFR18:** Outbound network calls (only: user-initiated `git push`) use TLS for transport.
 - **NFR19:** The application performs no telemetry, analytics, error reporting, or usage tracking — no outbound network calls beyond NFR18.
 - **NFR20:** The user's private genealogical data is stored in a separate repository from the application code; the application code repository is public, and the data repository is the user's responsibility to keep private.
-- **NFR21:** Data sovereignty: the user owns the canonical files outright. No portion of the canonical store is held in a vendor-controlled service whose terms could change. Removing ancestry_manager does not remove or encrypt the user's data.
+- **NFR21:** Data sovereignty: the user owns the canonical files outright.
+  - Text records live in the user's git repository.
+  - Binaries may live in an S3-compatible object store **whose account the user owns** (v1.5, ADR-P1).
+  - A complete export (git bundle + every binary + checksummed manifest) is always available at no cost.
+  - Switching storage provider needs only a configuration change and a copy.
+  - Removing ancestry_manager does not remove or encrypt the user's data.
 - **NFR22:** Per-entity visibility classifications (private / family-only / public) are representable in the data model in MVP, even if the web UI does not enforce them. Architecture must not preclude post-MVP enforcement for living-relative privacy.
 
 ### Integration & Interchange
@@ -835,7 +844,7 @@ Integration is unusually load-bearing for this product: the MCP server is a prim
 - **NFR25:** The MCP server implementation does not assume a specific AI client (e.g., Claude Desktop). Any MCP-capable AI client conforming to the pinned protocol version is a valid caller.
 - **NFR26:** GEDCOM 5.5.1 import accepts files conforming to the published GEDCOM 5.5.1 specification and produces a structured fidelity report documenting any deviation, loss, or transformation.
 - **NFR27:** GEDCOM 7 export produces files conforming to the latest published GEDCOM 7.x specification at the time of release; lossiness relative to the canonical store is documented.
-- **NFR28:** The application uses standard `git` operations only — no custom git extensions, custom transports, or non-standard ref structures — so the canonical store is operable with any standard git client.
+- **NFR28:** The application uses standard `git` operations only — no custom git extensions, custom transports, or non-standard ref structures — so the canonical store is operable with any standard git client. From v1.5, binaries are kept outside git, addressed by content hash, and git holds the references (Attachment records with `sha256`; ADR-P1).
 - **NFR29:** Configuration and the canonical store use widely-adopted formats (markdown, YAML or TOML for frontmatter and config) — no proprietary or application-specific binary formats for any user-meaningful data.
 - **NFR29a:** Uploaded files are validated by content-based (magic-byte) type detection in addition to declared MIME type; mismatches between declared and detected type are rejected at upload time.
 - **NFR29b:** Audio and video metadata extraction (duration, codec, dimensions) is gated on the host providing an `ffprobe` binary in PATH; the feature degrades gracefully when absent — files remain uploadable and playable, metadata fields unset.

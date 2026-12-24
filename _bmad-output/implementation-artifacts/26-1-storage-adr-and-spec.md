@@ -1,6 +1,6 @@
 # Story 26.1: Storage ADR and spec (blob store and data-repo layout)
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 26 (v1.5 Platform). Sprint plan S2, written alongside 26.8 (done). Gate: no Epic 26 implementation story (26.2–26.7, 26.9) starts before this ADR is approved by the owner. -->
 
@@ -99,24 +99,24 @@ so that binaries can leave git safely, every later story builds the same design,
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Read and inventory** (AC 1–3):
-  - [ ] Every `local_path` reader listed in Context.
-  - [ ] `attachment.schema.json`; `SPEC.md` §§ on Attachment and layout.
-  - [ ] `core/attachments/rules.ts` (`KIND_RULES`, size caps).
-  - [ ] The upload validation pipeline (architecture "Attachment upload validation pipeline") and the orphan-cleanup discipline section.
-  - [ ] 26.8's `blob-io.ts` contract.
-  - [ ] `server/routes/serve-attachment.ts` (headers and range handling) and the thumbnail routes.
-  - [ ] Record anything the spec must preserve: MIME sniffing, `Content-Disposition`, cache headers, PDF text extraction input, ffprobe input.
-- [ ] **T2 — Research** (AC 1e, 1i, 1k):
-  - [ ] R2: presigned URL limits and max lifetime, range support, conditional put (`If-None-Match`), token scopes, current free tier and prices.
-  - [ ] The AWS SDK v3 `@aws-sdk/client-s3` + `s3-request-presigner` versions for Node 24 (the dependency itself is added in 26.2, not here).
-  - [ ] MinIO in tests: testcontainers vs a pre-started binary, and how CI and Docker run it.
-  - [ ] Cite sources with dates.
-- [ ] **T3 — Write ADR-P1 and ADR-P2** (AC 1, 2) in `architecture.md`.
-- [ ] **T4 — Write the spec** (AC 3) in `docs/design/blob-storage-spec.md`.
-- [ ] **T5 — PRD storage items** (AC 4).
-- [ ] **T6 — Epic 26 stories** (AC 5) in `epics.md`, and add or keep the matching keys in `sprint-status.yaml`.
-- [ ] **T7 — Decisions for the owner** (AC 6): list them with recommendations; set the status to review.
+- [x] **T1 — Read and inventory** (AC 1–3):
+  - [x] Every `local_path` reader listed in Context.
+  - [x] `attachment.schema.json`; `SPEC.md` §§ on Attachment and layout.
+  - [x] `core/attachments/rules.ts` (`KIND_RULES`, size caps).
+  - [x] The upload validation pipeline (architecture "Attachment upload validation pipeline") and the orphan-cleanup discipline section.
+  - [x] 26.8's `blob-io.ts` contract.
+  - [x] `server/routes/serve-attachment.ts` (headers and range handling) and the thumbnail routes.
+  - [x] Record anything the spec must preserve: MIME sniffing, `Content-Disposition`, cache headers, PDF text extraction input, ffprobe input.
+- [x] **T2 — Research** (AC 1e, 1i, 1k):
+  - [x] R2: presigned URL limits and max lifetime, range support, conditional put (`If-None-Match`), token scopes, current free tier and prices.
+  - [x] The AWS SDK v3 `@aws-sdk/client-s3` + `s3-request-presigner` versions for Node 24 (the dependency itself is added in 26.2, not here).
+  - [x] MinIO in tests: testcontainers vs a pre-started binary, and how CI and Docker run it.
+  - [x] Cite sources with dates.
+- [x] **T3 — Write ADR-P1 and ADR-P2** (AC 1, 2) in `architecture.md`.
+- [x] **T4 — Write the spec** (AC 3) in `docs/design/blob-storage-spec.md`.
+- [x] **T5 — PRD storage items** (AC 4).
+- [x] **T6 — Epic 26 stories** (AC 5) in `epics.md`, and add or keep the matching keys in `sprint-status.yaml`.
+- [x] **T7 — Decisions for the owner** (AC 6): list them with recommendations; set the status to review.
 
 ## Dev Notes
 
@@ -142,10 +142,53 @@ so that binaries can leave git safely, every later story builds the same design,
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
+- **ADR-P1 and ADR-P2** are in `architecture.md` (new section "v1.5 Platform decisions", before Decision Impact Analysis), with status **Proposed**. Refinements of the approved direction, each stated in the ADR:
+  - **No new `blob_sha256` / `size` / `storage_key` fields.** Records already have `sha256` and `size_bytes`. The key is derived from `sha256`, and the record gains only `storage: blob|git` (v2). `local_path` stays only for text kept in git.
+  - **Rejecting a staged upload no longer deletes the binary**, because dedupe can share it; GC handles unreferenced blobs.
+  - **26.9's history-based recovery of decided proposals has a measured fallback** (per-batch archive files) that needs the owner's approval.
+- **Spec:** `docs/design/blob-storage-spec.md` covers:
+  - the interface, errors and keys;
+  - the drivers and config, plus an 11-test conformance suite against MinIO;
+  - cache and outbox;
+  - record v2 (JSON-schema fragment), the accessor and the 18 readers to move;
+  - serving (302 to a signed URL, or Range), derived thumbnails, Problem types;
+  - the path resolver and buckets;
+  - archive of decided proposals;
+  - migration stages A–D with entry and exit checks;
+  - the history-rewrite runbook outline;
+  - a story map.
+- **Research (2026-12-23), cited in the ADR:**
+  - R2 free tier: 10 GB-month storage, 1M Class A and 10M Class B operations, no egress fees; $0.015/GB-month above it.
+  - Presigned URLs last at most 7 days.
+  - `PutObject` supports `If-None-Match: *`.
+  - Cost at today's size is $0; at the NFR31 reference size (about 20 GB) it is about $0.15/month.
+- **Read-only check of the real archive** (added to the ADR and spec), done with the app's own frontmatter parser:
+  - 2,443 of 2,443 attachment records match their file's SHA-256;
+  - 1 orphan file (a document with no record);
+  - 285 hashes are shared by 748 records, so about 1,975 distinct non-text blobs for stage A.
+  - An earlier quick regex pass misread folded YAML paths and reported 731 missing files; it was discarded and redone with the real parser.
+- **PRD:** NFR21 reworded, NFR28 amended, FR75 and FR76 added, changelog entry (and `lastEdited`). The rest of SCP §4.7 is left for `bmad-edit-prd`.
+- **epics.md:** a full Epic 26 section, with stories 26.1–26.9 and their acceptance criteria; 15.4 and 15.5 marked as absorbed into 26.4. The sprint-status keys 26-2…26-9 already existed.
+- **No code changes** (AC 7).
+- **Awaiting the owner:** the five "Decisions for the owner" at the end of ADR-P2. ADR status → Accepted after approval.
 
 ### File List
+
+- `_bmad-output/planning-artifacts/architecture.md` (ADR-P1, ADR-P2, Decisions for the owner)
+- `docs/design/blob-storage-spec.md` (new)
+- `_bmad-output/planning-artifacts/prd.md` (NFR21, NFR28, FR75, FR76, changelog)
+- `_bmad-output/planning-artifacts/epics.md` (Epic 26 stories; 15.4/15.5 absorbed)
+- `_bmad-output/implementation-artifacts/26-1-storage-adr-and-spec.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
+
+## Change Log
+
+- 2026-12-23: Story created.
+- 2026-12-23: ADR-P1/P2 (Proposed), implementation spec, PRD storage items and Epic 26 stories written; status → review, awaiting the owner's decisions.

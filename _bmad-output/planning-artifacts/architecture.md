@@ -937,6 +937,177 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 ---
 
+### v1.5 Platform decisions (ADR-P1…)
+
+*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock; ADR-P4…P6 (auth, deployment, git refs) are written with Epics 27–29.*
+
+#### ADR-P1: Blob storage
+
+**Status:** Proposed (2026-12-23). It becomes Accepted when the owner approves Story 26.1; the answers to "Decisions for the owner" are recorded at the end.
+
+**Context.**
+- Binaries are committed to the data repo: 2,218 images (3.0 GB), 221 documents (565 MB) and 5 text files (2.1 MB). `.git` is about 2.9 GB.
+- That makes the repo slow to clone, back up and browse, and it rules out a small hosted instance (NFR31: under $10/month).
+- Attachment records (`attachment-records/AT-<ULID>.md`) already carry `sha256` and `size_bytes` (Story 13.1). Binaries live at `local_path` (`attachments/<kind>/<basename>`), which 18 places in core and server read.
+- Photos and albums (Epic 24) reference Attachments, so **Attachment is the only binary type**.
+- **Read-only check of the real archive (2026-12-23):**
+  - all 2,443 records point at an existing file whose SHA-256 matches the record;
+  - 1 file under `attachments/` has no record (an orphan);
+  - 285 files are each used by more than one record (748 records), so dedupe by hash stores them once.
+- Thumbnails are derived and cached in `.ancestry-manager-state/thumbs/`.
+- 26.8's export defines `BlobSource` / `BlobSink` with the key layout `blobs/<aa>/<bb>/<sha256>` and a sink contract: writes are atomic, `has()` means "complete and verified", and streams are verified as they go.
+
+**Decision.**
+
+*(a) Master copy.*
+- **Hosted:** binaries live in an S3-compatible bucket the owner controls, **Cloudflare R2 by default**. The bucket holds the master copy.
+- **Local mode:** the same remote store, with a **local read-through cache** and an **offline outbox** (see g). This is the owner's choice of 2026-12-22 ("R2 canonical + export").
+- **Local-driver-only mode** is a supported configuration: blobs in a folder outside git, no cloud account. It is meant for self-hosters and fully offline users.
+- **Switching** between modes or providers is a config change plus a copy (`blobs:copy`, built on 26.8's `BlobSource`).
+
+*(b) Keys.*
+- The key is `blobs/<aa>/<bb>/<sha256>`, with `aa` and `bb` the first two byte pairs of the lowercase hex SHA-256 of the full content.
+- Blobs are **immutable**: a key is written once, never changed, and removed only by GC (h).
+- Identical files are stored once (dedupe by hash). Two uploads of the same file racing for one key write the same bytes, so that race is harmless. The conditional put (`If-None-Match: *`, which R2 supports on `PutObject`) only saves bandwidth; correctness doesn't depend on it.
+
+*(c) Record shape (Attachment `schema_version` 2).*
+- The record keeps `sha256`, `size_bytes`, `kind`, `mime`, `original_filename` and the kind-specific fields.
+- It gains **`storage: 'blob' | 'git'`**.
+  - `blob`: the binary is at the key derived from `sha256`. **No stored key**, because a derived key cannot drift from the hash. `local_path` is removed.
+  - `git`: the binary stays in the repo at `local_path`. This is for kind `text`, which the owner decided keeps its 5 files in git, and for any future text-like kind.
+- This refines SCP §4.2, which listed `blob_sha256` / `size` / `storage_key` before it was noticed that `sha256` and `size_bytes` already exist.
+- All readers go through one core accessor (`attachmentContent`), never `local_path`.
+- 26.7 stage B migrates existing records (schema_version 1 → 2).
+
+*(d) Write order.*
+1. Validate while streaming: magic bytes, the `KIND_RULES` allowlist and size caps (the existing 4-layer pipeline), and the SHA-256.
+2. **Store the blob atomically** (local driver: temp file then rename; S3: a single put, or a multipart upload that becomes visible only when complete).
+3. Commit the record through `withTransaction`. For an AI upload, the record stays a staged proposal until it is approved.
+- A crash between steps 2 and 3 leaves **only an orphan blob**, never a record without a blob.
+- **Rejecting a staged upload no longer deletes the binary.** Dedupe means another record may use the same blob; GC removes unreferenced blobs instead (h). This replaces Story 13.6's unlink on reject.
+
+*(e) Reads.*
+- **Browser:** `GET /api/serve_attachment?id=…` stays the URL.
+  - S3 driver: the API answers **302 to a presigned GET** that is valid for **15 minutes**, with `response-content-type` from the record's `mime` and `response-content-disposition: inline; filename=…` from `original_filename`. R2 serves byte ranges natively, so audio and video can seek. Presigned URLs can last at most 7 days on R2; 15 minutes keeps a leaked link short-lived.
+  - Local driver: streams with ETag and **HTTP Range** support (today's route does not support Range; 26.5 adds it).
+  - Read permission, including Epic 27's living-person filter, is checked **before** a URL is signed. A signed URL is a bearer link for its lifetime.
+- **Server-side readers** (text extraction, thumbnails, ffprobe, GEDCOM OBJE export) read through the store's `get()` and the cache. They never build file paths.
+
+*(f) Derived files (thumbnails, PDF page renders).*
+- They are stored as **derived blobs** under `derived/<sha256>/<variant>` (for example `thumb-256.png`, `pdf-p1-256.png`) in the same store, and they pass through the same cache.
+- A hosted container keeps no state between restarts, so it would otherwise re-render on every start.
+- Derived blobs are **not** in exports; they can always be recomputed. GC removes them together with their source blob.
+
+*(g) Cache and offline.*
+- **Read-through LRU** at `.ancestry-manager-state/blob-cache/`.
+  - The default cap is **10 GiB**, which holds today's whole archive (about 3.6 GB); it is configurable.
+  - Every fill is verified against the SHA-256 before it is used.
+  - Eviction is by last access. Outbox entries are never evicted.
+- **Offline reads** come from the cache. A blob that isn't cached gives Problem Details `blob_unavailable` (503), and the UI shows "available when online".
+- **Offline uploads:**
+  - The blob is written (verified) to `.ancestry-manager-state/blob-outbox/`, and the record is committed as usual.
+  - A background uploader drains the outbox when the store is reachable, with a conditional put and verification.
+  - The UI shows pending uploads, with a count and a per-attachment badge.
+  - While a blob waits in the outbox, the only copy is on this machine. Exports include outbox blobs (the export source is store ∪ outbox), and the status line says "N files not yet uploaded".
+- In local-driver-only mode there is no cache or outbox: the local folder **is** the store.
+
+*(h) Integrity, garbage collection and audit.*
+- SHA-256 is verified on upload, on cache fill, on outbox drain and during export and import.
+- S3 objects carry `x-amz-meta-sha256`, because an S3 ETag is not a SHA-256 for multipart uploads.
+- `blobs:audit` reports, without changing anything:
+  - records whose blob is missing;
+  - blobs no record or open proposal references;
+  - size mismatches;
+  - records that share one blob (absorbs 15-5).
+- **GC** (absorbs 15-4) proposes unreferenced blobs older than a **7-day grace period**.
+  - References come from records at HEAD, open staged proposals and the outbox.
+  - Deletion stays human-gated (`delete_unreferenced_attachments`, FR60: no silent autocorrect).
+
+*(i) Credentials and config.*
+- Environment variables, or `[blob_store]` in `.ancestry-manager.toml`. **Never in the data repo, never in exports.**
+  - `ANCESTRY_BLOB_DRIVER` (`local` | `s3`).
+  - Local driver: `ANCESTRY_BLOB_DIR`.
+  - S3 driver: `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_REGION` (`auto` for R2), `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`.
+  - Cache: `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES`.
+- R2 tokens get **Object Read & Write on that one bucket only**; the bucket stays private, with no public access.
+- A second, read-only token is recommended for off-site backup jobs (28.5).
+
+*(j) Data sovereignty (NFR21, reworded).*
+- Binaries may live in an S3-compatible store **whose account the user owns**.
+- A complete export (26.8: git bundle + every blob + manifest) is always available, at no cost.
+- Switching provider needs only a config change and a copy.
+- Removing ancestry_manager removes or encrypts nothing.
+
+*(k) Cost.*
+- **Today** (about 3.6 GB including thumbnails): inside R2's free tier (10 GB-month storage, 1M Class A and 10M Class B operations a month, no egress fees), so **$0/month**.
+- **At the NFR31 reference size** (about 20 GB): (20 − 10) GB × $0.015 = **about $0.15/month**. Operations stay far below the free allowance: uploads number in the thousands per year, and presigned reads go straight to R2.
+- Prices are from Cloudflare's R2 pricing page, checked 2026-12-23.
+
+**Alternatives considered.**
+- **Git LFS:** rejected. It still needs a server (and paid storage on GitHub above its quota), it is a non-standard git extension (NFR28), and it is awkward for AI agents and history rewrites.
+- **AWS S3:** works through the same driver, but costs egress. R2's zero egress fits browser downloads under a $10 budget.
+- **Keep binaries in git and shallow-clone:** doesn't shrink backups or the hosted footprint, and history stays 2.9 GB.
+- **A stored `storage_key` per record:** redundant with `sha256`, and can drift.
+- **Thumbnails in the cache only:** hosted restarts would re-render everything.
+- **Long-lived or public URLs:** leak data past the permission check.
+
+**Consequences.**
+- Every `local_path` reader moves to `attachmentContent` / the store (26.4, 26.5).
+- Uploads need the store, or the outbox when offline.
+- Local mode keeps working offline for cached files and for new uploads. Uncached files need the network, unless the cache holds everything: the default cap does today.
+- Exports and restores (26.8) gain a real blob section.
+- The history rewrite (26.7) can drop `attachments/img|doc` from all history.
+- One new runtime dependency family: AWS SDK v3 (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage`), added in 26.2.
+
+**Affects:** FR16a–e, FR54a, FR56–58, FR75 (new), FR76 (new); NFR10, NFR15a–c, NFR21 (reworded), NFR28 (amended), NFR31; Stories 26.2–26.5, 26.7, 26.8; 13.6 (reject no longer unlinks); 15-4 and 15-5 (absorbed into 26.4); 21-8 thumbnails (moved into 26.5).
+
+#### ADR-P2: Data-repo layout
+
+**Status:** Proposed (2026-12-23). It becomes Accepted with ADR-P1.
+
+**Context.**
+- Entity folders are flat: `todos/` 5,014 files, `sources/` 3,223, `attachment-records/` 2,443, `people/` 2,295, `places/` 1,159 and `staging/` 36,493. GitHub's web view and many tools stop listing large folders.
+- `staging/` grows with every AI proposal, decided or not.
+- `rebuildIndex` and 26.8's counts read only the top level of each entity folder.
+- Entity files are found by `entityFilePath(root, type, id)` in core.
+
+**Decision.**
+- **Hash buckets, one level, for every entity folder:** `<type-dir>/<c>/<ID>.md`, with `<c>` the **last character of the ULID**.
+  - That character is random, so files spread evenly over Crockford base32's 32 values (uppercase; no two values differ only in case, so it is safe on case-insensitive disks).
+  - At the reference size (about 5k people, 20k to-dos) a folder holds about 160–625 files. One level stays well under 1,000 per folder up to about 30k entities per type; a deeper level can be added later by the same resolver.
+- **One path resolver in core** maps (type, id) → path and is the only way to get one. Writers, `rebuildIndex`, staging, 26.8's `countAtRev`, migrations and lookups all use it. They **change together in 26.6**, so the counting rule (bucket files only) stays identical to the index's.
+- **`staging/` is not bucketed;** after 26.9 it holds only open proposals.
+- **Decided proposals leave `staging/`** in the same commit as the decision (26.9). An index rebuild recovers decided proposals (the review history) from git history; the review UI keeps showing them from the index.
+  - 26.9 measures how long that recovery takes. If it exceeds the index-rebuild budget (≤ 2 minutes at 5k entities, PRD), the fallback is a compact per-batch archive file (`staging-archive/<YYYY-MM>/<batch_id>.jsonl`). The fallback would be a refinement, needing the owner's approval.
+- **The resharding is a normal commit** (26.7 stage C), made before the history rewrite. The rewrite removes binaries only; it does not re-layout old commits.
+
+**Alternatives considered.**
+- **Two-level buckets:** not needed below about 30k entities per type.
+- **Buckets by date or by name:** uneven and unstable when a record is renamed.
+- **Keeping `staging/` flat and growing:** it is already 36k files, and slow to walk.
+- **Rewriting old commits into the new layout:** much riskier than removing blobs, and it breaks every existing SHA reference for no gain.
+
+**Consequences.**
+- History has two layouts (flat before stage C, bucketed after).
+  - Readers of old commits must find either path: `gitLog` / `gitRevert`, Epic 29's diffs and snapshots.
+  - **Reverting a commit from before the reshard is refused** unless its paths are mapped (26.6 decides which).
+- External scripts that open `people/P-….md` directly must use the new paths. The SPEC documents the rule.
+- The index rebuild walks one more level.
+
+**Affects:** NFR3 (unchanged), the index-rebuild budget (PRD performance table), SPEC.md (layout), Stories 26.6, 26.7, 26.9, 26.8 (`countAtRev`), Epic 29.
+
+#### Decisions for the owner (Story 26.1)
+
+Each has a recommendation; the owner's answer is recorded here before the status becomes Accepted.
+
+1. **Master copy in local mode:** R2 + cache + outbox (recommended; matches 2026-12-22), or local driver only.
+2. **Thumbnails and page renders:** derived blobs in the store (recommended), or local cache only.
+3. **Signed-URL lifetime:** 15 minutes (recommended), 1 hour, or 24 hours.
+4. **Cache cap default:** 10 GiB, enough for the whole archive today (recommended), or smaller.
+5. **Other clones of the data repo** that will need re-cloning after the rewrite: names and locations (needed before 26.7, not before 26.2).
+
+---
+
 ### Decision Impact Analysis
 
 #### Implementation Sequence (v0.1 work order)

@@ -1862,6 +1862,8 @@ So that I can hand my entire archive to a family member or another tool in one p
 
 ### Story 15.4: Implement `find_unreferenced_attachments` Maintenance MCP Tool and UI Surface
 
+> **Absorbed into Story 26.4** (SCP 2026-12-22; ADR-P1 h): blob-aware audit and GC replace this story.
+
 As the user,
 I want a maintenance command that finds Attachment files on disk that no entity references,
 So that I can clean up orphans from interrupted uploads, failed migrations, or stale data without manually `find`-ing the filesystem.
@@ -1878,6 +1880,8 @@ So that I can clean up orphans from interrupted uploads, failed migrations, or s
 **And** the deletion operation commits to git with structured reasoning (`maintenance: deleted N orphan attachments, reclaimed M MB`)
 
 ### Story 15.5: Opportunistic Dedup-Detection by SHA-256 (Audit-Only)
+
+> **Absorbed into Story 26.4** (SCP 2026-12-22; ADR-P1 h): blob-aware audit and GC replace this story.
 
 As the user,
 I want a maintenance command that finds Attachment files with identical SHA-256 hashes,
@@ -2244,11 +2248,106 @@ Stories after 25.1 were renumbered; none had been started.
 - A worker-thread pool with its own better-sqlite3 read connections (WAL) for tree, search and stats.
 - **Deferred:** the 25.1 data doesn't justify it on the owner's machine. Decide after re-running `perf:baseline` on the Docker/VPS target (Epic 28).
 
-## v1.5 Platform — Epics 26–29 (stories pending)
+## v1.5 Platform — Epics 26–29
 
-Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Full stories and acceptance criteria are written by `bmad-create-epics-and-stories` after the PRD edit and the ADRs land. Until then, the proposal holds the authoritative story list.
+Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Epic 26's stories are written below, from ADR-P1/P2 and `docs/design/blob-storage-spec.md` (Story 26.1). Epics 27–29 are still pending their ADRs; until then the proposal holds the authoritative story list.
 
-- **Epic 26: Blob Storage & Data-Repo Layout** — BlobStore (R2 holds the master copy, local driver + cache), hash-bucket folders, one-time migration + history rewrite, archive of decided staged writes. **Story 26.8 (full export & import) is v1.0.**
+## Epic 26: Blob Storage & Data-Repo Layout (v1.5 phase A; 26.8 in v1.0)
+
+Binaries live in a content-hash blob store (R2 holds the master copy; a local driver and a verified cache keep local mode offline-capable). The data repo holds only text, in even hash-bucket folders. Decided proposals leave `staging/`, and history is rewritten without binaries. Contract: ADR-P1/P2 in `architecture.md` and `docs/design/blob-storage-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P1/P2 are Accepted (Story 26.1).
+
+### Story 26.1: Storage ADR and spec *(review)*
+ADR-P1 (blob storage) and ADR-P2 (data-repo layout) in `architecture.md`; the implementation spec; the PRD storage items (NFR21, NFR28, FR75, FR76). Story file: `implementation-artifacts/26-1-storage-adr-and-spec.md`.
+
+### Story 26.2: BlobStore core — local and S3 drivers (spec §1–2)
+As the owner, I want one blob-store interface with a local-folder driver and an S3-compatible (R2) driver, so that binaries can be stored outside git with verified, atomic writes.
+
+**Acceptance Criteria:**
+- `BlobStore` exactly as spec §1 (it implements 26.8's `BlobSource` / `BlobSink`); errors as spec §1.
+- Local driver: atomic temp+rename with fsync; Range reads. The store folder must be outside the data repo (checked at startup).
+- S3 driver: single put with `If-None-Match: *` and `x-amz-meta-sha256`; multipart above 64 MiB, visible only on completion. Bytes verified before send or completion; Range reads; presigned GET with content type and disposition.
+- Config from env or `[blob_store]` (spec §2); secrets never logged; `BlobConfigError` at startup.
+- **One conformance suite (spec §2, tests 1–11) passes against both drivers.** S3 runs against a real local MinIO (no mocks), in CI and with `ANCESTRY_TEST_MINIO=1`.
+- New dependencies `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` and `@aws-sdk/lib-storage`, pinned.
+
+### Story 26.3: Local read-through cache and offline outbox (spec §3)
+As the owner working offline, I want cached files to keep opening and new uploads to queue, so that local mode stays usable without a network connection.
+
+**Acceptance Criteria:**
+- `CachedBlobStore` wraps the remote driver.
+  - Every fill is verified (a mismatch is never cached).
+  - LRU eviction down to 90 % of the cap (default 10 GiB, configurable); outbox entries are never evicted.
+- **Offline:**
+  - a cache hit is served; a miss gives `BlobUnavailableError` → Problem `blob_unavailable` (503, `Retry-After`);
+  - uploads go to the outbox (verified) and the record is committed as usual;
+  - the drainer uploads with backoff when the store is reachable.
+- `outboxStatus()` appears in `/api/health` and in a UI indicator (pending count, per-attachment badge).
+- The export source covers remote ∪ outbox; a 26.8 export taken while offline includes queued blobs.
+
+### Story 26.4: Write path, record v2, audit and GC (spec §4; absorbs 15-4, 15-5)
+As the owner, I want uploads to go to the blob store, and every reader to find binaries through one accessor, so that no record ever points at a missing file and duplicates are stored once.
+
+**Acceptance Criteria:**
+- `attachment.schema.json` v2 (`storage: blob | git`, conditional `local_path`) as spec §4; v1 records still read.
+- **`attachmentContent` / `openAttachment` are the only way to read binary content.** All 18 readers listed in spec §4 are moved, with no remaining `local_path` file access outside the accessor (a test enforces this).
+- Upload: validate while streaming (the existing four layers), then `store.put`, then the record (or staged proposal) with `sha256` and `storage`. Text attachments stay `storage: git`. Reject no longer unlinks.
+- **`blobs:audit`** (CLI and read-only MCP tool `audit_blobs`) reports missing blobs, unreferenced blobs, size mismatches and shared blobs (absorbs 15-5).
+- GC: blob-aware `find_unreferenced_attachments` with a 7-day grace period; references = HEAD ∪ open proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated (absorbs 15-4).
+- Crash test: a failure between the blob put and the record commit leaves only an orphan blob, which audit reports.
+
+### Story 26.5: Serving — signed URLs, Range and derived thumbnails (spec §5; picks up 21-8)
+As a reader in the browser, I want attachments to open fast and media to seek, without the API carrying the bytes, so that hosted serving is cheap and local serving is correct.
+
+**Acceptance Criteria:**
+- S3: `serve_attachment` checks read permission, then answers 302 to a presigned GET (`ANCESTRY_SIGNED_URL_SECONDS`, default 900), with the record's content type and an inline disposition with the filename.
+- Local driver or `storage: git`: stream with ETag/304 and **Range → 206** (416 for an unsatisfiable range).
+- Thumbnails and PDF page renders are derived blobs (`derived/<sha256>/<variant>`), rendered once and then served from the store and cache. `.ancestry-manager-state/thumbs/` is retired.
+- Problem types `blob_unavailable`, `blob_missing` and `blob_integrity` (spec §5).
+- A video seek test (Range) runs on both drivers.
+
+### Story 26.6: Hash-bucket entity folders and path resolver (spec §6)
+As the owner, I want entity folders split into 32 even buckets, so that the repo stays browsable and fast as it grows.
+
+**Acceptance Criteria:**
+- `entityFilePath` / `entityRelPath` / `bucketOf` / `listEntityFiles` are the only path logic (spec §6).
+  - Every reader and writer uses them: `withTransaction`, `rebuildIndex`, staging, migrations, quality, export/import, and 26.8's `countAtRev`.
+  - **The counting rule stays identical to `listEntityFiles`.**
+- Reads find files in both layouts (flat and bucketed) until the reshard; writes are bucketed after it.
+- `gitRevert` of a commit from before the reshard that touches flat entity paths is refused with a clear message.
+- The SPEC.md layout section is updated.
+- No data moves in this story; the move is 26.7 stage C.
+
+### Story 26.7: One-time migration and history rewrite (spec §8–9)
+As the owner, I want the existing archive moved to the blob store and the new layout in verified stages, then its history rewritten without binaries, so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything.
+
+**Acceptance Criteria:**
+- `pnpm migrate:blobs A|B|C|D [--dry-run]` with the entry and exit checks of spec §8.
+  - Each stage is its own commit or commits.
+  - A fresh 26.8 export and rehearsal is required before B and D.
+- A: every non-text binary in the store, its hash verified against the record (baseline: 2,443 of 2,443 match; about 1,975 distinct blobs).
+- B: records v1 → v2; binaries `git rm`'d; index and audit clean.
+- C: rename-only reshard; counts unchanged.
+- D: decided proposals archived (needs 26.9).
+- **One-week trial** on the new layout, then the history-rewrite runbook (spec §9):
+  - filter-repo on a fresh mirror;
+  - verification, with `.git` under 150 MB;
+  - **a fresh GitHub repo**, with the old one archived;
+  - switch-over, and re-clone of the owner's other copies;
+  - rollback via the archived repo and the export.
+- The runbook is written to `docs/operating/` and followed step by step, with a report in `implementation-artifacts/`.
+
+### Story 26.8: Full export and import [v1.0] *(done 2026-12-23)*
+`pnpm backup:export` / `pnpm backup:import`: a git bundle, blobs and a checksummed manifest; the restore is verified before use. Rehearsed on the real archive. Story file: `implementation-artifacts/26-8-full-export-and-import.md`.
+
+### Story 26.9: Archive decided proposals (spec §7)
+As the owner, I want `staging/` to hold only open proposals, so that it stays small, while the review history remains available.
+
+**Acceptance Criteria:**
+- The commit that records a decision (approve, reject or bulk) removes the staged file.
+- The index keeps decided rows; a full rebuild recovers them from git history.
+- **Test:** delete the index, rebuild, and get identical staged-writes rows (open and decided).
+- Rebuild time on the real archive is measured. If it exceeds the PRD's index-rebuild budget, stop and take ADR-P2's fallback (per-batch archive files) to the owner.
+
 - **Epic 27: Identity & Access** — users and roles, per-user MCP tokens, living-person filter, share links, optional MCP OAuth.
 - **Epic 28: Hosted Split Deployment** — Vercel static front-end + API container, under $10/month (amends Epic 11-3).
 - **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.

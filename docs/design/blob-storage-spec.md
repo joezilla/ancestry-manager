@@ -1,0 +1,230 @@
+# Blob storage and data-repo layout: implementation spec
+
+*Story 26.1, 2026-12-23. Implements ADR-P1 (blob storage) and ADR-P2 (data-repo layout) in `_bmad-output/planning-artifacts/architecture.md`. Stories 26.2–26.7 and 26.9 build against this document. If a story needs to deviate, it changes this spec in the same commit and says why.*
+
+Examples use synthetic IDs and names.
+
+## 1. The `BlobStore` interface (core, Story 26.2)
+
+Location: `packages/core/src/blobs/`. It is exported from `@ancestry-manager/core`.
+
+```ts
+/** A blob's identity: lowercase hex SHA-256 of the full content, and its byte count. */
+export interface BlobRef { sha256: string; size: number }
+
+export interface BlobStore extends BlobSource, BlobSink {   // 26.8 contracts (core/backup/blob-io.ts)
+  readonly driver: 'local' | 's3';
+  /** Complete and verified copy present (BlobSink.has semantics). */
+  has(sha256: string): Promise<boolean>;
+  stat(sha256: string): Promise<BlobRef | null>;
+  /** Read a blob, or a byte range of it. Throws BlobNotFoundError / BlobUnavailableError. */
+  get(sha256: string, range?: { start: number; end?: number }): Promise<Readable>;
+  /** BlobSource.open = get(sha256). */
+  open(sha256: string): Promise<Readable>;
+  /**
+   * Store a blob atomically. The bytes are verified against sha256/size while they stream;
+   * on a mismatch nothing becomes visible and BlobIntegrityError is thrown.
+   * Returns 'existed' when an identical blob was already present (dedupe).
+   */
+  put(ref: BlobRef, data: Readable, opts?: { contentType?: string }): Promise<'stored' | 'existed'>;
+  /** BlobSink.write = put({sha256, size}, data). */
+  write(sha256: string, size: number, data: Readable): Promise<void>;
+  /** Every stored source blob (not derived ones), for export, audit and copy. */
+  list(): AsyncIterable<BlobRef>;
+  /** GC only, behind the human-gated delete. Idempotent. */
+  delete(sha256: string): Promise<void>;
+  /** A time-limited GET URL (S3); null for the local driver (the API streams instead). */
+  signedUrl(sha256: string, opts: { expiresSeconds: number; contentType: string; filename?: string }): Promise<string | null>;
+  /** Derived files (ADR-P1 f): keyed by source sha256 + variant. */
+  getDerived(sha256: string, variant: string): Promise<Readable | null>;
+  putDerived(sha256: string, variant: string, data: Buffer, contentType: string): Promise<void>;
+}
+```
+
+**Errors** (`packages/core/src/blobs/errors.ts`):
+
+| Error | Meaning |
+|---|---|
+| `BlobNotFoundError` | the store is reachable and the blob is absent |
+| `BlobUnavailableError` | the store is unreachable and the blob is not cached |
+| `BlobIntegrityError` | the bytes don't match the SHA-256 or size |
+| `BlobConfigError` | config missing or invalid; raised at startup |
+
+**Keys:**
+- source blob: `blobs/<aa>/<bb>/<sha256>` (`blobKey()` from 26.8);
+- derived: `derived/<sha256>/<variant>`;
+- `variant` matches `^[a-z0-9][a-z0-9.-]{0,40}$`.
+
+## 2. Drivers (26.2)
+
+| Driver | Storage | Atomic put | Range | `signedUrl` |
+|---|---|---|---|---|
+| `local` | `ANCESTRY_BLOB_DIR/<key>` (must be outside the data repo; checked at startup) | write to `…/.tmp-<random>`, fsync, rename | `createReadStream({start, end})` | `null` |
+| `s3` | bucket `ANCESTRY_S3_BUCKET` at `ANCESTRY_S3_ENDPOINT` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`) | `PutObject` with `If-None-Match: *` and `x-amz-meta-sha256`; above 64 MiB, multipart through `@aws-sdk/lib-storage`, visible only on completion. A 412 means `existed`. | `GetObject` with `Range` | `@aws-sdk/s3-request-presigner`, `expiresIn` ≤ 604,800 s (R2 maximum); `ResponseContentType`, `ResponseContentDisposition` |
+
+- The S3 driver verifies bytes with a hashing pass-through **before** sending (single put) or before completing (multipart). A mismatch aborts the upload.
+- `has()` on S3 is `HeadObject`; it requires the `x-amz-meta-sha256` metadata and a matching `ContentLength`.
+
+**Config** (env, or `[blob_store]` in `.ancestry-manager.toml`, env wins):
+- `ANCESTRY_BLOB_DRIVER`, `ANCESTRY_BLOB_DIR`;
+- `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_REGION`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`;
+- `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES`;
+- `ANCESTRY_SIGNED_URL_SECONDS` (default 900).
+
+Secrets are never logged and never written to the data repo or to exports.
+
+**Shared conformance suite** (`blobs/conformance.ts`). One suite runs against both drivers; the S3 run uses a **real local MinIO** (never mocked). It covers:
+1. Put then get round trip, including a 0-length-adjacent small blob and a blob larger than the multipart threshold.
+2. A second put of the same blob gives `existed`, with nothing rewritten.
+3. A put with wrong bytes, or a wrong size, gives `BlobIntegrityError`, and `has()` is false afterwards.
+4. A put interrupted mid-stream (source error) leaves nothing visible.
+5. Range reads: start only, start and end, last byte.
+6. `stat` and `has` for absent and present blobs.
+7. `list` yields exactly the source blobs (no derived, no temp files).
+8. `delete` is idempotent.
+9. Derived put and get; derived blobs are excluded from `list`.
+10. `signedUrl` (S3): a GET with the URL returns the bytes, honours `Range`, and has the content type and disposition. After expiry it is refused (short expiry in the test).
+11. 26.8 round trip: an export with the store as `BlobSource`, then an import with a fresh store as `BlobSink`.
+
+The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The binary or container is started by the test setup; 26.2 decides between testcontainers and a pinned binary.
+
+## 3. Cache and outbox (26.3)
+
+`CachedBlobStore(remote, { dir, maxBytes })` implements `BlobStore`.
+
+- **Read:**
+  - cache hit: verify the size (cheap) and serve;
+  - miss: fetch from the remote, stream to a temp file while hashing, then rename into the cache and serve. A mismatch gives `BlobIntegrityError`, and nothing is cached.
+- **Unreachable remote:** a cache hit is served; a miss gives `BlobUnavailableError`.
+- **Eviction:** LRU by last access time (an index file in the cache folder), down to 90 % of `maxBytes`. Outbox entries never count and are never evicted.
+- **Outbox** (`.ancestry-manager-state/blob-outbox/`): `put()` while the remote is unreachable, or failing with a network error, writes the verified blob to the outbox and returns `'stored'`.
+  - A drainer retries with backoff (1 s → 5 min); each blob goes up with a conditional put, then moves into the cache.
+  - `outboxStatus()` returns `{ pending: number, bytes: number, oldest?: ISO }` for the UI and `/api/health`.
+- **Export source:** `list()` and `open()` cover remote ∪ outbox.
+- **Local-driver-only mode** uses no `CachedBlobStore`.
+
+## 4. Attachment record v2 (26.4)
+
+`attachment.schema.json` changes:
+
+```json
+{
+  "properties": {
+    "schema_version": { "enum": [1, 2] },
+    "storage": { "enum": ["blob", "git"] },
+    "local_path": { "type": "string", "pattern": "^attachments/[a-z]+/[^/]+$" }
+  },
+  "allOf": [
+    { "if": { "properties": { "schema_version": { "const": 2 }, "storage": { "const": "git" } } },
+      "then": { "required": ["local_path"] } },
+    { "if": { "properties": { "schema_version": { "const": 2 }, "storage": { "const": "blob" } } },
+      "then": { "not": { "required": ["local_path"] } } },
+    { "if": { "properties": { "schema_version": { "const": 2 } } }, "then": { "required": ["storage"] } },
+    { "if": { "properties": { "schema_version": { "const": 1 } } }, "then": { "required": ["local_path"] } }
+  ]
+}
+```
+
+- **Version 1 records** (before 26.7 stage B) are still read: `local_path` in git.
+- **New uploads after 26.4** are written as v2 `storage: blob`, except kind `text`, which is v2 `storage: git` with `local_path`. That keeps text in git, as the owner decided.
+- **Core accessor** (`core/attachments/content.ts`), the **only** way to read binary content:
+  ```ts
+  attachmentContent(ctx, fm): { kind: 'git'; path: string } | { kind: 'blob'; ref: BlobRef }
+  openAttachment(ctx, fm, range?): Promise<Readable>
+  ```
+- **Every current reader of `local_path` moves to it:**
+  - core: `attachments/rules.ts`, `schema-validation/dual-write-check.ts`;
+  - server: `attachments/extraction-queue.ts`, `mcp-tools/upload-attachment-tool.ts`, `operations/{approve,bulk-reject,create-attachment,create-source}.ts`, `photos/read.ts`, `quality/compute.ts`, `routes/{attachment-thumbnail,create-attachment,person-gallery,serve-attachment,tree-neighborhood,upload-attachment}.ts`.
+  - Legacy `image_local_path` on Sources keeps being written for v1 records only, and is dropped in stage B.
+- **Write path:** `upload_attachment` validates while streaming (existing four layers), then `store.put()`, then returns `{ attachment_id, sha256, size_bytes, kind, mime, batch_id }`. `create_attachment` and its staged proposal carry `sha256` and `storage`; validation checks `store.has(sha256)` instead of the file's existence.
+- **Reject** no longer unlinks anything (ADR-P1 d).
+- **`blobs:audit`** (CLI and MCP `audit_blobs`, read-only) reports `{ missing_blobs[], unreferenced_blobs[], size_mismatches[], shared_blobs[] }`.
+- **GC:** `find_unreferenced_attachments` becomes blob-aware, with the 7-day grace period. References = HEAD records ∪ open staged proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated.
+
+## 5. Serving (26.5)
+
+`GET /api/serve_attachment?id=AT-…` (and the path route):
+1. Load the record, then check read permission (Epic 27 hooks in here).
+2. Then, by where the binary lives:
+   - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: ANCESTRY_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
+   - `storage: blob` with the local driver, or `storage: git`: stream with ETag `"<sha256>"`, `If-None-Match` → 304, and **`Range` → 206 / `Content-Range`**. 416 for an unsatisfiable range. `Content-Type` from `mime`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename*=UTF-8''…`.
+
+**Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.ancestry-manager-state/thumbs/` cache is retired.
+
+**Problem Details types:**
+
+| Type | Status | Meaning |
+|---|---|---|
+| `blob_unavailable` | 503 | offline and not cached; `Retry-After: 30` |
+| `blob_missing` | 500 | the record exists but the store lacks the blob; points at `blobs:audit` |
+| `blob_integrity` | 500 | the bytes don't match the record |
+
+## 6. Path resolver and buckets (26.6)
+
+`packages/core/src/canonical-store/paths.ts`:
+
+```ts
+entityFilePath(root, type, id): string      // <root>/<dir>/<bucket(id)>/<id>.md
+entityRelPath(type, id): string             // '<dir>/<c>/<id>.md'
+bucketOf(id): string                        // last char of the ULID part, uppercase Crockford base32
+listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
+```
+
+- **Every** reader and writer of entity paths uses these: `withTransaction`, `rebuildIndex`, staging (target lookups), migrations, `countAtRev` (26.8, which keeps its rule identical to `listEntityFiles`), quality, export and import.
+- Before stage C, the resolver reads both layouts (flat first, then bucketed); after stage C it writes bucketed only.
+- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message.
+- **The SPEC.md layout section is updated in 26.6.**
+
+## 7. Archiving decided proposals (26.9)
+
+- The commit that records a decision (approve, reject, bulk) **removes** the staged file from `staging/`.
+- The index's staged-writes table keeps decided rows. On a full rebuild, decided rows are recovered from git history: deletions under `staging/` (`git log --diff-filter=D --name-only -- staging/`, then `git show <commit>^:<path>`).
+- **Required test:** delete the index, rebuild, and get the same staged-writes rows (open and decided) as before.
+- **Budget:** a rebuild stays within the PRD's index-rebuild target. If recovery exceeds it on the real archive, stop and take ADR-P2's fallback to the owner.
+
+## 8. Migration (26.7): stages, entry and exit checks
+
+Each stage is its own command, `pnpm migrate:blobs <stage> [--dry-run]`, and its own commit or commits. A full 26.8 export and rehearsal must have passed within 24 hours before stages **B** and **D**.
+
+| Stage | Does | Entry check | Exit check |
+|---|---|---|---|
+| **A** Upload and verify | Put every `attachments/img|doc|…` binary (all kinds except `text`) into the store, keyed by its actual SHA-256. The repo is not changed. | Store reachable; clean tree; export ≤ 24 h old | For every v1 record: `store.has(sha256)`, and the record's `sha256` equals the file's actual hash (mismatches listed and fixed first) |
+| **B** Rewrite records | v1 → v2: `storage: blob` (drop `local_path` and Source `image_local_path`), or `storage: git` for text. Then `git rm` the uploaded binaries. One commit. | A passed; fresh export | Index rebuild with 0 errors; every attachment opens via `openAttachment`; `blobs:audit` clean |
+| **C** Reshard | Move every entity file into its bucket. One commit, rename-only (`git mv`; content unchanged). | B passed | Counts per type unchanged; index rebuild clean; 26.8 counts match |
+| **D** Archive staging | Remove decided proposals from `staging/`. One commit. | C passed; 26.9 shipped; fresh export | Staged-writes rows identical before and after a rebuild |
+
+**Baseline (read-only check, 2026-12-23):** every record's `sha256` matches its file (2,443 of 2,443); 1 orphan file (1 document with no record), which goes to the GC report; 285 hashes are shared by 748 records. 2,443 records therefore hold about 1,980 distinct contents (2,443 − (748 − 285)); without the 5 text files, which stay in git, stage A uploads about 1,975 blobs. The dry run reports the exact number.
+
+Then the **one-week trial** on the new layout (owner decision), followed by the history rewrite.
+
+## 9. History rewrite: runbook outline (26.7)
+
+1. Freeze writes (server stopped). Take a fresh 26.8 export and run the rehearsal: must pass.
+2. Fresh **mirror clone** in a scratch folder; never rewrite the working repo in place.
+3. `git filter-repo --path attachments/img --path attachments/doc --path attachments/audio --path attachments/video --path attachments/gedcom --path attachments/bin --invert-paths`. Text attachments stay.
+4. **Verify the rewrite:**
+   - HEAD's tree equals the pre-rewrite HEAD minus nothing (stage B already removed the binaries at HEAD);
+   - every commit count and message is kept;
+   - `git fsck --full`;
+   - `.git` under 150 MB.
+5. Push to a **fresh GitHub repo**; archive the old repo read-only (owner decision).
+6. **Switch over:**
+   - move the working copy aside (keep it until the trial of the new repo ends);
+   - clone the new repo;
+   - rebuild the index;
+   - point the app at the new clone.
+7. **Re-clone every other copy** (owner's list, Decision 5). Old clones must never push to the new repo; they have the old history.
+8. **Rollback:** the archived old repo and the pre-rewrite export restore the previous state exactly (26.8 import).
+
+## 10. Story map
+
+| Story | Builds |
+|---|---|
+| 26.2 | §1, §2 (interface, drivers, config, conformance with MinIO) |
+| 26.3 | §3 (cache, outbox, status) |
+| 26.4 | §4 (record v2, `attachmentContent`, write path, reject, audit, GC; absorbs 15-4, 15-5) |
+| 26.5 | §5 (serving with redirect or Range, derived thumbnails, Problem types) |
+| 26.6 | §6 (resolver, buckets, dual-layout reads, revert guard, SPEC.md) |
+| 26.7 | §8, §9 (migration stages A–D, trial, history rewrite, runbook) |
+| 26.9 | §7 (archive decided proposals, rebuild from history) |
+| 26.8 | done: the export and import these stages gate on |
