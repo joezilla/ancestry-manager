@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { BlobConfigError } from './errors.js';
+import { isInside, realpathDeep } from '../backup/repo-facts.js';
 import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
 import { createLocalBlobStore } from './local.js';
 import type { BlobStore } from './types.js';
@@ -212,9 +213,21 @@ export async function openConfiguredBlobStore(args: {
   const describe = describeBlobStoreConfig(config);
   if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe };
   const stateDir = path.join(path.resolve(dataRepoRoot), '.ancestry-manager-state');
+  const outboxDir = path.join(stateDir, 'blob-outbox');
+  const cacheDir = config.cache.dir ?? path.join(stateDir, 'blob-cache');
+  if (config.cache.dir) {
+    // Cache eviction must never reach queued blobs, and a cache inside the repo (outside its ignored state folder) would be committed.
+    const [cacheReal, outboxReal, stateReal, repoReal] = await Promise.all([realpathDeep(cacheDir), realpathDeep(outboxDir), realpathDeep(stateDir), realpathDeep(dataRepoRoot)]);
+    if (isInside(cacheReal, outboxReal) || isInside(outboxReal, cacheReal)) {
+      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) must not overlap the upload queue folder (.ancestry-manager-state/blob-outbox)');
+    }
+    if (isInside(cacheReal, repoReal) && !isInside(cacheReal, stateReal)) {
+      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) is inside the data repo; use a folder outside it (or leave it unset)');
+    }
+  }
   const cached = await createCachedBlobStore(await createBlobStore(config, { dataRepoRoot }), {
-    cacheDir: config.cache.dir ?? path.join(stateDir, 'blob-cache'),
-    outboxDir: path.join(stateDir, 'blob-outbox'),
+    cacheDir,
+    outboxDir,
     maxBytes: config.cache.maxBytes,
     logger: args.logger,
   });

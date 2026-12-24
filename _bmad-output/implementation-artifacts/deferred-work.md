@@ -578,3 +578,10 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - Multipart parts carry no server-side checksum (single puts now send `ChecksumSHA256`). Add per-part SHA-256 once R2's support for it is confirmed.
 - Test files are not typechecked: core's tsconfig excludes `*.test.ts`, so type errors in tests go unnoticed. Pre-existing and repo-wide.
 - On S3, HEAD returns a 404 with no body for both a missing bucket and a missing key, so `has()` can't tell them apart. Rely on `blobs:smoke`, or add a startup bucket check when the server first uses the store (26.4).
+
+## Deferred from: code review of 26-3-local-read-through-cache (2026-12-24)
+
+- Cached and queued copies are checked by size only, so a same-size corrupt copy would be served. Hashing belongs to `blobs:audit` (26.4).
+- `delete()` of a blob that was never uploaded throws while R2 is offline. GC (26.4) is human-gated and runs online; revisit if offline deletes are needed.
+- A `BlobUnavailableError` thrown inside an operation's `validateAsync` (`server/src/operations/execute.ts`) is swallowed into a 500. Map it when operations first read blobs (26.4).
+- An upload cut off by shutdown can leave multipart parts in R2. The R2 lifecycle rule (documented in 26.2) aborts them.

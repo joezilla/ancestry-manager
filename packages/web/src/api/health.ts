@@ -21,6 +21,7 @@ export interface HealthResponse {
     configured: boolean;
     driver?: 'local' | 's3';
     outbox?: OutboxStatus;
+    outbox_error?: string;
   };
 }
 

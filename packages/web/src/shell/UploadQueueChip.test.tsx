@@ -43,6 +43,25 @@ describe('UploadQueueChip (Story 26.3)', () => {
     expect(labelled.getAttribute('aria-label')).toContain('ECONNREFUSED');
   });
 
+  it('is hidden when health fails or returns fields it does not know', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ type: 'x', title: 'down', status: 500, detail: 'down', instance: 'request:1' }), { status: 500, headers: { 'content-type': 'application/problem+json' } })),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const failing = render(
+      <QueryClientProvider client={client}>
+        <UploadQueueChip />
+      </QueryClientProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(failing.container.textContent).toBe('');
+    failing.unmount();
+    const odd = renderWith({ ok: true, version: '0.1.0', blob_store: { configured: true, outbox: {} } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(odd.container.textContent).not.toContain('undefined');
+    expect(odd.container.textContent).toBe('');
+  });
+
   it('shows refused uploads as failed', async () => {
     renderWith(outbox({ pending: 1, failed: 1 }));
     expect(await screen.findByText('1 upload failed, 1 waiting')).toBeTruthy();

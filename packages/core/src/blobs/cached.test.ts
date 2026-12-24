@@ -23,11 +23,20 @@ import type { BlobStore } from './types.js';
 interface Switch {
   offline: boolean;
   refusePuts: boolean;
+  /** Puts fail with a plain Error (neither offline nor integrity). */
+  failPuts: boolean;
+  /** Each put waits this long before going through. */
+  delayPutMs: number;
+  /** These blobs' next put fails once with BlobUnavailableError. */
+  unavailableOnce: Set<string>;
   gets: number;
+  /** Put attempts (including failed ones) and puts currently in flight. */
+  puts: number;
+  putsInFlight: number;
 }
 
 function withSwitch(inner: BlobStore): { remote: BlobStore; sw: Switch } {
-  const sw: Switch = { offline: false, refusePuts: false, gets: 0 };
+  const sw: Switch = { offline: false, refusePuts: false, failPuts: false, delayPutMs: 0, unavailableOnce: new Set(), gets: 0, puts: 0, putsInFlight: 0 };
   const down = (): never => {
     throw new BlobUnavailableError('blob store unreachable (test switch)');
   };
@@ -44,9 +53,18 @@ function withSwitch(inner: BlobStore): { remote: BlobStore; sw: Switch } {
     },
     open: async (s) => (sw.offline ? down() : inner.open(s)),
     put: async (ref, data, o) => {
-      if (sw.offline) down();
-      if (sw.refusePuts) throw new BlobIntegrityError(`blob ${ref.sha256}: refused by the test switch`);
-      return inner.put(ref, data, o);
+      sw.puts += 1;
+      sw.putsInFlight += 1;
+      try {
+        if (sw.delayPutMs) await new Promise((r) => setTimeout(r, sw.delayPutMs));
+        if (sw.offline) down();
+        if (sw.unavailableOnce.delete(ref.sha256)) down();
+        if (sw.refusePuts) throw new BlobIntegrityError(`blob ${ref.sha256}: refused by the test switch`);
+        if (sw.failPuts) throw new Error('remote said no (test switch)');
+        return await inner.put(ref, data, o);
+      } finally {
+        sw.putsInFlight -= 1;
+      }
     },
     write: async (s, n, d) => (sw.offline ? down() : inner.write(s, n, d)),
     list: async function* () {
@@ -320,6 +338,120 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     const listed: string[] = [];
     for await (const x of store.list()) listed.push(x.sha256);
     expect(listed.sort()).toEqual([sha(a), sha(b)].sort());
+  });
+
+  it('a failure that is neither offline nor a checksum mismatch keeps the blob queued (caller gets stored), never parked', async () => {
+    const store = await make();
+    sw.failPuts = true;
+    const a = bytes(90, 90);
+    expect(await store.put(ref(a), Readable.from([a]))).toBe('stored');
+    await store.drainNow();
+    expect(await store.outboxStatus()).toMatchObject({ pending: 1, failed: 0 });
+    sw.failPuts = false;
+    await store.drainNow();
+    expect(await store.outboxStatus()).toMatchObject({ pending: 0, failed: 0 });
+    expect(await inner.has(sha(a))).toBe(true);
+  });
+
+  it('a blob queued while a drain pass runs is uploaded when that pass ends (no restart needed)', async () => {
+    const store = await make();
+    store.start();
+    sw.offline = true;
+    const a = bytes(100, 91);
+    await store.put(ref(a), Readable.from([a]));
+    sw.delayPutMs = 200;
+    sw.offline = false;
+    await waitFor(async () => sw.putsInFlight > 0); // the drainer is uploading a (slowly)
+    const b = bytes(100, 92);
+    sw.unavailableOnce.add(sha(b)); // b's own upload attempt fails once, so b is queued mid-pass
+    sw.delayPutMs = 0;
+    expect(await store.put(ref(b), Readable.from([b]))).toBe('stored');
+    await waitFor(async () => (await inner.has(sha(a))) && (await inner.has(sha(b))));
+    await waitFor(async () => (await store.outboxStatus()).pending === 0);
+  });
+
+  it('put re-uploads a cached blob the remote no longer has', async () => {
+    const store = await make();
+    const a = bytes(64, 93);
+    await store.put(ref(a), Readable.from([a]));
+    await inner.delete(sha(a)); // removed from the remote behind the cache's back
+    expect(await store.put(ref(a), Readable.from([a]))).toBe('stored');
+    expect(await inner.has(sha(a))).toBe(true);
+  });
+
+  it('delete waits for an upload of the same blob, so the blob does not come back', async () => {
+    const store = await make();
+    sw.delayPutMs = 150;
+    const a = bytes(64, 94);
+    const putting = store.put(ref(a), Readable.from([a]));
+    await waitFor(async () => sw.putsInFlight > 0);
+    await store.delete(sha(a));
+    await putting;
+    expect(await inner.has(sha(a))).toBe(false);
+    expect(await store.has(sha(a))).toBe(false);
+  });
+
+  it('stop() lets the upload in progress finish but starts no new ones', async () => {
+    const store = await make();
+    sw.offline = true;
+    for (const i of [1, 2, 3]) await store.put(ref(bytes(50, 100 + i)), Readable.from([bytes(50, 100 + i)]));
+    sw.offline = false;
+    sw.delayPutMs = 100;
+    store.start();
+    await waitFor(async () => sw.putsInFlight > 0);
+    await store.stop();
+    await new Promise((r) => setTimeout(r, 250));
+    expect((await store.outboxStatus()).pending).toBe(2);
+  });
+
+  it('during a known outage, a put queues without waiting on the remote; health shows offline after a failed read', async () => {
+    const store = await make({ backoff: { initialMs: 5000, maxMs: 5000 } });
+    store.start();
+    sw.offline = true;
+    const a = bytes(30, 110);
+    await expect(store.get(sha(a))).rejects.toBeInstanceOf(BlobUnavailableError);
+    expect((await store.outboxStatus()).online).toBe(false);
+    await store.put(ref(a), Readable.from([a]));
+    await waitFor(async () => (await store.outboxStatus()).next_attempt !== undefined);
+    const attempts = sw.puts;
+    const b = bytes(30, 111);
+    expect(await store.put(ref(b), Readable.from([b]))).toBe('stored');
+    expect(sw.puts).toBe(attempts);
+    expect((await store.outboxStatus()).pending).toBe(2);
+  });
+
+  it('a queued blob with an unreadable or wrong-shaped meta file still uploads', async () => {
+    const store = await make();
+    sw.offline = true;
+    const a = bytes(40, 120);
+    await store.put(ref(a), Readable.from([a]));
+    await writeFile(path.join(root, 'outbox', 'meta', `${sha(a)}.json`), JSON.stringify({ queuedAt: 5, contentType: null }));
+    sw.offline = false;
+    await store.drainNow();
+    expect(await inner.has(sha(a))).toBe(true);
+    expect((await store.outboxStatus()).pending).toBe(0);
+  });
+
+  it('derived files of blobs that are not cached are not cached either (eviction could never remove them)', async () => {
+    const store = await make();
+    const a = bytes(32, 130);
+    await inner.put(ref(a), Readable.from([a]));
+    await inner.putDerived(sha(a), 'thumb-256.png', Buffer.from('png'), 'image/png');
+    const d = await store.getDerived(sha(a), 'thumb-256.png');
+    expect(d && (await readAll(d)).toString()).toBe('png');
+    expect(await walk(path.join(root, 'cache', 'derived'))).toEqual([]);
+  });
+
+  it('a lowered cap is applied at startup; maxBytes 0 removes an old cache', async () => {
+    const first = await make({ maxBytes: 10_000 });
+    for (const i of [1, 2, 3, 4]) await first.put(ref(bytes(1000, 140 + i)), Readable.from([bytes(1000, 140 + i)]));
+    await first.close();
+    open.splice(open.indexOf(first), 1);
+    await make({ maxBytes: 2000 });
+    expect((await walk(path.join(root, 'cache', 'blobs'))).length).toBeLessThanOrEqual(1);
+    await open.pop()?.close();
+    await make({ maxBytes: 0 });
+    expect(await walk(path.join(root, 'cache', 'blobs'))).toEqual([]);
   });
 
   it('derived files: cached locally; an upload failure keeps the local copy', async () => {

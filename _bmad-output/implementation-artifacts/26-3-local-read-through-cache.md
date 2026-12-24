@@ -1,6 +1,6 @@
 # Story 26.3: Local read-through cache and offline outbox
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §3 and ADR-P1 (Accepted 2026-12-23). Builds on 26.2 (BlobStore, local + S3 drivers, reviewed, commit f74c68f). -->
 
@@ -101,6 +101,34 @@ so that local mode stays usable without a network connection.
 - [x] **T10 — Web chip** (AC 13): API client function, `UploadQueueChip` component + test, mounted in `RootlineShell`.
 - [x] **T11 — Docs and spec** (AC 14).
 - [x] **T12 — Verify** (AC 15): full suite (`--maxWorkers=4` if the machine is loaded), typecheck, lint, MinIO run, mutation check (drop verification on fill → a test fails; drop "outbox never evicted" → a test fails).
+
+### Review Findings
+
+Code review 2026-12-24 (three reviewers: change only, edge cases, acceptance criteria).
+
+- [x] [Review][Patch] Error classification: any non-network refusal parks the entry, and the caller's `put` deletes its only copy; park only `BlobIntegrityError`, keep unknown errors queued (retry with backoff), return `'stored'` to the caller for them [packages/core/src/blobs/cached.ts:306,368,463]
+- [x] [Review][Patch] Drainer wake-ups: a blob queued during a running pass waits until a restart (no rerun); every offline `put` cancels the backoff; jitter can exceed the 5-min cap; `attempt` never resets when the queue empties [packages/core/src/blobs/cached.ts:348,397]
+- [x] [Review][Patch] `put` returns `'existed'` on a cache-only copy without checking the remote (bucket switched, object removed externally) [packages/core/src/blobs/cached.ts:447]
+- [x] [Review][Patch] `list()` can miss a blob promoted between the remote listing and the outbox listing (silent gap in a backup); snapshot the outbox first [packages/core/src/blobs/cached.ts:475]
+- [x] [Review][Patch] Meta is written after the blob: the drainer can upload with the wrong content type and leave stray meta files; fixed `.tmp` names collide; a wrong-shaped meta breaks every pass; a vanished outbox blob leaves its meta [packages/core/src/blobs/cached.ts:225-238,292,454]
+- [x] [Review][Patch] One failing entry aborts every pass (blocks the queue); a `promote` failure after a successful upload fails the caller [packages/core/src/blobs/cached.ts:245,309,360]
+- [x] [Review][Patch] `delete` races an in-flight upload or fill (the blob comes back); parked copies in `failed/` are never removed, so the failed count sticks [packages/core/src/blobs/cached.ts:484]
+- [x] [Review][Patch] `stop()` doesn't stop a running pass from starting more uploads; `close()` waits for uploads/fills without a bound [packages/core/src/blobs/cached.ts:542]
+- [x] [Review][Patch] Shutdown waits up to 15 s on blob uploads before the batch-commit flush (data first); the early startup-failure path doesn't close the cache [packages/server/src/index.ts:105,173]
+- [x] [Review][Patch] `cache_dir` may equal or nest with the outbox (eviction would delete queued blobs) or sit inside the data repo outside the state folder (committed) [packages/core/src/blobs/config.ts:212]
+- [x] [Review][Patch] Derived files cached for blobs not in the cache are never evicted (unbounded); `putDerived` hides every remote error, not just network ones [packages/core/src/blobs/cached.ts:499,511]
+- [x] [Review][Patch] Concurrent eviction between the hit check and the read gives a 404 for an existing blob [packages/core/src/blobs/cached.ts:428]
+- [x] [Review][Patch] Reachability (`online`) is only updated by uploads; every `put` during a known outage waits the full remote timeout [packages/core/src/blobs/cached.ts:325,454]
+- [x] [Review][Patch] Health: `outboxStatus()` re-reads every meta file on each poll; any throw makes `/api/health` a 500 [packages/server/src/routes/health.ts:29; cached.ts:522]
+- [x] [Review][Patch] Fill error classification: local disk errors (ENOSPC, EACCES) become `blob_unavailable` 503s; a `TypeError` network failure passes through as a 500 [packages/core/src/blobs/cached.ts:214]
+- [x] [Review][Patch] A lowered or zero `maxBytes` isn't applied to an existing cache at startup; index temp names can collide and crash-left temp files (index, meta) are never removed [packages/core/src/blobs/cached.ts:106,137]
+- [x] [Review][Patch] Chip: a failed health call leaves undefined data / a stale chip; missing fields render "undefined uploads" [packages/web/src/shell/UploadQueueChip.tsx:12]
+- [x] [Review][Patch] Docs/spec: §3 still shows the old `outboxStatus()` shape; "never deleted" wording ignores the caller-refusal path; AC 9/10 names (`cached`/`blobCache` vs `drainer`/`blobDrainer`) not recorded; a missing index on a non-empty cache isn't warned [docs/design/blob-storage-spec.md; docs/operating/blob-store.md]
+- [x] [Review][Patch] Tests: the env/toml path of the server's blob config isn't exercised by a successful boot [packages/server/src/routes/health.test.ts]
+- [x] [Review][Defer] Cache and outbox copies are checked by size, not hash (same-size corruption served) [packages/core/src/blobs/cached.ts:185] — deferred to `blobs:audit` (26.4)
+- [x] [Review][Defer] Deleting a never-uploaded blob while offline throws [packages/core/src/blobs/cached.ts:486] — deferred: GC (26.4) is human-gated and runs online
+- [x] [Review][Defer] `BlobUnavailableError` inside `op.validateAsync` is swallowed into a 500 [packages/server/src/operations/execute.ts:116] — deferred to 26.4, when operations first read blobs
+- [x] [Review][Defer] An upload cut off by shutdown leaves multipart parts [packages/core/src/blobs/cached.ts:542] — deferred: covered by the R2 lifecycle rule (documented in 26.2)
 
 ## Dev Notes
 
@@ -225,3 +253,24 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-24: Story created (ready-for-dev).
 - 2026-12-24: Implemented the cache, outbox and drainer, `openConfiguredBlobStore`, server wiring (`/api/health`, `blob_unavailable`), the header chip, docs and spec notes. Status → review.
+- 2026-12-24: Code review (three reviewers). Applied all 19 patches:
+  - only a checksum mismatch is set aside in `failed/`; every other upload failure stays queued;
+  - a blob queued during a pass is picked up when that pass ends; backoff is respected and capped;
+  - `put` re-checks the remote before trusting a cached copy;
+  - `list` snapshots the outbox first;
+  - meta is written before the blob (unique temp names, shape-checked);
+  - one bad entry no longer blocks the queue;
+  - `delete` waits for an upload or fill of the same blob;
+  - `stop` starts no new uploads, and `close` waits a bounded time;
+  - shutdown flushes tree data before waiting on uploads;
+  - `cache_dir` placement is validated;
+  - derived files are cached only with their source blob;
+  - eviction races refetch;
+  - reachability comes from every remote call, and puts during a known outage queue without waiting;
+  - health is memoised and survives an unreadable queue;
+  - local disk errors are no longer reported as "offline";
+  - the cap is applied at startup;
+  - the chip is hardened;
+  - docs and spec are updated.
+
+  Names as built: `ConfiguredBlobStore.cached` and `ctx.blobCache` (the story's AC 9/10 said `drainer`/`blobDrainer`); same role. 4 items deferred (deferred-work.md). Results: suite 2992 passed / 33 skipped; MinIO blob tests 98/98; 8 new mutation checks caught; real boot/stop clean. Status → done.

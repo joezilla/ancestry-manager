@@ -133,6 +133,17 @@ describe('blob store config', () => {
       await s3?.cached?.close();
     });
 
+    it('openConfiguredBlobStore refuses a cache folder that overlaps the upload queue or sits in the repo outside the state folder', async () => {
+      const repo = path.join(dir, 'data');
+      const withCache = (cacheDir: string) => loadBlobStoreConfig({ ...s3Env, ANCESTRY_BLOB_CACHE_DIR: cacheDir });
+      await expect(openConfiguredBlobStore({ config: withCache(path.join(repo, '.ancestry-manager-state', 'blob-outbox')), dataRepoRoot: repo })).rejects.toThrow(/upload queue/);
+      await expect(openConfiguredBlobStore({ config: withCache(path.join(repo, '.ancestry-manager-state')), dataRepoRoot: repo })).rejects.toThrow(/upload queue/);
+      await expect(openConfiguredBlobStore({ config: withCache(path.join(repo, 'cache')), dataRepoRoot: repo })).rejects.toThrow(/inside the data repo/);
+      const ok = await openConfiguredBlobStore({ config: withCache(path.join(dir, 'elsewhere-cache')), dataRepoRoot: repo });
+      expect(ok?.store.driver).toBe('cached');
+      await ok?.cached?.close();
+    });
+
     it('creates an S3 store (SDK loaded on demand) without contacting it', async () => {
       const cfg = loadBlobStoreConfig(s3Env);
       if (!cfg) throw new Error('expected a config');

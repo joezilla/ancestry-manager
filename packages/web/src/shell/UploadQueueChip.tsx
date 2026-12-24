@@ -10,12 +10,17 @@ import { getHealth, type OutboxStatus } from '../api/health';
 export function useOutboxStatus(): OutboxStatus | null {
   const q = useQuery({
     queryKey: ['health'],
-    queryFn: async () => (await getHealth()).data,
+    queryFn: async () => (await getHealth()).data ?? null,
     refetchInterval: (query) => ((query.state.data?.blob_store?.outbox?.pending ?? 0) > 0 ? 5_000 : 30_000),
     staleTime: 4_000,
     retry: false,
   });
-  return q.data?.blob_store?.outbox ?? null;
+  // No stale chip while health is failing: it describes the queue as last known, which may be gone.
+  if (q.isError) return null;
+  const ob = q.data?.blob_store?.outbox;
+  if (!ob) return null;
+  const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  return { ...ob, pending: count(ob.pending), failed: count(ob.failed), online: ob.online !== false };
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

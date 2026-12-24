@@ -115,6 +115,24 @@ describe('GET /api/health (Story 26.3)', () => {
     expect(body.blob_store).toMatchObject({ configured: true, driver: 'local', outbox: { pending: 1, bytes: data.length, failed: 0, online: false } });
     expect(res.body).not.toContain(root);
   });
+
+  it('an unreadable upload queue does not fail the health check', async () => {
+    const root = await tempDir('ancestry-health-broken-');
+    const cache: CachedBlobStore = await createCachedBlobStore(await createLocalBlobStore({ dir: path.join(root, 'remote') }), {
+      cacheDir: path.join(root, 'cache'),
+      outboxDir: path.join(root, 'outbox'),
+      maxBytes: 1 << 20,
+    });
+    cleanups.push(() => cache.close());
+    const broken = Object.assign(Object.create(cache) as CachedBlobStore, {
+      outboxStatus: () => Promise.reject(Object.assign(new Error(`EACCES: permission denied, scandir '${root}'`), { code: 'EACCES' })),
+    });
+    const app = await makeApp({ blobStore: broken, blobCache: broken });
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as HealthResponse).blob_store).toMatchObject({ configured: true, outbox_error: 'the upload queue could not be read' });
+    expect(res.body).not.toContain(root);
+  });
 });
 
 describe('blob_unavailable problem (Story 26.3)', () => {
@@ -185,6 +203,25 @@ describe('buildServerContext blob-store wiring (Story 26.3)', () => {
     expect(s3.blobStore?.driver).toBe('cached');
     expect(s3.blobCache?.remoteDriver).toBe('s3');
     expect((await s3.blobCache?.outboxStatus())?.next_attempt).toBeUndefined();
+  });
+
+  it('reads the blob-store settings from the environment by default', async () => {
+    const repo = await tempDir('ancestry-ctx-envblobs-');
+    await initializeDataRepo(repo);
+    const blobs = await tempDir('ancestry-ctx-envlocal-');
+    const saved = { driver: process.env.ANCESTRY_BLOB_DRIVER, dir: process.env.ANCESTRY_BLOB_DIR };
+    process.env.ANCESTRY_BLOB_DRIVER = 'local';
+    process.env.ANCESTRY_BLOB_DIR = blobs;
+    try {
+      const ctx = await buildServerContext({ dataRepoRoot: repo, useInMemoryIndex: true, logger: pino({ level: 'silent' }) });
+      cleanups.push(async () => ctx.index.close());
+      expect(ctx.blobStore?.driver).toBe('local');
+    } finally {
+      for (const [k, v] of [['ANCESTRY_BLOB_DRIVER', saved.driver], ['ANCESTRY_BLOB_DIR', saved.dir]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 
   it('an invalid blob-store setting fails startup with BlobConfigError', async () => {

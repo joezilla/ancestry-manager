@@ -103,6 +103,7 @@ async function main(): Promise<void> {
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
     assertNetworkBindHasToken(exposure, mcpSettings.hasToken);
   } catch (err) {
+    await ctx.blobCache?.close().catch(() => undefined);
     ctx.releaseLock?.();
     ctx.index.close();
     if (err instanceof HttpExposureError) {
@@ -169,10 +170,9 @@ async function main(): Promise<void> {
         ctx.logger.warn({ signal }, 'shutdown: HTTP requests still running after 30 s; continuing');
       }
       await within(mcp.close(), 5_000);
-      // Story 26.3 — stop the blob drainer (an upload in progress settles, bounded) and save the cache index.
-      if (ctx.blobCache && (await within(ctx.blobCache.close(), 15_000)) === 'timeout') {
-        ctx.logger.warn({ signal }, 'shutdown: blob uploads still running after 15 s; they resume on next start');
-      }
+      // Story 26.3 — stop the blob drainer now (no new uploads start); the uploads
+      // themselves are waited for only after the tree data is safe (below).
+      const blobStop = ctx.blobCache?.stop();
       // Story 7.2 P9: drain any pending chunked-commit buffers BEFORE
       // closing the index. AC2 mandates shutdown as the third
       // flush trigger. The recovery hook would catch missed ones on
@@ -210,6 +210,11 @@ async function main(): Promise<void> {
       const { whenRepoIdle } = await import('@ancestry-manager/core');
       if ((await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) === 'timeout') {
         ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
+      }
+      // Story 26.3 — tree data is flushed; now let blob uploads settle (bounded) and save the cache index.
+      // Anything unfinished stays in the outbox and resumes on the next start.
+      if (ctx.blobCache && (await within(Promise.all([blobStop, ctx.blobCache.close()]), 12_000)) === 'timeout') {
+        ctx.logger.warn({ signal }, 'shutdown: blob uploads still running after 12 s; they resume on next start');
       }
       if (gitPerf.fsmonitor) {
         // Don't leave the built-in fsmonitor daemon running against the repo.

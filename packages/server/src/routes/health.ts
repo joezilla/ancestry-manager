@@ -14,6 +14,8 @@ export interface HealthResponse {
     configured: boolean;
     driver?: 'local' | 's3';
     outbox?: OutboxStatus;
+    /** Set when the upload queue couldn't be read (health still answers). */
+    outbox_error?: string;
   };
 }
 
@@ -22,13 +24,25 @@ export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): v
     const store = ctx.blobStore;
     if (!store) return { ok: true, version: appVersion(), blob_store: { configured: false } };
     const driver = store.driver === 'cached' ? ctx.blobCache?.remoteDriver : store.driver;
+    let outbox: OutboxStatus | undefined;
+    let outboxError: string | undefined;
+    if (ctx.blobCache) {
+      try {
+        outbox = await ctx.blobCache.outboxStatus();
+      } catch (err) {
+        // Liveness must not fail because the queue folder is unreadable; say so instead.
+        ctx.logger.warn({ err: (err as Error).message }, 'health: could not read the blob upload queue');
+        outboxError = 'the upload queue could not be read';
+      }
+    }
     return {
       ok: true,
       version: appVersion(),
       blob_store: {
         configured: true,
         ...(driver === 'local' || driver === 's3' ? { driver } : {}),
-        ...(ctx.blobCache ? { outbox: await ctx.blobCache.outboxStatus() } : {}),
+        ...(outbox ? { outbox } : {}),
+        ...(outboxError ? { outbox_error: outboxError } : {}),
       },
     };
   });

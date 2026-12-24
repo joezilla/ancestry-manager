@@ -1,8 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { realpathDeep } from '../backup/repo-facts.js';
-import { BlobError, BlobNotFoundError, BlobUnavailableError } from './errors.js';
+import { BlobError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError } from './errors.js';
 import { assertSha256, blobKey } from './keys.js';
 import { createLocalBlobStore } from './local.js';
 import type { BlobRef, BlobStore } from './types.js';
@@ -14,9 +15,11 @@ import type { BlobRef, BlobStore } from './types.js';
  * - Reads: outbox, then cache, then the remote (a verified fill into the
  *   cache). With the remote unreachable, local copies are still served.
  * - Writes go to the outbox first (verified, fsynced), then up from that
- *   file. If the remote is unreachable the blob stays queued and the
+ *   file. If the upload doesn't succeed the blob stays queued and the
  *   drainer retries with backoff. A source stream can't be replayed, a file
- *   can: every upload is retryable.
+ *   can: every upload is retryable. Only a blob whose bytes no longer match
+ *   (BlobIntegrityError) is set aside in `failed/`; nothing queued is ever
+ *   deleted without having reached the remote.
  * - The cache is LRU-evicted down to 90 % of `maxBytes`; outbox entries are
  *   never counted or evicted.
  *
@@ -37,13 +40,13 @@ export interface OutboxStatus {
   bytes: number;
   /** When the oldest waiting blob was queued (ISO). */
   oldest?: string | undefined;
-  /** Blobs the remote refused for good (in `blob-outbox/failed/`); need the owner's attention. */
+  /** Blobs set aside because their bytes no longer match (in `blob-outbox/failed/`); need the owner's attention. */
   failed: number;
-  /** The last upload failure (never secrets or paths). */
+  /** The last remote failure (never secrets or paths). */
   last_error?: string | undefined;
   /** When the drainer tries again (ISO), while backing off. */
   next_attempt?: string | undefined;
-  /** The drainer's last known reachability of the remote. */
+  /** Last known reachability of the remote (from any remote call). */
   online: boolean;
 }
 
@@ -61,6 +64,8 @@ export interface CachedBlobStoreOptions {
   backoff?: { initialMs: number; maxMs: number } | undefined;
   /** Index flush debounce (default 2 s). */
   indexFlushMs?: number | undefined;
+  /** How long `outboxStatus()` reuses its last answer (default 2 s). */
+  statusTtlMs?: number | undefined;
 }
 
 export interface CachedBlobStore extends BlobStore {
@@ -69,9 +74,9 @@ export interface CachedBlobStore extends BlobStore {
   outboxStatus(): Promise<OutboxStatus>;
   /** Start the background drainer (uploads what is queued, now and later). */
   start(): void;
-  /** Stop the drainer, waiting (bounded) for an upload in progress. */
+  /** Stop the drainer: no new uploads start; waits (bounded) for the one in progress. */
   stop(): Promise<void>;
-  /** stop() + write the cache index. */
+  /** stop() + wait (bounded) for uploads and fills + write the cache index. */
   close(): Promise<void>;
   /** Run one drain pass now and wait for it (tests, ops). */
   drainNow(): Promise<void>;
@@ -82,6 +87,8 @@ const META_DIR = 'meta';
 const FAILED_DIR = 'failed';
 const EVICT_TO = 0.9;
 const STOP_WAIT_MS = 10_000;
+/** Local filesystem failures: reported as themselves, never as "remote unreachable". */
+const LOCAL_FS_CODES = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EIO', 'EMFILE', 'ENFILE', 'EDQUOT', 'EISDIR', 'ENOTDIR']);
 
 interface IndexEntry {
   size: number;
@@ -95,35 +102,89 @@ interface OutboxMeta {
 
 const noopLogger: BlobLogger = { warn: () => undefined, error: () => undefined };
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const tmpSuffix = (): string => randomBytes(6).toString('hex');
+const isLocalFsError = (err: unknown): boolean => LOCAL_FS_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
 
-type UploadOutcome = { kind: 'done'; result: 'stored' | 'existed' } | { kind: 'offline'; error: BlobUnavailableError } | { kind: 'refused'; error: unknown };
+/**
+ * - done: the remote has it;
+ * - offline: the remote is unreachable (retry later);
+ * - integrity: the queued bytes no longer match (set aside, never uploaded);
+ * - transient: any other failure (kept queued, retried later).
+ */
+type UploadOutcome =
+  | { kind: 'done'; result: 'stored' | 'existed' }
+  | { kind: 'offline'; error: BlobUnavailableError }
+  | { kind: 'integrity'; error: BlobIntegrityError }
+  | { kind: 'transient'; error: unknown };
+
+function parseMeta(text: string): OutboxMeta | null {
+  try {
+    const m = JSON.parse(text) as Partial<OutboxMeta>;
+    return typeof m.contentType === 'string' && typeof m.queuedAt === 'string' ? { contentType: m.contentType, queuedAt: m.queuedAt } : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobStoreOptions): Promise<CachedBlobStore> {
   const log = opts.logger ?? noopLogger;
   const now = opts.now ?? Date.now;
   const backoff = opts.backoff ?? { initialMs: 1000, maxMs: 5 * 60 * 1000 };
   const flushMs = opts.indexFlushMs ?? 2000;
+  const statusTtlMs = opts.statusTtlMs ?? 2000;
   const caching = opts.maxBytes > 0;
 
   const cache = await createLocalBlobStore({ dir: opts.cacheDir });
   const outbox = await createLocalBlobStore({ dir: opts.outboxDir });
   const cacheRoot = await realpathDeep(opts.cacheDir);
   const outboxRoot = await realpathDeep(opts.outboxDir);
-  const metaPath = (sha256: string): string => path.join(outboxRoot, META_DIR, `${sha256}.json`);
+  const metaDir = path.join(outboxRoot, META_DIR);
+  const failedDir = path.join(outboxRoot, FAILED_DIR);
+  const metaPath = (sha256: string): string => path.join(metaDir, `${sha256}.json`);
+
+  // ---- reachability (from every remote call) -----------------------------
+  let online = true;
+  let lastError: string | undefined;
+  let statusCache: { at: number; value: Promise<OutboxStatus> } | undefined;
+
+  function setOffline(err: BlobUnavailableError): void {
+    online = false;
+    lastError = err.message;
+    statusCache = undefined;
+  }
+
+  /** Run a remote call, recording reachability. */
+  async function viaRemote<T>(f: () => Promise<T>): Promise<T> {
+    try {
+      const r = await f();
+      if (!online) statusCache = undefined;
+      online = true;
+      return r;
+    } catch (err) {
+      if (err instanceof BlobUnavailableError) setOffline(err);
+      throw err;
+    }
+  }
 
   // ---- cache index (LRU) -------------------------------------------------
   const index = new Map<string, IndexEntry>();
   let cachedBytes = 0;
   let flushTimer: NodeJS.Timeout | undefined;
+  let indexWrites: Promise<void> = Promise.resolve();
 
   async function loadIndex(): Promise<void> {
     let saved: Record<string, IndexEntry> = {};
+    let hadIndex = false;
     try {
       const parsed = JSON.parse(await readFile(path.join(cacheRoot, INDEX_FILE), 'utf8')) as { version?: number; entries?: Record<string, IndexEntry> };
+      hadIndex = true;
       if (parsed.version === 1 && parsed.entries && typeof parsed.entries === 'object') saved = parsed.entries;
       else log.warn({}, 'blob cache: index has an unknown format; rebuilding it from the cache folder');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn({ err: errMessage(err) }, 'blob cache: index unreadable; rebuilding it from the cache folder');
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        hadIndex = true;
+        log.warn({ err: errMessage(err) }, 'blob cache: index unreadable; rebuilding it from the cache folder');
+      }
     }
     // The folder is the truth (a crash may have skipped a flush); the saved index only supplies access times.
     for await (const b of cache.list()) {
@@ -132,15 +193,39 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       index.set(b.sha256, { size: b.size, atime });
       cachedBytes += b.size;
     }
+    if (!hadIndex && index.size > 0) log.warn({ blobs: index.size }, 'blob cache: no index found; rebuilt it from the cache folder');
   }
 
-  async function writeIndex(): Promise<void> {
+  /** Remove temp files a crash left (index, meta) and meta files whose blob is gone. Single process: nothing else writes now. */
+  async function sweepStartup(): Promise<void> {
+    for (const name of await readdir(cacheRoot).catch(() => [] as string[])) {
+      if (name.startsWith('.tmp-index-')) await rm(path.join(cacheRoot, name), { force: true });
+    }
+    for (const name of await readdir(metaDir).catch(() => [] as string[])) {
+      const p = path.join(metaDir, name);
+      if (name.includes('.tmp-')) await rm(p, { force: true });
+      else if (name.endsWith('.json') && !(await outbox.stat(name.slice(0, -5)).catch(() => null))) await rm(p, { force: true });
+    }
+  }
+
+  function writeIndex(): Promise<void> {
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = undefined;
-    const body = JSON.stringify({ version: 1, entries: Object.fromEntries(index) });
-    const tmp = path.join(cacheRoot, `.tmp-index-${process.pid}-${now()}`);
-    await writeFile(tmp, body);
-    await rename(tmp, path.join(cacheRoot, INDEX_FILE));
+    // Serialized: overlapping writes never race on the rename, and the newest snapshot always lands last.
+    indexWrites = indexWrites
+      .catch(() => undefined)
+      .then(async () => {
+        const body = JSON.stringify({ version: 1, entries: Object.fromEntries(index) });
+        const tmp = path.join(cacheRoot, `.tmp-index-${tmpSuffix()}`);
+        try {
+          await writeFile(tmp, body);
+          await rename(tmp, path.join(cacheRoot, INDEX_FILE));
+        } catch (err) {
+          await rm(tmp, { force: true }).catch(() => undefined);
+          throw err;
+        }
+      });
+    return indexWrites;
   }
 
   function scheduleFlush(): void {
@@ -175,7 +260,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     const byAge = [...index.entries()].sort((a, b) => a[1].atime - b[1].atime);
     for (const [sha256] of byAge) {
       if (cachedBytes <= target) break;
-      if (sha256 === keep) continue;
+      if (sha256 === keep || fills.has(sha256)) continue;
       await cache.delete(sha256);
       indexDrop(sha256);
     }
@@ -205,14 +290,17 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     const running = fills.get(sha256);
     if (running) return running;
     const p = (async () => {
-      const ref = await remote.stat(sha256);
+      const ref = await viaRemote(() => remote.stat(sha256));
       if (!ref) throw new BlobNotFoundError(sha256);
       try {
         // The local driver verifies while it writes: a mismatch throws BlobIntegrityError and caches nothing.
-        await cache.put(ref, await remote.get(sha256));
+        await cache.put(ref, await viaRemote(() => remote.get(sha256)));
       } catch (err) {
-        if (err instanceof BlobError || err instanceof TypeError || err instanceof RangeError) throw err;
-        throw new BlobUnavailableError(`blob store download of ${sha256} was interrupted`, { cause: err });
+        if (err instanceof BlobError || err instanceof RangeError) throw err;
+        if (isLocalFsError(err)) throw err; // the cache disk, not the remote
+        const e = new BlobUnavailableError(`blob store download of ${sha256} was interrupted`, { cause: err });
+        setOffline(e);
+        throw e;
       }
       indexAdd(ref);
       await evict(sha256);
@@ -222,23 +310,28 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
   }
 
   // ---- outbox ------------------------------------------------------------
+  const invalidateStatus = (): void => {
+    statusCache = undefined;
+  };
+
   async function readMeta(sha256: string): Promise<OutboxMeta | null> {
     try {
-      return JSON.parse(await readFile(metaPath(sha256), 'utf8')) as OutboxMeta;
+      return parseMeta(await readFile(metaPath(sha256), 'utf8'));
     } catch {
       return null;
     }
   }
 
   async function writeMeta(sha256: string, meta: OutboxMeta): Promise<void> {
-    await mkdir(path.dirname(metaPath(sha256)), { recursive: true });
-    const tmp = `${metaPath(sha256)}.tmp`;
+    await mkdir(metaDir, { recursive: true });
+    const tmp = `${metaPath(sha256)}.tmp-${tmpSuffix()}`;
     await writeFile(tmp, JSON.stringify(meta));
     await rename(tmp, metaPath(sha256));
   }
 
-  async function outboxCopy(sha256: string): Promise<BlobRef | null> {
-    return outbox.stat(sha256);
+  async function removeFailedCopy(sha256: string): Promise<void> {
+    await rm(path.join(failedDir, sha256), { force: true });
+    await rm(path.join(failedDir, `${sha256}.reason.txt`), { force: true });
   }
 
   /** After a successful upload: move the outbox file into the cache (or drop it when not caching). */
@@ -261,22 +354,25 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       await outbox.delete(ref.sha256);
     }
     await rm(metaPath(ref.sha256), { force: true });
+    await removeFailedCopy(ref.sha256);
+    invalidateStatus();
   }
 
-  /** Remove a queued blob (refused by the remote during a caller's put). */
+  /** Remove a queued blob (only when its bytes failed verification during the caller's own put). */
   async function dropQueued(sha256: string): Promise<void> {
     await outbox.delete(sha256);
     await rm(metaPath(sha256), { force: true });
+    invalidateStatus();
   }
 
-  /** Park a blob the remote refused for good, with the reason. Never deleted silently. */
+  /** Set aside a queued blob whose bytes no longer match, with the reason. Never deleted silently. */
   async function parkFailed(ref: BlobRef, reason: unknown): Promise<void> {
-    const dir = path.join(outboxRoot, FAILED_DIR);
-    await mkdir(dir, { recursive: true });
-    await rename(path.join(outboxRoot, blobKey(ref.sha256)), path.join(dir, ref.sha256));
-    await writeFile(path.join(dir, `${ref.sha256}.reason.txt`), `${new Date(now()).toISOString()} ${errMessage(reason)}\n`);
+    await mkdir(failedDir, { recursive: true });
+    await rename(path.join(outboxRoot, blobKey(ref.sha256)), path.join(failedDir, ref.sha256));
+    await writeFile(path.join(failedDir, `${ref.sha256}.reason.txt`), `${new Date(now()).toISOString()} ${errMessage(reason)}\n`);
     await rm(metaPath(ref.sha256), { force: true });
-    log.error({ sha256: ref.sha256, err: errMessage(reason) }, 'blob outbox: the remote refused a queued blob; moved to blob-outbox/failed');
+    invalidateStatus();
+    log.error({ sha256: ref.sha256, err: errMessage(reason) }, 'blob outbox: a queued blob no longer matches its checksum; moved to blob-outbox/failed');
   }
 
   // One upload per blob at a time (a caller's put and the drainer never upload the same entry together).
@@ -286,27 +382,35 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     const running = uploads.get(ref.sha256);
     if (running) return running;
     const p = (async (): Promise<UploadOutcome> => {
-      let result: 'stored' | 'existed';
       let body: Readable;
       try {
         body = await outbox.get(ref.sha256);
       } catch (err) {
-        // Already uploaded and promoted by an earlier upload: nothing left to do.
-        if (err instanceof BlobNotFoundError) return { kind: 'done', result: 'existed' };
-        throw err;
+        if (err instanceof BlobNotFoundError) {
+          // Gone from the outbox: uploaded and promoted earlier, or removed by hand.
+          await rm(metaPath(ref.sha256), { force: true });
+          invalidateStatus();
+          if (!(await cacheHit(ref.sha256))) log.warn({ sha256: ref.sha256 }, 'blob outbox: a queued blob is no longer in the outbox');
+          return { kind: 'done', result: 'existed' };
+        }
+        return { kind: 'transient', error: err };
       }
+      let result: 'stored' | 'existed';
       try {
-        result = await remote.put(ref, body, { contentType });
+        result = await viaRemote(() => remote.put(ref, body, { contentType }));
       } catch (err) {
         body.destroy();
-        if (err instanceof BlobUnavailableError) {
-          markOffline(err);
-          return { kind: 'offline', error: err };
-        }
-        return { kind: 'refused', error: err };
+        if (err instanceof BlobUnavailableError) return { kind: 'offline', error: err };
+        if (err instanceof BlobIntegrityError) return { kind: 'integrity', error: err };
+        lastError = errMessage(err);
+        return { kind: 'transient', error: err };
       }
-      markOnline();
-      await promote(ref);
+      try {
+        await promote(ref);
+      } catch (err) {
+        // The remote has it; the entry stays queued and the next pass finishes the move ('existed' upload).
+        log.warn({ sha256: ref.sha256, err: errMessage(err) }, 'blob outbox: uploaded, but could not move the file into the cache; will retry');
+      }
       return { kind: 'done', result };
     })().finally(() => uploads.delete(ref.sha256));
     uploads.set(ref.sha256, p);
@@ -315,24 +419,11 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
 
   // ---- drainer -----------------------------------------------------------
   let running = false;
-  let online = true;
-  let lastError: string | undefined;
   let attempt = 0;
   let nextAttemptAt: number | undefined;
   let timer: NodeJS.Timeout | undefined;
   let pass: Promise<void> | undefined;
-
-  function markOffline(err: BlobUnavailableError): void {
-    online = false;
-    lastError = err.message;
-  }
-
-  function markOnline(): void {
-    online = true;
-    lastError = undefined;
-    attempt = 0;
-    nextAttemptAt = undefined;
-  }
+  let rerun = false;
 
   function schedule(delayMs: number): void {
     if (!running) return;
@@ -340,15 +431,15 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     nextAttemptAt = delayMs > 0 ? now() + delayMs : undefined;
     timer = setTimeout(() => {
       timer = undefined;
-      void drainNow();
+      void startPass(false);
     }, delayMs);
     timer.unref();
   }
 
   function backoffDelay(): number {
-    const base = Math.min(backoff.maxMs, backoff.initialMs * 2 ** attempt);
+    const base = backoff.initialMs * 2 ** Math.min(attempt, 30);
     attempt += 1;
-    return Math.round(base * (0.8 + Math.random() * 0.4));
+    return Math.round(Math.min(backoff.maxMs, base * (0.8 + Math.random() * 0.4)));
   }
 
   async function queuedInOrder(): Promise<Array<BlobRef & { meta: OutboxMeta | null }>> {
@@ -357,56 +448,115 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     return out.sort((a, b) => (a.meta?.queuedAt ?? '').localeCompare(b.meta?.queuedAt ?? ''));
   }
 
-  async function runPass(): Promise<void> {
-    let wentOffline = false;
-    for (const entry of await queuedInOrder()) {
-      const outcome = await upload({ sha256: entry.sha256, size: entry.size }, entry.meta?.contentType ?? 'application/octet-stream');
-      if (outcome.kind === 'offline') {
-        wentOffline = true;
-        break;
-      }
-      if (outcome.kind === 'refused') {
-        await parkFailed(entry, outcome.error).catch((err: unknown) => log.error({ err: errMessage(err) }, 'blob outbox: could not park a refused blob'));
+  async function runPass(manual: boolean): Promise<void> {
+    let retryLater = false;
+    const queued = await queuedInOrder();
+    for (const entry of queued) {
+      if (!running && !manual) break; // stopped: start no new uploads
+      try {
+        const outcome = await upload({ sha256: entry.sha256, size: entry.size }, entry.meta?.contentType ?? 'application/octet-stream');
+        if (outcome.kind === 'offline') {
+          retryLater = true;
+          break;
+        }
+        if (outcome.kind === 'integrity') await parkFailed(entry, outcome.error);
+        if (outcome.kind === 'transient') {
+          retryLater = true;
+          log.warn({ sha256: entry.sha256, err: errMessage(outcome.error) }, 'blob outbox: upload failed; kept queued, will retry');
+        }
+      } catch (err) {
+        // One bad entry never blocks the others.
+        retryLater = true;
+        log.error({ sha256: entry.sha256, err: errMessage(err) }, 'blob outbox: could not process a queued blob; will retry');
       }
     }
-    if (wentOffline) {
+    if (retryLater) {
       const delay = backoffDelay();
-      log.warn({ retry_in_ms: delay, err: lastError }, 'blob outbox: remote unreachable; will retry');
+      log.warn({ retry_in_ms: delay, err: lastError }, 'blob outbox: uploads pending; will retry');
       schedule(delay);
+    } else {
+      attempt = 0;
+      nextAttemptAt = undefined;
     }
+    invalidateStatus();
   }
 
-  function drainNow(): Promise<void> {
-    if (pass) return pass;
+  function startPass(manual: boolean): Promise<void> {
+    if (pass) {
+      rerun = true;
+      return pass;
+    }
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
     }
     nextAttemptAt = undefined;
-    pass = runPass()
+    rerun = false;
+    pass = runPass(manual)
       .catch((err: unknown) => {
         log.error({ err: errMessage(err) }, 'blob outbox: drain pass failed');
         schedule(backoffDelay());
       })
       .finally(() => {
         pass = undefined;
+        // Something was queued while this pass ran (its snapshot predates it): go again.
+        if (rerun && running && !timer) schedule(0);
+        rerun = false;
       });
     return pass;
   }
 
+  /** A blob was queued: drain now, unless a backoff is already waiting (respect it) or a pass is running (it reruns). */
   function wake(): void {
-    if (running && !pass) schedule(0);
+    if (!running) return;
+    if (pass) {
+      rerun = true;
+      return;
+    }
+    if (timer && nextAttemptAt !== undefined) return;
+    schedule(0);
   }
 
   async function failedCount(): Promise<number> {
     try {
-      return (await readdir(path.join(outboxRoot, FAILED_DIR))).filter((n) => !n.endsWith('.reason.txt') && !n.startsWith('.')).length;
+      return (await readdir(failedDir)).filter((n) => !n.endsWith('.reason.txt') && !n.startsWith('.')).length;
     } catch {
       return 0;
     }
   }
 
+  async function computeStatus(): Promise<OutboxStatus> {
+    const queued = await queuedInOrder();
+    const oldest = queued.find((q) => q.meta)?.meta?.queuedAt;
+    return {
+      pending: queued.length,
+      bytes: queued.reduce((s, q) => s + q.size, 0),
+      oldest,
+      failed: await failedCount(),
+      last_error: online ? undefined : lastError,
+      next_attempt: nextAttemptAt !== undefined ? new Date(nextAttemptAt).toISOString() : undefined,
+      online,
+    };
+  }
+
+  async function settleWithin(promises: Array<Promise<unknown>>, ms: number): Promise<void> {
+    if (promises.length === 0) return;
+    let t: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(promises), new Promise<void>((r) => (t = setTimeout(r, ms)))]);
+    if (t) clearTimeout(t);
+  }
+
   await loadIndex();
+  await sweepStartup();
+  if (!caching && index.size > 0) {
+    // Caching switched off: the old cache is just disk space now.
+    for (const sha256 of [...index.keys()]) {
+      await cache.delete(sha256);
+      indexDrop(sha256);
+    }
+  } else {
+    await evict(); // the cap may have been lowered since the last run
+  }
 
   // ---- the store ---------------------------------------------------------
   const store: CachedBlobStore = {
@@ -419,19 +569,27 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
 
     async stat(sha256) {
       assertSha256(sha256);
-      return (await outboxCopy(sha256)) ?? (await cacheHit(sha256)) ?? remote.stat(sha256);
+      return (await outbox.stat(sha256)) ?? (await cacheHit(sha256)) ?? viaRemote(() => remote.stat(sha256));
     },
 
     async get(sha256, range) {
       assertSha256(sha256);
       try {
-        if (await outboxCopy(sha256)) return await outbox.get(sha256, range);
+        if (await outbox.stat(sha256)) return await outbox.get(sha256, range);
       } catch (err) {
         if (!(err instanceof BlobNotFoundError)) throw err; // promoted meanwhile: fall through
       }
-      if (!caching) return remote.get(sha256, range);
-      if (!(await cacheHit(sha256))) await fill(sha256);
-      return cache.get(sha256, range);
+      if (!caching) return viaRemote(() => remote.get(sha256, range));
+      for (let tries = 0; ; tries++) {
+        if (!(await cacheHit(sha256))) await fill(sha256);
+        try {
+          return await cache.get(sha256, range);
+        } catch (err) {
+          // Evicted by a concurrent fill between the check and the read: fetch it again (once).
+          if (!(err instanceof BlobNotFoundError) || tries > 0) throw err;
+          indexDrop(sha256);
+        }
+      }
     },
 
     async open(sha256) {
@@ -444,24 +602,47 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       try {
         assertSha256(ref.sha256);
         if (!Number.isSafeInteger(ref.size) || ref.size < 0) throw new TypeError(`invalid blob size ${ref.size}`);
-        const local = (await outboxCopy(ref.sha256)) ?? (await cacheHit(ref.sha256));
-        if (local && local.size === ref.size) {
+        const queuedCopy = await outbox.stat(ref.sha256);
+        if (queuedCopy && queuedCopy.size === ref.size) {
           data.destroy();
           return 'existed';
         }
+        const cachedCopy = await cacheHit(ref.sha256);
+        if (cachedCopy && cachedCopy.size === ref.size) {
+          // A cached copy proves the remote had it once; check it still does (bucket switched, object removed).
+          let remoteHas = true;
+          try {
+            remoteHas = await viaRemote(() => remote.has(ref.sha256));
+          } catch (err) {
+            if (!(err instanceof BlobUnavailableError)) throw err; // offline: trust the cache
+          }
+          if (remoteHas) {
+            data.destroy();
+            return 'existed';
+          }
+        }
         const contentType = putOpts?.contentType ?? 'application/octet-stream';
-        // 1. Durably queued and verified before anything else (throws BlobIntegrityError on a mismatch).
-        await outbox.put(ref, data);
+        // 1. Meta first (so the drainer never sees the blob without it), then the blob, verified and fsynced.
         await writeMeta(ref.sha256, { contentType, queuedAt: new Date(now()).toISOString() });
-        // 2. Upload from the file.
+        try {
+          await outbox.put(ref, data);
+        } catch (err) {
+          await rm(metaPath(ref.sha256), { force: true }).catch(() => undefined);
+          throw err;
+        }
+        invalidateStatus();
+        // 2. Upload from the file, unless an outage is known and a retry is already scheduled.
+        if (!online && timer && nextAttemptAt !== undefined) return 'stored';
         const outcome = await upload(ref, contentType);
         if (outcome.kind === 'done') return outcome.result;
-        if (outcome.kind === 'offline') {
-          wake();
-          return 'stored';
+        if (outcome.kind === 'integrity') {
+          // The bytes we just verified no longer read back correctly (local disk): don't keep them.
+          await dropQueued(ref.sha256);
+          throw outcome.error;
         }
-        await dropQueued(ref.sha256);
-        throw outcome.error;
+        // offline / transient: it is safely queued; the drainer uploads it.
+        wake();
+        return 'stored';
       } catch (err) {
         data.destroy();
         throw err;
@@ -473,34 +654,47 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     },
 
     async *list() {
+      // Snapshot the outbox first: a blob uploaded and promoted during the remote listing is then still listed.
+      const queued: BlobRef[] = [];
+      for await (const b of outbox.list()) queued.push(b);
       const seen = new Set<string>();
-      for await (const b of remote.list()) {
-        seen.add(b.sha256);
-        yield b;
+      try {
+        for await (const b of remote.list()) {
+          seen.add(b.sha256);
+          yield b;
+        }
+      } catch (err) {
+        if (err instanceof BlobUnavailableError) setOffline(err);
+        throw err;
       }
-      for await (const b of outbox.list()) if (!seen.has(b.sha256)) yield b;
+      for (const b of queued) if (!seen.has(b.sha256)) yield b;
     },
 
     async delete(sha256) {
       assertSha256(sha256);
-      await remote.delete(sha256);
+      // Let an upload or fill of this blob finish first, so it can't bring the blob back afterwards.
+      await uploads.get(sha256)?.catch(() => undefined);
+      await fills.get(sha256)?.catch(() => undefined);
+      await viaRemote(() => remote.delete(sha256));
       await cache.delete(sha256);
       indexDrop(sha256);
       await dropQueued(sha256);
+      await removeFailedCopy(sha256);
     },
 
     async signedUrl(sha256, o) {
       assertSha256(sha256);
       // Not uploaded yet: only this machine has it, so it must be served locally.
-      if (await outboxCopy(sha256)) return null;
-      return remote.signedUrl(sha256, o);
+      if (await outbox.stat(sha256)) return null;
+      return viaRemote(() => remote.signedUrl(sha256, o));
     },
 
     async getDerived(sha256, variant) {
       const local = await cache.getDerived(sha256, variant);
       if (local) return local;
-      const r = await remote.getDerived(sha256, variant);
-      if (!r || !caching) return r;
+      const r = await viaRemote(() => remote.getDerived(sha256, variant));
+      // Cache derived files only with their source blob, so eviction removes them together.
+      if (!r || !caching || !index.has(sha256)) return r;
       const chunks: Buffer[] = [];
       for await (const c of r) chunks.push(c as Buffer);
       const buf = Buffer.concat(chunks);
@@ -509,28 +703,23 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     },
 
     async putDerived(sha256, variant, data, contentType) {
-      if (caching) await cache.putDerived(sha256, variant, data, contentType);
+      const keepLocal = caching && index.has(sha256);
+      if (keepLocal) await cache.putDerived(sha256, variant, data, contentType);
       try {
-        await remote.putDerived(sha256, variant, data, contentType);
+        await viaRemote(() => remote.putDerived(sha256, variant, data, contentType));
       } catch (err) {
-        if (!caching) throw err;
-        // Derived files can be re-rendered; not queued.
+        if (!keepLocal || !(err instanceof BlobUnavailableError)) throw err;
+        // Offline: kept in the cache; derived files can be re-rendered, so not queued.
         log.warn({ sha256, variant, err: errMessage(err) }, 'blob cache: could not upload a derived file; kept in the cache only');
       }
     },
 
     async outboxStatus() {
-      const queued = await queuedInOrder();
-      const oldest = queued.find((q) => q.meta)?.meta?.queuedAt;
-      return {
-        pending: queued.length,
-        bytes: queued.reduce((s, q) => s + q.size, 0),
-        oldest,
-        failed: await failedCount(),
-        last_error: lastError,
-        next_attempt: nextAttemptAt !== undefined ? new Date(nextAttemptAt).toISOString() : undefined,
-        online,
-      };
+      if (statusCache && now() - statusCache.at < statusTtlMs) return statusCache.value;
+      const value = computeStatus();
+      statusCache = { at: now(), value };
+      value.catch(() => invalidateStatus());
+      return value;
     },
 
     start() {
@@ -544,21 +733,16 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       if (timer) clearTimeout(timer);
       timer = undefined;
       nextAttemptAt = undefined;
-      const current = pass;
-      if (current) {
-        let t: NodeJS.Timeout | undefined;
-        await Promise.race([current, new Promise<void>((r) => (t = setTimeout(r, STOP_WAIT_MS)))]);
-        if (t) clearTimeout(t);
-      }
+      if (pass) await settleWithin([pass], STOP_WAIT_MS);
     },
 
     async close() {
       await store.stop();
-      await Promise.allSettled([...uploads.values(), ...fills.values()]);
+      await settleWithin([...uploads.values(), ...fills.values()], STOP_WAIT_MS);
       await writeIndex().catch((err: unknown) => log.warn({ err: errMessage(err) }, 'blob cache: could not write the index'));
     },
 
-    drainNow,
+    drainNow: () => startPass(true),
   };
   return store;
 }
