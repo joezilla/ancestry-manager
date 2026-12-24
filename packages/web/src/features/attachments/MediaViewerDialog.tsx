@@ -1,7 +1,7 @@
 import { Badge, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../ui';
-import { getServeAttachmentUrl } from '../../api/entities';
+import { attachmentFileUrl } from '../../api/entities';
 import { AttachmentSlot } from './AttachmentSlot';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { TranscriptionPane } from './TranscriptionPane';
@@ -77,6 +77,8 @@ function Viewer({
   onToggleText,
 }: Omit<MediaViewerDialogProps, 'current'> & { current: string; showText: boolean; onToggleText: () => void }) {
   const detail = useAttachmentDetail(current);
+  // Story 26.4b review: an image that can't load falls back to the file row.
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   const fm = detail.data?.data.frontmatter;
   const body = detail.data?.data.body ?? '';
   const hasText = body.trim().length > 0;
@@ -133,11 +135,12 @@ function Viewer({
         }}
       >
         <Box sx={{ minWidth: 0 }}>
-          {fm?.kind === 'img' && current ? (
+          {fm?.kind === 'img' && current && failedImage !== current ? (
             <Box
               component="img"
-              src={getServeAttachmentUrl(current)}
+              src={attachmentFileUrl({ attachment_id: current })}
               alt={title}
+              onError={() => setFailedImage(current)}
               data-testid="media-viewer-image"
               sx={{ display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }}
             />

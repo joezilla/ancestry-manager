@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { getAttachmentEntity, getAttachmentUrl, getServeAttachmentUrl } from '../../api/entities';
+import { getAttachmentEntity, getAttachmentUrl, attachmentFileUrl } from '../../api/entities';
 import { sortByRolePriority } from '../attachments';
 import type { Region, SourceFrontmatter } from '../person/types';
 
@@ -52,7 +52,7 @@ export function buildScans(
       label: img.label,
       ...(img.caption ? { caption: img.caption } : {}),
       // Story 26.4b: by id — works for blob records too.
-      imageUrl: getServeAttachmentUrl(img.id),
+      imageUrl: attachmentFileUrl({ attachment_id: img.id }),
       attachmentId: img.id,
       isDefault: false,
     });

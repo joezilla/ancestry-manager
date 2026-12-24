@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Box, Skeleton } from '@mui/material';
 import { ProblemDetailsDisplay } from '../../ui';
-import { getServeAttachmentUrl } from '../../api/entities';
+import { attachmentFileUrl } from '../../api/entities';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { PDFViewer } from './PDFViewer';
 
@@ -44,7 +44,7 @@ export function AttachmentPDFViewer({
   // Story 26.4b: by id once the record is loaded — blob records have no
   // local_path (the path-based URL left the Skeleton up forever for them).
   const loaded = detail.data !== undefined;
-  const fileUrl = useMemo<string | null>(() => (loaded ? getServeAttachmentUrl(attachment_id) : null), [loaded, attachment_id]);
+  const fileUrl = useMemo<string | null>(() => (loaded ? attachmentFileUrl({ attachment_id: attachment_id }) : null), [loaded, attachment_id]);
 
   if (detail.isError) {
     return (

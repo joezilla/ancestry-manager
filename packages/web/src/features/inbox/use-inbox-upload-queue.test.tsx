@@ -284,4 +284,59 @@ describe('useInboxUploadQueue (Story 6.1 review patches)', () => {
     expect(sourceBody).toEqual({ image_local_path: 'attachments/img/x.png' });
     expect(fetchSpy.mock.calls.map((c) => String(c[0]).replace(/^.*\/api\//, ''))).toEqual(['upload_attachment', 'create_source']);
   });
+
+  const reqIdOf = (init: unknown): string | null => {
+    const h = (init as RequestInit | undefined)?.headers;
+    if (!h) return null;
+    return h instanceof Headers ? h.get('x-request-id') : ((h as Record<string, string>)['x-request-id'] ?? null);
+  };
+
+  it('Story 26.4b review: a retried step reuses its request id (the server replays it instead of staging a duplicate)', async () => {
+    const attachIds: Array<string | null> = [];
+    let attachTries = 0;
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) return Promise.resolve(jsonResponse(blobUpload));
+      if (u.includes('/api/attach_to_entity')) {
+        attachIds.push(reqIdOf(init));
+        if (++attachTries === 1) return Promise.resolve(problemResponse());
+      }
+      return Promise.resolve(jsonResponse({ request_id: reqIdOf(init) ?? 'R', status: 'staged' }));
+    });
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('blob.png')]);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('failed'));
+    act(() => {
+      result.current.retry(result.current.items[0]!.id);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('staged'));
+    expect(attachIds).toHaveLength(2);
+    expect(attachIds[0]).toBeTruthy();
+    expect(attachIds[1]).toBe(attachIds[0]);
+  });
+
+  it('Story 26.4b review: dismissing a blob item that failed part-way rejects what it staged', async () => {
+    let rejected: string[] | null = null;
+    fetchSpy.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes('/api/upload_attachment')) return Promise.resolve(jsonResponse(blobUpload));
+      if (u.includes('/api/attach_to_entity')) return Promise.resolve(problemResponse());
+      if (u.includes('/api/bulk_reject_staged_writes')) {
+        rejected = (JSON.parse(String((init as RequestInit).body)) as { staged_request_ids: string[] }).staged_request_ids;
+        return Promise.resolve(jsonResponse({ per_item: [] }));
+      }
+      return Promise.resolve(jsonResponse({ request_id: `R-${u.replace(/^.*\/api\//, '')}`, status: 'staged' }));
+    });
+    const { result } = renderHook(() => useInboxUploadQueue());
+    act(() => {
+      result.current.enqueue([makeFile('blob.png')]);
+    });
+    await waitFor(() => expect(result.current.items[0]?.status).toBe('failed'));
+    act(() => {
+      result.current.dismiss(result.current.items[0]!.id);
+    });
+    await waitFor(() => expect(rejected).toEqual(['R-create_attachment', 'R-create_source']));
+  });
 });

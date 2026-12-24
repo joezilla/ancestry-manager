@@ -151,7 +151,7 @@ describe('GalleryTab', () => {
     expect(screen.getByTestId('gallery-item-AT-STATUTE').querySelector('img')).toHaveAttribute('src', '/api/serve_attachment/AT-STATUTE');
   });
 
-  it('Story 26.4b: "Use as profile photo" on a blob image sets role portrait (and demotes another portrait entry)', async () => {
+  it('Story 26.4b: "Use as profile photo" on a blob image sets role portrait (the server demotes the old one)', async () => {
     renderTab({
       items: [
         { attachment_id: 'AT-OLD', kind: 'img', storage: 'blob', role: 'portrait', on_person: true, is_portrait: true, facts: [] },
@@ -164,14 +164,14 @@ describe('GalleryTab', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Use as profile photo' }));
     await waitFor(() =>
       expect(api.updatePersonAttachments).toHaveBeenCalledWith(
-        { person_id: P, edits: [{ attachment_id: 'AT-BLOB', role: 'portrait' }, { attachment_id: 'AT-OLD', role: 'other' }] },
+        { person_id: P, edits: [{ attachment_id: 'AT-BLOB', role: 'portrait' }] },
         expect.any(String),
       ),
     );
     expect(api.attachPortraitToPerson).not.toHaveBeenCalled();
   });
 
-  it('Story 26.4b: with a legacy filename portrait, a blob image cannot replace it yet (button disabled)', async () => {
+  it('Story 26.4b review: with a legacy filename portrait, a blob image can still become the profile photo (the server replaces the old one)', async () => {
     renderTab({
       items: [{ attachment_id: 'AT-BLOB', kind: 'img', storage: 'blob', on_person: true, is_portrait: false, facts: [] }],
       from_sources: [],
@@ -179,7 +179,10 @@ describe('GalleryTab', () => {
     } as PersonGallery);
     fireEvent.click(await screen.findByTestId('gallery-item-AT-BLOB'));
     const panel = await screen.findByTestId('gallery-item-panel');
-    expect(within(panel).getByRole('button', { name: 'Use as profile photo' })).toBeDisabled();
+    const button = within(panel).getByRole('button', { name: 'Use as profile photo' });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(api.updatePersonAttachments).toHaveBeenCalledWith({ person_id: P, edits: [{ attachment_id: 'AT-BLOB', role: 'portrait' }] }, expect.any(String)));
   });
 
   it('Story 26.4b: a blob upload "as profile photo" stages storage blob + role portrait, never the filename portrait (no crash)', async () => {
@@ -212,6 +215,17 @@ describe('GalleryTab', () => {
     const batch = (api.uploadAttachment as ReturnType<typeof vi.fn>).mock.calls[0]![2] as string;
     expect(batch).toMatch(/^gallery-/);
     expect((api.createAttachment as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toMatchObject({ attachment_id: 'AT-NEW', _batch_id: batch });
+    // Story 26.4b review: without a store the request is unchanged (same keys, same order, no storage).
+    expect(Object.keys((api.createAttachment as ReturnType<typeof vi.fn>).mock.calls[0]![0] as object)).toEqual([
+      'attachment_id',
+      'kind',
+      'mime',
+      'local_path',
+      'sha256',
+      'size_bytes',
+      'original_filename',
+      '_batch_id',
+    ]);
     expect((api.attachToEntity as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toEqual({
       target_entity: P,
       attachment_id: 'AT-NEW',

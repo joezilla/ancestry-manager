@@ -1,3 +1,5 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeHarness, PROV, type Harness } from './test-harness.js';
 import { buildPersonGallery } from '../routes/person-gallery.js';
@@ -90,6 +92,37 @@ describe('Story 21.6 — person gallery', () => {
     g = (await buildPersonGallery(h.ctx, pid))!;
     expect(g.items.map((i) => i.attachment_id)).toEqual([onFact]);
     expect((await h.call('get_entity', { id: own })).ok).toBe(true); // the Attachment record stays
+  });
+
+  it('Story 26.4b review: making an entry the portrait demotes the other portrait, clears the legacy filename portrait, and only one item is the profile photo', async () => {
+    const { pid, own } = await setup();
+    const second = await image('second.png', 9);
+    await approve(await h.call('attach_to_entity', { target_entity: pid, attachment_id: second, role: 'portrait', _provenance: PROV }));
+    // A legacy filename portrait, as Story 12.4 wrote it.
+    const legacyFile = (await h.call('get_entity', { id: own })).body.frontmatter as { local_path: string };
+    const name = legacyFile.local_path.slice(legacyFile.local_path.lastIndexOf('/') + 1);
+    await approve(await h.call('attach_portrait_to_person', { person_id: pid, attachment_id: name, _provenance: PROV }));
+    expect(((await h.call('get_entity', { id: pid })).body.frontmatter as Record<string, unknown>).portrait_attachment_id).toBe(name);
+
+    await approve(await h.call('update_person_attachments', { person_id: pid, edits: [{ attachment_id: own, role: 'portrait' }], _provenance: PROV }));
+    const fm = (await h.call('get_entity', { id: pid })).body.frontmatter as { attachments: Array<{ attachment_id: string; role?: string }>; portrait_attachment_id?: string };
+    expect(fm.portrait_attachment_id).toBeUndefined();
+    expect(fm.attachments.find((a) => a.attachment_id === own)!.role).toBe('portrait');
+    expect(fm.attachments.find((a) => a.attachment_id === second)!.role).toBe('other');
+    const g = (await buildPersonGallery(h.ctx, pid))!;
+    expect(g.items.filter((i) => i.is_portrait).map((i) => i.attachment_id)).toEqual([own]);
+  });
+
+  it('Story 26.4b review: with two role-portrait entries (older data), only the first is the profile photo', async () => {
+    const { pid, own } = await setup();
+    const second = await image('second.png', 8);
+    await approve(await h.call('attach_to_entity', { target_entity: pid, attachment_id: second, role: 'other', _provenance: PROV }));
+    // Older data: both entries say portrait (written before the one-portrait rule).
+    const file = path.join(h.ctx.dataRepoRoot, 'people', `${pid}.md`);
+    const text = await readFile(file, 'utf8');
+    await writeFile(file, text.replace(/role: other/g, 'role: portrait'));
+    const g = (await buildPersonGallery(h.ctx, pid))!;
+    expect(g.items.filter((i) => i.is_portrait).map((i) => i.attachment_id)).toEqual([own]);
   });
 
   it('refuses ids not in the gallery, roles not allowed for a person, and empty edits', async () => {

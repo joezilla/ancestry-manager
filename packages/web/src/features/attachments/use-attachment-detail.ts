@@ -10,7 +10,7 @@ import type { AttachmentResponse } from './types';
  * video / transcript renderers. The Attachment entity carries `kind`,
  * `mime`, `size_bytes` (and `local_path` for git records) — the renderer
  * dispatches on kind and builds the bytes URL from the id
- * (`getServeAttachmentUrl`, Story 26.4b: blob records have no path).
+ * (`attachmentFileUrl`, Story 26.4b: blob records have no path).
  *
  * No `staleTime` configured: Attachment entities are **immutable** after
  * upload — once created, their `kind` / `mime` / bytes never change

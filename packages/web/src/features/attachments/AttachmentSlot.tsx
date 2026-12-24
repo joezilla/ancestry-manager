@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Box, ButtonBase, Skeleton, Stack, Typography } from '@mui/material';
-import { getServeAttachmentUrl } from '../../api/entities';
+import { attachmentFileUrl } from '../../api/entities';
 import { UploadPendingBadge } from './UploadPendingBadge';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { useAttachmentDetail } from './use-attachment-detail';
@@ -52,6 +53,8 @@ export interface AttachmentSlotProps {
  */
 export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImage, hideImage }: AttachmentSlotProps) {
   const detail = useAttachmentDetail(attachment_id);
+  // Story 26.4b review: a thumbnail that can't load (store offline, not cached) shows the icon.
+  const [thumbFailed, setThumbFailed] = useState(false);
 
   if (detail.isError) {
     return (
@@ -74,6 +77,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   if (fm.kind === 'doc') {
     return (
       <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="doc">
+        <UploadPendingBadge sha256={fm.sha256} />
         <AttachmentPDFViewer
           attachment_id={attachment_id}
           {...(initialPage !== undefined ? { initialPage } : {})}
@@ -87,6 +91,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   if (fm.kind === 'audio') {
     return (
       <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="audio">
+        <UploadPendingBadge sha256={fm.sha256} />
         <AudioPlayer attachment_id={attachment_id} />
       </Box>
     );
@@ -94,6 +99,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   if (fm.kind === 'video') {
     return (
       <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="video">
+        <UploadPendingBadge sha256={fm.sha256} />
         <VideoPlayer attachment_id={attachment_id} />
       </Box>
     );
@@ -101,6 +107,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   if (fm.kind === 'text') {
     return (
       <Box data-testid="attachment-slot" data-attachment-id={attachment_id} data-kind="text">
+        <UploadPendingBadge sha256={fm.sha256} />
         <TranscriptViewer attachment_id={attachment_id} />
       </Box>
     );
@@ -117,17 +124,24 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
   // Story 26.4b: by id — blob records have no local_path.
   if (fm.kind === 'img') {
     if (hideImage) return null;
-    const url = getServeAttachmentUrl(attachment_id);
+    const url = attachmentFileUrl({ attachment_id: attachment_id });
     const name = fm.original_filename ?? fm.id;
     const inner = (
       <>
-        <Box
-          component="img"
-          src={url}
-          alt={caption ?? name}
-          loading="lazy"
-          sx={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)' }}
-        />
+        {thumbFailed ? (
+          <Box sx={{ width: 96, height: 72, display: 'grid', placeItems: 'center', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)', color: 'var(--fg-3)' }}>
+            <Icon name="broken_image" aria-hidden />
+          </Box>
+        ) : (
+          <Box
+            component="img"
+            src={url}
+            alt={caption ?? name}
+            loading="lazy"
+            onError={() => setThumbFailed(true)}
+            sx={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)' }}
+          />
+        )}
         <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
           <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {name}
@@ -210,6 +224,7 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
           {formatSizeKB(fm.size_bytes)} · {labelForKind(fm.kind)} · {fm.mime}
         </Typography>
       </Stack>
+      <UploadPendingBadge sha256={fm.sha256} />
     </Box>
   );
 }

@@ -1,5 +1,5 @@
 import { apiGet, apiPost, type ApiResult } from './client';
-import { HUMAN_UI_PROVENANCE_HEADERS, createAttachmentFieldsFromUpload, getServeAttachmentUrl, uploadAttachment, type UploadAttachmentResponse } from './entities';
+import { HUMAN_UI_PROVENANCE_HEADERS, attachmentFileUrl, createAttachmentFieldsFromUpload, uploadAttachment, type UploadAttachmentResponse } from './entities';
 import { newRequestId } from './types';
 
 /**
@@ -28,7 +28,7 @@ export interface ImageRef {
  */
 export function imageRefUrl(ref: ImageRef | null | undefined): string | null {
   if (!ref?.attachment_id || (ref.storage === undefined && !ref.local_path)) return null;
-  return getServeAttachmentUrl(ref.attachment_id);
+  return attachmentFileUrl({ attachment_id: ref.attachment_id });
 }
 
 export interface AlbumNode {

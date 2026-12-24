@@ -1,7 +1,7 @@
 import { Box, ButtonBase, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Icon } from '../../ui';
-import { getServeAttachmentUrl } from '../../api/entities';
+import { attachmentFileUrl } from '../../api/entities';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { MediaViewerDialog, useAttachmentDetail } from '../attachments';
 
@@ -48,8 +48,10 @@ function MediaThumb({ id, onOpen }: { id: string; onOpen: () => void }) {
   const detail = useAttachmentDetail(id);
   const fm = detail.data?.data.frontmatter;
   const name = fm?.original_filename ?? id;
-  // Story 26.4b: by id — blob records have no local_path.
-  const isImg = fm?.kind === 'img';
+  // Story 26.4b: by id — blob records have no local_path; an image that can't
+  // load (store offline and not cached) falls back to the icon.
+  const [imgFailed, setImgFailed] = useState(false);
+  const isImg = fm?.kind === 'img' && !imgFailed;
   return (
     <ButtonBase
       onClick={onOpen}
@@ -71,9 +73,9 @@ function MediaThumb({ id, onOpen }: { id: string; onOpen: () => void }) {
     >
       <UploadPendingBadge sha256={fm?.sha256} overlay small />
       {isImg ? (
-        <Box component="img" src={getServeAttachmentUrl(id)} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        <Box component="img" src={attachmentFileUrl({ attachment_id: id })} alt="" onError={() => setImgFailed(true)} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
       ) : (
-        <Icon name={fm?.kind === 'doc' ? 'description' : fm?.kind === 'audio' ? 'graphic_eq' : fm?.kind === 'video' ? 'movie' : 'attach_file'} aria-hidden />
+        <Icon name={fm?.kind === 'img' ? 'broken_image' : fm?.kind === 'doc' ? 'description' : fm?.kind === 'audio' ? 'graphic_eq' : fm?.kind === 'video' ? 'movie' : 'attach_file'} aria-hidden />
       )}
     </ButtonBase>
   );

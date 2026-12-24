@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { getAttachmentEntity, getAttachmentUrl, getServeAttachmentUrl } from '../../api/entities';
+import { getAttachmentEntity, getAttachmentUrl, attachmentFileUrl } from '../../api/entities';
 import { sortByRolePriority } from '../attachments';
 import { looksLikeImageUrl } from './source-scans';
 import type { Evidence, Region, SourceFrontmatter } from '../person/types';
@@ -65,7 +65,7 @@ export function useEvidenceImage(
     const fm = r.data?.data.frontmatter;
     // Story 26.4b: any image record, by id (blob records have no local_path).
     if (fm && fm.kind === 'img') {
-      chosen = { id: candidates[i]!, url: getServeAttachmentUrl(candidates[i]!) };
+      chosen = { id: candidates[i]!, url: attachmentFileUrl({ attachment_id: candidates[i]! }) };
       break;
     }
   }

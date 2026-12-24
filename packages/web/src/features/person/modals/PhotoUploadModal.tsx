@@ -15,9 +15,9 @@ import {
   attachToEntity,
   createAttachment,
   createAttachmentFieldsFromUpload,
+  getAttachmentEntity,
   getPersonById,
   isBlobUpload,
-  updatePersonAttachments,
   uploadAttachment,
   type UploadAttachmentResponse,
 } from '../../../api/entities';
@@ -167,29 +167,34 @@ export function PhotoUploadModal({
         stagedOpsRef.current.add('upload');
       }
       const up = uploadRef.current;
-      if (primary && up && isBlobUpload(up)) {
+      if (up && isBlobUpload(up)) {
         // Story 26.4b — a blob image has no file under attachments/img/ for the
-        // filename portrait: create its record, add it to the person as the
-        // portrait and demote any other portrait entry, all applied at once.
+        // filename portrait: create its record and add it to the person — as the
+        // portrait when "primary" is ticked (the server demotes the old portrait
+        // and clears an older filename one), else to the gallery ("Save to
+        // gallery"; without a record the blob would be cleaned up as unused).
+        // Applied at once. A retried step whose effect already landed (a lost
+        // response) is detected and skipped instead of failing for ever.
         if (!stagedOpsRef.current.has('create')) {
-          await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, direct_execute: true }, newRequestId());
+          try {
+            await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, direct_execute: true }, newRequestId());
+          } catch (err) {
+            const exists = await getAttachmentEntity(up.attachment_id).then(() => true, () => false);
+            if (!exists) throw err;
+          }
           stagedOpsRef.current.add('create');
         }
         if (!stagedOpsRef.current.has('attach')) {
-          await attachToEntity({ target_entity: focalPersonId, attachment_id: up.attachment_id, role: 'portrait', direct_execute: true }, newRequestId());
-          stagedOpsRef.current.add('attach');
-        }
-        if (!stagedOpsRef.current.has('demote')) {
-          const others = ((await getPersonById(focalPersonId)).data.frontmatter.attachments ?? []).filter(
-            (a) => a.role === 'portrait' && a.attachment_id !== up.attachment_id,
-          );
-          if (others.length > 0) {
-            await updatePersonAttachments(
-              { person_id: focalPersonId, edits: others.map((a) => ({ attachment_id: a.attachment_id, role: 'other' as const })), direct_execute: true },
-              newRequestId(),
+          try {
+            await attachToEntity({ target_entity: focalPersonId, attachment_id: up.attachment_id, role: primary ? 'portrait' : 'other', direct_execute: true }, newRequestId());
+          } catch (err) {
+            const attached = await getPersonById(focalPersonId).then(
+              (r) => (r.data.frontmatter.attachments ?? []).some((a) => a.attachment_id === up.attachment_id),
+              () => false,
             );
+            if (!attached) throw err;
           }
-          stagedOpsRef.current.add('demote');
+          stagedOpsRef.current.add('attach');
         }
       } else if (primary && !stagedOpsRef.current.has('attach')) {
         const imagePath = imagePathRef.current!;

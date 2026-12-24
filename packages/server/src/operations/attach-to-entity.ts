@@ -374,19 +374,26 @@ export const attachToEntityOperation: OperationDefinition<
       Array.isArray(existing)
         ? [...(existing as Array<{ attachment_id: string; role?: string; caption?: string }>)]
         : [];
-    attachments.push({
+    // Story 26.4b review (owner decision): one profile photo. Attaching a
+    // person's portrait demotes any other portrait entry and clears the legacy
+    // filename portrait (the old file stays in git until the 26.7 migration).
+    const newPortrait = targetType === 'person' && payload.role === 'portrait';
+    const kept = newPortrait ? attachments.map((a) => (a.role === 'portrait' ? { ...a, role: 'other' } : a)) : attachments;
+    kept.push({
       attachment_id: payload.attachment_id,
       ...(payload.role !== undefined ? { role: payload.role } : {}),
       ...(payload.caption !== undefined ? { caption: payload.caption } : {}),
     });
 
+    const nextFm: Record<string, unknown> = {
+      ...entity.frontmatter,
+      attachments: kept,
+      updated: ctx.now(),
+      updated_by: { kind: 'human' },
+    };
+    if (newPortrait) delete nextFm['portrait_attachment_id'];
     tx.writeEntity(targetType, {
-      frontmatter: {
-        ...entity.frontmatter,
-        attachments,
-        updated: ctx.now(),
-        updated_by: { kind: 'human' },
-      },
+      frontmatter: nextFm as unknown as typeof entity.frontmatter,
       body: entity.body,
     });
   },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Typography } from '@mui/material';
 import { ProblemDetailsDisplay } from '../../ui';
 import type { UnreferencedBlob } from '../../api/blob-maintenance';
@@ -14,17 +14,25 @@ export function DeleteUnusedFilesDialog({
   files,
   pending,
   error,
+  upstreamNote,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
+  /** A snapshot taken when the dialog opened: exactly these are confirmed and sent. */
   files: readonly UnreferencedBlob[];
   pending: boolean;
   error: unknown;
+  /** What the delete is checked against (or that there is no upstream). */
+  upstreamNote?: string | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
+  // Review fix: never open pre-confirmed (the dialog stays mounted between deletes).
+  useEffect(() => {
+    if (open) setUnderstood(false);
+  }, [open]);
   const total = files.reduce((s, f) => s + f.size, 0);
   const close = () => {
     setUnderstood(false);
@@ -47,6 +55,11 @@ export function DeleteUnusedFilesDialog({
             </li>
           ))}
         </Box>
+        {upstreamNote && (
+          <DialogContentText sx={{ mb: 1 }} data-testid="delete-unused-upstream">
+            {upstreamNote}
+          </DialogContentText>
+        )}
         <FormControlLabel
           control={<Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)} disabled={pending} />}
           label="I understand these files will be permanently deleted from the blob store"

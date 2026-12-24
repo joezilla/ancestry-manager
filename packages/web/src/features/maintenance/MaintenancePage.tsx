@@ -5,7 +5,7 @@ import { EntityLink, ProblemDetailsDisplay, SectionHeading } from '../../ui';
 import { getHealth } from '../../api/health';
 import {
   blobMaintenanceKeys,
-  deleteUnreferencedBlobs,
+  deleteUnreferencedBlobsInBatches,
   getBlobAudit,
   getUnreferencedBlobs,
   type DeleteUnreferencedResult,
@@ -49,13 +49,15 @@ function StoreMaintenance() {
   const queryClient = useQueryClient();
   const audit = useQuery({ queryKey: blobMaintenanceKeys.audit, queryFn: async () => (await getBlobAudit()).data });
   const unref = useQuery({ queryKey: blobMaintenanceKeys.unreferenced, queryFn: async () => (await getUnreferencedBlobs()).data });
-  const [confirming, setConfirming] = useState(false);
+  // The list shown in the dialog is a snapshot taken when it opened: a refetch
+  // while it is open must not change what the user confirmed.
+  const [confirming, setConfirming] = useState<UnreferencedBlob[] | null>(null);
   const [result, setResult] = useState<DeleteUnreferencedResult | null>(null);
   const del = useMutation({
-    mutationFn: async (shas: string[]) => (await deleteUnreferencedBlobs(shas)).data,
+    mutationFn: (shas: string[]) => deleteUnreferencedBlobsInBatches(shas),
     onSuccess: (r) => {
       setResult(r);
-      setConfirming(false);
+      setConfirming(null);
       void queryClient.invalidateQueries({ queryKey: ['blob-maintenance'] });
     },
   });
@@ -146,7 +148,7 @@ function StoreMaintenance() {
               <Typography variant="body2">
                 {deletable.length} can be deleted ({formatBytes(deletable.reduce((s, b) => s + b.size, 0))}) · {unref.data.within_grace.length} too recent · {unref.data.age_unknown.length} of unknown age
               </Typography>
-              <Button variant="outlined" color="error" size="small" disabled={deletable.length === 0} onClick={() => setConfirming(true)}>
+              <Button variant="outlined" color="error" size="small" disabled={deletable.length === 0} onClick={() => setConfirming([...deletable])}>
                 Delete {deletable.length} unused {deletable.length === 1 ? 'file' : 'files'}…
               </Button>
             </Stack>
@@ -158,18 +160,26 @@ function StoreMaintenance() {
       </Box>
 
       <DeleteUnusedFilesDialog
-        open={confirming}
-        files={deletable}
+        open={confirming !== null}
+        files={confirming ?? []}
         pending={del.isPending}
         error={del.error}
+        upstreamNote={upstreamNote(unref.data?.upstream)}
         onCancel={() => {
-          setConfirming(false);
+          setConfirming(null);
           del.reset();
         }}
-        onConfirm={() => del.mutate(deletable.map((b) => b.sha256))}
+        onConfirm={() => confirming && del.mutate(confirming.map((b) => b.sha256))}
       />
     </Stack>
   );
+}
+
+function upstreamNote(u: { name: string | null; remotes: boolean; problem?: string } | undefined): string | undefined {
+  if (!u) return undefined;
+  if (u.name) return `Before deleting, this copy is checked against ${u.name}: it must have pulled and pushed everything, so other copies' work is known here.`;
+  if (u.remotes) return `This copy has remotes but ${u.problem ?? 'no upstream'}; the delete will be refused until an upstream is set.`;
+  return 'This copy has no remotes, so the clean-up assumes it is the only copy using this blob store.';
 }
 
 function BlobTable({ title, rows }: { title: string; rows: readonly UnreferencedBlob[] }) {

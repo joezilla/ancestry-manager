@@ -80,7 +80,7 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - Without a store configured, nothing changes: uploads are saved under `attachments/` exactly as before.
 - The web app opens every attachment record by its id (`/api/serve_attachment/<id>`), so files in the store show everywhere: galleries, sources, the media viewer, albums and photos, the tree and the person header. Older files that are not records (a Source's `image_local_path`, a filename profile photo, an old artifact image) still open by path until the migration (Story 26.7).
 - Every upload dialog works with a store. The inbox stages three changes for each file (the attachment, a Source and the link between them); approve or reject them together from the inbox card.
-- A stored image becomes a profile photo by its role in the person's gallery. An older filename profile photo still wins until the migration, so the gallery disables "Use as profile photo" while one exists.
+- A stored image becomes a profile photo by its role in the person's gallery. A person has one profile photo: choosing a new one demotes the previous portrait entry and clears an older filename profile photo (that file stays in git until the migration).
 - While a file waits in the upload queue (R2 offline), its tile or row shows a small "waiting to upload" badge.
 
 ## Audit and clean-up
@@ -102,8 +102,9 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 
 - **Storage maintenance** (user menu → Data) shows the same audit as `blobs:audit` (without `--verify`) and the unused files, split into "can be deleted", "too recent" and "unknown age".
 - **Delete N unused files…** lists the files and their total size; tick the checkbox to enable Delete. Each file is checked again just before deletion, and a report is committed to `reports/maintenance/`.
-- It works while the server runs. The delete holds the data repo's write lock and pauses uploads to the store for its duration. As with the command, it refuses when this copy is ahead of or behind its upstream.
-- Only from this machine: the routes behind it refuse other clients and other host names, and AI agents have no tool for them.
+- It works while the server runs. The delete first waits (at most 30 seconds) for uploads in progress, then holds the data repo's write lock and pauses uploads to the store until it is done.
+- As with the command, it refuses unless this copy is level with its upstream: push your local commits first (edits, approvals and earlier clean-up reports count) and pull what others pushed. A copy with remotes but no upstream (a detached HEAD, a branch that tracks nothing) is refused too; a copy with no remotes at all is treated as the only copy. The dialog says which of these applies before you delete.
+- Only from this machine: the routes behind it refuse other clients, other host names, requests sent from other web pages, and anything forwarded by a proxy on this machine (Tailscale serve, cloudflared, Caddy), and AI agents have no tool for them. A hosted setup will need sign-in for this (Epics 27/28).
 - Without a store the page only says that files are kept in git.
 
 ## Developer tests (MinIO)

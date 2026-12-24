@@ -5,7 +5,7 @@
  */
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, UpstreamFetchError, loadBlobStoreConfig, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, UpstreamFetchError, loadBlobStoreConfig, noUpstreamMessage, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -87,7 +87,8 @@ export async function assertLevelWithUpstream(repo: string): Promise<void> {
     throw err;
   }
   if (status.upstream === null) {
-    say('this data repo has no upstream: the clean-up assumes this is the only clone that uses this blob store');
+    if (status.remotes) throw new UsageError(noUpstreamMessage(status.reason));
+    say('this data repo has no remotes: the clean-up assumes this is the only clone that uses this blob store');
     return;
   }
   if (!status.level) throw new UsageError(notLevelMessage(status));

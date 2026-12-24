@@ -273,8 +273,6 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
               source={entry.source}
               personId={person.id}
               facts={facts}
-              otherPortraitIds={(data?.items ?? []).filter((x) => x.on_person && x.role === 'portrait' && x.attachment_id !== id).map((x) => x.attachment_id)}
-              hasLegacyPortrait={!!data?.legacy_portrait}
               onStage={run}
               onRemoved={() => setViewing(null)}
             />
@@ -329,7 +327,9 @@ function Tile({
   const [thumbFailed, setThumbFailed] = useState(false);
   const showPdfThumb = kind === 'doc' && attachmentId !== undefined && !thumbFailed;
   // Story 26.4b: records by id (blob records have no path); only the legacy profile photo by path.
-  const imageUrl = attachmentFileUrl({ attachment_id: attachmentId, legacy_path: localPath });
+  // An image that can't load (store offline, not cached) falls back to the icon.
+  const [imgFailed, setImgFailed] = useState(false);
+  const imageUrl = imgFailed ? null : attachmentFileUrl({ attachment_id: attachmentId, legacy_path: localPath });
   return (
     <Box
       sx={{
@@ -344,7 +344,7 @@ function Tile({
       <Box sx={{ position: 'relative', aspectRatio: '1', backgroundColor: 'var(--neutral-94)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <UploadPendingBadge sha256={sha256} overlay />
         {kind === 'img' && imageUrl ? (
-          <Box component="img" src={imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          <Box component="img" src={imageUrl} alt="" loading="lazy" onError={() => setImgFailed(true)} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         ) : showPdfThumb ? (
           <>
             <Box
@@ -397,8 +397,6 @@ function ItemPanel({
   source,
   personId,
   facts,
-  otherPortraitIds = [],
-  hasLegacyPortrait = false,
   onStage,
   onRemoved,
 }: {
@@ -406,10 +404,6 @@ function ItemPanel({
   source: { id: string; title: string | null } | undefined;
   personId: string;
   facts: readonly Conclusion[];
-  /** Other gallery entries with role portrait (demoted when this one becomes the portrait). */
-  otherPortraitIds?: readonly string[];
-  /** The person has a legacy filename profile photo, which still wins until the 26.7 migration. */
-  hasLegacyPortrait?: boolean;
   onStage: (fn: () => Promise<{ data: { request_id?: string } }>) => Promise<void>;
   onRemoved: () => void;
 }) {
@@ -518,24 +512,14 @@ function ItemPanel({
 
       {item.on_person && item.kind === 'img' && !item.is_portrait && (item.storage === 'blob' || !item.local_path ? (
         // Story 26.4b — a blob image becomes the profile photo by role (it has no
-        // file under attachments/img/ for the filename-based portrait).
+        // file under attachments/img/ for the filename-based portrait). The
+        // server demotes any other portrait entry and clears an older filename
+        // portrait in the same change (owner decision, 26.4b review).
         <Button
           size="small"
           variant="outlined"
           startIcon={<Icon name="account_circle" />}
-          disabled={hasLegacyPortrait}
-          title={hasLegacyPortrait ? 'The current profile photo is an older file kept in git; it stays until the storage migration.' : undefined}
-          onClick={() =>
-            onStage(() =>
-              updatePersonAttachments(
-                {
-                  person_id: personId,
-                  edits: [{ attachment_id: item.attachment_id, role: 'portrait' }, ...otherPortraitIds.map((id) => ({ attachment_id: id, role: 'other' as const }))],
-                },
-                newRequestId(),
-              ),
-            )
-          }
+          onClick={() => onStage(() => updatePersonAttachments({ person_id: personId, edits: [{ attachment_id: item.attachment_id, role: 'portrait' }] }, newRequestId()))}
         >
           Use as profile photo
         </Button>

@@ -153,6 +153,11 @@ export async function buildPersonGallery(ctx: ServerContext, personId: string): 
   }
 
   const legacyName = typeof fm.portrait_attachment_id === 'string' ? fm.portrait_attachment_id : undefined;
+  // Story 26.4b review: only the FIRST role-portrait entry is the profile photo
+  // (the header and the tree use it), so only it is marked.
+  const firstPortrait = Array.isArray(fm.attachments)
+    ? (fm.attachments as Array<{ attachment_id?: unknown; role?: unknown }>).find((a) => a.role === 'portrait')?.attachment_id
+    : undefined;
   const items: GalleryItem[] = [];
   for (const id of order) {
     const meta = await metaOf(ctx, id);
@@ -160,7 +165,7 @@ export async function buildPersonGallery(ctx: ServerContext, personId: string): 
     const mine = own.get(id);
     const isPortrait =
       (legacyName !== undefined && meta.local_path?.endsWith(`/${legacyName}`) === true) ||
-      (legacyName === undefined && mine?.role === 'portrait');
+      (legacyName === undefined && mine?.role === 'portrait' && id === firstPortrait);
     items.push({
       attachment_id: id,
       ...meta,

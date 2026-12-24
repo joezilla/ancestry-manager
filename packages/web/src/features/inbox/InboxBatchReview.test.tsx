@@ -50,4 +50,26 @@ describe('InboxBatchReview (Story 26.4b)', () => {
     expect(onResolved).not.toHaveBeenCalled();
     expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toContain('/api/bulk_reject_staged_writes');
   });
+
+  it('Story 26.4b review: a change already resolved elsewhere counts as done; afterwards the buttons are gone', async () => {
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve(
+        json({
+          per_item: [
+            { staged_request_id: 'R-1', status: 'approved' },
+            { staged_request_id: 'R-2', status: 'skipped_terminal' },
+            { staged_request_id: 'R-3', status: 'approved' },
+          ],
+        }),
+      ),
+    ) as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <InboxBatchReview requestIds={['R-1', 'R-2', 'R-3']} fileName="scan.png" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'approve scan.png' }));
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'approve scan.png' })).toBeNull();
+  });
 });

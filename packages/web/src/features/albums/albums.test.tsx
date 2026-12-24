@@ -114,6 +114,32 @@ beforeEach(() => {
   mock(api.getPhoto).mockResolvedValue({ data: photo, request_id: 'x' });
 });
 
+describe('Story 26.4b — blob images in albums and person photos', () => {
+  it('album photo tiles show blob images by id', async () => {
+    const blob = { attachment_id: 'AT-BLOB', storage: 'blob' as const };
+    mock(api.getAlbum).mockResolvedValue({ data: { ...wedding, photos: wedding.photos.map((p) => ({ ...p, front: blob })) }, request_id: 'x' });
+    renderAt('/albums/AL-WED');
+    const img = await screen.findByAltText('On the steps');
+    expect(img).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB');
+  });
+
+  it("person photos show blob images by id", async () => {
+    const { PersonPhotos } = await import('../photos/PersonPhotos');
+    mock(api.findPhotos).mockResolvedValue({
+      data: { total: 1, rows: [{ ...wedding.photos[0]!, front: { attachment_id: 'AT-BLOB2', storage: 'blob' } }] },
+      request_id: 'x',
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PersonPhotos personId="P-OTTO" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByAltText('On the steps')).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB2');
+  });
+});
+
 describe('AlbumsPage', () => {
   it('shows top-level albums with counts that include their sub-albums, and creates an album', async () => {
     renderAt('/albums');

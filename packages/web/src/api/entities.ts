@@ -124,6 +124,8 @@ export function getServeAttachmentUrl(id: string): string {
  * whenever one is known (every record: v1, git or blob), else by path for the
  * legacy files that are not records. Returns null when neither is known.
  */
+export function attachmentFileUrl(ref: { attachment_id: string; legacy_path?: string | null | undefined }): string;
+export function attachmentFileUrl(ref: { attachment_id?: string | null | undefined; legacy_path?: string | null | undefined }): string | null;
 export function attachmentFileUrl(ref: { attachment_id?: string | null | undefined; legacy_path?: string | null | undefined }): string | null {
   if (ref.attachment_id) return getServeAttachmentUrl(ref.attachment_id);
   if (ref.legacy_path) return getAttachmentUrl(ref.legacy_path);
@@ -924,6 +926,9 @@ export interface CreateAttachmentArgs {
 export function createAttachmentFieldsFromUpload(
   up: Pick<UploadAttachmentResponse, 'attachment_id' | 'kind' | 'mime' | 'storage' | 'local_path' | 'sha256' | 'size_bytes'>,
 ): Pick<CreateAttachmentArgs, 'attachment_id' | 'kind' | 'mime' | 'storage' | 'local_path' | 'sha256' | 'size_bytes'> {
+  if (up.storage !== 'blob' && up.local_path === undefined) {
+    throw new Error('upload_attachment answered without a file path or a blob store; the attachment cannot be created');
+  }
   return {
     attachment_id: up.attachment_id,
     kind: up.kind,

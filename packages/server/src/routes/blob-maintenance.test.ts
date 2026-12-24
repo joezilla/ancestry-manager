@@ -8,7 +8,7 @@ import { blobKey, createLocalBlobStore, git, recordBlobUpload, withRepoWriteLock
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
-import { makeHarness, type Harness } from '../mcp-tools/test-harness.js';
+import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { ERROR_TYPES } from '../problem-details.js';
 import { blobGcGate } from '../attachments/blob-gc-gate.js';
 
@@ -145,6 +145,81 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     release();
     await holder;
     expect((await deleting).statusCode).toBe(200);
+  });
+
+  it('refuses requests forwarded by a proxy, from another site or origin, or from another machine', async () => {
+    const ok = { sha256s: [sha(orphan)], confirmed: true };
+    expect((await del(ok, { ...JSON_HEADERS, 'x-forwarded-for': '203.0.113.9' })).statusCode).toBe(403);
+    expect((await del(ok, { ...JSON_HEADERS, forwarded: 'for=203.0.113.9' })).statusCode).toBe(403);
+    expect((await del(ok, { ...JSON_HEADERS, 'sec-fetch-site': 'cross-site' })).statusCode).toBe(403);
+    expect((await del(ok, { ...JSON_HEADERS, origin: 'https://evil.example' })).statusCode).toBe(403);
+    expect((await del(ok, { ...JSON_HEADERS, origin: 'null' })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/blobs/audit', remoteAddress: '10.0.0.5' })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/blobs/audit', headers: { 'x-real-ip': '203.0.113.9' } })).statusCode).toBe(403);
+    expect(await store.has(sha(orphan))).toBe(true);
+    // The web app's own request (same origin, localhost) is fine.
+    expect((await del(ok, { ...JSON_HEADERS, origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' })).statusCode).toBe(200);
+  });
+
+  it('refuses when the clone has remotes but no upstream (detached or untracked), and when the fetch fails', async () => {
+    const repo = h.ctx.dataRepoRoot;
+    await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+    await git(repo, ['remote', 'add', 'origin', path.join(blobDir, 'no-such-remote.git')]);
+    const untracked = await del({ sha256s: [sha(orphan)], confirmed: true });
+    expect(untracked.statusCode, untracked.body).toBe(409);
+    expect((untracked.json() as { detail: string }).detail).toContain('does not track a remote branch');
+    const branch = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    await git(repo, ['config', `branch.${branch}.remote`, 'origin']);
+    await git(repo, ['config', `branch.${branch}.merge`, `refs/heads/${branch}`]);
+    const fetchFails = await del({ sha256s: [sha(orphan)], confirmed: true });
+    expect(fetchFails.statusCode, fetchFails.body).toBe(409);
+    expect((fetchFails.json() as { detail: string }).detail).toContain('could not');
+    expect(await store.has(sha(orphan))).toBe(true);
+    // The screen is told beforehand.
+    const unref = (await app.inject({ method: 'GET', url: '/api/blobs/unreferenced' })).json() as { upstream: { name: string | null; remotes: boolean } };
+    expect(unref.upstream).toMatchObject({ remotes: true });
+  });
+
+  it('a real upload_attachment waits while a delete holds the gate', async () => {
+    let release!: () => void;
+    const held = blobGcGate(h.ctx).exclusive(() => new Promise<void>((r) => (release = r)));
+    let uploaded = false;
+    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
+    const up = h.call('upload_attachment', { filename: 'during-gc.png', content_base64: PNG.toString('base64') }).then((r) => {
+      uploaded = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(uploaded).toBe(false);
+    release();
+    await held;
+    expect((await up).ok).toBe(true);
+  });
+
+  it('a staged write waits behind a running delete (the delete holds the repo write lock)', async () => {
+    let releaseDelete!: () => void;
+    const slow = new Promise<void>((r) => (releaseDelete = r));
+    const realDelete = store.delete.bind(store);
+    store.delete = async (s) => {
+      await slow;
+      return realDelete(s);
+    };
+    try {
+      const deleting = del({ sha256s: [sha(orphan)], confirmed: true });
+      await new Promise((r) => setTimeout(r, 100));
+      let staged = false;
+      const write = h.call('create_source', { title: 'During the clean-up', _provenance: PROV }).then((r) => {
+        staged = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      expect(staged).toBe(false);
+      releaseDelete();
+      expect((await deleting).statusCode).toBe(200);
+      expect((await write).ok).toBe(true);
+    } finally {
+      store.delete = realDelete;
+    }
   });
 
   it('MCP still has no delete tool and no verify (52 tools)', async () => {

@@ -593,3 +593,10 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - Git-path containment checks exist twice (core `resolveGitAttachmentPath` and `routes/attachment.ts`). Merge when the path route moves to the accessor.
 - The `local_path` guard test is a literal per-file match; allowlisted files can add new readers, and direct `blobStore.get` calls for attachments are not checked.
 - A stale `server.lock` whose PID was reused by another process makes `blobs:gc` refuse (same rule as the server's own lock).
+
+## Deferred from: code review of 26-4b-web-blob-attachments-and-maintenance-screen (2026-12-24)
+
+- AC 13 browser click-through of the blob screens not done (component tests and an HTTP-level real boot only); owner to click through, or run with the Chrome tools on request.
+- The portrait dialog's "Save to gallery" for a git upload (no store) never created an Attachment record (pre-existing since Story 12.7); unchanged so no-store behaviour stays identical.
+- The "waiting to upload" badge can appear up to 30 s late after an upload (idle health poll), and blobs parked in `blob-outbox/failed/` get no badge (the header chip reports them).
+- Hosted deployments (Epic 27/28) reach the maintenance routes through a proxy, which they refuse since the 26.4b review; revisit with authentication (ADR-P4).

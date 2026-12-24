@@ -297,37 +297,62 @@ describe('PhotoUploadModal (Story 12.7 AC1)', () => {
     expect(calls.some((u) => u.includes('/api/attach_portrait_to_person'))).toBe(false);
   });
 
-  it('Story 26.4b: a blob upload marked primary creates the record, attaches it as the portrait and demotes the old one — all direct; no filename portrait', async () => {
-    const json = (body: unknown) =>
-      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': '01HXSTUB000000000000000000' } });
+  const blobServer = (opts: { createFailsButExists?: boolean } = {}) => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'x-request-id': '01HXSTUB000000000000000000' } });
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url.includes('/api/upload_attachment')) {
         return Promise.resolve(
           json({ attachment_id: 'AT-01HXATTACH00000000000000Z', sha256: 'a'.repeat(64), kind: 'img', mime: 'image/jpeg', size_bytes: 1024, storage: 'blob', original_filename: 'photo.jpg', batch_id: 'B', bytes_written: 1024, content_type: 'image/jpeg', suggested_create_source_request_id: 'R' }),
         );
       }
-      if (url.includes('/api/get_entity')) {
-        return Promise.resolve(json({ frontmatter: { id: 'P-FOCAL000000000000000000A', attachments: [{ attachment_id: 'AT-OLDPORTRAIT', role: 'portrait' }] }, body: '' }));
+      if (url.includes('/api/create_attachment') && opts.createFailsButExists) {
+        return Promise.resolve(json({ type: 'https://ancestry-manager.dev/errors/conflict', title: 'Conflict', status: 409, detail: 'exists', instance: 'request:x' }, 409));
       }
+      if (url.includes('/api/get_entity')) return Promise.resolve(json({ frontmatter: { id: 'AT-01HXATTACH00000000000000Z' }, body: '' }));
       return Promise.resolve(json({ status: 'applied' }));
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const body = (path: string) => {
+      const call = fetchMock.mock.calls.find((c) => (c[0] as string).includes(path));
+      return call ? (JSON.parse(call[1]!.body as string) as Record<string, unknown>) : undefined;
+    };
+    return { fetchMock, body };
+  };
+
+  async function save(primaryChecked: boolean) {
     const handleClose = vi.fn();
     renderWith(<PhotoUploadModal open onClose={handleClose} focalPersonId="P-FOCAL000000000000000000A" />);
     const input = screen.getByTestId('photo-upload-file-input') as HTMLInputElement;
     Object.defineProperty(input, 'files', { value: [new File(['fake'], 'otto.jpg', { type: 'image/jpeg' })] });
     fireEvent.change(input);
     await waitFor(() => expect(screen.getByTestId('photo-upload-save')).toBeInTheDocument());
+    const primary = screen.queryByRole('checkbox');
+    if (primary && (primary as HTMLInputElement).checked !== primaryChecked) fireEvent.click(primary);
     fireEvent.click(screen.getByTestId('photo-upload-save'));
     await waitFor(() => expect(handleClose).toHaveBeenCalled());
-    const body = (path: string) => {
-      const call = fetchMock.mock.calls.find((c) => (c[0] as string).includes(path));
-      return call ? (JSON.parse(call[1]!.body as string) as Record<string, unknown>) : undefined;
-    };
+  }
+
+  it('Story 26.4b: a blob upload marked primary creates the record and attaches it as the portrait, all direct; no filename portrait (the server demotes the old one)', async () => {
+    const { body } = blobServer();
+    await save(true);
     expect(body('/api/attach_portrait_to_person')).toBeUndefined();
     expect(body('/api/create_attachment')).toMatchObject({ attachment_id: 'AT-01HXATTACH00000000000000Z', storage: 'blob', direct_execute: true });
     expect(body('/api/create_attachment')).not.toHaveProperty('local_path');
     expect(body('/api/attach_to_entity')).toMatchObject({ target_entity: 'P-FOCAL000000000000000000A', role: 'portrait', direct_execute: true });
-    expect(body('/api/update_person_attachments')).toMatchObject({ edits: [{ attachment_id: 'AT-OLDPORTRAIT', role: 'other' }], direct_execute: true });
+    expect(body('/api/update_person_attachments')).toBeUndefined();
+  });
+
+  it('Story 26.4b review: a blob upload saved to the gallery (not primary) gets a record and joins the gallery, so it is not cleaned up as unused', async () => {
+    const { body } = blobServer();
+    await save(false);
+    expect(body('/api/create_attachment')).toMatchObject({ storage: 'blob', direct_execute: true });
+    expect(body('/api/attach_to_entity')).toMatchObject({ role: 'other', direct_execute: true });
+  });
+
+  it('Story 26.4b review: a create whose response was lost (record exists) is not fatal on save', async () => {
+    const { body } = blobServer({ createFailsButExists: true });
+    await save(true);
+    expect(body('/api/attach_to_entity')).toMatchObject({ role: 'portrait' });
   });
 });

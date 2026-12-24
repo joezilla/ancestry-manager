@@ -75,4 +75,33 @@ describe('UploadPendingBadge (Story 26.4b)', () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('stops polling the queue once health reports no pending uploads', async () => {
+    let pending = 1;
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        json(
+          url.includes('/api/blob_queue')
+            ? { configured: true, queued: pending ? [{ sha256: QUEUED, size: 3 }] : [] }
+            : { ok: true, version: 'x', blob_store: { configured: true, driver: 's3', outbox: { pending, bytes: 3, failed: 0, online: true } } },
+        ),
+      ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UploadPendingBadge sha256={QUEUED} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('upload-pending-badge');
+    pending = 0;
+    await qc.refetchQueries({ queryKey: ['health'] });
+    await waitFor(() => expect(screen.queryByTestId('upload-pending-badge')).toBeNull());
+    const queueCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/blob_queue')).length;
+    const before = queueCalls();
+    expect(qc.getQueryCache().find({ queryKey: ['blob-queue'] })?.observers.every((o) => o.options.enabled === false)).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(queueCalls()).toBe(before);
+  });
 });

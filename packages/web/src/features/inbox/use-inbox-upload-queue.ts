@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ulid } from 'ulid';
 import {
   attachToEntity,
+  bulkRejectStagedWrites,
   createAttachment,
   createAttachmentFieldsFromUpload,
   createSource,
@@ -93,6 +94,13 @@ export interface InboxItem {
   blobSteps?: ReadonlyArray<'attachment' | 'source' | 'attach'> | undefined;
   /** Story 26.4b — every staged request of the item (the blob flow has three). */
   requestIds?: RequestId[] | undefined;
+  /**
+   * Story 26.4b review — the request ids of the blob flow's create_attachment
+   * and attach_to_entity, minted once: a retry after a lost response replays
+   * the same staged call (the server answers with the original) instead of
+   * staging a duplicate.
+   */
+  stepRequestIds?: { attachment: RequestId; attach: RequestId } | undefined;
   /** Story 26.4b — the uploaded file's sha256 (the "waiting to upload" badge). */
   sha256?: string | undefined;
 }
@@ -199,19 +207,33 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
    * the ones a previous attempt already staged. Throws on the first failure
    * (the item goes to `failed`; Retry resumes here without re-uploading).
    */
+  /** Story 26.4b review — best-effort reject of an abandoned blob item's staged writes. */
+  const rejectAbandoned = useCallback((ids: readonly string[]): void => {
+    if (ids.length === 0) return;
+    void bulkRejectStagedWrites({ staged_request_ids: [...ids], human_reasoning: 'Inbox: upload dismissed before it was fully staged' }).catch(() => undefined);
+  }, []);
+
   const stageBlobItem = useCallback(
     async (id: string, up: UploadAttachmentResponse, item: InboxItem): Promise<void> => {
       const batchId = item.batchId ?? `inbox-${ulid()}`;
       const done = new Set(item.blobSteps ?? []);
       const requestIds = [...(item.requestIds ?? [])];
       const sourceId = item.sourceId ?? `S-${ulid()}`;
+      const stepIds = item.stepRequestIds ?? { attachment: newRequestId(), attach: newRequestId() };
       const mark = (patch: Partial<InboxItem>) =>
-        safeDispatch({ type: 'mark', id, patch: { batchId, sourceId, blobSteps: [...done], requestIds: [...requestIds], ...patch } });
-      safeDispatch({ type: 'mark', id, patch: { status: 'staging', batchId, sourceId } });
+        safeDispatch({ type: 'mark', id, patch: { batchId, sourceId, stepRequestIds: stepIds, blobSteps: [...done], requestIds: [...requestIds], ...patch } });
+      // Dismissed while a step was in flight: that step staged anyway — reject
+      // what this item staged so nothing is left orphaned in the review queue.
+      const abandoned = (): boolean => {
+        if (!dismissedRef.current.has(id)) return false;
+        rejectAbandoned(requestIds);
+        return true;
+      };
+      safeDispatch({ type: 'mark', id, patch: { status: 'staging', batchId, sourceId, stepRequestIds: stepIds } });
       if (!done.has('attachment')) {
-        const r = await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, _batch_id: batchId }, newRequestId());
-        if (dismissedRef.current.has(id)) return;
+        const r = await createAttachment({ ...createAttachmentFieldsFromUpload(up), original_filename: up.original_filename, _batch_id: batchId }, stepIds.attachment);
         requestIds.push(r.data.request_id as RequestId);
+        if (abandoned()) return;
         done.add('attachment');
         mark({});
       }
@@ -223,21 +245,21 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
           _batch_id: batchId,
         };
         const r = await createSource(args, up.suggested_create_source_request_id as unknown as RequestId);
-        if (dismissedRef.current.has(id)) return;
         sourceRequestId = r.data.request_id as RequestId;
         requestIds.push(sourceRequestId);
+        if (abandoned()) return;
         done.add('source');
         mark({ requestId: sourceRequestId });
       }
       if (!done.has('attach')) {
-        const r = await attachToEntity({ target_entity: sourceId, attachment_id: up.attachment_id, role: ROLE_FOR_SOURCE[up.kind], _batch_id: batchId }, newRequestId());
-        if (dismissedRef.current.has(id)) return;
+        const r = await attachToEntity({ target_entity: sourceId, attachment_id: up.attachment_id, role: ROLE_FOR_SOURCE[up.kind], _batch_id: batchId }, stepIds.attach);
         requestIds.push(r.data.request_id as RequestId);
+        if (abandoned()) return;
         done.add('attach');
       }
       mark({ status: 'staged', ...(sourceRequestId !== undefined ? { requestId: sourceRequestId } : {}) });
     },
-    [safeDispatch],
+    [safeDispatch, rejectAbandoned],
   );
 
   const processOne = useCallback(async (id: string): Promise<void> => {
@@ -294,7 +316,9 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
         // of `local_path` (set only when `kind === 'img'`). Inbox uploads here
         // are image-only by design, so prefer the canonical `local_path` which
         // is always populated.
-        image_local_path = uploadResult.data.local_path!; // git upload: always set
+        const gitPath = uploadResult.data.local_path ?? uploadResult.data.image_local_path;
+        if (gitPath === undefined) throw new Error('upload_attachment answered without a file path or a blob store; nothing was staged');
+        image_local_path = gitPath;
         stageReq = uploadResult.data.suggested_create_source_request_id as unknown as RequestId;
         exif = uploadResult.data.exif;
         safeDispatch({
@@ -393,8 +417,13 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
     // the review queue — the user simply won't see it in this session's
     // ingested list.
     dismissedRef.current.add(id);
+    // Story 26.4b review: a blob item that failed part-way (not in flight; an
+    // in-flight one cleans up after its current step) leaves some of its three
+    // writes staged — reject them. A fully staged item keeps its proposals.
+    const item = itemsRef.current.find((i) => i.id === id);
+    if (item?.blobUpload && item.status === 'failed') rejectAbandoned(item.requestIds ?? []);
     dispatch({ type: 'dismiss', id });
-  }, []);
+  }, [rejectAbandoned]);
 
   const clearCompleted = useCallback((): void => {
     dispatch({ type: 'clearCompleted' });

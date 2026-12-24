@@ -28,7 +28,12 @@ export interface UnreferencedReport {
   within_grace: UnreferencedBlob[];
   age_unknown: UnreferencedBlob[];
   grace_days: number;
+  /** What a delete would be checked against (looked up locally, no fetch). */
+  upstream?: { name: string | null; remotes: boolean; problem?: string };
 }
+
+/** Most blobs one delete request may name (the server's cap); larger lists are sent in batches. */
+export const DELETE_BATCH_MAX = 10_000;
 
 export interface DeleteUnreferencedResult {
   deleted: Array<{ sha256: string; size: number }>;
@@ -54,4 +59,20 @@ export function getUnreferencedBlobs(): Promise<ApiResult<UnreferencedReport>> {
 
 export function deleteUnreferencedBlobs(sha256s: string[]): Promise<ApiResult<DeleteUnreferencedResult>> {
   return apiPost<{ sha256s: string[]; confirmed: true }, DeleteUnreferencedResult>('/api/blobs/delete_unreferenced', { sha256s, confirmed: true });
+}
+
+/** Delete in batches of the server's cap, one after another; the results are merged. Stops at the first failing batch. */
+export async function deleteUnreferencedBlobsInBatches(sha256s: readonly string[]): Promise<DeleteUnreferencedResult> {
+  const merged: DeleteUnreferencedResult = { deleted: [], skipped: [], reclaimed_bytes: 0, upstream: null };
+  const reports: string[] = [];
+  for (let i = 0; i < sha256s.length; i += DELETE_BATCH_MAX) {
+    const r = (await deleteUnreferencedBlobs(sha256s.slice(i, i + DELETE_BATCH_MAX))).data;
+    merged.deleted.push(...r.deleted);
+    merged.skipped.push(...r.skipped);
+    merged.reclaimed_bytes += r.reclaimed_bytes;
+    merged.upstream = r.upstream;
+    if (r.report_path) reports.push(r.report_path);
+  }
+  if (reports.length > 0) merged.report_path = reports.join(', ');
+  return merged;
 }

@@ -35,7 +35,7 @@ function server(opts: { configured?: boolean; deleteResponse?: Response } = {}) 
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url.includes('/api/health')) return Promise.resolve(json(health(opts.configured ?? true)));
     if (url.includes('/api/blobs/audit')) return Promise.resolve(json(audit));
-    if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json(unreferenced(deleted ? [] : [{ sha256: A, size: 2048, age_days: 30 }])));
+    if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json({ ...unreferenced(deleted ? [] : [{ sha256: A, size: 2048, age_days: 30 }]), upstream: { name: null, remotes: false } }));
     if (url.includes('/api/blobs/delete_unreferenced')) {
       expect(init?.method).toBe('POST');
       deleted = true;
@@ -106,5 +106,47 @@ describe('MaintenancePage (Story 26.4b)', () => {
     fireEvent.click(within(dialog).getByLabelText(/permanently deleted/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 file' }));
     expect((await within(dialog).findAllByText(/This copy is not up to date/)).length).toBeGreaterThan(0);
+  });
+
+  it('Story 26.4b review: after a delete the dialog opens again unticked, and says which copy it checks', async () => {
+    let round = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('/api/health')) return Promise.resolve(json(health(true)));
+      if (url.includes('/api/blobs/audit')) return Promise.resolve(json(audit));
+      if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), upstream: { name: 'origin/main', remotes: true } }));
+      round += 1;
+      return Promise.resolve(json({ deleted: [], skipped: [{ sha256: A, reason: 'referenced' }], reclaimed_bytes: 0, upstream: 'origin/main' }));
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('delete-unused-upstream')).toHaveTextContent('checked against origin/main');
+    fireEvent.click(within(dialog).getByLabelText(/permanently deleted/));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 file' }));
+    await screen.findByTestId('maintenance-delete-result');
+    expect(round).toBe(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/permanently deleted/)).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Delete 1 file' })).toBeDisabled();
+  });
+});
+
+describe('deleteUnreferencedBlobsInBatches (Story 26.4b review)', () => {
+  it('splits a list over the server cap into batches and merges the results', async () => {
+    const { deleteUnreferencedBlobsInBatches, DELETE_BATCH_MAX } = await import('../../api/blob-maintenance');
+    const shas = Array.from({ length: DELETE_BATCH_MAX + 2 }, (_, i) => i.toString(16).padStart(64, '0'));
+    const sizes: number[] = [];
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
+      const sent = (JSON.parse(String(init?.body)) as { sha256s: string[] }).sha256s;
+      sizes.push(sent.length);
+      return Promise.resolve(json({ deleted: sent.map((s) => ({ sha256: s, size: 1 })), skipped: [], reclaimed_bytes: sent.length, report_path: `r${sizes.length}.md`, upstream: null }));
+    }) as unknown as typeof fetch;
+    const r = await deleteUnreferencedBlobsInBatches(shas);
+    expect(sizes).toEqual([DELETE_BATCH_MAX, 2]);
+    expect(r.deleted).toHaveLength(DELETE_BATCH_MAX + 2);
+    expect(r.reclaimed_bytes).toBe(DELETE_BATCH_MAX + 2);
+    expect(r.report_path).toBe('r1.md, r2.md');
   });
 });

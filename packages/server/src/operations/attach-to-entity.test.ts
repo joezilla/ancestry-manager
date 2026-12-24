@@ -593,6 +593,7 @@ describe('attach_to_entity.apply — Story 13.5 AC #8 frontmatter[] mutation', (
   async function seedPersonOnDisk(
     id: string,
     existingAttachments?: Array<Record<string, unknown>>,
+    extra: Record<string, string> = {},
   ): Promise<void> {
     const peopleDir = path.join(dataRoot, 'people');
     await mkdir(peopleDir, { recursive: true });
@@ -615,7 +616,7 @@ created_by:
 updated_by:
   kind: human
 tags: []
-${attachmentsLine}---
+${Object.entries(extra).map(([k, v]) => `${k}: ${v}\n`).join('')}${attachmentsLine}---
 
 `;
     await writeFile(path.join(peopleDir, `${id}.md`), md, 'utf8');
@@ -740,8 +741,45 @@ ${attachmentsLine}---
   // Story 13.5 review P8 (AC #12 explicit) — same (attachment_id, role) tuple appends as duplicate.
   it('Story 13.5 review P8: a second attach with the same (attachment_id, role) tuple appends a duplicate entry', async () => {
     await seedPersonOnDisk(VALID_PERSON_ID, [
-      { attachment_id: VALID_AT_ID, role: 'portrait' },
+      { attachment_id: VALID_AT_ID, role: 'supporting_scan' },
     ]);
+    seedAttachmentInIndex(ctx, VALID_AT_ID);
+    const captured: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
+    const fakeTx = {
+      writeEntity: (_type: string, file: { frontmatter: Record<string, unknown>; body: string }) => {
+        captured.push(file);
+      },
+      deleteEntity: () => {},
+      writeFile: () => {},
+      upsertStagedWrite: () => {},
+      deleteStagedWrite: () => {},
+    };
+    const payload = {
+      target_entity: VALID_PERSON_ID,
+      attachment_id: VALID_AT_ID,
+      role: 'supporting_scan' as const,
+      created_by: {
+        kind: 'agent' as const,
+        model: 'test-model',
+        version: '1.0',
+        prompt_template_id: 'tpl-1',
+      },
+      created_at: '2026-05-19T12:00:00.000Z',
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await attachToEntityOperation.apply(fakeTx as any, payload, ctx);
+    const fm = captured[0]!.frontmatter as Record<string, unknown>;
+    const attachments = fm['attachments'] as Array<Record<string, unknown>>;
+    // Both entries present — duplicate-tolerant per AC #9.
+    expect(attachments.length).toBe(2);
+    expect(attachments[0]).toEqual({ attachment_id: VALID_AT_ID, role: 'supporting_scan' });
+    expect(attachments[1]).toEqual({ attachment_id: VALID_AT_ID, role: 'supporting_scan' });
+  });
+
+  it('Story 26.4b review: attaching a person\'s portrait demotes the old portrait entry and clears the legacy filename portrait', async () => {
+    await seedPersonOnDisk(VALID_PERSON_ID, [
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Q', role: 'portrait' },
+    ], { portrait_attachment_id: '01HX2YZ3AB04-otto.jpg' });
     seedAttachmentInIndex(ctx, VALID_AT_ID);
     const captured: Array<{ frontmatter: Record<string, unknown>; body: string }> = [];
     const fakeTx = {
@@ -769,10 +807,11 @@ ${attachmentsLine}---
     await attachToEntityOperation.apply(fakeTx as any, payload, ctx);
     const fm = captured[0]!.frontmatter as Record<string, unknown>;
     const attachments = fm['attachments'] as Array<Record<string, unknown>>;
-    // Both entries present — duplicate-tolerant per AC #9.
-    expect(attachments.length).toBe(2);
-    expect(attachments[0]).toEqual({ attachment_id: VALID_AT_ID, role: 'portrait' });
-    expect(attachments[1]).toEqual({ attachment_id: VALID_AT_ID, role: 'portrait' });
+    expect(attachments).toEqual([
+      { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Q', role: 'other' },
+      { attachment_id: VALID_AT_ID, role: 'portrait' },
+    ]);
+    expect(fm).not.toHaveProperty('portrait_attachment_id');
   });
 
   // Story 13.5 review P1 — TOCTOU: Attachment deleted between propose and approve.

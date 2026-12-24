@@ -66,7 +66,7 @@ function gitEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-export async function git(cwd: string, args: string[], opts: { input?: string } = {}): Promise<string> {
+export async function git(cwd: string, args: string[], opts: { input?: string; timeoutMs?: number } = {}): Promise<string> {
   if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
   // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).
   const perfOn = perfEnabled();
@@ -80,6 +80,8 @@ export async function git(cwd: string, args: string[], opts: { input?: string } 
       // Story 25.2 review: GIT_LITERAL_PATHSPECS — paths are always literal
       // (a file name with `[`, `*` or `?` must never match another file).
       env: gitEnv(),
+      // Story 26.4b review: network commands (fetch) get a bound; SIGTERM on expiry.
+      ...(opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs, killSignal: 'SIGTERM' as const } : {}),
     });
     // Story 25.2 review: long path lists go through stdin
     // (`--pathspec-from-file=-`) instead of argv, which has a size limit.

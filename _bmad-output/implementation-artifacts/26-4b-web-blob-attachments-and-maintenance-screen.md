@@ -1,6 +1,6 @@
 # Story 26.4b: Web side of the blob store — id-based attachment URLs, upload flows, upload badge, maintenance screen
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Split from 26.4 by the owner (2026-12-24). Contract: docs/design/blob-storage-spec.md §4 (as built), ADR-P1 c, d, h. Builds on 26.3 (cache, outbox, /api/health, UploadQueueChip) and 26.4 (record v2, serve_attachment for blob records, audit/GC in core). Survey of every web call site and upload flow done read-only before writing (two parallel surveys). -->
 
@@ -123,6 +123,39 @@ Already id-based (leave): `AudioPlayer.tsx:54`, `VideoPlayer.tsx:54`, `getAttach
   - [x] Docs as listed.
   - [x] Full suite, typecheck, lint; real boot with a local store (and a no-store run of the same screens); mutation checks on: the id URL rule, the inbox batch, the badge set, the delete confirmation, the gate.
 
+### Review Findings
+
+Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 1 decision-needed (resolved → patch), 24 patch, 4 deferred, 9 dismissed.
+
+- [x] [Review][Patch] (Decision → owner chose 1) Setting a role-`portrait` entry on a person (update_person_attachments role portrait, attach_to_entity role portrait) also clears the legacy `portrait_attachment_id` in the same commit (the old file stays in git until 26.7); the gallery no longer disables the button [server operations update-person-attachments.ts, attach-to-entity.ts; GalleryTab.tsx]
+- [x] [Review][Patch] Delete dialog: the "I understand" checkbox stays ticked after a successful delete (next open is pre-confirmed); and the file list can change under an open dialog — reset on every open and confirm a snapshot taken when it opened [packages/web/src/features/maintenance/DeleteUnusedFilesDialog.tsx:27; MaintenancePage.tsx:56]
+- [x] [Review][Patch] Maintenance routes reachable through a same-machine reverse proxy (tailscale serve, cloudflared, Caddy: loopback IP + allowed Host) and no Origin check — refuse requests carrying forwarding headers (`forwarded`, `x-forwarded-for`, `x-real-ip`) and a cross-site `sec-fetch-site` / foreign `origin` [packages/server/src/routes/blob-maintenance.ts:45]
+- [x] [Review][Patch] Upstream check fails open: `@{u}` failing (detached HEAD, untracked branch) is "no upstream" even when remotes exist — refuse unless there are no remotes at all; derive the remote with `%(upstream:remotename)` (remote `.` = local, names with `/`); fetch with a timeout (hung ssh prompt → "Deleting…" forever); a `rev-list` failure is a clear refusal, not a raw 500 [packages/core/src/git/upstream.ts; packages/core/src/git/exec.ts]
+- [x] [Review][Patch] The level check runs before the lock; a commit can land in between — re-run the local ahead/behind count inside the lock (no second fetch) [packages/server/src/routes/blob-maintenance.ts:97]
+- [x] [Review][Patch] "Ahead" after the clean-up's own report commit (or any local edit) blocks the next delete with no hint — say "push your local commits (including earlier clean-up reports)" [packages/core/src/git/upstream.ts notLevelMessage]
+- [x] [Review][Patch] Lock ordering: the delete holds the repo write lock while waiting (unbounded) for in-flight uploads, so a long upload makes every staging/approve fail busy — take the gate first (bounded wait, 30 s → 503 busy "uploads in progress"), then the write lock; document that the gated section must never take the repo lock [packages/server/src/routes/blob-maintenance.ts:109; attachments/blob-gc-gate.ts]
+- [x] [Review][Patch] More than 10,000 deletable blobs can never be deleted from the screen (server cap, client sends all) — send in chunks of the cap [packages/web/src/features/maintenance/MaintenancePage.tsx:169]
+- [x] [Review][Patch] "Assumes this is the only copy" is said only after deleting — the unused-files response carries the upstream (local lookup, no fetch) and the dialog says which copy/upstream it checks, or that there is none [blob-maintenance.ts; MaintenancePage.tsx; DeleteUnusedFilesDialog.tsx]
+- [x] [Review][Patch] Inbox/portrait retries are not idempotent: `create_attachment` and `attach_to_entity` get a fresh request id per attempt — mint each step's request id once and reuse it (the server replays identical staged calls); the portrait dialog's direct steps skip a step whose effect already exists [packages/web/src/features/inbox/use-inbox-upload-queue.ts; person/modals/PhotoUploadModal.tsx]
+- [x] [Review][Patch] Dismissing an inbox blob item after some steps staged leaves orphan proposals — reject the staged ones (best effort) [use-inbox-upload-queue.ts]
+- [x] [Review][Patch] InboxBatchReview: `skipped_terminal` counts as a failure (never resolves); buttons stay live after success without `onDismiss`; only staged-write caches are invalidated — treat already-resolved as done, show a done state, invalidate source/attachment caches too [packages/web/src/features/inbox/InboxBatchReview.tsx]
+- [x] [Review][Patch] Portrait dialog: a blob upload without "primary" is never saved (no record, blob orphaned) though the button says "Save to gallery" — create the record and add it to the person (role `other`) [PhotoUploadModal.tsx:170]
+- [x] [Review][Patch] Gallery upload "as profile photo" adds a second role-`portrait` entry without demoting the old one [packages/web/src/features/person/GalleryUploadModal.tsx:81]
+- [x] [Review][Patch] Several role-`portrait` entries: the server marks all of them `is_portrait` (each hides "Use as profile photo") while header/tree use the first — mark only the first [packages/server/src/routes/person-gallery.ts:161]
+- [x] [Review][Patch] Header vs tree precedence: the header uses a legacy basename the server rejects (`SAFE_BASENAME`) — mirror the tree's check [packages/web/src/features/person/EnrichedIdentityHeader.tsx:167]
+- [x] [Review][Patch] `hasLegacyPortrait` comes from `legacy_portrait`, which the server omits when the legacy file matches a record — use the person's `portrait_attachment_id` [packages/web/src/features/person/GalleryTab.tsx:277]
+- [x] [Review][Patch] Id-based images have no `onError` fallback (store offline + not cached = 503, malformed record): broken-image icon instead of the icon/file row [AttachmentSlot.tsx; FactMedia.tsx; MediaViewerDialog.tsx; GalleryTab.tsx Tile]
+- [x] [Review][Patch] Badge only on image rows of AttachmentSlot — show it on every row kind (AC 7) [packages/web/src/features/attachments/AttachmentSlot.tsx]
+- [x] [Review][Patch] AC 1 "one URL rule": call sites use `getServeAttachmentUrl` directly and `imageRefUrl` separately — route them through `attachmentFileUrl` (imageRefUrl delegates) [web call sites]
+- [x] [Review][Patch] AC 2: a new `local_path!`; and `createAttachmentFieldsFromUpload` sends `{ local_path: undefined }` for a git upload without a path — fail clearly instead [use-inbox-upload-queue.ts:297; api/entities.ts]
+- [x] [Review][Patch] Tests the tasks promised: blob renders for MediaViewerDialog, AlbumsPage, PersonPhotos, AttachmentPDFViewer (no endless Skeleton); `uploadImage` blob/git bodies; Gallery/Photo git bodies unchanged; polling stops when pending drops to 0; the real upload path waits on the gate (hold exclusive, upload blocks); a staged write waits behind a running delete; non-loopback IP and forwarded headers refused; upstream fetch failure / remotes-but-no-upstream refused [web and server tests]
+- [x] [Review][Patch] Bulk-approve order: unit coverage of `create_source` between `create_attachment` and `attach_to_entity` next to the 13.6 sentinel (the integration test stays) [packages/server/src/operations/bulk-approve.13-6.test.ts]
+- [x] [Review][Patch] Docs/story: Dev Agent Record claims (T2/T4/T5/T6/T7 tests) corrected to what exists after these fixes; operating guide notes the proxy rule and the push-before-clean-up rule [story; docs/operating/blob-store.md]
+- [x] [Review][Defer] AC 13 click-through in a real browser not done (component tests + HTTP-level real boot only) — deferred: owner to click through, or run with the Chrome tools on request
+- [x] [Review][Defer] The portrait dialog's "Save to gallery" for a git upload (no store) also never created a record — pre-existing (Story 12.7); kept as is so no-store behaviour is unchanged
+- [x] [Review][Defer] Badge appears up to 30 s late after an upload (health polled every 30 s when idle); blobs parked in `blob-outbox/failed/` get no badge (they never upload; the header chip reports them) — deferred
+- [x] [Review][Defer] Hosted deployments (Docker + Vercel FE, Epic 27/28) will reach the maintenance routes through a proxy, which they now refuse — revisit with auth (ADR-P4)
+
 ## Dev Notes
 
 ### Guardrails
@@ -198,7 +231,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `isBlobUpload` / `createAttachmentFieldsFromUpload` treat only an explicit `storage: 'blob'` as a blob upload (older-shape responses and `storage: 'git'` keep the git flow), so requests without a store stay byte-identical (tests pin key order).
 - The inbox's first draft sent `_batch_id` on the upload, which changed the no-store request; fixed: the blob flow reuses the batch id the server mints.
 - The portrait upload dialog never created an Attachment record before (only the filename portrait). For a blob image it now creates the record, attaches it as role `portrait` and demotes other portrait entries, all with `direct_execute` — which needed `attach_to_entity` to accept `direct_execute` from the web (`allowDirect`), like `update_person_attachments` already did.
-- A legacy filename portrait cannot be cleared from the web; it still wins over a role-`portrait` blob image until 26.7, so the gallery disables "Use as profile photo" for blob images while one exists (with a tooltip). Not in the ACs as such; documented.
+- (Superseded by the review: owner decision 1) Setting a role-`portrait` entry now clears the legacy filename portrait server-side, so the gallery no longer disables "Use as profile photo".
 - Gate test first used a real `upload_attachment` that was refused at sniffing (never reached the gate); rewritten to perform exactly the gated steps (put + ledger).
 - `pkill -f` on the test server was refused by the tool guard (it could match the owner's dev server); stopped the test servers by the PID listening on their port instead.
 - Pre-existing lint findings in touched files (HEAD versions of the same files show 8): `api/entities.ts` 4× `import()` types, `PDFViewer.tsx` and `PhotoUploadModal.tsx` unknown-rule disables, unused `stagedResponse` in `PhotoUploadModal.test.tsx`.
@@ -218,6 +251,13 @@ Claude Opus 5.5 (claude-opus-5-5)
   - full suite (`--maxWorkers=4`): 366 files passed / 2 skipped; 3082 tests passed / 33 skipped; web 224 files / 1509 tests; typecheck clean; lint clean on changed files apart from the pre-existing findings above;
   - mutations, each caught: id URL rule ignoring the id; inbox `create_source` outside the batch; badge ignoring the queue set; delete without `confirmed`; delete ignoring the gate; Delete enabled without the checkbox; batch order without `create_source`; changed no-store `create_attachment` request;
   - real boot (built server, local store, synthetic temp repo): HTTP upload → `storage: blob` → the inbox's three writes in one batch → bulk approve (out of order) → Source `attachments[]` has the scan, no `image_local_path` → `serve_attachment` returns identical bytes as `image/png` → `/api/blob_queue` empty → audit/unreferenced list an old orphan → delete refused without `confirmed`, then deleted with a committed report → foreign Host 403 → no errors in the log; without a store: health `configured: false`, `blob_queue` `configured: false`, `/api/blobs/audit` 404, upload `storage: git` under `attachments/img/`. The web screens themselves were exercised by component tests, not clicked through in a browser.
+
+- **Review fixes (2026-12-24)** — owner decision: one profile photo — setting a person's role-`portrait` entry (`update_person_attachments`, `attach_to_entity`) demotes other portrait entries and clears the legacy `portrait_attachment_id` in the same commit; gallery `is_portrait` marks only the first portrait entry; header mirrors the server's `SAFE_BASENAME`.
+  - Maintenance routes: refuse forwarding headers (`forwarded`, `x-forwarded-for`, `x-forwarded-host`, `x-real-ip`), `sec-fetch-site: cross-site` and a foreign/unparseable `origin`. Delete order: gate exclusive (bounded 30 s → 503 "Uploads in progress", holding nothing) → repo write lock → local ahead/behind re-check → delete. `GET /api/blobs/unreferenced` adds `upstream` (local lookup). Core `upstreamName` / `aheadBehind` / bounded fetch (`git(..., { timeoutMs })`); remotes without a usable upstream (detached HEAD, untracked branch, local upstream) are refused; any check failure is an `UpstreamFetchError`; messages say what to pull/push.
+  - Gate: check-and-take is atomic (no yield when free; re-check after each wake) — a race found by the new unit test; bounded exclusive wait; documented rules (no nested `shared`, no repo lock inside the shared section).
+  - Web: delete dialog resets its checkbox on every open, confirms a snapshot, shows the upstream note, and deletes in batches of 10,000; inbox steps reuse their request ids on retry and a failed blob item dismissed part-way rejects what it staged (an in-flight one after its step); `InboxBatchReview` counts already-resolved as done, shows a done state and invalidates source/attachment caches; portrait dialog saves a non-primary blob upload to the gallery (record + role `other`) and skips a direct step whose effect already landed; image fallbacks (`onError`) in AttachmentSlot, FactMedia, MediaViewerDialog and gallery tiles; badge on every AttachmentSlot row kind; call sites use `attachmentFileUrl` (overloaded: a string id gives a string; `imageRefUrl` delegates); no `local_path!`; `createAttachmentFieldsFromUpload` throws for a git upload without a path.
+  - Tests added: portrait demotion + legacy clearing (attach_to_entity unit, update_person_attachments integration), first-portrait-only, reorder unit (`reorderForChainedFlow` exported for tests), gate unit (writer preference, bounded wait, throwing sections), real upload waits on the gate, staged write waits behind a running delete, proxy/origin/remote refusals, remotes-without-upstream and fetch failure, dialog reopen unticked + upstream note, batching, blob renders (MediaViewerDialog incl. fallback, AttachmentSlot fallback, AttachmentPDFViewer, album tiles, person photos), `uploadImage` blob/git bodies, gallery git body unchanged, polling stops, inbox retry request ids and dismiss rejection, batch review done state, portrait dialog non-primary and lost-response cases. (The earlier record claimed T2/T4/T5/T6/T7 tests that did not all exist; they exist now.)
+  - Verification: full suite 369 files passed / 2 skipped; 3107 tests passed / 33 skipped; typecheck clean; lint clean apart from the 7 pre-existing findings; mutations caught: checkbox not reset, forwarded allowed, foreign origin allowed, gate check-and-take not atomic, untracked branch failing open, legacy portrait not cleared, every portrait marked, retry minting new ids; real boot: inbox flow + serve unchanged, forwarded and foreign-origin requests 403, unreferenced reports `upstream`, no errors in the log.
 
 ### File List
 
@@ -292,7 +332,19 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/web/src/shell/RootlineShell.tsx`
 - `scripts/blobs/store-cli.ts`
 
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review)
+- `packages/core/src/git/exec.ts` (review)
+- `packages/server/src/mcp-tools/person-gallery.test.ts` (review)
+- `packages/server/src/operations/attach-to-entity.test.ts` (review)
+- `packages/server/src/operations/attach-to-entity.ts` (review)
+- `packages/server/src/operations/bulk-approve.13-6.test.ts` (review)
+- `packages/server/src/operations/update-person-attachments.ts` (review)
+- `packages/web/src/features/albums/albums.test.tsx` (review)
+- `packages/server/src/attachments/blob-gc-gate.test.ts` (review)
+- `packages/web/src/api/photos.upload.test.ts` (review)
+- `packages/web/src/features/attachments/blob-records.test.tsx` (review)
 ## Change Log
 
 - 2026-12-24 — Story created (bmad-create-story) from two read-only surveys of the web call sites, upload flows, badge options and maintenance patterns.
 - 2026-12-24 — Implemented (bmad-dev-story): id-based URLs, upload dialogs and inbox blob flow, blob portraits, upload badge, Storage maintenance screen and routes (write lock + upload/GC gate + upstream check), docs. Status → review.
+- 2026-12-24 — Code review: 1 decision (one profile photo; legacy filename portrait replaced) and 24 patches applied, 4 deferred, 9 dismissed. Status → done.

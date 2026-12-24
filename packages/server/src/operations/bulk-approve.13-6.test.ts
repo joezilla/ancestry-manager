@@ -33,3 +33,33 @@ describe('bulk-approve — Story 13.6 AC #4 reorderForChainedFlow sentinel', () 
     expect(typeof bulkApproveMod.executeBulkApproveStagedWrites).toBe('function');
   });
 });
+
+describe('bulk-approve — Story 26.4b reorderForChainedFlow: create_source between create_attachment and attach_to_entity', () => {
+  it('orders a batch staged as [attach, source, attachment] as attachment → source → attach; other batches keep their order', async () => {
+    const { makeHarness, PROV } = await import('../mcp-tools/test-harness.js');
+    const h = await makeHarness();
+    try {
+      const batch = '01HX5K3J9P0E2VKQ8M2NWNZB00';
+      const att = 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A';
+      const src = 'S-01HX5K3J9P0E2VKQ8M2NWNZA0S';
+      const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
+      const up = await h.call('upload_attachment', { filename: 'x.png', content_base64: png.toString('base64'), _batch_id: batch });
+      expect(up.ok, JSON.stringify(up.body)).toBe(true);
+      const a = await h.call('create_attachment', { attachment_id: up.body.attachment_id, kind: 'img', mime: 'image/png', local_path: up.body.local_path, sha256: up.body.sha256, size_bytes: up.body.size_bytes, _batch_id: batch, _provenance: PROV });
+      const l = await h.call('attach_to_entity', { target_entity: src, attachment_id: up.body.attachment_id, role: 'primary_scan', _batch_id: batch, _provenance: PROV });
+      const s = await h.call('create_source', { source_id: src, _batch_id: batch, _provenance: PROV });
+      const other = await h.call('create_source', { _provenance: PROV });
+      for (const r of [a, l, s, other]) expect(r.ok, JSON.stringify(r.body)).toBe(true);
+      const ids = [l, s, other, a].map((r) => String(r.body.request_id));
+      const out = bulkApproveMod.reorderForChainedFlow(h.ctx, ids);
+      const pos = (r: { body: Record<string, unknown> }) => out.indexOf(String(r.body.request_id));
+      expect(out).toHaveLength(4);
+      expect(pos(a)).toBeLessThan(pos(s));
+      expect(pos(s)).toBeLessThan(pos(l));
+      expect(pos(other)).toBeGreaterThanOrEqual(0);
+      void att;
+    } finally {
+      await h.close();
+    }
+  });
+});

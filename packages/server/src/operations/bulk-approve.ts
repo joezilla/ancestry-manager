@@ -129,7 +129,8 @@ const OPERATION_PRIORITY: Record<string, number> = {
  * IDs that can't be resolved to a staged_writes row (legacy or already
  * rejected/approved) keep their original position via priority 0.
  */
-function reorderForChainedFlow(
+/** @internal Exported for tests (Story 26.4b review). */
+export function reorderForChainedFlow(
   ctx: ServerContext,
   stagedRequestIds: string[],
 ): string[] {

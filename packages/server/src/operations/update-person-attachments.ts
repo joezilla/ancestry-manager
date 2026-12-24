@@ -188,10 +188,18 @@ export const updatePersonAttachmentsOperation: OperationDefinition<UpdatePersonA
       }
       return [out];
     });
+    // Story 26.4b review (owner decision): one profile photo. Making an entry
+    // the portrait demotes any other portrait entry and clears the legacy
+    // filename portrait (the old file stays in git until the 26.7 migration).
+    const newPortrait = payload.edits.find((e) => e.role === 'portrait' && !e.remove)?.attachment_id;
+    const finalList = newPortrait
+      ? next.map((a) => (a.role === 'portrait' && a.attachment_id !== newPortrait ? { ...a, role: 'other' } : a))
+      : next;
     const now = ctx.now();
     const frontmatter: Record<string, unknown> = { ...fm, updated: now, updated_by: { kind: 'human' } };
-    if (next.length > 0) frontmatter.attachments = next;
+    if (finalList.length > 0) frontmatter.attachments = finalList;
     else delete frontmatter.attachments;
+    if (newPortrait) delete frontmatter.portrait_attachment_id;
     tx.writeEntity('person', { frontmatter: frontmatter as typeof entity.frontmatter, body: entity.body });
   },
 };

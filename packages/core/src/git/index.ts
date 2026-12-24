@@ -13,4 +13,4 @@ export {
   type CommitMeta,
 } from './commit.js';
 export { gitLog, gitRevert, type GitLogEntry } from './log.js';
-export { upstreamStatus, notLevelMessage, UpstreamFetchError, type UpstreamStatus } from './upstream.js';
+export { upstreamStatus, upstreamName, aheadBehind, notLevelMessage, noUpstreamMessage, UpstreamFetchError, UPSTREAM_FETCH_TIMEOUT_MS, type UpstreamStatus } from './upstream.js';
