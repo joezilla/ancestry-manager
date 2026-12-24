@@ -1106,6 +1106,15 @@ Each has a recommendation; the owner's answer is recorded here before the status
 4. **Cache cap default:** 10 GiB, enough for the whole archive today (recommended), or smaller.
 5. **Other clones of the data repo** that will need re-cloning after the rewrite: names and locations (needed before 26.7, not before 26.2).
 
+**Owner's answers (2026-12-23):**
+1. R2 + cache + outbox.
+2. Derived blobs in the store.
+3. 15 minutes.
+4. 10 GiB.
+5. Open; asked before 26.7.
+
+All four answers are the recommendations, so the ADR text above stands unchanged.
+
 ---
 
 ### Decision Impact Analysis
