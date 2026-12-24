@@ -62,7 +62,7 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **Place** | `PL-` | `places/` | `place.schema.json` | A location with temporal validity (names + borders change over history). |
 | **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. Story 13.2 migrates this prefix to `AR-`. |
 | **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
-| **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>`; the entity record lives at `attachment-records/AT-<ULID>.md`. Story 13.1. |
+| **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>` (schema_version 1, or 2 with `storage: git`) or in the blob store keyed by `sha256` (schema_version 2, `storage: blob`, Story 26.4); the entity record lives at `attachment-records/AT-<ULID>.md`. Story 13.1. |
 | **SavedView** | `TV-` | `saved-views/` | `saved-view.schema.json` | A saved tree-explorer research view (metadata-only): its `name`, and a `view` recording *what* is shown — center Person, visible Persons, parent-set choices, sideways-nudged cards, zoom — never computed coordinates. Research notes are the markdown body. Story 18.1. |
 
 **Sub-entity types** (embedded within their parent's frontmatter, not separate files):
@@ -408,7 +408,7 @@ External implementations are welcome and encouraged. Compatible implementations 
 | `place.schema.json` | Place entity with temporal validity. |
 | `artifact.schema.json` | Artifact entity with custody chain. |
 | `event.schema.json` | Event entity. |
-| `attachment.schema.json` | Attachment entity (Story 13.1) — first-class file attachment with `kind`, `mime`, `local_path`, `sha256`, `size_bytes` + kind-specific optional fields (`page_count`, `duration_seconds`, `width_px`, `height_px`, `extracted_text_sha256`). |
+| `attachment.schema.json` | Attachment entity (Story 13.1) — first-class file attachment with `kind`, `mime`, `sha256`, `size_bytes`, `storage` (v2) / `local_path` (v1 and `storage: git`) + kind-specific optional fields (`page_count`, `duration_seconds`, `width_px`, `height_px`, `extracted_text_sha256`). |
 | `attachment-ref.schema.json` | Reference object stored in parent entities' `attachments[]` arrays (Story 13.1) — `{attachment_id, role?, caption?}` with role enum: `primary_scan \| supporting_scan \| transcript \| audio_clip \| video_clip \| gedcom_export \| portrait \| other`. |
 
 MCP tool input/output JSON Schemas are deferred to Stories 1.9 and 7.x (when the tool surface is implemented) and will live in `json-schema/mcp-tools/`.

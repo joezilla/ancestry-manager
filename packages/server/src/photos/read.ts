@@ -20,6 +20,8 @@ type Rec = Record<string, unknown>;
 
 export interface ImageRef {
   attachment_id: string;
+  /** Story 26.4 — blob images have no local_path; the web serves them by id. */
+  storage?: 'blob' | 'git';
   local_path?: string;
   mime?: string;
   width_px?: number;
@@ -42,6 +44,7 @@ async function image(ctx: ServerContext, attachmentId: string | null | undefined
   const m = await metaOf(ctx, attachmentId);
   return {
     attachment_id: attachmentId,
+    ...(m?.storage ? { storage: m.storage } : {}),
     ...(m?.local_path ? { local_path: m.local_path } : {}),
     ...(m?.mime ? { mime: m.mime } : {}),
     ...(m?.width_px !== undefined ? { width_px: m.width_px } : {}),

@@ -1,6 +1,6 @@
 # Story 26.4: Write path, record v2, audit and GC (core and server)
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §4 (and the §5 problem types), ADR-P1 c, d, e, h. Builds on 26.2 (drivers) and 26.3 (cache, outbox, ctx.blobStore). Absorbs 15-4 and 15-5. Proposed split: the web side (id-based URLs, inbox flow, per-attachment badge, maintenance UI) becomes Story 26.4b — see "Scope" and the owner question. -->
 
@@ -90,18 +90,18 @@ so that no record ever points at a missing file, identical files are stored once
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Schema v2 + types** (AC 1): schema `allOf`, `types/attachment.ts`, `SPEC.md`, validator tests (v1 valid, v2 blob valid without `local_path`, v2 blob with `local_path` invalid, v2 git without `local_path` invalid, v2 without `storage` invalid).
-- [ ] **T2 — Accessor** (AC 2): `attachments/content.ts` + tests on a real temp repo and a real local store (git, blob, missing store, missing blob, range, maxBytes, temp-file cleanup on error).
-- [ ] **T3 — `list()` `modified`** (AC 8): local, S3, cached; conformance update; MinIO run.
-- [ ] **T4 — Upload to the store** (AC 3): `storeUploadedFile` branch, temp folder + sweep, response `storage`; HTTP and MCP tests for both modes (store configured: nothing under `attachments/`, blob present, temp gone; no store: unchanged).
-- [ ] **T5 — create_attachment / approve / reject** (AC 4, 5): blob validation, apply inputs via the accessor, v2 records, staged payloads, bulk reject no-unlink for blobs; approve end to end with a real store.
-- [ ] **T6 — Readers** (AC 6): serve, thumbnail, extraction queue, ffprobe, exif, display-only readers' response fields.
-- [ ] **T7 — Problem types + validateAsync mapping** (AC 9).
-- [ ] **T8 — Guard test** (AC 7).
-- [ ] **T9 — Audit, find-unreferenced, delete** (AC 8, 10) in core + tests (references incl. staged proposals and outbox; grace; re-check at delete; report commit; crash test).
-- [ ] **T10 — MCP tools + CLIs** (AC 9): `audit_blobs`, `find_unreferenced_attachments`; `blobs:audit`, `blobs:gc`.
-- [ ] **T11 — Docs and spec** (AC 11).
-- [ ] **T12 — Verify** (AC 12): full suite (`--maxWorkers=4`), typecheck, lint, MinIO, mutation checks (accessor ignoring `storage`; delete without the re-check; audit missing staged references; reject unlinking a blob payload — each must fail a test). Real-boot check: with a local-driver store configured, upload via MCP, approve, `GET /api/serve_attachment/:id` returns the bytes, `blobs:audit` is clean.
+- [x] **T1 — Schema v2 + types** (AC 1): schema `allOf`, `types/attachment.ts`, `SPEC.md`, validator tests (v1 valid, v2 blob valid without `local_path`, v2 blob with `local_path` invalid, v2 git without `local_path` invalid, v2 without `storage` invalid).
+- [x] **T2 — Accessor** (AC 2): `attachments/content.ts` + tests on a real temp repo and a real local store (git, blob, missing store, missing blob, range, maxBytes, temp-file cleanup on error).
+- [x] **T3 — `list()` `modified`** (AC 8): local, S3, cached; conformance update; MinIO run.
+- [x] **T4 — Upload to the store** (AC 3): `storeUploadedFile` branch, temp folder + sweep, response `storage`; HTTP and MCP tests for both modes (store configured: nothing under `attachments/`, blob present, temp gone; no store: unchanged).
+- [x] **T5 — create_attachment / approve / reject** (AC 4, 5): blob validation, apply inputs via the accessor, v2 records, staged payloads, bulk reject no-unlink for blobs; approve end to end with a real store.
+- [x] **T6 — Readers** (AC 6): serve, thumbnail, extraction queue, ffprobe, exif, display-only readers' response fields.
+- [x] **T7 — Problem types + validateAsync mapping** (AC 9).
+- [x] **T8 — Guard test** (AC 7).
+- [x] **T9 — Audit, find-unreferenced, delete** (AC 8, 10) in core + tests (references incl. staged proposals and outbox; grace; re-check at delete; report commit; crash test).
+- [x] **T10 — MCP tools + CLIs** (AC 9): `audit_blobs`, `find_unreferenced_attachments`; `blobs:audit`, `blobs:gc`.
+- [x] **T11 — Docs and spec** (AC 11).
+- [x] **T12 — Verify** (AC 12): full suite (`--maxWorkers=4`), typecheck, lint, MinIO, mutation checks (accessor ignoring `storage`; delete without the re-check; audit missing staged references; reject unlinking a blob payload — each must fail a test). Real-boot check: with a local-driver store configured, upload via MCP, approve, `GET /api/serve_attachment/:id` returns the bytes, `blobs:audit` is clean.
 
 ## Dev Notes
 
@@ -167,12 +167,84 @@ so that no record ever points at a missing file, identical files are stored once
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Owner answers (2026-12-24): 26.4b split off; deletion CLI-only; no change without a store.
+- Deviation: the core accessor has its own git-path containment checks (`resolveGitAttachmentPath`); the server's `executeAttachment` keeps its existing checks unchanged (its tests pin the order of its error messages). Both stay; the guard test keeps new readers on the accessor.
+- Design choice: open proposals are read from the staging files on disk (status `proposed`), not the index, so a stale index can't hide a reference from GC. `AuditContext` therefore needs no index (only deletion does, for the report commit).
+- The CLI messages reuse the backup `say` helper and are prefixed `[backup]` (cosmetic).
+- Pre-existing lint findings left as they were: `bulk-reject.ts:34`, `complete-attachment-extraction.ts:23`, `extract-av-metadata.test.ts:23`, `ffprobe-availability.test.ts:37`, `context.ts` (2), `index.ts` (1).
 
 ### Completion Notes List
 
+- **Record v2** (AC 1): `storage` enum; `local_path` no longer required; `allOf` rules (v1 → local_path; v2 → storage; git → local_path; blob → no local_path). Types mirror updated (also added the fields the mirror lacked). SPEC.md updated. Validator tests cover each rule.
+- **Accessor** (AC 2): `attachments/content.ts` — `attachmentContent`, `openAttachment` (range), `readAttachmentBuffer` (limit before reading), `withAttachmentFile` (verified temp copy, always removed), `resolveGitAttachmentPath`, `AttachmentContentError` codes; `sweepAttachmentTemp` at server start.
+- **Upload** (AC 3): with a store and kind ≠ text, the same four layers stream into `.ancestry-manager-state/upload-tmp/`, EXIF from the temp file, `store.put` (verified again), temp removed on every path; response `storage: 'blob'`, no `local_path`. Text, or no store: unchanged (`storage: 'git'` added to the response).
+- **create_attachment** (AC 4): `storage` arg (defaults blob when no `local_path`); blob validation = store configured + `stat` size match (no re-hash); apply inputs via the accessor (ffprobe via temp file, PDF text from a buffer); blob content immutable so prepared results are reused without inode checks; v2 records (blob, or git with a store), v1 without a store.
+- **Reject** (AC 5): bulk reject reports `binary_unlinked: 'not_applicable'` and never deletes a blob.
+- **Readers** (AC 6): serve (ETag = sha256, 304, nosniff, allowlisted MIME), thumbnail (renders from the store; cache version = sha256), extraction queue (buffer); display readers expose `storage` (gallery, photos) and `portrait_attachment_id` (tree).
+- **Problems** (AC 9): `blob_missing`, `blob_integrity` (HTTP + MCP); `BlobUnavailableError` in `validateAsync` → 503.
+- **Guard** (AC 7): `local-path-guard.test.ts` with a reasoned allowlist and a stale-entry check.
+- **Audit/GC** (AC 8, 10): `auditBlobs` (+ `verify`), `findUnreferencedBlobs` (7-day grace; unknown age never deletable), `deleteUnreferencedBlobs` (literal `confirmed: true`, re-check now, report committed). References = records ∪ proposed staging files ∪ outbox (`CachedBlobStore.listQueued`). `list()` gains `modified` (local mtime, S3 LastModified). The put-then-crash orphan is reported as unreferenced (test).
+- **Surfaces** (AC 9): MCP `audit_blobs`, `find_unreferenced_attachments` (no delete tool, asserted); CLI `blobs:audit` (exit 2 on problems), `blobs:gc` (dry run; `--delete --yes`; refuses while the server holds the repo lock).
+- **Docs** (AC 11): operating guide sections; spec "as built" notes.
+- **Verification** (AC 12):
+  - full suite (`--maxWorkers=4`): 361 files passed / 2 skipped; 3020 tests passed / 33 skipped (after updating the pinned MCP tool list from 50 to 52);
+  - MinIO blob tests 98/98; typecheck exit 0; ESLint clean on changed files apart from the pre-existing findings above;
+  - mutation checks, each caught: accessor ignoring `storage`; delete without the re-check; audit ignoring staged references; bulk reject treating a blob payload as git; blob validation skipping the store check;
+  - real boot (built server, local store): HTTP upload → `storage: blob`, nothing under `attachments/` → direct `create_attachment` → v2 record → `serve_attachment` returns identical bytes → `blobs:audit` clean → clean shutdown.
+
 ### File List
+
+- `docs/design/blob-storage-spec.md`
+- `docs/operating/blob-store.md`
+- `packages/core/src/attachments/audit.ts`
+- `packages/core/src/attachments/content.test.ts`
+- `packages/core/src/attachments/content.ts`
+- `packages/core/src/attachments/index.ts`
+- `packages/core/src/blobs/blob-store.conformance.ts`
+- `packages/core/src/blobs/cached.ts`
+- `packages/core/src/blobs/local.ts`
+- `packages/core/src/blobs/s3.ts`
+- `packages/core/src/blobs/types.ts`
+- `packages/core/src/schema-validation/validator.test.ts`
+- `packages/core/src/types/attachment.ts`
+- `packages/schema/spec/json-schema/attachment.schema.json`
+- `packages/schema/spec/SPEC.md`
+- `packages/server/src/attachments/blob-audit.test.ts`
+- `packages/server/src/attachments/blob-mcp.ts`
+- `packages/server/src/attachments/extract-pdf-text.ts`
+- `packages/server/src/attachments/extraction-queue.ts`
+- `packages/server/src/attachments/local-path-guard.test.ts`
+- `packages/server/src/attachments/render-pdf-thumbnail.ts`
+- `packages/server/src/context.ts`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/mcp-tools/test-harness.ts`
+- `packages/server/src/operations/bulk-reject.ts`
+- `packages/server/src/operations/create-attachment.ts`
+- `packages/server/src/operations/execute.ts`
+- `packages/server/src/photos/read.ts`
+- `packages/server/src/plugins/error-handler.ts`
+- `packages/server/src/problem-details.ts`
+- `packages/server/src/routes/attachment-thumbnail.ts`
+- `packages/server/src/routes/blob-attachments.test.ts`
+- `packages/server/src/routes/person-gallery.ts`
+- `packages/server/src/routes/serve-attachment.ts`
+- `packages/server/src/routes/tree-neighborhood.ts`
+- `packages/server/src/routes/upload-attachment.ts`
+- `packages/server/src/server.integration.test.ts`
+- `packages/server/src/tree/derive.ts`
+- `scripts/blobs/audit.ts`
+- `scripts/blobs/gc.ts`
+- `scripts/blobs/maintenance.test.ts`
+- `scripts/blobs/store-cli.ts`
+- `scripts/package.json`
+- `_bmad-output/implementation-artifacts/26-4-blob-write-path-dedup-and-orphan-gc.md`
 
 ## Change Log
 
 - 2026-12-24: Story created (ready-for-dev).
+- 2026-12-24: Owner approved the split (26.4b) and the defaults.
+- 2026-12-24: Implemented record v2, the content accessor, upload to the store, create_attachment/reject for blobs, readers, problem types, the guard test, audit/GC (core, MCP, CLI), docs. Status → review.

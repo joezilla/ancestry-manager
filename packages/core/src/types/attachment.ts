@@ -41,8 +41,15 @@ export interface AttachmentFrontmatter extends FrontmatterBase {
   id: AttachmentId;
   kind: AttachmentKind;
   mime: string;
-  /** `attachments/<kind>/<basename>` — relative path from data-repo root. */
-  local_path: string;
+  /**
+   * Story 26.4 — where the binary lives (schema_version 2): `blob` = in the
+   * blob store at the key derived from `sha256`; `git` = at `local_path`.
+   * Absent on schema_version 1 records (always `local_path`).
+   * Read binaries only through `attachments/content.ts`, never via this field.
+   */
+  storage?: 'blob' | 'git';
+  /** `attachments/<kind>/<basename>` — relative path from data-repo root. v1 and `storage: git` only. */
+  local_path?: string;
   /** 64-char hex SHA-256 of the binary's full content. */
   sha256: string;
   /** Exact byte count of the binary (≥ 1). */
@@ -65,6 +72,18 @@ export interface AttachmentFrontmatter extends FrontmatterBase {
 
   /** SHA-256 of extracted text, joining to attachment_text FTS5 table (Epic 14). */
   extracted_text_sha256?: string;
+
+  /** ffprobe primary stream codec (Story 14.4). */
+  codec?: string;
+  /** ffprobe overall bitrate in bits per second (Story 14.4). */
+  bitrate?: number;
+  /** Text-extraction pipeline status (Story 14.3). */
+  extraction_status?: 'not_applicable' | 'pending' | 'succeeded' | 'failed';
+  extraction_error?: string;
+  /** Language of the transcription in the record body. */
+  transcription_language?: string;
+  /** Translations, one Markdown file each. */
+  translations?: Array<{ language: string; path: string; updated?: string; updated_by?: Record<string, unknown> }>;
 }
 
 /** Convenience type-guard: is this an Attachment entity's frontmatter? */

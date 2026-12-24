@@ -310,7 +310,7 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
         }
         for (const o of r.Contents ?? []) {
           const sha256 = o.Key ? shaFromBlobKey(o.Key) : null;
-          if (sha256 && typeof o.Size === 'number') yield { sha256, size: o.Size };
+          if (sha256 && typeof o.Size === 'number') yield { sha256, size: o.Size, ...(o.LastModified ? { modified: o.LastModified.toISOString() } : {}) };
         }
         token = nextToken(r, 'list');
       } while (token);

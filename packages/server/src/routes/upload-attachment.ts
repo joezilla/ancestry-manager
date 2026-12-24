@@ -1,11 +1,14 @@
-import { copyFile, link, mkdir, realpath, unlink } from 'node:fs/promises';
-import { constants as fsConstants, createWriteStream } from 'node:fs';
+import { copyFile, link, mkdir, realpath, rm, unlink } from 'node:fs/promises';
+import { constants as fsConstants, createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  BlobUnavailableError,
   KIND_RULES,
+  UPLOAD_TMP_DIR,
   type AttachmentKind,
+  type BlobStore,
   type AttachmentId,
   type KindRule,
   kindForMime,
@@ -16,6 +19,7 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
+  blobUnavailableProblem,
   problem,
   validationProblem,
   isProblemDetails,
@@ -158,8 +162,13 @@ export interface UploadAttachmentResult {
   mime: string;
   /** Bytes actually written to disk. */
   size_bytes: number;
-  /** Relative path under data-repo root, e.g. `attachments/doc/AB12-deed.pdf`. Required by Story 13.4. */
-  local_path: string;
+  /**
+   * Story 26.4 — where the binary went: `git` = the file at `local_path`;
+   * `blob` = the blob store, keyed by `sha256` (no `local_path`).
+   */
+  storage: 'blob' | 'git';
+  /** Relative path under data-repo root, e.g. `attachments/doc/AB12-deed.pdf`. git uploads only. Required by Story 13.4 for those. */
+  local_path?: string;
   /** Sanitized filename (basename only). Required by Story 13.4 frontmatter. */
   original_filename: string;
   /** Soft warnings; omitted when none (e.g., size at/above kind's practical_max but below hard_max). */
@@ -525,6 +534,26 @@ export async function storeUploadedFile(
   const storedFilename = `${disambig}-${safeFilename}`;
   const finalRelPath = path.join(kindDirRel, storedFilename);
 
+  // Story 26.4 — with a blob store configured, every kind but text goes to the
+  // store (text stays in git, owner decision). Same four validation layers;
+  // the bytes stream into a temp file in the state folder, then into the store.
+  const blobStore = ctx.blobStore;
+  if (blobStore && kind !== 'text') {
+    return storeToBlobStore(ctx, blobStore, {
+      sniffed,
+      kind,
+      effectiveMime,
+      storedFilename,
+      safeFilename,
+      attachmentId,
+      batchId,
+      rules,
+      requestId,
+      log,
+      isTruncated,
+    });
+  }
+
   // `mkdir -p` for first-ever upload of this kind.
   await mkdir(kindDirAbs, { recursive: true });
 
@@ -753,6 +782,7 @@ export async function storeUploadedFile(
     kind,
     mime: effectiveMime,
     size_bytes: bytesWritten,
+    storage: 'git',
     local_path: finalRelPath,
     original_filename: safeFilename,
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -766,4 +796,84 @@ export async function storeUploadedFile(
     ...(exif !== null ? { exif } : {}),
   };
   return result;
+}
+
+
+interface BlobUploadArgs {
+  sniffed: Awaited<ReturnType<typeof detectMimeFromStream>>;
+  kind: AttachmentKind;
+  effectiveMime: string;
+  storedFilename: string;
+  safeFilename: string;
+  attachmentId: AttachmentId;
+  batchId: string;
+  rules: ReturnType<typeof effectiveRules>;
+  requestId: string;
+  log: StoreUploadInput['log'];
+  isTruncated: () => boolean;
+}
+
+/**
+ * Story 26.4 — the blob-store branch of `storeUploadedFile` (spec §4, ADR-P1 d):
+ * validate while streaming into a temp file (same counter, hasher and text
+ * validator as the git path), read EXIF from it, then `store.put` (which
+ * verifies the bytes again), then remove the temp file. Nothing is written
+ * under `attachments/`. The temp file is removed on every path.
+ */
+async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUploadArgs): Promise<UploadAttachmentResult | ProblemDetails> {
+  const { sniffed, kind, effectiveMime, requestId } = a;
+  const { hard_max: hardCap, practical_max: practicalCap } = a.rules[kind];
+  const tmpDir = path.join(path.resolve(ctx.dataRepoRoot), UPLOAD_TMP_DIR);
+  await mkdir(tmpDir, { recursive: true });
+  const tempAbsPath = path.join(tmpDir, `.${a.storedFilename}.uploading`);
+  const hasher = createHashingPassthrough();
+  const counter = createByteCountingPassthrough({ hardMax: hardCap });
+  const useTextValidator = sniffed.detected === null && TEXT_FALLBACK_KINDS.has(kind);
+  try {
+    try {
+      const stages: NodeJS.ReadWriteStream[] = [counter.stream, hasher.stream];
+      if (useTextValidator) stages.unshift(createTextValidatingPassthrough());
+      await pipeline(sniffed.passthrough, ...(stages as [NodeJS.ReadWriteStream, ...NodeJS.ReadWriteStream[]]), createWriteStream(tempAbsPath, { flags: 'wx' }));
+    } catch (err) {
+      sniffed.passthrough.destroy();
+      const e = err as { code?: string; message?: string };
+      if (e?.code === PAYLOAD_OVER_HARD_MAX) return payloadTooLargeProblem(requestId, `upload_attachment: ${counter.total()} bytes; ${kind} hard cap is ${hardCap} bytes`);
+      if (e?.code === INVALID_TEXT_PAYLOAD) {
+        return problem({ type: ERROR_TYPES.validation, title: 'Invalid text payload', status: 415, detail: `upload_attachment: ${e.message ?? 'invalid text payload'}`, requestId });
+      }
+      if (e?.code === 'FST_REQ_FILE_TOO_LARGE' || a.isTruncated()) return payloadTooLargeProblem(requestId);
+      return problem({ type: ERROR_TYPES.internal, title: 'Upload write failed', status: 500, detail: `upload_attachment: write failed (${e?.message ?? 'unknown error'})`, requestId });
+    }
+    if (a.isTruncated()) return payloadTooLargeProblem(requestId);
+    const bytesWritten = counter.total();
+    if (bytesWritten > hardCap) return payloadTooLargeProblem(requestId, `upload_attachment: ${bytesWritten} bytes; ${kind} hard cap is ${hardCap} bytes`);
+    const sha256 = hasher.finalize();
+    const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
+    try {
+      await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
+    } catch (err) {
+      if (err instanceof BlobUnavailableError) return blobUnavailableProblem(requestId, err.message);
+      a.log.error({ err: (err as Error).message, request_id: requestId }, 'upload_attachment: blob store put failed');
+      return problem({ type: ERROR_TYPES.internal, title: 'Upload store failed', status: 500, detail: `upload_attachment: storing the file failed (${(err as Error).message})`, requestId });
+    }
+    const warnings: string[] = [];
+    if (practicalCap > 0 && bytesWritten >= practicalCap) warnings.push(`large file: ${bytesWritten} bytes exceeds ${kind} practical max of ${practicalCap} bytes`);
+    return {
+      attachment_id: a.attachmentId,
+      sha256,
+      kind,
+      mime: effectiveMime,
+      size_bytes: bytesWritten,
+      storage: 'blob',
+      original_filename: a.safeFilename,
+      ...(warnings.length > 0 ? { warnings } : {}),
+      batch_id: a.batchId,
+      bytes_written: bytesWritten,
+      content_type: effectiveMime,
+      suggested_create_source_request_id: newRequestId(),
+      ...(exif !== null ? { exif } : {}),
+    };
+  } finally {
+    await rm(tempAbsPath, { force: true }).catch(() => undefined);
+  }
 }

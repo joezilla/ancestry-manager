@@ -1,6 +1,7 @@
 import { readTranslation } from '../operations/attachment-transcription.js';
 import { PHOTO_READ_TOOL_DEFS, PHOTO_READ_TOOL_NAMES, executePhotoReadTool } from '../photos/mcp.js';
 import { QUALITY_TOOL_DEF, executeQualityTool } from '../quality/mcp.js';
+import { BLOB_TOOL_DEFS, executeBlobTool } from '../attachments/blob-mcp.js';
 import {
   TODO_TOOL_DEFS,
   executeCreateTodo,
@@ -25,6 +26,8 @@ import {
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
+  blobIntegrityProblem,
+  blobMissingProblem,
   blobUnavailableProblem,
   busyProblem,
   internalProblem,
@@ -55,7 +58,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
+import { BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -335,6 +338,7 @@ export function registerAllTools(
       UPLOAD_TOOL_DEF,
       ...TODO_TOOL_DEFS,
       QUALITY_TOOL_DEF,
+      ...BLOB_TOOL_DEFS,
       ...PHOTO_READ_TOOL_DEFS,
       {
         name: 'get_attachment_translation',
@@ -392,6 +396,15 @@ export function registerAllTools(
       if (err instanceof BlobUnavailableError) {
         ctx.logger.warn({ tool: name, request_id: requestId, err: err.message }, 'blob store unavailable');
         return formatToolError(blobUnavailableProblem(requestId, err.message));
+      }
+      // Story 26.4 — a record whose blob is missing or damaged.
+      if (err instanceof BlobNotFoundError) {
+        ctx.logger.error({ tool: name, request_id: requestId, err: err.message }, 'blob missing from the store');
+        return formatToolError(blobMissingProblem(requestId));
+      }
+      if (err instanceof BlobIntegrityError) {
+        ctx.logger.error({ tool: name, request_id: requestId, err: err.message }, 'blob integrity failure');
+        return formatToolError(blobIntegrityProblem(requestId, err.message));
       }
       // Unhandled throw — surface as a 500 (not a 400 validation). The
       // dispatch path returns ProblemDetails for *expected* errors;
@@ -484,6 +497,8 @@ async function dispatchTool(
   }
   // Epic 23 — tree quality (read-only).
   if (name === 'get_tree_quality') return executeQualityTool(ctx, requestId, args);
+  // Story 26.4 — read-only blob audit tools (no delete over MCP).
+  if (name === 'audit_blobs' || name === 'find_unreferenced_attachments') return executeBlobTool(ctx, requestId, name, args);
   // Epic 24 — albums and photos (read-only; writes are registry operations).
   if (PHOTO_READ_TOOL_NAMES.has(name)) return executePhotoReadTool(ctx, name, requestId, args);
   if (name === 'get_attachment_translation') {

@@ -91,41 +91,46 @@ async function loadAll(
 }
 
 /**
- * Attachment id -> image path (null when not an image or unreadable).
- * Attachments are immutable after upload, so the answer can be kept.
+ * Attachment id -> its image (null when not an image or unreadable): the
+ * repo path for git records, none for blob records (Story 26.4: those are
+ * served by id). Attachments are immutable after upload, so the answer can be kept.
  */
-const attachmentImagePath = new Map<string, string | null>();
+const attachmentImage = new Map<string, { path?: string } | null>();
 
-async function imagePathOf(ctx: ServerContext, attachmentId: string): Promise<string | null> {
-  if (attachmentImagePath.has(attachmentId)) return attachmentImagePath.get(attachmentId)!;
-  let path: string | null = null;
+async function imageOf(ctx: ServerContext, attachmentId: string): Promise<{ path?: string } | null> {
+  if (attachmentImage.has(attachmentId)) return attachmentImage.get(attachmentId)!;
+  let image: { path?: string } | null = null;
   try {
     const fm = (await readEntity(ctx.dataRepoRoot, 'attachment', attachmentId)).frontmatter as {
       kind?: unknown;
       local_path?: unknown;
+      storage?: unknown;
     };
-    if (fm.kind === 'img' && typeof fm.local_path === 'string') path = fm.local_path;
+    if (fm.kind === 'img') {
+      if (fm.storage === 'blob') image = {};
+      else if (typeof fm.local_path === 'string') image = { path: fm.local_path };
+    }
   } catch {
-    path = null;
+    image = null;
   }
-  attachmentImagePath.set(attachmentId, path);
-  return path;
+  attachmentImage.set(attachmentId, image);
+  return image;
 }
 
-/** Person id -> profile photo path, for the people in the view. */
-async function resolvePortraits(ctx: ServerContext, files: Map<string, PersonFm>): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+/** Person id -> profile photo (repo path and/or Attachment id), for the people in the view. */
+async function resolvePortraits(ctx: ServerContext, files: Map<string, PersonFm>): Promise<Map<string, { path?: string; attachmentId?: string }>> {
+  const out = new Map<string, { path?: string; attachmentId?: string }>();
   await Promise.all(
     [...files.values()].map(async (fm) => {
       const { legacyPath, attachmentIds } = portraitCandidates(fm);
       if (legacyPath) {
-        out.set(fm.id, legacyPath);
+        out.set(fm.id, { path: legacyPath });
         return;
       }
       for (const id of attachmentIds) {
-        const p = await imagePathOf(ctx, id);
-        if (p) {
-          out.set(fm.id, p);
+        const img = await imageOf(ctx, id);
+        if (img) {
+          out.set(fm.id, { ...(img.path ? { path: img.path } : {}), attachmentId: id });
           return;
         }
       }
@@ -197,7 +202,8 @@ export async function buildNeighborhood(
   const portraits = await resolvePortraits(ctx, files);
   const placeNames = new Map<string, string | undefined>();
   const graph = deriveGraph(files, {
-    portrait: (id) => portraits.get(id),
+    portrait: (id) => portraits.get(id)?.path,
+    portraitAttachment: (id) => portraits.get(id)?.attachmentId,
     placeName: (id) => {
       if (!placeNames.has(id)) placeNames.set(id, getEntityRow(ctx.index, id)?.display_name ?? undefined);
       return placeNames.get(id);

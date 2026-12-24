@@ -20,3 +20,30 @@ export {
   type AttachmentKind,
   type KindRule,
 } from './rules.js';
+
+// Story 26.4 — the only way to reach an attachment's binary bytes.
+export {
+  attachmentContent,
+  openAttachment,
+  readAttachmentBuffer,
+  withAttachmentFile,
+  resolveGitAttachmentPath,
+  sweepAttachmentTemp,
+  UPLOAD_TMP_DIR,
+  AttachmentContentError,
+  type AttachmentLocation,
+  type AttachmentContentContext,
+  type AttachmentContentErrorCode,
+} from './content.js';
+
+// Story 26.4 — blob audit and garbage collection (absorbs 15-4 and 15-5).
+export {
+  auditBlobs,
+  findUnreferencedBlobs,
+  deleteUnreferencedBlobs,
+  type AuditContext,
+  type BlobAuditReport,
+  type UnreferencedBlob,
+  type UnreferencedReport,
+  type DeleteUnreferencedResult,
+} from './audit.js';

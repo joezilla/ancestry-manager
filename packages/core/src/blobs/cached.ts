@@ -6,7 +6,7 @@ import { realpathDeep } from '../backup/repo-facts.js';
 import { BlobError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError } from './errors.js';
 import { assertSha256, blobKey } from './keys.js';
 import { createLocalBlobStore } from './local.js';
-import type { BlobRef, BlobStore } from './types.js';
+import type { BlobListing, BlobRef, BlobStore } from './types.js';
 
 /**
  * Story 26.3 — the read-through cache and offline outbox around a remote
@@ -80,6 +80,8 @@ export interface CachedBlobStore extends BlobStore {
   close(): Promise<void>;
   /** Run one drain pass now and wait for it (tests, ops). */
   drainNow(): Promise<void>;
+  /** Story 26.4 — the blobs waiting in the outbox (GC treats them as referenced; they exist only here). */
+  listQueued(): AsyncIterable<BlobListing>;
 }
 
 const INDEX_FILE = 'cache-index.json';
@@ -655,7 +657,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
 
     async *list() {
       // Snapshot the outbox first: a blob uploaded and promoted during the remote listing is then still listed.
-      const queued: BlobRef[] = [];
+      const queued: BlobListing[] = [];
       for await (const b of outbox.list()) queued.push(b);
       const seen = new Set<string>();
       try {
@@ -743,6 +745,8 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     },
 
     drainNow: () => startPass(true),
+
+    listQueued: () => outbox.list(),
   };
   return store;
 }

@@ -1,8 +1,9 @@
 import { createReadStream } from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { KIND_RULES, isAttachmentKind, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobNotFoundError, KIND_RULES, isAttachmentKind, openAttachment, readEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
+  blobMissingProblem,
   isProblemDetails,
   notFoundProblem,
   validationProblem,
@@ -70,8 +71,10 @@ export function registerServeAttachmentRoute(
       let entityMime: string | undefined;
       let entityKind: string | undefined;
       let localPath: string | undefined;
+      let record: Record<string, unknown> | undefined;
       try {
         const entity = await readEntity(ctx.dataRepoRoot, 'attachment', id);
+        record = entity.frontmatter as Record<string, unknown>;
         const fm = entity.frontmatter as AttachmentEntityFrontmatter;
         if (typeof fm.mime === 'string' && fm.mime.length > 0) entityMime = fm.mime;
         if (typeof fm.kind === 'string' && fm.kind.length > 0) entityKind = fm.kind;
@@ -98,6 +101,11 @@ export function registerServeAttachmentRoute(
           'serve_attachment: readEntity failed',
         );
         throw err;
+      }
+
+      // Story 26.4 — a blob record: stream it from the store through the content accessor.
+      if (record !== undefined && record['storage'] === 'blob') {
+        return serveBlob(request, reply, ctx, id, record, entityMime, entityKind, start);
       }
 
       if (localPath === undefined) {
@@ -203,6 +211,70 @@ export function registerServeAttachmentRoute(
       return reply.send(createReadStream(result.absolutePath));
     },
   );
+}
+
+/** The record's MIME when it is in its kind's allowlist (stored-XSS guard), else a safe default. */
+function allowedMime(mime: string | undefined, kind: string | undefined): string | undefined {
+  if (mime === undefined || kind === undefined || !isAttachmentKind(kind)) return undefined;
+  return KIND_RULES[kind].mimes.includes(mime.split(';', 1)[0]!.trim().toLowerCase()) ? mime : undefined;
+}
+
+/**
+ * Story 26.4 — serve a `storage: blob` record from the blob store (spec §4).
+ * ETag is the content hash (blobs are immutable). Range and the signed-URL
+ * redirect come with Story 26.5.
+ */
+async function serveBlob(
+  request: FastifyRequest<{ Params: { id: string } }>,
+  reply: FastifyReply,
+  ctx: ServerContext,
+  id: string,
+  record: Record<string, unknown>,
+  entityMime: string | undefined,
+  entityKind: string | undefined,
+  start: number,
+) {
+  const sha256 = typeof record['sha256'] === 'string' ? record['sha256'] : '';
+  const etag = `"${sha256}"`;
+  const ifNoneMatch = request.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string' && ifNoneMatch === etag) {
+    reply.header('etag', etag);
+    reply.header('cache-control', 'private, max-age=300, must-revalidate');
+    reply.code(304);
+    return reply.send();
+  }
+  let stream;
+  try {
+    stream = await openAttachment({ dataRepoRoot: ctx.dataRepoRoot, blobStore: ctx.blobStore }, record);
+  } catch (err) {
+    if (err instanceof BlobNotFoundError) {
+      sendProblem(reply, blobMissingProblem(request.requestId, id));
+      return;
+    }
+    if (err instanceof AttachmentContentError) {
+      request.log.error({ attachment_id: id, code: err.code, request_id: request.requestId }, 'serve_attachment: blob record cannot be read');
+      sendProblem(
+        reply,
+        problem({ type: ERROR_TYPES.internal, title: 'Attachment unavailable', status: 500, detail: `serve_attachment: ${err.message}`, requestId: request.requestId }),
+      );
+      return;
+    }
+    throw err; // BlobUnavailableError → 503 blob_unavailable (error handler)
+  }
+  let contentType = allowedMime(entityMime, entityKind) ?? 'application/octet-stream';
+  if (contentType.startsWith('text/') && !/;\s*charset=/i.test(contentType)) contentType = `${contentType}; charset=utf-8`;
+  const filename = typeof record['original_filename'] === 'string' && record['original_filename'].length > 0 ? record['original_filename'] : id;
+  reply.header('content-type', contentType);
+  reply.header('x-content-type-options', 'nosniff');
+  reply.header('content-disposition', `inline; filename="${sanitizeForContentDisposition(filename)}"`);
+  reply.header('cache-control', 'private, max-age=300, must-revalidate');
+  reply.header('etag', etag);
+  if (typeof record['size_bytes'] === 'number') reply.header('content-length', String(record['size_bytes']));
+  request.log.info(
+    { msg: 'serve_attachment', request_id: request.requestId, attachment_id: id, mime: contentType, storage: 'blob', duration_ms: Math.round(performance.now() - start) },
+    'serve_attachment',
+  );
+  return reply.send(stream);
 }
 
 function sanitizeForContentDisposition(name: string): string {

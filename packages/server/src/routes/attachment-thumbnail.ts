@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { readEntity } from '@ancestry-manager/core';
+import { readAttachmentBuffer, readEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
   isProblemDetails,
@@ -51,8 +51,10 @@ export function registerAttachmentThumbnailRoute(
 
       let kind: unknown;
       let localPath: unknown;
+      let record: Record<string, unknown> = {};
       try {
         const entity = await readEntity(ctx.dataRepoRoot, 'attachment', id);
+        record = entity.frontmatter as Record<string, unknown>;
         ({ kind, local_path: localPath } = entity.frontmatter as {
           kind?: unknown;
           local_path?: unknown;
@@ -85,7 +87,10 @@ export function registerAttachmentThumbnailRoute(
         );
         return;
       }
-      if (typeof localPath !== 'string' || localPath.length === 0) {
+      // Story 26.4 — a blob record: render from its bytes via the content accessor;
+      // the content hash is the cache version (blobs are immutable).
+      const isBlob = record['storage'] === 'blob' && typeof record['sha256'] === 'string';
+      if (!isBlob && (typeof localPath !== 'string' || localPath.length === 0)) {
         sendProblem(
           reply,
           problem({
@@ -99,13 +104,21 @@ export function registerAttachmentThumbnailRoute(
         return;
       }
 
-      const resolved = await executeAttachment(ctx, request.requestId, { path: localPath });
-      if (isProblemDetails(resolved)) {
-        sendProblem(reply, resolved);
-        return;
+      let source: { attachmentId: string; version: string; absolutePath?: string; read?: () => Promise<Buffer> };
+      if (isBlob) {
+        source = {
+          attachmentId: id,
+          version: String(record['sha256']),
+          read: () => readAttachmentBuffer({ dataRepoRoot: ctx.dataRepoRoot, blobStore: ctx.blobStore }, record, { maxBytes: 100 * 1024 * 1024 }),
+        };
+      } else {
+        const resolved = await executeAttachment(ctx, request.requestId, { path: String(localPath) });
+        if (isProblemDetails(resolved)) {
+          sendProblem(reply, resolved);
+          return;
+        }
+        source = { attachmentId: id, absolutePath: resolved.absolutePath, version: resolved.etag };
       }
-
-      const source = { attachmentId: id, absolutePath: resolved.absolutePath, version: resolved.etag };
       const etag = `"${cache.key(source)}"`;
       if (request.headers['if-none-match'] === etag) {
         reply.header('etag', etag);

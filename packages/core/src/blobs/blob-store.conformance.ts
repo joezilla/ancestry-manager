@@ -182,7 +182,11 @@ export function blobStoreConformance(target: ConformanceTarget): void {
       await store.putDerived(sha(a), 'thumb-256.png', Buffer.from('png'), 'image/png');
       // A failed put must not leave anything that list() reports.
       await store.put({ sha256: sha(a), size: 999 }, Readable.from([a])).catch(() => undefined);
-      const listed = (await collect(store.list())).sort((x, y) => (x.sha256 < y.sha256 ? -1 : 1));
+      const raw = await collect(store.list());
+      // Story 26.4 — each entry may carry when it was stored (ISO), used by GC's grace period.
+      for (const e of raw) if (e.modified !== undefined) expect(Number.isNaN(Date.parse(e.modified))).toBe(false);
+      expect(raw.every((e) => e.modified !== undefined)).toBe(true);
+      const listed = raw.map(({ sha256, size }) => ({ sha256, size })).sort((x, y) => (x.sha256 < y.sha256 ? -1 : 1));
       expect(listed).toEqual([{ sha256: sha(a), size: 10 }, { sha256: sha(b), size: 20 }].sort((x, y) => (x.sha256 < y.sha256 ? -1 : 1)));
     }));
 

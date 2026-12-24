@@ -61,8 +61,12 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 
-/** Story 13.6 — outcome of best-effort binary unlink for a rejected create_attachment. */
-export type BinaryUnlinkOutcome = true | false | 'missing';
+/**
+ * Story 13.6 — outcome of best-effort binary unlink for a rejected create_attachment.
+ * Story 26.4 — `'not_applicable'`: a blob upload. Rejecting never deletes a blob
+ * (another record may share it; GC removes unreferenced blobs, ADR-P1 d).
+ */
+export type BinaryUnlinkOutcome = true | false | 'missing' | 'not_applicable';
 
 /** Story 13.6 — server-augmented per-item shape with the optional `binary_unlinked` field. */
 export interface BulkRejectPerItemAugmented {
@@ -180,6 +184,8 @@ export async function executeBulkRejectStagedWrites(
   // Story 13.6 review P1: validate `local_path` matches the safe regex before
   // recording it. A staged frontmatter with a traversal segment is skipped
   // entirely — the path is too dangerous to unlink even with realpath defense.
+  // Story 26.4 — rejected blob uploads (reported as not_applicable, never unlinked).
+  const blobRejects = new Set<string>();
   const cleanupTargets = new Map<
     string,
     { batchId: string; localPath: string; proposedAttachmentId: string | null }
@@ -199,6 +205,11 @@ export async function executeBulkRejectStagedWrites(
         },
         'bulk_reject_prescan_failed',
       );
+      continue;
+    }
+    // Story 26.4 — blob uploads are never unlinked on reject.
+    if (fm.payload['storage'] === 'blob') {
+      blobRejects.add(stagedId);
       continue;
     }
     const localPath = fm.payload['local_path'];
@@ -263,6 +274,10 @@ export async function executeBulkRejectStagedWrites(
   const rejectedAttachmentIds: string[] = [];
   for (const item of augmentedPerItem) {
     if (item.status !== 'rejected') continue;
+    if (blobRejects.has(item.staged_request_id)) {
+      item.binary_unlinked = 'not_applicable';
+      continue;
+    }
     const target = cleanupTargets.get(item.staged_request_id);
     if (!target) continue;
     const absPath = path.resolve(realDataRoot, target.localPath);

@@ -73,6 +73,26 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - If you set `cache_dir`, it must not overlap the upload queue folder and must not be inside the data repo (outside its state folder); the server refuses to start otherwise.
 - Both folders are inside the state folder, which git ignores. Don't delete `blob-outbox/` while it holds files: those files exist only on this machine until they're uploaded.
 
+## Uploads with a store configured (from Story 26.4)
+
+- New uploads of every kind except text go to the blob store; nothing is written under `attachments/`. Text files (`.txt`, `.md`, `.srt`) stay in git.
+- Their records say `storage: blob` (schema version 2) and have no `local_path`; `GET /api/serve_attachment/<AT-id>` serves them.
+- Without a store configured, nothing changes: uploads are saved under `attachments/` exactly as before.
+- Until Story 26.4b, some web screens still open files by their git path, so new blob attachments don't show there yet. Use a store for testing only until then.
+
+## Audit and clean-up
+
+- `pnpm --filter @ancestry-manager/scripts blobs:audit --repo <data repo> [--verify] [--json]` changes nothing. It lists:
+  - **missing blobs**: records whose file isn't in the store (exit code 2);
+  - **unreferenced blobs**: stored files no record, open proposal or queued upload uses (for example an upload whose record was never saved);
+  - **size mismatches** (exit code 2);
+  - **shared blobs**: one file used by several records (stored once);
+  - with `--verify`, **damaged blobs** whose bytes no longer match (reads every file; slow).
+- `pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo>` lists unreferenced files older than 7 days (`--grace-days N` to change). It deletes nothing.
+- To delete them: stop the app server, then run it again with `--delete --yes`. Each file is checked again just before deletion; anything that gained a reference, or is too young, is skipped. The clean-up commits a report under `reports/maintenance/`.
+- AI agents can run the audit (`audit_blobs`, `find_unreferenced_attachments`) but can't delete anything.
+- Files kept in git (text files, and everything uploaded before a store was configured) are never touched by the clean-up.
+
 ## Developer tests (MinIO)
 
 The S3 driver is tested against a real MinIO server, never a mock:

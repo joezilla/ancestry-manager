@@ -45,6 +45,8 @@ export interface TreePersonOut {
   added?: string;
   /** Profile photo: data-repo-relative image path (served by /api/attachment). */
   portrait?: string;
+  /** Story 26.4 — the portrait's Attachment id (attachment-based portraits; the only handle for blob records, which have no path). */
+  portrait_attachment_id?: string;
 }
 export interface TreeUnionOut {
   id: string;
@@ -95,6 +97,8 @@ export interface DeriveLookups {
   currentYear: number;
   /** Person id -> resolved profile photo path, if any (see portraitCandidates). */
   portrait?: (personId: string) => string | undefined;
+  /** Story 26.4 — person id -> the portrait's Attachment id, when it comes from an Attachment. */
+  portraitAttachment?: (personId: string) => string | undefined;
 }
 
 const SAFE_BASENAME = /^[A-Za-z0-9._-]+\.[A-Za-z0-9]+$/;
@@ -369,6 +373,7 @@ export function toTreePerson(fm: PersonFm, lookups: DeriveLookups): TreePersonOu
     ...(deathPlace ? { deathPlace } : {}),
     ...(typeof fm.created === 'string' ? { added: fm.created } : {}),
     ...(lookups.portrait?.(fm.id) ? { portrait: lookups.portrait(fm.id)! } : {}),
+    ...(lookups.portraitAttachment?.(fm.id) ? { portrait_attachment_id: lookups.portraitAttachment(fm.id)! } : {}),
   };
 }
 

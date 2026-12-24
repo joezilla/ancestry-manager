@@ -44,6 +44,8 @@ import {
   newFrontmatterBase,
   type AttachmentKind,
   type TransactionContext,
+  readAttachmentBuffer,
+  withAttachmentFile,
 } from '@ancestry-manager/core';
 import { extractPdfText, ExtractError, type PdfExtractResult } from '../attachments/extract-pdf-text.js';
 import { extractAvMetadata, type AVMetadata } from '../attachments/extract-av-metadata.js';
@@ -105,7 +107,14 @@ export interface CreateAttachmentArgs {
   attachment_id: string;
   kind: AttachmentKind;
   mime: string;
-  local_path: string;
+  /**
+   * Story 26.4 — where the uploaded binary is: `blob` (the blob store, keyed
+   * by sha256; no local_path) or `git` (the file at local_path). Absent on
+   * proposals staged before 26.4, which are all git.
+   */
+  storage?: 'blob' | 'git';
+  /** git uploads only. */
+  local_path?: string;
   sha256: string;
   size_bytes: number;
   original_filename?: string;
@@ -127,6 +136,7 @@ const argsSchema: JsonSchemaFragment = {
     attachment_id: { type: 'string', pattern: AT_ID_PATTERN.source },
     kind: { type: 'string', enum: ['img', 'doc', 'audio', 'video', 'text', 'gedcom', 'bin'] },
     mime: { type: 'string', minLength: 1 },
+    storage: { type: 'string', enum: ['blob', 'git'], description: 'Story 26.4 — from upload_attachment: blob (no local_path) or git (with local_path). Defaults to blob when local_path is absent.' },
     local_path: { type: 'string', pattern: LOCAL_PATH_PATTERN.source },
     sha256: { type: 'string', pattern: SHA256_PATTERN.source },
     size_bytes: { type: 'integer', minimum: 1 },
@@ -140,7 +150,7 @@ const argsSchema: JsonSchemaFragment = {
     height_px: { type: 'integer', minimum: 1 },
     extracted_text_sha256: { type: 'string', pattern: SHA256_PATTERN.source },
   },
-  required: ['attachment_id', 'kind', 'mime', 'local_path', 'sha256', 'size_bytes'],
+  required: ['attachment_id', 'kind', 'mime', 'sha256', 'size_bytes'],
   additionalProperties: false,
 };
 
@@ -237,8 +247,52 @@ interface ApplyInputs {
   avFm: AVMetadata;
   outcome: ExtractionOutcome;
   extractionStart: number;
-  absPath: string;
-  fileStat: { size: number; mtimeMs: number; ino: number };
+  /** git uploads: the file identity checked before reusing a prepared result. Blob content is immutable (no identity needed). */
+  identity?: { absPath: string; fileStat: { size: number; mtimeMs: number; ino: number } };
+}
+
+/** Story 26.4 — the record fields the content accessor needs, from a payload. */
+function contentRecord(payload: CreateAttachmentPayload): Record<string, unknown> {
+  return {
+    id: payload.attachment_id,
+    storage: payload.storage ?? 'git',
+    ...(payload.local_path !== undefined ? { local_path: payload.local_path } : {}),
+    sha256: payload.sha256,
+    size_bytes: payload.size_bytes,
+    ...(payload.original_filename !== undefined ? { original_filename: payload.original_filename } : {}),
+  };
+}
+
+/**
+ * Story 26.4 — validate a blob upload at propose time: a store is configured
+ * and holds the blob, complete and of the declared size. (No re-hash: the
+ * store verified the bytes against sha256 on put.)
+ */
+async function validateBlobUpload(
+  args: CreateAttachmentArgs,
+  ectx: { ctx: ServerContext; requestId: string; provenance: { kind: 'agent'; model: string; version: string; prompt_template_id: string } },
+): Promise<ProblemDetails | null> {
+  const store = ectx.ctx.blobStore;
+  if (!store) {
+    return validationProblem(ectx.requestId, 'create_attachment: this attachment is a blob upload, but no blob store is configured on this server');
+  }
+  const found = await store.stat(args.sha256);
+  if (!found || found.size !== args.size_bytes) {
+    ectx.ctx.logger.warn(
+      { request_id: ectx.requestId, attachment_id: args.attachment_id, provenance: provenanceLogString(ectx.provenance), found_size: found?.size ?? null },
+      'create_attachment_validate_failed: blob_not_found',
+    );
+    return problem({
+      type: ERROR_TYPES.validation,
+      title: 'Attachment binary not found',
+      status: 400,
+      detail: found
+        ? `create_attachment: the blob store holds ${found.size} bytes for this sha256, but size_bytes=${args.size_bytes} was declared`
+        : 'create_attachment: upload not found in the blob store. Did upload_attachment succeed?',
+      requestId: ectx.requestId,
+    });
+  }
+  return null;
 }
 
 /**
@@ -251,16 +305,29 @@ interface ApplyInputs {
  * provably unchanged (same inode, size and mtime); otherwise it recomputes.
  */
 async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<ApplyInputs> {
+    // Story 26.4 — how this attachment's bytes are reached: a checked repo file
+    // (git) or the blob store through the content accessor (blob).
+    let withFile: <T>(fn: (filePath: string) => Promise<T>) => Promise<T>;
+    let pdfSource: () => Promise<string | Buffer>;
+    let identity: ApplyInputs['identity'];
+    let dataRoot = path.resolve(ctx.dataRepoRoot);
+    if (payload.storage === 'blob') {
+      const record = contentRecord(payload);
+      withFile = (fn) => withAttachmentFile(ctx, record, fn);
+      pdfSource = () => readAttachmentBuffer(ctx, record, { maxBytes: 10 * 1024 * 1024 });
+    } else {
+    const localPath = payload.local_path;
+    if (localPath === undefined) throw new Error('create_attachment.apply: a git attachment payload has no local_path');
     // Story 13.4 review D1/P13: re-verify SHA-256 at apply time. Closes the
     // propose→approve TOCTOU window — the file on disk may have been
     // replaced, truncated, or symlink-redirected during the (potentially
     // long) review-queue dwell. Throwing here causes withTransaction to
     // roll back the canonical-store commit + SQLite update; the staged
     // write remains in `proposed` so the curator can re-evaluate.
-    const dataRoot = await realpath(ctx.dataRepoRoot).catch(() =>
+    dataRoot = await realpath(ctx.dataRepoRoot).catch(() =>
       path.resolve(ctx.dataRepoRoot),
     );
-    const absPath = path.resolve(dataRoot, payload.local_path);
+    const absPath = path.resolve(dataRoot, localPath);
     // Defense-in-depth: a symlink swap during the review window must not
     // hash an arbitrary external file. Reject any symlink at apply time
     // (validateAsync already rejected at propose time; this is the second
@@ -268,15 +335,19 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     const linkStat = await lstat(absPath);
     if (linkStat.isSymbolicLink()) {
       throw new Error(
-        `create_attachment.apply: local_path '${payload.local_path}' became a symlink between propose and approve; refusing to commit`,
+        `create_attachment.apply: local_path '${localPath}' became a symlink between propose and approve; refusing to commit`,
       );
     }
     const st = await stat(absPath);
     const actualSha = await computeFileSha256(absPath);
     if (actualSha !== payload.sha256) {
       throw new Error(
-        `create_attachment.apply: SHA-256 mismatch — file at '${payload.local_path}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
+        `create_attachment.apply: SHA-256 mismatch — file at '${localPath}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
       );
+    }
+    withFile = (fn) => fn(absPath);
+    pdfSource = async () => absPath;
+    identity = { absPath, fileStat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino } };
     }
 
     // Story 14.4 — Optional audio/video metadata extraction via ffprobe.
@@ -294,7 +365,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       // the SHA re-verify above proves the path actually points at the
       // legitimate binary, but defense-in-depth says assert containment
       // explicitly. Reject if the resolved path escapes `dataRoot`.
-      if (absPath !== dataRoot && !absPath.startsWith(dataRoot + path.sep)) {
+      if (identity && identity.absPath !== dataRoot && !identity.absPath.startsWith(dataRoot + path.sep)) {
         ctx.logger.warn(
           {
             attachment_id: payload.attachment_id,
@@ -306,7 +377,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       } else {
         const ffprobeStart = performance.now();
         try {
-          avFm = await extractAvMetadata(absPath, { timeoutMs: 30_000 });
+          avFm = await withFile((p) => extractAvMetadata(p, { timeoutMs: 30_000 }));
           // Review patch P7 (M4) — cover-art width/height pollution. MP3s
           // with embedded cover art expose a video stream `streams[0]`
           // with real JPEG dimensions; the entity would get spurious
@@ -374,7 +445,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
         outcome = { status: 'pending', enqueue: true };
       } else {
         try {
-          const result = await extractPdfText(absPath, {
+          const result = await extractPdfText(await pdfSource(), {
             timeoutMs: 30_000,
             maxPages: MAX_PAGES_SYNC_AND_QUEUE,
           });
@@ -403,14 +474,13 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     avFm,
     outcome,
     extractionStart,
-    absPath,
-    fileStat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino },
+    ...(identity ? { identity } : {}),
   };
 }
 
 const PREPARED_TTL_MS = 15 * 60_000;
 const prepared = new Map<string, { inputs: ApplyInputs; expires: number }>();
-const preparedKey = (p: CreateAttachmentPayload): string => `${p.attachment_id}:${p.sha256}:${p.local_path}`;
+const preparedKey = (p: CreateAttachmentPayload): string => `${p.attachment_id}:${p.sha256}:${p.storage ?? 'git'}:${p.local_path ?? ''}`;
 
 /** Take a prepared result if it still matches the file on disk (cheap stat checks). */
 async function takePreparedInputs(payload: CreateAttachmentPayload): Promise<ApplyInputs | undefined> {
@@ -419,10 +489,13 @@ async function takePreparedInputs(payload: CreateAttachmentPayload): Promise<App
   if (!entry) return undefined;
   prepared.delete(key);
   if (entry.expires < Date.now()) return undefined;
+  // Story 26.4 — blob content is immutable (keyed by sha256): nothing can have changed.
+  const identity = entry.inputs.identity;
+  if (!identity) return entry.inputs;
   try {
-    const link = await lstat(entry.inputs.absPath);
+    const link = await lstat(identity.absPath);
     if (link.isSymbolicLink()) return undefined;
-    const { size, mtimeMs, ino } = entry.inputs.fileStat;
+    const { size, mtimeMs, ino } = identity.fileStat;
     if (link.size !== size || link.mtimeMs !== mtimeMs || link.ino !== ino) return undefined;
   } catch {
     return undefined;
@@ -490,14 +563,24 @@ export const createAttachmentOperation: OperationDefinition<
     }
     // Story 13.4 review P6: canonicalize mime before storage.
     const canonicalMime = canonicalizeMime(v.mime);
-    // Required: local_path
+    // Story 26.4 — storage: blob (no local_path) or git (local_path required).
+    if (v.storage !== undefined && v.storage !== 'blob' && v.storage !== 'git') {
+      return validationProblem(requestId, "create_attachment: storage must be 'blob' or 'git' (as returned by upload_attachment)");
+    }
+    const storage: 'blob' | 'git' = v.storage === 'blob' || v.storage === 'git' ? v.storage : v.local_path === undefined ? 'blob' : 'git';
+    if (storage === 'blob' && v.local_path !== undefined) {
+      return validationProblem(requestId, 'create_attachment: a blob attachment has no local_path (pass what upload_attachment returned)');
+    }
+    let local_path: string | undefined;
+    if (storage === 'git') {
+    // Required for git: local_path
     if (typeof v.local_path !== 'string' || !LOCAL_PATH_PATTERN.test(v.local_path)) {
       return validationProblem(
         requestId,
         "create_attachment: local_path must match 'attachments/<kind>/<basename>.<ext>' with kind in {img,doc,audio,video,text,gedcom,bin}",
       );
     }
-    const local_path = v.local_path;
+    local_path = v.local_path;
     // local_path's directory segment must match the declared kind.
     const expectedDirPrefix = `attachments/${kind}/`;
     if (!local_path.startsWith(expectedDirPrefix)) {
@@ -521,6 +604,7 @@ export const createAttachmentOperation: OperationDefinition<
         requestId,
         `create_attachment: local_path extension '${ext}' is not in the allowlist for kind '${kind}' (KIND_RULES.${kind}.exts)`,
       );
+    }
     }
     // Required: sha256
     if (typeof v.sha256 !== 'string' || !SHA256_PATTERN.test(v.sha256)) {
@@ -554,7 +638,8 @@ export const createAttachmentOperation: OperationDefinition<
       attachment_id: v.attachment_id,
       kind,
       mime: canonicalMime,
-      local_path,
+      storage,
+      ...(local_path !== undefined ? { local_path } : {}),
       sha256: v.sha256,
       size_bytes: v.size_bytes,
     };
@@ -698,6 +783,14 @@ export const createAttachmentOperation: OperationDefinition<
       });
     }
 
+    // Story 26.4 — a blob upload: the store must have it, complete and of the
+    // declared size. The store verified the bytes against sha256 on put, so
+    // there is nothing to re-hash.
+    if (args.storage === 'blob') return validateBlobUpload(args, ectx);
+    if (args.local_path === undefined) {
+      return validationProblem(ectx.requestId, 'create_attachment: a git attachment needs local_path');
+    }
+
     // Story 13.4 review P1: resolve realpath on BOTH the data root and the
     // target path so symlinked subtrees (or a symlinked data_repo_root)
     // can't bypass the lexical containment check. Then use lstat to detect
@@ -837,7 +930,8 @@ export const createAttachmentOperation: OperationDefinition<
       attachment_id: args.attachment_id,
       kind: args.kind,
       mime: args.mime,
-      local_path: args.local_path,
+      ...(args.storage !== undefined ? { storage: args.storage } : {}),
+      ...(args.local_path !== undefined ? { local_path: args.local_path } : {}),
       sha256: args.sha256,
       size_bytes: args.size_bytes,
       ...(args.original_filename !== undefined
@@ -884,10 +978,14 @@ export const createAttachmentOperation: OperationDefinition<
     const { avFm, outcome, extractionStart } =
       (await takePreparedInputs(payload)) ?? (await computeApplyInputs(payload, ctx));
 
+    // Story 26.4 — record v2 for blob uploads, and for git uploads once a store
+    // is configured (text stays in git); without a store, v1 exactly as before.
+    const isBlob = payload.storage === 'blob';
+    const v2 = isBlob || ctx.blobStore !== undefined;
     const fm = newFrontmatterBase({
       id: payload.attachment_id,
       type: 'attachment',
-      schemaVersion: 1,
+      schemaVersion: v2 ? 2 : 1,
       now: ctx.now(),
       by: payload.created_by,
     });
@@ -908,7 +1006,7 @@ export const createAttachmentOperation: OperationDefinition<
         ...fm,
         kind: payload.kind,
         mime: payload.mime,
-        local_path: payload.local_path,
+        ...(isBlob ? { storage: 'blob' } : { ...(v2 ? { storage: 'git' } : {}), local_path: payload.local_path }),
         sha256: payload.sha256,
         size_bytes: payload.size_bytes,
         ...(payload.original_filename !== undefined

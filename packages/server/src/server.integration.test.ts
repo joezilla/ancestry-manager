@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 50 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions)', async () => {
+  it('lists exactly the 52 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -115,6 +115,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'attach_portrait_to_person', // Story 12.4
         'add_todo', // Story 22.1
         'attach_to_entity',
+        'audit_blobs', // Story 26.4 — read-only (no delete over MCP)
         'bulk_approve_staged_writes', // Story 20.3
         'bulk_reject_staged_writes', // Story 20.3
         'create_album', // Epic 24
@@ -130,6 +131,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'end_batch', // Story 7.1 — lifecycle (write, requires _provenance)
         'export_gedcom_7', // Story 7.7 — direct-execute export, no _provenance
         'find_photos', // Epic 24
+        'find_unreferenced_attachments', // Story 26.4 — read-only
         'get_album', // Epic 24
         'get_attachment_translation',
         'get_entity',
@@ -248,8 +250,9 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // (Story 12.4 added 5 Person-editing ops; Story 13.3-13.7 added
     // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
     // 21.6 update_person_attachments; 21.7 delete_conclusion; 22.1 to-dos;
-    // 23 get_tree_quality; 24 albums and photos).
-    expect(mcpTools.tools).toHaveLength(50);
+    // 23 get_tree_quality; 24 albums and photos; 26.4 audit_blobs and
+    // find_unreferenced_attachments).
+    expect(mcpTools.tools).toHaveLength(52);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

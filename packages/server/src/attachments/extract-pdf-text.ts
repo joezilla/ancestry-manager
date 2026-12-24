@@ -83,7 +83,8 @@ const DEFAULT_MAX_BYTES = 100 * 1024 * 1024; // 100 MiB
  *         TOO_MANY_PAGES, UNKNOWN}
  */
 export async function extractPdfText(
-  absPath: string,
+  /** A file path, or (Story 26.4) the bytes themselves, e.g. from `readAttachmentBuffer`. */
+  source: string | Buffer,
   opts: ExtractPdfTextOptions = {},
 ): Promise<PdfExtractResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -94,18 +95,18 @@ export async function extractPdfText(
   // a Buffer. Guards the queue path, which has no upstream size gate beyond
   // the upload route's NFR15a hard_max (100 MiB for doc kind matches the
   // default here).
-  const fileStat = await stat(absPath);
-  if (fileStat.size > maxBytes) {
+  const size = typeof source === 'string' ? (await stat(source)).size : source.length;
+  if (size > maxBytes) {
     throw new ExtractError(
       'TOO_MANY_PAGES', // re-use the closest existing code
-      `file size ${fileStat.size} bytes exceeds extractPdfText cap of ${maxBytes} bytes`,
+      `file size ${size} bytes exceeds extractPdfText cap of ${maxBytes} bytes`,
     );
   }
 
   // Read the buffer first — file I/O errors propagate as Node errno, not
   // our ExtractError category (caller handles file-read failures separately
   // via the existing stat/sha-verify in create_attachment.apply).
-  const fileBuffer = await readFile(absPath);
+  const fileBuffer = typeof source === 'string' ? await readFile(source) : source;
   // unpdf at v1.6.2 rejects Node `Buffer` instances with a strict-type check
   // ("Please provide binary data as `Uint8Array`, rather than `Buffer`"). The
   // copyless conversion below produces a plain Uint8Array view over the same

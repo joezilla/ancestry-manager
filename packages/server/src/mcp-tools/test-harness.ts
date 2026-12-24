@@ -9,6 +9,7 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
+  type BlobStore,
 } from '@ancestry-manager/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -35,7 +36,8 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-export async function makeHarness(): Promise<Harness> {
+/** Story 26.4 — `blobStore` gives the ctx a blob store (uploads then go to it). */
+export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise<Harness> {
   const dataRepoRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-epic20-'));
   await initializeDataRepo(dataRepoRoot);
   await gitInit(dataRepoRoot);
@@ -52,6 +54,7 @@ export async function makeHarness(): Promise<Harness> {
     logger: pino({ level: 'silent' }),
     identity: { name: 'Test User', email: 'test@example.com' },
     port: 0,
+    ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
     now: () => {
       n += 1;
       return `2026-12-19T12:00:${String(Math.floor(n / 1000)).padStart(2, '0')}.${String(n % 1000).padStart(3, '0')}Z`;

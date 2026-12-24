@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { isRepoBusyError, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
+import { isRepoBusyError, readAttachmentBuffer, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
@@ -97,11 +97,16 @@ export class ExtractionQueue {
     const start = performance.now();
     // Read entity to get local_path. If the entity is gone (deleted between
     // enqueue and processing), log warn and skip — not fatal.
-    let absPath: string;
+    let absPath: string | Buffer;
     let pageCountHint: number | undefined;
     try {
       const entity = await readEntity(this.ctx.dataRepoRoot, 'attachment', attachment_id);
       const fm = entity.frontmatter as Record<string, unknown>;
+      // Story 26.4 — a blob record: extract from its bytes via the content accessor.
+      if (fm.storage === 'blob') {
+        absPath = await readAttachmentBuffer({ dataRepoRoot: this.ctx.dataRepoRoot, blobStore: this.ctx.blobStore }, fm, { maxBytes: 100 * 1024 * 1024 });
+        pageCountHint = typeof fm.page_count === 'number' ? fm.page_count : undefined;
+      } else {
       const localPath = typeof fm.local_path === 'string' ? fm.local_path : undefined;
       if (localPath === undefined) {
         this.ctx.logger.warn(
@@ -132,6 +137,7 @@ export class ExtractionQueue {
       }
       absPath = resolvedReal;
       pageCountHint = typeof fm.page_count === 'number' ? fm.page_count : undefined;
+      }
     } catch (err) {
       this.ctx.logger.warn(
         { err, attachment_id },

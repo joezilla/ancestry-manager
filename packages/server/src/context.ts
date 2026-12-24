@@ -228,6 +228,15 @@ export async function buildServerContext(
     releaseLock,
   };
 
+  // Story 26.4 — remove attachment temp files a crash left behind (upload spools, accessor copies).
+  try {
+    const { sweepAttachmentTemp } = await import('@ancestry-manager/core');
+    const removed = await sweepAttachmentTemp(dataRepoRoot);
+    if (removed > 0) logger.info({ removed }, 'removed stale attachment temp files');
+  } catch (err) {
+    logger.warn({ err }, 'attachment temp sweep failed; continuing');
+  }
+
   // Story 26.3 — open the configured blob store (S3 behind the cache + outbox).
   // The drainer is started by index.ts once the server listens.
   try {

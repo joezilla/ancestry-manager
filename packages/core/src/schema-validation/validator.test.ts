@@ -380,6 +380,29 @@ describe('SchemaValidator', () => {
       };
     }
 
+    it('Story 26.4 — record v2: storage blob (no local_path) and storage git (with local_path); v1 still needs local_path', () => {
+      const v1 = validAttachmentFor('img', 'image/jpeg', 'AT-01HX-photo.jpg');
+      expect(validator.validate('attachment', v1).ok).toBe(true);
+      const { local_path: _lp, ...v1NoPath } = v1;
+      void _lp;
+      expect(validator.validate('attachment', v1NoPath).ok).toBe(false);
+
+      const blob = { ...v1NoPath, schema_version: 2, storage: 'blob' };
+      expect(validator.validate('attachment', blob).ok).toBe(true);
+      expect(validator.validate('attachment', { ...blob, local_path: 'attachments/img/x.jpg' }).ok).toBe(false);
+
+      const git = { ...validAttachmentFor('text', 'text/plain', 'AT-01HX-notes.txt'), schema_version: 2, storage: 'git' };
+      expect(validator.validate('attachment', git).ok).toBe(true);
+      const { local_path: _gp, ...gitNoPath } = git;
+      void _gp;
+      expect(validator.validate('attachment', gitNoPath).ok).toBe(false);
+
+      const { storage: _s, ...v2NoStorage } = blob;
+      void _s;
+      expect(validator.validate('attachment', v2NoStorage).ok).toBe(false);
+      expect(validator.validate('attachment', { ...blob, storage: 'cloud' }).ok).toBe(false);
+    });
+
     it('accepts a valid img attachment', () => {
       const result = validator.validate(
         'attachment',

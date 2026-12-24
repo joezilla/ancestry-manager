@@ -1,4 +1,5 @@
 import {
+  BlobUnavailableError,
   flushBatchCommits,
   getBatch,
   getStagedWriteRow,
@@ -16,6 +17,7 @@ import {
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
+  blobUnavailableProblem,
   ERROR_TYPES,
   isProblemDetails,
   problem,
@@ -114,6 +116,11 @@ export async function stageOperation(
       const asyncProblem = await op.validateAsync(parsed, ectx);
       if (asyncProblem !== null) return asyncProblem;
     } catch (err) {
+      // Story 26.4 — the blob store being unreachable is retryable (503), not a validation failure.
+      if (err instanceof BlobUnavailableError) {
+        ctx.logger.warn({ operation: op.name, request_id: requestId, err: err.message }, 'validateAsync: blob store unavailable');
+        return blobUnavailableProblem(requestId, err.message);
+      }
       // Story 13.4 review P8: log the raw error for forensics but do NOT
       // leak the stderr-style message to the client. The op-level mapFsError
       // helper already converts common errno codes to 4xx; anything reaching

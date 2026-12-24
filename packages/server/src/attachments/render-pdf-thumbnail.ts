@@ -50,18 +50,19 @@ const DEFAULT_MAX_BYTES = 100 * 1024 * 1024;
  * @throws ThumbnailError
  */
 export async function renderPdfThumbnail(
-  absPath: string,
+  /** A file path, or (Story 26.4) the bytes themselves. */
+  source: string | Buffer,
   opts: RenderPdfThumbnailOptions = {},
 ): Promise<Buffer> {
   const width = opts.width ?? DEFAULT_THUMBNAIL_WIDTH;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  const st = await stat(absPath);
-  if (st.size > maxBytes) {
-    throw new ThumbnailError('TOO_LARGE', `file size ${st.size} exceeds cap of ${maxBytes} bytes`);
+  const size = typeof source === 'string' ? (await stat(source)).size : source.length;
+  if (size > maxBytes) {
+    throw new ThumbnailError('TOO_LARGE', `file size ${size} exceeds cap of ${maxBytes} bytes`);
   }
-  const fileBuffer = await readFile(absPath);
+  const fileBuffer = typeof source === 'string' ? await readFile(source) : source;
   // unpdf rejects Node Buffers; hand it a plain Uint8Array view.
   const data = new Uint8Array(fileBuffer.buffer, fileBuffer.byteOffset, fileBuffer.byteLength);
   const { renderPageAsImage } = await import('unpdf');
@@ -95,7 +96,10 @@ export async function renderPdfThumbnail(
 
 export interface ThumbnailSource {
   attachmentId: string;
-  absolutePath: string;
+  /** The PDF on disk (git records). */
+  absolutePath?: string;
+  /** Story 26.4 — or a reader for its bytes (blob records, via the content accessor). */
+  read?: () => Promise<Buffer>;
   /** Changes whenever the source file changes, e.g. the serve route's `mtime-size` ETag. */
   version: string;
 }
@@ -145,7 +149,9 @@ export class PdfThumbnailCache {
 
     let png: Buffer;
     try {
-      png = await this.render(src.absolutePath, { width: this.width });
+      const input = src.read ? await src.read() : src.absolutePath;
+      if (input === undefined) throw new ThumbnailError('UNKNOWN', 'thumbnail source has neither a path nor a reader');
+      png = await this.render(input, { width: this.width });
     } catch (err) {
       // Only remember failures that are about the PDF itself; a timeout may
       // just mean the machine was busy.

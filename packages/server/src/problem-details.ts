@@ -29,7 +29,33 @@ export const ERROR_TYPES = {
   busy: 'https://ancestry-manager.dev/errors/busy',
   /** Story 26.3 — the blob store (R2) is unreachable and the blob isn't cached. */
   blob_unavailable: 'https://ancestry-manager.dev/errors/blob-unavailable',
+  /** Story 26.4 — the record exists but the blob store lacks its blob. */
+  blob_missing: 'https://ancestry-manager.dev/errors/blob-missing',
+  /** Story 26.4 — a blob's bytes don't match the record's sha256. */
+  blob_integrity: 'https://ancestry-manager.dev/errors/blob-integrity',
 } as const;
+
+/** Story 26.4 — 500: the attachment's record exists, but its blob is not in the store. */
+export function blobMissingProblem(requestId: string, attachmentId?: string): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.blob_missing,
+    title: 'Attachment file missing',
+    status: 500,
+    detail: `${attachmentId ? `${attachmentId}: ` : ''}the record exists, but its file is not in the blob store. Run blobs:audit to list affected records.`,
+    requestId,
+  });
+}
+
+/** Story 26.4 — 500: a stored blob's bytes don't match its sha256. */
+export function blobIntegrityProblem(requestId: string, detail: string): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.blob_integrity,
+    title: 'Attachment file damaged',
+    status: 500,
+    detail: `${detail}. Run blobs:audit --verify.`,
+    requestId,
+  });
+}
 
 /** Story 26.3 — seconds a client should wait before retrying while the blob store is unreachable. */
 export const BLOB_RETRY_AFTER_SECONDS = 30;

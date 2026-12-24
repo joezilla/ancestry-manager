@@ -6,6 +6,11 @@ export interface BlobRef {
   size: number;
 }
 
+/** Story 26.4 — a listed blob, with when it was stored (ISO; drives GC's grace period). */
+export interface BlobListing extends BlobRef {
+  modified?: string | undefined;
+}
+
 /**
  * Story 26.8 — the blob section of an export. Epic 26's BlobStore drivers
  * (26.2) implement these; until then exports carry no blobs (binaries are
@@ -56,8 +61,8 @@ export interface BlobStore extends BlobSource, BlobSink {
   put(ref: BlobRef, data: Readable, opts?: { contentType?: string }): Promise<'stored' | 'existed'>;
   /** BlobSink.write = put({ sha256, size }, data). */
   write(sha256: string, size: number, data: Readable): Promise<void>;
-  /** Every stored source blob (never derived blobs or temporary files). */
-  list(): AsyncIterable<BlobRef>;
+  /** Every stored source blob (never derived blobs or temporary files), with its store time when known. */
+  list(): AsyncIterable<BlobListing>;
   /** GC only (behind the human-gated delete). Removes the blob and its derived files. Idempotent. */
   delete(sha256: string): Promise<void>;
   /** A time-limited GET URL (S3); null for the local driver. */

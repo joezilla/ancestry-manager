@@ -1,0 +1,173 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import FormData from 'form-data';
+import { BlobIntegrityError, BlobUnavailableError, createLocalBlobStore, readEntity, type BlobStore } from '@ancestry-manager/core';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../app.js';
+import { buildDefaultRegistry } from '../operations/index.js';
+import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
+import { ERROR_TYPES } from '../problem-details.js';
+import { buildMinimalPdf } from '../attachments/test-pdf-fixture.js';
+
+/**
+ * Story 26.4 — attachments in the blob store, end to end on a real temp repo
+ * and a real local-driver store: upload (HTTP and MCP) → create_attachment →
+ * approve → serve / thumbnail; reject never deletes a blob; text stays in git.
+ */
+
+const PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082',
+  'hex',
+);
+const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+
+describe('attachments in the blob store (Story 26.4)', () => {
+  let h: Harness;
+  let app: FastifyInstance;
+  let blobDir: string;
+  let store: BlobStore;
+
+  beforeEach(async () => {
+    blobDir = await mkdtemp(path.join(tmpdir(), 'ancestry-blobatt-'));
+    store = await createLocalBlobStore({ dir: blobDir });
+    h = await makeHarness({ blobStore: store });
+    app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
+  });
+  afterEach(async () => {
+    await app.close();
+    await h.close();
+    await rm(blobDir, { recursive: true, force: true });
+  });
+
+  const files = async (rel: string): Promise<string[]> => readdir(path.join(h.ctx.dataRepoRoot, rel)).catch(() => []);
+
+  async function approve(r: { ok: boolean; body: Record<string, unknown> }) {
+    expect(r.ok, JSON.stringify(r.body)).toBe(true);
+    const res = await h.call('approve_staged_write', { staged_request_id: r.body.request_id, human_reasoning: 'ok' });
+    expect(res.ok, JSON.stringify(res.body)).toBe(true);
+  }
+
+  it('HTTP upload goes to the store: no file under attachments/, no temp file left, storage blob in the response', async () => {
+    const form = new FormData();
+    form.append('file', PNG, { filename: 'scan.png', contentType: 'image/png' });
+    const res = await app.inject({ method: 'POST', url: '/api/upload_attachment', payload: form.getBuffer(), headers: form.getHeaders() });
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ storage: 'blob', sha256: sha(PNG), size_bytes: PNG.length, kind: 'img' });
+    expect(body.local_path).toBeUndefined();
+    expect(body.image_local_path).toBeUndefined();
+    expect(await store.has(sha(PNG))).toBe(true);
+    expect(await files('attachments/img')).toEqual([]);
+    expect(await files('.ancestry-manager-state/upload-tmp')).toEqual([]);
+  });
+
+  it('text uploads stay in git even with a store (owner decision)', async () => {
+    const text = Buffer.from('Transcript of a synthetic letter.\n');
+    const up = await h.call('upload_attachment', { filename: 'letter.txt', content_base64: text.toString('base64'), mime: 'text/plain' });
+    expect(up.ok, JSON.stringify(up.body)).toBe(true);
+    expect(up.body).toMatchObject({ storage: 'git', kind: 'text' });
+    expect(typeof up.body.local_path).toBe('string');
+    expect(await store.has(sha(text))).toBe(false);
+    const { attachment_id, kind, mime, local_path, sha256, size_bytes } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, storage: 'git', local_path, sha256, size_bytes, _provenance: PROV }));
+    const fm = (await readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).frontmatter;
+    expect(fm).toMatchObject({ schema_version: 2, storage: 'git', local_path });
+  });
+
+  it('MCP upload → create_attachment → approve writes a v2 blob record that serve_attachment streams (ETag = sha256, 304 on match)', async () => {
+    const up = await h.call('upload_attachment', { filename: 'portrait.png', content_base64: PNG.toString('base64') });
+    expect(up.body.storage).toBe('blob');
+    const { attachment_id, kind, mime, sha256, size_bytes, original_filename } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, original_filename, _provenance: PROV }));
+    const fm = (await readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).frontmatter as Record<string, unknown>;
+    expect(fm).toMatchObject({ schema_version: 2, storage: 'blob', sha256: sha(PNG), size_bytes: PNG.length });
+    expect(fm.local_path).toBeUndefined();
+
+    const served = await app.inject({ method: 'GET', url: `/api/serve_attachment/${String(attachment_id)}` });
+    expect(served.statusCode).toBe(200);
+    expect(served.rawPayload.equals(PNG)).toBe(true);
+    expect(served.headers['content-type']).toBe('image/png');
+    expect(served.headers['etag']).toBe(`"${sha(PNG)}"`);
+    expect(served.headers['x-content-type-options']).toBe('nosniff');
+    const again = await app.inject({ method: 'GET', url: `/api/serve_attachment/${String(attachment_id)}`, headers: { 'if-none-match': `"${sha(PNG)}"` } });
+    expect(again.statusCode).toBe(304);
+  });
+
+  it('create_attachment refuses a blob that is not in the store, or a blob with a local_path', async () => {
+    const missing = Buffer.from('never uploaded');
+    const r = await h.call('create_attachment', { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X', kind: 'img', mime: 'image/png', sha256: sha(missing), size_bytes: missing.length, _provenance: PROV });
+    expect(r.ok).toBe(false);
+    expect(String(r.body.detail)).toContain('not found in the blob store');
+    const r2 = await h.call('create_attachment', { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Y', kind: 'img', mime: 'image/png', storage: 'blob', local_path: 'attachments/img/x.png', sha256: sha(PNG), size_bytes: PNG.length, _provenance: PROV });
+    expect(r2.ok).toBe(false);
+    expect(String(r2.body.detail)).toContain('no local_path');
+  });
+
+  it('a blob PDF gets its text extracted and a thumbnail rendered from the store', async () => {
+    const pdf = buildMinimalPdf(['Synthetic parish register page']);
+    const up = await h.call('upload_attachment', { filename: 'register.pdf', content_base64: pdf.toString('base64'), mime: 'application/pdf' });
+    expect(up.body.storage).toBe('blob');
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV }));
+    const fm = (await readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).frontmatter as Record<string, unknown>;
+    expect(fm.extraction_status).toBe('succeeded');
+    const thumb = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${String(attachment_id)}` });
+    expect(thumb.statusCode, thumb.body).toBe(200);
+    expect(thumb.headers['content-type']).toContain('image/png');
+    expect(await files('.ancestry-manager-state/tmp')).toEqual([]);
+  });
+
+  it('bulk reject never deletes a blob (another record may share it)', async () => {
+    const up = await h.call('upload_attachment', { filename: 'reject-me.png', content_base64: PNG.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    const staged = await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/bulk_reject_staged_writes',
+      headers: { 'content-type': 'application/json' },
+      payload: { staged_request_ids: [staged.body.request_id], human_reasoning: 'not needed' },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const item = (r.json() as { per_item: Array<{ status: string; binary_unlinked?: unknown }> }).per_item[0];
+    expect(item).toMatchObject({ status: 'rejected', binary_unlinked: 'not_applicable' });
+    expect(await store.has(sha(PNG))).toBe(true);
+  });
+
+  it('a record whose blob vanished answers blob_missing (500), pointing at blobs:audit', async () => {
+    const up = await h.call('upload_attachment', { filename: 'gone.png', content_base64: PNG.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV }));
+    await store.delete(sha(PNG));
+    const served = await app.inject({ method: 'GET', url: `/api/serve_attachment/${String(attachment_id)}` });
+    expect(served.statusCode).toBe(500);
+    expect((served.json() as { type: string; detail: string }).type).toBe(ERROR_TYPES.blob_missing);
+    expect((served.json() as { detail: string }).detail).toContain('blobs:audit');
+  });
+
+  it('an unreachable store during create_attachment validation is blob_unavailable (503), not a 500', async () => {
+    const realStat = store.stat.bind(store);
+    store.stat = async () => {
+      throw new BlobUnavailableError('blob store head failed (TimeoutError)');
+    };
+    try {
+      const r = await h.call('create_attachment', { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Z', kind: 'img', mime: 'image/png', sha256: sha(PNG), size_bytes: PNG.length, _provenance: PROV });
+      expect(r.ok).toBe(false);
+      expect(r.body).toMatchObject({ type: ERROR_TYPES.blob_unavailable, status: 503 });
+    } finally {
+      store.stat = realStat;
+    }
+  });
+
+  it('a damaged blob read answers blob_integrity (500)', async () => {
+    app.get('/api/test-blob-integrity', async () => {
+      throw new BlobIntegrityError('blob abc: read back as def');
+    });
+    const res = await app.inject({ method: 'GET', url: '/api/test-blob-integrity' });
+    expect(res.statusCode).toBe(500);
+    expect((res.json() as { type: string }).type).toBe(ERROR_TYPES.blob_integrity);
+  });
+});

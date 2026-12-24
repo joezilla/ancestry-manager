@@ -33,6 +33,8 @@ export interface GalleryItem {
   attachment_id: string;
   kind: string;
   mime?: string;
+  /** Story 26.4 — where the binary lives; blob items have no local_path and are served by id. */
+  storage?: 'blob' | 'git';
   local_path?: string;
   original_filename?: string;
   size_bytes?: number;
@@ -66,6 +68,7 @@ export async function metaOf(ctx: ServerContext, id: string): Promise<AttMeta | 
     meta = {
       kind: s('kind') ?? 'bin',
       ...(s('mime') ? { mime: s('mime')! } : {}),
+      storage: fm['storage'] === 'blob' ? 'blob' : 'git',
       ...(s('local_path') ? { local_path: s('local_path')! } : {}),
       ...(s('original_filename') ? { original_filename: s('original_filename')! } : {}),
       ...(n('size_bytes') !== undefined ? { size_bytes: n('size_bytes')! } : {}),

@@ -141,6 +141,14 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 - **Write path:** `upload_attachment` validates while streaming (existing four layers), then `store.put()`, then returns `{ attachment_id, sha256, size_bytes, kind, mime, batch_id }`. `create_attachment` and its staged proposal carry `sha256` and `storage`; validation checks `store.has(sha256)` instead of the file's existence.
 - **Reject** no longer unlinks anything (ADR-P1 d).
 - **`blobs:audit`** (CLI and MCP `audit_blobs`, read-only) reports `{ missing_blobs[], unreferenced_blobs[], size_mismatches[], shared_blobs[] }`.
+- *As built (26.4):*
+  - the accessor also offers `readAttachmentBuffer(ctx, fm, { maxBytes })` (PDF text, thumbnails) and `withAttachmentFile(ctx, fm, fn)` (a verified temp copy for tools that need a path: ffprobe, exifr);
+  - `BlobStore.list()` entries carry `modified` (ISO), used by the GC grace period;
+  - `audit_blobs` takes `verify: true` to re-hash every stored blob (`corrupt_blobs`);
+  - open proposals are read from the staging files on disk, not the index;
+  - **deletion is not exposed over MCP** (owner decision): `blobs:gc --delete --yes` from the CLI (and the 26.4b screen), with the server stopped; it re-checks each blob and commits `reports/maintenance/<date>-blob-gc-<id>.md`;
+  - with **no store configured, uploads stay schema_version 1** exactly as before; v2 `storage: git` is written only when a store is configured (kind `text`);
+  - the web side (id-based URLs, inbox flow, upload badge, maintenance screen) is Story 26.4b.
 - **GC:** `find_unreferenced_attachments` becomes blob-aware, with the 7-day grace period. References = HEAD records ∪ open staged proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated.
 
 ## 5. Serving (26.5)

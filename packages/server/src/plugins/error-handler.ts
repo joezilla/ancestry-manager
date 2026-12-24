@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
-import { BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
+import { BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
 import {
   BLOB_RETRY_AFTER_SECONDS,
+  blobIntegrityProblem,
+  blobMissingProblem,
   blobUnavailableProblem,
   BUSY_RETRY_AFTER_SECONDS,
   busyProblem,
@@ -105,6 +107,17 @@ export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err
   if (err instanceof BlobUnavailableError) {
     request.log.warn({ err: err.message }, 'blob store unavailable');
     sendProblem(reply, blobUnavailableProblem(request.requestId ?? 'unknown', err.message));
+    return true;
+  }
+  // Story 26.4 — a record whose blob is missing or damaged: 500 with a pointer to blobs:audit.
+  if (err instanceof BlobNotFoundError) {
+    request.log.error({ err: err.message }, 'blob missing from the store');
+    sendProblem(reply, blobMissingProblem(request.requestId ?? 'unknown'));
+    return true;
+  }
+  if (err instanceof BlobIntegrityError) {
+    request.log.error({ err: err.message }, 'blob integrity failure');
+    sendProblem(reply, blobIntegrityProblem(request.requestId ?? 'unknown', err.message));
     return true;
   }
   if (!isRepoBusyError(err)) return false;

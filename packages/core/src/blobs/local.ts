@@ -196,7 +196,7 @@ export async function createLocalBlobStore(opts: LocalBlobStoreOptions): Promise
               if (isEnoent(err)) continue; // deleted meanwhile
               throw err;
             }
-            if (s.isFile()) yield { sha256: name, size: s.size };
+            if (s.isFile()) yield { sha256: name, size: s.size, modified: new Date(s.mtimeMs).toISOString() };
           }
         }
       }
