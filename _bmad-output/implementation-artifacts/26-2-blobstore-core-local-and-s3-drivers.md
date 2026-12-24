@@ -105,7 +105,12 @@ so that the next stories can move binaries out of git onto a store that never ke
 - **Stream, don't buffer gigabytes:** the hard caps go up to video sizes. Single puts below 64 MiB may buffer to a temp file for a known length and verification; never hold a whole large file in memory.
 - **The local driver's folder is outside the data repo;** reuse 26.8's `realpathDeep` / `isInside`, and don't write a second implementation.
 
-### Questions for the owner (asked at dev-story start)
+### Owner answers (2026-12-23)
+
+- **Dependencies approved:** the three AWS SDK v3 packages (runtime, core) and testcontainers (dev).
+- **MinIO:** the owner starts Docker Desktop, and the tests start a throwaway MinIO container.
+
+### Questions for the owner (as asked)
 
 1. **Approve the new dependencies** (AC 6): three AWS SDK v3 packages (runtime, core) and testcontainers (dev).
 2. **Docker for the MinIO tests:** Docker Desktop must be running while 26.2 is developed and whenever you want the S3 run of the suite. The alternative is installing the MinIO binary with Homebrew and pointing `ANCESTRY_TEST_MINIO_ENDPOINT` at it.
