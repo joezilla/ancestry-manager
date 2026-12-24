@@ -585,3 +585,11 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - `delete()` of a blob that was never uploaded throws while R2 is offline. GC (26.4) is human-gated and runs online; revisit if offline deletes are needed.
 - A `BlobUnavailableError` thrown inside an operation's `validateAsync` (`server/src/operations/execute.ts`) is swallowed into a 500. Map it when operations first read blobs (26.4).
 - An upload cut off by shutdown can leave multipart parts in R2. The R2 lifecycle rule (documented in 26.2) aborts them.
+
+## Deferred from: code review of 26-4-blob-write-path-dedup-and-orphan-gc (2026-12-24)
+
+- `serveBlob` has no Range support and sets Content-Length from the record, not the stored blob; a mid-stream integrity failure arrives after headers. Belongs to 26.5 (serving).
+- ffprobe on a blob video/audio copies the whole file to a temp folder first (GBs for long videos). Belongs to 26.5: read a header range instead.
+- Git-path containment checks exist twice (core `resolveGitAttachmentPath` and `routes/attachment.ts`). Merge when the path route moves to the accessor.
+- The `local_path` guard test is a literal per-file match; allowlisted files can add new readers, and direct `blobStore.get` calls for attachments are not checked.
+- A stale `server.lock` whose PID was reused by another process makes `blobs:gc` refuse (same rule as the server's own lock).

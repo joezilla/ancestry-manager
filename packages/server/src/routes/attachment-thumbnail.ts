@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { readAttachmentBuffer, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, readAttachmentBuffer, readEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
   isProblemDetails,
@@ -109,7 +109,13 @@ export function registerAttachmentThumbnailRoute(
         source = {
           attachmentId: id,
           version: String(record['sha256']),
-          read: () => readAttachmentBuffer({ dataRepoRoot: ctx.dataRepoRoot, blobStore: ctx.blobStore }, record, { maxBytes: 100 * 1024 * 1024 }),
+          // Same 100 MiB cap and TOO_LARGE answer as the git path; store
+          // outages and a missing store are not remembered as PDF failures.
+          read: () =>
+            readAttachmentBuffer({ dataRepoRoot: ctx.dataRepoRoot, blobStore: ctx.blobStore }, record, { maxBytes: 100 * 1024 * 1024 }).catch((err: unknown) => {
+              if (err instanceof AttachmentContentError && err.code === 'too_large') throw new ThumbnailError('TOO_LARGE', err.message);
+              throw err;
+            }),
         };
       } else {
         const resolved = await executeAttachment(ctx, request.requestId, { path: String(localPath) });

@@ -4,8 +4,10 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  BlobIntegrityError,
   BlobUnavailableError,
   KIND_RULES,
+  recordBlobUpload,
   UPLOAD_TMP_DIR,
   type AttachmentKind,
   type BlobStore,
@@ -19,6 +21,7 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
+  blobIntegrityProblem,
   blobUnavailableProblem,
   problem,
   validationProblem,
@@ -847,12 +850,18 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
     if (a.isTruncated()) return payloadTooLargeProblem(requestId);
     const bytesWritten = counter.total();
     if (bytesWritten > hardCap) return payloadTooLargeProblem(requestId, `upload_attachment: ${bytesWritten} bytes; ${kind} hard cap is ${hardCap} bytes`);
+    // Review fix: an empty file can never become a record (size_bytes ≥ 1); don't store an orphan.
+    if (bytesWritten === 0) return validationProblem(requestId, 'upload_attachment: the file is empty');
     const sha256 = hasher.finalize();
     const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
     try {
       await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
+      // Review fix: note the upload (deduplicated ones too), so GC treats the
+      // blob as recently used until its record comes, however old the blob is.
+      await recordBlobUpload(ctx.dataRepoRoot, sha256);
     } catch (err) {
       if (err instanceof BlobUnavailableError) return blobUnavailableProblem(requestId, err.message);
+      if (err instanceof BlobIntegrityError) return blobIntegrityProblem(requestId, `upload_attachment: ${err.message}`);
       a.log.error({ err: (err as Error).message, request_id: requestId }, 'upload_attachment: blob store put failed');
       return problem({ type: ERROR_TYPES.internal, title: 'Upload store failed', status: 500, detail: `upload_attachment: storing the file failed (${(err as Error).message})`, requestId });
     }

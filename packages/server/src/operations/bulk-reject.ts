@@ -207,8 +207,9 @@ export async function executeBulkRejectStagedWrites(
       );
       continue;
     }
-    // Story 26.4 — blob uploads are never unlinked on reject.
-    if (fm.payload['storage'] === 'blob') {
+    // Story 26.4 — blob uploads are never unlinked on reject (`storage: blob`,
+    // or no local_path at all: there is no repo file to unlink).
+    if (fm.payload['storage'] === 'blob' || fm.payload['local_path'] === undefined) {
       blobRejects.add(stagedId);
       continue;
     }

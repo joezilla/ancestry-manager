@@ -26,6 +26,7 @@ import {
   type ProvenanceEnvelope,
 } from '../provenance/validate.js';
 import {
+  attachmentContentProblem,
   blobIntegrityProblem,
   blobMissingProblem,
   blobUnavailableProblem,
@@ -58,7 +59,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
   name: string;
@@ -405,6 +406,10 @@ export function registerAllTools(
       if (err instanceof BlobIntegrityError) {
         ctx.logger.error({ tool: name, request_id: requestId, err: err.message }, 'blob integrity failure');
         return formatToolError(blobIntegrityProblem(requestId, err.message));
+      }
+      if (err instanceof AttachmentContentError) {
+        ctx.logger.error({ tool: name, request_id: requestId, code: err.code }, 'attachment content unavailable');
+        return formatToolError(attachmentContentProblem(requestId, err));
       }
       // Unhandled throw — surface as a 500 (not a 400 validation). The
       // dispatch path returns ProblemDetails for *expected* errors;

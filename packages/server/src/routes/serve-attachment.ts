@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AttachmentContentError, BlobNotFoundError, KIND_RULES, isAttachmentKind, openAttachment, readEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
+  attachmentContentProblem,
   blobMissingProblem,
   isProblemDetails,
   notFoundProblem,
@@ -253,10 +254,7 @@ async function serveBlob(
     }
     if (err instanceof AttachmentContentError) {
       request.log.error({ attachment_id: id, code: err.code, request_id: request.requestId }, 'serve_attachment: blob record cannot be read');
-      sendProblem(
-        reply,
-        problem({ type: ERROR_TYPES.internal, title: 'Attachment unavailable', status: 500, detail: `serve_attachment: ${err.message}`, requestId: request.requestId }),
-      );
+      sendProblem(reply, attachmentContentProblem(request.requestId, { code: err.code, message: `serve_attachment: ${err.message}` }));
       return;
     }
     throw err; // BlobUnavailableError → 503 blob_unavailable (error handler)

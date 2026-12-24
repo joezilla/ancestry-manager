@@ -62,14 +62,14 @@ export async function assertSafeImportTarget(
   return resolved;
 }
 
-export function say(message: string): void {
-  process.stderr.write(`[backup] ${message}\n`);
+export function say(message: string, label = 'backup'): void {
+  process.stderr.write(`[${label}] ${message}\n`);
 }
 
 /** Print a failure and set exit code 1 (any failure: usage, verification or unexpected). */
-export function fail(err: unknown, usage: string): void {
-  if (err instanceof UsageError) process.stderr.write(`[backup] ${err.message}\n${usage}\n`);
-  else if (err instanceof BackupError) process.stderr.write(`[backup] ${err.code}: ${err.message}\n`);
-  else process.stderr.write(`[backup] failed: ${(err as Error).stack ?? String(err)}\n`);
+export function fail(err: unknown, usage: string, label = 'backup'): void {
+  if (err instanceof UsageError) process.stderr.write(`[${label}] ${err.message}\n${usage}\n`);
+  else if (err instanceof BackupError) process.stderr.write(`[${label}] ${err.code}: ${err.message}\n`);
+  else process.stderr.write(`[${label}] failed: ${(err as Error).stack ?? String(err)}\n`);
   process.exitCode = 1;
 }

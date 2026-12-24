@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BlobIntegrityError,
   BlobUnavailableError,
   auditBlobs,
   blobKey,
@@ -132,7 +133,7 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(await store.has(sha(s.staged))).toBe(true);
     const reportText = await readFile(path.join(h.ctx.dataRepoRoot, result.report_path!), 'utf8');
     expect(reportText).toContain(sha(s.orphan));
-    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%s'])).toContain('deleted 1 unreferenced blobs');
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%s'])).toMatch(/^maintenance: deleted 1 unreferenced blobs, reclaimed [0-9.]+ MB\n?$/);
   });
 
   it('a blob deleted too early is refused (within the grace period)', async () => {
@@ -180,6 +181,116 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(tools).toEqual(expect.arrayContaining(['audit_blobs', 'find_unreferenced_attachments']));
     expect(tools.some((t) => /delete.*(blob|unreferenced)/.test(t))).toBe(false);
     expect((await h.call('audit_blobs', { bogus: 1 })).ok).toBe(false);
+    expect((await h.call('audit_blobs', { verify: true })).ok).toBe(false); // CLI only (reads the whole store)
+  });
+
+  const age = async (b: Buffer, days: number) => {
+    const t = new Date(Date.now() - days * DAY);
+    await utimes(path.join(blobDir, blobKey(sha(b))), t, t);
+  };
+
+  it('grace protects recent use: a blob whose record was deleted recently is kept, however old the blob', async () => {
+    const b = PNG(20);
+    const id = await record(b, 'recent.png');
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const now = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 1000 });
+    expect(now.deletable).toEqual([]);
+    expect(now.within_grace).toEqual([expect.objectContaining({ sha256: sha(b), recently_used: true })]);
+    // Once the deletion is older than the grace period, the blob may go.
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).toEqual([sha(b)]);
+  });
+
+  it('grace protects a deduplicated re-upload of an old blob (the window before create_attachment)', async () => {
+    const b = PNG(21);
+    await store.put({ sha256: sha(b), size: b.length }, Readable.from([b])); // an old orphan, stored long ago
+    await age(b, 30);
+    expect((await findUnreferencedBlobs(ctx())).deletable.map((x) => x.sha256)).toEqual([sha(b)]);
+    await upload(b, 'again.png'); // put → 'existed'; the stored time stays old
+    const found = await findUnreferencedBlobs(ctx());
+    expect(found.deletable).toEqual([]);
+    expect(found.within_grace).toEqual([expect.objectContaining({ sha256: sha(b), recently_used: true })]);
+  });
+
+  it('verify reports each unreadable blob and carries on; it reads past the read cache when the store offers that', async () => {
+    const good = PNG(30);
+    const bad = PNG(31);
+    for (const b of [good, bad]) await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
+    const uncached: string[] = [];
+    const wrapped: BlobStore & { getUncached: (s: string) => Promise<Readable> } = {
+      ...store,
+      driver: store.driver,
+      get: () => {
+        throw new Error('get must not be used when getUncached exists');
+      },
+      getUncached: async (s: string) => {
+        uncached.push(s);
+        if (s === sha(bad)) throw new BlobIntegrityError(`blob ${s}: read back wrong`);
+        return store.get(s);
+      },
+    };
+    const report = await auditBlobs({ dataRepoRoot: h.ctx.dataRepoRoot, blobStore: wrapped }, { verify: true });
+    expect(report.corrupt_blobs).toEqual([expect.objectContaining({ sha256: sha(bad), problem: 'unreadable' })]);
+    expect(uncached.sort()).toEqual([sha(good), sha(bad)].sort());
+  });
+
+  it('an unreadable staging folder fails the audit (naming it) instead of hiding its proposals', async () => {
+    await seed();
+    const staging = path.join(h.ctx.dataRepoRoot, 'staging');
+    await chmod(staging, 0o000);
+    try {
+      await expect(auditBlobs(ctx())).rejects.toThrow(/cannot list staging/);
+      await expect(deleteUnreferencedBlobs({ ...ctx(), validator: h.ctx.validator }, { sha256s: [], confirmed: true })).rejects.toThrow(/cannot list staging/);
+    } finally {
+      await chmod(staging, 0o755);
+    }
+  });
+
+  it('a record with a valid sha256 but an unusable size still protects its blob, and is reported', async () => {
+    const b = PNG(40);
+    const id = await record(b, 'badsize.png');
+    const file = path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`);
+    await writeFile(file, (await readFile(file, 'utf8')).replace(/^size_bytes: (\d+)$/m, 'size_bytes: "$1"'));
+    const report = await auditBlobs(ctx());
+    expect(report.unreferenced_blobs.map((x) => x.sha256)).not.toContain(sha(b));
+    expect(report.invalid_records).toEqual([{ attachment_id: id, problem: 'blob record without a valid size_bytes' }]);
+  });
+
+  it('a malformed record fails the audit and names the file', async () => {
+    const name = 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Q.md';
+    await writeFile(path.join(h.ctx.dataRepoRoot, 'attachment-records', name), '---\n: not yaml: [\n---\n');
+    await expect(auditBlobs(ctx())).rejects.toThrow(new RegExp(`cannot read attachment-records/${name}`));
+  });
+
+  it('deletion validates graceDays', async () => {
+    await expect(deleteUnreferencedBlobs({ ...ctx(), validator: h.ctx.validator }, { sha256s: [], confirmed: true, graceDays: -1 })).rejects.toThrow(RangeError);
+    await expect(deleteUnreferencedBlobs({ ...ctx(), validator: h.ctx.validator }, { sha256s: [], confirmed: true, graceDays: Number.NaN })).rejects.toThrow(RangeError);
+  });
+
+  it('a delete that fails part-way stops there and still commits a report of what was deleted', async () => {
+    const o1 = PNG(50);
+    const o2 = PNG(51);
+    for (const b of [o1, o2]) {
+      await store.put({ sha256: sha(b), size: b.length }, Readable.from([b]));
+      await age(b, 30);
+    }
+    const flaky: BlobStore = {
+      ...store,
+      driver: store.driver,
+      delete: async (s) => {
+        if (s === sha(o2)) throw new BlobUnavailableError('delete failed (test)');
+        return store.delete(s);
+      },
+    };
+    await expect(
+      deleteUnreferencedBlobs({ dataRepoRoot: h.ctx.dataRepoRoot, index: h.ctx.index, blobStore: flaky, validator: h.ctx.validator }, { sha256s: [sha(o1), sha(o2)], confirmed: true }),
+    ).rejects.toThrow(/stopped at a failed delete after deleting 1 blobs \(report: reports\/maintenance\//);
+    expect(await store.has(sha(o1))).toBe(false);
+    expect(await store.has(sha(o2))).toBe(true);
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%s'])).toContain('maintenance: deleted 1 unreferenced blobs');
   });
 });
 

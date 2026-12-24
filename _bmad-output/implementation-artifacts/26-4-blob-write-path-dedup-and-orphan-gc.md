@@ -1,6 +1,6 @@
 # Story 26.4: Write path, record v2, audit and GC (core and server)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §4 (and the §5 problem types), ADR-P1 c, d, e, h. Builds on 26.2 (drivers) and 26.3 (cache, outbox, ctx.blobStore). Absorbs 15-4 and 15-5. Proposed split: the web side (id-based URLs, inbox flow, per-attachment badge, maintenance UI) becomes Story 26.4b — see "Scope" and the owner question. -->
 
@@ -102,6 +102,40 @@ so that no record ever points at a missing file, identical files are stored once
 - [x] **T10 — MCP tools + CLIs** (AC 9): `audit_blobs`, `find_unreferenced_attachments`; `blobs:audit`, `blobs:gc`.
 - [x] **T11 — Docs and spec** (AC 11).
 - [x] **T12 — Verify** (AC 12): full suite (`--maxWorkers=4`), typecheck, lint, MinIO, mutation checks (accessor ignoring `storage`; delete without the re-check; audit missing staged references; reject unlinking a blob payload — each must fail a test). Real-boot check: with a local-driver store configured, upload via MCP, approve, `GET /api/serve_attachment/:id` returns the bytes, `blobs:audit` is clean.
+
+### Review Findings
+
+Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 2 decision-needed (resolved → patch), 24 patch, 5 deferred, 3 dismissed.
+
+- [x] [Review][Patch] (Decision → owner chose 1) GC grace period: also treat as referenced the sha256s of records deleted or changed in the last grace window (git history of attachment-records/) and blobs uploaded in the last grace window (a local upload ledger every upload appends to, including deduplicated re-uploads) [packages/core/src/attachments/audit.ts; packages/server/src/routes/upload-attachment.ts]
+- [x] [Review][Patch] (Decision → owner chose 1) Shared store: `blobs:gc --delete` refuses when the repo is behind or ahead of its upstream (or has uncommitted staging), prints that it only knows this clone's references; docs say to run it only where all work is pushed [scripts/blobs/gc.ts; docs/operating/blob-store.md]
+- [x] [Review][Patch] Blob `create_attachment` trusts the caller's kind/MIME — sniff the stored blob's first bytes and require the detected MIME/kind to match [packages/server/src/operations/create-attachment.ts:271]
+- [x] [Review][Patch] Approve never re-checks that a blob still exists — `store.stat` at apply for `storage: blob` [packages/server/src/operations/create-attachment.ts:307]
+- [x] [Review][Patch] Audit swallows every `readdir` error (records, staging) as empty, and the CLI never checks `--repo` is a data repo — a wrong path makes every blob unreferenced [packages/core/src/attachments/audit.ts; scripts/blobs/store-cli.ts:12]
+- [x] [Review][Patch] A record with a valid sha256 but a bad `size_bytes` is not counted as a reference; malformed blob records are not reported [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] `verify` aborts on the first damaged/missing blob on the cached store and fills the read cache; report per blob, read past the cache; MCP `audit_blobs` drops `verify` (CLI only — egress cost) [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] GC commit subject is `maintenance(blob-gc): …`; AC 8 asks for `maintenance: deleted N unreferenced blobs, reclaimed M MB` [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] With no store, staged `create_attachment` payloads now carry `storage: 'git'` — not byte-for-byte as before [packages/server/src/operations/create-attachment.ts]
+- [x] [Review][Patch] Deletes before the report commit: a delete or commit failure part-way leaves no trace — stop on first error and still commit the report of what was deleted [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] GC checks "server stopped" once and holds nothing — hold `server.lock` for the run [scripts/blobs/gc.ts]
+- [x] [Review][Patch] `deleteUnreferencedBlobs` does not validate `graceDays` (negative / NaN) [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] `readAttachmentBuffer` does not verify blob bytes (hash and size) [packages/core/src/attachments/content.ts:144]
+- [x] [Review][Patch] Thumbnail: `AttachmentContentError('too_large')` → 500 instead of 422 TOO_LARGE; store outages / no store remembered as failures [packages/server/src/routes/attachment-thumbnail.ts]
+- [x] [Review][Patch] `AttachmentContentError` (`no_store`, `too_large`) unmapped in the HTTP/MCP error handlers; `BlobIntegrityError` from the upload `put` is a generic 500; `blob_missing` text assumes a record [packages/server/src/error-handler.ts; mcp-tools/register.ts; routes/upload-attachment.ts]
+- [x] [Review][Patch] Blob read failures at approve mark extraction `failed` for good; the queue leaves `too_large`/missing blobs `pending` forever — transient → pending (retried), permanent → failed [packages/server/src/operations/create-attachment.ts; attachments/extraction-queue.ts]
+- [x] [Review][Patch] Bulk reject: a payload with no `local_path` (and no `storage`) should be `not_applicable`, not the unsafe-path warning (AC 5) [packages/server/src/operations/bulk-reject.ts]
+- [x] [Review][Patch] Upload tool description still promises `local_path` under attachments/<kind>/; say `storage` [packages/server/src/mcp-tools/upload-attachment-tool.ts:30]
+- [x] [Review][Patch] Empty (0-byte) upload on the blob branch is stored but can never be referenced (`size_bytes ≥ 1`) — refuse it [packages/server/src/routes/upload-attachment.ts]
+- [x] [Review][Patch] `age_unknown` added to entries outside the declared type [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] One malformed record or stray staging `.md` aborts audit/GC with no file named — name the file [packages/core/src/attachments/audit.ts]
+- [x] [Review][Patch] Blob CLI messages prefixed `[backup]` [scripts/blobs/*.ts]
+- [x] [Review][Patch] Tests: real crash test (failure injected after `put`, before commit — no record points at a missing blob); integrity through a real read path instead of a fake route [packages/server/src/attachments/blob-audit.test.ts; routes/blob-attachments.test.ts]
+- [x] [Review][Patch] Docs: schema `description` states the 26.7 stage B rule; spec §4 "as built" lists the deviations (accessor signature, stat+size, bulk reject still unlinks git payloads, readers that stay path-based, `no_store`, working tree not HEAD) [packages/schema/spec/json-schema/attachment.schema.json; docs/design/blob-storage-spec.md]
+- [x] [Review][Defer] `serveBlob` has no Range and takes Content-Length from the record — deferred to 26.5 (serving: Range, signed URLs)
+- [x] [Review][Defer] ffprobe on a blob copies the whole file to a temp folder (large videos) — deferred to 26.5 (range read of the header)
+- [x] [Review][Defer] Git-path containment checks duplicated in core and `routes/attachment.ts` — deferred, documented deviation; merge when `routes/attachment.ts` moves to the accessor
+- [x] [Review][Defer] Guard test matches the literal `local_path` per file; allowlisted files and direct `blobStore.get` for attachments are not checked — deferred
+- [x] [Review][Defer] Stale `server.lock` whose PID was reused makes GC refuse — deferred, same rule as the server's own lock
 
 ## Dev Notes
 
@@ -248,3 +282,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-24: Story created (ready-for-dev).
 - 2026-12-24: Owner approved the split (26.4b) and the defaults.
 - 2026-12-24: Implemented record v2, the content accessor, upload to the store, create_attachment/reject for blobs, readers, problem types, the guard test, audit/GC (core, MCP, CLI), docs. Status → review.
+- 2026-12-24 — Code review (3 layers): 2 decisions (owner: grace protects recent use; GC refuses unless level with upstream) and 22 patches applied, 5 deferred (`deferred-work.md`), 3 dismissed. Fixes: blob kind/MIME sniffed at create_attachment; approve re-checks the blob; audit fails loudly on unreadable folders/files (named) and on a non-data-repo `--repo`; a sha alone is a reference, bad records reported (`invalid_records`); `verify` CLI-only, per blob, past the read cache (`getUncached`); GC holds the server lock, checks upstream, stops at the first failed delete and still commits the report (fallback file if the commit fails), subject `maintenance: …`; upload ledger + history keep recently used blobs; `readAttachmentBuffer` verifies blob bytes; `AttachmentContentError` mapped (no_store 500 with a clear title, too_large 413 / thumbnail 422 TOO_LARGE); upload `put` integrity → `blob_integrity`; extraction: store outage → pending/retry, unreadable blob → failed; no-store staging payload unchanged; bulk reject `not_applicable` without local_path; empty blob upload refused; upload tool description, schema description, spec §4 and operating docs updated; CLI messages `[blobs]`. Tests: 3038 passed / 33 skipped; MinIO 98/98; 6 mutations caught.

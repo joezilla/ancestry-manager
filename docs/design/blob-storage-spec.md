@@ -149,6 +149,15 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
   - **deletion is not exposed over MCP** (owner decision): `blobs:gc --delete --yes` from the CLI (and the 26.4b screen), with the server stopped; it re-checks each blob and commits `reports/maintenance/<date>-blob-gc-<id>.md`;
   - with **no store configured, uploads stay schema_version 1** exactly as before; v2 `storage: git` is written only when a store is configured (kind `text`);
   - the web side (id-based URLs, inbox flow, upload badge, maintenance screen) is Story 26.4b.
+- *As built (26.4), deviations from the text above:*
+  - the accessor is `attachmentContent(fm)` (no `ctx`) and returns `{ kind: 'git'; relPath }`; reads go through `openAttachment(ctx, fm, range?)`, `readAttachmentBuffer` and `withAttachmentFile`. A blob record read on a server with no store configured fails with the accessor's `no_store` error (HTTP 500 "No blob store configured");
+  - `create_attachment` validation uses `store.stat(sha256)` and checks the stored size, and sniffs the stored blob's first bytes exactly as `upload_attachment` does: the declared kind and MIME must match (a stored PDF can't become an image record). Approve checks the blob is still in the store before committing;
+  - **reject**: blob proposals are never unlinked; bulk reject still unlinks the uploaded file of a **git** proposal (Story 13.6), as before;
+  - readers that only build a path for a v1 or git record, or describe fields, stay path-based on purpose: `operations/{approve,create-source}.ts`, `quality/compute.ts`, `schema-validation/dual-write-check.ts`, `attachments/rules.ts`, `routes/create-attachment.ts` (a guard test lists them with a reason each). The path route `routes/attachment.ts` keeps its own containment checks; the accessor has equivalent ones;
+  - references are read from the **working tree** (records and staging files on disk), not HEAD: an uncommitted record still protects its blob;
+  - the **grace period protects recent use**, not only the blob's stored age: a blob referenced by a record in the last grace window (git history of `attachment-records/`) or uploaded in it (the upload ledger `.ancestry-manager-state/blob-uploads.log`, deduplicated re-uploads included) is never deletable;
+  - `verify` is **CLI only** (`blobs:audit --verify`): it reads past the read cache, reports damaged or unreadable blobs one by one, and is not offered over MCP (it downloads the whole store);
+  - `blobs:gc --delete` holds the server lock while it runs, refuses unless the clone is level with its upstream (the store may be shared with other clones, whose proposals it can't see), stops at the first failed delete and still commits the report; the commit subject is `maintenance: deleted N unreferenced blobs, reclaimed M MB`.
 - **GC:** `find_unreferenced_attachments` becomes blob-aware, with the 7-day grace period. References = HEAD records ∪ open staged proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated.
 
 ## 5. Serving (26.5)

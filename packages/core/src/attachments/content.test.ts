@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BlobNotFoundError } from '../blobs/errors.js';
+import { BlobIntegrityError, BlobNotFoundError } from '../blobs/errors.js';
+import { blobKey } from '../blobs/keys.js';
 import { createLocalBlobStore } from '../blobs/local.js';
 import type { BlobStore } from '../blobs/types.js';
 import { AttachmentContentError, attachmentContent, openAttachment, readAttachmentBuffer, withAttachmentFile } from './content.js';
@@ -71,6 +72,13 @@ describe('attachment content accessor (Story 26.4)', () => {
     expect((await readAttachmentBuffer({ dataRepoRoot: repo }, v1(), { maxBytes: 1000 })).equals(bytes)).toBe(true);
     await expect(readAttachmentBuffer({ dataRepoRoot: repo, blobStore: store }, blob(), { maxBytes: 4 })).rejects.toMatchObject({ code: 'too_large' });
     await expect(readAttachmentBuffer({ dataRepoRoot: repo }, v1(), { maxBytes: 4 })).rejects.toMatchObject({ code: 'too_large' });
+  });
+
+  it('readAttachmentBuffer verifies blob bytes: a same-size damaged blob is BlobIntegrityError', async () => {
+    const damaged = Buffer.from(bytes);
+    damaged[0] = damaged[0]! ^ 0xff;
+    await writeFile(path.join(root, 'blobs', blobKey(sha(bytes))), damaged);
+    await expect(readAttachmentBuffer({ dataRepoRoot: repo, blobStore: store }, blob(), { maxBytes: 1000 })).rejects.toBeInstanceOf(BlobIntegrityError);
   });
 
   it('withAttachmentFile gives a real path (git) or a verified temp copy (blob) that is always removed', async () => {

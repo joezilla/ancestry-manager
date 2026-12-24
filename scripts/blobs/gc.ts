@@ -5,14 +5,17 @@
  *   pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> [--grace-days N]
  *   pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> --delete --yes
  *
- * Deleting needs both --delete and --yes, and the app server must be stopped
- * (the clean-up commits a report to the data repo). Every blob is re-checked
- * at deletion time; anything referenced or too young is skipped.
+ * Deleting needs both --delete and --yes, and the app server must be stopped:
+ * the clean-up holds the server's lock while it runs and commits a report to
+ * the data repo. The clone must be level with its upstream (the store may be
+ * shared with other clones, whose proposals are invisible here). Every blob is
+ * re-checked at deletion time; anything referenced, used or uploaded within
+ * the grace period, or too young, is skipped.
  */
 import { pathToFileURL } from 'node:url';
 import { IndexDatabase, SchemaValidator, deleteUnreferencedBlobs, findUnreferencedBlobs, indexDatabasePath } from '@ancestry-manager/core';
-import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
-import { openStoreForRepo, serverRunning } from './store-cli.js';
+import { UsageError, parseFlags } from '../backup/cli.js';
+import { assertLevelWithUpstream, fail, holdServerLock, openStoreForRepo, say } from './store-cli.js';
 
 const USAGE = 'usage: blobs:gc --repo <data repo> [--grace-days N] [--delete --yes]';
 
@@ -41,9 +44,11 @@ export async function main(argv: readonly string[]): Promise<void> {
         say('nothing to delete');
         return;
       }
-      if (await serverRunning(repo)) throw new UsageError('the app server is running on this repo; stop it first (the clean-up commits a report)');
-      const index = await IndexDatabase.open(indexDatabasePath(repo));
+      const release = await holdServerLock(repo);
       try {
+        await assertLevelWithUpstream(repo);
+        const index = await IndexDatabase.open(indexDatabasePath(repo));
+        try {
         const validator = new SchemaValidator();
         await validator.init();
         const result = await deleteUnreferencedBlobs(
@@ -52,8 +57,11 @@ export async function main(argv: readonly string[]): Promise<void> {
         );
         say(`deleted ${result.deleted.length} blob(s), reclaimed ${result.reclaimed_bytes} bytes; skipped ${result.skipped.length}${result.report_path ? `; report: ${result.report_path}` : ''}`);
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } finally {
+          index.close();
+        }
       } finally {
-        index.close();
+        await release();
       }
     } finally {
       await configured.cached?.close();

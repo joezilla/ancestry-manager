@@ -88,9 +88,11 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
   - **size mismatches** (exit code 2);
   - **shared blobs**: one file used by several records (stored once);
   - with `--verify`, **damaged blobs** whose bytes no longer match (reads every file; slow).
-- `pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo>` lists unreferenced files older than 7 days (`--grace-days N` to change). It deletes nothing.
-- To delete them: stop the app server, then run it again with `--delete --yes`. Each file is checked again just before deletion; anything that gained a reference, or is too young, is skipped. The clean-up commits a report under `reports/maintenance/`.
-- AI agents can run the audit (`audit_blobs`, `find_unreferenced_attachments`) but can't delete anything.
+  - **invalid records**: blob records without a usable sha256 or size (exit code 2).
+- `pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo>` lists unreferenced files older than 7 days (`--grace-days N` to change). It deletes nothing. A file a record used, or that was uploaded, within those 7 days is kept, however old the file is (so undoing a recent delete still finds its file).
+- To delete them: stop the app server, then run it again with `--delete --yes`. The command holds the server's lock while it runs, so the server can't start meanwhile. Each file is checked again just before deletion; anything that gained a reference, or is too young, is skipped. The clean-up commits a report under `reports/maintenance/`; if a delete fails it stops there and still commits a report of what it deleted.
+- **One store, several clones:** the clean-up only knows this clone's records, open proposals and queued uploads. If other clones or machines use the same bucket, run it only where everything is pulled and pushed: it refuses when this clone is ahead of or behind its upstream, and other clones must have pushed their proposals first. With no upstream it assumes this is the only clone.
+- AI agents can run the audit (`audit_blobs`, `find_unreferenced_attachments`) but can't delete anything, and can't run `--verify` (it reads every file).
 - Files kept in git (text files, and everything uploaded before a store was configured) are never touched by the clean-up.
 
 ## Developer tests (MinIO)

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import FormData from 'form-data';
-import { BlobIntegrityError, BlobUnavailableError, createLocalBlobStore, readEntity, type BlobStore } from '@ancestry-manager/core';
+import { BlobUnavailableError, auditBlobs, blobKey, createLocalBlobStore, findUnreferencedBlobs, parseStagingFile, readEntity, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -162,12 +162,124 @@ describe('attachments in the blob store (Story 26.4)', () => {
     }
   });
 
-  it('a damaged blob read answers blob_integrity (500)', async () => {
-    app.get('/api/test-blob-integrity', async () => {
-      throw new BlobIntegrityError('blob abc: read back as def');
-    });
-    const res = await app.inject({ method: 'GET', url: '/api/test-blob-integrity' });
+  it('a damaged blob read through a real reader (thumbnail) answers blob_integrity (500)', async () => {
+    const pdf = buildMinimalPdf(['Synthetic page to damage']);
+    const up = await h.call('upload_attachment', { filename: 'damaged.pdf', content_base64: pdf.toString('base64'), mime: 'application/pdf' });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV }));
+    // Same size, one byte flipped: only the hash can tell.
+    const damaged = Buffer.from(pdf);
+    damaged[damaged.length - 2] = damaged[damaged.length - 2]! ^ 0xff;
+    await writeFile(path.join(blobDir, blobKey(sha(pdf))), damaged);
+    const res = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${String(attachment_id)}` });
     expect(res.statusCode).toBe(500);
     expect((res.json() as { type: string }).type).toBe(ERROR_TYPES.blob_integrity);
+  });
+
+  it('create_attachment refuses a kind or MIME that does not match the stored bytes (a stored PDF cannot become an image)', async () => {
+    const pdf = buildMinimalPdf(['Synthetic document']);
+    const up = await h.call('upload_attachment', { filename: 'doc.pdf', content_base64: pdf.toString('base64'), mime: 'application/pdf' });
+    expect(up.body).toMatchObject({ storage: 'blob', kind: 'doc', mime: 'application/pdf' });
+    const { attachment_id, sha256, size_bytes } = up.body;
+    const r = await h.call('create_attachment', { attachment_id, kind: 'img', mime: 'image/png', sha256, size_bytes, _provenance: PROV });
+    expect(r.ok).toBe(false);
+    expect(String(r.body.detail)).toContain('the stored file is application/pdf');
+    const r2 = await h.call('create_attachment', { attachment_id, kind: 'doc', mime: 'image/png', sha256, size_bytes, _provenance: PROV });
+    expect(r2.ok).toBe(false);
+    const ok = await h.call('create_attachment', { attachment_id, kind: 'doc', mime: 'application/pdf', sha256, size_bytes, _provenance: PROV });
+    expect(ok.ok, JSON.stringify(ok.body)).toBe(true);
+  });
+
+  it('approve refuses to commit a blob record whose blob vanished after the proposal', async () => {
+    const up = await h.call('upload_attachment', { filename: 'vanish.png', content_base64: PNG.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    const staged = await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    await store.delete(sha(PNG));
+    const res = await h.call('approve_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'ok' });
+    expect(res.ok).toBe(false);
+    await expect(readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).rejects.toThrow();
+  });
+
+  it('approve re-checks the blob even when a result was prepared (before the lock) while it was still there', async () => {
+    const bytes = Buffer.concat([PNG, Buffer.from([9])]);
+    const up = await h.call('upload_attachment', { filename: 'prepared.png', content_base64: bytes.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    const staged = await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    const def = buildDefaultRegistry().get('create_attachment')!;
+    await def.prepareApply!({ attachment_id, kind, mime, storage: 'blob', sha256, size_bytes, created_by: 'agent' } as never, h.ctx);
+    await store.delete(sha(bytes)); // gone after prepare; approve's own prepare now fails and the stale result remains
+    const res = await h.call('approve_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'ok' });
+    expect(res.ok).toBe(false);
+    await expect(readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).rejects.toThrow();
+  });
+
+  it('crash between store.put and the record commit: no record points at a missing blob, and the orphan is protected by the grace period', async () => {
+    const bytes = Buffer.concat([PNG, Buffer.from([7])]);
+    const up = await h.call('upload_attachment', { filename: 'crash.png', content_base64: bytes.toString('base64') });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    expect(await store.has(sha(bytes))).toBe(true); // put happened
+    const staged = await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    const validate = h.ctx.validator.validate.bind(h.ctx.validator);
+    h.ctx.validator.validate = (() => {
+      throw new Error('injected crash after put, before commit');
+    }) as typeof h.ctx.validator.validate;
+    try {
+      const res = await h.call('approve_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'ok' });
+      expect(res.ok).toBe(false);
+    } finally {
+      h.ctx.validator.validate = validate;
+    }
+    await expect(readEntity(h.ctx.dataRepoRoot, 'attachment', String(attachment_id))).rejects.toThrow();
+    const ctx = { dataRepoRoot: h.ctx.dataRepoRoot, blobStore: store };
+    const report = await auditBlobs(ctx);
+    expect(report.missing_blobs).toEqual([]);
+    expect(report.unreferenced_blobs).toEqual([]); // the proposal is still open
+    const rej = await h.call('reject_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'gave up' });
+    expect(rej.ok, JSON.stringify(rej.body)).toBe(true);
+    const found = await findUnreferencedBlobs(ctx);
+    expect(found.deletable).toEqual([]);
+    expect(found.within_grace.map((b) => b.sha256)).toEqual([sha(bytes)]);
+  });
+
+  it('a blob record read on a server with no store configured answers a clear "No blob store configured" problem', async () => {
+    const pdf = buildMinimalPdf(['Synthetic page, no store']);
+    const up = await h.call('upload_attachment', { filename: 'nostore.pdf', content_base64: pdf.toString('base64'), mime: 'application/pdf' });
+    const { attachment_id, kind, mime, sha256, size_bytes } = up.body;
+    await approve(await h.call('create_attachment', { attachment_id, kind, mime, sha256, size_bytes, _provenance: PROV }));
+    delete (h.ctx as { blobStore?: BlobStore }).blobStore;
+    const res = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${String(attachment_id)}` });
+    expect(res.statusCode).toBe(500);
+    expect((res.json() as { title: string }).title).toBe('No blob store configured');
+  });
+
+  it('an empty upload is refused instead of leaving an orphan that can never be referenced', async () => {
+    const form = new FormData();
+    form.append('file', Buffer.alloc(0), { filename: 'empty.ged', contentType: 'text/vnd.familysearch.gedcom' });
+    const res = await app.inject({ method: 'POST', url: '/api/upload_attachment', payload: form.getBuffer(), headers: form.getHeaders() });
+    expect(res.statusCode, res.body).toBe(400);
+    expect((res.json() as { detail: string }).detail).toContain('empty');
+    expect(await files('.ancestry-manager-state/upload-tmp')).toEqual([]);
+  });
+});
+
+describe('no store configured (Story 26.4 review)', () => {
+  it('a staged create_attachment payload has no storage key — byte-for-byte as before', async () => {
+    const h = await makeHarness();
+    try {
+      const up = await h.call('upload_attachment', { filename: 'plain.png', content_base64: PNG.toString('base64') });
+      expect(up.body.storage).toBe('git');
+      const { attachment_id, kind, mime, local_path, sha256, size_bytes } = up.body;
+      const staged = await h.call('create_attachment', { attachment_id, kind, mime, local_path, sha256, size_bytes, _provenance: PROV });
+      expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+      const files = (await readdir(path.join(h.ctx.dataRepoRoot, 'staging'), { recursive: true })).filter((f) => f.endsWith(`${String(staged.body.request_id)}.md`));
+      expect(files).toHaveLength(1);
+      const { frontmatter } = parseStagingFile(await readFile(path.join(h.ctx.dataRepoRoot, 'staging', files[0]!), 'utf8'));
+      expect(frontmatter.payload as Record<string, unknown>).not.toHaveProperty('storage');
+    } finally {
+      await h.close();
+    }
   });
 });

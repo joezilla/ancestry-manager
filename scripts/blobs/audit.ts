@@ -8,8 +8,8 @@
  */
 import { pathToFileURL } from 'node:url';
 import { auditBlobs } from '@ancestry-manager/core';
-import { fail, parseFlags, say } from '../backup/cli.js';
-import { openStoreForRepo } from './store-cli.js';
+import { parseFlags } from '../backup/cli.js';
+import { fail, openStoreForRepo, say } from './store-cli.js';
 
 const USAGE = 'usage: blobs:audit --repo <data repo> [--verify] [--json]';
 
@@ -34,11 +34,18 @@ export async function main(argv: readonly string[]): Promise<void> {
           `size mismatches: ${report.size_mismatches.length}`,
           ...report.size_mismatches.map((m) => `  ${m.attachment_id} ${m.sha256} record ${m.record_size} / stored ${m.stored_size}`),
           `shared blobs: ${report.shared_blobs.length}`,
-          ...(report.corrupt_blobs ? [`damaged blobs: ${report.corrupt_blobs.length}`, ...report.corrupt_blobs.map((c) => `  ${c.sha256} reads as ${c.actual_sha256}`)] : []),
+          `invalid records: ${report.invalid_records.length}`,
+          ...report.invalid_records.map((r) => `  ${r.attachment_id}: ${r.problem}`),
+          ...(report.corrupt_blobs
+            ? [
+                `damaged blobs: ${report.corrupt_blobs.length}`,
+                ...report.corrupt_blobs.map((c) => `  ${c.sha256} ${c.problem === 'hash_mismatch' ? `reads as ${c.actual_sha256}` : `unreadable: ${c.detail ?? ''}`}`),
+              ]
+            : []),
         ];
         process.stdout.write(`${lines.join('\n')}\n`);
       }
-      const problems = report.missing_blobs.length + report.size_mismatches.length + (report.corrupt_blobs?.length ?? 0);
+      const problems = report.missing_blobs.length + report.size_mismatches.length + report.invalid_records.length + (report.corrupt_blobs?.length ?? 0);
       if (problems > 0) process.exitCode = 2;
     } finally {
       await configured.cached?.close();

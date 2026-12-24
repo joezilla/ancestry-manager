@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
-import { BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
 import {
   BLOB_RETRY_AFTER_SECONDS,
+  attachmentContentProblem,
   blobIntegrityProblem,
   blobMissingProblem,
   blobUnavailableProblem,
@@ -118,6 +119,11 @@ export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err
   if (err instanceof BlobIntegrityError) {
     request.log.error({ err: err.message }, 'blob integrity failure');
     sendProblem(reply, blobIntegrityProblem(request.requestId ?? 'unknown', err.message));
+    return true;
+  }
+  if (err instanceof AttachmentContentError) {
+    request.log.error({ code: err.code }, 'attachment content unavailable');
+    sendProblem(reply, attachmentContentProblem(request.requestId ?? 'unknown', err));
     return true;
   }
   if (!isRepoBusyError(err)) return false;

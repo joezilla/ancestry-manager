@@ -41,9 +41,29 @@ export function blobMissingProblem(requestId: string, attachmentId?: string): Pr
     type: ERROR_TYPES.blob_missing,
     title: 'Attachment file missing',
     status: 500,
-    detail: `${attachmentId ? `${attachmentId}: ` : ''}the record exists, but its file is not in the blob store. Run blobs:audit to list affected records.`,
+    detail: attachmentId
+      ? `${attachmentId}: the record exists, but its file is not in the blob store. Run blobs:audit to list affected records.`
+      : 'a file this request needs is not in the blob store. Run blobs:audit to list affected records.',
     requestId,
   });
+}
+
+/**
+ * Story 26.4 review — an attachment's bytes can't be reached through the
+ * content accessor: no store configured (500, says so), larger than the
+ * caller's limit (413), missing git file (404), or an inconsistent record (500).
+ */
+export function attachmentContentProblem(requestId: string, err: { code: string; message: string }): ProblemDetails {
+  switch (err.code) {
+    case 'no_store':
+      return problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or ANCESTRY_BLOB_*) on this server.`, requestId });
+    case 'too_large':
+      return problem({ type: ERROR_TYPES.validation, title: 'Attachment too large', status: 413, detail: err.message, requestId });
+    case 'not_found':
+      return problem({ type: ERROR_TYPES.not_found, title: 'Attachment file not found', status: 404, detail: err.message, requestId });
+    default:
+      return problem({ type: ERROR_TYPES.internal, title: 'Attachment unavailable', status: 500, detail: err.message, requestId });
+  }
 }
 
 /** Story 26.4 — 500: a stored blob's bytes don't match its sha256. */

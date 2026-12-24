@@ -47,3 +47,4 @@ export {
   type UnreferencedReport,
   type DeleteUnreferencedResult,
 } from './audit.js';
+export { recordBlobUpload, recentBlobUploads, pruneBlobUploads } from './upload-ledger.js';

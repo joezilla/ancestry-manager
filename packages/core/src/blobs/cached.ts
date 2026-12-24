@@ -82,6 +82,8 @@ export interface CachedBlobStore extends BlobStore {
   drainNow(): Promise<void>;
   /** Story 26.4 — the blobs waiting in the outbox (GC treats them as referenced; they exist only here). */
   listQueued(): AsyncIterable<BlobListing>;
+  /** Story 26.4 review — read a blob without filling the read cache (outbox copy, else the remote), for `blobs:audit --verify`. */
+  getUncached(sha256: string): Promise<Readable>;
 }
 
 const INDEX_FILE = 'cache-index.json';
@@ -747,6 +749,16 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     drainNow: () => startPass(true),
 
     listQueued: () => outbox.list(),
+
+    async getUncached(sha256) {
+      assertSha256(sha256);
+      try {
+        if (await outbox.stat(sha256)) return await outbox.get(sha256);
+      } catch (err) {
+        if (!(err instanceof BlobNotFoundError)) throw err;
+      }
+      return viaRemote(() => remote.get(sha256));
+    },
   };
   return store;
 }

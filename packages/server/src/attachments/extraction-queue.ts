@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { isRepoBusyError, readAttachmentBuffer, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
+import { BlobUnavailableError, isRepoBusyError, readAttachmentBuffer, readEntity, runOutsideWriteLock } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
@@ -97,15 +97,35 @@ export class ExtractionQueue {
     const start = performance.now();
     // Read entity to get local_path. If the entity is gone (deleted between
     // enqueue and processing), log warn and skip — not fatal.
-    let absPath: string | Buffer;
+    let absPath: string | Buffer | undefined;
     let pageCountHint: number | undefined;
+    // Story 26.4 review: a blob that can't be read for good (too large, missing,
+    // damaged, no store) is an extraction failure, not a silent skip.
+    let readFailure: unknown;
     try {
       const entity = await readEntity(this.ctx.dataRepoRoot, 'attachment', attachment_id);
       const fm = entity.frontmatter as Record<string, unknown>;
       // Story 26.4 — a blob record: extract from its bytes via the content accessor.
       if (fm.storage === 'blob') {
-        absPath = await readAttachmentBuffer({ dataRepoRoot: this.ctx.dataRepoRoot, blobStore: this.ctx.blobStore }, fm, { maxBytes: 100 * 1024 * 1024 });
         pageCountHint = typeof fm.page_count === 'number' ? fm.page_count : undefined;
+        try {
+          absPath = await readAttachmentBuffer({ dataRepoRoot: this.ctx.dataRepoRoot, blobStore: this.ctx.blobStore }, fm, { maxBytes: 100 * 1024 * 1024 });
+        } catch (err) {
+          // The store is unreachable right now: retry later (bounded), stay pending.
+          if (err instanceof BlobUnavailableError) {
+            const tries = (this.busyRetries.get(attachment_id) ?? 0) + 1;
+            if (tries <= 5) {
+              this.busyRetries.set(attachment_id, tries);
+              this.ctx.logger.warn({ attachment_id, tries }, 'extraction_queue: blob store unavailable — will retry');
+              setTimeout(() => this.enqueue(attachment_id), 30_000 * tries).unref();
+            } else {
+              this.busyRetries.delete(attachment_id);
+              this.ctx.logger.warn({ attachment_id }, 'extraction_queue: blob store unavailable 5 times — left pending for the next startup');
+            }
+            return 'skipped';
+          }
+          readFailure = err;
+        }
       } else {
       const localPath = typeof fm.local_path === 'string' ? fm.local_path : undefined;
       if (localPath === undefined) {
@@ -148,6 +168,8 @@ export class ExtractionQueue {
 
     // Run extraction. On ExtractError, update entity with status=failed.
     try {
+      if (readFailure !== undefined) throw readFailure;
+      if (absPath === undefined) return 'skipped';
       const result = await extractPdfText(absPath, { timeoutMs: 30_000 });
       const finalStatus = await completeAttachmentExtraction(this.ctx, {
         attachment_id,

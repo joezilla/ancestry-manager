@@ -1,9 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { BlobIntegrityError } from '../blobs/errors.js';
 import { isSha256 } from '../blobs/keys.js';
 import { verifyingStream } from '../blobs/streams.js';
 import type { BlobRef, BlobStore } from '../blobs/types.js';
@@ -140,7 +141,11 @@ export async function openAttachment(ctx: AttachmentContentContext, fm: Record<s
   return createReadStream(abs, range ? { start: range.start, ...(range.end !== undefined ? { end: range.end } : {}) } : {});
 }
 
-/** The whole binary in memory, refused before reading when it is larger than `maxBytes`. */
+/**
+ * The whole binary in memory, refused before reading when it is larger than
+ * `maxBytes`. Blob bytes are verified (size and sha256): a damaged blob throws
+ * BlobIntegrityError instead of reaching text extraction or thumbnails.
+ */
 export async function readAttachmentBuffer(ctx: AttachmentContentContext, fm: Record<string, unknown>, opts: { maxBytes: number }): Promise<Buffer> {
   const loc = attachmentContent(fm);
   let size: number;
@@ -157,15 +162,23 @@ export async function readAttachmentBuffer(ctx: AttachmentContentContext, fm: Re
   }
   const chunks: Buffer[] = [];
   let total = 0;
+  const hash = loc.kind === 'blob' ? createHash('sha256') : undefined;
   try {
     for await (const c of source) {
       const buf = c as Buffer;
       total += buf.length;
       if (total > opts.maxBytes) throw new AttachmentContentError('too_large', `attachment grew past the ${opts.maxBytes}-byte limit while reading`);
+      hash?.update(buf);
       chunks.push(buf);
     }
   } finally {
     source.destroy();
+  }
+  if (loc.kind === 'blob' && hash) {
+    const actual = hash.digest('hex');
+    if (total !== loc.ref.size || actual !== loc.ref.sha256) {
+      throw new BlobIntegrityError(`blob ${loc.ref.sha256}: read back ${total} bytes hashing to ${actual}`);
+    }
   }
   return Buffer.concat(chunks);
 }

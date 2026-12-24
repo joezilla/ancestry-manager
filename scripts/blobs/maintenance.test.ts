@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,6 +14,7 @@ describe('blob maintenance commands', () => {
   let repo: string;
   let blobs: string;
   let out: string[];
+  let err: string[];
   const saved = { driver: process.env.ANCESTRY_BLOB_DRIVER, dir: process.env.ANCESTRY_BLOB_DIR };
   const orphan = Buffer.from('an upload whose record was never committed');
   const sha = createHash('sha256').update(orphan).digest('hex');
@@ -38,7 +39,11 @@ describe('blob maintenance commands', () => {
       out.push(String(chunk));
       return true;
     });
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    err = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      err.push(String(chunk));
+      return true;
+    });
     process.exitCode = undefined;
   });
   afterEach(async () => {
@@ -75,7 +80,52 @@ describe('blob maintenance commands', () => {
     expect(process.exitCode).toBeUndefined();
     expect(JSON.parse(out.join('')).deleted).toEqual([{ sha256: sha, size: orphan.length }]);
     expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(false);
-    expect(await git(repo, ['log', '-1', '--format=%s'])).toContain('deleted 1 unreferenced blobs');
+    expect(await git(repo, ['log', '-1', '--format=%s'])).toContain('maintenance: deleted 1 unreferenced blobs');
+    // The lock it held is released.
+    await expect(readFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), 'utf8')).rejects.toThrow();
+  });
+
+  it('refuses a --repo that is not a data repo (it would make every blob look unreferenced)', async () => {
+    const notRepo = path.join(root, 'elsewhere');
+    await mkdir(notRepo);
+    await gc(['--repo', notRepo, '--delete', '--yes']);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    await gitInit(notRepo);
+    await audit(['--repo', notRepo]);
+    expect(process.exitCode).toBe(1);
+    expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(true);
+  });
+
+  it('refuses to delete while a live process holds the server lock', async () => {
+    await writeFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), String(process.pid));
+    await gc(['--repo', repo, '--delete', '--yes']);
+    expect(process.exitCode).toBe(1);
+    expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(true);
+  });
+
+  it('refuses to delete when the clone is behind its upstream (other clones may reference the blobs)', async () => {
+    const remote = path.join(root, 'remote.git');
+    await git(root, ['init', '-q', '--bare', remote]);
+    await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: first']);
+    const branch = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    await git(repo, ['remote', 'add', 'origin', remote]);
+    await git(repo, ['push', '-q', '-u', 'origin', branch]);
+    const other = path.join(root, 'other');
+    await git(root, ['clone', '-q', '-b', branch, remote, other]);
+    await git(other, ['-c', 'user.name=Other', '-c', 'user.email=other@example.com', 'commit', '-q', '--allow-empty', '-m', 'test: elsewhere']);
+    await git(other, ['push', '-q']);
+    await gc(['--repo', repo, '--delete', '--yes']);
+    expect(process.exitCode, err.join('')).toBe(1);
+    expect(err.join('')).toContain('behind');
+    expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(true);
+    // Level again: allowed.
+    process.exitCode = undefined;
+    await git(repo, ['pull', '-q', '--ff-only']);
+    out = [];
+    await gc(['--repo', repo, '--delete', '--yes']);
+    expect(process.exitCode).toBeUndefined();
+    expect(await (await createLocalBlobStore({ dir: blobs })).has(sha)).toBe(false);
   });
 
   it('needs a configured store and --repo', async () => {

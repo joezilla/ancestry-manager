@@ -46,7 +46,12 @@ import {
   type TransactionContext,
   readAttachmentBuffer,
   withAttachmentFile,
+  kindForMime,
+  AttachmentContentError,
+  BlobNotFoundError,
+  BlobUnavailableError,
 } from '@ancestry-manager/core';
+import { detectMimeFromStream } from '../routes/upload-attachment-validate.js';
 import { extractPdfText, ExtractError, type PdfExtractResult } from '../attachments/extract-pdf-text.js';
 import { extractAvMetadata, type AVMetadata } from '../attachments/extract-av-metadata.js';
 import { problem, validationProblem, ERROR_TYPES, type ProblemDetails } from '../problem-details.js';
@@ -292,7 +297,56 @@ async function validateBlobUpload(
       requestId: ectx.requestId,
     });
   }
+  // Review fix: kind and MIME must be what upload_attachment detected for
+  // these bytes (the same sniff), not whatever the caller claims — a stored
+  // PDF can't become an image record (dedupe lets any stored sha be claimed).
+  const sniffMismatch = await sniffStoredBlob(store, args.sha256, args.kind, args.mime);
+  if (sniffMismatch) {
+    ectx.ctx.logger.warn(
+      { request_id: ectx.requestId, attachment_id: args.attachment_id, provenance: provenanceLogString(ectx.provenance) },
+      'create_attachment_validate_failed: blob_type_mismatch',
+    );
+    return validationProblem(ectx.requestId, `create_attachment: ${sniffMismatch}`);
+  }
   return null;
+}
+
+const TEXT_FALLBACK_KINDS: ReadonlySet<string> = new Set(['text', 'gedcom']);
+
+/** Sniff a stored blob's first bytes as upload_attachment does; a mismatch message, or null when kind and MIME agree. */
+async function sniffStoredBlob(store: NonNullable<ServerContext['blobStore']>, sha256: string, kind: string, mime: string): Promise<string | null> {
+  const source = await store.get(sha256);
+  let detected: { mime: string } | null;
+  try {
+    const sniffed = await detectMimeFromStream(source);
+    detected = sniffed.detected;
+    sniffed.passthrough.destroy();
+  } finally {
+    source.destroy();
+  }
+  const claimed = mime.split(';', 1)[0]!.trim().toLowerCase();
+  if (detected) {
+    const detectedKind = kindForMime(detected.mime);
+    if (detected.mime !== claimed || detectedKind !== kind) {
+      return `the stored file is ${detected.mime} (kind ${detectedKind ?? 'none'}), but kind=${kind} mime=${claimed} was declared; pass the kind and mime upload_attachment returned`;
+    }
+    return null;
+  }
+  if (!TEXT_FALLBACK_KINDS.has(kind) || kindForMime(claimed) !== kind) {
+    return `the stored file has no recognisable format, which only text and gedcom kinds allow (kind=${kind} mime=${claimed} was declared)`;
+  }
+  return null;
+}
+
+/** Review fix: at approve, the blob must still be in the store (it may have been deleted since the proposal). */
+async function assertBlobPresent(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<void> {
+  if (payload.storage !== 'blob') return;
+  if (!ctx.blobStore) throw new AttachmentContentError('no_store', `${payload.attachment_id} is a blob upload, but no blob store is configured`);
+  const found = await ctx.blobStore.stat(payload.sha256);
+  if (!found) throw new BlobNotFoundError(payload.sha256);
+  if (found.size !== payload.size_bytes) {
+    throw new Error(`create_attachment.apply: the blob store holds ${found.size} bytes for this sha256, but the proposal says ${payload.size_bytes}; refusing to commit`);
+  }
 }
 
 /**
@@ -312,6 +366,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     let identity: ApplyInputs['identity'];
     let dataRoot = path.resolve(ctx.dataRepoRoot);
     if (payload.storage === 'blob') {
+      await assertBlobPresent(payload, ctx);
       const record = contentRecord(payload);
       withFile = (fn) => withAttachmentFile(ctx, record, fn);
       pdfSource = () => readAttachmentBuffer(ctx, record, { maxBytes: 10 * 1024 * 1024 });
@@ -460,8 +515,9 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
                 );
           // P9 — TOO_MANY_PAGES on the sync path re-routes to pending so the
           // queue (with the same cap, but no time-budget contention against
-          // the request thread) can re-try.
-          if (extractErr.code === 'TOO_MANY_PAGES') {
+          // the request thread) can re-try. Story 26.4 review: so does a blob
+          // store that is unreachable right now (temporary, not a bad PDF).
+          if (extractErr.code === 'TOO_MANY_PAGES' || err instanceof BlobUnavailableError) {
             outcome = { status: 'pending', enqueue: true };
           } else {
             outcome = { status: 'failed', error: extractErr };
@@ -930,7 +986,8 @@ export const createAttachmentOperation: OperationDefinition<
       attachment_id: args.attachment_id,
       kind: args.kind,
       mime: args.mime,
-      ...(args.storage !== undefined ? { storage: args.storage } : {}),
+      // Review fix: with no store, a git payload stays byte-for-byte as before (no storage key).
+      ...(args.storage === 'blob' || (args.storage !== undefined && ectx.ctx.blobStore !== undefined) ? { storage: args.storage } : {}),
       ...(args.local_path !== undefined ? { local_path: args.local_path } : {}),
       sha256: args.sha256,
       size_bytes: args.size_bytes,
@@ -975,8 +1032,10 @@ export const createAttachmentOperation: OperationDefinition<
     payload: CreateAttachmentPayload,
     ctx: ServerContext,
   ): Promise<void> {
-    const { avFm, outcome, extractionStart } =
-      (await takePreparedInputs(payload)) ?? (await computeApplyInputs(payload, ctx));
+    const preparedInputs = await takePreparedInputs(payload);
+    // A prepared blob result was computed before the lock: check the blob is still there.
+    if (preparedInputs) await assertBlobPresent(payload, ctx);
+    const { avFm, outcome, extractionStart } = preparedInputs ?? (await computeApplyInputs(payload, ctx));
 
     // Story 26.4 — record v2 for blob uploads, and for git uploads once a store
     // is configured (text stays in git); without a store, v1 exactly as before.

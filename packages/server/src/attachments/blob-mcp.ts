@@ -14,17 +14,17 @@ export const BLOB_TOOL_DEFS = [
     name: 'audit_blobs',
     description:
       'Read-only audit of the blob store against the attachment records: records whose file is missing from the store, stored files nothing references, size mismatches and files shared by several records (stored once). ' +
-      'verify: true also re-hashes every stored file (slow). Changes nothing. Needs a configured blob store.',
+      'Re-hashing every stored file is not offered here (it downloads the whole store); the owner runs blobs:audit --verify for that. Changes nothing. Needs a configured blob store.',
     inputSchema: {
       type: 'object',
-      properties: { verify: { type: 'boolean', description: 'Re-hash every stored blob and report damaged ones (slow).' } },
+      properties: {},
       additionalProperties: false,
     },
   },
   {
     name: 'find_unreferenced_attachments',
     description:
-      'Read-only: stored attachment files that no record, open proposal or pending upload references, split into deletable (older than the grace period, default 7 days), within the grace period, and of unknown age. ' +
+      'Read-only: stored attachment files that no record, open proposal or pending upload references, split into deletable (older than the grace period, default 7 days, and not referenced or uploaded within it), within the grace period, and of unknown age. ' +
       'Deletion is not available to agents; tell the owner to run blobs:gc if clean-up is wanted.',
     inputSchema: {
       type: 'object',
@@ -38,14 +38,11 @@ const noStore = (requestId: string, tool: string): ProblemDetails =>
   validationProblem(requestId, `${tool}: no blob store is configured on this server (binaries are in git); nothing to audit`);
 
 export async function executeBlobTool(ctx: ServerContext, requestId: string, name: string, args: Record<string, unknown>): Promise<unknown | ProblemDetails> {
-  const allowed = name === 'audit_blobs' ? ['verify', '_request_id'] : ['grace_days', '_request_id'];
+  const allowed = name === 'audit_blobs' ? ['_request_id'] : ['grace_days', '_request_id'];
   for (const k of Object.keys(args)) if (!allowed.includes(k)) return validationProblem(requestId, `${name}: unexpected property '${k}'`);
   if (!ctx.blobStore) return noStore(requestId, name);
   const actx = { dataRepoRoot: ctx.dataRepoRoot, index: ctx.index, blobStore: ctx.blobStore };
-  if (name === 'audit_blobs') {
-    if (args.verify !== undefined && typeof args.verify !== 'boolean') return validationProblem(requestId, 'audit_blobs: verify must be a boolean');
-    return auditBlobs(actx, { verify: args.verify === true });
-  }
+  if (name === 'audit_blobs') return auditBlobs(actx);
   const g = args.grace_days;
   if (g !== undefined && (typeof g !== 'number' || !Number.isInteger(g) || g < 0 || g > 3650)) {
     return validationProblem(requestId, 'find_unreferenced_attachments: grace_days must be a whole number from 0 to 3650');
