@@ -2294,6 +2294,7 @@ As the owner, I want uploads to go to the blob store, and every reader to find b
 - **`blobs:audit`** (CLI and read-only MCP tool `audit_blobs`) reports missing blobs, unreferenced blobs, size mismatches and shared blobs (absorbs 15-5).
 - GC: blob-aware `find_unreferenced_attachments` with a 7-day grace period; references = HEAD ∪ open proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated (absorbs 15-4).
 - Crash test: a failure between the blob put and the record commit leaves only an orphan blob, which audit reports.
+- *As built (2026-12-24, after review):* references are read from the working tree (records and staging files on disk); the 7-day grace also protects **recent use** (records changed in the window, via git history, and uploads in it, via a local upload ledger); deletion is CLI-only (`blobs:gc --delete --yes`), holds the server lock, refuses unless the clone is level with its upstream, and commits `maintenance: deleted N unreferenced blobs, reclaimed M MB`; `blobs:audit --verify` is CLI-only. `create_attachment` checks the stored bytes' type against the declared kind and MIME, and approve re-checks the blob exists. Details: story file and spec §4.
 
 ### Story 26.4b: Web side of the blob store — id-based attachment URLs, inbox flow, upload badge, maintenance screen
 *Split from 26.4 by the owner on 2026-12-24: 26.4 is core and server only.*

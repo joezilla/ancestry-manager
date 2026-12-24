@@ -1053,6 +1053,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 **Consequences.**
 - Every `local_path` reader moves to `attachmentContent` / the store (26.4, 26.5).
+- *As built in 26.4 (2026-12-24):* blob GC treats a blob as used while a record referenced it or it was uploaded within the grace period (git history + a per-machine upload ledger), and refuses to delete unless the clone is level with its upstream, because a shared bucket's other clones are invisible to it. Deletion and full re-hash (`--verify`) are CLI-only, never MCP. `create_attachment` re-sniffs a stored blob's type, so dedupe can't relabel a stored file.
 - Uploads need the store, or the outbox when offline.
 - Local mode keeps working offline for cached files and for new uploads. Uncached files need the network, unless the cache holds everything: the default cap does today.
 - Exports and restores (26.8) gain a real blob section.

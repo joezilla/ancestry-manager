@@ -208,7 +208,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Owner answers (2026-12-24): 26.4b split off; deletion CLI-only; no change without a store.
 - Deviation: the core accessor has its own git-path containment checks (`resolveGitAttachmentPath`); the server's `executeAttachment` keeps its existing checks unchanged (its tests pin the order of its error messages). Both stay; the guard test keeps new readers on the accessor.
 - Design choice: open proposals are read from the staging files on disk (status `proposed`), not the index, so a stale index can't hide a reference from GC. `AuditContext` therefore needs no index (only deletion does, for the report commit).
-- The CLI messages reuse the backup `say` helper and are prefixed `[backup]` (cosmetic).
+- The CLI messages reuse the backup `say` helper; since the review they take a label and the blob commands print `[blobs]`.
 - Pre-existing lint findings left as they were: `bulk-reject.ts:34`, `complete-attachment-extraction.ts:23`, `extract-av-metadata.test.ts:23`, `ffprobe-availability.test.ts:37`, `context.ts` (2), `index.ts` (1).
 
 ### Completion Notes List
@@ -230,6 +230,19 @@ Claude Opus 5.5 (claude-opus-5-5)
   - mutation checks, each caught: accessor ignoring `storage`; delete without the re-check; audit ignoring staged references; bulk reject treating a blob payload as git; blob validation skipping the store check;
   - real boot (built server, local store): HTTP upload → `storage: blob`, nothing under `attachments/` → direct `create_attachment` → v2 record → `serve_attachment` returns identical bytes → `blobs:audit` clean → clean shutdown.
 
+- **Review fixes (2026-12-24, commit a334185)** — owner decisions and what changed:
+  - *Decision 1 (grace = recent use):* a blob is never deletable while it was referenced by a record in the last grace window (`git log --since -p -U0 -- attachment-records/`, `sha256:` lines) or uploaded in it (upload ledger `.ancestry-manager-state/blob-uploads.log`, one `<ISO> <sha256>` line per upload incl. deduplicated re-uploads; `core/attachments/upload-ledger.ts`; pruned by GC). `UnreferencedBlob.recently_used` marks them.
+  - *Decision 2 (shared store):* `blobs:gc --delete` fetches the upstream and refuses unless the clone is level (0 ahead, 0 behind); no upstream → a warning that it assumes this is the only clone.
+  - create_attachment (blob) sniffs the stored bytes with the upload's `detectMimeFromStream`; detected MIME and kind must equal the declared ones (undetected → only text/gedcom). Approve re-checks `store.stat` (also on a prepared result).
+  - Audit: only ENOENT counts as an empty folder; other errors and parse failures throw naming the file. A valid sha256 alone is a reference; blob records without a usable sha/size are reported in `invalid_records` (exit 2). `verify`: CLI only, per blob (`corrupt_blobs[].problem` `hash_mismatch` | `unreadable`), reads via `CachedBlobStore.getUncached` (outbox or remote, no cache fill).
+  - GC: holds `server.lock` (same pid protocol as the server), `assertDataRepo` on `--repo`, `graceDays` validated, stops at the first failed delete (`delete_failed` / `not_attempted`) and still commits the report; if the commit fails the report is written to `.ancestry-manager-state/blob-gc-<id>.md` and the error says so. Commit subject `maintenance: deleted N unreferenced blobs, reclaimed M MB` (no scope).
+  - `readAttachmentBuffer` verifies blob size and sha256 (`BlobIntegrityError`). `attachmentContentProblem` maps `AttachmentContentError` in HTTP and MCP (`no_store` 500 "No blob store configured", `too_large` 413, `not_found` 404); thumbnail `too_large` → 422 TOO_LARGE; upload `put` integrity → `blob_integrity`; `blob_missing` without a record id has a generic text.
+  - Extraction: `BlobUnavailableError` at approve → `pending` (queued); in the queue → retried up to 5× (30 s steps), then left pending for the next startup; other blob read errors → `failed`.
+  - No store: staged payloads carry no `storage` key. Bulk reject: no `local_path` → `not_applicable`. Empty blob uploads → 400.
+  - Docs: upload tool description, schema description (26.7 stage B), spec §4 deviations, operating guide (recent use, lock, shared store), SPEC.md, mcp-over-http.md, epics.md and architecture.md ADR-P1 as-built notes.
+  - Tests added: sniff mismatch, approve after the blob vanished (fresh and prepared), crash between put and commit (injected validator failure), damaged blob via the thumbnail route, no-store problem, empty upload, no-store payload, recent-use history and ledger, verify per blob via `getUncached`, unreadable staging, bad size still referenced, malformed record named, graceDays, delete failing part-way, exact commit subject, MCP `verify` refused, CLI wrong repo / lock held / behind upstream, buffer integrity.
+  - Verification: 3038 passed / 33 skipped; MinIO 98/98; typecheck clean; lint clean apart from the pre-existing `bulk-reject.ts:34`; mutations caught: no sniff, no presence check on the prepared path, ignore recent use, swallow staging errors, no buffer verify, no upstream check.
+
 ### File List
 
 - `docs/design/blob-storage-spec.md`
@@ -238,6 +251,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/core/src/attachments/content.test.ts`
 - `packages/core/src/attachments/content.ts`
 - `packages/core/src/attachments/index.ts`
+- `packages/core/src/attachments/upload-ledger.ts` (review)
 - `packages/core/src/blobs/blob-store.conformance.ts`
 - `packages/core/src/blobs/cached.ts`
 - `packages/core/src/blobs/local.ts`
@@ -256,6 +270,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/server/src/context.ts`
 - `packages/server/src/mcp-tools/register.ts`
 - `packages/server/src/mcp-tools/test-harness.ts`
+- `packages/server/src/mcp-tools/upload-attachment-tool.ts` (review)
 - `packages/server/src/operations/bulk-reject.ts`
 - `packages/server/src/operations/create-attachment.ts`
 - `packages/server/src/operations/execute.ts`
@@ -270,12 +285,15 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/server/src/routes/upload-attachment.ts`
 - `packages/server/src/server.integration.test.ts`
 - `packages/server/src/tree/derive.ts`
+- `scripts/backup/cli.ts` (review)
 - `scripts/blobs/audit.ts`
 - `scripts/blobs/gc.ts`
 - `scripts/blobs/maintenance.test.ts`
 - `scripts/blobs/store-cli.ts`
 - `scripts/package.json`
 - `_bmad-output/implementation-artifacts/26-4-blob-write-path-dedup-and-orphan-gc.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review)
+- `_bmad-output/planning-artifacts/epics.md`, `_bmad-output/planning-artifacts/architecture.md`, `docs/operating/mcp-over-http.md` (review: as-built notes)
 
 ## Change Log
 

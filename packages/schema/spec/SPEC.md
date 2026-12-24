@@ -47,7 +47,7 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
     └── index.db
 ```
 
-`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history.
+`inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
 
 ---
 

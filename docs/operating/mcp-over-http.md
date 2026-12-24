@@ -129,5 +129,9 @@ Desktop's own "custom connector" UI is meant for remote servers it can reach dir
 - Files go in with `upload_attachment` (base64, up to 25 MB), then `create_attachment` and
   `attach_to_entity`. Larger files: `POST /api/upload_attachment` (multipart). `/mcp` accepts request
   bodies up to about 35 MB; the token is checked before the body is read.
+- With a blob store configured, uploads answer `storage: blob` and no `local_path`; pass the fields
+  back to `create_attachment` as returned (its kind and MIME are checked against the stored bytes).
+  Agents can audit the store (`audit_blobs`, `find_unreferenced_attachments`) but not delete from it
+  or re-hash it; see [blob-store.md](blob-store.md).
 - `/mcp` requests are logged (`mcp_http`: JSON-RPC method, tool name, status, duration). The token is
   never logged.
