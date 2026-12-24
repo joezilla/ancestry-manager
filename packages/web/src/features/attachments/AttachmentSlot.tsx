@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { Box, ButtonBase, Skeleton, Stack, Typography } from '@mui/material';
 import { attachmentFileUrl } from '../../api/entities';
 import { UploadPendingBadge } from './UploadPendingBadge';
+import { AttachmentThumb } from './AttachmentThumb';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { AttachmentPDFViewer } from './AttachmentPDFViewer';
@@ -53,8 +53,6 @@ export interface AttachmentSlotProps {
  */
 export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImage, hideImage }: AttachmentSlotProps) {
   const detail = useAttachmentDetail(attachment_id);
-  // Story 26.4b review: a thumbnail that can't load (store offline, not cached) shows the icon.
-  const [thumbFailed, setThumbFailed] = useState(false);
 
   if (detail.isError) {
     return (
@@ -128,20 +126,17 @@ export function AttachmentSlot({ attachment_id, initialPage, caption, onShowImag
     const name = fm.original_filename ?? fm.id;
     const inner = (
       <>
-        {thumbFailed ? (
-          <Box sx={{ width: 96, height: 72, display: 'grid', placeItems: 'center', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)', color: 'var(--fg-3)' }}>
-            <Icon name="broken_image" aria-hidden />
-          </Box>
-        ) : (
-          <Box
-            component="img"
-            src={url}
-            alt={caption ?? name}
-            loading="lazy"
-            onError={() => setThumbFailed(true)}
-            sx={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)' }}
-          />
-        )}
+        {/* Story 26.5: the 320 px thumbnail, then the full image, then an icon (store offline, not cached). */}
+        <AttachmentThumb
+          attachmentId={attachment_id}
+          alt={caption ?? name}
+          fallback={
+            <Box sx={{ width: 96, height: 72, display: 'grid', placeItems: 'center', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)', color: 'var(--fg-3)' }}>
+              <Icon name="broken_image" aria-hidden />
+            </Box>
+          }
+          sx={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-sm, 4px)', flexShrink: 0, backgroundColor: 'var(--neutral-94)' }}
+        />
         <Stack sx={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
           <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {name}

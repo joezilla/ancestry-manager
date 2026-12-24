@@ -147,8 +147,11 @@ describe('GalleryTab', () => {
       from_sources: [],
     });
     const blob = await screen.findByTestId('gallery-item-AT-BLOB');
+    expect(blob.querySelector('img')).toHaveAttribute('src', '/api/attachment_thumbnail/AT-BLOB');
+    expect(screen.getByTestId('gallery-item-AT-STATUTE').querySelector('img')).toHaveAttribute('src', '/api/attachment_thumbnail/AT-STATUTE');
+    // Story 26.5: a thumbnail that fails falls back to the full image.
+    fireEvent.error(blob.querySelector('img')!);
     expect(blob.querySelector('img')).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB');
-    expect(screen.getByTestId('gallery-item-AT-STATUTE').querySelector('img')).toHaveAttribute('src', '/api/serve_attachment/AT-STATUTE');
   });
 
   it('Story 26.4b: "Use as profile photo" on a blob image sets role portrait (the server demotes the old one)', async () => {

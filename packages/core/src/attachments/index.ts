@@ -27,6 +27,8 @@ export {
   openAttachment,
   readAttachmentBuffer,
   withAttachmentFile,
+  withAttachmentSource,
+  type AttachmentSource,
   resolveGitAttachmentPath,
   sweepAttachmentTemp,
   UPLOAD_TMP_DIR,

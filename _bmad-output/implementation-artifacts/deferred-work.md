@@ -600,3 +600,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - The portrait dialog's "Save to gallery" for a git upload (no store) never created an Attachment record (pre-existing since Story 12.7); unchanged so no-store behaviour stays identical.
 - The "waiting to upload" badge can appear up to 30 s late after an upload (idle health poll), and blobs parked in `blob-outbox/failed/` get no badge (the header chip reports them).
 - Hosted deployments (Epic 27/28) reach the maintenance routes through a proxy, which they refuse since the 26.4b review; revisit with authentication (ADR-P4).
+
+## Resolved by Story 26.5 (2026-12-24)
+
+- Content-Disposition `filename*=` (14-2), HTTP Range on the byte routes (14-2), the serve-attachment 304 test (14-2), the serve log fields (14-2), read errors while streaming (26-2), the inline allow-list for signed URLs (26-2), `serveBlob` Range and Content-Length (26-4), and ffprobe copying whole blobs (26-4) are done in Story 26.5. Still open: W1 rate limiting, and merging the path route's containment checks into core.

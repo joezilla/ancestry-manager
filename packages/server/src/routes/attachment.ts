@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { ServerContext } from '../context.js';
+import { sendRanged, servedType } from '../attachments/serving-policy.js';
 import {
   isProblemDetails,
   notFoundProblem,
@@ -93,6 +94,8 @@ export interface ResolvedAttachment {
   etag: string;
   /** Last-modified header value (RFC 1123 HTTP-date). */
   lastModified: string;
+  /** Story 26.5 — the file's size in bytes (Content-Length, Range). */
+  size: number;
 }
 
 export async function executeAttachment(
@@ -223,6 +226,7 @@ export async function executeAttachment(
     basename: path.basename(realCandidate),
     etag,
     lastModified,
+    size: st.size,
   };
 }
 
@@ -236,44 +240,19 @@ export function registerAttachmentRoute(app: FastifyInstance, ctx: ServerContext
         return;
       }
 
-      // P4: conditional GET. If the client sent a matching `If-None-Match`,
-      // return 304 with no body (and no Content-Type — RFC 9110 §15.4.5
-      // permits the bare 304). Range-aware clients revalidate cheaply.
-      const ifNoneMatch = request.headers['if-none-match'];
-      if (typeof ifNoneMatch === 'string' && ifNoneMatch === result.etag) {
-        reply.header('etag', result.etag);
-        reply.header('cache-control', 'private, max-age=300, must-revalidate');
-        reply.code(304);
-        return reply.send();
-      }
-
-      reply.header('content-type', result.contentType);
-      // P3: nosniff so a `.jpg` containing HTML bytes can't be rendered as
-      // HTML and yield same-origin XSS.
-      reply.header('x-content-type-options', 'nosniff');
-      // P3: filename hint for save-as. `inline` so the SPA's <img>/<embed>
-      // renders normally. Quoted to handle filenames with spaces.
-      reply.header(
-        'content-disposition',
-        `inline; filename="${sanitizeForContentDisposition(result.basename)}"`,
-      );
-      // P4: conditional caching — short max-age + must-revalidate so a file
-      // overwrite is reflected within max-age seconds on background revalidation,
-      // and immediately on a hard reload. The ETag drives the actual freshness.
-      reply.header('cache-control', 'private, max-age=300, must-revalidate');
-      reply.header('etag', result.etag);
-      reply.header('last-modified', result.lastModified);
-      return reply.send(createReadStream(result.absolutePath));
+      // Story 26.5 — the shared serving policy: ETag/304 (P4), nosniff (P3),
+      // an RFC 6266 inline disposition, Range / 206 / 416, HEAD, Content-Length.
+      // Content type by extension (this route has no record).
+      const absolutePath = result.absolutePath;
+      return sendRanged(request, reply, {
+        size: result.size,
+        etag: result.etag,
+        lastModified: result.lastModified,
+        type: servedType({}, result.contentType),
+        filename: result.basename,
+        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : {}),
+        log: { route: 'attachment' },
+      });
     },
   );
-}
-
-/**
- * Strip characters that would break the quoted-string form of
- * Content-Disposition. The header grammar (RFC 6266) permits quoted strings
- * but not literal quotes, CR, or LF without escaping. Replacing rather than
- * encoding keeps the filename human-readable in the typical save dialog.
- */
-function sanitizeForContentDisposition(name: string): string {
-  return name.replace(/["\r\n]/g, '_');
 }

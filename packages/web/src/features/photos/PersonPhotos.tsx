@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { SectionHeading } from '../../ui';
 import { findPhotos, imageRefUrl, photoKeys } from '../../api/photos';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
+import { AttachmentThumb } from '../attachments/AttachmentThumb';
 
 /** Epic 24 — on a person's Gallery tab: album photos they are tagged in. */
 export function PersonPhotos({ personId }: { personId: string }) {
@@ -24,7 +25,7 @@ export function PersonPhotos({ personId }: { personId: string }) {
             <Box sx={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)' }}>
               <UploadPendingBadge sha256={p.front.sha256} overlay />
               {imageRefUrl(p.front) && (
-                <Box component="img" src={imageRefUrl(p.front)!} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                <AttachmentThumb attachmentId={p.front.attachment_id} alt={p.display_name} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
               )}
             </Box>
             <Typography variant="caption" sx={{ color: 'var(--fg-2)', display: 'block', mt: 0.5 }} noWrap>

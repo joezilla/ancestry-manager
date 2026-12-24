@@ -65,8 +65,17 @@ export interface BlobStore extends BlobSource, BlobSink {
   list(): AsyncIterable<BlobListing>;
   /** GC only (behind the human-gated delete). Removes the blob and its derived files. Idempotent. */
   delete(sha256: string): Promise<void>;
-  /** A time-limited GET URL (S3); null for the local driver. */
-  signedUrl(sha256: string, opts: { expiresSeconds: number; contentType: string; filename?: string }): Promise<string | null>;
+  /** A time-limited GET URL (S3); null for the local driver. Story 26.5: `disposition` (default inline). */
+  signedUrl(
+    sha256: string,
+    opts: { expiresSeconds: number; contentType: string; filename?: string; disposition?: 'inline' | 'attachment' | undefined },
+  ): Promise<string | null>;
+  /**
+   * Story 26.5 — a read-only local file holding the complete blob, when this
+   * store has one (the local driver; the cached store's outbox or cache copy);
+   * null otherwise. For tools that need a path (ffprobe). Never write to it.
+   */
+  localPath?(sha256: string): Promise<string | null>;
   /** Derived files (thumbnails, page renders), keyed by source SHA-256 + variant. */
   getDerived(sha256: string, variant: string): Promise<Readable | null>;
   putDerived(sha256: string, variant: string, data: Buffer, contentType: string): Promise<void>;

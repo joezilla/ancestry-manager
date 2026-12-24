@@ -18,6 +18,7 @@ import {
 } from '../../api/photos';
 import { AlbumTree, childrenOf } from './AlbumTree';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
+import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { AlbumDialog } from './AlbumDialog';
 import { useUploadQueue } from './use-upload-queue';
 
@@ -96,8 +97,8 @@ function Cover({ a, size = 180 }: { a: AlbumNode; size?: number }) {
   return (
     <Box sx={{ position: 'relative', height: size, borderRadius: 'var(--radius-md)', overflow: 'hidden', backgroundColor: 'var(--neutral-94)', display: 'grid', placeItems: 'center' }}>
       <UploadPendingBadge sha256={a.cover?.sha256} overlay />
-      {imageRefUrl(a.cover) ? (
-        <Box component="img" src={imageRefUrl(a.cover)!} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      {a.cover && imageRefUrl(a.cover) ? (
+        <AttachmentThumb attachmentId={a.cover.attachment_id} alt="" fallback={<Icon name="photo_library" style={{ fontSize: 40, color: 'var(--fg-3)' }} />} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
         <Icon name="photo_library" style={{ fontSize: 40, color: 'var(--fg-3)' }} />
       )}
@@ -476,7 +477,7 @@ function PhotoTile({
         <Box sx={{ position: 'relative', aspectRatio: '1 / 1' }}>
           <UploadPendingBadge sha256={p.front.sha256} overlay />
           {imageRefUrl(p.front) ? (
-            <Box component="img" src={imageRefUrl(p.front)!} alt={p.display_name} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            <AttachmentThumb attachmentId={p.front.attachment_id} alt={p.display_name} fallback={<Icon name="image" />} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           ) : (
             <Box sx={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}>
               <Icon name="image" />

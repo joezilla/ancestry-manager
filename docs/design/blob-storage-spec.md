@@ -168,13 +168,20 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 
 ## 5. Serving (26.5)
 
-`GET /api/serve_attachment?id=AT-…` (and the path route):
+`GET /api/serve_attachment/:id` (and the path route `GET /api/attachment?path=`):
 1. Load the record, then check read permission (Epic 27 hooks in here).
 2. Then, by where the binary lives:
    - `storage: blob` with the S3 driver: **302** to `signedUrl(sha256, { expiresSeconds: ANCESTRY_SIGNED_URL_SECONDS, contentType: mime, filename: original_filename })`, with `Cache-Control: private, no-store` on the redirect.
    - `storage: blob` with the local driver, or `storage: git`: stream with ETag `"<sha256>"`, `If-None-Match` → 304, and **`Range` → 206 / `Content-Range`**. 416 for an unsatisfiable range. `Content-Type` from `mime`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename*=UTF-8''…`.
 
 **Thumbnails:** `attachment_thumbnail` reads `getDerived(sha256, 'thumb-256.png')` (PDF: `pdf-p1-256.png`). If it's missing, it renders from `openAttachment`, then `putDerived`. The existing `.ancestry-manager-state/thumbs/` cache is retired.
+
+*As built (26.5):*
+- One serving policy for both routes and thumbnails (`server/src/attachments/serving-policy.ts`): the record's MIME only when it is in its kind's allow-list (else the extension type for git, octet-stream for blob); HTML, SVG and XML are never inline; RFC 6266/5987 disposition (core `contentDisposition`, the same function the S3 driver signs with); `Accept-Ranges`, exact `Content-Length` from `stat` / `store.stat` (never the record); a single `bytes=` range → 206, unsatisfiable → 416 `bytes */size`, multi-range or malformed → 200; `If-Range`; `If-None-Match` lists and weak tags; HEAD without opening the file. `canReadAttachment` is the Epic 27 hook.
+- S3-backed blobs → 302 (`private, no-store`) unless `ANCESTRY_BLOB_REDIRECT=off`, the blob is only in the outbox, or signing fails (then streamed from a local copy, or 503). Whole-blob streams are verified, holding back the last chunk until the hash matches.
+- The cached store reads a range from the remote on a cache miss and fills the cache in the background.
+- Thumbnails: `pdf-p1-320.png` and (images, owner decision) `thumb-320.webp`, kept at 320 px instead of 256; for every record with a sha256 when a store exists, else `thumbs/` as before. They are streamed by the server (small, and cached locally by the cached store) rather than redirected. Derived files of sources that are not cached locally (git records) are read from the remote each time, and a failed `putDerived` still serves the rendered thumbnail.
+- ffprobe reads `localPath` (local driver, outbox or cache copy) or a signed URL (`-protocol_whitelist file,http,https,tcp,tls`); the temporary copy is the last resort.
 
 **Problem Details types:**
 

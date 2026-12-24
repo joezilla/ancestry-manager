@@ -103,14 +103,22 @@ function unavailable(what: string, err: unknown): BlobUnavailableError {
   return new BlobUnavailableError(`blob store ${what} failed${detail ? ` (${detail})` : ''}`, { cause: err });
 }
 
-/** RFC 6266 / 5987 `inline` disposition with a UTF-8 filename. */
-export function inlineDisposition(filename?: string): string {
-  if (!filename) return 'inline';
+/**
+ * RFC 6266 / 5987 `Content-Disposition` with a UTF-8 filename. Story 26.5:
+ * `attachment` for anything the serving policy won't show inline.
+ */
+export function contentDisposition(type: 'inline' | 'attachment', filename?: string): string {
+  if (!filename) return type;
   // A lone UTF-16 surrogate would make encodeURIComponent throw.
   filename = filename.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
   const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/** RFC 6266 / 5987 `inline` disposition with a UTF-8 filename. */
+export function inlineDisposition(filename?: string): string {
+  return contentDisposition('inline', filename);
 }
 
 export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
@@ -344,7 +352,7 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
           Bucket,
           Key: blobKey(sha256),
           ResponseContentType: o.contentType,
-          ResponseContentDisposition: inlineDisposition(o.filename),
+          ResponseContentDisposition: contentDisposition(o.disposition ?? 'inline', o.filename),
         }),
         { expiresIn: o.expiresSeconds },
       );

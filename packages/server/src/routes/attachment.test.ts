@@ -88,7 +88,7 @@ describe('GET /api/attachment', () => {
     // P3: nosniff prevents MIME sniffing.
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     // P3: filename hint for save-as.
-    expect(r.headers['content-disposition']).toBe('inline; filename="test.jpg"');
+    expect(r.headers['content-disposition']).toBe("inline; filename=\"test.jpg\"; filename*=UTF-8''test.jpg"); // Story 26.5: RFC 6266 / 5987
     // P4: ETag + Last-Modified emitted for conditional GET.
     expect(typeof r.headers['etag']).toBe('string');
     expect((r.headers['etag'] as string).startsWith('"')).toBe(true);

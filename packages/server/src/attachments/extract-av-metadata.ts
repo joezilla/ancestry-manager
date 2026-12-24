@@ -46,6 +46,7 @@ export interface ExtractAvMetadataOptions {
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export async function extractAvMetadata(
+  /** A local file path, or (Story 26.5) an http(s) URL — a signed URL is a bearer link: never log it. */
   absPath: string,
   opts: ExtractAvMetadataOptions = {},
 ): Promise<AVMetadata> {
@@ -61,7 +62,8 @@ export async function extractAvMetadata(
   const ffprobe = (ffmpegModule.default as unknown as {
     ffprobe: (
       file: string,
-      cb: (err: Error | null, data: FfprobeData) => void,
+      optionsOrCb: string[] | ((err: Error | null, data: FfprobeData) => void),
+      cb?: (err: Error | null, data: FfprobeData) => void,
     ) => void;
   }).ffprobe;
 
@@ -107,10 +109,14 @@ export async function extractAvMetadata(
       opts.signal.addEventListener('abort', abortListener, { once: true });
     }
     try {
-      ffprobe(absPath, (err, result) => {
+      const done = (err: Error | null, result: FfprobeData): void => {
         if (err) settleReject(err);
         else settleResolve(result);
-      });
+      };
+      // Story 26.5 — a signed URL (blob in S3/R2): ffprobe reads only what it
+      // needs with HTTP Range; allow just the protocols that takes.
+      if (/^https?:\/\//i.test(absPath)) ffprobe(absPath, ['-protocol_whitelist', 'file,http,https,tcp,tls'], done);
+      else ffprobe(absPath, done);
     } catch (err) {
       settleReject(err instanceof Error ? err : new Error(String(err)));
     }

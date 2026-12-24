@@ -31,6 +31,15 @@ describe('blob store config', () => {
     });
   });
 
+  it('Story 26.5: redirect is on by default; off / false from env or toml; anything else is an error', () => {
+    const local = { ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: '/blobs' };
+    expect(loadBlobStoreConfig(local)).toMatchObject({ redirect: true });
+    expect(loadBlobStoreConfig({ ...local, ANCESTRY_BLOB_REDIRECT: 'off' })).toMatchObject({ redirect: false });
+    expect(loadBlobStoreConfig({ ...local, ANCESTRY_BLOB_REDIRECT: 'FALSE' })).toMatchObject({ redirect: false });
+    expect(loadBlobStoreConfig(local, '[blob_store]\nredirect = "off"\n')).toMatchObject({ redirect: false });
+    expect(() => loadBlobStoreConfig({ ...local, ANCESTRY_BLOB_REDIRECT: 'maybe' })).toThrow(/ANCESTRY_BLOB_REDIRECT.*on or off/);
+  });
+
   it('the environment wins over [blob_store] in the toml', () => {
     const toml = `data_repo_root = "/x"\n\n[blob_store]\ndriver = "local"\ndir = '/from/toml'\nsigned_url_seconds = 1_800 # comment\n\n[other]\ndir = "ignored"\n`;
     expect(loadBlobStoreConfig({}, toml)).toMatchObject({ driver: 'local', dir: '/from/toml', signedUrlSeconds: 1800 });

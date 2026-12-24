@@ -11,10 +11,13 @@ import { parseFfprobeOutput } from './extract-av-metadata.js';
 
 type FfprobeCallback = (err: Error | null, data: FfprobeData | null) => void;
 let ffprobeMock: ((file: string, cb: FfprobeCallback) => void) | undefined;
+let lastOptions: string[] | undefined;
 
 vi.mock('fluent-ffmpeg', () => ({
   default: {
-    ffprobe: (file: string, cb: FfprobeCallback) => {
+    ffprobe: (file: string, optionsOrCb: string[] | FfprobeCallback, maybeCb?: FfprobeCallback) => {
+      lastOptions = Array.isArray(optionsOrCb) ? optionsOrCb : undefined;
+      const cb = (Array.isArray(optionsOrCb) ? maybeCb : optionsOrCb)!;
       if (ffprobeMock) ffprobeMock(file, cb);
     },
   },
@@ -30,6 +33,15 @@ describe('extractAvMetadata (Story 14.4)', () => {
   });
   afterEach(() => {
     ffprobeMock = undefined;
+  });
+
+  it('Story 26.5: a signed URL is probed with only the protocols HTTP Range needs; a path gets no extra options', async () => {
+    const { extractAvMetadata } = await loadExtract();
+    ffprobeMock = (_f, cb) => cb(null, { streams: [], format: { duration: 1 } } as unknown as FfprobeData);
+    await extractAvMetadata('https://r2.example.test/blobs/aa/bb/x?X-Amz-Signature=s');
+    expect(lastOptions).toEqual(['-protocol_whitelist', 'file,http,https,tcp,tls']);
+    await extractAvMetadata('/tmp/file.mp4');
+    expect(lastOptions).toBeUndefined();
   });
 
   it('parses audio metadata (duration, bitrate, codec; no dimensions)', async () => {

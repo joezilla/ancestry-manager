@@ -120,7 +120,7 @@ describe('Story 26.4b — blob images in albums and person photos', () => {
     mock(api.getAlbum).mockResolvedValue({ data: { ...wedding, photos: wedding.photos.map((p) => ({ ...p, front: blob })) }, request_id: 'x' });
     renderAt('/albums/AL-WED');
     const img = await screen.findByAltText('On the steps');
-    expect(img).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB');
+    expect(img).toHaveAttribute('src', '/api/attachment_thumbnail/AT-BLOB'); // Story 26.5: the thumbnail first
   });
 
   it("person photos show blob images by id", async () => {
@@ -136,7 +136,7 @@ describe('Story 26.4b — blob images in albums and person photos', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByAltText('On the steps')).toHaveAttribute('src', '/api/serve_attachment/AT-BLOB2');
+    expect(await screen.findByAltText('On the steps')).toHaveAttribute('src', '/api/attachment_thumbnail/AT-BLOB2');
   });
 });
 

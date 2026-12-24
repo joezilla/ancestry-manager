@@ -15,7 +15,7 @@ import type { BlobStore } from './types.js';
  */
 
 export type BlobStoreConfig =
-  | { driver: 'local'; dir: string; signedUrlSeconds: number; cache: CacheConfig }
+  | { driver: 'local'; dir: string; signedUrlSeconds: number; redirect: boolean; cache: CacheConfig }
   | {
       driver: 's3';
       endpoint: string;
@@ -24,6 +24,8 @@ export type BlobStoreConfig =
       accessKeyId: string;
       secretAccessKey: string;
       signedUrlSeconds: number;
+      /** Story 26.5 — serve S3 blobs by redirecting to a signed URL (default on). */
+      redirect: boolean;
       cache: CacheConfig;
     };
 
@@ -48,6 +50,7 @@ const KEYS = {
   ANCESTRY_BLOB_CACHE_DIR: 'cache_dir',
   ANCESTRY_BLOB_CACHE_MAX_BYTES: 'cache_max_bytes',
   ANCESTRY_SIGNED_URL_SECONDS: 'signed_url_seconds',
+  ANCESTRY_BLOB_REDIRECT: 'redirect',
 } as const;
 type EnvKey = keyof typeof KEYS;
 
@@ -121,6 +124,11 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const driver = get('ANCESTRY_BLOB_DRIVER');
   if (driver === undefined) return null;
   const signedUrlSeconds = integer('ANCESTRY_SIGNED_URL_SECONDS', DEFAULT_SIGNED_URL_SECONDS, 1, 604_800);
+  const redirectRaw = get('ANCESTRY_BLOB_REDIRECT')?.toLowerCase();
+  if (redirectRaw !== undefined && !['on', 'off', 'true', 'false'].includes(redirectRaw)) {
+    throw new BlobConfigError(`${name('ANCESTRY_BLOB_REDIRECT')} must be on or off`);
+  }
+  const redirect = redirectRaw === undefined || redirectRaw === 'on' || redirectRaw === 'true';
   const cacheDir = get('ANCESTRY_BLOB_CACHE_DIR');
   const cache: CacheConfig = { ...(cacheDir ? { dir: cacheDir } : {}), maxBytes: integer('ANCESTRY_BLOB_CACHE_MAX_BYTES', DEFAULT_CACHE_MAX_BYTES, 0, Number.MAX_SAFE_INTEGER) };
 
@@ -128,7 +136,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   if (driver === 'local') {
     const dir = required('ANCESTRY_BLOB_DIR');
     if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
-    return { driver, dir, signedUrlSeconds, cache };
+    return { driver, dir, signedUrlSeconds, redirect, cache };
   }
   if (driver === 's3') {
     const endpoint = required('ANCESTRY_S3_ENDPOINT');
@@ -152,6 +160,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
       accessKeyId: required('ANCESTRY_S3_ACCESS_KEY_ID'),
       secretAccessKey: required('ANCESTRY_S3_SECRET_ACCESS_KEY'),
       signedUrlSeconds,
+      redirect,
       cache,
     };
   }
@@ -191,6 +200,9 @@ export interface ConfiguredBlobStore {
   cached?: CachedBlobStore | undefined;
   /** Secret-free one-liner for logs. */
   describe: string;
+  /** Story 26.5 — signed URL lifetime, and whether S3 blobs are served by redirect. */
+  signedUrlSeconds: number;
+  redirect: boolean;
 }
 
 /**
@@ -211,7 +223,8 @@ export async function openConfiguredBlobStore(args: {
   const { config, dataRepoRoot } = args;
   if (!config) return null;
   const describe = describeBlobStoreConfig(config);
-  if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe };
+  const serving = { signedUrlSeconds: config.signedUrlSeconds, redirect: config.redirect };
+  if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe, ...serving };
   const stateDir = path.join(path.resolve(dataRepoRoot), '.ancestry-manager-state');
   const outboxDir = path.join(stateDir, 'blob-outbox');
   const cacheDir = config.cache.dir ?? path.join(stateDir, 'blob-cache');
@@ -231,5 +244,5 @@ export async function openConfiguredBlobStore(args: {
     maxBytes: config.cache.maxBytes,
     logger: args.logger,
   });
-  return { store: cached, cached, describe };
+  return { store: cached, cached, describe, ...serving };
 }

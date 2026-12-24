@@ -15,3 +15,4 @@ export {
   type ConfiguredBlobStore,
 } from './config.js';
 export type { S3BlobStoreOptions } from './s3.js';
+export { contentDisposition, inlineDisposition } from './s3.js';

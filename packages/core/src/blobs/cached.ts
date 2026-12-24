@@ -584,6 +584,13 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
         if (!(err instanceof BlobNotFoundError)) throw err; // promoted meanwhile: fall through
       }
       if (!caching) return viaRemote(() => remote.get(sha256, range));
+      // Story 26.5: a byte range (a video seek, a pdf.js page) must not wait for
+      // the whole blob to download. Read the range from the remote and fill the
+      // cache in the background (deduplicated; nobody awaits it).
+      if (range && !(await cacheHit(sha256))) {
+        fill(sha256).catch((err: unknown) => log.warn({ sha256, err: errMessage(err) }, 'blob cache: background fill failed'));
+        return viaRemote(() => remote.get(sha256, range));
+      }
       for (let tries = 0; ; tries++) {
         if (!(await cacheHit(sha256))) await fill(sha256);
         try {
@@ -691,6 +698,15 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       // Not uploaded yet: only this machine has it, so it must be served locally.
       if (await outbox.stat(sha256)) return null;
       return viaRemote(() => remote.signedUrl(sha256, o));
+    },
+
+    async localPath(sha256) {
+      assertSha256(sha256);
+      // The outbox copy (not uploaded yet), else the cache copy. Read-only.
+      const queued = await outbox.localPath?.(sha256);
+      if (queued) return queued;
+      if (!(await cacheHit(sha256))) return null;
+      return (await cache.localPath?.(sha256)) ?? null;
     },
 
     async getDerived(sha256, variant) {

@@ -16,7 +16,8 @@
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-export type ThumbnailErrorCode = 'TIMEOUT' | 'CORRUPT_PDF' | 'TOO_LARGE' | 'UNKNOWN';
+/** Story 26.5: CORRUPT_IMAGE and UNSUPPORTED (a format the image decoder can't read, e.g. HEIC) for image thumbnails. */
+export type ThumbnailErrorCode = 'TIMEOUT' | 'CORRUPT_PDF' | 'CORRUPT_IMAGE' | 'UNSUPPORTED' | 'TOO_LARGE' | 'UNKNOWN';
 
 export class ThumbnailError extends Error {
   readonly code: ThumbnailErrorCode;
@@ -111,8 +112,10 @@ export class PdfThumbnailCache {
 
   constructor(
     dataRepoRoot: string,
-    private readonly render: typeof renderPdfThumbnail = renderPdfThumbnail,
+    private readonly render: (source: string | Buffer, opts: { width?: number }) => Promise<Buffer> = renderPdfThumbnail,
     private readonly width: number = DEFAULT_THUMBNAIL_WIDTH,
+    /** Story 26.5 — image thumbnails share the folder: a key prefix and their file extension. */
+    private readonly naming: { prefix?: string; ext: string } = { ext: 'png' },
   ) {
     this.dir = path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs');
   }
@@ -120,7 +123,7 @@ export class PdfThumbnailCache {
   /** Stable cache key; also used as the thumbnail's ETag. */
   key(src: ThumbnailSource): string {
     const version = src.version.replace(/[^0-9A-Za-z-]/g, '');
-    return `${src.attachmentId}-w${this.width}-${version}`;
+    return `${src.attachmentId}-${this.naming.prefix ? `${this.naming.prefix}-` : ''}w${this.width}-${version}`;
   }
 
   /**
@@ -140,7 +143,7 @@ export class PdfThumbnailCache {
   }
 
   private async load(key: string, src: ThumbnailSource): Promise<Buffer> {
-    const file = path.join(this.dir, `${key}.png`);
+    const file = path.join(this.dir, `${key}.${this.naming.ext}`);
     try {
       return await readFile(file);
     } catch (err) {

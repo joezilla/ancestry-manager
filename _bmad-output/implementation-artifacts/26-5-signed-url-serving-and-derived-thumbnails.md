@@ -1,6 +1,6 @@
 # Story 26.5: Serving — signed URLs, Range and derived thumbnails
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §5; ADR-P1 (architecture.md); picks up Story 21-8 (PDF thumbnails) and the serving items deferred from 14-2, 26-2, 26-3 and 26-4 (deferred-work.md). Builds on 26.2 (drivers, signedUrl, derived files), 26.3 (cache/outbox), 26.4/26.4b (record v2, serve_attachment for blob records, id-based web URLs). Survey of the serving code, drivers, thumbnails and web consumers done read-only before writing. -->
 
@@ -128,16 +128,16 @@ Out of scope:
 
 ## Tasks / Subtasks
 
-- [ ] T1 Serving policy + permission hook (AC 1): `serving-policy.ts`; export `inlineDisposition` from core; use it in both routes and the thumbnail route; tests for the MIME/disposition matrix.
-- [ ] T2 Range/HEAD/Content-Length (AC 3): a shared `sendRanged(reply, request, { size, etag, open(range?) })` helper; git branch, path route and blob streaming use it; `RangeError` → 416; route tests.
-- [ ] T3 Redirect (AC 2): `ctx.signedUrlSeconds` and `ctx.blobRedirect` threaded from config (`ConfiguredBlobStore` gains `signedUrlSeconds` and `redirect`); 302 branch with fallbacks; MinIO test.
-- [ ] T4 Integrity and stream errors (AC 4): verifying full streams; response destruction and logging on mid-stream errors; tests with a damaged local blob and a stream that errors.
-- [ ] T5 Cached ranged reads (AC 5): remote range on a miss and a background fill; `cached.test.ts` cases (range returns before the fill completes; the fill still lands; concurrent fill deduplicated).
-- [ ] T6 Derived thumbnails (AC 6): generalize `PdfThumbnailCache` into a `ThumbnailService` (store-backed when a store exists, `thumbs/` otherwise); image rendering with `@napi-rs/canvas` (no new dependency); `cached.ts` derived caching rule; `thumbs/` startup sweep when a store exists; tests.
-- [ ] T7 Web thumbnails (AC 7): tiles use thumbnail URLs with the fallback chain; tests.
-- [ ] T8 ffprobe source (AC 8): `localPath` on local/cached; `withAttachmentSource`; `extractAvMetadata` URL support; create-attachment uses it; tests.
-- [ ] T9 Logs (AC 10) and docs (AC 9): operating guide (redirect, CORS, thumbnails, `thumbs/` retirement), spec §5 as built, deferred-work entries closed; smoke CORS probe.
-- [ ] T10 Verification (AC 12): full suite, MinIO, real boots, mutation checks (range arithmetic, 416, If-Range, allowlist before signing, no-store on 302, render-once, ffprobe path choice).
+- [x] T1 Serving policy + permission hook (AC 1): `serving-policy.ts`; export `inlineDisposition` from core; use it in both routes and the thumbnail route; tests for the MIME/disposition matrix.
+- [x] T2 Range/HEAD/Content-Length (AC 3): a shared `sendRanged(reply, request, { size, etag, open(range?) })` helper; git branch, path route and blob streaming use it; `RangeError` → 416; route tests.
+- [x] T3 Redirect (AC 2): `ctx.signedUrlSeconds` and `ctx.blobRedirect` threaded from config (`ConfiguredBlobStore` gains `signedUrlSeconds` and `redirect`); 302 branch with fallbacks; MinIO test.
+- [x] T4 Integrity and stream errors (AC 4): verifying full streams; response destruction and logging on mid-stream errors; tests with a damaged local blob and a stream that errors.
+- [x] T5 Cached ranged reads (AC 5): remote range on a miss and a background fill; `cached.test.ts` cases (range returns before the fill completes; the fill still lands; concurrent fill deduplicated).
+- [x] T6 Derived thumbnails (AC 6): generalize `PdfThumbnailCache` into a `ThumbnailService` (store-backed when a store exists, `thumbs/` otherwise); image rendering with `@napi-rs/canvas` (no new dependency); `cached.ts` derived caching rule; `thumbs/` startup sweep when a store exists; tests.
+- [x] T7 Web thumbnails (AC 7): tiles use thumbnail URLs with the fallback chain; tests.
+- [x] T8 ffprobe source (AC 8): `localPath` on local/cached; `withAttachmentSource`; `extractAvMetadata` URL support; create-attachment uses it; tests.
+- [x] T9 Logs (AC 10) and docs (AC 9): operating guide (redirect, CORS, thumbnails, `thumbs/` retirement), spec §5 as built, deferred-work entries closed; smoke CORS probe.
+- [x] T10 Verification (AC 12): full suite, MinIO, real boots, mutation checks (range arithmetic, 416, If-Range, allowlist before signing, no-store on 302, render-once, ffprobe path choice).
 
 ## Dev Notes
 
@@ -176,6 +176,8 @@ Out of scope:
 - `_bmad-output/implementation-artifacts/deferred-work.md` :48, :50, :52, :55, :576, :577, :591, :592 (picked up); :235, :593 stay deferred.
 - architecture.md ADR-P1 (signed URLs are bearer links; permission before signing).
 
+### Owner answers (2026-12-24): image thumbnails too — yes; redirect to R2 on by default with the off switch — yes.
+
 ### Questions for the owner (defaults in bold; the story is written to the defaults)
 
 1. **Image thumbnails too:** render 320 px thumbnails for images as well as PDFs (derived files, in R2 with a store), so gallery and album tiles stop downloading full images? **Default: yes** (no new dependency; HEIC falls back to the full image).
@@ -185,12 +187,102 @@ Out of scope:
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Owner answers (2026-12-24): image thumbnails too; redirect on by default with the `ANCESTRY_BLOB_REDIRECT=off` switch.
+- Deviations from the ACs, kept simpler on purpose:
+  - **thumbnails are streamed, not redirected** (small, and the cached store keeps derived files locally);
+  - **derived files of sources the cached store does not hold locally** (git records) are not kept in its cache: they are read from the remote each time, and a failed `putDerived` still serves the rendered thumbnail (`onStoreError` logs it). AC 6 asked for a cache rule change; not needed for correctness and it would have needed separate cache accounting.
+  - Both are recorded in spec §5 "as built".
+- A first integrity test showed that verifying a whole stream at the end still delivered a complete-looking file (every byte sent, Content-Length satisfied, the error came after). `verifyingHoldLast` holds back the last chunk until the hash is known, so a damaged blob ends the response short.
+- Fastify answers a bodiless HEAD with `Content-Length: 0`; HEAD now writes the computed headers itself (`reply.hijack()`) and opens nothing (tested by counting store reads).
+- The cut-off 8-byte PNG in the old 415 test is now a broken image (422), because images have thumbnails; that test now uses an audio record for 415.
+- ffprobe is not installed on the dev machine, so the URL path is covered by the existing fluent-ffmpeg test double (now also checking `-protocol_whitelist`) and by `withAttachmentSource` tests. Signed URL Range on MinIO is covered by the conformance suite (test 10). The redirect route logic is tested with an S3-flavoured local store whose `signedUrl` returns a URL; no server-level MinIO route test.
+- `sanitizeFfprobeError` now replaces URLs with `<url>`, so a signed URL in an ffprobe error never reaches a log.
+- Lint: two findings of mine fixed (`import type`, a useless try/catch). Older findings in touched files are unchanged: `context.ts` 2× `import()` types, `extract-av-metadata.test.ts:26`.
 
 ### Completion Notes List
 
+- **Policy (AC 1):** `server/src/attachments/serving-policy.ts`:
+  - `servedType` (allow-list, extension or octet fallback, never-inline HTML/SVG/XML/JS, text charset);
+  - `dispositionHeader` via core `contentDisposition` (now exported; `inlineDisposition` delegates; S3 `signedUrl` takes `disposition`);
+  - `canReadAttachment` (the Epic 27 hook, called in `serve_attachment` and `attachment_thumbnail`);
+  - `etagMatches` (lists, weak, `*`), `parseRange`, `sendRanged`.
+- **Redirect (AC 2):**
+  - `ConfiguredBlobStore` carries `signedUrlSeconds` and `redirect`; `[blob_store] redirect` / `ANCESTRY_BLOB_REDIRECT` (on/off/true/false) parsed with validation; `ctx.signedUrlSeconds` and `ctx.blobRedirect` set at startup.
+  - S3-backed blob → 302 with `private, no-store`.
+  - Outbox blob, a sign failure or redirect off → streamed.
+- **Range (AC 3):** both routes stream through `sendRanged`: Accept-Ranges, Content-Length from `stat` / `store.stat`, 206/416, If-Range, 304 lists and weak tags, HEAD without a body or open stream, and a driver `RangeError` → 416. `executeAttachment` now returns `size`.
+- **Integrity (AC 4):** whole-blob streams go through `verifyingHoldLast`; stream errors after the headers are logged with attachment id, kind and size and end the response.
+- **Cached ranges (AC 5):** on a miss the range is read from the remote and the fill runs in the background; `localPath` was added to the local and cached stores.
+- **Thumbnails (AC 6):**
+  - `ThumbnailService` (`server/src/attachments/thumbnails.ts`) stores `pdf-p1-320.png` and `thumb-320.webp` as derived blobs when a store exists (git records included, via their sha256) and uses `thumbs/` without a store (`PdfThumbnailCache` gained an image naming).
+  - `renderImageThumbnail` uses `@napi-rs/canvas` (no new dependency): HEIC/TIFF → UNSUPPORTED (415), garbage → CORRUPT_IMAGE (422).
+  - Failure memory and render dedupe; the `thumbs/` folder is removed at startup when a store exists.
+- **Web (AC 7):** `AttachmentThumb` (thumbnail → full image → fallback) is used in gallery tiles, album covers and tiles, person photos, fact media and attachment-slot thumbnails.
+- **ffprobe (AC 8):** core `withAttachmentSource` (git file, `localPath`, signed URL, copy as the last resort); `extractAvMetadata` accepts http(s) URLs with `-protocol_whitelist file,http,https,tcp,tls`; `create_attachment` uses it.
+- **Docs (AC 9):** operating guide "Serving files" (redirect, the off switch, partial reads, safe types), "R2 CORS" (the exact JSON, origins, check, fallback) and "Thumbnails", plus the settings table; spec §5 route corrected and "as built" added; deferred-work "Resolved by Story 26.5"; `blobs:smoke` reports `cors_for_pdf_viewer` (informational).
+- **Logs (AC 10):** one `serve_attachment` line per request with id, kind, storage, size_bytes, status (200/206/304/302/416), range and duration; never a signed URL.
+- **Tests (AC 11):**
+  - `serving-policy.test.ts` (range, etag and type matrix);
+  - `serving-range.test.ts` (git and local blob: whole, video-seek ranges, 416, multi-range, HEAD, 304 list/weak, If-Range; path route; HEAD opens nothing; S3 302 with signing options; redirect off; sign failure fallback; outbox streams; never-inline; damaged blob ends the transfer over real HTTP);
+  - `cached.test.ts` (range before fill completes, `localPath`), `config.test.ts` (redirect), `thumbnails.test.ts` (render once, git record in the store, no-store folder, save failure, failure memory, sizes, HEIC/garbage);
+  - `attachment-thumbnail.test.ts` (image WebP 320×160 in `thumbs/`, 415 audio, 422 broken image), `content.test.ts` (`withAttachmentSource`), `extract-av-metadata.test.ts` (URL options);
+  - web tests updated for thumbnail-first tiles with fallbacks.
+- **Verification (AC 12):**
+  - full suite 372 files passed / 2 skipped; 3145 tests passed / 33 skipped; typecheck clean; MinIO blobs 101/101;
+  - mutations caught: end not clamped, zero suffix satisfiable, If-Range ignored, HTML inline fallback, cacheable 302, no verification, render every time, ffprobe ignoring the local path, a range waiting for the fill, HEAD opening the file;
+  - real boot (built server, local store): the stale `thumbs/` removed at startup; 206 with Content-Range for `bytes=100-199`; HEAD length; 416; a WebP thumbnail served twice and stored once as `derived/<sha>/thumb-320.webp`; no errors;
+  - no store: 206 on a git record, thumbnail saved under `thumbs/`, no errors.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/26-5-signed-url-serving-and-derived-thumbnails.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `docs/design/blob-storage-spec.md`
+- `docs/operating/blob-store.md`
+- `packages/core/src/attachments/content.test.ts`
+- `packages/core/src/attachments/content.ts`
+- `packages/core/src/attachments/index.ts`
+- `packages/core/src/blobs/cached.test.ts`
+- `packages/core/src/blobs/cached.ts`
+- `packages/core/src/blobs/config.test.ts`
+- `packages/core/src/blobs/config.ts`
+- `packages/core/src/blobs/index.ts`
+- `packages/core/src/blobs/local.ts`
+- `packages/core/src/blobs/s3.ts`
+- `packages/core/src/blobs/types.ts`
+- `packages/server/src/attachments/extract-av-metadata.test.ts`
+- `packages/server/src/attachments/extract-av-metadata.ts`
+- `packages/server/src/attachments/render-pdf-thumbnail.ts`
+- `packages/server/src/context.ts`
+- `packages/server/src/operations/create-attachment.ts`
+- `packages/server/src/routes/attachment-thumbnail.test.ts`
+- `packages/server/src/routes/attachment-thumbnail.ts`
+- `packages/server/src/routes/attachment.test.ts`
+- `packages/server/src/routes/attachment.ts`
+- `packages/server/src/routes/serve-attachment.ts`
+- `packages/web/src/features/albums/AlbumsPage.tsx`
+- `packages/web/src/features/albums/albums.test.tsx`
+- `packages/web/src/features/attachments/AttachmentSlot.test.tsx`
+- `packages/web/src/features/attachments/AttachmentSlot.tsx`
+- `packages/web/src/features/attachments/blob-records.test.tsx`
+- `packages/web/src/features/person/FactMedia.tsx`
+- `packages/web/src/features/person/GalleryTab.test.tsx`
+- `packages/web/src/features/person/GalleryTab.tsx`
+- `packages/web/src/features/photos/PersonPhotos.tsx`
+- `packages/web/src/features/photos/blob-images.test.tsx`
+- `scripts/blobs/smoke.ts`
+- `packages/server/src/attachments/serving-policy.test.ts`
+- `packages/server/src/attachments/serving-policy.ts`
+- `packages/server/src/attachments/thumbnails.test.ts`
+- `packages/server/src/attachments/thumbnails.ts`
+- `packages/server/src/routes/serving-range.test.ts`
+- `packages/web/src/features/attachments/AttachmentThumb.tsx`
 
 ## Change Log
 
 - 2026-12-24 — Story created (bmad-create-story) from a read-only survey of serving, drivers, thumbnails and web consumers.
+- 2026-12-24 — Implemented (bmad-dev-story): serving policy, S3 redirect with off switch, Range/HEAD everywhere, verified streams, cached ranged reads, derived PDF and image thumbnails, ffprobe without copies, docs. Status → review.

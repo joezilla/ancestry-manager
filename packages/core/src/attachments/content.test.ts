@@ -8,7 +8,7 @@ import { BlobIntegrityError, BlobNotFoundError } from '../blobs/errors.js';
 import { blobKey } from '../blobs/keys.js';
 import { createLocalBlobStore } from '../blobs/local.js';
 import type { BlobStore } from '../blobs/types.js';
-import { AttachmentContentError, attachmentContent, openAttachment, readAttachmentBuffer, withAttachmentFile } from './content.js';
+import { AttachmentContentError, attachmentContent, openAttachment, readAttachmentBuffer, withAttachmentFile, withAttachmentSource, type AttachmentSource } from './content.js';
 
 /** Story 26.4 — the attachment content accessor on a real repo folder and a real local blob store. */
 
@@ -79,6 +79,30 @@ describe('attachment content accessor (Story 26.4)', () => {
     damaged[0] = damaged[0]! ^ 0xff;
     await writeFile(path.join(root, 'blobs', blobKey(sha(bytes))), damaged);
     await expect(readAttachmentBuffer({ dataRepoRoot: repo, blobStore: store }, blob(), { maxBytes: 1000 })).rejects.toBeInstanceOf(BlobIntegrityError);
+  });
+
+  it('Story 26.5: withAttachmentSource gives the store\'s own file (no copy), a signed URL when only the remote has it, a copy as a last resort', async () => {
+    const seen: AttachmentSource[] = [];
+    const record = (fn: (s: AttachmentSource) => Promise<void>) => fn;
+    // Local driver: its blob file, no temp copy.
+    await withAttachmentSource({ dataRepoRoot: repo, blobStore: store }, blob(), record(async (s) => void seen.push(s)));
+    expect(seen[0]?.kind).toBe('path');
+    expect(seen[0]?.kind === 'path' && seen[0].path.endsWith(path.join('blobs', blobKey(sha(bytes))))).toBe(true);
+    await expect(readdir(path.join(repo, '.ancestry-manager-state', 'tmp'))).rejects.toThrow();
+    // git: the repo file.
+    await withAttachmentSource({ dataRepoRoot: repo }, v1(), record(async (s) => void seen.push(s)));
+    expect(seen[1]).toMatchObject({ kind: 'path' });
+    // A remote-only store that can sign: a URL (asked as an attachment, never logged by the caller).
+    const signing: BlobStore = { ...store, localPath: async () => null, signedUrl: async (_s, o) => `https://r2.example.test/x?d=${o.disposition}` };
+    await withAttachmentSource({ dataRepoRoot: repo, blobStore: signing }, blob(), record(async (s) => void seen.push(s)), { signedUrlSeconds: 60 });
+    expect(seen[2]).toEqual({ kind: 'url', url: 'https://r2.example.test/x?d=attachment' });
+    // Neither: the verified temporary copy (removed afterwards).
+    const neither: BlobStore = { ...store, localPath: async () => null, signedUrl: async () => null };
+    let copied = '';
+    await withAttachmentSource({ dataRepoRoot: repo, blobStore: neither }, blob(), async (s) => {
+      copied = s.kind === 'path' ? s.path : '';
+    });
+    expect(copied).toContain(path.join('.ancestry-manager-state', 'tmp'));
   });
 
   it('withAttachmentFile gives a real path (git) or a verified temp copy (blob) that is always removed', async () => {

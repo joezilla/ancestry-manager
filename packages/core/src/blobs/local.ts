@@ -213,6 +213,10 @@ export async function createLocalBlobStore(opts: LocalBlobStoreOptions): Promise
       return null;
     },
 
+    async localPath(sha256) {
+      return (await statBlob(sha256)) ? abs(blobKey(sha256)) : null;
+    },
+
     async getDerived(sha256, variant) {
       const fh = await openIfPresent(abs(derivedKey(sha256, variant)));
       return fh ? fh.createReadStream() : null;

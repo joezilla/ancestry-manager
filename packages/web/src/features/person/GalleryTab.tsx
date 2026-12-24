@@ -28,6 +28,7 @@ import {
 import { newRequestId } from '../../api/types';
 import { PersonPhotos } from '../photos/PersonPhotos';
 import { MediaViewerDialog, UploadPendingBadge } from '../attachments';
+import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { ICON_FOR_KIND, KIND_LABEL } from './modals/upload-helpers';
 import type { AttachmentKind } from './modals/attachment-rules';
 import { factLabel } from './FactCard';
@@ -343,7 +344,15 @@ function Tile({
     >
       <Box sx={{ position: 'relative', aspectRatio: '1', backgroundColor: 'var(--neutral-94)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <UploadPendingBadge sha256={sha256} overlay />
-        {kind === 'img' && imageUrl ? (
+        {kind === 'img' && attachmentId !== undefined && !imgFailed ? (
+          // Story 26.5: the 320 px thumbnail, then the full image, then the icon.
+          <AttachmentThumb
+            attachmentId={attachmentId}
+            alt=""
+            fallback={<Icon name="broken_image" />}
+            sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
+        ) : kind === 'img' && imageUrl ? (
           <Box component="img" src={imageUrl} alt="" loading="lazy" onError={() => setImgFailed(true)} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         ) : showPdfThumb ? (
           <>

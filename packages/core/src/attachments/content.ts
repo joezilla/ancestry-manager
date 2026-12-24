@@ -205,3 +205,34 @@ export async function withAttachmentFile<T>(ctx: AttachmentContentContext, fm: R
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/** Story 26.5 — where a tool can read an attachment's bytes without a copy. */
+export type AttachmentSource = { kind: 'path'; path: string } | { kind: 'url'; url: string };
+
+/**
+ * Story 26.5 — run `fn` with a way to read the binary that avoids copying it
+ * (deferred 26.4: ffprobe copied whole videos):
+ * - git: the repo file;
+ * - blob: a complete local copy if the store has one (`localPath`: the local
+ *   driver's file, the cached store's outbox or cache copy); else a short-lived
+ *   signed URL (S3) the tool reads with Range; else, as a last resort, the
+ *   verified temporary copy of `withAttachmentFile`.
+ * The URL is a bearer link: never log it.
+ */
+export async function withAttachmentSource<T>(
+  ctx: AttachmentContentContext,
+  fm: Record<string, unknown>,
+  fn: (source: AttachmentSource) => Promise<T>,
+  opts: { signedUrlSeconds?: number } = {},
+): Promise<T> {
+  const loc = attachmentContent(fm);
+  if (loc.kind === 'git') return fn({ kind: 'path', path: await resolveGitAttachmentPath(ctx.dataRepoRoot, loc.relPath) });
+  const store = storeFor(ctx, fm);
+  const local = await store.localPath?.(loc.ref.sha256);
+  if (local) return fn({ kind: 'path', path: local });
+  const url = await store
+    .signedUrl(loc.ref.sha256, { expiresSeconds: opts.signedUrlSeconds ?? 900, contentType: 'application/octet-stream', disposition: 'attachment' })
+    .catch(() => null);
+  if (url) return fn({ kind: 'url', url });
+  return withAttachmentFile(ctx, fm, (p) => fn({ kind: 'path', path: p }));
+}

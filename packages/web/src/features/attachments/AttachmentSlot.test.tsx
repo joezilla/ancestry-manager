@@ -187,7 +187,7 @@ describe('AttachmentSlot — image thumbnails (Story 20.5 follow-up)', () => {
     const onShow = vi.fn();
     renderWith(<AttachmentSlot attachment_id={AT_ID} caption="Burial, 26 Sep 1736" onShowImage={onShow} />);
     const row = await screen.findByRole('button', { name: 'Show Burial, 26 Sep 1736 in the viewer' });
-    expect(screen.getByAltText('Burial, 26 Sep 1736').getAttribute('src')).toBe(`/api/serve_attachment/${AT_ID}`);
+    expect(screen.getByAltText('Burial, 26 Sep 1736').getAttribute('src')).toBe(`/api/attachment_thumbnail/${AT_ID}`);
     fireEvent.click(row);
     expect(onShow).toHaveBeenCalledWith(AT_ID);
   });
@@ -211,6 +211,6 @@ describe('AttachmentSlot — blob records (Story 26.4b)', () => {
     renderWith(<AttachmentSlot attachment_id={AT_ID} caption="Blob scan" />);
     const link = await screen.findByRole('link', { name: 'Open Blob scan' });
     expect(link.getAttribute('href')).toBe(`/api/serve_attachment/${AT_ID}`);
-    expect(screen.getByAltText('Blob scan').getAttribute('src')).toBe(`/api/serve_attachment/${AT_ID}`);
+    expect(screen.getByAltText('Blob scan').getAttribute('src')).toBe(`/api/attachment_thumbnail/${AT_ID}`);
   });
 });

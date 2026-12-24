@@ -81,6 +81,6 @@ describe('image URLs by id (Story 26.4b)', () => {
       </QueryClientProvider>,
     );
     const thumb = await screen.findByTestId(`fact-media-${AT_FRONT}`);
-    await vi.waitFor(() => expect(thumb.querySelector('img')).toHaveAttribute('src', `/api/serve_attachment/${AT_FRONT}`));
+    await vi.waitFor(() => expect(thumb.querySelector('img')).toHaveAttribute('src', `/api/attachment_thumbnail/${AT_FRONT}`));
   });
 });

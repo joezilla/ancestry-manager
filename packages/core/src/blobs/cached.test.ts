@@ -159,6 +159,46 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     return s;
   }
 
+  it('Story 26.5: a ranged read of an uncached blob comes from the remote at once; the cache fills in the background', async () => {
+    const b = bytes(300_000, 5);
+    await inner.put(ref(b), Readable.from([b]));
+    // Hold the whole-blob download (the fill) until released; ranged reads must not wait for it.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const slowRemote: BlobStore = {
+      ...remote,
+      get: async (s, range) => {
+        if (!range) await held;
+        return remote.get(s, range);
+      },
+    };
+    const s = await createCachedBlobStore(slowRemote, { cacheDir: path.join(root, 'cache'), outboxDir: path.join(root, 'outbox'), maxBytes: 1024 * 1024 });
+    open.push(s);
+    const part = await readAll(await s.get(sha(b), { start: 1000, end: 1999 }));
+    expect(part.equals(b.subarray(1000, 2000))).toBe(true);
+    expect(await s.localPath!(sha(b))).toBeNull(); // not cached yet
+    release();
+    await waitFor(async () => (await s.localPath!(sha(b))) !== null);
+    // Now served from the cache, whole and ranged.
+    expect((await readAll(await s.get(sha(b)))).equals(b)).toBe(true);
+  });
+
+  it('Story 26.5: localPath gives the outbox copy, then the cache copy; null when only the remote has it', async () => {
+    const s = await make();
+    const b = bytes(1000, 6);
+    sw.offline = true;
+    await s.put(ref(b), Readable.from([b]));
+    const queued = await s.localPath!(sha(b));
+    expect(queued).toContain(path.join('outbox', 'blobs'));
+    expect((await readFile(queued!)).equals(b)).toBe(true);
+    const other = bytes(1000, 7);
+    sw.offline = false;
+    await inner.put(ref(other), Readable.from([other]));
+    expect(await s.localPath!(sha(other))).toBeNull();
+    await readAll(await s.get(sha(other)));
+    expect(await s.localPath!(sha(other))).toContain(path.join('cache', 'blobs'));
+  });
+
   it('offline: a cached blob is served, a miss is BlobUnavailableError', async () => {
     const store = await make();
     const a = bytes(100, 1);

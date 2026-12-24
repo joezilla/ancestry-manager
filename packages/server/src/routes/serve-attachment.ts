@@ -1,6 +1,8 @@
 import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentContentError, BlobNotFoundError, KIND_RULES, isAttachmentKind, openAttachment, readEntity } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@ancestry-manager/core';
+import { ATTACHMENT_CACHE_CONTROL, allowedMime, canReadAttachment, etagMatches, sendRanged, servedType, verifyingHoldLast } from '../attachments/serving-policy.js';
 import type { ServerContext } from '../context.js';
 import {
   attachmentContentProblem,
@@ -53,7 +55,6 @@ export function registerServeAttachmentRoute(
       request: FastifyRequest<{ Params: { id: string } }>,
       reply: FastifyReply,
     ) => {
-      const start = performance.now();
       const id = request.params.id;
 
       if (!ATTACHMENT_ID_PATTERN.test(id)) {
@@ -104,9 +105,15 @@ export function registerServeAttachmentRoute(
         throw err;
       }
 
-      // Story 26.4 — a blob record: stream it from the store through the content accessor.
+      // Story 26.5 — the read-permission hook (Epic 27): before any byte or signed URL.
+      if (record !== undefined && !canReadAttachment(ctx, record, request)) {
+        sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `serve_attachment: you may not read ${id}`, requestId: request.requestId }));
+        return;
+      }
+
+      // Story 26.4 — a blob record: from the blob store (26.5: redirect or ranged stream).
       if (record !== undefined && record['storage'] === 'blob') {
-        return serveBlob(request, reply, ctx, id, record, entityMime, entityKind, start);
+        return serveBlob(request, reply, ctx, id, record, entityMime, entityKind);
       }
 
       if (localPath === undefined) {
@@ -132,98 +139,37 @@ export function registerServeAttachmentRoute(
         return;
       }
 
-      // Conditional GET via ETag — copies the path-route behavior.
-      const ifNoneMatch = request.headers['if-none-match'];
-      if (typeof ifNoneMatch === 'string' && ifNoneMatch === result.etag) {
-        reply.header('etag', result.etag);
-        reply.header('cache-control', 'private, max-age=300, must-revalidate');
-        reply.code(304);
-        return reply.send();
+      // Story 26.5 — one serving policy: the entity's validated MIME wins over
+      // the extension type when it is in the kind allowlist (stored-XSS guard:
+      // `nosniff` does not stop a browser honouring an explicit `text/html`);
+      // Range / 206 / 416, HEAD, exact Content-Length.
+      if (entityMime !== undefined && allowedMime(entityMime, entityKind) === undefined) {
+        request.log.warn(
+          { attachment_id: id, entity_mime: entityMime, entity_kind: entityKind, request_id: request.requestId },
+          'serve_attachment: entity mime not in kind allowlist — falling back to extension-derived',
+        );
       }
-
-      // MIME override: the entity's validated `mime` wins over the
-      // extension-derived `result.contentType` when in the kind allowlist.
-      // Defense-in-depth — `canonicalizeMime` enforces this at registration,
-      // but any non-canonical write path (manual edit, migration, future
-      // tool) could plant a bogus mime. Re-validate against KIND_RULES
-      // before honoring the override; reject otherwise (stored-XSS guard:
-      // `nosniff` does not stop the browser from honoring an explicitly
-      // served `text/html`).
-      let serveContentType: string;
-      if (
-        entityMime !== undefined &&
-        entityKind !== undefined &&
-        isAttachmentKind(entityKind) &&
-        KIND_RULES[entityKind].mimes.includes(
-          entityMime.split(';', 1)[0]!.trim().toLowerCase(),
-        )
-      ) {
-        serveContentType = entityMime;
-      } else {
-        if (entityMime !== undefined) {
-          request.log.warn(
-            {
-              attachment_id: id,
-              entity_mime: entityMime,
-              entity_kind: entityKind,
-              request_id: request.requestId,
-            },
-            'serve_attachment: entity mime not in kind allowlist — falling back to extension-derived',
-          );
-        }
-        serveContentType = result.contentType;
-      }
-      // Charset enforcement: `text/*` types must declare a charset, or the
-      // browser defaults to a locale-derived encoding (Windows-1252 on most
-      // desktops) → mojibake on non-ASCII UTF-8 transcripts. The canonical
-      // store strips parameters via `canonicalizeMime`, so the entity field
-      // never carries one. Re-append `; charset=utf-8` here.
-      if (
-        serveContentType.startsWith('text/') &&
-        !/;\s*charset=/i.test(serveContentType)
-      ) {
-        serveContentType = `${serveContentType}; charset=utf-8`;
-      }
-
-      reply.header('content-type', serveContentType);
-      reply.header('x-content-type-options', 'nosniff');
-      reply.header(
-        'content-disposition',
-        `inline; filename="${sanitizeForContentDisposition(result.basename)}"`,
-      );
-      reply.header('cache-control', 'private, max-age=300, must-revalidate');
-      reply.header('etag', result.etag);
-      reply.header('last-modified', result.lastModified);
-
-      const durationMs = Math.round(performance.now() - start);
-      // Privacy floor: log id + mime + duration; never the path, filename,
-      // or bytes.
-      request.log.info(
-        {
-          msg: 'serve_attachment',
-          request_id: request.requestId,
-          attachment_id: id,
-          mime: serveContentType,
-          duration_ms: durationMs,
-        },
-        'serve_attachment',
-      );
-
-      return reply.send(createReadStream(result.absolutePath));
+      const absolutePath = result.absolutePath;
+      return sendRanged(request, reply, {
+        size: result.size,
+        etag: result.etag,
+        lastModified: result.lastModified,
+        type: servedType({ mime: entityMime, kind: entityKind }, result.contentType),
+        filename: result.basename,
+        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : {}),
+        log: { attachment_id: id, kind: entityKind, storage: 'git' },
+      });
     },
   );
 }
 
-/** The record's MIME when it is in its kind's allowlist (stored-XSS guard), else a safe default. */
-function allowedMime(mime: string | undefined, kind: string | undefined): string | undefined {
-  if (mime === undefined || kind === undefined || !isAttachmentKind(kind)) return undefined;
-  return KIND_RULES[kind].mimes.includes(mime.split(';', 1)[0]!.trim().toLowerCase()) ? mime : undefined;
-}
-
 /**
- * Story 26.4 — serve a `storage: blob` record from the blob store (spec §4).
- * ETag is the content hash (blobs are immutable). Range and the signed-URL
- * redirect come with Story 26.5.
+ * Story 26.4/26.5 — serve a `storage: blob` record (spec §5). ETag is the
+ * content hash (blobs are immutable). S3-backed: 302 to a signed URL (unless
+ * `ANCESTRY_BLOB_REDIRECT=off`, the blob is still only in the outbox, or the
+ * store can't sign right now) with `Cache-Control: private, no-store`.
+ * Otherwise streamed with Range; the whole-file stream is verified against
+ * the sha256 (a damaged blob ends the response instead of sending bad bytes).
  */
 async function serveBlob(
   request: FastifyRequest<{ Params: { id: string } }>,
@@ -233,48 +179,86 @@ async function serveBlob(
   record: Record<string, unknown>,
   entityMime: string | undefined,
   entityKind: string | undefined,
-  start: number,
 ) {
-  const sha256 = typeof record['sha256'] === 'string' ? record['sha256'] : '';
-  const etag = `"${sha256}"`;
-  const ifNoneMatch = request.headers['if-none-match'];
-  if (typeof ifNoneMatch === 'string' && ifNoneMatch === etag) {
-    reply.header('etag', etag);
-    reply.header('cache-control', 'private, max-age=300, must-revalidate');
-    reply.code(304);
-    return reply.send();
-  }
-  let stream;
+  const store = ctx.blobStore;
+  let ref;
   try {
-    stream = await openAttachment({ dataRepoRoot: ctx.dataRepoRoot, blobStore: ctx.blobStore }, record);
+    const loc = attachmentContent(record);
+    if (loc.kind !== 'blob') throw new AttachmentContentError('invalid_record', `${id}: not a blob record`);
+    if (!store) throw new AttachmentContentError('no_store', `${id} is in the blob store, but no blob store is configured`);
+    ref = loc.ref;
   } catch (err) {
-    if (err instanceof BlobNotFoundError) {
-      sendProblem(reply, blobMissingProblem(request.requestId, id));
-      return;
-    }
     if (err instanceof AttachmentContentError) {
       request.log.error({ attachment_id: id, code: err.code, request_id: request.requestId }, 'serve_attachment: blob record cannot be read');
       sendProblem(reply, attachmentContentProblem(request.requestId, { code: err.code, message: `serve_attachment: ${err.message}` }));
       return;
     }
-    throw err; // BlobUnavailableError → 503 blob_unavailable (error handler)
+    throw err;
   }
-  let contentType = allowedMime(entityMime, entityKind) ?? 'application/octet-stream';
-  if (contentType.startsWith('text/') && !/;\s*charset=/i.test(contentType)) contentType = `${contentType}; charset=utf-8`;
+  const etag = `"${ref.sha256}"`;
+  const type = servedType({ mime: entityMime, kind: entityKind });
   const filename = typeof record['original_filename'] === 'string' && record['original_filename'].length > 0 ? record['original_filename'] : id;
-  reply.header('content-type', contentType);
-  reply.header('x-content-type-options', 'nosniff');
-  reply.header('content-disposition', `inline; filename="${sanitizeForContentDisposition(filename)}"`);
-  reply.header('cache-control', 'private, max-age=300, must-revalidate');
-  reply.header('etag', etag);
-  if (typeof record['size_bytes'] === 'number') reply.header('content-length', String(record['size_bytes']));
-  request.log.info(
-    { msg: 'serve_attachment', request_id: request.requestId, attachment_id: id, mime: contentType, storage: 'blob', duration_ms: Math.round(performance.now() - start) },
-    'serve_attachment',
-  );
-  return reply.send(stream);
-}
+  const log = { attachment_id: id, kind: entityKind, storage: 'blob' };
 
-function sanitizeForContentDisposition(name: string): string {
-  return name.replace(/["\r\n]/g, '_');
+  if (etagMatches(request.headers['if-none-match'], etag)) {
+    reply.header('etag', etag);
+    reply.header('cache-control', ATTACHMENT_CACHE_CONTROL);
+    reply.code(304);
+    return reply.send();
+  }
+
+  const s3Backed = store.driver === 's3' || (store.driver === 'cached' && ctx.blobCache?.remoteDriver === 's3');
+  if (s3Backed && ctx.blobRedirect !== false) {
+    let url: string | null = null;
+    try {
+      url = await store.signedUrl(ref.sha256, { expiresSeconds: ctx.signedUrlSeconds ?? 900, contentType: type.contentType, filename, disposition: type.disposition });
+    } catch (err) {
+      if (!(err instanceof BlobUnavailableError)) throw err;
+      url = null; // can't sign now: serve a local copy if there is one (else 503 below)
+    }
+    if (url) {
+      request.log.info({ msg: 'serve_attachment', request_id: request.requestId, ...log, size_bytes: ref.size, status: 302 }, 'serve_attachment');
+      reply.code(302);
+      reply.header('location', url);
+      reply.header('cache-control', 'private, no-store');
+      return reply.send();
+    }
+  }
+
+  // A BlobUnavailableError here becomes 503 blob_unavailable (error handler).
+  const stored = await store.stat(ref.sha256);
+  if (!stored) {
+    sendProblem(reply, blobMissingProblem(request.requestId, id));
+    return;
+  }
+  const size = stored.size;
+  try {
+    return await sendRanged(request, reply, {
+      size,
+      etag,
+      type,
+      filename,
+      open: async (range) => {
+        if (range) return store.get(ref.sha256, range);
+        const source = await store.get(ref.sha256);
+        const verified = verifyingHoldLast(ref.sha256, size);
+        pipeline(source, verified, (err) => {
+          if (err) request.log.error({ request_id: request.requestId, ...log, err: err.message }, 'serve_attachment: blob failed verification while streaming; response ended');
+        });
+        return verified;
+      },
+      log,
+    });
+  } catch (err) {
+    if (err instanceof BlobNotFoundError) {
+      sendProblem(reply, blobMissingProblem(request.requestId, id));
+      return;
+    }
+    if (err instanceof RangeError) {
+      reply.code(416);
+      reply.header('content-range', `bytes */${size}`);
+      return reply.send('');
+    }
+    throw err;
+  }
 }

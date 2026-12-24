@@ -29,6 +29,7 @@ Set environment variables, or put a `[blob_store]` table in `.ancestry-manager.t
 | `ANCESTRY_S3_ACCESS_KEY_ID` | `s3_access_key_id` | from the R2 API token |
 | `ANCESTRY_S3_SECRET_ACCESS_KEY` | `s3_secret_access_key` | from the R2 API token (secret) |
 | `ANCESTRY_SIGNED_URL_SECONDS` | `signed_url_seconds` | download-link lifetime, default 900 (15 minutes), at most 604800 |
+| `ANCESTRY_BLOB_REDIRECT` | `redirect` | `on` (default): R2 files are served by a redirect to a signed link; `off`: streamed through the server (see Serving files) |
 | `ANCESTRY_BLOB_CACHE_DIR` | `cache_dir` | local cache folder (used from 26.3) |
 | `ANCESTRY_BLOB_CACHE_MAX_BYTES` | `cache_max_bytes` | cache cap, default 10 GiB (used from 26.3) |
 
@@ -97,6 +98,40 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - **One store, several clones:** the clean-up only knows this clone's records, open proposals and queued uploads. If other clones or machines use the same bucket, run it only where everything is pulled and pushed: it refuses when this clone is ahead of or behind its upstream, and other clones must have pushed their proposals first. With no upstream it assumes this is the only clone.
 - AI agents can run the audit (`audit_blobs`, `find_unreferenced_attachments`) but can't delete anything, and can't run `--verify` (it reads every file).
 - Files kept in git (text files, and everything uploaded before a store was configured) are never touched by the clean-up.
+
+## Serving files (from Story 26.5)
+
+- **R2 files are not sent through the server.** After loading the record (and, from Epic 27, checking that you may read it), the server answers with a redirect to a signed R2 link valid for 15 minutes (`ANCESTRY_SIGNED_URL_SECONDS` / `signed_url_seconds`). The browser then reads the file straight from R2, including partial reads for video seeking and PDF pages. A signed link works for anyone holding it until it expires, so it is never logged.
+- **Turning the redirect off:** `ANCESTRY_BLOB_REDIRECT=off` (or `redirect = "off"` under `[blob_store]`) streams every file through the server instead. Use it if you can't add the CORS rule below. Files still waiting to upload, and files the server can't sign a link for while R2 is unreachable, are always streamed from the local copy.
+- **Everything else is streamed with partial reads:** git files, the local store and local copies all answer `Range` requests (206, or 416 for a range past the end). Video and audio can seek and pdf.js loads page by page. A damaged stored file ends the transfer instead of arriving looking complete.
+- **Safe types only:** a file is shown in the browser only when its type is on the allow-list for its kind. HTML, SVG, XML and unknown types are offered as downloads.
+
+### R2 CORS (needed for the redirect)
+
+Images, video and audio follow the redirect without CORS. The PDF viewer (pdf.js) reads with `fetch`, so the bucket must allow the app's origins. In the Cloudflare dashboard: R2, your bucket, Settings, CORS policy:
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:3000", "http://localhost:5173"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range"],
+    "ExposeHeaders": ["Accept-Ranges", "Content-Range", "Content-Length"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+- Add the address you open the app at (a hosted address later).
+- `pnpm --filter @ancestry-manager/scripts blobs:smoke` reports whether the rule works (`cors_for_pdf_viewer`). Use `ANCESTRY_SMOKE_ORIGIN` to check another origin.
+- Without the rule, PDFs fail to open while the redirect is on. Everything else still works.
+
+### Thumbnails
+
+- PDFs (page 1) and images get 320 px thumbnails, which gallery, album and photo tiles use. The viewers still load the full file.
+- With a blob store, a thumbnail is a derived file in the store (`derived/<sha256>/…`), drawn once per file content and shared by records that use the same file, including files kept in git. The old `.ancestry-manager-state/thumbs/` folder is no longer used and is removed at startup.
+- Without a store, thumbnails are saved in `.ancestry-manager-state/thumbs/` as before.
+- Image formats the server can't draw (HEIC, some TIFFs) have no thumbnail. Their tiles load the full image.
 
 ## Maintenance screen
 

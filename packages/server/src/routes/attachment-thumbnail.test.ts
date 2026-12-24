@@ -50,7 +50,7 @@ async function makeCtx(): Promise<{ ctx: ServerContext; cleanup: () => Promise<v
 
 async function seed(
   ctx: ServerContext,
-  opts: { id: string; kind: 'img' | 'doc'; mime: string; extension: string; bytes: Uint8Array },
+  opts: { id: string; kind: 'img' | 'doc' | 'audio'; mime: string; extension: string; bytes: Uint8Array },
 ): Promise<void> {
   const baseName = `${opts.id}-test${opts.extension}`;
   const binDir = path.join(ctx.dataRepoRoot, 'attachments', opts.kind);
@@ -132,16 +132,31 @@ describe('GET /api/attachment_thumbnail/:id', () => {
     expect(r.statusCode).toBe(404);
   });
 
-  it('415 for an Attachment that is not a PDF', async () => {
-    await seed(ctx, {
-      id: IMG_ID,
-      kind: 'img',
-      mime: 'image/png',
-      extension: '.png',
-      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    });
+  it('415 for an Attachment that is neither a PDF nor an image', async () => {
+    await seed(ctx, { id: IMG_ID, kind: 'audio', mime: 'audio/mpeg', extension: '.mp3', bytes: new Uint8Array([0x49, 0x44, 0x33, 0x04]) });
     const r = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${IMG_ID}` });
     expect(r.statusCode).toBe(415);
+  });
+
+  it('Story 26.5: an image gets a 320 px WebP thumbnail (no store: saved under thumbs/); a broken image is 422', async () => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const canvas = createCanvas(800, 400);
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#336699';
+    g.fillRect(0, 0, 800, 400);
+    await seed(ctx, { id: IMG_ID, kind: 'img', mime: 'image/png', extension: '.png', bytes: canvas.toBuffer('image/png') });
+    const r = await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${IMG_ID}` });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.headers['content-type']).toBe('image/webp');
+    expect(r.rawPayload.subarray(8, 12).toString()).toBe('WEBP');
+    const { loadImage } = await import('@napi-rs/canvas');
+    const thumb = await loadImage(r.rawPayload);
+    expect([thumb.width, thumb.height]).toEqual([320, 160]);
+    const saved = await readdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state', 'thumbs'));
+    expect(saved).toEqual([`${String(r.headers.etag).slice(1, -1)}.webp`]);
+
+    await seed(ctx, { id: BAD_PDF_ID, kind: 'img', mime: 'image/png', extension: '.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+    expect((await app.inject({ method: 'GET', url: `/api/attachment_thumbnail/${BAD_PDF_ID}` })).statusCode).toBe(422);
   });
 
   it('422 when the PDF cannot be drawn', async () => {

@@ -7,6 +7,11 @@
  * app's `.ancestry-manager.toml`. It writes ONE synthetic 4 KiB blob, reads it
  * back (whole and a byte range), checks a signed URL, then deletes it.
  * Never run automatically. Prints no secrets.
+ *
+ * Story 26.5: it also reports (never fails on) whether the bucket's CORS rule
+ * lets the web app's PDF viewer read signed URLs with Range from an origin
+ * (`ANCESTRY_SMOKE_ORIGIN`, default http://localhost:5173). See "R2 CORS" in
+ * docs/operating/blob-store.md.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -22,6 +27,25 @@ async function readAll(r: Readable): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+/** Story 26.5 — does a browser at `origin` get the signed URL's bytes and range headers? Informational only. */
+async function corsProbe(url: string, origin: string): Promise<Record<string, string>> {
+  try {
+    const res = await fetch(url, { headers: { origin, range: 'bytes=0-9' } });
+    const allow = res.headers.get('access-control-allow-origin');
+    const expose = (res.headers.get('access-control-expose-headers') ?? '').toLowerCase();
+    await res.arrayBuffer();
+    return {
+      origin,
+      status: String(res.status),
+      allow_origin: allow === origin || allow === '*' ? 'ok' : `missing (got ${allow ?? 'none'})`,
+      exposes_content_range: expose.includes('content-range') ? 'ok' : 'missing',
+      hint: allow ? 'see docs/operating/blob-store.md "R2 CORS"' : 'no CORS rule: PDFs will not open by redirect; add the rule or set redirect = "off"',
+    };
+  } catch (err) {
+    return { origin, error: (err as Error).message.split('\n')[0] ?? 'failed' };
+  }
+}
+
 export async function main(): Promise<void> {
   try {
     const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
@@ -32,6 +56,7 @@ export async function main(): Promise<void> {
     const data = randomBytes(4096);
     const sha256 = createHash('sha256').update(data).digest('hex');
     const steps: Record<string, string> = {};
+    let cors: Record<string, string> = {};
     const t0 = Date.now();
     steps.put = await store.put({ sha256, size: data.length }, Readable.from([data]), { contentType: 'application/octet-stream' });
     try {
@@ -41,6 +66,7 @@ export async function main(): Promise<void> {
       const url = await store.signedUrl(sha256, { expiresSeconds: 60, contentType: 'application/octet-stream', filename: 'smoke.bin' });
       const res = await fetch(url as string);
       steps.signed_url = res.ok && Buffer.from(await res.arrayBuffer()).equals(data) ? 'ok' : `HTTP ${res.status}`;
+      cors = await corsProbe(url as string, process.env.ANCESTRY_SMOKE_ORIGIN || 'http://localhost:5173');
     } finally {
       // A cleanup failure is reported as a step, never instead of the original error.
       try {
@@ -52,7 +78,7 @@ export async function main(): Promise<void> {
       }
     }
     const ok = Object.values(steps).every((v) => ['ok', 'stored', 'existed', 'true'].includes(v));
-    process.stdout.write(`${JSON.stringify({ ok, steps, ms: Date.now() - t0 }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ ok, steps, cors_for_pdf_viewer: cors, ms: Date.now() - t0 }, null, 2)}\n`);
     if (!ok) process.exitCode = 1;
   } catch (err) {
     fail(err, 'usage: blobs:smoke (configure the S3 blob store first; see docs/operating/blob-store.md)');

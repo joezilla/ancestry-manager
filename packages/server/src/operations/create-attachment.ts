@@ -45,7 +45,7 @@ import {
   type AttachmentKind,
   type TransactionContext,
   readAttachmentBuffer,
-  withAttachmentFile,
+  withAttachmentSource,
   kindForMime,
   AttachmentContentError,
   BlobNotFoundError,
@@ -97,7 +97,8 @@ function canonicalizeMime(mime: string): string {
  * cost of a less-detailed error message is worth the privacy floor.
  */
 function sanitizeFfprobeError(message: string, dataRoot: string): string {
-  let out = message;
+  // Story 26.5: ffprobe may read a signed URL (a bearer link): never let it reach a log.
+  let out = message.replace(/https?:\/\/\S+/gi, '<url>');
   if (dataRoot.length > 0) {
     out = out.split(dataRoot).join('<data_repo>');
   }
@@ -368,7 +369,8 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     if (payload.storage === 'blob') {
       await assertBlobPresent(payload, ctx);
       const record = contentRecord(payload);
-      withFile = (fn) => withAttachmentFile(ctx, record, fn);
+      // Story 26.5: a local copy or a signed URL, never a whole-file copy unless there is no other way.
+      withFile = (fn) => withAttachmentSource(ctx, record, (src) => fn(src.kind === 'path' ? src.path : src.url), { signedUrlSeconds: ctx.signedUrlSeconds ?? 900 });
       pdfSource = () => readAttachmentBuffer(ctx, record, { maxBytes: 10 * 1024 * 1024 });
     } else {
     const localPath = payload.local_path;

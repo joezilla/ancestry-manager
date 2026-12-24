@@ -54,7 +54,10 @@ describe('blob records in viewers (Story 26.4b)', () => {
     serve(blobRecord('img', 'image/png'));
     wrap(<AttachmentSlot attachment_id={AT} caption="Blob scan" />);
     const img = await screen.findByAltText('Blob scan');
-    fireEvent.error(img);
+    expect(img).toHaveAttribute('src', `/api/attachment_thumbnail/${AT}`);
+    fireEvent.error(img); // thumbnail failed → full image
+    expect(screen.getByAltText('Blob scan')).toHaveAttribute('src', `/api/serve_attachment/${AT}`);
+    fireEvent.error(screen.getByAltText('Blob scan')); // full image failed too → icon
     await waitFor(() => expect(screen.queryByAltText('Blob scan')).toBeNull());
     expect(screen.getByRole('link', { name: 'Open Blob scan' })).toBeInTheDocument();
   });

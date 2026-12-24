@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import pino from 'pino';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { unlinkSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -97,6 +97,10 @@ export interface ServerContext {
   blobStore?: BlobStore;
   /** Story 26.3 — for S3: the cache + outbox around it (drainer, `outboxStatus()`). */
   blobCache?: CachedBlobStore;
+  /** Story 26.5 — signed URL lifetime in seconds (default 900). */
+  signedUrlSeconds?: number;
+  /** Story 26.5 — serve S3 blobs by 302 to a signed URL (default true; `ANCESTRY_BLOB_REDIRECT=off` streams). */
+  blobRedirect?: boolean;
 }
 
 export interface BuildServerContextOptions {
@@ -244,6 +248,13 @@ export async function buildServerContext(
     if (configured) {
       ctx.blobStore = configured.store;
       if (configured.cached) ctx.blobCache = configured.cached;
+      ctx.signedUrlSeconds = configured.signedUrlSeconds;
+      ctx.blobRedirect = configured.redirect;
+      // Story 26.5 — thumbnails now live in the store (derived blobs); the old
+      // folder is derived state nobody reads any more. Remove it once.
+      await rm(path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs'), { recursive: true, force: true }).catch((err: unknown) =>
+        logger.warn({ err: (err as Error).message }, 'could not remove the retired thumbnail folder; it can be deleted by hand'),
+      );
       logger.info({ driver: configured.store.driver }, configured.describe);
     }
   } catch (err) {
