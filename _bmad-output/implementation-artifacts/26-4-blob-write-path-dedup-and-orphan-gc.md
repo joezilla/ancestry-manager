@@ -155,7 +155,9 @@ so that no record ever points at a missing file, identical files are stored once
 - `_bmad-output/implementation-artifacts/deferred-work.md` (26.2/26.3 items aimed at 26.4).
 - `_bmad-output/implementation-artifacts/26-3-local-read-through-cache.md`.
 
-### Questions for the owner (defaults in bold)
+### Owner answers (2026-12-24): all three defaults accepted — 26.4b split off (added to epics.md and sprint status), deletion CLI-only (never MCP), no change without a store.
+
+### Questions for the owner (as asked; defaults in bold)
 
 1. **Split the web side into a new Story 26.4b** (id-based attachment URLs in ≈15 web places, the inbox upload flow, the per-attachment badge, the maintenance screen)? **Default: yes** — 26.4 stays core + server; until 26.4b a configured store is for testing only.
 2. **Deletion surfaces:** blob deletion only from the CLI now (and the 26.4b screen later), **never over MCP** — even though agents may approve proposals. **Default: yes** (FR60, irreversible).

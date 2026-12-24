@@ -2295,6 +2295,18 @@ As the owner, I want uploads to go to the blob store, and every reader to find b
 - GC: blob-aware `find_unreferenced_attachments` with a 7-day grace period; references = HEAD ∪ open proposals ∪ outbox. `delete_unreferenced_attachments` stays human-gated (absorbs 15-4).
 - Crash test: a failure between the blob put and the record commit leaves only an orphan blob, which audit reports.
 
+### Story 26.4b: Web side of the blob store — id-based attachment URLs, inbox flow, upload badge, maintenance screen
+*Split from 26.4 by the owner on 2026-12-24: 26.4 is core and server only.*
+
+As the owner using the web app, I want every screen to open attachments by id and to see which files are still waiting to upload, so that files kept in the blob store show everywhere and I can review and clean up unused files.
+
+**Acceptance Criteria:**
+- Every web place that builds `/api/attachment?path=<local_path>` for an Attachment record uses `/api/serve_attachment/:id` instead (≈15 call sites: gallery, fact media, source scans, evidence images, custody timeline, media viewer, attachment slot, PDF viewer, albums, person photos, photo stage, tree portraits). Legacy path-based files (`portrait_attachment_id`, artifact `attachment_id`, Source `image_local_path`) keep `?path=` until 26.7.
+- The inbox upload creates an Attachment record and links it, instead of `create_source({ image_local_path })`, so it works when uploads go to the blob store.
+- A per-attachment "waiting to upload" badge (deferred from 26.3) on attachments still in the outbox.
+- A maintenance screen: `blobs:audit` results, unreferenced blobs past the grace period, and a confirm-and-delete modal (files, total size, checkbox) backed by a human-only HTTP route; deletion stays off MCP (absorbs the 15-4/15-5 UI).
+- No store configured: every screen behaves as today.
+
 ### Story 26.5: Serving — signed URLs, Range and derived thumbnails (spec §5; picks up 21-8)
 As a reader in the browser, I want attachments to open fast and media to seek, without the API carrying the bytes, so that hosted serving is cheap and local serving is correct.
 
