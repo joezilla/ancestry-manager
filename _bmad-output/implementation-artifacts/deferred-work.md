@@ -550,7 +550,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - The loopback-only guard on `/api/perf_stats` and `/api/perf_reset` (`isLoopbackIp(request.ip)`) can be bypassed by a local reverse proxy (tailscale serve, cloudflared, nginx), because every client then appears as 127.0.0.1. Reason for deferring: Epic 27 (identity and access) replaces loopback trust with real auth across all routes.
 
-## Deferred at Epic 25 close (2026-12-24, owner decision: wrap up performance work)
+## Deferred at Epic 25 close (2026-12-23, owner decision: wrap up performance work)
 
 - **Story 25.6 — bulk approval ≤ 3 s.** It now takes ~3.5 s for 200 items, which meets 25.3's ≤ 4 s target. Next step if picked up: prefetch the target entities concurrently inside the chunk lock.
 - **Story 25.5 — reads off the main thread.** Revisit after running `perf:baseline` on the Docker/VPS target (Epic 28).
@@ -562,3 +562,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **Review-queue refetches during staging.** Not measured: the 25.4 follower models only the person page. Every staged write invalidates the review-queue queries.
 - **Real-browser check of 25.4 coalescing** (DevTools network panel during an AI batch). Left to the owner.
 
+
+## Deferred from: code review of 26-8-full-export-and-import (2026-12-23)
+
+- The export's free-space estimate ignores objects borrowed through `objects/info/alternates`. Revisit if shared or `--reference` clones are ever used.
+- `git()` buffers output up to 100 MB. A huge untracked tree, or a much larger repo, gives a raw maxBuffer error during export. Fixing it needs a streaming git runner in core.
+- No SIGINT/SIGTERM cleanup during an export or import. An interrupted run leaves `<out>.partial` or a marked target, and the next run explains what to remove.

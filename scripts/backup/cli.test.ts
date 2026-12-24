@@ -15,6 +15,9 @@ describe('backup CLI', () => {
     expect(() => parseFlags(['--repo'], { values: ['repo'] })).toThrow('--repo needs a value');
     expect(() => parseFlags(['--repo', '--out', 'x'], { values: ['repo', 'out'] })).toThrow('--repo needs a value');
     expect(() => parseFlags(['stray'], { values: [] })).toThrow('unexpected argument stray');
+    expect(parseFlags(['--repo=a b', '--out=--odd'], { values: ['repo', 'out'] }).values).toEqual({ repo: 'a b', out: '--odd' });
+    expect(() => parseFlags(['--repo', 'a', '--repo', 'b'], { values: ['repo'] })).toThrow('more than once');
+    expect(() => parseFlags(['--allow-dirty=yes'], { values: [], booleans: ['allow-dirty'] })).toThrow('takes no value');
   });
 
   describe('import target guard', () => {

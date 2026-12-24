@@ -16,22 +16,30 @@ export interface FlagSpec {
   booleans?: readonly string[];
 }
 
-/** Parse `--name value` and `--flag` arguments; throws UsageError on anything else. */
+/** Parse `--name value`, `--name=value` and `--flag`; throws UsageError on anything else, including a repeated flag. */
 export function parseFlags(argv: readonly string[], spec: FlagSpec): { values: Record<string, string>; flags: Set<string> } {
   const values: Record<string, string> = {};
   const flags = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? '';
     if (a === '--') continue; // pnpm passes a separator through
-    const name = a.replace(/^--/, '');
     if (!a.startsWith('--')) throw new UsageError(`unexpected argument ${a}`);
+    const eq = a.indexOf('=');
+    const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
+    if (name in values || flags.has(name)) throw new UsageError(`--${name} given more than once`);
     if (spec.booleans?.includes(name)) {
+      if (eq > 0) throw new UsageError(`--${name} takes no value`);
       flags.add(name);
     } else if (spec.values.includes(name)) {
-      const v = argv[i + 1];
-      if (v === undefined || v.startsWith('--')) throw new UsageError(`--${name} needs a value`);
+      let v: string | undefined;
+      if (eq > 0) v = a.slice(eq + 1);
+      else {
+        v = argv[i + 1];
+        i += 1;
+      }
+      // A value starting with -- must be written --name=--value.
+      if (v === undefined || v === '' || (eq < 0 && v.startsWith('--'))) throw new UsageError(`--${name} needs a value`);
       values[name] = v;
-      i += 1;
     } else {
       throw new UsageError(`unknown flag ${a}`);
     }
@@ -58,7 +66,7 @@ export function say(message: string): void {
   process.stderr.write(`[backup] ${message}\n`);
 }
 
-/** Print a failure and set the exit code (1 for usage and verification errors). */
+/** Print a failure and set exit code 1 (any failure: usage, verification or unexpected). */
 export function fail(err: unknown, usage: string): void {
   if (err instanceof UsageError) process.stderr.write(`[backup] ${err.message}\n${usage}\n`);
   else if (err instanceof BackupError) process.stderr.write(`[backup] ${err.code}: ${err.message}\n`);

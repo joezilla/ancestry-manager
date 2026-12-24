@@ -1,8 +1,8 @@
 # Story 26.8: Full export and import (verified backup and restore)
 
-Status: review
+Status: done
 
-<!-- Created 2026-12-24 by bmad-create-story. Epic 26 (v1.5 Platform; this story is v1.0 scope per SCP 2026-12-22 §3). Sprint plan S2: built first ("backup before anything risky"), 26.1 written alongside. -->
+<!-- Created 2026-12-23 by bmad-create-story. Epic 26 (v1.5 Platform; this story is v1.0 scope per SCP 2026-12-22 §3). Sprint plan S2: built first ("backup before anything risky"), 26.1 written alongside. -->
 
 ## Story
 
@@ -28,7 +28,7 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
   - Epic 10: 10.2 encrypts this export (AES-256-GCM + Argon2id); 10.3 decrypts it, then runs this import, and its integrity check covers every blob's sha256 (SCP §4.8 Epic 10).
   - 26.7: the migration needs "a verified full export and the restore round-trip pass" first (SCP §5).
   - The `/backup` UI page (Export / Import buttons) is later work, not this story.
-- **Owner decisions (2026-12-24):**
+- **Owner decisions (2026-12-23):**
   - text attachments stay in git;
   - fresh GitHub repo after the rewrite;
   - one-week trial;
@@ -137,6 +137,105 @@ so that I have a restore-tested backup before any blob or layout migration (Epic
   - [x] A short `docs/operating/backup-restore-procedure.md` (create the folder): the commands, what is and isn't in an export (secrets, derived state, remotes), and how to re-add a remote. Epic 10.3 extends this file.
   - [x] Full suite, typecheck, lint.
 
+### Review Findings
+
+<!-- Code review 2026-12-23 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 0 decision-needed, 16 patch, 3 defer, 2 dismissed. -->
+
+- [x] [Review][Patch] **Restore report and proof phase are unreliable.**
+  - `fsck: 'ok'` is hard-coded even when fsck fails.
+  - The JSON has no `problems` and no "target kept" field.
+  - Skipped staging rows are not a failure.
+  - Exceptions while proving the restore (state folder, counts, index open or rebuild) escape as raw errors with no report.
+  - A refs mismatch deletes the target, although a failed check should keep it.
+  
+  Fix: `fsck: 'ok'|'failed'`; `problems` and `target_kept` in the report; skipped staging rows count as a problem; the whole proof phase is wrapped and turned into a `RestoreVerificationError`; the refs check moves into the proof phase (target kept). [import.ts]
+- [x] [Review][Patch] **Blobs are written to the store before the restore is proven, are not re-hashed while writing, and leak streams.** Fix:
+  - write blobs only **after** the repo proof passes;
+  - pipe each blob through `hashingStream` while writing to the sink, failing on a mismatch;
+  - `pipeline` and destroy the streams on error;
+  - list written and already-present blobs in the report;
+  - state in the `BlobSink` contract that writes must be atomic and `has()` must mean "complete and verified".
+  
+  [import.ts, blob-io.ts]
+- [x] [Review][Patch] **Cross-check the manifest before restoring.** Fix: `parseManifest` requires `refs[head.ref] === head.sha`; `verifyExport` compares `manifest.refs` (and HEAD) with `git bundle list-heads`, so a mismatched manifest fails before any target exists. [manifest.ts, import.ts]
+- [x] [Review][Patch] **A detached HEAD on a commit no branch or tag reaches restores only because the fetch unpacks the whole pack** (checked by test). Fix: fetch the HEAD SHA from the bundle explicitly; add a test with an unreachable detached HEAD. [import.ts, backup.test.ts]
+- [x] [Review][Patch] **Export durability.** The bundle and manifest are not fsynced before the folder is renamed to "finished", so after a power loss or pulled drive the manifest can exist with a truncated bundle. Fix: fsync the bundle, the blobs, the manifest and the folder before the rename. [export.ts]
+- [x] [Review][Patch] **Concurrent runs and cleanup safety.**
+  - Two exports to one `--out` share a `.partial`, and the loser deletes the winner's.
+  - Two imports to one target delete each other's work.
+  - A failing cleanup replaces the original error.
+  - Parent folders created by import are left behind.
+  - A killed import leaves a target that later reads only as "not empty".
+  
+  Fix: claim the `.partial` folder and the target exclusively (`mkdir` without `recursive`) and only remove what this run created; attach cleanup failures as the error's `cause`; remove the first folder import created; write an `.ancestry-import-in-progress` marker, removed on success, that the "not empty" error mentions. [export.ts, import.ts]
+- [x] [Review][Patch] **Path checks.**
+  - The export's "outside the repo" check uses `path.resolve`: a symlink into the repo, a case difference on macOS, or a child folder named `..backup` all bypass it.
+  - `--repo` can be a subfolder (counts then cover only that subfolder) or a bare repo (raw error).
+  
+  Fix:
+  - realpath both paths, resolving the deepest existing parent;
+  - compare case-insensitively on darwin and win32;
+  - use a proper `..` + separator test;
+  - require `--repo` to be the work-tree top level and not bare.
+  
+  [export.ts]
+- [x] [Review][Patch] **No guard in the library against restoring inside a repo.** Fix: `importArchive` refuses a target inside an existing git work tree, such as a nested repo in the data repo. The CLI's configured-repo guard stays. [import.ts]
+- [x] [Review][Patch] **Git environment and config leak into backup git calls.** `GIT_DIR`, `GIT_WORK_TREE` and related variables set by a hook or IDE would point `init`, `fetch` or `read-tree` at the user's live repo. Global `core.autocrlf` or hooks would also change the restore. Fix:
+  - core `git()` strips `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR` and `GIT_NAMESPACE` (every core call operates on its `cwd`);
+  - restore calls pass `-c core.autocrlf=false -c core.hooksPath=/dev/null`.
+  
+  [git/exec.ts, import.ts]
+- [x] [Review][Patch] **The object format is not carried over.** A sha256 repo, or a user with `init.defaultObjectFormat=sha256`, makes the fetch fail as "bundle_invalid". Fix: record `object_format` in the manifest (`git rev-parse --show-object-format`; missing means sha1) and use `git init --object-format=…`. [export.ts, import.ts, manifest.ts]
+- [x] [Review][Patch] **Export counts and index use different rules.** `countAtRev` counts recursively, but `rebuildIndex` reads only the top level of each entity folder, so a nested `.md` (or 26.6's buckets) fails a correct restore. Fix: count with the index's rule (top-level `.md`), commented so 26.6 changes both together. [repo-facts.ts]
+- [x] [Review][Patch] **Small correctness fixes:**
+  - the parking branch name can collide with a real branch (pick one not in `refs`);
+  - refs that differ only in case on a case-insensitive disk (detect up front, with a clear error);
+  - a worktree-column rename in porcelain output inflates the dirty count;
+  - `isCount` accepts values above 2^53;
+  - duplicate blobs from a source abort the export (dedupe; fail only if the sizes differ);
+  - import has no free-space check (add about 2.3 × bundle + blobs);
+  - real read errors are reported as "missing";
+  - `no_commits` is also used for unborn HEAD and safe.directory refusals (include git's message);
+  - the fetch error is cut to 2 lines (keep it).
+  
+  [export.ts, import.ts, repo-facts.ts, manifest.ts]
+- [x] [Review][Patch] **The state-folder `.gitignore` text is duplicated** between import and the server's settings code. Fix: one exported constant in core, used by both. [core, server/settings/mcp-http-settings.ts]
+- [x] [Review][Patch] **CLI fixes:**
+  - reject repeated flags and accept `--name=value`;
+  - correct the exit-code comment;
+  - add root `package.json` passthroughs, so `pnpm backup:export` / `pnpm backup:import` work as AC 7 names them.
+  
+  [scripts/backup/cli.ts, package.json]
+- [x] [Review][Patch] **Docs and report claims.**
+  - "Self-verifying export" should say the import verifies.
+  - "An interrupted export leaves nothing behind" is true only for errors; Ctrl-C leaves `.partial` or the target marker.
+  - "The whole git history" leaves out notes and replace refs, other custom refs, and ignored files.
+  - The restore checks overstate independence: counts and fsck are consistency checks, and the content proof is pack verification during the fetch plus the index build.
+  - The "refuses to restore into the data repo" guard is CLI and config based, plus the new in-repo guard.
+  
+  **My dates:** records I wrote today say 2026-12-24 (UTC had rolled over) where the local date is 2026-12-23. Correct them: rehearsal report name and title, story notes, sprint plan, epics, deferred-work, memory. Perf file names are UTC timestamps and stay.
+  
+  [docs, reports, planning files]
+- [x] [Review][Patch] **Test gaps:**
+  - a missing blob;
+  - the corrupted-blob case also asserts no target;
+  - refs mismatch (manifest vs bundle) refused before a target exists;
+  - an unreachable detached HEAD;
+  - staging skipped or proof failure gives a report with `target_kept`;
+  - blobs not written to the store when the proof fails;
+  - a symlinked or `..backup` `--out`, and a subfolder `--repo`;
+  - an occupied `.partial` is not removed;
+  - `GIT_DIR` in the environment is ignored;
+  - duplicate blobs;
+  - fix the test comment that credits `git bundle verify` (the fetch catches a broken pack).
+  
+  Re-run the real-data rehearsal on the fixed code and record the snapshot method and the privacy grep. [backup.test.ts, rehearsal]
+- [x] [Review][Defer] The free-space estimate ignores objects borrowed through `objects/info/alternates`. Rare for a data repo; revisit if shared clones are used.
+- [x] [Review][Defer] A huge untracked tree, or a much larger repo, can exceed `git()`'s 100 MB output buffer, giving a raw error. Needs a streaming git runner; not needed at 53k files.
+- [x] [Review][Defer] Ctrl-C / SIGTERM handlers that clean up mid-run. The markers and clear errors from the concurrency patch cover recovery for now.
+- [x] [Review][Dismiss] "`--to` is not `~`-expanded": `resolvePath` calls `expandHome` itself (checked in `scripts/perf/safety.ts`).
+- [x] [Review][Dismiss] "The `has()` result is trusted blindly": addressed by the `BlobSink` contract (atomic writes, and `has` means verified) in the blob patch; repairing a store's existing objects is the store's job (26.2/26.4).
+
 ## Dev Notes
 
 ### Design decisions (made in this story; 26.1 may refine the blob part)
@@ -202,7 +301,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ### Completion Notes List
 
-- Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-24).
+- Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
 - **Core** (`packages/core/src/backup/`):
   - `exportArchive` and `importArchive`, plus `verifyExport`, the manifest with a hand-written validator, `BlobSource`/`BlobSink`, streamed sha256, and repo facts (counts at a revision, dirty paths, free space, bundle heads).
   - All git calls go through core's `git()` helper.
@@ -225,13 +324,27 @@ Claude Opus 5.5 (claude-opus-5-5)
     - blob round trip, skipping blobs already present, no sink, a corrupted blob;
     - a blob whose bytes don't match its name.
   - `scripts/backup/cli.test.ts`, 3 tests: flag parsing, and the target guard against the env setting and the toml config.
-- **Real-data rehearsal (AC 9)**, reported in `backup/26-8-rehearsal-2026-12-24.md`:
+- **Real-data rehearsal (AC 9)**, reported in `backup/26-8-rehearsal-2026-12-23.md` (re-run on the fixed code, same results):
   - **Export: 17.3 s, 2.99 GB bundle.**
   - **Import and verify: 39.1 s.** 3 of 3 refs, every count matched, index 14,139 entities with 0 errors, fsck ok.
   - Independent checks: identical refs and HEAD tree, a sample binary identical with `cmp`, a clean restored tree.
   - The real repo was unchanged. The scratch copies were deleted. The privacy grep is clean.
   - Peak memory of the process tree was 3.3 GB on export and 2.9 GB on import, mostly git mapping its packs.
-- **AC 10:** full suite 2902 passed / 3 skipped; `pnpm -r typecheck` exit 0; ESLint clean on the new files; no server, API or schema change.
+- **Code review (2026-12-23): all 16 patches applied.**
+  - **Import, restructured:**
+    - verify everything, including the manifest against the bundle's heads, before claiming the target;
+    - claim the target exclusively, with an in-progress marker;
+    - restore (with the object format, autocrlf and hooks off, an explicit HEAD fetch);
+    - prove (refs and HEAD, counts, index with skipped staging rows as a problem, fsck, every exception turned into a `RestoreVerificationError` that carries `ok`, `target_kept` and `problems`);
+    - write blobs only after the proof, through a `verifyingStream` that errors before it ends.
+  - **Export:** a real-path, case-aware outside-repo check; requires the top level and refuses bare repos; claims `.partial` exclusively; fsyncs files and folders; a completed export survives a failed rename; blobs deduped; `object_format` in the manifest.
+  - **Core:** `git()` strips the git variables that redirect to another repo (`GIT_DIR` and others); one shared `STATE_DIR_GITIGNORE`.
+  - **CLI:** `--name=value`, repeated flags refused, `--allow-inside-repo`, root `pnpm backup:*` scripts.
+  - **Docs** rewritten to match.
+  - **Dates I had written as 2026-12-24 corrected to 2026-12-23.**
+  - **Mutation checks:** the `GIT_DIR` test fails with environment stripping off; the blobs-not-written test fails if blobs are written before the proof.
+- **AC 10 (after review):** full suite 2912 passed / 3 skipped; `pnpm -r typecheck` exit 0; ESLint clean on touched files (one warning in the untouched `index-db/upsert.ts`, already there).
+- **AC 10 (first pass):** full suite 2902 passed / 3 skipped; `pnpm -r typecheck` exit 0; ESLint clean on the new files; no server, API or schema change.
 - **Docs:** `docs/operating/backup-restore-procedure.md` (new).
 
 ### File List
@@ -249,7 +362,14 @@ New:
 - `scripts/backup/import.ts`
 - `scripts/backup/cli.test.ts`
 - `docs/operating/backup-restore-procedure.md`
-- `_bmad-output/implementation-artifacts/backup/26-8-rehearsal-2026-12-24.md`
+- `_bmad-output/implementation-artifacts/backup/26-8-rehearsal-2026-12-23.md`
+
+Modified in code review:
+- `packages/core/src/git/exec.ts` (git environment stripping)
+- `packages/core/src/index-db/database.ts`, `packages/core/src/index-db/index.ts` (`STATE_DIR_GITIGNORE`)
+- `packages/server/src/settings/mcp-http-settings.ts` (uses the shared constant)
+- `package.json` (root `backup:export` / `backup:import`)
+- `_bmad-output/planning-artifacts/{epics.md,sprint-plan-v1.5-2026-12-23.md}`, `_bmad-output/implementation-artifacts/{deferred-work.md,25-4-coalesce-live-events.md}` (date corrections)
 
 Modified:
 - `packages/core/src/index.ts` (exports `backup/`)
@@ -259,5 +379,6 @@ Modified:
 
 ## Change Log
 
-- 2026-12-24: Story created.
-- 2026-12-24: Implemented the full export and import (core and CLI) with tests and a real-data rehearsal (pass). Status → review.
+- 2026-12-23: Story created.
+- 2026-12-23: Implemented the full export and import (core and CLI) with tests and a real-data rehearsal (pass). Status → review.
+- 2026-12-23: Code review: 16 patches applied, 3 deferred, 2 dismissed. Rehearsal re-run on the fixed code (pass). Status → done.

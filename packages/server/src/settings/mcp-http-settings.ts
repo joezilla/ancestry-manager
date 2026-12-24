@@ -17,6 +17,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { STATE_DIR_GITIGNORE } from '@ancestry-manager/core';
 import { hostAllowed, type HttpExposure } from '../transport/http-exposure.js';
 
 export const STATE_DIR_NAME = '.ancestry-manager-state';
@@ -68,7 +69,7 @@ export async function ensureStateDir(dataRepoRoot: string): Promise<string> {
   const dir = path.join(dataRepoRoot, STATE_DIR_NAME);
   await mkdir(dir, { recursive: true });
   const gi = path.join(dir, '.gitignore');
-  const want = '# Derived index and local app settings: never committed (SPEC.md §2).\n*\n';
+  const want = STATE_DIR_GITIGNORE;
   const have = await readFile(gi, 'utf8').catch(() => null);
   if (have !== want) await writeFile(gi, want, 'utf8');
   return dir;

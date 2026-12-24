@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -16,6 +16,7 @@ import {
   BUNDLE_FILE,
   BackupError,
   MANIFEST_FILE,
+  IMPORT_MARKER,
   RestoreVerificationError,
   blobKey,
   exportArchive,
@@ -196,7 +197,8 @@ describe('full export and import (Story 26.8)', () => {
     await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'checksum' });
     await expect(stat(target)).rejects.toThrow();
 
-    // A broken bundle whose checksum was updated to match still fails `git bundle verify`.
+    // A broken bundle whose checksum was updated to match: `git bundle verify` checks only the
+    // header, so the restore's fetch (index-pack) catches it, and the target is removed.
     const manifestPath0 = path.join(out, MANIFEST_FILE);
     const savedManifest = await readFile(manifestPath0, 'utf8');
     const truncated = original.subarray(0, Math.floor(original.length * 0.6));
@@ -240,8 +242,16 @@ describe('full export and import (Story 26.8)', () => {
     const target = path.join(root, 'restored');
     const err = await importArchive({ exportDir: out, targetDir: target }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RestoreVerificationError);
-    expect((err as RestoreVerificationError).problems.join('\n')).toMatch(/person: 4 files, expected 99/);
+    const report = (err as RestoreVerificationError).report;
+    expect(report.problems.join('\n')).toMatch(/person: 4 files, expected 99/);
+    expect(report).toMatchObject({ ok: false, target_kept: true, fsck: 'ok' });
     expect((await stat(target)).isDirectory()).toBe(true);
+    expect((await stat(path.join(target, IMPORT_MARKER))).isFile()).toBe(true);
+    // A retry into the kept folder explains what it is.
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({
+      code: 'target_not_empty',
+      message: expect.stringContaining(IMPORT_MARKER),
+    });
   });
 
   it('export refuses a dirty tree unless allowed, and records it', async () => {
@@ -305,14 +315,20 @@ describe('full export and import (Story 26.8)', () => {
     await mkdir(restoredStore);
     await writeFile(path.join(restoredStore, sha256(a)), a);
     const report = await importArchive({ exportDir: out, targetDir: target, blobSink: folderBlobs(restoredStore) });
-    expect(report.blobs).toEqual({ written: 1, already_present: 1 });
+    expect(report.blobs).toEqual({ written: 1, already_present: 1, total: 2 });
     expect(await readFile(path.join(restoredStore, sha256(b)))).toEqual(b);
 
-    // A corrupted blob in the export is refused.
+    // A corrupted or missing blob in the export is refused, and no target is created.
     await writeFile(path.join(out, blobKey(sha256(b))), Buffer.from('tampered'));
     await expect(
       importArchive({ exportDir: out, targetDir: path.join(root, 'restored-2'), blobSink: folderBlobs(path.join(root, 's2')) }),
     ).rejects.toMatchObject({ code: 'checksum' });
+    await expect(stat(path.join(root, 'restored-2'))).rejects.toThrow();
+    await rm(path.join(out, blobKey(sha256(b))));
+    await expect(
+      importArchive({ exportDir: out, targetDir: path.join(root, 'restored-3'), blobSink: folderBlobs(path.join(root, 's3')) }),
+    ).rejects.toMatchObject({ code: 'checksum', message: expect.stringContaining('missing') });
+    await expect(stat(path.join(root, 'restored-3'))).rejects.toThrow();
   });
 
   it('export refuses a blob whose bytes do not match its name', async () => {
@@ -327,5 +343,144 @@ describe('full export and import (Story 26.8)', () => {
     expect(err).toBeInstanceOf(BackupError);
     expect((err as BackupError).code).toBe('checksum');
     await expect(stat(out)).rejects.toThrow();
+  });
+
+  it('a detached HEAD on a commit no branch or tag reaches is restored', async () => {
+    await git(repo, ['checkout', '-q', '--detach']);
+    const lone = person('Fritz Detached');
+    await writeEntityFile(repo, 'person', lone.frontmatter.id, lone);
+    await commitAll(repo, 'detached work');
+    const head = await git(repo, ['rev-parse', 'HEAD']);
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const target = path.join(root, 'restored');
+    const report = await importArchive({ exportDir: out, targetDir: target });
+    expect(report.ok).toBe(true);
+    expect(await git(target, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(report.index.entities).toBe(6);
+  });
+
+  it('a manifest that disagrees with the bundle is refused before any target exists', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const manifestPath = path.join(out, MANIFEST_FILE);
+    const m = JSON.parse(await readFile(manifestPath, 'utf8')) as { refs: Record<string, string> };
+    const sideSha = m.refs['refs/heads/side'] ?? '';
+    m.refs['refs/heads/extra'] = sideSha; // the bundle has no such branch
+    await writeFile(manifestPath, JSON.stringify(m));
+    const target = path.join(root, 'restored');
+    await expect(importArchive({ exportDir: out, targetDir: target })).rejects.toMatchObject({ code: 'refs_mismatch' });
+    await expect(stat(target)).rejects.toThrow();
+  });
+
+  it('a staging file that cannot be loaded fails verification and keeps the target', async () => {
+    await writeFile(path.join(repo, 'staging', 'B-1', 'broken.md'), '---\nnot: [valid\n---\n');
+    await commitAll(repo, 'broken staging file');
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const target = path.join(root, 'restored');
+    const err = (await importArchive({ exportDir: out, targetDir: target }).catch((e: unknown) => e)) as RestoreVerificationError;
+    expect(err).toBeInstanceOf(RestoreVerificationError);
+    expect(err.report.index.staging_skipped).toBe(1);
+    expect(err.report.target_kept).toBe(true);
+    expect(err.problems.join('\n')).toMatch(/could not be loaded/);
+  });
+
+  it('blobs are not written to the store when the restore fails verification', async () => {
+    const store = path.join(root, 'store');
+    await mkdir(store);
+    const a = Buffer.from('blob A bytes');
+    await writeFile(path.join(store, sha256(a)), a);
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out, blobSource: folderBlobs(store) });
+    const manifestPath = path.join(out, MANIFEST_FILE);
+    const m = JSON.parse(await readFile(manifestPath, 'utf8')) as { staging_count: number };
+    m.staging_count = 7;
+    await writeFile(manifestPath, JSON.stringify(m));
+    const sinkDir = path.join(root, 'sink');
+    await expect(importArchive({ exportDir: out, targetDir: path.join(root, 'restored'), blobSink: folderBlobs(sinkDir) })).rejects.toBeInstanceOf(
+      RestoreVerificationError,
+    );
+    await expect(readdir(sinkDir)).rejects.toThrow(); // the sink was never touched
+  });
+
+  it('export refuses a symlinked or "..backup" folder inside the repo, a subfolder or a bare repo', async () => {
+    await symlink(repo, path.join(root, 'link-to-repo'));
+    await expect(exportArchive({ repoRoot: repo, outDir: path.join(root, 'link-to-repo', 'exp') })).rejects.toMatchObject({ code: 'usage' });
+    await expect(exportArchive({ repoRoot: repo, outDir: path.join(repo, '..backup') })).rejects.toMatchObject({ code: 'usage' });
+    await expect(exportArchive({ repoRoot: path.join(repo, 'people'), outDir: path.join(root, 'e2') })).rejects.toMatchObject({ code: 'usage' });
+    const bare = path.join(root, 'bare.git');
+    await git(root, ['clone', '-q', '--bare', repo, bare]);
+    await expect(exportArchive({ repoRoot: bare, outDir: path.join(root, 'e3') })).rejects.toMatchObject({ code: 'usage' });
+  });
+
+  it('an occupied .partial is refused and left alone', async () => {
+    const out = path.join(root, 'export');
+    await mkdir(`${out}.partial`);
+    await writeFile(path.join(`${out}.partial`, 'theirs'), 'another export');
+    await expect(exportArchive({ repoRoot: repo, outDir: out })).rejects.toMatchObject({ code: 'out_exists' });
+    expect(await readFile(path.join(`${out}.partial`, 'theirs'), 'utf8')).toBe('another export');
+  });
+
+  it('import refuses a target inside a git work tree unless allowed', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    await expect(importArchive({ exportDir: out, targetDir: path.join(repo, 'nested') })).rejects.toMatchObject({ code: 'usage' });
+    await expect(stat(path.join(repo, 'nested'))).rejects.toThrow();
+  });
+
+  it('GIT_DIR and GIT_WORK_TREE in the environment do not redirect git', async () => {
+    const decoy = path.join(root, 'decoy');
+    await mkdir(decoy);
+    await gitInit(decoy);
+    const saved = { dir: process.env.GIT_DIR, tree: process.env.GIT_WORK_TREE };
+    process.env.GIT_DIR = path.join(decoy, '.git');
+    process.env.GIT_WORK_TREE = decoy;
+    try {
+      const out = path.join(root, 'export');
+      const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+      expect(manifest.entity_counts.person).toBe(4);
+      const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored') });
+      expect(report.ok).toBe(true);
+    } finally {
+      if (saved.dir === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved.dir;
+      if (saved.tree === undefined) delete process.env.GIT_WORK_TREE;
+      else process.env.GIT_WORK_TREE = saved.tree;
+    }
+    await expect(git(decoy, ['rev-parse', '--verify', '-q', 'HEAD'])).rejects.toThrow(); // the decoy was never written to
+  });
+
+  it('duplicate blobs from a source are merged; conflicting sizes are refused', async () => {
+    const a = Buffer.from('dup');
+    const dup: BlobSource = {
+      async *list() {
+        yield { sha256: sha256(a), size: 3 };
+        yield { sha256: sha256(a), size: 3 };
+      },
+      open: async () => Readable.from([a]),
+    };
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: path.join(root, 'e1'), blobSource: dup });
+    expect(manifest.blobs).toHaveLength(1);
+    const conflicting: BlobSource = {
+      async *list() {
+        yield { sha256: sha256(a), size: 3 };
+        yield { sha256: sha256(a), size: 4 };
+      },
+      open: async () => Readable.from([a]),
+    };
+    await expect(exportArchive({ repoRoot: repo, outDir: path.join(root, 'e2'), blobSource: conflicting })).rejects.toMatchObject({ code: 'checksum' });
+  });
+
+  it('the manifest records the object format and a nested .md is not counted as an entity', async () => {
+    await mkdir(path.join(repo, 'people', 'notes'), { recursive: true });
+    await writeFile(path.join(repo, 'people', 'notes', 'README.md'), '# notes\n');
+    await commitAll(repo, 'nested notes');
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+    expect(manifest.object_format).toBe('sha1');
+    expect(manifest.entity_counts.person).toBe(4);
+    const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored') });
+    expect(report.index.entities).toBe(5);
   });
 });

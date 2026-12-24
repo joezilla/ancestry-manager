@@ -77,6 +77,13 @@ export class IndexDatabase {
 /**
  * Canonical location of the derived index inside a data repo.
  */
+/**
+ * Story 26.8 review — the `.gitignore` inside `.ancestry-manager-state/`: the
+ * folder holds the derived index and local settings and is never committed.
+ * Written by the server (settings) and by a restore (backup import).
+ */
+export const STATE_DIR_GITIGNORE = '# Derived index and local app settings: never committed (SPEC.md §2).\n*\n';
+
 export function indexDatabasePath(dataRepoRoot: string): string {
   return path.join(dataRepoRoot, '.ancestry-manager-state', 'index.db');
 }

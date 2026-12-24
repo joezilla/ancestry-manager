@@ -23,7 +23,9 @@
     "acceptance:path-a": "pnpm --filter @ancestry-manager/scripts run path-a",
     "acceptance:path-b-verify": "pnpm --filter @ancestry-manager/scripts run path-b-verify",
     "acceptance:report": "pnpm --filter @ancestry-manager/scripts run acceptance-gate",
-    "dev:server": "pnpm --filter @ancestry-manager/server dev"
+    "dev:server": "pnpm --filter @ancestry-manager/server dev",
+    "backup:export": "pnpm --filter @ancestry-manager/scripts backup:export",
+    "backup:import": "pnpm --filter @ancestry-manager/scripts backup:import"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

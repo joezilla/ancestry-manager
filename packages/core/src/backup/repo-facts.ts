@@ -1,4 +1,4 @@
-import { statfs } from 'node:fs/promises';
+import { lstat, realpath, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
 import { git } from '../git/exec.js';
@@ -15,26 +15,29 @@ export interface TreeCounts {
   tracked_files: number;
 }
 
-/** Entity `.md` files per type (recursive under each folder), staging files and all files at `rev`. */
+/**
+ * Entity files per type, staging files and all files at `rev`.
+ *
+ * Entities are counted with the SAME rule `rebuildIndex` uses: `.md` files
+ * directly inside each entity folder. Story 26.6 (hash-bucket folders)
+ * must change both together.
+ */
 export async function countAtRev(repo: string, rev: string): Promise<TreeCounts> {
-  const out = await git(repo, ['ls-tree', '-r', '--name-only', '-z', rev]);
+  const out = await git(repo, ['ls-tree', '-r', '--full-tree', '--name-only', '-z', rev]);
   const files = out.split('\0').filter((f) => f.length > 0);
+  const byDir = new Map<string, string>(Object.entries(ENTITY_DIRECTORIES).map(([type, dir]) => [dir, type]));
   const entity_counts: Record<string, number> = {};
-  const prefixes = Object.entries(ENTITY_DIRECTORIES).map(([type, dir]) => [type, `${dir}/`] as const);
-  for (const [type] of prefixes) entity_counts[type] = 0;
+  for (const type of byDir.values()) entity_counts[type] = 0;
   let staging_count = 0;
   for (const f of files) {
     if (f.startsWith('staging/')) {
       staging_count += 1;
       continue;
     }
-    if (!f.endsWith('.md')) continue;
-    for (const [type, prefix] of prefixes) {
-      if (f.startsWith(prefix)) {
-        entity_counts[type] = (entity_counts[type] ?? 0) + 1;
-        break;
-      }
-    }
+    const slash = f.indexOf('/');
+    if (slash < 0 || f.indexOf('/', slash + 1) >= 0 || !f.endsWith('.md')) continue;
+    const type = byDir.get(f.slice(0, slash));
+    if (type) entity_counts[type] = (entity_counts[type] ?? 0) + 1;
   }
   return { entity_counts, staging_count, tracked_files: files.length };
 }
@@ -47,8 +50,8 @@ export async function dirtyPaths(repo: string): Promise<string[]> {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i] ?? '';
     paths.push(t.slice(3));
-    // Renames and copies carry the original path as an extra token.
-    if (t[0] === 'R' || t[0] === 'C') i += 1;
+    // Renames and copies (in either column) carry the original path as an extra token.
+    if (t[0] === 'R' || t[0] === 'C' || t[1] === 'R' || t[1] === 'C') i += 1;
   }
   return paths;
 }
@@ -113,4 +116,65 @@ export async function localRefs(repo: string): Promise<Record<string, string>> {
     if (name && sha) refs[name] = sha;
   }
   return refs;
+}
+
+/** True on platforms whose default filesystems ignore case (macOS, Windows). */
+export const CASE_INSENSITIVE_FS = process.platform === 'darwin' || process.platform === 'win32';
+
+/**
+ * Absolute, symlink-resolved form of `p`. For a path that does not exist
+ * yet, the deepest existing parent is resolved and the rest appended, so
+ * symlinked parents (e.g. /tmp → /private/tmp) still compare equal.
+ */
+export async function realpathDeep(p: string): Promise<string> {
+  const abs = path.resolve(p);
+  try {
+    return await realpath(abs);
+  } catch {
+    const parent = path.dirname(abs);
+    if (parent === abs) return abs;
+    return path.join(await realpathDeep(parent), path.basename(abs));
+  }
+}
+
+/** True when `child` is `parent` or lies inside it (case-insensitive where the filesystem is). */
+export function isInside(child: string, parent: string): boolean {
+  const norm = (p: string): string => (CASE_INSENSITIVE_FS ? p.toLowerCase() : p);
+  const rel = path.relative(norm(parent), norm(child));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/** True when `p` itself is a symbolic link. */
+export async function isSymlink(p: string): Promise<boolean> {
+  try {
+    return (await lstat(p)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** The git work tree containing `p` (or its nearest existing parent), if any. */
+export async function enclosingWorkTree(p: string): Promise<string | null> {
+  let probe = path.resolve(p);
+  for (;;) {
+    try {
+      await lstat(probe);
+      break;
+    } catch {
+      const parent = path.dirname(probe);
+      if (parent === probe) return null;
+      probe = parent;
+    }
+  }
+  try {
+    return await git(probe, ['rev-parse', '--show-toplevel']);
+  } catch {
+    return null;
+  }
+}
+
+/** A filesystem error, with its code, as a BackupError (for anything but "not found"). */
+export function ioError(what: string, err: unknown): BackupError {
+  const e = err as NodeJS.ErrnoException;
+  return new BackupError('io', `${what}: ${e.code ?? ''} ${e.message ?? String(err)}`.trim());
 }

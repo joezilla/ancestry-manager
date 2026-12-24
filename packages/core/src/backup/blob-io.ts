@@ -13,9 +13,19 @@ export interface BlobSource {
   open(sha256: string): Promise<Readable>;
 }
 
+/**
+ * Where an import puts blobs. Contract (Story 26.8 review):
+ * - `write` must be atomic: a blob becomes visible under `sha256` only once
+ *   all its bytes are stored (temp file + rename, or a conditional put), so a
+ *   failed or interrupted write never leaves a truncated object behind;
+ * - `has` means "a complete, verified copy is stored"; the import trusts it
+ *   and skips that blob;
+ * - the stream given to `write` is a `verifyingStream`: if the bytes don't
+ *   match `sha256`/`size` it errors before it ends, so an atomic sink never
+ *   publishes a bad blob.
+ */
 export interface BlobSink {
   has(sha256: string): Promise<boolean>;
-  /** Store a blob whose bytes have already been verified against `sha256`. */
   write(sha256: string, size: number, data: Readable): Promise<void>;
 }
 
@@ -47,6 +57,33 @@ export function hashingStream(): Transform & { result: () => { sha256: string; s
     result: () => {
       digest ??= hash.digest('hex');
       return { sha256: digest, size };
+    },
+  });
+}
+
+/**
+ * A pass-through stream that fails — before it ends — unless exactly the
+ * expected bytes went through. Consumers that commit only on a clean end
+ * (atomic sinks) therefore never keep corrupt data.
+ */
+export function verifyingStream(expectedSha256: string, expectedSize: number): Transform {
+  const hash = createHash('sha256');
+  let size = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      size += chunk.length;
+      if (size > expectedSize) {
+        cb(new Error(`blob ${expectedSha256}: more than the expected ${expectedSize} bytes`));
+        return;
+      }
+      hash.update(chunk);
+      cb(null, chunk);
+    },
+    flush(cb) {
+      const got = hash.digest('hex');
+      if (got !== expectedSha256 || size !== expectedSize) {
+        cb(new Error(`blob ${expectedSha256}: read back as ${got} (${size} bytes, expected ${expectedSize})`));
+      } else cb();
     },
   });
 }

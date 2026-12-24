@@ -1,7 +1,7 @@
 /**
  * Story 26.8 — `backup:export`: write a full, self-verifying export of a data repo.
  *
- *   pnpm --filter @ancestry-manager/scripts backup:export --repo <data repo> --out <new folder> [--allow-dirty]
+ *   pnpm backup:export --repo <data repo> --out <new folder> [--allow-dirty]
  *
  * Progress goes to stderr, the result (manifest and timings) to stdout as JSON.
  */

@@ -31,6 +31,8 @@ export interface ExportManifest {
   tracked_files: number;
   /** Remote names only — URLs can embed credentials and are never exported. */
   remotes: string[];
+  /** The repository's object format (missing in early exports means sha1). */
+  object_format?: 'sha1' | 'sha256';
   /** Present when the export was taken with uncommitted changes (not exported). */
   dirty_at_export?: { count: number };
 }
@@ -39,6 +41,7 @@ export interface ExportManifest {
 export class BackupError extends Error {
   constructor(
     readonly code:
+      | 'not_a_repo'
       | 'no_commits'
       | 'shallow'
       | 'dirty'
@@ -51,6 +54,7 @@ export class BackupError extends Error {
       | 'no_blob_sink'
       | 'refs_mismatch'
       | 'verification_failed'
+      | 'io'
       | 'usage',
     message: string,
   ) {
@@ -69,7 +73,7 @@ export function blobKey(sha256: string): string {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** Validate a parsed manifest; throws `BackupError('bad_manifest')` naming the first problem. */
 export function parseManifest(raw: unknown): ExportManifest {
@@ -94,7 +98,12 @@ export function parseManifest(raw: unknown): ExportManifest {
   }
   if (!isRecord(raw.refs) || Object.keys(raw.refs).length === 0) return bad('refs missing or empty');
   for (const [name, sha] of Object.entries(raw.refs)) {
-    if (!/^refs\/(heads|tags)\//.test(name) || typeof sha !== 'string' || !GIT_SHA.test(sha)) bad(`bad ref ${name}`);
+    if (!/^refs\/(heads|tags)\/\S+$/.test(name) || typeof sha !== 'string' || !GIT_SHA.test(sha)) bad(`bad ref ${name}`);
+  }
+  // The head must agree with the refs it names.
+  if (typeof head.ref === 'string' && raw.refs[head.ref] !== head.sha) bad(`head ${head.ref} does not match refs`);
+  if (raw.object_format !== undefined && raw.object_format !== 'sha1' && raw.object_format !== 'sha256') {
+    bad('object_format must be sha1 or sha256');
   }
   const bundle = raw.bundle;
   if (!isRecord(bundle) || bundle.file !== BUNDLE_FILE || typeof bundle.sha256 !== 'string' || !SHA256.test(bundle.sha256) || !isCount(bundle.size)) {

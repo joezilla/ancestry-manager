@@ -59,7 +59,7 @@ so that the browser and the server aren't flooded with refetches, and pages stay
 
 ### Review Findings
 
-<!-- Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 0 decision-needed, 12 patch, 0 defer, 1 dismissed. -->
+<!-- Code review 2026-12-23 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 0 decision-needed, 12 patch, 0 defer, 1 dismissed. -->
 
 - [x] [Review][Patch] A fetch that started before the last write can join the final flush (`cancelRefetch: false`) and leave pre-change data on screen with no later refresh. Fix: filters whose queries are still fetching at flush time are carried into one more flush after the in-flight fetch; add a test with slow (1.5 s) requests asserting a fetch starts after the last event [LiveUpdatesProvider.tsx]
 - [x] [Review][Patch] One bad event, or a helper calling a client method the stand-in lacks, drops the whole batch (up to 1 s of events). Fix: try/catch per event when collecting and around the flush; helpers typed `Pick<QueryClient, 'invalidateQueries'>`, so a new method fails to compile instead of failing at runtime [live-invalidation.ts, *-query-keys.ts]
@@ -155,5 +155,5 @@ Removed:
 
 ## Change Log
 
-- 2026-12-24: Story 25.4 implemented. The web client invalidates each query once per flush (no restarts) and throttles to ≤ 1 flush/s during bursts. Measured: page refetches during a 200-event batch 200 → 4 per query; harness follower requests 1,020 → 50. Status → review.
-- 2026-12-24: Code review: 12 patches (stale in-flight carry-over, robustness, quiet period, faithful and robust follower, evidence re-run). Measurement corrected: no person-page refetch storm in the stage-then-bulk-approve workload; the earlier request numbers are withdrawn. Status → done.
+- 2026-12-23: Story 25.4 implemented. The web client invalidates each query once per flush (no restarts) and throttles to ≤ 1 flush/s during bursts. Measured: page refetches during a 200-event batch 200 → 4 per query; harness follower requests 1,020 → 50. Status → review.
+- 2026-12-23: Code review: 12 patches (stale in-flight carry-over, robustness, quiet period, faithful and robust follower, evidence re-run). Measurement corrected: no person-page refetch storm in the stage-then-bulk-approve workload; the earlier request numbers are withdrawn. Status → done.

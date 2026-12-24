@@ -1,11 +1,11 @@
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pipeline } from 'node:stream/promises';
 import { git } from '../git/exec.js';
-import { hashingStream, sha256File, type BlobSource } from './blob-io.js';
+import { sha256File, verifyingStream, type BlobSource } from './blob-io.js';
 import {
   BLOBS_DIR,
   BUNDLE_FILE,
@@ -16,16 +16,28 @@ import {
   blobKey,
   type ExportManifest,
 } from './manifest.js';
-import { assertFreeSpace, bundleHeads, countAtRev, dirtyPaths, objectStoreBytes } from './repo-facts.js';
+import {
+  assertFreeSpace,
+  bundleHeads,
+  countAtRev,
+  dirtyPaths,
+  ioError,
+  isInside,
+  isSymlink,
+  objectStoreBytes,
+  realpathDeep,
+} from './repo-facts.js';
 
 /**
  * Story 26.8 — full export of a data repo: a git bundle of every local
- * branch and tag, the blob-store blobs (none until Epic 26 moves binaries
- * out of git), and a manifest with checksums and entity counts.
+ * branch and tag (plus HEAD), the blob-store blobs (none until Epic 26 moves
+ * binaries out of git), and a manifest with checksums and entity counts.
  *
  * Reads committed git state only, so it is safe while the server runs and
- * never changes the repo. Writes to `<outDir>.partial` and renames when the
- * manifest (written last) is in place; a failure leaves nothing behind.
+ * never changes the repo. Writes into an exclusively created
+ * `<outDir>.partial`, fsyncs everything, and renames it once the manifest
+ * (written last) is in place. An error removes the partial folder; a killed
+ * process leaves it, and the next export refuses until it is removed.
  */
 
 export interface ExportOptions {
@@ -57,43 +69,82 @@ export function appVersion(): string {
   }
 }
 
-async function isNonEmptyDir(p: string): Promise<boolean | null> {
+/** 'missing' | 'empty' | 'non-empty' (a non-directory counts as non-empty). */
+async function dirState(p: string): Promise<'missing' | 'empty' | 'non-empty'> {
+  let s;
   try {
-    const s = await stat(p);
-    if (!s.isDirectory()) return true;
-    return (await readdir(p)).length > 0;
-  } catch {
-    return null; // does not exist
+    s = await stat(p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+    throw ioError(`cannot inspect ${p}`, err);
   }
+  if (!s.isDirectory()) return 'non-empty';
+  return (await readdir(p)).length === 0 ? 'empty' : 'non-empty';
+}
+
+/** fsync a file or folder (folders: best effort — not every platform allows it). */
+async function fsyncPath(p: string, isDir = false): Promise<void> {
+  try {
+    const fh = await open(p, 'r');
+    try {
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+  } catch (err) {
+    if (!isDir) throw err;
+  }
+}
+
+/** Check the repo is a usable, non-bare work tree given by its top level; returns its real path. */
+async function resolveRepo(repoRoot: string): Promise<string> {
+  const repo = await realpathDeep(repoRoot);
+  try {
+    await git(repo, ['rev-parse', '--git-dir']);
+  } catch (err) {
+    throw new BackupError('not_a_repo', `${repo} is not a usable git repository: ${(err as Error).message.split('\n').slice(-1)[0]}`);
+  }
+  if ((await git(repo, ['rev-parse', '--is-bare-repository'])) === 'true') {
+    throw new BackupError('usage', `${repo} is a bare repository; export the data repo's working copy`);
+  }
+  const top = await realpathDeep(await git(repo, ['rev-parse', '--show-toplevel']));
+  if (!isInside(top, repo) || !isInside(repo, top)) {
+    throw new BackupError('usage', `${repo} is inside the repository ${top}; give the repository's top-level folder`);
+  }
+  try {
+    await git(repo, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
+  } catch {
+    const anyBranch = await git(repo, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/heads']);
+    throw new BackupError(
+      'no_commits',
+      anyBranch
+        ? `HEAD of ${repo} points at a branch with no commits; check out an existing branch first`
+        : `${repo} has no commits; nothing to export`,
+    );
+  }
+  if ((await git(repo, ['rev-parse', '--is-shallow-repository'])) === 'true') {
+    throw new BackupError('shallow', `${repo} is a shallow clone; its bundle would be incomplete`);
+  }
+  return repo;
 }
 
 export async function exportArchive(opts: ExportOptions): Promise<ExportResult> {
   const t0 = performance.now();
   const say = opts.onProgress ?? (() => undefined);
-  const repo = path.resolve(opts.repoRoot);
-  const outDir = path.resolve(opts.outDir);
+  const repo = await resolveRepo(opts.repoRoot);
+  const outDir = await realpathDeep(opts.outDir);
   const partial = `${outDir}.partial`;
 
-  const outState = await isNonEmptyDir(outDir);
-  if (outState === true) throw new BackupError('out_exists', `${outDir} already exists and is not empty`);
-  if ((await isNonEmptyDir(partial)) !== null) {
-    throw new BackupError('out_exists', `${partial} exists (left over from an interrupted export?); remove it first`);
-  }
-  // Inside the repo, the export would itself make the tree dirty (and be huge).
-  const rel = path.relative(repo, outDir);
-  if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+  // Inside the repo, the export would make the tree dirty (and could be committed).
+  if (isInside(outDir, repo) || isInside(partial, repo)) {
     throw new BackupError('usage', 'the export folder must be outside the data repo');
   }
+  if (await isSymlink(path.resolve(opts.outDir))) {
+    throw new BackupError('usage', `${opts.outDir} is a symbolic link; give a real folder`);
+  }
+  const outState = await dirState(outDir);
+  if (outState === 'non-empty') throw new BackupError('out_exists', `${outDir} already exists and is not empty`);
 
-  // Preconditions.
-  try {
-    await git(repo, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
-  } catch {
-    throw new BackupError('no_commits', `${repo} has no commits (or is not a git repository); nothing to export`);
-  }
-  if ((await git(repo, ['rev-parse', '--is-shallow-repository'])) === 'true') {
-    throw new BackupError('shallow', `${repo} is a shallow clone; its bundle would be incomplete`);
-  }
   const dirty = await dirtyPaths(repo);
   if (dirty.length > 0 && !opts.allowDirty) {
     const shown = dirty.slice(0, DIRTY_LIST_MAX).map((p) => `  ${p}`).join('\n');
@@ -104,13 +155,37 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
         `or pass allowDirty (they will not be exported):\n${shown}${more}`,
     );
   }
-  const blobs: Array<{ sha256: string; size: number }> = [];
-  if (opts.blobSource) for await (const b of opts.blobSource.list()) blobs.push({ sha256: b.sha256, size: b.size });
-  blobs.sort((a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : 0));
+
+  // Blobs: sorted, duplicates merged (same hash and size), conflicting sizes refused.
+  const bySha = new Map<string, number>();
+  if (opts.blobSource) {
+    for await (const b of opts.blobSource.list()) {
+      const seen = bySha.get(b.sha256);
+      if (seen !== undefined && seen !== b.size) {
+        throw new BackupError('checksum', `blob ${b.sha256} is listed twice with different sizes (${seen}, ${b.size})`);
+      }
+      bySha.set(b.sha256, b.size);
+    }
+  }
+  const blobs = [...bySha].map(([sha256, size]) => ({ sha256, size })).sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
   const blobBytes = blobs.reduce((s, b) => s + b.size, 0);
   await assertFreeSpace(path.dirname(outDir), Math.ceil(SPACE_FACTOR * ((await objectStoreBytes(repo)) + blobBytes)));
 
-  await mkdir(path.join(partial, BLOBS_DIR), { recursive: true });
+  // Claim the partial folder exclusively: a second export to the same place fails here
+  // instead of sharing (and later deleting) this one's files.
+  await mkdir(path.dirname(partial), { recursive: true });
+  try {
+    await mkdir(partial);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new BackupError('out_exists', `${partial} exists (another export running, or one was interrupted); remove it if no export is running`);
+    }
+    throw ioError(`cannot create ${partial}`, err);
+  }
+  await mkdir(path.join(partial, BLOBS_DIR));
+
+  // Once the export is complete, a failure to publish it must not delete it.
+  let complete = false;
   try {
     // 1. The bundle: local branches, tags and HEAD (not remote-tracking refs, not stash).
     say('writing the git bundle…');
@@ -122,39 +197,40 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
     // What the bundle actually holds (race-free against concurrent commits).
     const heads = await bundleHeads(repo, bundlePath);
     if (!heads.head) throw new BackupError('bundle_invalid', 'the bundle has no HEAD');
-    let head: ExportManifest['head'];
     let headRef = '';
     try {
       headRef = await git(repo, ['symbolic-ref', '-q', 'HEAD']);
     } catch {
       headRef = '';
     }
-    // The bundle's own ref is authoritative (the branch may move after `bundle create`).
+    // The bundle's own refs are authoritative (the branch may move after `bundle create`).
     const branchSha = headRef ? heads.refs[headRef] : undefined;
-    if (headRef && branchSha !== undefined) head = { ref: headRef, sha: branchSha };
-    else head = { detached: heads.head };
+    const head: ExportManifest['head'] = headRef && branchSha !== undefined ? { ref: headRef, sha: branchSha } : { detached: heads.head };
     const headSha = 'ref' in head ? head.sha : head.detached;
+    const objectFormat = (await git(repo, ['rev-parse', '--show-object-format'])) === 'sha256' ? 'sha256' : 'sha1';
 
-    // 2. Blobs, verified while copying.
+    // 2. Blobs, verified while copying (the stream fails before it ends on a mismatch).
     t = performance.now();
     if (opts.blobSource && blobs.length > 0) {
       say(`copying ${blobs.length} blobs…`);
       for (const b of blobs) {
         const dest = path.join(partial, blobKey(b.sha256));
         await mkdir(path.dirname(dest), { recursive: true });
-        const hasher = hashingStream();
-        await pipeline(await opts.blobSource.open(b.sha256), hasher, createWriteStream(dest, { flags: 'wx' }));
-        const got = hasher.result();
-        if (got.sha256 !== b.sha256 || got.size !== b.size) {
-          throw new BackupError('checksum', `blob ${b.sha256} read back as ${got.sha256} (${got.size} bytes, expected ${b.size})`);
+        try {
+          await pipeline(await opts.blobSource.open(b.sha256), verifyingStream(b.sha256, b.size), createWriteStream(dest, { flags: 'wx' }));
+        } catch (err) {
+          if ((err as Error).message.startsWith(`blob ${b.sha256}`)) throw new BackupError('checksum', (err as Error).message);
+          throw err;
         }
+        await fsyncPath(dest);
       }
     }
     const blobsMs = performance.now() - t;
 
-    // 3. Checksums and counts.
+    // 3. Checksums and counts (at the bundle's HEAD).
     say('computing checksums…');
     t = performance.now();
+    await fsyncPath(bundlePath);
     const bundleSum = await sha256File(bundlePath);
     const counts = await countAtRev(repo, headSha);
     const remotes = (await git(repo, ['remote'])).split('\n').filter((r) => r.length > 0);
@@ -167,6 +243,7 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
       created_at: (opts.now ?? (() => new Date()))().toISOString(),
       app_version: appVersion(),
       git_version: gitVersion,
+      object_format: objectFormat,
       head,
       refs: heads.refs,
       bundle: { file: BUNDLE_FILE, sha256: bundleSum.sha256, size: bundleSum.size },
@@ -175,17 +252,33 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
       remotes,
       ...(dirty.length > 0 ? { dirty_at_export: { count: dirty.length } } : {}),
     };
-    // 4. Manifest last, then publish the folder.
-    await writeFile(path.join(partial, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
-    if (outState === false) await rmdir(outDir); // an empty folder the caller made
-    await rename(partial, outDir);
+    // 4. Manifest last, everything on disk, then publish the folder.
+    const manifestPath = path.join(partial, MANIFEST_FILE);
+    await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
+    await fsyncPath(manifestPath);
+    await fsyncPath(path.join(partial, BLOBS_DIR), true);
+    await fsyncPath(partial, true);
+    complete = true;
+    try {
+      if (outState === 'empty') await rmdir(outDir); // an empty folder the caller made
+      await rename(partial, outDir);
+    } catch (err) {
+      throw ioError(`the export is complete in ${partial} but could not be moved to ${outDir}`, err);
+    }
+    await fsyncPath(path.dirname(outDir), true);
     return {
       outDir,
       manifest,
       timings_ms: { bundle: Math.round(bundleMs), blobs: Math.round(blobsMs), checksums: Math.round(checksumsMs), total: Math.round(performance.now() - t0) },
     };
   } catch (err) {
-    await rm(partial, { recursive: true, force: true });
+    // This run created the partial folder, so it is ours to remove. A failing
+    // cleanup must not hide the original error.
+    try {
+      if (!complete) await rm(partial, { recursive: true, force: true });
+    } catch (cleanupErr) {
+      if (err instanceof Error && err.cause === undefined) err.cause = cleanupErr;
+    }
     throw err;
   }
 }

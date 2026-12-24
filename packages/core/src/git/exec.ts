@@ -43,6 +43,29 @@ export function gitPerformanceArgs(): readonly string[] {
  * @returns The stdout string (with trailing newline trimmed).
  * @throws Error with stderr appended if git exits non-zero.
  */
+/**
+ * Story 26.8 review — git environment variables that redirect a command to
+ * another repository, index or object store. A hook, IDE task or wrapper can
+ * leave them set; every core call means "the repo at `cwd`", so they are
+ * removed (otherwise a restore could act on the user's live repo).
+ */
+export const REPO_REDIRECTING_GIT_ENV = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+] as const;
+
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' };
+  for (const k of REPO_REDIRECTING_GIT_ENV) delete env[k];
+  return env;
+}
+
 export async function git(cwd: string, args: string[], opts: { input?: string } = {}): Promise<string> {
   if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
   // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).
@@ -56,7 +79,7 @@ export async function git(cwd: string, args: string[], opts: { input?: string } 
       // Use POSIX line endings on output regardless of platform git config.
       // Story 25.2 review: GIT_LITERAL_PATHSPECS — paths are always literal
       // (a file name with `[`, `*` or `?` must never match another file).
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' },
+      env: gitEnv(),
     });
     // Story 25.2 review: long path lists go through stdin
     // (`--pathspec-from-file=-`) instead of argv, which has a size limit.
