@@ -30,12 +30,13 @@ reviews: one code-review pass per epic, platform-relevant epics first
 | **S6** (weeks 11–12) | AI on branches | 29.4 branches · 29.5 AI on a branch · 29.6 merge per entity · 29.7 one review surface | Epic 9 (9-1 dashboard) | — | One AI import reviewed and merged from a branch |
 | **S7** (weeks 13–14) | Collaboration + v1.5 gate | 29.8 hypothesis trees · 29.9 workspaces · 27.8 OAuth (optional) | 9-2, 9-3 | Readiness / retrospective | v1.5 gate: local-mode owner workflow no slower, no extra clicks |
 
-## Open decisions (before Story 26.1)
+## Storage decisions (decided 2026-12-24 by the owner)
 
-1. Text attachments (`attachments/text/`, 5 files): blob store or keep in git (recommendation: keep in git).
-2. Fresh GitHub repo vs force-push after the history rewrite (recommendation: fresh repo, archive the old one).
-3. Trial period before the rewrite: one week, or until the owner says so.
-4. Other clones of the data repo that will need re-cloning after the rewrite.
+1. **Text attachments** (`attachments/text/`, 5 files) **stay in git.** Only binaries move to the blob store.
+2. **After the history rewrite, push to a fresh GitHub repo**; the old one is archived read-only as a fallback.
+3. **The trial period is one week** on the new layout, with a verified export/restore round-trip, before the rewrite.
+4. **Order:** 26.8 export/import is built first (backup before anything risky), with 26.1 (storage ADR and spec) written alongside it.
+5. *Still open, needed before 26.7:* other clones of the data repo that will need re-cloning.
 
 ## R2 cost note
 
