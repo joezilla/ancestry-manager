@@ -40,6 +40,13 @@ describe('blob store config', () => {
     expect(() => loadBlobStoreConfig({ ...local, ANCESTRY_BLOB_REDIRECT: 'maybe' })).toThrow(/ANCESTRY_BLOB_REDIRECT.*on or off/);
   });
 
+  it('Story 26.5 review: media links default to 6 hours, configurable, bounded to 7 days', () => {
+    const local = { ANCESTRY_BLOB_DRIVER: 'local', ANCESTRY_BLOB_DIR: '/blobs' };
+    expect(loadBlobStoreConfig(local)).toMatchObject({ signedUrlSeconds: 900, signedUrlMediaSeconds: 21_600 });
+    expect(loadBlobStoreConfig({ ...local, ANCESTRY_SIGNED_URL_MEDIA_SECONDS: '3600' })).toMatchObject({ signedUrlMediaSeconds: 3600 });
+    expect(() => loadBlobStoreConfig({ ...local, ANCESTRY_SIGNED_URL_MEDIA_SECONDS: '999999999' })).toThrow(/ANCESTRY_SIGNED_URL_MEDIA_SECONDS/);
+  });
+
   it('the environment wins over [blob_store] in the toml', () => {
     const toml = `data_repo_root = "/x"\n\n[blob_store]\ndriver = "local"\ndir = '/from/toml'\nsigned_url_seconds = 1_800 # comment\n\n[other]\ndir = "ignored"\n`;
     expect(loadBlobStoreConfig({}, toml)).toMatchObject({ driver: 'local', dir: '/from/toml', signedUrlSeconds: 1800 });

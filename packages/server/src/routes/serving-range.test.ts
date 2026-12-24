@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BlobUnavailableError, blobKey, createCachedBlobStore, createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
+import { BlobNotFoundError, BlobUnavailableError, blobKey, createCachedBlobStore, createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -124,6 +124,8 @@ for (const variant of ['git record (no store)', 'blob record (local store)'] as 
       expect(stale.rawPayload.length).toBe(BODY.length);
       const fresh = await get(app, `/api/serve_attachment/${id}`, { range: 'bytes=0-9', 'if-range': etag });
       expect(fresh.statusCode).toBe(206);
+      // RFC 9110: If-Range needs a strong match — a weak tag sends the whole file.
+      expect((await get(app, `/api/serve_attachment/${id}`, { range: 'bytes=0-9', 'if-range': `W/${etag}` })).statusCode).toBe(200);
     });
   });
 }
@@ -243,5 +245,101 @@ describe('never inline, and verified whole-file streams (Story 26.5)', () => {
     const res = await fetch(`http://127.0.0.1:${address.port}/api/serve_attachment/${id}`);
     expect(res.status).toBe(200);
     await expect(res.arrayBuffer()).rejects.toThrow();
+  });
+});
+
+describe('Story 26.5 review fixes', () => {
+  it('an error after the headers were prepared carries no ETag or cache headers (a cached error must never revalidate to 304)', async () => {
+    const { app, id, h } = await setup({ store: 'local' });
+    // The blob disappears between stat and read.
+    h.ctx.blobStore = { ...h.ctx.blobStore!, get: async (sha256) => Promise.reject(new BlobNotFoundError(sha256)) };
+    const r = await get(app, `/api/serve_attachment/${id}`);
+    expect(r.statusCode).toBe(500);
+    expect(r.headers['etag']).toBeUndefined();
+    expect(String(r.headers['cache-control'] ?? '')).not.toContain('max-age');
+    expect(r.headers['accept-ranges']).toBeUndefined();
+  });
+
+  it("the store's own range error is a clean 416 (no media headers), not a 500", async () => {
+    const { app, id, h } = await setup({ store: 'local' });
+    const inner = h.ctx.blobStore!;
+    h.ctx.blobStore = { ...inner, get: async (sha256, range) => (range ? Promise.reject(new RangeError('range outside the blob')) : inner.get(sha256)) };
+    const r = await get(app, `/api/serve_attachment/${id}`, { range: 'bytes=0-9' });
+    expect(r.statusCode).toBe(416);
+    expect(r.headers['content-range']).toBe(`bytes */${BODY.length}`);
+    expect(r.headers['content-disposition']).toBeUndefined();
+    expect(r.headers['etag']).toBeUndefined();
+  });
+
+  it('nosniff on 304 and 302', async () => {
+    const { app, id, h } = await setup({ store: 'local', wrap: (inner) => ({ ...inner, driver: 's3', signedUrl: async () => 'https://r2.example.test/x' }) });
+    const r302 = await get(app, `/api/serve_attachment/${id}`);
+    expect(r302.statusCode).toBe(302);
+    expect(r302.headers['x-content-type-options']).toBe('nosniff');
+    const r304 = await get(app, `/api/serve_attachment/${id}`, { 'if-none-match': `"${sha(BODY)}"` });
+    expect(r304.statusCode).toBe(304);
+    expect(r304.headers['x-content-type-options']).toBe('nosniff');
+    void h;
+  });
+
+  it('owner decision: audio, video and PDF are signed for the media lifetime; other files for the short one', async () => {
+    const calls: number[] = [];
+    const { app, id, h } = await setup({
+      store: 'local',
+      wrap: (inner) => ({
+        ...inner,
+        driver: 's3',
+        signedUrl: async (_s, o) => {
+          calls.push(o.expiresSeconds);
+          return 'https://r2.example.test/x';
+        },
+      }),
+    });
+    h.ctx.signedUrlSeconds = 900;
+    h.ctx.signedUrlMediaSeconds = 21_600;
+    await get(app, `/api/serve_attachment/${id}`);
+    const file = path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`);
+    await writeFile(file, (await readFile(file, 'utf8')).replace(/^mime: .*$/m, 'mime: video/mp4').replace(/^kind: .*$/m, 'kind: video'));
+    await get(app, `/api/serve_attachment/${id}`);
+    expect(calls).toEqual([900, 21_600]);
+  });
+
+  it('a known outage with a local copy streams it instead of redirecting to an unreachable R2', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-serve-offline-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    const inner = await createLocalBlobStore({ dir: path.join(root, 'remote') });
+    let offline = false;
+    const gate = <T,>(f: () => Promise<T>) => (offline ? Promise.reject(new BlobUnavailableError('offline (test)')) : f());
+    const remote: BlobStore = {
+      ...inner,
+      driver: 's3',
+      stat: (s) => gate(() => inner.stat(s)),
+      get: (s, r) => gate(() => inner.get(s, r)),
+      signedUrl: async () => 'https://r2.example.test/unreachable',
+    };
+    await inner.put({ sha256: sha(BODY), size: BODY.length }, Readable.from([BODY]));
+    const cached = await createCachedBlobStore(remote, { cacheDir: path.join(root, 'cache'), outboxDir: path.join(root, 'outbox'), maxBytes: 1 << 24 });
+    cleanups.push(() => cached.close());
+    const h = await makeHarness({ blobStore: cached });
+    h.ctx.blobCache = cached;
+    const app = await buildApp({ ctx: h.ctx, registry: buildDefaultRegistry() });
+    cleanups.push(async () => {
+      await app.close();
+      await h.close();
+    });
+    // Record pointing at the blob (written directly: the upload path is tested elsewhere).
+    const up = await h.call('upload_attachment', { filename: 'o.png', content_base64: BODY.toString('base64') });
+    const staged = await h.call('create_attachment', { attachment_id: up.body.attachment_id, kind: 'img', mime: 'image/png', sha256: sha(BODY), size_bytes: BODY.length, storage: 'blob', _provenance: PROV });
+    await h.call('approve_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'ok' });
+    await cached.drainNow();
+    // Cache it, then lose the remote (a failed remote call records the outage).
+    await (await cached.get(sha(BODY))).resume();
+    await new Promise((r) => setTimeout(r, 50));
+    offline = true;
+    await cached.stat('f'.repeat(64)).catch(() => undefined);
+    expect(cached.reachable()).toBe(false);
+    const r = await get(app, `/api/serve_attachment/${String(up.body.attachment_id)}`);
+    expect(r.statusCode).toBe(200);
+    expect(r.rawPayload.equals(BODY)).toBe(true);
   });
 });

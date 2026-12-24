@@ -29,6 +29,7 @@ Set environment variables, or put a `[blob_store]` table in `.ancestry-manager.t
 | `ANCESTRY_S3_ACCESS_KEY_ID` | `s3_access_key_id` | from the R2 API token |
 | `ANCESTRY_S3_SECRET_ACCESS_KEY` | `s3_secret_access_key` | from the R2 API token (secret) |
 | `ANCESTRY_SIGNED_URL_SECONDS` | `signed_url_seconds` | download-link lifetime, default 900 (15 minutes), at most 604800 |
+| `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | `signed_url_media_seconds` | link lifetime for audio, video and PDF, default 21600 (6 hours), at most 604800: players keep using the link while you seek or page |
 | `ANCESTRY_BLOB_REDIRECT` | `redirect` | `on` (default): R2 files are served by a redirect to a signed link; `off`: streamed through the server (see Serving files) |
 | `ANCESTRY_BLOB_CACHE_DIR` | `cache_dir` | local cache folder (used from 26.3) |
 | `ANCESTRY_BLOB_CACHE_MAX_BYTES` | `cache_max_bytes` | cache cap, default 10 GiB (used from 26.3) |
@@ -101,9 +102,14 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 
 ## Serving files (from Story 26.5)
 
-- **R2 files are not sent through the server.** After loading the record (and, from Epic 27, checking that you may read it), the server answers with a redirect to a signed R2 link valid for 15 minutes (`ANCESTRY_SIGNED_URL_SECONDS` / `signed_url_seconds`). The browser then reads the file straight from R2, including partial reads for video seeking and PDF pages. A signed link works for anyone holding it until it expires, so it is never logged.
+- **R2 files are not sent through the server.** After loading the record (and, from Epic 27, checking that you may read it), the server answers with a redirect to a signed R2 link. The browser then reads the file straight from R2, including partial reads for video seeking and PDF pages.
+  - Links last 15 minutes (`ANCESTRY_SIGNED_URL_SECONDS`). Audio, video and PDF links last 6 hours (`ANCESTRY_SIGNED_URL_MEDIA_SECONDS`), because the player keeps using the same link while you seek through a long recording.
+  - A signed link works for anyone holding it until it expires, so it is never logged.
+- **While R2 is unreachable**, files the server has a local copy of (in the cache or still waiting to upload) are streamed from that copy instead of redirecting. Thumbnails are drawn from the local file.
 - **Turning the redirect off:** `ANCESTRY_BLOB_REDIRECT=off` (or `redirect = "off"` under `[blob_store]`) streams every file through the server instead. Use it if you can't add the CORS rule below. Files still waiting to upload, and files the server can't sign a link for while R2 is unreachable, are always streamed from the local copy.
-- **Everything else is streamed with partial reads:** git files, the local store and local copies all answer `Range` requests (206, or 416 for a range past the end). Video and audio can seek and pdf.js loads page by page. A damaged stored file ends the transfer instead of arriving looking complete.
+- **Everything else is streamed with partial reads:** git files, the local store and local copies all answer `Range` requests (206, or 416 for a range past the end). Video and audio can seek and pdf.js loads page by page.
+- **Damage checks:** a whole-file download of a stored file is checked against its hash as it is sent; a damaged copy ends the transfer instead of arriving looking complete. Partial reads can't be checked this way, so run `blobs:audit --verify` to find damaged copies.
+- **Without a store**, responses change only by adding `Accept-Ranges` and an exact `Content-Length`, and by a filename header that also carries non-English characters (`filename*=UTF-8''…`).
 - **Safe types only:** a file is shown in the browser only when its type is on the allow-list for its kind. HTML, SVG, XML and unknown types are offered as downloads.
 
 ### R2 CORS (needed for the redirect)
@@ -131,7 +137,8 @@ Images, video and audio follow the redirect without CORS. The PDF viewer (pdf.js
 - PDFs (page 1) and images get 320 px thumbnails, which gallery, album and photo tiles use. The viewers still load the full file.
 - With a blob store, a thumbnail is a derived file in the store (`derived/<sha256>/…`), drawn once per file content and shared by records that use the same file, including files kept in git. The old `.ancestry-manager-state/thumbs/` folder is no longer used and is removed at startup.
 - Without a store, thumbnails are saved in `.ancestry-manager-state/thumbs/` as before.
-- Image formats the server can't draw (HEIC, some TIFFs) have no thumbnail. Their tiles load the full image.
+- Image formats the server can't draw (HEIC, some TIFFs, SVG) have no thumbnail. Their tiles load the full image. Images larger than 50 megapixels aren't drawn, and at most two thumbnails are drawn at a time.
+- A file kept in git gets a thumbnail in the store only if its bytes match the record's sha256. Otherwise the thumbnail is shown but not saved.
 
 ## Maintenance screen
 

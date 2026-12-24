@@ -1,8 +1,20 @@
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentContentError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@ancestry-manager/core';
-import { ATTACHMENT_CACHE_CONTROL, allowedMime, canReadAttachment, etagMatches, sendRanged, servedType, verifyingHoldLast } from '../attachments/serving-policy.js';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, attachmentContent, readEntity } from '@ancestry-manager/core';
+import {
+  ATTACHMENT_CACHE_CONTROL,
+  RangeNotSatisfiableError,
+  allowedMime,
+  canReadAttachment,
+  etagMatches,
+  isClientAbort,
+  isMediaType,
+  sendRanged,
+  sendUnsatisfiable,
+  servedType,
+  verifyingHoldLast,
+} from '../attachments/serving-policy.js';
 import type { ServerContext } from '../context.js';
 import {
   attachmentContentProblem,
@@ -106,7 +118,7 @@ export function registerServeAttachmentRoute(
       }
 
       // Story 26.5 — the read-permission hook (Epic 27): before any byte or signed URL.
-      if (record !== undefined && !canReadAttachment(ctx, record, request)) {
+      if (record === undefined || !canReadAttachment(ctx, record, request)) {
         sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `serve_attachment: you may not read ${id}`, requestId: request.requestId }));
         return;
       }
@@ -156,7 +168,8 @@ export function registerServeAttachmentRoute(
         lastModified: result.lastModified,
         type: servedType({ mime: entityMime, kind: entityKind }, result.contentType),
         filename: result.basename,
-        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : {}),
+        // Never past the stat'd size: a file that grew since must not overrun Content-Length.
+        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : result.size > 0 ? { start: 0, end: result.size - 1 } : {}),
         log: { attachment_id: id, kind: entityKind, storage: 'git' },
       });
     },
@@ -200,27 +213,37 @@ async function serveBlob(
   const filename = typeof record['original_filename'] === 'string' && record['original_filename'].length > 0 ? record['original_filename'] : id;
   const log = { attachment_id: id, kind: entityKind, storage: 'blob' };
 
+  const started = performance.now();
+  const logLine = (status: number) =>
+    request.log.info({ msg: 'serve_attachment', request_id: request.requestId, ...log, size_bytes: ref.size, status, duration_ms: Math.round(performance.now() - started) }, 'serve_attachment');
   if (etagMatches(request.headers['if-none-match'], etag)) {
     reply.header('etag', etag);
     reply.header('cache-control', ATTACHMENT_CACHE_CONTROL);
+    reply.header('x-content-type-options', 'nosniff');
+    logLine(304);
     reply.code(304);
     return reply.send();
   }
 
   const s3Backed = store.driver === 's3' || (store.driver === 'cached' && ctx.blobCache?.remoteDriver === 's3');
-  if (s3Backed && ctx.blobRedirect !== false) {
+  // Known outage with a local copy: stream it (presigning would still "work", towards an unreachable R2).
+  const offlineWithLocalCopy = ctx.blobCache !== undefined && !ctx.blobCache.reachable() && ((await ctx.blobCache.localPath?.(ref.sha256)) ?? null) !== null;
+  if (s3Backed && ctx.blobRedirect !== false && !offlineWithLocalCopy) {
     let url: string | null = null;
     try {
-      url = await store.signedUrl(ref.sha256, { expiresSeconds: ctx.signedUrlSeconds ?? 900, contentType: type.contentType, filename, disposition: type.disposition });
+      // Players and pdf.js keep using the link while seeking: media links live longer (owner decision, 26.5 review).
+      const expiresSeconds = isMediaType(type.contentType) ? (ctx.signedUrlMediaSeconds ?? 21_600) : (ctx.signedUrlSeconds ?? 900);
+      url = await store.signedUrl(ref.sha256, { expiresSeconds, contentType: type.contentType, filename, disposition: type.disposition });
     } catch (err) {
       if (!(err instanceof BlobUnavailableError)) throw err;
       url = null; // can't sign now: serve a local copy if there is one (else 503 below)
     }
     if (url) {
-      request.log.info({ msg: 'serve_attachment', request_id: request.requestId, ...log, size_bytes: ref.size, status: 302 }, 'serve_attachment');
+      logLine(302);
       reply.code(302);
       reply.header('location', url);
       reply.header('cache-control', 'private, no-store');
+      reply.header('x-content-type-options', 'nosniff');
       return reply.send();
     }
   }
@@ -239,11 +262,24 @@ async function serveBlob(
       type,
       filename,
       open: async (range) => {
-        if (range) return store.get(ref.sha256, range);
+        if (range) {
+          try {
+            return await store.get(ref.sha256, range);
+          } catch (err) {
+            // The store's own range check (sizes disagree between stat and read): 416, never a 500.
+            if (err instanceof RangeError) throw new RangeNotSatisfiableError(err.message);
+            throw err;
+          }
+        }
         const source = await store.get(ref.sha256);
         const verified = verifyingHoldLast(ref.sha256, size);
         pipeline(source, verified, (err) => {
-          if (err) request.log.error({ request_id: request.requestId, ...log, err: err.message }, 'serve_attachment: blob failed verification while streaming; response ended');
+          if (!err || isClientAbort(err)) return; // a client leaving is logged by sendRanged as info
+          if (err instanceof BlobIntegrityError) {
+            request.log.error({ request_id: request.requestId, ...log, size_bytes: size, problem: 'blob_integrity', err: err.message }, 'serve_attachment: blob failed verification while streaming; response ended');
+          } else {
+            request.log.warn({ request_id: request.requestId, ...log, size_bytes: size, err: err.message }, 'serve_attachment: reading the blob failed while streaming; response ended');
+          }
         });
         return verified;
       },
@@ -254,10 +290,9 @@ async function serveBlob(
       sendProblem(reply, blobMissingProblem(request.requestId, id));
       return;
     }
-    if (err instanceof RangeError) {
-      reply.code(416);
-      reply.header('content-range', `bytes */${size}`);
-      return reply.send('');
+    if (err instanceof RangeNotSatisfiableError) {
+      logLine(416);
+      return sendUnsatisfiable(reply, size);
     }
     throw err;
   }

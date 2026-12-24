@@ -35,13 +35,17 @@ describe('extractAvMetadata (Story 14.4)', () => {
     ffprobeMock = undefined;
   });
 
-  it('Story 26.5: a signed URL is probed with only the protocols HTTP Range needs; a path gets no extra options', async () => {
-    const { extractAvMetadata } = await loadExtract();
+  it('Story 26.5 review: a signed URL may only use https; a local file only `file`; both only real media demuxers', async () => {
+    const { extractAvMetadata, FFPROBE_FORMAT_WHITELIST } = await loadExtract();
     ffprobeMock = (_f, cb) => cb(null, { streams: [], format: { duration: 1 } } as unknown as FfprobeData);
     await extractAvMetadata('https://r2.example.test/blobs/aa/bb/x?X-Amz-Signature=s');
-    expect(lastOptions).toEqual(['-protocol_whitelist', 'file,http,https,tcp,tls']);
+    expect(lastOptions).toEqual(['-protocol_whitelist', 'https,tls,tcp', '-format_whitelist', FFPROBE_FORMAT_WHITELIST]);
     await extractAvMetadata('/tmp/file.mp4');
-    expect(lastOptions).toBeUndefined();
+    expect(lastOptions).toEqual(['-protocol_whitelist', 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST]);
+    // A plain-http "link" is treated as a local name: it can never fetch over http.
+    await extractAvMetadata('http://169.254.169.254/latest');
+    expect(lastOptions?.[1]).toBe('file');
+    expect(FFPROBE_FORMAT_WHITELIST.split(',')).not.toEqual(expect.arrayContaining(['hls', 'concat', 'image2']));
   });
 
   it('parses audio metadata (duration, bitrate, codec; no dimensions)', async () => {

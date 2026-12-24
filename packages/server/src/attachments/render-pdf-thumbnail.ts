@@ -156,16 +156,24 @@ export class PdfThumbnailCache {
       if (input === undefined) throw new ThumbnailError('UNKNOWN', 'thumbnail source has neither a path nor a reader');
       png = await this.render(input, { width: this.width });
     } catch (err) {
-      // Only remember failures that are about the PDF itself; a timeout may
-      // just mean the machine was busy.
-      if (err instanceof ThumbnailError && err.code !== 'TIMEOUT') this.failed.set(key, err);
+      // Only remember failures about the file itself (review: bounded, and not
+      // TIMEOUT or UNKNOWN — the machine may just have been busy).
+      if (err instanceof ThumbnailError && ['CORRUPT_PDF', 'CORRUPT_IMAGE', 'UNSUPPORTED', 'TOO_LARGE'].includes(err.code)) {
+        this.failed.set(key, err);
+        while (this.failed.size > 1000) this.failed.delete(this.failed.keys().next().value as string);
+      }
       throw err;
     }
 
-    await mkdir(this.dir, { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(tmp, png);
-    await rename(tmp, file);
+    // Saving is best effort (review): the rendered thumbnail is served even if the folder vanished.
+    try {
+      await mkdir(this.dir, { recursive: true });
+      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      await writeFile(tmp, png);
+      await rename(tmp, file);
+    } catch {
+      // drawn again next time
+    }
     return png;
   }
 }

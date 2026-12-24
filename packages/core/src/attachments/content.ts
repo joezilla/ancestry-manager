@@ -229,10 +229,28 @@ export async function withAttachmentSource<T>(
   if (loc.kind === 'git') return fn({ kind: 'path', path: await resolveGitAttachmentPath(ctx.dataRepoRoot, loc.relPath) });
   const store = storeFor(ctx, fm);
   const local = await store.localPath?.(loc.ref.sha256);
-  if (local) return fn({ kind: 'path', path: local });
+  if (local) {
+    try {
+      return await fn({ kind: 'path', path: local });
+    } catch (err) {
+      // Review fix: a cache or outbox copy can disappear while the tool reads it
+      // (evicted, or promoted after upload). Then use a private verified copy.
+      if (!(await exists(local))) return withAttachmentFile(ctx, fm, (p) => fn({ kind: 'path', path: p }));
+      throw err;
+    }
+  }
+  // At least two minutes: a probe must not outlive its link.
+  const expiresSeconds = Math.max(120, opts.signedUrlSeconds ?? 900);
   const url = await store
-    .signedUrl(loc.ref.sha256, { expiresSeconds: opts.signedUrlSeconds ?? 900, contentType: 'application/octet-stream', disposition: 'attachment' })
+    .signedUrl(loc.ref.sha256, { expiresSeconds, contentType: 'application/octet-stream', disposition: 'attachment' })
     .catch(() => null);
   if (url) return fn({ kind: 'url', url });
   return withAttachmentFile(ctx, fm, (p) => fn({ kind: 'path', path: p }));
+}
+
+async function exists(p: string): Promise<boolean> {
+  return stat(p).then(
+    () => true,
+    () => false,
+  );
 }

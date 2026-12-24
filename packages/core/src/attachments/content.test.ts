@@ -105,6 +105,23 @@ describe('attachment content accessor (Story 26.4)', () => {
     expect(copied).toContain(path.join('.ancestry-manager-state', 'tmp'));
   });
 
+  it('Story 26.5 review: a local copy that disappears while the tool reads it falls back to a private verified copy', async () => {
+    const vanishing = path.join(root, 'vanishing-copy');
+    await writeFile(vanishing, bytes);
+    const flaky: BlobStore = { ...store, localPath: async () => vanishing };
+    const seenPaths: string[] = [];
+    await withAttachmentSource({ dataRepoRoot: repo, blobStore: flaky }, blob(), async (s) => {
+      if (s.kind !== 'path') throw new Error('expected a path');
+      seenPaths.push(s.path);
+      if (s.path === vanishing) {
+        await rm(vanishing);
+        throw new Error('ENOENT: no such file');
+      }
+    });
+    expect(seenPaths[0]).toBe(vanishing);
+    expect(seenPaths[1]).toContain(path.join('.ancestry-manager-state', 'tmp'));
+  });
+
   it('withAttachmentFile gives a real path (git) or a verified temp copy (blob) that is always removed', async () => {
     const gitPath = await withAttachmentFile({ dataRepoRoot: repo }, v1(), async (p) => p);
     expect(gitPath.endsWith(path.join('attachments', 'img', 'scan.jpg'))).toBe(true);

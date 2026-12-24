@@ -22,8 +22,17 @@ import type { ServerContext } from '../context.js';
 
 export const ATTACHMENT_CACHE_CONTROL = 'private, max-age=300, must-revalidate';
 
-/** Types a browser could execute or render as a document: never inline, whatever the record says. */
-const NEVER_INLINE = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|application\/javascript|text\/javascript)\b/i;
+/**
+ * Review fix (26.5): what may be shown inline is an ALLOW-list (a denylist
+ * always misses something: `*+xml`, ecmascript, MHTML…). Everything else is
+ * sent as an octet-stream attachment.
+ */
+const INLINE_TYPES = /^(image\/(jpeg|png|gif|webp|heic|heif|tiff|avif|bmp)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/pdf|text\/plain|text\/markdown|text\/x-subrip|application\/x-subrip)$/;
+
+/** Audio, video and PDF: players and pdf.js keep using a link while seeking, so they get the long signed-URL lifetime. */
+export function isMediaType(contentType: string): boolean {
+  return /^(audio\/|video\/|application\/pdf)/.test(contentType);
+}
 
 export interface ServedType {
   contentType: string;
@@ -39,9 +48,10 @@ export function allowedMime(mime: unknown, kind: unknown): string | undefined {
 /** The served content type and disposition for a record (fallback: the extension type, or undefined for blobs). */
 export function servedType(record: { mime?: unknown; kind?: unknown }, fallback?: string): ServedType {
   const chosen = allowedMime(record.mime, record.kind) ?? fallback;
-  if (chosen === undefined || NEVER_INLINE.test(chosen)) return { contentType: 'application/octet-stream', disposition: 'attachment' };
-  const contentType = chosen.startsWith('text/') && !/;\s*charset=/i.test(chosen) ? `${chosen}; charset=utf-8` : chosen;
-  return { contentType, disposition: 'inline' };
+  // The bare type only: record parameters are never echoed (a CR/LF there would break the header).
+  const bare = chosen?.split(';', 1)[0]!.trim().toLowerCase();
+  if (bare === undefined || !INLINE_TYPES.test(bare)) return { contentType: 'application/octet-stream', disposition: 'attachment' };
+  return { contentType: bare.startsWith('text/') ? `${bare}; charset=utf-8` : bare, disposition: 'inline' };
 }
 
 export function dispositionHeader(t: ServedType, filename: string | undefined): string {
@@ -54,6 +64,15 @@ export function dispositionHeader(t: ServedType, filename: string | undefined): 
  * read today (single-user app, loopback / token access only).
  */
 export function canReadAttachment(_ctx: ServerContext, _record: Record<string, unknown>, _request: FastifyRequest): boolean {
+  return true;
+}
+
+/**
+ * Story 26.5 review — the same hook for the legacy path route
+ * (`/api/attachment?path=`), which has no record: Epic 27 decides from the
+ * path (e.g. refuse unless the path belongs to a readable record).
+ */
+export function canReadAttachmentPath(_ctx: ServerContext, _relPath: string, _request: FastifyRequest): boolean {
   return true;
 }
 
@@ -102,51 +121,82 @@ export interface RangedResponse {
   log: Record<string, unknown>;
 }
 
+/** Headers that describe a successful body: removed before an error response goes out (a cached error must not revalidate to 304). */
+const BODY_HEADERS = ['etag', 'last-modified', 'cache-control', 'accept-ranges', 'content-type', 'content-length', 'content-range', 'content-disposition'];
+
+/** Ends of a stream that are the client leaving, not a fault. */
+export function isClientAbort(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return code === 'ERR_STREAM_PREMATURE_CLOSE' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+}
+
+/** A range the store could not serve (its own RangeError), mapped to 416 by the caller. */
+export class RangeNotSatisfiableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RangeNotSatisfiableError';
+  }
+}
+
+/** Clear the success headers and send a clean 416. */
+export function sendUnsatisfiable(reply: FastifyReply, size: number): FastifyReply {
+  for (const h of BODY_HEADERS) reply.removeHeader(h);
+  reply.code(416);
+  reply.header('content-range', `bytes */${size}`);
+  reply.header('cache-control', 'no-store');
+  reply.header('x-content-type-options', 'nosniff');
+  reply.header('content-type', 'text/plain; charset=utf-8');
+  return reply.send('');
+}
+
 /**
  * Send bytes with ETag/304, Range/206/416, HEAD and an exact Content-Length.
- * Errors while streaming (after the headers) destroy the response and are
- * logged with `log`; they never become an unhandled error.
+ * One log line per request, written once the outcome is known. Errors while
+ * streaming (after the headers) end the response and are logged with id,
+ * kind and size; a client leaving is logged as info, not as a fault. If
+ * opening fails, the success headers are removed before the error goes out.
  */
 export async function sendRanged(request: FastifyRequest, reply: FastifyReply, r: RangedResponse): Promise<unknown> {
   const started = performance.now();
   const cacheControl = r.cacheControl ?? ATTACHMENT_CACHE_CONTROL;
+  const base = { request_id: request.requestId, ...r.log, size_bytes: r.size };
   const logLine = (status: number, range?: string) =>
-    request.log.info(
-      { msg: 'serve_attachment', request_id: request.requestId, ...r.log, size_bytes: r.size, status, ...(range ? { range } : {}), duration_ms: Math.round(performance.now() - started) },
-      'serve_attachment',
-    );
-  reply.header('etag', r.etag);
-  reply.header('cache-control', cacheControl);
-  if (r.lastModified) reply.header('last-modified', r.lastModified);
+    request.log.info({ msg: 'serve_attachment', ...base, status, ...(range ? { range } : {}), duration_ms: Math.round(performance.now() - started) }, 'serve_attachment');
+  reply.header('x-content-type-options', 'nosniff');
   if (etagMatches(request.headers['if-none-match'], r.etag)) {
+    reply.header('etag', r.etag);
+    reply.header('cache-control', cacheControl);
+    if (r.lastModified) reply.header('last-modified', r.lastModified);
     logLine(304);
     reply.code(304);
     return reply.send();
   }
-  reply.header('accept-ranges', 'bytes');
-  reply.header('x-content-type-options', 'nosniff');
   const rangeHeader = request.headers['range'];
   const ifRange = request.headers['if-range'];
-  const rangeAllowed = ifRange === undefined || ifRange === r.etag;
+  // RFC 9110 §13.1.5: If-Range needs a strong match (a weak tag or a date never allows a range here).
+  const rangeAllowed = ifRange === undefined || (ifRange === r.etag && !ifRange.startsWith('W/'));
   const parsed = rangeAllowed && typeof rangeHeader === 'string' ? parseRange(rangeHeader, r.size) : ({ kind: 'none' } as const);
   if (parsed.kind === 'unsatisfiable') {
     logLine(416, String(rangeHeader));
-    reply.code(416);
-    reply.header('content-range', `bytes */${r.size}`);
-    reply.header('content-type', 'text/plain; charset=utf-8');
-    return reply.send('');
+    return sendUnsatisfiable(reply, r.size);
   }
-  reply.header('content-type', r.type.contentType);
-  reply.header('content-disposition', dispositionHeader(r.type, r.filename));
   const range = parsed.kind === 'range' ? { start: parsed.start, end: parsed.end } : undefined;
   const length = range ? range.end - range.start + 1 : r.size;
-  if (range) {
-    reply.code(206);
-    reply.header('content-range', `bytes ${range.start}-${range.end}/${r.size}`);
-  }
-  reply.header('content-length', String(length));
-  logLine(range ? 206 : 200, range ? `${range.start}-${range.end}` : undefined);
+  const status = range ? 206 : 200;
+  const setSuccessHeaders = () => {
+    reply.code(status);
+    reply.header('etag', r.etag);
+    reply.header('cache-control', cacheControl);
+    if (r.lastModified) reply.header('last-modified', r.lastModified);
+    reply.header('accept-ranges', 'bytes');
+    reply.header('content-type', r.type.contentType);
+    reply.header('content-disposition', dispositionHeader(r.type, r.filename));
+    if (range) reply.header('content-range', `bytes ${range.start}-${range.end}/${r.size}`);
+    reply.header('content-length', String(length));
+  };
   if (request.method === 'HEAD') {
+    setSuccessHeaders();
+    logLine(status, range ? `${range.start}-${range.end}` : undefined);
     // Fastify would answer a bodiless HEAD with Content-Length: 0; send our headers as they are.
     reply.hijack();
     reply.raw.writeHead(reply.statusCode, reply.getHeaders() as Record<string, string>);
@@ -157,15 +207,19 @@ export async function sendRanged(request: FastifyRequest, reply: FastifyReply, r
   try {
     stream = await r.open(range);
   } catch (err) {
-    // Nothing sent yet: let the caller / error handler map it (blob_missing, blob_unavailable, …).
-    reply.removeHeader('content-length');
-    reply.removeHeader('content-range');
-    reply.removeHeader('content-disposition');
+    // Nothing sent yet: no success headers on the error the caller / error handler sends.
+    for (const h of BODY_HEADERS) reply.removeHeader(h);
     reply.code(200);
     throw err;
   }
+  setSuccessHeaders();
+  logLine(status, range ? `${range.start}-${range.end}` : undefined);
   stream.on('error', (err) => {
-    request.log.warn({ request_id: request.requestId, ...r.log, err: (err as Error).message }, 'serve_attachment: stream failed after the headers were sent');
+    if (isClientAbort(err)) {
+      request.log.info({ ...base, code: (err as NodeJS.ErrnoException).code }, 'serve_attachment: client closed the connection');
+      return;
+    }
+    request.log.warn({ ...base, err: (err as Error).message, ...(err instanceof BlobIntegrityError ? { problem: 'blob_integrity' } : {}) }, 'serve_attachment: stream failed after the headers were sent');
   });
   return reply.send(stream);
 }

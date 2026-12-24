@@ -45,6 +45,15 @@ export interface ExtractAvMetadataOptions {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** Demuxers ffprobe may use: the formats KIND_RULES accepts for audio and video. */
+export const FFPROBE_FORMAT_WHITELIST = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,ogg,flac,aac';
+
+/** Story 26.5 review — the safety options for one ffprobe input. */
+export function ffprobeOptions(input: string): string[] {
+  const remote = /^https:\/\//i.test(input);
+  return ['-protocol_whitelist', remote ? 'https,tls,tcp' : 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST];
+}
+
 export async function extractAvMetadata(
   /** A local file path, or (Story 26.5) an http(s) URL — a signed URL is a bearer link: never log it. */
   absPath: string,
@@ -113,10 +122,11 @@ export async function extractAvMetadata(
         if (err) settleReject(err);
         else settleResolve(result);
       };
-      // Story 26.5 — a signed URL (blob in S3/R2): ffprobe reads only what it
-      // needs with HTTP Range; allow just the protocols that takes.
-      if (/^https?:\/\//i.test(absPath)) ffprobe(absPath, ['-protocol_whitelist', 'file,http,https,tcp,tls'], done);
-      else ffprobe(absPath, done);
+      // Story 26.5 (+ review) — never let a crafted "media" file make ffprobe
+      // reach anything else: a signed URL may only use https (tls, tcp); a
+      // local file only `file`; and only real media demuxers (no playlists,
+      // concat lists or image sequences that could name other sources).
+      ffprobe(absPath, ffprobeOptions(absPath), done);
     } catch (err) {
       settleReject(err instanceof Error ? err : new Error(String(err)));
     }

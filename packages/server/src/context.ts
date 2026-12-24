@@ -99,6 +99,8 @@ export interface ServerContext {
   blobCache?: CachedBlobStore;
   /** Story 26.5 — signed URL lifetime in seconds (default 900). */
   signedUrlSeconds?: number;
+  /** Story 26.5 review — signed URL lifetime for audio, video and PDF (default 21600 = 6 h). */
+  signedUrlMediaSeconds?: number;
   /** Story 26.5 — serve S3 blobs by 302 to a signed URL (default true; `ANCESTRY_BLOB_REDIRECT=off` streams). */
   blobRedirect?: boolean;
 }
@@ -249,12 +251,20 @@ export async function buildServerContext(
       ctx.blobStore = configured.store;
       if (configured.cached) ctx.blobCache = configured.cached;
       ctx.signedUrlSeconds = configured.signedUrlSeconds;
+      ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
       ctx.blobRedirect = configured.redirect;
       // Story 26.5 — thumbnails now live in the store (derived blobs); the old
       // folder is derived state nobody reads any more. Remove it once.
-      await rm(path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs'), { recursive: true, force: true }).catch((err: unknown) =>
-        logger.warn({ err: (err as Error).message }, 'could not remove the retired thumbnail folder; it can be deleted by hand'),
-      );
+      // Once (a marker records it): records without a usable sha256 still use the folder afterwards.
+      const marker = path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs-retired');
+      if (!(await readFile(marker, 'utf8').then(() => true, () => false))) {
+        try {
+          await rm(path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs'), { recursive: true, force: true });
+          await writeFile(marker, `thumbnails moved to the blob store on ${new Date().toISOString()}\n`, 'utf8');
+        } catch (err) {
+          logger.warn({ err: (err as Error).message }, 'could not remove the retired thumbnail folder; it can be deleted by hand');
+        }
+      }
       logger.info({ driver: configured.store.driver }, configured.describe);
     }
   } catch (err) {

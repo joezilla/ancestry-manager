@@ -122,6 +122,15 @@ describe('GET /api/attachment_thumbnail/:id', () => {
     expect(cond.statusCode).toBe(304);
   });
 
+  it('Story 26.5 review: HEAD answers from the ETag and never draws a thumbnail', async () => {
+    await seed(ctx, { id: PDF_ID, kind: 'doc', mime: 'application/pdf', extension: '.pdf', bytes: buildMinimalPdf(['Page one']) });
+    const r = await app.inject({ method: 'HEAD', url: `/api/attachment_thumbnail/${PDF_ID}` });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    expect(r.headers.etag).toBeDefined();
+    await expect(readdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state', 'thumbs'))).rejects.toThrow();
+  });
+
   it('400 on a malformed id', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/attachment_thumbnail/not-an-id' });
     expect(r.statusCode).toBe(400);

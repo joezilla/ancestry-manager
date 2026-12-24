@@ -15,7 +15,7 @@ import type { BlobStore } from './types.js';
  */
 
 export type BlobStoreConfig =
-  | { driver: 'local'; dir: string; signedUrlSeconds: number; redirect: boolean; cache: CacheConfig }
+  | { driver: 'local'; dir: string; signedUrlSeconds: number; signedUrlMediaSeconds: number; redirect: boolean; cache: CacheConfig }
   | {
       driver: 's3';
       endpoint: string;
@@ -24,6 +24,8 @@ export type BlobStoreConfig =
       accessKeyId: string;
       secretAccessKey: string;
       signedUrlSeconds: number;
+      /** Story 26.5 review — signed URL lifetime for audio, video and PDF (players keep using the link while seeking). */
+      signedUrlMediaSeconds: number;
       /** Story 26.5 — serve S3 blobs by redirecting to a signed URL (default on). */
       redirect: boolean;
       cache: CacheConfig;
@@ -36,6 +38,7 @@ export interface CacheConfig {
 }
 
 const DEFAULT_SIGNED_URL_SECONDS = 900;
+const DEFAULT_SIGNED_URL_MEDIA_SECONDS = 6 * 60 * 60;
 const DEFAULT_CACHE_MAX_BYTES = 10 * 1024 ** 3;
 
 /** env key → `[blob_store]` toml key. */
@@ -50,6 +53,7 @@ const KEYS = {
   ANCESTRY_BLOB_CACHE_DIR: 'cache_dir',
   ANCESTRY_BLOB_CACHE_MAX_BYTES: 'cache_max_bytes',
   ANCESTRY_SIGNED_URL_SECONDS: 'signed_url_seconds',
+  ANCESTRY_SIGNED_URL_MEDIA_SECONDS: 'signed_url_media_seconds',
   ANCESTRY_BLOB_REDIRECT: 'redirect',
 } as const;
 type EnvKey = keyof typeof KEYS;
@@ -124,6 +128,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const driver = get('ANCESTRY_BLOB_DRIVER');
   if (driver === undefined) return null;
   const signedUrlSeconds = integer('ANCESTRY_SIGNED_URL_SECONDS', DEFAULT_SIGNED_URL_SECONDS, 1, 604_800);
+  const signedUrlMediaSeconds = integer('ANCESTRY_SIGNED_URL_MEDIA_SECONDS', DEFAULT_SIGNED_URL_MEDIA_SECONDS, 1, 604_800);
   const redirectRaw = get('ANCESTRY_BLOB_REDIRECT')?.toLowerCase();
   if (redirectRaw !== undefined && !['on', 'off', 'true', 'false'].includes(redirectRaw)) {
     throw new BlobConfigError(`${name('ANCESTRY_BLOB_REDIRECT')} must be on or off`);
@@ -136,7 +141,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   if (driver === 'local') {
     const dir = required('ANCESTRY_BLOB_DIR');
     if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('ANCESTRY_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
-    return { driver, dir, signedUrlSeconds, redirect, cache };
+    return { driver, dir, signedUrlSeconds, signedUrlMediaSeconds, redirect, cache };
   }
   if (driver === 's3') {
     const endpoint = required('ANCESTRY_S3_ENDPOINT');
@@ -160,6 +165,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
       accessKeyId: required('ANCESTRY_S3_ACCESS_KEY_ID'),
       secretAccessKey: required('ANCESTRY_S3_SECRET_ACCESS_KEY'),
       signedUrlSeconds,
+      signedUrlMediaSeconds,
       redirect,
       cache,
     };
@@ -202,6 +208,7 @@ export interface ConfiguredBlobStore {
   describe: string;
   /** Story 26.5 — signed URL lifetime, and whether S3 blobs are served by redirect. */
   signedUrlSeconds: number;
+  signedUrlMediaSeconds: number;
   redirect: boolean;
 }
 
@@ -223,7 +230,7 @@ export async function openConfiguredBlobStore(args: {
   const { config, dataRepoRoot } = args;
   if (!config) return null;
   const describe = describeBlobStoreConfig(config);
-  const serving = { signedUrlSeconds: config.signedUrlSeconds, redirect: config.redirect };
+  const serving = { signedUrlSeconds: config.signedUrlSeconds, signedUrlMediaSeconds: config.signedUrlMediaSeconds, redirect: config.redirect };
   if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe, ...serving };
   const stateDir = path.join(path.resolve(dataRepoRoot), '.ancestry-manager-state');
   const outboxDir = path.join(stateDir, 'blob-outbox');

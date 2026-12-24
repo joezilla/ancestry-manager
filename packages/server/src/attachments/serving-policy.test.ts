@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { etagMatches, parseRange, servedType } from './serving-policy.js';
+import { etagMatches, isClientAbort, isMediaType, parseRange, servedType } from './serving-policy.js';
 
 /** Story 26.5 — the serving policy's pure parts. */
 
@@ -50,5 +50,25 @@ describe('servedType', () => {
   it('HTML, SVG or XML is never inline, even as a fallback', () => {
     expect(servedType({}, 'text/html')).toEqual({ contentType: 'application/octet-stream', disposition: 'attachment' });
     expect(servedType({}, 'image/svg+xml')).toEqual({ contentType: 'application/octet-stream', disposition: 'attachment' });
+  });
+});
+
+describe('Story 26.5 review — policy', () => {
+  it('inline only for the allow-list; record parameters never pass through', () => {
+    for (const t of ['application/rss+xml', 'application/atom+xml', 'text/xsl', 'application/ecmascript', 'multipart/related', 'application/x-msdownload']) {
+      expect(servedType({}, t)).toEqual({ contentType: 'application/octet-stream', disposition: 'attachment' });
+    }
+    expect(servedType({ mime: 'image/png; x=1\r\nSet-Cookie: a', kind: 'img' })).toEqual({ contentType: 'image/png', disposition: 'inline' });
+    expect(servedType({}, 'video/mp4')).toEqual({ contentType: 'video/mp4', disposition: 'inline' });
+  });
+  it('media types get the long link lifetime', () => {
+    expect(isMediaType('video/mp4')).toBe(true);
+    expect(isMediaType('audio/mpeg')).toBe(true);
+    expect(isMediaType('application/pdf')).toBe(true);
+    expect(isMediaType('image/png')).toBe(false);
+  });
+  it('a client leaving is not a fault', () => {
+    expect(isClientAbort(Object.assign(new Error('x'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }))).toBe(true);
+    expect(isClientAbort(Object.assign(new Error('x'), { code: 'ENOENT' }))).toBe(false);
   });
 });

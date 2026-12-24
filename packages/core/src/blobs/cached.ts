@@ -84,6 +84,8 @@ export interface CachedBlobStore extends BlobStore {
   listQueued(): AsyncIterable<BlobListing>;
   /** Story 26.4 review — read a blob without filling the read cache (outbox copy, else the remote), for `blobs:audit --verify`. */
   getUncached(sha256: string): Promise<Readable>;
+  /** Story 26.5 review — the last known reachability of the remote (no network call). */
+  reachable(): boolean;
 }
 
 const INDEX_FILE = 'cache-index.json';
@@ -137,6 +139,8 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
   const flushMs = opts.indexFlushMs ?? 2000;
   const statusTtlMs = opts.statusTtlMs ?? 2000;
   const caching = opts.maxBytes > 0;
+  const opts_ = opts;
+  let closing = false;
 
   const cache = await createLocalBlobStore({ dir: opts.cacheDir });
   const outbox = await createLocalBlobStore({ dir: opts.outboxDir });
@@ -290,20 +294,29 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
   // ---- fills -------------------------------------------------------------
   const fills = new Map<string, Promise<void>>();
 
-  function fill(sha256: string): Promise<void> {
+  /**
+   * Download a blob into the cache. Story 26.5 review — a `background` fill
+   * (started by a ranged read on a miss): skipped for blobs larger than the
+   * cache cap (they could never stay, and would be fetched again on every
+   * seek), not started once the store is closing, and never changes the
+   * store's reachability (nobody is waiting on it).
+   */
+  function fill(sha256: string, opts: { background?: boolean } = {}): Promise<void> {
     const running = fills.get(sha256);
     if (running) return running;
+    const call = <T>(f: () => Promise<T>): Promise<T> => (opts.background ? f() : viaRemote(f));
     const p = (async () => {
-      const ref = await viaRemote(() => remote.stat(sha256));
+      const ref = await call(() => remote.stat(sha256));
       if (!ref) throw new BlobNotFoundError(sha256);
+      if (opts.background && ref.size > opts_.maxBytes) return;
       try {
         // The local driver verifies while it writes: a mismatch throws BlobIntegrityError and caches nothing.
-        await cache.put(ref, await viaRemote(() => remote.get(sha256)));
+        await cache.put(ref, await call(() => remote.get(sha256)));
       } catch (err) {
         if (err instanceof BlobError || err instanceof RangeError) throw err;
         if (isLocalFsError(err)) throw err; // the cache disk, not the remote
         const e = new BlobUnavailableError(`blob store download of ${sha256} was interrupted`, { cause: err });
-        setOffline(e);
+        if (!opts.background) setOffline(e);
         throw e;
       }
       indexAdd(ref);
@@ -588,7 +601,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       // the whole blob to download. Read the range from the remote and fill the
       // cache in the background (deduplicated; nobody awaits it).
       if (range && !(await cacheHit(sha256))) {
-        fill(sha256).catch((err: unknown) => log.warn({ sha256, err: errMessage(err) }, 'blob cache: background fill failed'));
+        if (!closing) fill(sha256, { background: true }).catch((err: unknown) => log.warn({ sha256, err: errMessage(err) }, 'blob cache: background fill failed'));
         return viaRemote(() => remote.get(sha256, range));
       }
       for (let tries = 0; ; tries++) {
@@ -697,7 +710,12 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       assertSha256(sha256);
       // Not uploaded yet: only this machine has it, so it must be served locally.
       if (await outbox.stat(sha256)) return null;
-      return viaRemote(() => remote.signedUrl(sha256, o));
+      // Story 26.5 review: presigning is a local computation, not a sign of reachability.
+      return remote.signedUrl(sha256, o);
+    },
+
+    reachable() {
+      return online;
     },
 
     async localPath(sha256) {
@@ -757,6 +775,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
     },
 
     async close() {
+      closing = true;
       await store.stop();
       await settleWithin([...uploads.values(), ...fills.values()], STOP_WAIT_MS);
       await writeIndex().catch((err: unknown) => log.warn({ err: errMessage(err) }, 'blob cache: could not write the index'));

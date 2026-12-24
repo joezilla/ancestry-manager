@@ -183,6 +183,34 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     expect((await readAll(await s.get(sha(b)))).equals(b)).toBe(true);
   });
 
+  it('Story 26.5 review: a background fill skips blobs larger than the cache cap; concurrent ranged misses share one fill', async () => {
+    const big = bytes(3000, 8);
+    await inner.put(ref(big), Readable.from([big]));
+    let wholeGets = 0;
+    const counting: BlobStore = { ...remote, get: async (s, r) => { if (!r) wholeGets += 1; return remote.get(s, r); } };
+    const small = await createCachedBlobStore(counting, { cacheDir: path.join(root, 'cache-small'), outboxDir: path.join(root, 'outbox-small'), maxBytes: 1000 });
+    open.push(small);
+    await readAll(await small.get(sha(big), { start: 0, end: 9 }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wholeGets).toBe(0); // never downloaded: it could not stay in a 1000-byte cache
+    const b = bytes(500, 9);
+    await inner.put(ref(b), Readable.from([b]));
+    await Promise.all([readAll(await small.get(sha(b), { start: 0, end: 9 })), readAll(await small.get(sha(b), { start: 10, end: 19 }))]);
+    await waitFor(async () => (await small.localPath!(sha(b))) !== null);
+    expect(wholeGets).toBe(1);
+  });
+
+  it('Story 26.5 review: signing a URL does not mark an offline store as reachable', async () => {
+    // Presigning is local: a remote whose signing works while its network is down.
+    remote = { ...remote, signedUrl: async () => 'https://r2.example.test/x' };
+    const s = await make();
+    sw.offline = true;
+    await s.stat('f'.repeat(64)).catch(() => undefined);
+    expect(s.reachable()).toBe(false);
+    await s.signedUrl('a'.repeat(64), { expiresSeconds: 60, contentType: 'application/octet-stream' }).catch(() => undefined);
+    expect(s.reachable()).toBe(false);
+  });
+
   it('Story 26.5: localPath gives the outbox copy, then the cache copy; null when only the remote has it', async () => {
     const s = await make();
     const b = bytes(1000, 6);

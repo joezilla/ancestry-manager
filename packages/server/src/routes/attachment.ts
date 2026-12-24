@@ -3,7 +3,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { ServerContext } from '../context.js';
-import { sendRanged, servedType } from '../attachments/serving-policy.js';
+import { canReadAttachmentPath, sendRanged, servedType } from '../attachments/serving-policy.js';
 import {
   isProblemDetails,
   notFoundProblem,
@@ -243,6 +243,11 @@ export function registerAttachmentRoute(app: FastifyInstance, ctx: ServerContext
       // Story 26.5 — the shared serving policy: ETag/304 (P4), nosniff (P3),
       // an RFC 6266 inline disposition, Range / 206 / 416, HEAD, Content-Length.
       // Content type by extension (this route has no record).
+      // Story 26.5 review — the read-permission hook for the path route (Epic 27).
+      if (!canReadAttachmentPath(ctx, String(request.query?.path ?? ''), request)) {
+        sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: 'attachment: you may not read this file', requestId: request.requestId }));
+        return;
+      }
       const absolutePath = result.absolutePath;
       return sendRanged(request, reply, {
         size: result.size,
@@ -250,7 +255,7 @@ export function registerAttachmentRoute(app: FastifyInstance, ctx: ServerContext
         lastModified: result.lastModified,
         type: servedType({}, result.contentType),
         filename: result.basename,
-        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : {}),
+        open: async (range) => createReadStream(absolutePath, range ? { start: range.start, end: range.end } : result.size > 0 ? { start: 0, end: result.size - 1 } : {}),
         log: { route: 'attachment' },
       });
     },

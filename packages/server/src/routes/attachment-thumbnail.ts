@@ -130,7 +130,16 @@ export function registerAttachmentThumbnailRoute(
       if (etagMatches(request.headers['if-none-match'], etag)) {
         reply.header('etag', etag);
         reply.header('cache-control', CACHE_CONTROL);
+        reply.header('x-content-type-options', 'nosniff');
         reply.code(304);
+        return reply.send();
+      }
+      // Review fix: HEAD answers from the ETag; it never draws a thumbnail.
+      if (request.method === 'HEAD') {
+        reply.header('etag', etag);
+        reply.header('cache-control', CACHE_CONTROL);
+        reply.header('x-content-type-options', 'nosniff');
+        reply.header('content-type', kind === 'doc' ? 'image/png' : 'image/webp');
         return reply.send();
       }
 

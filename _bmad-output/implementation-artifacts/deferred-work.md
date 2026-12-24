@@ -604,3 +604,11 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Resolved by Story 26.5 (2026-12-24)
 
 - Content-Disposition `filename*=` (14-2), HTTP Range on the byte routes (14-2), the serve-attachment 304 test (14-2), the serve log fields (14-2), read errors while streaming (26-2), the inline allow-list for signed URLs (26-2), `serveBlob` Range and Content-Length (26-4), and ffprobe copying whole blobs (26-4) are done in Story 26.5. Still open: W1 rate limiting, and merging the path route's containment checks into core.
+
+## Deferred from: code review of 26-5-signed-url-serving-and-derived-thumbnails (2026-12-24)
+
+- Git ETag `"mtime-size"` doesn't change on a same-size rewrite within the filesystem's mtime resolution, so `If-Range` could splice two versions (pre-existing scheme, Story 3.1); revisit with content hashes for git files.
+- Ranged reads are not verified (integrity needs the whole file); `blobs:audit --verify` catches damaged copies.
+- HEIC/TIFF tiles download the full original when no thumbnail can be drawn; revisit with server-side HEIC decoding.
+- Image tiles don't retry after a transient 503 until remounted.
+- No server-level MinIO route test for the real cached + S3 redirect (driver-level conformance covers signed URLs with Range and expiry).

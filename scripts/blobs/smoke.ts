@@ -39,6 +39,8 @@ async function corsProbe(url: string, origin: string): Promise<Record<string, st
       status: String(res.status),
       allow_origin: allow === origin || allow === '*' ? 'ok' : `missing (got ${allow ?? 'none'})`,
       exposes_content_range: expose.includes('content-range') ? 'ok' : 'missing',
+      exposes_accept_ranges: expose.includes('accept-ranges') ? 'ok' : 'missing',
+      note: 'a script cannot send a browser preflight; AllowedHeaders/AllowedMethods are checked only by opening a PDF in the app',
       hint: allow ? 'see docs/operating/blob-store.md "R2 CORS"' : 'no CORS rule: PDFs will not open by redirect; add the rule or set redirect = "off"',
     };
   } catch (err) {

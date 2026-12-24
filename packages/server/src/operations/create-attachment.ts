@@ -362,7 +362,9 @@ async function assertBlobPresent(payload: CreateAttachmentPayload, ctx: ServerCo
 async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<ApplyInputs> {
     // Story 26.4 — how this attachment's bytes are reached: a checked repo file
     // (git) or the blob store through the content accessor (blob).
-    let withFile: <T>(fn: (filePath: string) => Promise<T>) => Promise<T>;
+    // Story 26.5 review: for ffprobe ONLY — the input is a local path or a signed
+    // URL (a bearer link: never log it; `sanitizeFfprobeError` scrubs URLs).
+    let withProbeInput: <T>(fn: (input: { kind: 'path'; path: string } | { kind: 'url'; url: string }) => Promise<T>) => Promise<T>;
     let pdfSource: () => Promise<string | Buffer>;
     let identity: ApplyInputs['identity'];
     let dataRoot = path.resolve(ctx.dataRepoRoot);
@@ -370,7 +372,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       await assertBlobPresent(payload, ctx);
       const record = contentRecord(payload);
       // Story 26.5: a local copy or a signed URL, never a whole-file copy unless there is no other way.
-      withFile = (fn) => withAttachmentSource(ctx, record, (src) => fn(src.kind === 'path' ? src.path : src.url), { signedUrlSeconds: ctx.signedUrlSeconds ?? 900 });
+      withProbeInput = (fn) => withAttachmentSource(ctx, record, fn, { signedUrlSeconds: ctx.signedUrlMediaSeconds ?? 21_600 });
       pdfSource = () => readAttachmentBuffer(ctx, record, { maxBytes: 10 * 1024 * 1024 });
     } else {
     const localPath = payload.local_path;
@@ -402,7 +404,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
         `create_attachment.apply: SHA-256 mismatch — file at '${localPath}' changed between propose and approve (${payload.sha256} declared, ${actualSha} actual at apply time)`,
       );
     }
-    withFile = (fn) => fn(absPath);
+    withProbeInput = (fn) => fn({ kind: 'path', path: absPath });
     pdfSource = async () => absPath;
     identity = { absPath, fileStat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino } };
     }
@@ -434,7 +436,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       } else {
         const ffprobeStart = performance.now();
         try {
-          avFm = await withFile((p) => extractAvMetadata(p, { timeoutMs: 30_000 }));
+          avFm = await withProbeInput((input) => extractAvMetadata(input.kind === 'path' ? input.path : input.url, { timeoutMs: 30_000 }));
           // Review patch P7 (M4) — cover-art width/height pollution. MP3s
           // with embedded cover art expose a video stream `streams[0]`
           // with real JPEG dimensions; the entity would get spurious

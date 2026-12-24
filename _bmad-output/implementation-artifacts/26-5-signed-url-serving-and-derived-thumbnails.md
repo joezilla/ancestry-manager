@@ -1,6 +1,6 @@
 # Story 26.5: Serving — signed URLs, Range and derived thumbnails
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §5; ADR-P1 (architecture.md); picks up Story 21-8 (PDF thumbnails) and the serving items deferred from 14-2, 26-2, 26-3 and 26-4 (deferred-work.md). Builds on 26.2 (drivers, signedUrl, derived files), 26.3 (cache/outbox), 26.4/26.4b (record v2, serve_attachment for blob records, id-based web URLs). Survey of the serving code, drivers, thumbnails and web consumers done read-only before writing. -->
 
@@ -139,6 +139,41 @@ Out of scope:
 - [x] T9 Logs (AC 10) and docs (AC 9): operating guide (redirect, CORS, thumbnails, `thumbs/` retirement), spec §5 as built, deferred-work entries closed; smoke CORS probe.
 - [x] T10 Verification (AC 12): full suite, MinIO, real boots, mutation checks (range arithmetic, 416, If-Range, allowlist before signing, no-store on 302, render-once, ffprobe path choice).
 
+### Review Findings
+
+Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 3 decision-needed (resolved: 2 → patch, 1 accepted), 24 patch, 5 deferred, 6 dismissed.
+
+- [x] [Review][Patch] (Decision → owner chose 1) Thumbnails with R2 unreachable: when `getDerived` (or the save) fails because the store is unavailable, render from the local source and serve it; the store stays the home of derived files [packages/server/src/attachments/thumbnails.ts]
+- [x] [Review][Patch] (Decision → owner chose 1) Media links last longer: audio, video and PDF are signed for `signed_url_media_seconds` / `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` (default 21600 = 6 h, at most 7 days); everything else keeps `signed_url_seconds` (15 min) [packages/core/src/blobs/config.ts; server context; routes/serve-attachment.ts; docs]
+- [x] [Review][Decision → owner chose 1] Thumbnails stay streamed by the server (not redirected); recorded as an accepted deviation from AC 6.
+- [x] [Review][Patch] ffprobe protocol whitelist re-allows `file` and plain `http` for URL input, and local paths get no whitelist: a crafted playlist "video" could read local files or reach internal hosts — URL input `https,tls,tcp` only, local files `file` only [packages/server/src/attachments/extract-av-metadata.ts]
+- [x] [Review][Patch] Image thumbnails decode at full resolution with no dimension check: a small PNG of 60000×60000 can exhaust memory — read width/height from the header (PNG, JPEG, GIF, WebP) and refuse above a pixel cap before decoding; refuse SVG/XML input; at most two renders at a time [packages/server/src/attachments/thumbnails.ts]
+- [x] [Review][Patch] An error after the headers were prepared (open failed: blob missing, store unavailable, file gone) keeps the ETag and cache headers, so a browser can cache the error and revalidate to 304 for ever — strip ETag, Last-Modified, Cache-Control, Accept-Ranges and the content type before rethrowing; the 416 path likewise [packages/server/src/attachments/serving-policy.ts; routes/serve-attachment.ts]
+- [x] [Review][Patch] Offline: presigning is local, so a 302 to an unreachable R2 is sent even when the cached copy is local; and `viaRemote(signedUrl)` marks the store online — when the cached store knows it is offline and has a local copy, stream it; signing never flips the reachability state [routes/serve-attachment.ts; packages/core/src/blobs/cached.ts]
+- [x] [Review][Patch] Logs: the 200/206 line is written before `open()` (failures logged as success); no line for the blob 304; no duration on the 302; no 416 line; mid-stream error logs lack size; a client abort (`ERR_STREAM_PREMATURE_CLOSE`) is logged at error level as a failed verification — log after open, add the missing lines and fields, log aborts as info "client closed", tag real mismatches `blob_integrity` [serving-policy.ts; serve-attachment.ts]
+- [x] [Review][Patch] Git file changing between stat and read: the whole-file stream has no end, so a grown file sends more than Content-Length (corrupt keep-alive framing) — read `0..size-1` [serve-attachment.ts; routes/attachment.ts]
+- [x] [Review][Patch] Any `RangeError` becomes 416 (also programming errors), and the 416 keeps the media headers — map only the driver's range error from `open`, with clean 416 headers [serve-attachment.ts]
+- [x] [Review][Patch] `nosniff` missing on the 302 and on 304s (AC 1 "always") [serving-policy.ts; serve-attachment.ts]
+- [x] [Review][Patch] Background fill on a ranged miss: no size guard (a blob larger than the cache cap is downloaded again on every seek), not stopped by `close()`, and an interrupted background fill marks the whole store offline — skip filling blobs over the cap, don't start fills once closing, never `setOffline` from a background fill [packages/core/src/blobs/cached.ts]
+- [x] [Review][Patch] `localPath` copies can vanish while ffprobe reads them (outbox promoted, cache evicted) — fall back to the verified copy when the probe fails on a missing file; the signed URL for a probe lives at least 2 minutes [packages/core/src/attachments/content.ts]
+- [x] [Review][Patch] Git-record thumbnails are stored under the record's sha256 without checking the file has that hash: a wrong sha256 would put another file's picture under it for every record sharing it — hash the bytes on render; store under the sha only when they match (else the disk cache keyed by the file's ETag) [thumbnails.ts; routes/attachment-thumbnail.ts]
+- [x] [Review][Patch] Failure memory never expires, covers transient UNKNOWN, and is unbounded — remember only file faults (CORRUPT_*, UNSUPPORTED, TOO_LARGE), bounded (1000, oldest dropped) [thumbnails.ts; render-pdf-thumbnail.ts]
+- [x] [Review][Patch] `thumbs/` is removed on every boot, not once, while records without a valid sha256 still use it; and a disk-cache write failure becomes a 500 although the thumbnail was rendered — remove once (marker file), make disk writes best effort [packages/server/src/context.ts; render-pdf-thumbnail.ts]
+- [x] [Review][Patch] HEAD on the thumbnail route renders the thumbnail — answer from the ETag without rendering [routes/attachment-thumbnail.ts]
+- [x] [Review][Patch] JPEG EXIF orientation ignored: thumbnails of rotated photos appear sideways while the full image is upright — apply the orientation (exifr is already a dependency) [thumbnails.ts]
+- [x] [Review][Patch] `AttachmentThumb` keeps its stage when reused for another attachment — reset on id change [packages/web/src/features/attachments/AttachmentThumb.tsx]
+- [x] [Review][Patch] Read-permission hook: skipped when the record is undefined and absent on the path route — check unconditionally; add `canReadAttachmentPath` for `/api/attachment` (Epic 27 hook) [serve-attachment.ts; routes/attachment.ts; serving-policy.ts]
+- [x] [Review][Patch] `withFile` in create_attachment now receives a URL while typed and named as a file path — rename to a probe source with an explicit `{ kind, path | url }` and keep it ffprobe-only [packages/server/src/operations/create-attachment.ts]
+- [x] [Review][Patch] Never-inline is a denylist with gaps (`*+xml`, ecmascript, MHTML…) and record MIME parameters pass through unvalidated (CR/LF could throw) — inline only an allowlist (images, audio, video, PDF, plain text, markdown, srt), bare type plus our own charset [serving-policy.ts]
+- [x] [Review][Patch] `If-Range` must use strong comparison (a weak `W/` tag never allows a range) [serving-policy.ts]
+- [x] [Review][Patch] Tests the story listed but missing, plus the new cases: store-mode PDF render-once; a stream that errors mid-way (logged with id, kind, size; not an integrity error); driver range error → clean 416; error responses carry no ETag/cache headers; cached-store range at route level; concurrent fill dedupe; ffprobe whitelist values; HEAD git opens nothing; image bomb refused; EXIF rotation; `AttachmentThumb` reset; failure-memory bound; offline cached copy streamed; smoke probe checks `Accept-Ranges` exposure and says it can't test preflight [tests across packages]
+- [x] [Review][Patch] Docs: no-store response changes (Accept-Ranges, Content-Length, disposition); integrity is checked on whole-file downloads only (ranges are not); the outcome of the three decisions [docs/operating/blob-store.md; spec §5 as built]
+- [x] [Review][Defer] Git ETag `"mtime-size"` doesn't change on a same-size rewrite within the mtime resolution, so `If-Range` could splice two versions — pre-existing ETag scheme (Story 3.1); revisit with content hashes for git files
+- [x] [Review][Defer] Ranged reads are not verified (integrity needs the whole file) — inherent; audits (`blobs:audit --verify`) catch damaged copies
+- [x] [Review][Defer] HEIC/TIFF tiles download the full original when the thumbnail is unsupported (non-Safari browsers then can't show it) — owner accepted the full-image fallback (26.5 Q1); revisit with server-side HEIC decoding
+- [x] [Review][Defer] Tiles don't retry after a transient 503 until remounted — low impact
+- [x] [Review][Defer] No server-level MinIO route test for the real cached+S3 redirect (conformance test 10 covers signed URLs with Range and expiry at driver level)
+
 ## Dev Notes
 
 ### Guardrails
@@ -237,6 +272,45 @@ Claude Opus 5.5 (claude-opus-5-5)
   - real boot (built server, local store): the stale `thumbs/` removed at startup; 206 with Content-Range for `bytes=100-199`; HEAD length; 416; a WebP thumbnail served twice and stored once as `derived/<sha>/thumb-320.webp`; no errors;
   - no store: 206 on a git record, thumbnail saved under `thumbs/`, no errors.
 
+- **Review fixes (2026-12-24)** — owner decisions:
+  - thumbnails with R2 unreachable are drawn from the local source and served;
+  - audio, video and PDF are signed for `signed_url_media_seconds` (default 6 h; `ANCESTRY_SIGNED_URL_MEDIA_SECONDS`);
+  - thumbnails stay streamed.
+- **What changed:**
+  - **ffprobe:** URL input is limited to `https,tls,tcp`, local input to `file`, and both to `-format_whitelist` media demuxers.
+  - **Image thumbnails:** header dimensions are checked before decoding (50 MP cap) for PNG, GIF, JPEG, WebP and BMP; SVG/XML is refused; `RenderLimiter(2)`.
+  - **Error responses:** `sendRanged` sets the success headers only after `open()` succeeds (and removes them before an error); clean `sendUnsatisfiable`; `nosniff` on 304 and 302.
+  - **Logs:** one line once the outcome is known, with 302/304/416 lines carrying duration and size; a client abort is logged as info; a real mismatch is tagged `blob_integrity`.
+  - **Outages:** a known outage with a local copy streams it; `cached.signedUrl` no longer marks the store reachable (`reachable()` added).
+  - **Background fill:** skips blobs over the cap, stops when closing, and never marks the store offline.
+  - **ffprobe copies:** a copy that vanishes mid-probe falls back to the verified copy; a probe URL lives at least 120 s.
+  - **Git thumbnails:** saved under the record's sha256 only when the bytes hash to it.
+  - **Thumbnail behaviour:**
+    - failure memory holds only file faults, bounded at 1000 (both caches);
+    - disk-cache writes are best effort;
+    - `thumbs/` is removed once (marker `thumbs-retired`);
+    - HEAD on thumbnails answers from the ETag.
+  - **Web:** `AttachmentThumb` resets for a new id.
+  - **Serving rules:**
+    - `canReadAttachmentPath` hooks the path route; the record hook is unconditional;
+    - `withProbeInput` replaces `withFile`;
+    - the inline rule is an allow-list using bare types;
+    - `If-Range` is strong;
+    - the git whole-file read is bounded to `0..size-1`;
+    - only the store's range error maps to 416.
+  - **Smoke probe:** checks `Accept-Ranges` exposure and says it can't test preflight.
+  - **Docs:** media lifetime, offline behaviour, no-store header changes, whole-file-only damage checks, thumbnail limits; spec §5 as built.
+- **EXIF:** the reviewers' orientation finding turned out not to apply: `@napi-rs/canvas` already applies EXIF orientation while decoding. A manual rotation I first added rotated twice; it was removed and a test now locks in upright thumbnails for orientation 6.
+- **Tests added:**
+  - error responses carry no ETag or cache headers; a clean 416 from the store's range error; nosniff on 302/304; media versus short lifetime; outage with a local copy streams; weak `If-Range` gives 200;
+  - store-mode PDF render-once; offline thumbnail drawn locally; mismatched git sha not stored; pixel cap; SVG; header dimensions; EXIF orientation 6; failure-memory bound; limiter;
+  - thumbnail HEAD doesn't render; background fill size guard and dedupe; signing doesn't mark reachable; vanished local copy fallback; media seconds config; ffprobe options; `AttachmentThumb` reset; allow-list and abort helpers.
+- **Verification:**
+  - full suite 373 files passed / 2 skipped; 3169 tests passed / 33 skipped; typecheck clean; lint clean apart from older findings; MinIO 104/104;
+  - mutations caught: weak If-Range, http/file in the URL whitelist, no pixel cap, offline thumbnail failing, unverified git sha stored, redirect while offline, no media lifetime, oversized background fill, signing flipping reachable, thumbnail stage not reset;
+  - one equivalent mutant: removing the error-path header cleanup changes nothing, because the headers are now set only after open;
+  - real boot: `thumbs/` removed once with the marker written; 206 with nosniff; thumbnail served twice; HEAD from the ETag; no errors.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/26-5-signed-url-serving-and-derived-thumbnails.md`
@@ -282,7 +356,9 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/server/src/routes/serving-range.test.ts`
 - `packages/web/src/features/attachments/AttachmentThumb.tsx`
 
+- `packages/web/src/features/attachments/AttachmentThumb.test.tsx` (review)
 ## Change Log
 
 - 2026-12-24 — Story created (bmad-create-story) from a read-only survey of serving, drivers, thumbnails and web consumers.
 - 2026-12-24 — Implemented (bmad-dev-story): serving policy, S3 redirect with off switch, Range/HEAD everywhere, verified streams, cached ranged reads, derived PDF and image thumbnails, ffprobe without copies, docs. Status → review.
+- 2026-12-24 — Code review: 3 decisions (offline thumbnails drawn locally; 6 h media links; thumbnails stay streamed) and 24 patches applied, 5 deferred, 6 dismissed. Status → done.
