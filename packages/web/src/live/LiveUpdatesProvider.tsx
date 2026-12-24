@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { connectStagedWritesStream, type ChangedEvent, type StagedWriteEvent, type StagedWritesStreamOptions } from '../api/sse';
-import { collectInvalidations } from './live-invalidation';
+import type { InvalidateQueryFilters } from '@tanstack/react-query';
+import { collectInvalidations, filterKey, mergeFilters } from './live-invalidation';
 
 /**
  * Story 21.3 — one live connection to the server for the whole app.
@@ -36,6 +37,13 @@ export interface LiveUpdatesProviderProps {
   connect?: (opts: StagedWritesStreamOptions) => { close: () => void };
 }
 
+/** Largest delay `setTimeout` accepts; larger values fire after ~1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const windowMs = (v: number, fallback: number): number =>
+  Number.isFinite(v) && v >= 0 ? Math.min(v, MAX_TIMEOUT_MS) : fallback;
+/** A query still fetching at flush time is refreshed again at most this many times. */
+const MAX_CARRY_ROUNDS = 5;
+
 export function LiveUpdatesProvider({
   children,
   coalesceMs = 250,
@@ -45,29 +53,64 @@ export function LiveUpdatesProvider({
   const qc = useQueryClient();
   const listeners = useRef(new Set<Listener>());
   const connectRef = useRef(connect);
+  // Story 25.4 review: windows live in a ref, so changing them never tears
+  // down the connection (and never drops pending events).
+  const windows = useRef({ coalesce: 250, max: 1000 });
+  windows.current = { coalesce: windowMs(coalesceMs, 250), max: windowMs(maxFlushIntervalMs, 1000) };
 
   useEffect(() => {
+    // Monotonic clock: a wall-clock jump must not stall live updates.
+    const now = () => performance.now();
     let pending: ChangedEvent[] = [];
+    /** Filters whose queries were mid-fetch at the last flush (fetch may predate the change). */
+    let carried: Array<{ filters: InvalidateQueryFilters; rounds: number }> = [];
     let timer: ReturnType<typeof setTimeout> | null = null;
     let lastFlushAt = -Infinity;
-    // Story 25.4: one invalidation per query key per flush (an AI batch
-    // sends hundreds of events), never restarting a fetch already in flight.
+    let lastEventAt = -Infinity;
+
+    // Story 25.4: one invalidation per filter per flush (an AI batch sends
+    // hundreds of events), reusing a fetch already in flight instead of
+    // restarting it. A query that WAS fetching may return data read before
+    // the change, so it gets one more refresh once that request settles.
     const flush = () => {
       timer = null;
-      lastFlushAt = Date.now();
+      lastFlushAt = now();
       const batch = pending;
       pending = [];
-      for (const filters of collectInvalidations(batch)) {
-        void qc.invalidateQueries(filters, { cancelRefetch: false });
+      const prevCarried = carried;
+      carried = [];
+      const previous = new Map(prevCarried.map((c) => [filterKey(c.filters) ?? '', c.rounds]));
+      let filters: InvalidateQueryFilters[] = [];
+      try {
+        filters = mergeFilters(collectInvalidations(batch), prevCarried.map((c) => c.filters));
+      } catch {
+        filters = [];
       }
+      for (const f of filters) {
+        try {
+          if (qc.isFetching(f) > 0) {
+            const rounds = (previous.get(filterKey(f) ?? '') ?? 0) + 1;
+            if (rounds <= MAX_CARRY_ROUNDS) carried.push({ filters: f, rounds });
+          }
+          void qc.invalidateQueries(f, { cancelRefetch: false });
+        } catch {
+          // One failing invalidation must not stop the others.
+        }
+      }
+      if (carried.length > 0) schedule(false);
     };
-    // First refresh coalesceMs after a quiet period; during a burst at most
-    // one per maxFlushIntervalMs; always a final one after the last event.
-    const schedule = () => {
+
+    // After a quiet period (no event for ≥ max window) the first refresh
+    // comes `coalesce` after the first event; during a burst at most one per
+    // `max`; a final one always follows the last event.
+    const schedule = (quiet: boolean) => {
       if (timer !== null) return;
-      const delay = Math.max(coalesceMs, lastFlushAt + maxFlushIntervalMs - Date.now());
+      const { coalesce, max } = windows.current;
+      const t = now();
+      const delay = quiet ? coalesce : Math.min(Math.max(coalesce, lastFlushAt + max - t), Math.max(coalesce, max));
       timer = setTimeout(flush, delay);
     };
+
     const handle = connectRef.current({
       url: '/api/events',
       onEvent: (event) => {
@@ -79,8 +122,11 @@ export function LiveUpdatesProvider({
           }
         }
         if (event.type === 'changed') {
+          const t = now();
+          const quiet = t - lastEventAt >= windows.current.max;
+          lastEventAt = t;
           pending.push(event);
-          schedule();
+          schedule(quiet);
         }
       },
       onReconnect: () => {
@@ -90,8 +136,11 @@ export function LiveUpdatesProvider({
     return () => {
       handle.close();
       if (timer !== null) clearTimeout(timer);
+      // Story 25.4 review: apply what was announced but not yet refreshed.
+      if (pending.length > 0 || carried.length > 0) flush();
+      if (timer !== null) clearTimeout(timer);
     };
-  }, [qc, coalesceMs, maxFlushIntervalMs]);
+  }, [qc]);
 
   const value = useMemo<LiveUpdates>(
     () => ({

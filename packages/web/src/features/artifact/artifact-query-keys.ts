@@ -16,7 +16,8 @@ export const ARTIFACT_QUERY_KEYS = {
   recentEdits: ['recent-edits'] as const,
 } as const;
 
-export function invalidateArtifactQueries(qc: QueryClient, id: string): void {
+/** Story 25.4: takes only `invalidateQueries`, so live coalescing can collect its filters. */
+export function invalidateArtifactQueries(qc: Pick<QueryClient, 'invalidateQueries'>, id: string): void {
   void qc.invalidateQueries({ queryKey: ARTIFACT_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: ARTIFACT_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: ARTIFACT_QUERY_KEYS.list });

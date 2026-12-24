@@ -29,7 +29,7 @@ import {
   getStats,
   resetStats,
   runReaders,
-  runFollower,
+  startFollower,
   type FollowerPolicy,
   type FollowerStats,
   type Samples,
@@ -221,10 +221,10 @@ async function runScenario(
   const mcpRec = new Recorder();
   let stop = false;
   const start = performance.now();
+  // The follower connects first, so it sees the scenario's first events.
+  const fol = follower ? startFollower(target, samples, follower) : null;
+  if (fol) await Promise.race([fol.connected, sleep(5000)]);
   const readersDone = runReaders(target, samples, readers, readRec, () => stop);
-  const followerDone: Promise<FollowerStats | null> = follower
-    ? runFollower(target, samples, follower, () => stop)
-    : Promise.resolve(null);
   let outcome: { attempted: number; accepted: number };
   try {
     outcome = await body(mcpRec);
@@ -232,9 +232,11 @@ async function runScenario(
     stop = true;
     await readersDone;
   }
-  const followerStats = await followerDone;
+  // Duration and server stats are taken BEFORE the follower's tail (its
+  // final flush) so follower-on/off runs stay comparable.
   const duration = performance.now() - start;
   const server = (await getStats(target)) as ServerSnapshot;
+  const followerStats: FollowerStats | null = fol ? await fol.stop() : null;
   const result: ScenarioResult = {
     name,
     description,
@@ -279,6 +281,10 @@ export async function main(): Promise<void> {
   const idleSeconds = numArg(argv, '--idle-seconds', 60, true);
   const timeoutMs = numArg(argv, '--timeout-ms', 60_000);
   const followerArg = arg(argv, '--follower') ?? 'off';
+  if (!['off', 'old', 'new'].includes(followerArg)) {
+    process.stderr.write(`perf:baseline: --follower must be off, old or new (got '${followerArg}')\n`);
+    process.exit(1);
+  }
   const follower: FollowerPolicy | null = followerArg === 'old' || followerArg === 'new' ? followerArg : null;
   const outDir = path.resolve(expandHome(arg(argv, '--out') ?? path.join(APP_ROOT, '_bmad-output', 'implementation-artifacts', 'perf')));
 
@@ -432,7 +438,7 @@ export async function main(): Promise<void> {
         indexed: marker.indexed,
         staging_rebuild_ms: marker.staging_rebuild_ms,
       },
-      settings: { writes, readers, idle_seconds: idleSeconds, batch_chunk_size: batchChunkSize, mcp_timeout_ms: timeoutMs },
+      settings: { writes, readers, idle_seconds: idleSeconds, batch_chunk_size: batchChunkSize, mcp_timeout_ms: timeoutMs, follower: followerArg },
       scenarios,
     };
     const jsonPath = path.join(outDir, `25-1-baseline-${stamp}.json`);

@@ -37,7 +37,7 @@ export interface ScenarioResult {
   /** Client-measured latency per reader endpoint (person_page, tree, search, stats, quality). Successful calls only. */
   reads: Record<string, LatencySummary>;
   /** Story 25.4 — the page follower, when enabled. */
-  follower?: { policy: string; events: number; rounds: number; requests: number; aborted: number };
+  follower?: { policy: string; events: number; rounds: number; requests: number; completed: number; aborted: number; timeouts: number; sse: string };
   /** Raw client latencies (ms, 0.1 ms resolution) behind `reads`, so percentiles can be recomputed. */
   reads_raw_ms: Record<string, number[]>;
   /** Failed reads by Problem Details `type` (or `timeout` / error class). */
@@ -81,6 +81,8 @@ export interface BaselineResult {
     idle_seconds: number;
     batch_chunk_size: number;
     mcp_timeout_ms: number;
+    /** Story 25.4: page-follower policy for S1/S2 (off, old, new). */
+    follower?: string;
   };
   scenarios: ScenarioResult[];
 }
@@ -267,7 +269,7 @@ export function buildMarkdown(result: BaselineResult): string {
     out.push('');
     if (s.follower) {
       const f = s.follower;
-      out.push(`Page follower (${f.policy} policy): ${f.events} live events → ${f.rounds} refresh rounds, ${f.requests} requests (${f.aborted} aborted).`);
+      out.push(`Page follower (${f.policy} policy): ${f.events} live events → ${f.rounds} refresh rounds, ${f.requests} requests started, ${f.completed} answered by the server, ${f.aborted} aborted, ${f.timeouts} timed out; stream: ${f.sse}.`);
       out.push('');
     }
     out.push('### Reads (client-measured)');

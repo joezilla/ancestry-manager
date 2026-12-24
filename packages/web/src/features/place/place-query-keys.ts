@@ -16,7 +16,8 @@ export const PLACE_QUERY_KEYS = {
   recentEdits: ['recent-edits'] as const,
 } as const;
 
-export function invalidatePlaceQueries(qc: QueryClient, id: string): void {
+/** Story 25.4: takes only `invalidateQueries`, so live coalescing can collect its filters. */
+export function invalidatePlaceQueries(qc: Pick<QueryClient, 'invalidateQueries'>, id: string): void {
   void qc.invalidateQueries({ queryKey: PLACE_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: PLACE_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: PLACE_QUERY_KEYS.list });

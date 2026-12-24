@@ -12,7 +12,10 @@ import { invalidatePlaceQueries } from '../features/place/place-query-keys';
  * are cheap; anything not on screen is just marked stale. Reuses each
  * feature's own invalidation helper so the keys stay defined in one place.
  */
-export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void {
+/** The only client method the live-invalidation rules may use (see `collectInvalidations`). */
+export type InvalidatingClient = Pick<QueryClient, 'invalidateQueries'>;
+
+export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent): void {
   const inv = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey });
   let any = false;
 
@@ -92,20 +95,51 @@ export function invalidateForChange(qc: QueryClient, event: ChangedEvent): void 
 }
 
 /**
+ * Story 25.4 — a canonical identity for an invalidation filter, so filters
+ * that mean the same thing dedupe however they were written. Null for
+ * filters holding a function (e.g. `predicate`): those are never merged.
+ */
+export function filterKey(f: InvalidateQueryFilters): string | null {
+  if (Object.values(f).some((v) => typeof v === 'function')) return null;
+  return JSON.stringify([f.queryKey ?? null, f.exact ?? false, f.type ?? 'all', f.refetchType ?? 'active', f.stale ?? null]);
+}
+
+/** Deduplicate filters by `filterKey` (function-holding filters are all kept). */
+export function mergeFilters(...lists: ReadonlyArray<readonly InvalidateQueryFilters[]>): InvalidateQueryFilters[] {
+  const seen = new Map<string, InvalidateQueryFilters>();
+  const unmergeable: InvalidateQueryFilters[] = [];
+  for (const list of lists) {
+    for (const f of list) {
+      const key = filterKey(f);
+      if (key === null) unmergeable.push(f);
+      else if (!seen.has(key)) seen.set(key, f);
+    }
+  }
+  return [...seen.values(), ...unmergeable];
+}
+
+/**
  * Story 25.4 — the invalidations `invalidateForChange` would make for these
  * events, deduplicated: each filter appears once however many events ask
- * for it. Collected through a stand-in client so the per-feature helpers
- * stay the single definition of their keys.
+ * for it. Collected (synchronously) through a stand-in client typed as the
+ * rules' `InvalidatingClient`, so a rule that needs another client method
+ * fails to compile rather than at runtime. A malformed event is skipped; it
+ * never costs the rest of the batch.
  */
 export function collectInvalidations(events: readonly ChangedEvent[]): InvalidateQueryFilters[] {
-  const seen = new Map<string, InvalidateQueryFilters>();
-  const collector = {
-    invalidateQueries: (filters: InvalidateQueryFilters) => {
-      const key = JSON.stringify(filters);
-      if (!seen.has(key)) seen.set(key, filters);
+  const collected: InvalidateQueryFilters[] = [];
+  const collector: InvalidatingClient = {
+    invalidateQueries: ((filters?: InvalidateQueryFilters) => {
+      if (filters) collected.push(filters);
       return Promise.resolve();
-    },
-  } as unknown as QueryClient;
-  for (const e of events) invalidateForChange(collector, e);
-  return [...seen.values()];
+    }) as InvalidatingClient['invalidateQueries'],
+  };
+  for (const e of events) {
+    try {
+      invalidateForChange(collector, e);
+    } catch {
+      // A malformed or unexpected event: skip it, keep the batch.
+    }
+  }
+  return mergeFilters(collected);
 }

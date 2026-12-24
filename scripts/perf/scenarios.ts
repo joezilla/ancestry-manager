@@ -233,111 +233,208 @@ export interface FollowerStats {
   policy: FollowerPolicy;
   /** `changed` events received over SSE. */
   events: number;
-  /** Refresh rounds started (each round = the person page's requests). */
+  /** Refresh rounds (old: one per event; new: one per flush). */
   rounds: number;
-  /** HTTP requests sent by the follower. */
+  /** HTTP requests started by the follower. */
   requests: number;
-  /** Requests aborted by a newer round (old policy restarts fetches). */
+  /** Requests that got a response (the server did the work). */
+  completed: number;
+  /** Requests aborted by a newer round (only those the real client aborts). */
   aborted: number;
+  /** Requests that hit the per-request timeout. */
+  timeouts: number;
+  /** SSE outcome: ok, http_<status>, no_body, error, closed_early. */
+  sse: string;
 }
+
+export interface Follower {
+  /** Resolves once the SSE response headers have arrived (or the stream failed). */
+  connected: Promise<void>;
+  /** Stop listening, apply a final flush, wait for in-flight requests; returns the stats. */
+  stop: () => Promise<FollowerStats>;
+}
+
+type PageReq = 'entity' | 'backlinks' | 'gallery' | 'quality' | 'search';
+
+/**
+ * Which of the open person page's requests an event invalidates — mirrors
+ * the web client's `invalidateForChange` for these five queries.
+ */
+export function pageRequestsFor(event: { entities?: Array<{ type: string; id: string }> }, personId: string): Set<PageReq> {
+  const out = new Set<PageReq>();
+  const entities = event.entities ?? [];
+  if (entities.length > 0) {
+    out.add('backlinks'); // ['person-backlinks'] prefix
+    out.add('search'); // ['search'] prefix
+  }
+  for (const e of entities) {
+    if (['person', 'source', 'attachment', 'place', 'todo'].includes(e.type)) out.add('quality');
+    if (e.id === personId) {
+      out.add('entity');
+      out.add('gallery');
+    }
+    if (['source', 'attachment', 'photo'].includes(e.type)) out.add('gallery'); // ['person-gallery'] prefix
+  }
+  return out;
+}
+
+/** The page queries whose fetch passes TanStack's AbortSignal (the old client really aborted those). */
+const ABORTABLE: ReadonlySet<PageReq> = new Set(['gallery', 'search']);
 
 /**
  * Story 25.4 — a stand-in for an open person page in the web app: it listens
  * to `/api/events` and refreshes the page's requests the way the client does.
- *   old: every event of a 250 ms window starts a round, aborting the previous
- *        one (pre-25.4 provider + TanStack's default cancelRefetch).
- *   new: one round per flush; first 250 ms after a quiet period, then at most
- *        one per 1000 ms, plus a final one (25.4 provider).
+ *   old: every event (in 250 ms windows) refreshes what it invalidates; a
+ *        refresh restarts the previous request — aborting it only for
+ *        queries that pass `signal`, otherwise the server still does it.
+ *   new: one refresh per flush (250 ms after a quiet period, then ≤ 1/s, a
+ *        final one); a request still in flight is reused and refreshed once
+ *        more after it settles (25.4 provider).
  */
-export async function runFollower(
-  target: Target,
-  samples: Samples,
-  policy: FollowerPolicy,
-  shouldStop: () => boolean,
-): Promise<FollowerStats> {
-  const stats: FollowerStats = { policy, events: 0, rounds: 0, requests: 0, aborted: 0 };
-  const personId = encodeURIComponent(pick(samples.personIds, 0));
+export function startFollower(target: Target, samples: Samples, policy: FollowerPolicy): Follower {
+  const stats: FollowerStats = { policy, events: 0, rounds: 0, requests: 0, completed: 0, aborted: 0, timeouts: 0, sse: 'ok' };
+  const personId = pick(samples.personIds, 0);
   const term = encodeURIComponent(samples.searchTerms[0] ?? 'a');
-  const pageUrls = [
-    `/api/get_entity?id=${personId}`,
-    `/api/get_backlinks?id=${personId}`,
-    `/api/person_gallery?id=${personId}`,
-    '/api/quality',
-    `/api/search?text=${term}&limit=50`,
-  ];
-  let current: AbortController | null = null;
-  const inFlight = new Set<Promise<unknown>>();
-  const round = (): void => {
-    if (policy === 'old' && current) current.abort();
+  const urls: Record<PageReq, string> = {
+    entity: `/api/get_entity?id=${encodeURIComponent(personId)}`,
+    backlinks: `/api/get_backlinks?id=${encodeURIComponent(personId)}`,
+    gallery: `/api/person_gallery?id=${encodeURIComponent(personId)}`,
+    quality: '/api/quality',
+    search: `/api/search?text=${term}&limit=50`,
+  };
+  const inFlight = new Map<PageReq, { ctrl: AbortController; done: Promise<void> }>();
+  const allRequests = new Set<Promise<void>>();
+  const followUp = new Set<PageReq>();
+  let stopped = false;
+
+  const request = (r: PageReq): void => {
     const ctrl = new AbortController();
-    current = ctrl;
+    stats.requests += 1;
+    const done = fetch(`${target.baseUrl}${urls[r]}`, { signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) })
+      .then(async (res) => {
+        await res.arrayBuffer();
+        stats.completed += 1;
+      })
+      .catch((err: Error) => {
+        if (err.name === 'TimeoutError') stats.timeouts += 1;
+        else if (err.name === 'AbortError') stats.aborted += 1;
+      })
+      .finally(() => {
+        if (inFlight.get(r)?.done === done) inFlight.delete(r);
+        // New policy: a request that was in flight at a flush is refreshed
+        // once more after it settles (it may predate the change).
+        if (followUp.delete(r) && !stopped) request(r);
+      });
+    inFlight.set(r, { ctrl, done });
+    allRequests.add(done);
+    void done.finally(() => allRequests.delete(done));
+  };
+
+  const refresh = (reqs: Iterable<PageReq>): void => {
     stats.rounds += 1;
-    for (const u of pageUrls) {
-      stats.requests += 1;
-      const p = fetch(`${target.baseUrl}${u}`, { signal: ctrl.signal })
-        .then((r) => r.arrayBuffer())
-        .catch((err: Error) => {
-          if (err.name === 'AbortError') stats.aborted += 1;
-        });
-      inFlight.add(p);
-      void p.finally(() => inFlight.delete(p));
+    for (const r of reqs) {
+      const current = inFlight.get(r);
+      if (policy === 'old') {
+        if (current && ABORTABLE.has(r)) current.ctrl.abort();
+        request(r); // non-abortable: the previous request still runs on the server
+      } else if (current) {
+        followUp.add(r); // reuse the in-flight request, refresh after it
+      } else {
+        request(r);
+      }
     }
   };
 
-  let pending = 0;
+  // Batching, as in the client.
+  const pending: Array<Set<PageReq>> = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastFlushAt = -Infinity;
+  let lastEventAt = -Infinity;
   const flush = (): void => {
     timer = null;
-    lastFlushAt = Date.now();
-    const n = pending;
-    pending = 0;
-    if (policy === 'old') for (let i = 0; i < n; i++) round();
-    else if (n > 0) round();
+    lastFlushAt = performance.now();
+    const batch = pending.splice(0);
+    if (batch.length === 0) return;
+    if (policy === 'old') for (const reqs of batch) refresh(reqs);
+    else refresh(new Set(batch.flatMap((b) => [...b])));
   };
-  const onChanged = (): void => {
+  const onChanged = (data: string): void => {
+    if (stopped) return;
     stats.events += 1;
-    pending += 1;
+    let parsed: { entities?: Array<{ type: string; id: string }> } = {};
+    try {
+      parsed = JSON.parse(data) as typeof parsed;
+    } catch {
+      // count the event, invalidate nothing
+    }
+    pending.push(pageRequestsFor(parsed, personId));
     if (timer !== null) return;
-    const delay = policy === 'old' ? 250 : Math.max(250, lastFlushAt + 1000 - Date.now());
+    const t = performance.now();
+    const quiet = t - lastEventAt >= 1000;
+    lastEventAt = t;
+    const delay = policy === 'old' ? 250 : quiet ? 250 : Math.max(250, lastFlushAt + 1000 - t);
     timer = setTimeout(flush, delay);
   };
 
   const sse = new AbortController();
+  let markConnected: () => void = () => undefined;
+  const connected = new Promise<void>((resolve) => {
+    markConnected = resolve;
+  });
   const reading = (async () => {
     try {
       const res = await fetch(`${target.baseUrl}/api/events`, { signal: sse.signal, headers: { accept: 'text/event-stream' } });
-      if (!res.body) return;
+      markConnected();
+      if (!res.ok) {
+        stats.sse = `http_${res.status}`;
+        return;
+      }
+      if (!res.body) {
+        stats.sse = 'no_body';
+        return;
+      }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) return;
-        buf += decoder.decode(value, { stream: true });
+        if (done) {
+          if (!stopped) stats.sse = 'closed_early';
+          return;
+        }
+        // SSE allows CRLF, CR or LF line endings.
+        buf += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
         let idx: number;
         while ((idx = buf.indexOf('\n\n')) >= 0) {
           const frame = buf.slice(0, idx);
           buf = buf.slice(idx + 2);
-          if (/^event: changed$/m.test(frame)) onChanged();
+          const type = /^event:\s*(\S+)/m.exec(frame)?.[1];
+          if (type !== 'changed') continue;
+          const data = [...frame.matchAll(/^data:\s?(.*)$/gm)].map((m) => m[1]).join('\n');
+          onChanged(data);
         }
       }
-    } catch {
-      // aborted at the end of the scenario
+    } catch (err) {
+      markConnected();
+      if ((err as Error).name !== 'AbortError') stats.sse = 'error';
     }
   })();
 
-  while (!shouldStop()) await sleep(100);
-  // Let the final flush happen, then stop.
-  await sleep(1300);
-  if (timer !== null) {
-    clearTimeout(timer);
-    flush();
-  }
-  await Promise.allSettled([...inFlight]);
-  sse.abort();
-  await reading;
-  return stats;
+  const stop = async (): Promise<FollowerStats> => {
+    // Let the last events' flush happen (≤ 1 s throttle + coalesce), then stop.
+    await sleep(1300);
+    stopped = true;
+    sse.abort();
+    await reading;
+    if (timer !== null) {
+      clearTimeout(timer);
+      flush();
+    }
+    followUp.clear();
+    await Promise.allSettled([...allRequests]);
+    return stats;
+  };
+  return { connected, stop };
 }
 
 export class McpAgent {

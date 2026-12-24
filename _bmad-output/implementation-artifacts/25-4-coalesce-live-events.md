@@ -1,6 +1,6 @@
 # Story 25.4: Coalesce live events (fewer UI refetches per AI batch)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-23 by bmad-create-story. Epic 25 (rescoped 2026-12-23, moved up). Sprint plan S1. -->
 
@@ -18,7 +18,9 @@ so that the browser and the server aren't flooded with refetches, and pages stay
   - review queue ×4 plus one per staged write.
 - `invalidateQueries` refetches active queries and, by default, **cancels and restarts** a refetch that is already in flight. So a batch of 12 events restarts each on-screen query up to 12 times, and the server still does the work for aborted requests.
 - During S1 (200 writes in ~4 s) that is ~16 refresh rounds, each restarted many times.
-- **Why not merge on the server:** `LiveChangeNotice` hides the user's own writes by matching each event's `request_id` (`isOwnWrite`). A merged server event would lose that and show "Someone updated…" for the user's own edits. Coalescing belongs where both the refetches and the notice live: in the web app. (This deviates from the epic text, which said "on the server"; the intent, far fewer refetches per batch, is the same.)
+- **Why in the web client, not on the server:** the refetches happen in the client, and the client also owns the change notice. `LiveChangeNotice` recognises the user's own writes by each event's `request_id` (`isOwnWrite`, with a time-window fallback for human actors). A naive server merge would lose that.
+  - *(Corrected in code review: a server merge that kept every `request_id`, or that merged only agent events, would also work; client-side coalescing is a choice, not a necessity.)*
+  - This deviates from the epic text ("on the server"); the intent, far fewer refetches per batch, is the same.
 - The perf harness has no browser, so its readers don't react to live events. An optional "page follower" makes the refetch amplification measurable on the server.
 
 ## Acceptance Criteria
@@ -55,6 +57,36 @@ so that the browser and the server aren't flooded with refetches, and pages stay
 - [x] **T5 — Measure** (AC 5): S1/S2 with `--follower old` and `--follower new` (short idle phase); keep the `new` run as `perf/25-4-after-*`, with the old/new comparison in its Findings.
 - [x] **T6 — Verify** (AC 6).
 
+### Review Findings
+
+<!-- Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 0 decision-needed, 12 patch, 0 defer, 1 dismissed. -->
+
+- [x] [Review][Patch] A fetch that started before the last write can join the final flush (`cancelRefetch: false`) and leave pre-change data on screen with no later refresh. Fix: filters whose queries are still fetching at flush time are carried into one more flush after the in-flight fetch; add a test with slow (1.5 s) requests asserting a fetch starts after the last event [LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] One bad event, or a helper calling a client method the stand-in lacks, drops the whole batch (up to 1 s of events). Fix: try/catch per event when collecting and around the flush; helpers typed `Pick<QueryClient, 'invalidateQueries'>`, so a new method fails to compile instead of failing at runtime [live-invalidation.ts, *-query-keys.ts]
+- [x] [Review][Patch] Dedupe by `JSON.stringify(filters)` merges filters that differ only by a `predicate` function, and keeps equivalent filters written differently. Fix: a canonical key (queryKey, exact, type, refetchType); filters with function values are never deduped [live-invalidation.ts]
+- [x] [Review][Patch] The throttle uses `Date.now()` (a backwards clock jump stalls live updates for that long), and props aren't validated (`Infinity`/`NaN` turn throttling off). Fix: `performance.now()`, finite and clamped windows [LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] The interval is enforced even after a short quiet gap (the first flush comes 700 ms after a 300 ms gap, not 250 ms). Fix: define a quiet period (no event for ≥ `maxFlushIntervalMs`), after which the first flush comes `coalesceMs` after the first event; test both cases [LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] Effect re-run or unmount drops pending events. Fix: the cleanup flushes pending events synchronously; window values are read from refs, so prop changes don't re-run the effect [LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] Follower robustness: CRLF / `event:changed` parsing; `res.ok` and a null body checked, with SSE errors and early closes recorded in the stats; a per-request timeout; a stop flag so late events start no rounds after return; wait for the SSE connection before the scenario writes [scripts/perf/scenarios.ts, baseline.ts]
+- [x] [Review][Patch] Follower fidelity: the old policy aborted rounds in the same tick (no server load) and refetched every URL for every event; the new policy restarted URLs still in flight. Fix: model which page requests each event invalidates (from the event JSON); old aborts only the requests whose real queries pass `signal`; new reuses in-flight requests and follows up after them; report requests that reached the server separately from aborted ones [scripts/perf/scenarios.ts]
+- [x] [Review][Patch] The follower's 1.3 s tail is counted in the scenario duration and server stats; unknown `--follower` values silently mean off, and the policy isn't recorded in settings. Fix: take the duration and stats before awaiting the follower; reject unknown values; record the policy in `settings` [baseline.ts, report.ts]
+- [x] [Review][Patch] Test gaps and weaknesses:
+  - the stale in-flight fetch case (covered by the first patch);
+  - exact flush times (250 / 1250 / 2250 / 3250 ms);
+  - the quiet-period reset;
+  - unmount flushes pending events;
+  - a predicate filter is not merged;
+  - the measurement asserts a fetch after the last event (not just ≥ 1);
+  - a tighter dedupe bound;
+  - the test file renamed to `LiveUpdatesProvider.coalescing.test.tsx`;
+  - the real surname fixture replaced with a synthetic one;
+  - the stdout write removed (numbers recorded in the story instead).
+
+  [web/src/live/*.test.tsx]
+- [x] [Review][Patch] The old-vs-new numbers have no evidence (the old run was deleted) and come from runs with different idle settings; the read-latency gain is within run-to-run noise. Fix: re-run both policies with identical settings, keep both runs in the repo, and claim only what clears the noise (state the noise level) [perf reports]
+- [x] [Review][Patch] Story wording: the client-vs-server justification is overstated (agent events are never "own writes"; a server merge that kept `request_id` arrays would work); dedupe is per filter, not per key; T1 shape. Fix: correct the story context and the Completion Notes [story file]
+- [x] [Review][Dismiss] The stand-in drops the options argument of the helpers' `invalidateQueries` calls — no helper passes options (checked all four).
+
 ## Dev Notes
 
 - **Files:**
@@ -85,34 +117,43 @@ Claude Opus 5.5 (claude-opus-5-5), via bmad-dev-story, on the `dev` branch (work
 ### Completion Notes List
 
 - Ultimate context engine analysis completed — comprehensive developer guide created (2026-12-23).
-- **AC 1–3:** implemented and tested. The existing live tests pass unchanged (the old 50 ms window test still sees both keys).
-- **AC 4:** fetches per page query 200–208 → **4** (≤ 5 met), and the final state is refreshed.
-- **AC 5** (`perf/25-4-after-2026-12-24T00-07-29-921Z.*`, new policy; the old-policy run is kept outside the repo):
-  - S1 follower requests 1,020 (905 aborted) → **50 (0)**; S2 1,020 (950) → 45 (0).
-  - S1 person page p95 120 → 102 ms; stats 103 → 90 ms.
-  - Loop delay p99 S1 58.8 → 57.3 ms; S2 53.5 → 50.8 ms. Marginal: the remaining loop load comes from the write work itself, as found in 25.3.
-- **AC 6:** S1/S2 0 timeouts and errors; `uncommitted_after` 0; full suite **2880 passed / 3 skipped**; typecheck exit 0; ESLint clean on touched files. No server or API change beyond the harness.
-- **Deviation from the epic text** (disclosed in the story context): coalescing happens in the web client, not on the server, so the change notice can keep recognising the user's own writes by `request_id`.
-- **Not done:** a real-browser check (DevTools network panel) is left to the owner; the unit-test measurement and the harness follower stand in for it.
-- **Still open from Epic 25:** S1 loop-delay p99 ~57 ms (NFR30 50 ms not met under a single-agent bulk write); Story 25.6 (bulk approval ≤ 3 s).
+- **AC 1–3:** implemented and tested.
+  - One invalidation per **filter** per flush, with canonical keys. Filters that hold a function are never merged; equivalent prefix filters remain, harmless with `cancelRefetch: false`.
+  - **Carry-over:** a query mid-fetch at a flush is refreshed once more after that request settles (at most 5 rounds). This closes the stale-in-flight gap found in review; the test fails without it.
+  - Monotonic clock; clamped windows; quiet-period reset (no event for ≥ 1 s → first flush at 250 ms).
+  - Windows are read from refs; a flush runs on unmount; per-event and per-invalidation error isolation.
+  - Rule helpers are typed `Pick<QueryClient, 'invalidateQueries'>`.
+- **AC 4 (unit test):** 200 entity events, open person page. Refetches per query (backlinks, quality, search) 200–208 → **4**. A fetch starts after the last event (asserted). Exact flush times are asserted (250, 1250, 2250, 3250 ms).
+- **AC 5 (harness):** four runs with identical settings (old, new, old, new), all kept in `perf/25-4-follower/` (see its README). With a faithful follower model, **the person page shows no refetch storm in the stage-then-bulk-approve workload under either policy**: staging events carry no entities, and both policies send ~17 requests. Read latency and loop delay show no difference beyond run-to-run noise (~25 ms in person p95 for the same policy).
+  - **The first report's "1,020 → 50 requests" was an artifact of an unfaithful model and is withdrawn.** That report was removed.
+  - 25.4 matters where each write touches entities (agents approving one at a time, direct writes) and for the review queue during staging. The latter is not modelled.
+- **AC 6:** S1/S2 0 timeouts and errors; `uncommitted_after` 0; full suite **2889 passed / 3 skipped**; typecheck exit 0; ESLint clean on touched files. No server or API change beyond the harness.
+- **Not done:** a real-browser check (DevTools network panel) is left to the owner.
+- **Epic 25:**
+  - The original symptom (two concurrent agents → timeouts) is fixed.
+  - Still open: S1 loop-delay p99 ~57–61 ms (NFR30 50 ms not met), which comes from the write work itself; Story 25.6 (bulk approval ≤ 3 s).
 
 ### File List
 
 New:
-- `packages/web/src/live/coalescing.test.tsx`
-- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.md`
-- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.json`
-- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.server-extract.jsonl`
+- `packages/web/src/live/LiveUpdatesProvider.coalescing.test.tsx` (the first version was named `coalescing.test.tsx`)
+- `scripts/perf/follower.test.ts`
+- `_bmad-output/implementation-artifacts/perf/25-4-follower/` (README plus four runs)
 
 Modified:
 - `packages/web/src/live/LiveUpdatesProvider.tsx`
 - `packages/web/src/live/live-invalidation.ts`
+- `packages/web/src/features/{person,source,artifact,place}/*-query-keys.ts` (helper parameter type)
 - `scripts/perf/scenarios.ts`
 - `scripts/perf/baseline.ts`
 - `scripts/perf/report.ts`
 - `_bmad-output/implementation-artifacts/25-4-coalesce-live-events.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml` (gitignored)
 
+Removed:
+- `_bmad-output/implementation-artifacts/perf/25-4-after-2026-12-24T00-07-29-921Z.*` (unfaithful follower model)
+
 ## Change Log
 
 - 2026-12-24: Story 25.4 implemented. The web client invalidates each query once per flush (no restarts) and throttles to ≤ 1 flush/s during bursts. Measured: page refetches during a 200-event batch 200 → 4 per query; harness follower requests 1,020 → 50. Status → review.
+- 2026-12-24: Code review: 12 patches (stale in-flight carry-over, robustness, quiet period, faithful and robust follower, evidence re-run). Measurement corrected: no person-page refetch storm in the stage-then-bulk-approve workload; the earlier request numbers are withdrawn. Status → done.

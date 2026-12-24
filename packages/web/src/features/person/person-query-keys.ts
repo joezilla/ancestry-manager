@@ -36,7 +36,8 @@ export const PERSON_QUERY_KEYS = {
  *   - changes Person frontmatter or Conclusion edits (Story 2.6),
  *   - approves or rejects a staged Person write.
  */
-export function invalidatePersonQueries(qc: QueryClient, id: string): void {
+/** Story 25.4: takes only `invalidateQueries`, so live coalescing can collect its filters. */
+export function invalidatePersonQueries(qc: Pick<QueryClient, 'invalidateQueries'>, id: string): void {
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: PERSON_QUERY_KEYS.stagedWrites(id) });

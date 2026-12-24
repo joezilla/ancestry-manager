@@ -39,7 +39,8 @@ export const SOURCE_QUERY_KEYS = {
  * Also invalidates the paginated list + recent-edits, since both surface the
  * Source's display fields.
  */
-export function invalidateSourceQueries(qc: QueryClient, id: string): void {
+/** Story 25.4: takes only `invalidateQueries`, so live coalescing can collect its filters. */
+export function invalidateSourceQueries(qc: Pick<QueryClient, 'invalidateQueries'>, id: string): void {
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.detail(id) });
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.backlinks(id) });
   void qc.invalidateQueries({ queryKey: SOURCE_QUERY_KEYS.list });
