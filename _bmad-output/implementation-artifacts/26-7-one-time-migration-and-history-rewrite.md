@@ -392,6 +392,13 @@ Claude Opus 5.5 (claude-opus-5-5)
     - rewrite 46 MB with all 9 verification checks; 0 historical binaries lost;
     - rollback by `backup:import` and by revert both verified.
 
+- **T9 real run — stage A (2026-12-24, on the owner's go; server stopped):**
+  - dry run: 1,975 distinct blobs (3.0 GB), 0 mismatches, 1 unreferenced file;
+  - run: 1,975 uploaded to R2 `jto-ancestry-main`, every one re-read and matched by sha256 (0 missing, 0 corrupt); 295 s;
+  - the repo is unchanged (tree clean);
+  - reports in `migration/` (counts only).
+  - Next: the owner switches the app to the v1.5 build, then stage B.
+
 ### File List
 
 - `packages/core/src/migrations/blob-migration.ts` (new), `blob-migration.test.ts` (new), `migrations/index.ts`
