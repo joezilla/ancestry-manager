@@ -1,6 +1,8 @@
 import { lstat, realpath, statfs } from 'node:fs/promises';
 import path from 'node:path';
-import { countEntityRelPaths } from '../canonical-store/paths.js';
+import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
+import { ENTITY_DIRECTORIES, countEntityRelPaths } from '../canonical-store/paths.js';
+import { catFileBatch } from '../staging/history.js';
 import { git } from '../git/exec.js';
 import { BackupError } from './manifest.js';
 
@@ -29,6 +31,42 @@ export async function countAtRev(repo: string, rev: string): Promise<TreeCounts>
   const staging_count = files.filter((f) => f.startsWith('staging/')).length;
   const entity_counts: Record<string, number> = countEntityRelPaths(files);
   return { entity_counts, staging_count, tracked_files: files.length };
+}
+
+/**
+ * Story 26.7 T10a — the distinct blobs the attachment records at `rev` need
+ * (`storage: blob`), read from git with one `cat-file --batch`. Records point
+ * at their file by sha256 and size only (no bucket, key or URL), which is
+ * what lets an export be restored into a different blob store.
+ * A record that can't be parsed, or whose sha256/size is unusable, is an error:
+ * a full export must not silently miss a file.
+ */
+export async function blobRefsAtRev(repo: string, rev: string): Promise<Array<{ sha256: string; size: number }>> {
+  const dir = ENTITY_DIRECTORIES.attachment;
+  const out = await git(repo, ['ls-tree', '-r', '-z', '--name-only', rev, '--', `${dir}/`]);
+  const files = out.split('\0').filter((f) => f.endsWith('.md'));
+  const contents = await catFileBatch(repo, files.map((f) => `${rev}:${f}`));
+  const bySha = new Map<string, number>();
+  files.forEach((file, i) => {
+    const obj = contents[i];
+    if (!obj) throw new BackupError('io', `cannot read ${file} at ${rev}`);
+    let fm: Record<string, unknown>;
+    try {
+      fm = parseFrontmatter(obj.content.toString('utf8')).frontmatter as unknown as Record<string, unknown>;
+    } catch (err) {
+      throw new BackupError('io', `${file} can't be parsed: ${(err as Error).message.split('\n')[0]}`);
+    }
+    if (fm['storage'] !== 'blob') return;
+    const sha = fm['sha256'];
+    const size = fm['size_bytes'];
+    if (typeof sha !== 'string' || !/^[0-9a-f]{64}$/.test(sha) || typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
+      throw new BackupError('io', `${file} is a blob record without a usable sha256 and size`);
+    }
+    const seen = bySha.get(sha);
+    if (seen !== undefined && seen !== size) throw new BackupError('io', `blob ${sha} is recorded with two sizes (${seen}, ${size})`);
+    bySha.set(sha, size);
+  });
+  return [...bySha].map(([sha256, size]) => ({ sha256, size })).sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
 }
 
 /** Uncommitted changes (tracked or untracked, not ignored). */

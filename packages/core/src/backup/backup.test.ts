@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newFrontmatterBase, initializeDataRepo, writeEntityFile } from '../canonical-store/write.js';
 import { git } from '../git/exec.js';
 import { gitInit } from '../git/commit.js';
-import { newPersonId, newSourceId, newRequestId } from '../ids/index.js';
+import { newAttachmentId, newPersonId, newSourceId, newRequestId } from '../ids/index.js';
 import { buildStagingBody, serializeStagingFile } from '../staging/serialize.js';
 import type { StagedWriteFrontmatter } from '../staging/types.js';
 import type { EntityFile } from '../types/frontmatter.js';
@@ -21,6 +21,8 @@ import {
   exportArchive,
   importArchive,
 } from './index.js';
+import { parseManifest } from './manifest.js';
+import { blobRefsAtRev } from './repo-facts.js';
 import type { BlobSink, BlobSource } from '../blobs/types.js';
 import { blobKey } from '../blobs/keys.js';
 
@@ -314,7 +316,7 @@ describe('full export and import (Story 26.8)', () => {
     await mkdir(restoredStore);
     await writeFile(path.join(restoredStore, sha256(a)), a);
     const report = await importArchive({ exportDir: out, targetDir: target, blobSink: folderBlobs(restoredStore) });
-    expect(report.blobs).toEqual({ written: 1, already_present: 1, total: 2 });
+    expect(report.blobs).toMatchObject({ written: 1, already_present: 1, total: 2, mode: 'full', skipped: 0, not_in_export: 0 });
     expect(await readFile(path.join(restoredStore, sha256(b)))).toEqual(b);
 
     // A corrupted or missing blob in the export is refused, and no target is created.
@@ -481,5 +483,152 @@ describe('full export and import (Story 26.8)', () => {
     expect(manifest.entity_counts.person).toBe(4);
     const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored') });
     expect(report.index.entities).toBe(5);
+  });
+});
+
+/** Story 26.7 T10a — an attachment record that names its file by sha256 and size only. */
+async function writeRecord(repo: string, bytes: Buffer, storage: 'blob' | 'git' = 'blob'): Promise<string> {
+  const id = newAttachmentId();
+  await writeEntityFile(repo, 'attachment', id, {
+    frontmatter: {
+      ...newFrontmatterBase({ id, type: 'attachment', schemaVersion: 2, now: NOW, by: { kind: 'human' } }),
+      kind: storage === 'blob' ? 'img' : 'text',
+      mime: storage === 'blob' ? 'image/png' : 'text/plain',
+      sha256: sha256(bytes),
+      size_bytes: bytes.length,
+      storage,
+      ...(storage === 'git' ? { local_path: 'attachments/text/t.txt' } : {}),
+      extraction_status: 'not_applicable',
+    } as unknown as EntityFile['frontmatter'],
+    body: '',
+  });
+  return id;
+}
+
+describe('export modes: data-only and full with blobs (Story 26.7 T10a)', () => {
+  let root: string;
+  let repo: string;
+  const A = Buffer.from('scan A, a portrait');
+  const B = Buffer.from('scan B, a census page — longer');
+  const T = Buffer.from('a text transcript kept in git');
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'ancestry-backup-modes-'));
+    repo = await makeRepo(root);
+    await writeRecord(repo, A);
+    await writeRecord(repo, A); // two records, one file
+    await writeRecord(repo, B);
+    await writeRecord(repo, T, 'git');
+    await commitAll(repo, 'blob records');
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function storeWith(...files: Buffer[]): Promise<string> {
+    const dir = path.join(root, `store-${files.length}-${Math.random().toString(36).slice(2)}`);
+    await mkdir(dir);
+    for (const f of files) await writeFile(path.join(dir, sha256(f)), f);
+    return dir;
+  }
+
+  it('blobRefsAtRev lists each blob the records need once, ignoring git-stored text', async () => {
+    expect(await blobRefsAtRev(repo, 'HEAD')).toEqual(
+      [{ sha256: sha256(A), size: A.length }, { sha256: sha256(B), size: B.length }].sort((x, y) => (x.sha256 < y.sha256 ? -1 : 1)),
+    );
+    // Read at the revision, not from the working tree.
+    await writeRecord(repo, Buffer.from('uncommitted'));
+    expect(await blobRefsAtRev(repo, 'HEAD')).toHaveLength(2);
+    expect(await blobRefsAtRev(repo, 'HEAD~1')).toEqual([]);
+  });
+
+  it('blobRefsAtRev refuses a blob record without a usable sha256', async () => {
+    const id = newAttachmentId();
+    await writeEntityFile(repo, 'attachment', id, {
+      frontmatter: { ...newFrontmatterBase({ id, type: 'attachment', schemaVersion: 2, now: NOW, by: { kind: 'human' } }), storage: 'blob', sha256: 'nope', size_bytes: 3 } as unknown as EntityFile['frontmatter'],
+      body: '',
+    });
+    await commitAll(repo, 'bad record');
+    await expect(blobRefsAtRev(repo, 'HEAD')).rejects.toMatchObject({ code: 'io', message: expect.stringContaining('without a usable sha256') });
+  });
+
+  it('data-only (no source): no blobs, the mode and the needed count are recorded, and import says what is missing', async () => {
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+    expect(manifest).toMatchObject({ blobs: [], blobs_mode: 'data-only', blobs_referenced: 2 });
+    expect(await readdir(path.join(out, 'blobs'))).toEqual([]);
+    const notes: string[] = [];
+    const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored'), onProgress: (m) => notes.push(m) });
+    expect(report.blobs).toEqual({ written: 0, already_present: 0, total: 0, mode: 'data-only', skipped: 0, not_in_export: 2 });
+    expect(notes.some((n) => n.includes('2 file(s) the records need are not in it'))).toBe(true);
+  });
+
+  it('full: every listed blob is copied, and the export restores into a different, empty store', async () => {
+    const extra = Buffer.from('an upload no record names yet (e.g. an open proposal)');
+    const source = await storeWith(A, B, extra);
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out, blobSource: folderBlobs(source) });
+    expect(manifest).toMatchObject({ blobs_mode: 'full', blobs_referenced: 2 });
+    expect(manifest.blobs).toHaveLength(3);
+
+    // A new system: an empty store of its own, never the source.
+    const fresh = path.join(root, 'fresh-store');
+    const target = path.join(root, 'restored');
+    const report = await importArchive({ exportDir: out, targetDir: target, blobSink: folderBlobs(fresh) });
+    expect(report.ok).toBe(true);
+    expect(report.blobs).toEqual({ written: 3, already_present: 0, total: 3, mode: 'full', skipped: 0, not_in_export: 0 });
+    // Every file the restored records name is in the new store, byte for byte.
+    for (const ref of await blobRefsAtRev(target, 'HEAD')) {
+      const bytes = await readFile(path.join(fresh, ref.sha256));
+      expect(sha256(bytes)).toBe(ref.sha256);
+      expect(bytes.length).toBe(ref.size);
+    }
+    // The records hold no store location: nothing to rewrite on a new system.
+    const records = await git(target, ['grep', '-l', '-i', '-E', 'r2\\.|s3|bucket|https?://', '--', 'attachment-records']).catch(() => '');
+    expect(records).toBe('');
+  });
+
+  it('full: a file a record needs that is missing from the store (or has another size) refuses the export', async () => {
+    const out = path.join(root, 'export');
+    const err = await exportArchive({ repoRoot: repo, outDir: out, blobSource: folderBlobs(await storeWith(A)) }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'blobs_incomplete', message: expect.stringContaining('1 of the 2 blob(s)') });
+    expect((err as Error).message).toContain(sha256(B));
+    await expect(stat(out)).rejects.toThrow();
+    await expect(stat(`${out}.partial`)).rejects.toThrow();
+
+    const wrongSize: BlobSource = {
+      async *list() {
+        yield { sha256: sha256(A), size: A.length };
+        yield { sha256: sha256(B), size: B.length + 1 };
+      },
+      open: async () => Readable.from([A]),
+    };
+    await expect(exportArchive({ repoRoot: repo, outDir: out, blobSource: wrongSize })).rejects.toMatchObject({ code: 'blobs_incomplete' });
+  });
+
+  it('import with skipBlobs restores git only from a full export, verifying but not writing the blobs', async () => {
+    const out = path.join(root, 'export');
+    await exportArchive({ repoRoot: repo, outDir: out, blobSource: folderBlobs(await storeWith(A, B)) });
+    const sink = path.join(root, 'untouched-store');
+    const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored'), skipBlobs: true });
+    expect(report.blobs).toMatchObject({ written: 0, skipped: 2, total: 2, mode: 'full' });
+    await expect(stat(sink)).rejects.toThrow();
+    // A damaged blob is still refused with skipBlobs.
+    await writeFile(path.join(out, blobKey(sha256(A))), Buffer.from('tampered'));
+    await expect(importArchive({ exportDir: out, targetDir: path.join(root, 'restored-2'), skipBlobs: true })).rejects.toMatchObject({ code: 'checksum' });
+  });
+
+  it('the manifest refuses a bad blobs_mode, a data-only export that lists blobs, and a bad count; old manifests still parse', async () => {
+    const out = path.join(root, 'export');
+    const { manifest } = await exportArchive({ repoRoot: repo, outDir: out });
+    const raw = JSON.parse(JSON.stringify(manifest)) as Record<string, unknown>;
+    expect(() => parseManifest({ ...raw, blobs_mode: 'some' })).toThrow(/blobs_mode/);
+    expect(() => parseManifest({ ...raw, blobs: [{ sha256: sha256(A), size: A.length }] })).toThrow(/data-only export lists blobs/);
+    expect(() => parseManifest({ ...raw, blobs_referenced: -1 })).toThrow(/blobs_referenced/);
+    const { blobs_mode: _m, blobs_referenced: _r, ...old } = raw;
+    expect(parseManifest(old).blobs_mode).toBeUndefined();
+    const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored') });
+    expect(report.blobs.mode).toBe('data-only');
   });
 });

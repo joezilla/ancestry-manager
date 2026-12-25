@@ -252,7 +252,7 @@ export function blobStoreConformance(target: ConformanceTarget): void {
         const { manifest } = await exportArchive({ repoRoot: repo, outDir: out, blobSource: src.store });
         expect(manifest.blobs).toHaveLength(3);
         const report = await importArchive({ exportDir: out, targetDir: path.join(root, 'restored'), blobSink: dst.store });
-        expect(report.blobs).toEqual({ written: 3, already_present: 0, total: 3 });
+        expect(report.blobs).toEqual({ written: 3, already_present: 0, total: 3, mode: 'full', skipped: 0, not_in_export: 0 });
         for (const b of blobs) expect((await readAll(await dst.store.get(sha(b)))).equals(b)).toBe(true);
       } finally {
         await rm(root, { recursive: true, force: true });

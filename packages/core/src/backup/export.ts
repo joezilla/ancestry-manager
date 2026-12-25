@@ -19,6 +19,7 @@ import {
 } from './manifest.js';
 import {
   assertFreeSpace,
+  blobRefsAtRev,
   bundleHeads,
   countAtRev,
   dirtyPaths,
@@ -31,8 +32,16 @@ import {
 
 /**
  * Story 26.8 — full export of a data repo: a git bundle of every local
- * branch and tag (plus HEAD), the blob-store blobs (none until Epic 26 moves
- * binaries out of git), and a manifest with checksums and entity counts.
+ * branch and tag (plus HEAD), the blob-store blobs, and a manifest with
+ * checksums and entity counts.
+ *
+ * Story 26.7 T10a — two modes:
+ * - with a `blobSource` (**full**): every blob the source lists is copied and
+ *   verified, and every blob an attachment record at HEAD needs must be among
+ *   them (else `blobs_incomplete`), so the export restores into an empty blob
+ *   store on a new system;
+ * - without one (**data-only**): git only; the manifest records how many blobs
+ *   the records need (`blobs_referenced`) so an import can say what is missing.
  *
  * Reads committed git state only, so it is safe while the server runs and
  * never changes the repo. Writes into an exclusively created
@@ -46,6 +55,7 @@ export interface ExportOptions {
   outDir: string;
   /** Export even with uncommitted changes (they are not included). */
   allowDirty?: boolean;
+  /** Given: a full export (every listed blob is copied). Omitted: data-only. */
   blobSource?: BlobSource;
   onProgress?: (message: string) => void;
   /** Test injection. */
@@ -210,10 +220,25 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
     const headSha = 'ref' in head ? head.sha : head.detached;
     const objectFormat = (await git(repo, ['rev-parse', '--show-object-format'])) === 'sha256' ? 'sha256' : 'sha1';
 
+    // What the records at the bundle's HEAD need; a full export must hold all of it.
+    const referenced = await blobRefsAtRev(repo, headSha);
+    if (opts.blobSource) {
+      const missing = referenced.filter((r) => bySha.get(r.sha256) !== r.size);
+      if (missing.length > 0) {
+        const shown = missing.slice(0, 5).map((m) => `  ${m.sha256} (${m.size} bytes)`).join('\n');
+        throw new BackupError(
+          'blobs_incomplete',
+          `${missing.length} of the ${referenced.length} blob(s) the attachment records need are not in the blob store (or have another size); ` +
+            `the export would be incomplete. Check with blobs:audit, or re-run if the app uploaded files meanwhile:\n${shown}`,
+        );
+      }
+    }
+
     // 2. Blobs, verified while copying (the stream fails before it ends on a mismatch).
     t = performance.now();
     if (opts.blobSource && blobs.length > 0) {
-      say(`copying ${blobs.length} blobs…`);
+      say(`copying ${blobs.length} blobs (${(blobBytes / 1e9).toFixed(2)} GB), each checked against its sha256…`);
+      let done = 0;
       for (const b of blobs) {
         const dest = path.join(partial, exportBlobPath(b.sha256));
         await mkdir(path.dirname(dest), { recursive: true });
@@ -224,6 +249,8 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
           throw err;
         }
         await fsyncPath(dest);
+        done += 1;
+        if (done % 100 === 0 && done < blobs.length) say(`  ${done} of ${blobs.length} blobs copied`);
       }
     }
     const blobsMs = performance.now() - t;
@@ -249,6 +276,8 @@ export async function exportArchive(opts: ExportOptions): Promise<ExportResult> 
       refs: heads.refs,
       bundle: { file: BUNDLE_FILE, sha256: bundleSum.sha256, size: bundleSum.size },
       blobs,
+      blobs_mode: opts.blobSource ? 'full' : 'data-only',
+      blobs_referenced: referenced.length,
       ...counts,
       remotes,
       ...(dirty.length > 0 ? { dirty_at_export: { count: dirty.length } } : {}),

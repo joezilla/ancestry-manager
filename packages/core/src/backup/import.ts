@@ -37,12 +37,20 @@ import {
  *      and throws a `RestoreVerificationError` carrying the report.
  *   4. Only then write blobs to the blob store, each verified while it
  *      streams, so a failed restore never changes the store.
+ *
+ * Story 26.7 T10a — records name their files by sha256 and size only, so the
+ * sink can be any blob store (the new system's R2 bucket, another bucket, a
+ * local folder). `skipBlobs` restores git only (the blobs are still checked
+ * in step 1). A data-only export reports how many files the records need that
+ * it does not hold (`blobs.not_in_export`).
  */
 
 export interface ImportOptions {
   exportDir: string;
   targetDir: string;
   blobSink?: BlobSink;
+  /** Restore git only: the export's blobs are verified but not written anywhere. */
+  skipBlobs?: boolean;
   /** Allow a target inside an existing git work tree (e.g. a home folder kept in git). */
   allowInsideWorkTree?: boolean;
   onProgress?: (message: string) => void;
@@ -60,7 +68,17 @@ export interface ImportReport {
   staging: { expected: number; found: number };
   tracked_files: { expected: number; found: number };
   index: { entities: number; errors: number; staging_rows: number; staging_skipped: number; warnings?: Array<{ file: string; warning: string }> };
-  blobs: { written: number; already_present: number; total: number };
+  blobs: {
+    written: number;
+    already_present: number;
+    total: number;
+    /** `full`, `data-only`, or `unknown` for exports made before Story 26.7 T10a. */
+    mode: 'full' | 'data-only' | 'unknown';
+    /** Blobs in the export that were verified but not written (`skipBlobs`). */
+    skipped: number;
+    /** Files the records need that a data-only export does not hold. */
+    not_in_export: number;
+  };
   fsck: 'ok' | 'failed' | 'not_run';
   remotes_to_readd: string[];
   timings_ms: { verify: number; restore: number; prove: number; blobs: number; total: number };
@@ -186,8 +204,11 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     const tree = await enclosingWorkTree(target);
     if (tree) throw new BackupError('usage', `${target} is inside the git repository ${tree}; restore to a folder outside any repository`);
   }
-  if (manifest.blobs.length > 0 && !opts.blobSink) {
-    throw new BackupError('no_blob_sink', `the export holds ${manifest.blobs.length} blob(s) but no blob store is configured to receive them`);
+  if (manifest.blobs.length > 0 && !opts.blobSink && !opts.skipBlobs) {
+    throw new BackupError(
+      'no_blob_sink',
+      `the export holds ${manifest.blobs.length} blob(s) but no blob store is configured to receive them; configure this system's blob store, or skip the blobs`,
+    );
   }
   // History + checked-out files + index: about 2.3× the bundle (6.6 GiB for a 2.99 GB bundle in the 26.8 rehearsal).
   await assertFreeSpace(path.dirname(target), Math.ceil(2.3 * manifest.bundle.size));
@@ -256,7 +277,14 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     staging: { expected: manifest.staging_count, found: 0 },
     tracked_files: { expected: manifest.tracked_files, found: 0 },
     index: { entities: 0, errors: 0, staging_rows: 0, staging_skipped: 0 },
-    blobs: { written: 0, already_present: 0, total: manifest.blobs.length },
+    blobs: {
+      written: 0,
+      already_present: 0,
+      total: manifest.blobs.length,
+      mode: manifest.blobs_mode ?? 'unknown',
+      skipped: 0,
+      not_in_export: manifest.blobs_mode === 'data-only' ? (manifest.blobs_referenced ?? 0) : 0,
+    },
     fsck: 'not_run',
     remotes_to_readd: manifest.remotes,
     timings_ms: { verify: Math.round(verifyMs), restore: Math.round(restoreMs), prove: 0, blobs: 0, total: 0 },
@@ -343,7 +371,9 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
 
   // 4. Blobs, only after the restore is proven; each verified while it streams.
   t = performance.now();
-  if (opts.blobSink && manifest.blobs.length > 0) {
+  if (opts.skipBlobs) {
+    report.blobs.skipped = manifest.blobs.length;
+  } else if (opts.blobSink && manifest.blobs.length > 0) {
     say(`writing ${manifest.blobs.length} blobs to the blob store…`);
     for (const b of manifest.blobs) {
       try {
@@ -373,6 +403,9 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
   }
   report.timings_ms.blobs = Math.round(performance.now() - t);
 
+  if (report.blobs.not_in_export > 0) {
+    say(`note: a data-only export — ${report.blobs.not_in_export} file(s) the records need are not in it; they must already be in this system's blob store`);
+  }
   await unlink(path.join(target, IMPORT_MARKER));
   report.ok = true;
   report.timings_ms.total = Math.round(performance.now() - t0);

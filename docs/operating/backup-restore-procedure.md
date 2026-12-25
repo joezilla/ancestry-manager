@@ -5,8 +5,15 @@ Story 26.8 adds a full export and a verified import. Epic 10 builds on them: 10.
 ## Export
 
 ```sh
-pnpm backup:export --repo ~/src/<data repo> --out /Volumes/Backup/ancestry-export-2026-12-23
+# full backup: git and every file in the blob store
+pnpm backup:export --repo ~/src/<data repo> --out /Volumes/Backup/ancestry-export-2026-12-25 --with-blobs
+# data only: git, without the blob-store files
+pnpm backup:export --repo ~/src/<data repo> --out /Volumes/Backup/ancestry-data-2026-12-25
 ```
+
+- **Two modes (Story 26.7 T10a):**
+  - **Full** (`--with-blobs`): downloads every file from the configured blob store (the same settings the app uses; load `.env` first) and checks each one against its sha256 as it arrives. Before copying, it checks that every file an attachment record needs is in the store with the right size; if one isn't, the export refuses instead of being quietly incomplete. Plan disk space and time for the whole store.
+  - **Data only** (default): the git repo only. It prints how many files the records need that it left out.
 
 - **Safe while the server is running.** The export reads only committed git state and never changes the repo.
 - **Uncommitted changes stop it**, for example while an AI batch is still writing. Wait for the batch to finish, or pass `--allow-dirty`; uncommitted changes are never exported, and the manifest records how many there were.
@@ -24,8 +31,8 @@ pnpm backup:export --repo ~/src/<data repo> --out /Volumes/Backup/ancestry-expor
 | Item | Contents |
 |---|---|
 | `repo.bundle` | all local branches, all tags and HEAD, with their full history. This includes today's binaries under `attachments/`. |
-| `blobs/<aa>/<bb>/<sha256>` | blob-store files (Epic 26); empty while binaries still live in git |
-| `manifest.json` | format version, git object format, the refs, a sha256 for the bundle and each blob, and file counts per entity type. It is written last, so its presence marks a finished export. |
+| `blobs/<aa>/<bb>/<sha256>` | the blob-store files, in a full export; empty in a data-only one |
+| `manifest.json` | format version, git object format, the refs, a sha256 for the bundle and each blob, the mode (`blobs_mode`: `full` or `data-only`), how many files the records need (`blobs_referenced`), and file counts per entity type. It is written last, so its presence marks a finished export. |
 
 An export does not check itself; the **import** verifies everything before restoring.
 
@@ -41,8 +48,13 @@ An export does not check itself; the **import** verifies everything before resto
 ## Import (restore)
 
 ```sh
-pnpm backup:import --from /Volumes/Backup/ancestry-export-2026-12-23 --to ~/src/restored-data
+pnpm backup:import --from /Volumes/Backup/ancestry-export-2026-12-25 --to ~/src/restored-data [--skip-blobs]
 ```
+
+- **Files go into the blob store configured where you import** (environment or `[blob_store]`). Attachment records name their file only by sha256 and size, never by bucket, key or URL, so a full export restores into any store: a new R2 bucket, another S3 bucket, or a local folder. Files the store already has are skipped.
+- **No blob store configured:** an export with files is refused, unless you pass `--skip-blobs` to restore git only (the files are still checked).
+- **A data-only export** restores git only; the report's `blobs.not_in_export` says how many files the records need that weren't in it. They must already be in the configured store.
+- The import builds the index in the restored folder: point `ANCESTRY_DATA_REPO_ROOT` at it and start the app.
 
 1. **Before anything is written,** the import checks:
    - the sha256 of the bundle and of every blob;

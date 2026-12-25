@@ -2,7 +2,7 @@
 
 A personal-first ancestry and artifact archive that you own. Your family tree, sources, documents and photos live as plain-text files in your own git repository. Your attachments (scans, photos, PDFs, audio) live in your own blob store (Cloudflare R2, any S3 bucket, or a local folder). A web app lets you browse and edit everything. An **MCP server** lets an AI peer, such as Claude, research alongside you: it reads the tree, proposes changes, and cites its sources the same way you do.
 
-> **Status:** v1.5 (platform) in development on the `dev` branch; `main` is fast-forwarded after each finished story. The archive has been migrated to the blob store and the bucketed layout (Story 26.7); the history rewrite follows a one-week trial.
+> **Status:** v1.5 (platform) in development on the `dev` branch; `main` is fast-forwarded after each finished story.
 
 ## Principles
 
@@ -72,7 +72,7 @@ pnpm dev        # server with auto-reload + web app rebuilt on change; open http
 pnpm start      # the built server (after pnpm build)
 ```
 
-Only one server may run per data repo (it holds `.ancestry-manager-state/server.lock`). A new clone or restore of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start.
+Only one server may run per data repo (it holds `.ancestry-manager-state/server.lock`). A fresh `git clone` of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start (`backup:import` builds it for you).
 
 ### Connect an AI peer (MCP)
 
@@ -92,23 +92,34 @@ Run them from the app folder with your settings loaded (`set -a; . ./.env; set +
 
 ### Backup and restore
 
-**`pnpm backup:export --repo <data repo> --out <new folder> [--allow-dirty]`**
-Writes a self-verifying export: `repo.bundle` (every local branch and tag with full history), `blobs/` (blob-store files) and `manifest.json` (checksums and counts, written last).
+An export is a folder you can keep anywhere (an external disk, another machine). It comes in two modes:
+
+| Mode | Command | Holds | Use it for |
+|---|---|---|---|
+| **data only** (default) | `backup:export` | the git repo: every entity, proposal and commit, with full history | quick, small snapshots; your files stay in the blob store |
+| **full** | `backup:export --with-blobs` | the git repo **and every file in the blob store** | a complete backup that restores on a new system, with no dependence on your current bucket |
+
+**`pnpm backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]`**
+- Writes `repo.bundle` (every local branch and tag with full history), `blobs/<aa>/<bb>/<sha256>` (the files, full mode only) and `manifest.json` (checksums, counts and the mode, written last).
+- `--with-blobs` downloads every file from the configured blob store and checks each one against its sha256 as it arrives. If a file an attachment record needs is missing from the store, or has the wrong size, the export refuses: a full export is never quietly incomplete. Plan disk space for the whole store (about 3 GB for a typical archive).
+- Without `--with-blobs`, it tells you how many files the records need that it left out.
 - Safe while the app runs; reads only committed state and never changes the repo.
 - Uncommitted changes stop it; `--allow-dirty` exports anyway (without them).
 - `--out` must be new or empty, and outside the data repo. It writes into `<out>.partial` and renames it when done.
 
-> ⚠️ **Today the export does not yet copy the files in the blob store** (`blobs/` stays empty), so it holds git only. Since the migration, your attachments live in R2 (and, until the history rewrite, in git history), so an export is **not yet a full backup of the binaries**. This is being fixed as Story 26.7 task T10a, before the history rewrite.
+**`pnpm backup:import --from <export folder> --to <new folder> [--skip-blobs] [--allow-inside-repo]`**
+- Restores an export into a new folder and proves it: checksums of the bundle and every file, refs, a full index build, `git fsck`, and counts against the manifest. A damaged export is refused before anything is written.
+- **Files go into the blob store configured for the system you import on.** Attachment records name their file only by sha256 and size (no bucket, key or URL), so a full export restores into any store: a new R2 bucket, another S3 bucket, or a local folder (`ANCESTRY_BLOB_DRIVER=local`). Files the store already has are skipped.
+- `--skip-blobs` restores the git repo only (the files are still checked).
+- A data-only export restores the git repo; the import reports how many files the records need that it didn't contain (they must already be in the store).
+- It refuses a target that overlaps a configured data repo, or (unless `--allow-inside-repo`) one inside another git work tree.
 
-**`pnpm backup:import --from <export folder> --to <new folder> [--allow-inside-repo]`**
-Restores an export into a new folder and proves it: checksums of the bundle and every blob, refs, a full index build, `git fsck`, and counts against the manifest. A damaged export is refused before anything is written. It refuses a target that overlaps a configured data repo, or (unless `--allow-inside-repo`) one inside another git work tree.
-
-Full procedure: [docs/operating/backup-restore-procedure.md](docs/operating/backup-restore-procedure.md).
+Moving to a new system: set up the app and its blob store there, run `backup:import` from a full export (it builds the index too), point `ANCESTRY_DATA_REPO_ROOT` at the new folder, and start the app. Full procedure: [docs/operating/backup-restore-procedure.md](docs/operating/backup-restore-procedure.md).
 
 ### Index and staging
 
 **`pnpm index:rebuild --repo <data repo>`**
-Rebuilds the local SQLite index from the files: entities, open proposals, and decided proposals from git history. Run it after cloning or restoring a data repo. Prints counts only.
+Rebuilds the local SQLite index from the files: entities, open proposals, and decided proposals from git history. Run it after cloning a data repo, or whenever the index seems out of step with the files. Prints counts only.
 
 **`pnpm staging:archive --repo <data repo> [--dry-run]`**
 Moves every decided proposal out of `staging/` in one commit. Their content stays in git history, and the index recovers them from there.
@@ -123,30 +134,6 @@ Read-only comparison of the blob store with the attachment records: missing, unr
 
 **`pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> [--grace-days N] [--delete --yes]`**
 Lists unreferenced blobs older than the grace period (default 7 days). With `--delete --yes` (app stopped) it deletes them and commits a report. It refuses unless the repo is level with its upstream, and re-checks each blob before deleting it.
-
-### One-time migration (Story 26.7)
-
-Step by step, with what each check means: [docs/operating/migration-26-7.md](docs/operating/migration-26-7.md).
-
-**`pnpm migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>]`**
-- **A:** upload every binary to the blob store and read each one back (the repo is not changed);
-- **B:** switch attachment records to the blob store and remove the binaries from git (one commit);
-- **C:** move entity files into hash buckets (one commit, renames only);
-- **D:** archive decided proposals (one commit).
-
-`--dry-run` shows what a stage would do. B and D need `--export <dir>`: a `backup:export` of the repo as it is now, at most 24 hours old, whose restore is rehearsed first. A finished stage only re-runs its checks. Reports (counts only) go to `_bmad-output/implementation-artifacts/migration/` (set `ANCESTRY_MIGRATION_REPORTS` to another folder, or `off`); ids and paths stay in the data repo's local `.ancestry-manager-state/migration/`.
-
-**`pnpm migrate:blobs undo-interrupted --repo <data repo>`**
-After a stage was interrupted (Ctrl-C, crash, sleep): puts the repo back as it was before the stage if its commit hadn't landed, and touches nothing if it had.
-
-**`pnpm migrate:verify-rewrite --old <old repo> --new <rewritten repo> [--branch <name>] [--max-mb 150]`**
-Proves a history rewrite kept everything but the binaries. It checks:
-- refs, the live tree, and commit counts and messages;
-- trees across history;
-- that every historical binary is in the new repo or the blob store;
-- `git fsck`, the repo size, and the index counts of a fresh clone.
-
-Exit code 1 if any check fails.
 
 ### Development and acceptance
 

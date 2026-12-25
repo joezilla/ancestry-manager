@@ -23,8 +23,16 @@ export interface ExportManifest {
   /** Every ref in the bundle (local branches and tags) → object SHA. */
   refs: Record<string, string>;
   bundle: { file: string; sha256: string; size: number };
-  /** Blob-store blobs (Epic 26), sorted by sha256. Empty while binaries live in git. */
+  /** Blob-store blobs (Epic 26), sorted by sha256. Empty in a data-only export. */
   blobs: Array<{ sha256: string; size: number }>;
+  /**
+   * Story 26.7 T10a — `full`: every blob in the store was copied (and every blob
+   * an attachment record at HEAD needs is among them); `data-only`: git only.
+   * Missing in exports made before T10a (they held git only).
+   */
+  blobs_mode?: 'full' | 'data-only';
+  /** Distinct blobs the attachment records at HEAD need (`storage: blob`). Missing before T10a. */
+  blobs_referenced?: number;
   /** Entity files per type at HEAD, by the counting rule `rebuildIndex` uses (flat and Story 26.6 bucket folders; each id once). */
   entity_counts: Record<string, number>;
   /** Files under `staging/` at HEAD. */
@@ -54,6 +62,7 @@ export class BackupError extends Error {
       | 'bundle_invalid'
       | 'target_not_empty'
       | 'no_blob_sink'
+      | 'blobs_incomplete'
       | 'refs_mismatch'
       | 'verification_failed'
       | 'io'
@@ -118,6 +127,9 @@ export function parseManifest(raw: unknown): ExportManifest {
   for (const b of raw.blobs) {
     if (!isRecord(b) || typeof b.sha256 !== 'string' || !SHA256.test(b.sha256) || !isCount(b.size)) bad('bad blob entry');
   }
+  if (raw.blobs_mode !== undefined && raw.blobs_mode !== 'full' && raw.blobs_mode !== 'data-only') bad('blobs_mode must be full or data-only');
+  if (raw.blobs_mode === 'data-only' && raw.blobs.length > 0) bad('a data-only export lists blobs');
+  if (raw.blobs_referenced !== undefined && !isCount(raw.blobs_referenced)) bad('blobs_referenced invalid');
   if (!isRecord(raw.entity_counts)) return bad('entity_counts missing');
   for (const [k, v] of Object.entries(raw.entity_counts)) if (!isCount(v)) bad(`entity_counts.${k} invalid`);
   if (!isCount(raw.staging_count) || !isCount(raw.tracked_files)) return bad('staging_count / tracked_files invalid');

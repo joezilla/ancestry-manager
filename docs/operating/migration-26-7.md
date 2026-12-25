@@ -107,12 +107,10 @@ pnpm migrate:blobs D --repo $DATA --export ~/backups/pre-stage-D
 
 ## The history rewrite (after the trial)
 
-> **Not yet:** today's `backup:export` copies git only, not the files in R2 (found during stage D). It is fixed before the rewrite (Story 26.7 T10a); until then, step 2's export is not a full backup.
-
 Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the result goes into a new folder and a new GitHub repo.
 
 1. **Install the tool** (once): `brew install git-filter-repo`.
-2. **Freeze and back up:** stop the app; `pnpm backup:export --repo $DATA --out ~/backups/pre-rewrite`, then rehearse it: `pnpm backup:import --from ~/backups/pre-rewrite --to /tmp/rehearsal` must pass. Delete `/tmp/rehearsal` afterwards.
+2. **Freeze and back up:** stop the app; `pnpm backup:export --repo $DATA --out ~/backups/pre-rewrite --with-blobs` (a full export: git and every R2 file), then rehearse it: `pnpm backup:import --from ~/backups/pre-rewrite --to /tmp/rehearsal --skip-blobs` must pass (the files are checked; R2 already has them). Delete `/tmp/rehearsal` afterwards.
 3. **Mirror** (first make sure nothing exists only on GitHub):
    ```sh
    git -C $DATA fetch origin          # this only checks nothing is missing locally
@@ -160,4 +158,4 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
 
 - **Before the rewrite:** each stage is one commit. Undo them newest first: `git -C $DATA revert <D commit>`, then C, then B, followed by `pnpm index:rebuild --repo $DATA`. Undoing B brings back the v1 records and the binaries, which are still in history. Stage A changed nothing in the repo; its uploads are harmless (`blobs:gc` can remove them).
 - **After the rewrite:** `$DATA` and the old GitHub repo are untouched; point the app back at `$DATA`.
-- **From an export:** `pnpm backup:import --from ~/backups/pre-rewrite --to <new folder>` restores the exact pre-rewrite state (git and blobs), verified.
+- **From an export:** `pnpm backup:import --from ~/backups/pre-rewrite --to <new folder>` restores the exact pre-rewrite state (git, and the files into the configured blob store), verified.

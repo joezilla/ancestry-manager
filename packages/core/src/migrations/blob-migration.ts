@@ -310,7 +310,7 @@ export async function checkFreshExport(
     opts.onProgress?.('rehearsing the restore of the export…');
     let report;
     try {
-      report = await importArchive({ exportDir, targetDir: path.join(scratch, 'restored'), ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) });
+      report = await importArchive({ exportDir, targetDir: path.join(scratch, 'restored'), skipBlobs: true, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) });
     } catch (err) {
       throw new MigrationRefusedError(stage, `the export's restore rehearsal failed: ${(err as Error).message.split('\n')[0]}`);
     }

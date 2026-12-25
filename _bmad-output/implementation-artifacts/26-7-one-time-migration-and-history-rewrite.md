@@ -201,7 +201,7 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
 - [x] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
 - [x] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
 - [ ] **T10 Trial** (AC9): record the dates, fix what comes up.
-- [ ] **T10a Backup includes the blob store** (found in T9, before T11): `backup:export` never passes a `blobSource`, so since stage B an export holds git only, none of the R2 blobs; `backup:import` must restore them too. Wire both to the configured store (with tests and a rehearsal) before the pre-rewrite export.
+- [x] **T10a Backup includes the blob store** (found in T9, before T11): `backup:export` never passes a `blobSource`, so since stage B an export holds git only, none of the R2 blobs; `backup:import` must restore them too. Wire both to the configured store (with tests and a rehearsal) before the pre-rewrite export.
 - [ ] **T11 Rewrite and hand-over** (AC10): on the owner's go after the trial, and after T10a.
 - [ ] **T12 Docs** (AC12), the final story notes, then done.
 
@@ -413,6 +413,12 @@ Claude Opus 5.5 (claude-opus-5-5)
   - dry run (12 s), then run (49 s): 36,492 decided proposals archived, 1 open kept, 0 unreadable; exit ok — rows identical, staging count 1 = open rows 1; one commit on the data repo; tree clean.
   - **Found:** the export holds 0 blobs since B (`backup:export` never wires the blob store). No risk for D (it touches no attachment; every binary is in R2, re-read, and still in git history). Must be fixed before T11: T10a.
   - T9 done. Next: the one-week trial (T10), T10a, then the rewrite (T11).
+- **T10a done (2026-12-25, owner's request: two modes):**
+  - `backup:export` is data-only by default; `--with-blobs` downloads every file in the configured store (opened directly, no cache), checks each by sha256, and refuses (`blobs_incomplete`) if a file a `storage: blob` record at the bundle's HEAD needs is missing or has another size.
+  - Manifest: `blobs_mode` (`full` | `data-only`) and `blobs_referenced` (optional; older exports still parse). New `blobRefsAtRev` reads the records from git at the bundle HEAD.
+  - `backup:import` writes the files into the store configured where it runs (records hold only sha256 + size, so any store works); `--skip-blobs` restores git only (files still checked); a data-only import reports `blobs.not_in_export`. Stage B/D's export rehearsal uses `skipBlobs`.
+  - Tests: 7 core + 2 CLI (full export restored into a different, empty local store); 8 of 8 mutations caught; full suite green.
+  - README rewritten for the modes; migration section dropped from the README (owner: single user, no other repos to migrate). Backup guide and runbook updated (pre-rewrite export uses `--with-blobs`).
 
 ### File List
 
