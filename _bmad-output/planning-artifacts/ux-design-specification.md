@@ -56,7 +56,7 @@ The magic moment the UX must deliver: **all the user's scattered ancestry resear
 2. **AI-peer writes have to feel like collaboration, not contamination.** Hundreds of AI-staged writes can arrive at once (Journey 1D, ~700-item batches). The Review Queue must triage with filter + spot-check + bulk-accept in ~90 minutes, not 10 hours (FR45–53, NFR7).
 3. **Capture must beat classification.** A 84-photo trip dump must land *before* the user names anything (FR18, FR25). The Inbox is the single most important capture surface and must be the lowest-friction surface in the product.
 4. **No interruption stream.** FR70 forbids hint-farming. The Rootline UI Kit's reference "matches" / "discover" pattern is therefore *out of scope*; the Review Queue replaces it as the only place AI proposals surface.
-5. **Personal-first.** Through v1.0: single-user, localhost, no login chrome. From v1.5 (ADR-P4): login chrome appears **only when auth mode is on**; local no-auth mode looks and behaves exactly as before, with no user menu, no login and no extra clicks. Every entity page stays share-link-ready (semantic landmarks, no mouse-only interactions), and redacted people render as a `<LivingPlaceholder>`.
+5. **Personal-first.** Through v1.0: single-user, localhost, no login chrome. From v1.5 (ADR-P4): login chrome appears **only when auth mode is on**; local no-auth mode looks and behaves exactly as before, with no user menu, no login and no extra clicks. Everyone with an account sees everything; roles only remove edit controls (a viewer sees no edit, approve or upload actions). Every entity page stays share-link-ready (semantic landmarks, no mouse-only interactions); in the share view, living people render as a `<LivingPlaceholder>`.
 6. **MUI + Rootline reconciliation.** Architecture mandates `@mui/material@^9.0.0` (React 19) for component primitives; Rootline ships as raw CSS tokens. The UX bridges this with a `rootlineTheme = createTheme(...)` that maps Rootline tokens to MUI palette / typography / shape / component overrides — MUI components, Rootline appearance.
 
 ### 1.4 Design Opportunities
@@ -561,12 +561,12 @@ Information architecture (full route map):
 /settings/users         <UsersTable>: add, change role, disable, reset password, unlock (owner)
 /settings/tokens        <TokenManager>: own tokens with name, scopes, expiry; shown once on creation (all users)
 /shares                 Share-link manager: list, create (<ShareLinkDialog>), revoke (owner)
-/s/:token               Share-link view: read-only, scoped, living people as placeholders; plain page when expired
+/s/:token               Share-link view: read-only, scoped, living people as placeholders; plain page when expired (account holders see everyone)
 ```
 
 **v1.5 identity components:**
 - `<UserMenu>`: header, right side, **only in auth mode**: display name, role, tokens, log out, log out everywhere.
-- `<LivingPlaceholder>`: a redacted person, shown as "Living" in muted text with no dates, photo, facts or links to evidence. Relations stay so the tree keeps its shape. Tree node, person-page header and relation-list variants.
+- `<LivingPlaceholder>`: in the share view only, a living person shown as "Living" in muted text with no dates, photo, facts or links to evidence. Relations stay so the tree keeps its shape. Tree node, person-page header and relation-list variants.
 - `<ShareLinkDialog>`: scope (this person / this branch with ancestor and descendant generation steppers / a saved view), label, expiry (required, default 30 days), and a copy-link field after creation.
 - A plain "You don't have access to this" state for 403, and the login screen for 401.
 

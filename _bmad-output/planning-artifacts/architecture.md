@@ -1139,7 +1139,7 @@ All four answers are the recommendations, so the ADR text above stands unchanged
   - `/mcp` (mounted with the MCP settings);
   - the SPA fallback `*`;
   - 52 MCP tools, of which 28 are write operations from the operation registry (`server/src/operations/`), shared by HTTP and MCP under the same name.
-- **Visibility (FR68)** is a required field (`private | family_only | public`, schema default `private`), indexed but never enforced. **All 14,139 records in the real archive are `private`** (read-only count, 2026-12-25), so enforcing it literally would show a viewer nothing.
+- **Visibility (FR68)** is a required field (`private | family_only | public`, schema default `private`), indexed but never enforced. **All 14,139 records in the real archive are `private`** (read-only count, 2026-12-25). Under this ADR it stays unenforced (see 7).
 - **Living people.** Person records have an optional `living: boolean`. The tree already guesses "plausibly alive": no death fact, `living !== false`, born within 100 years. A read-only count of the real archive on 2026-12-25, with cut-off year 1926:
 
   | People (2,295 in total) | Count |
@@ -1187,12 +1187,11 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 
    | Capability | owner | editor | viewer | token | share link |
    |---|---|---|---|---|---|
-   | read non-living content (`family_only`/`public`) | ✓ | ✓ | ✓ | ✓ (read) | ✓ within its scope |
-   | read `private` content | ✓ | ✓ | – | as user | – |
-   | read living people (unredacted) | ✓ | ✓ | – | as user | – |
+   | read everything (all people incl. living, every visibility class) | ✓ | ✓ | ✓ | ✓ (read) | – |
+   | read within a share scope, living people redacted | ✓ | ✓ | ✓ | – | ✓ |
    | propose a write (staging) | ✓ | ✓ | – | write scope | – |
    | approve / reject (incl. bulk) | ✓ | ✓ | – | approve scope | – |
-   | review queue, staged writes, batches, quality, todos | ✓ | ✓ | – | as user | – |
+   | see the review queue, staged writes, batches, quality, todos (read-only) | ✓ | ✓ | ✓ | ✓ (read) | – |
    | export GEDCOM | ✓ | ✓ | – | – | – |
    | maintenance (blob audit and GC, perf stats) | ✓ | – | – | – | – |
    | settings (MCP, auth) | ✓ | – | – | – | – |
@@ -1229,7 +1228,9 @@ All four answers are the recommendations, so the ADR text above stands unchanged
      - In local mode, `MCP_HTTP_TOKEN` and the Settings-screen token keep working unchanged.
      - When auth mode is first turned on, a Settings-screen token is imported as an owner token named "imported shared token" with all scopes.
      - `MCP_HTTP_TOKEN` is refused in auth mode, with a startup message that says how to create a personal token.
-7. **Living people and visibility** (27.5): one rule, enforced in core.
+7. **Living people: hidden from share links only** (27.5). *Revised 2026-12-25 by the owner: this is a friends-and-family app, so everyone with an account sees everything; roles limit what they can change, not what they can see.*
+   - **Logged-in users and their tokens see everything,** every role, including living people and records of every visibility class. Visibility classes (FR68) stay stored and are still **not enforced**; there is no visibility migration.
+   - **Share links are the one place living people are hidden,** because a link works without an account and can be forwarded to anyone.
    - **Living rule.** A person is **presumed living** unless shown otherwise:
 
      | Person | Presumed living? |
@@ -1238,37 +1239,26 @@ All four answers are the recommendations, so the ADR text above stands unchanged
      | `living: true` | Yes |
      | `living: false` (an explicit deceased mark) | No |
      | Preferred birth year after (today's year − 100) | Yes |
-     | No birth year | **Yes** (D1; recommended) |
+     | No birth year | **Yes** (D1) |
      | Otherwise | No |
 
      - Estimated, ranged or partial dates use their **latest** year (`c. 1930` → 1930; `1925–1932` → 1932; `bef. 1930` → 1930; `aft. 1920` → 1920).
-     - Relatives do **not** change anyone's status, so the rule stays explainable. Instead, people with no birth year are listed on the quality screen, where the owner can mark them `living: false` in bulk.
-     - With D1 as recommended, 333 of 2,295 people are hidden from viewers today; under the tree's current rule it would be 86.
-   - **Visibility classes:**
-     - `private`: owner and editors only.
-     - `family_only`: also viewers and share links.
-     - `public`: also anonymous visitors (no anonymous surface in v1.5 beyond share links, so it behaves like `family_only`).
-     - **Because `private` was the schema default and never a choice,** a one-off migration (27.5, one commit, run on the owner's go) sets every record to `family_only`. The schema default becomes `family_only`, and from then on `private` is a deliberate choice (D2; recommended).
-   - **Living overrides visibility for viewers and share links.** A living person is redacted whatever their class. Owners and editors see everything.
-   - **Redaction, not removal:**
-     - **A living person** keeps their id and relations, so the tree keeps its shape. Everything else is replaced by the placeholder `{ id, type: 'person', living_redacted: true, display_name: 'Living' }`, with no facts, dates, places, notes, sources, attachments, portrait, tags or hints. The id is kept (D5): it identifies no one by itself and keeps links and the tree stable.
-     - **Content linked to a living person** is handled by its links:
-       - attachments and notes linked to **any** living person are hidden; todos are review material (owner and editors only);
-       - a source linked to any living person is shown **without** its citations of, and extracted text about, that person. If every person it is linked to is living, it is hidden. (Extracted and transcribed text can't be redacted reliably, so it is withheld from viewers on any source linked to a living person.)
-       - Conclusions and evidence belong to their person and go with them.
-     - **A `private` person** is shown to viewers as the same placeholder, so the tree keeps its shape.
-     - **A hidden non-person entity answers 404** to viewers and share links, so its existence isn't confirmed. A living person answers 200 with the placeholder, because the tree already shows the node.
-   - **Where it is enforced:** core's read layer.
-     - A new `core/src/access/` module exposes the read API (`readEntity`, `queryEntities`, `search`, `treeNeighborhood`, `backlinks`, `stats`, `listAttachmentsFor`, …), and each function takes a `Principal`.
-     - Living status is a column computed at index time (`people_living.living`, with the year it was computed). It is recomputed on index rebuild, on every person write, and when the calendar year changes (a check at startup and daily).
-     - **After 27.5, routes and MCP tools may not import `IndexDatabase` or read canonical files for display.** An ESLint `no-restricted-imports` rule enforces this; write paths, maintenance and core internals are allow-listed.
-     - The 43 + 12 reads move behind the API in 27.5.
-     - Signed blob URLs (ADR-P1), thumbnails, SSE live events (entity ids in an event are filtered per subscriber), GEDCOM export (living INDI records reduced to `NAME Living` and the family links) and quality findings all go through the same check.
+     - Relatives do **not** change anyone's status, so the rule stays explainable. People with no birth year are listed on the quality screen, where the owner can mark them `living: false` in bulk.
+     - Today the rule covers 333 of 2,295 people (86 under the tree's current rule).
+   - **Redaction, not removal** (share principal only):
+     - **A living person** keeps their id and relations, so the tree keeps its shape. Everything else is replaced by the placeholder `{ id, type: 'person', living_redacted: true, display_name: 'Living' }`, with no facts, dates, places, notes, sources, attachments, portrait, tags or hints (D5).
+     - **Content linked to a living person:** attachments, photos and notes linked to any living person are hidden. A source linked to a living person is shown without its citations of that person and without its extracted, transcribed or translated text; if every person it is linked to is living, it is hidden.
+     - **A hidden non-person entity answers 404**, so its existence isn't confirmed. A living person answers 200 with the placeholder.
+   - **Where it is enforced: a small, separate share surface.**
+     - A share principal may call **only** the share endpoints (`/api/share/:token/*`: scope summary, tree for the scope, entity detail, attachment serving, thumbnails and signed URLs). Every other route and MCP tool refuses it through the permission table (capability `share_read`).
+     - Each share endpoint resolves the scope and passes its output through one core function, `redactForShare()` in `core/src/access/share.ts`.
+     - Living status is a column computed at index time (`people_living`), recomputed on index rebuild, on every person write, and when the calendar year changes. The UI may also use it to show a "living" badge to logged-in users.
+     - The existing reads in routes and MCP tools are **not** refactored: logged-in users see everything, so they need no filter.
 8. **Share links** (27.6; design only).
    - **Format:** `/s/<token>` with a 128-bit base64url token, stored as SHA-256.
    - **Scope** is one of: a person; a person plus N generations of ancestors and/or descendants (N ≤ 10); or a saved view. It is resolved **at request time**, so later edits show up.
    - **Expiry** is required (default 30 days, at most 1 year). Links can be revoked, and are read-only and anonymous.
-   - The living filter and visibility classes always apply (the link reads as a viewer, limited to its scope).
+   - The living rule always applies (section 7). A share principal can call only the share endpoints, limited to its scope.
    - `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, 60 requests per minute per link.
    - An expired or revoked link gets a plain page: "This link has expired. Ask the person who shared it for a new one." The scope cannot be changed after creation (revoke and create a new link).
 9. **Same origin and proxy.**
@@ -1279,10 +1269,10 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 10. **Every entry point:**
     - **REST:** the permission table.
     - **SPA files:** public. The shell holds no data, and on 401 it shows the login screen.
-    - **SSE** `/api/events` and `/api/staged-writes/stream`: authenticated when opened, with events filtered per principal; the review stream is owner and editor only.
+    - **SSE** `/api/events` and `/api/staged-writes/stream`: any logged-in user (or a token with `read`); share links can't open them.
     - **`/mcp`:** a bearer token in auth mode; 11.4's rules in local mode.
     - **stdio MCP:** the `local` principal. It is a child process of the machine user, who can read the repo anyway. Hosted mode doesn't start stdio.
-    - **`/api/serve_attachment`, thumbnails, signed URLs:** read permission plus the living check before signing.
+    - **`/api/serve_attachment`, thumbnails, signed URLs:** read permission before signing. The share endpoints also apply the living check (section 7).
     - **`/api/health`, `/healthz`:** public, with no data.
     - **CLI scripts** (`backup:*`, `blobs:*`, `index:*`, `staging:*`, `auth:*`) run as the machine user directly on the repo and state dir: outside auth, by design.
 11. **Audit.**
@@ -1317,31 +1307,29 @@ All four answers are the recommendations, so the ADR text above stands unchanged
   - what we need is small (username + password, owner-managed users, opaque sessions), and the hard parts (the permission table, living redaction) are ours anyway.
   - Lucia's guidance itself recommends a few hundred lines of your own code.
 - **Users stored in the data repo.** Rejected (SCP): password hashes and session state would enter git history, where they can't be deleted, and the data repo is meant to be shareable.
-- **The living filter in route handlers.** Rejected: one forgotten route leaks living relatives. That is the main risk named in the SCP; enforcement in core plus a lint rule and the NFR32 test is the mitigation.
+- **Hiding living people from logged-in viewers too** (this ADR's first draft, with a core read layer, a lint rule and a visibility migration). Rejected by the owner on 2026-12-25: this is a friends-and-family app, and everyone with an account may see everything.
+- **The living filter applied to share links through the normal routes.** Rejected: one forgotten route would leak living relatives to anyone holding a forwarded link. Share links get their own small set of endpoints instead, every other route refuses them, and the NFR32 test checks both.
 - **Presumed living only with a birth year** (the tree's current rule). Offered as D1's alternative: it hides 86 people instead of 333. The 247 without a birth year include people who may well be living, and privacy errors can't be undone once a link is shared.
-- **Enforcing `private` literally, with no migration.** Rejected: every record is `private`, so viewers would see nothing, and the owner would face 14,139 edits.
+- **Enforcing the visibility classes (FR68).** Not done in v1.5: every record is `private` (the unchosen default), and the owner wants all account holders to see everything. The field stays in the data model for later use.
 
 **Consequences.**
 - **Local mode is unchanged.** No auth code runs, there's no extra click or latency, and 11.4 setups keep working.
-- **27.5 is the largest story.** It moves 55 direct reads behind `core/src/access/`, adds the lint rule, the living column and the NFR32 harness, and runs the one-off visibility migration (one commit touching 14,139 files on the owner's go). 27.3 and 27.4 are moderate. 27.2 and 27.7 are standard.
+- **27.5 is small and moves to phase C with 27.6:** the living column, `redactForShare()`, and the NFR32 harness for the share endpoints. No existing read is refactored and there is no data migration. 27.3 and 27.4 are moderate; 27.2 and 27.7 are standard.
 - **Performance budget (NFR30).**
   - The permission check is one map lookup.
-  - Living status is precomputed, so redaction is a set lookup per person.
-  - The person page must stay under 300 ms p95, and tree and search under 1 s p95, measured with 25.1's load script as a viewer and as the owner.
+  - Logged-in reads are not filtered, so they cost what they cost today. Living status is precomputed, so share redaction is a set lookup per person.
+  - The person page must stay under 300 ms p95, and tree and search under 1 s p95, measured with 25.1's load script in auth mode.
 - **Commit authorship changes in auth mode.** Commits are authored by the acting user, so `git log` shows who did what. In local mode the author is the configured identity, as today.
-- **The schema changes** (27.5):
-  - the default `visibility` becomes `family_only`;
-  - `living` is documented as an override;
-  - staged-write provenance gains an optional `user`.
-- **Owner workload:** after the migration, the owner marks anything that must stay owner-only as `private`, and works through the "no birth year" list to release people known to be deceased.
+- **The schema changes:** `living` is documented as an override (27.5), and staged-write provenance gains an optional `user` (27.3). `visibility` is unchanged.
+- **Owner workload:** before sharing links widely, work through the "no birth year" list to release people known to be deceased; otherwise they show as "Living" in shared views.
 
-**Affects:** FR65 (amended), FR68 (now enforced), FR71–FR74 (new); NFR16 (amended), NFR32, NFR33 (new); Stories 27.2–27.8; 11.4 (shared token in local mode only); 26.5 (permission before signing); 28.2–28.4 (proxy, `trustProxy`, setup on a headless host); 29.4–29.9 (branch permissions build on the principal).
+**Affects:** FR65 (amended), FR68 (unchanged, still not enforced), FR71–FR74 (new); NFR16 (amended), NFR32, NFR33 (new); Stories 27.2–27.8; 11.4 (shared token in local mode only); 26.5 (permission before signing); 28.2–28.4 (proxy, `trustProxy`, setup on a headless host); 29.4–29.9 (branch permissions build on the principal).
 
 #### Decisions for the owner (Story 27.1)
 
 Each has a recommendation. The owner's answers are recorded here before the status becomes Accepted.
 
-1. **D1: People with no birth year and no death fact** (247 today): presumed living, hidden from viewers until marked `living: false` (recommended; 333 hidden in total). Or not living (today's tree rule; 86 hidden).
+1. **D1: People with no birth year and no death fact** (247 today): presumed living, hidden from share links until marked `living: false` (recommended; 333 hidden in total). Or not living (today's tree rule; 86 hidden).
 2. **D2: The meaning of `private`.** A one-off migration sets every record to `family_only`, the schema default becomes `family_only`, and `private` then means owner and editors only (recommended). Or keep `private` and add a setting "viewers may read private records".
 3. **D3: Logging in from your own machine when auth is on:** everyone logs in, including from loopback (recommended, because of reverse proxies). Or loopback skips login (only safe with no proxy, ever).
 4. **D4: MCP over stdio** runs with full owner rights in both modes (recommended), or is turned off in auth mode.
@@ -1351,8 +1339,8 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 8. **D8: Session lifetimes:** idle 7 days and absolute 30 days (recommended), or shorter (for example idle 1 day and absolute 7 days).
 
 **Owner's answers (2026-12-25):** all eight recommendations.
-1. D1: no birth year and no death fact → presumed living (333 people hidden from viewers today).
-2. D2: one-off migration `private` → `family_only`; schema default `family_only`; `private` then means owner and editors only.
+1. D1: no birth year and no death fact → presumed living (333 people hidden from share links today).
+2. D2: ~~one-off migration `private` → `family_only`~~ **superseded** (see the correction below).
 3. D3: in auth mode everyone logs in, including from loopback.
 4. D4: stdio MCP has full owner rights in both modes.
 5. D5: placeholders keep the real id (200); other hidden entities answer 404.
@@ -1360,7 +1348,12 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 7. D7: `@node-rs/argon2` ^2.2 and `@fastify/cookie` ^11.1 approved; throttling and CSRF written in-house.
 8. D8: sessions idle 7 days, absolute 30 days.
 
-All answers are the recommendations, so the ADR and the spec stand unchanged.
+**Correction by the owner (2026-12-25, after acceptance):** "Viewers can see everyone… everyone can see everything; but not everyone can modify everything." Living people stay hidden **only from share links** (owner's choice, since links can be forwarded).
+- Every role and every token sees everything, including living people, `private` records, the review queue, staged writes, quality findings and todos (read-only for viewers).
+- Visibility classes are not enforced, and there is no visibility migration (D2 superseded).
+- D1 and D5 now apply only to share links.
+- 27.5 shrinks to the share surface and moves to phase C with 27.6.
+- The ADR text and the spec were revised to match.
 
 ---
 

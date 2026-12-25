@@ -236,3 +236,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
 - 2026-12-25: ADR-P4 (Proposed), identity-access spec, Epic 27 stories, PRD/UX/architecture identity updates. Status review, awaiting the owner's answers to D1–D8.
 - 2026-12-25: Owner accepted all recommendations (D1–D8). ADR-P4 Accepted; project-context.md updated. Status done.
+- 2026-12-25: Owner correction after acceptance: everyone with an account sees everything; only share links hide living people (owner chose this over dropping the filter or the links). ADR-P4 sections 3, 7, 10, alternatives, consequences and answers revised; spec §3, §4, §6.3, §7, §8, §12, §13, §14 revised; 27.5 rewritten (phase C, share surface only, no visibility migration); PRD FR73/NFR32, UX and project-context updated.

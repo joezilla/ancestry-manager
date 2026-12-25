@@ -2363,7 +2363,7 @@ As the owner, I want `staging/` to hold only open proposals, so that it stays sm
 
 ## Epic 27: Identity & Access (v1.5 phase B; 27.6 and 27.8 in phase C)
 
-Owners, editors, family viewers, AI agents on personal tokens and share-link recipients each see and do exactly what their role allows, and living relatives never reach anyone who shouldn't see them. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 and 27.5 (either order) → 27.7; 27.6 after ADR-P5 (Epic 28); 27.8 optional, last. *Changed from the SCP by ADR-P4:* todos and quality findings are owner/editor only; `private` gets a one-off migration to `family_only` (D2); tokens can never manage users, tokens or share links.
+A friends-and-family app: everyone with an account sees everything, and roles decide who can change what (owner, editor, viewer). AI agents act through personal tokens within their user's role. Anonymous share links are the one place living people are hidden, because links can be forwarded. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 → 27.7; 27.5 and 27.6 together after ADR-P5 (Epic 28); 27.8 optional, last. *Changed from the SCP by ADR-P4 (with the owner's correction of 2026-12-25):* viewers see everything, living people included; the living filter applies only to share links; visibility classes stay unenforced and there is no visibility migration; tokens can never manage users, tokens or share links. 27.5 moves to phase C with 27.6.
 
 ### Story 27.1: Identity and access ADR and spec
 ADR-P4 in `architecture.md`; the implementation spec; this story breakdown; the identity items in the PRD (FR65, NFR16, FR71–FR74, NFR32, NFR33) and the UX spec. Story file: `implementation-artifacts/27-1-auth-adr.md`.
@@ -2405,18 +2405,16 @@ As a user, I want my own revocable tokens with chosen scopes, so that my AI agen
 - 11.4 migration as spec §6.5: local mode unchanged; the Settings-screen token is imported as an owner token when auth is first turned on; `MCP_HTTP_TOKEN` with auth on refuses to start, with guidance.
 - Revocation takes effect on the next request (test).
 
-### Story 27.5: Living-person filter and visibility (spec §7, §13)
-As the owner, I want living relatives and private records hidden from viewers and share links on every read path, so that opening the archive to family never exposes someone who is alive.
+### Story 27.5: Living rule for share links (spec §7, §13) *(phase C, with 27.6)*
+As the owner, I want living people hidden from anyone opening a share link, so that a forwarded link never exposes someone who is alive, while everyone with an account still sees everything.
 
 **Acceptance Criteria:**
 - The living rule exactly as spec §7.1 (D1 applied), with all 16 worked examples as unit tests.
 - `people_living` column, written on upsert and rebuild, recomputed at startup and daily when the year changes (spec §7.2).
-- `core/src/access/` read API (spec §7.6). Every display read in `routes/`, `mcp-tools/`, `tree/`, `photos/` and `quality/` goes through it; the ESLint rule fails on direct `IndexDatabase` or canonical-store reads there, with allow-listed exceptions.
-- Redaction exactly as spec §7.4 and placeholder shapes as spec §7.5. A hidden non-person entity answers 404, identical to a missing one.
-- SSE events, signed URLs, thumbnails and `serve_attachment` pass the same check.
-- **NFR32 harness as spec §13:** every `read` entry needs a recipe; no canary leaks for a viewer, a viewer token or any share link; the owner control run sees every canary.
-- Visibility migration (D2) as spec §7.3: a dry run, then one commit on the owner's go, with the 26.7-style entry and exit checks. Schema default → `family_only`.
-- NFR30 still met as a viewer and as the owner (25.1 load script).
+- `redactForShare()` in `core/src/access/share.ts` implements spec §7.4 and the placeholder shapes of §7.5. A hidden non-person entity answers 404, identical to a missing one.
+- The share principal holds only `public` and `share_read`; every other route and MCP tool refuses it.
+- **NFR32 harness as spec §13:** every `share_read` entry needs a recipe; no canary leaks through any share link; every other route and tool refuses a share token; the viewer control run sees every canary.
+- Logged-in reads are unchanged (regression: a viewer sees living people in full).
 - The quality screen lists "no birth year, no death fact" people (presumed living under D1) and "burial without death", with a bulk "mark deceased" (`living: false`) action that goes through staging.
 
 ### Story 27.6: Share links (spec §8) *(phase C, after ADR-P5)*
@@ -2425,7 +2423,7 @@ As the owner, I want to send a relative a link to one person, a branch or a save
 **Acceptance Criteria:**
 - Link format, storage, scope kinds, required expiry, rate limit, `noindex` and the no-referrer and no-store headers as spec §8.
 - The scope is resolved per request; entities outside it answer 404.
-- The share principal always gets the redacted read level (spec §7) and fails every non-read capability.
+- The share endpoints (spec §12) are the only routes a share principal can call; their output goes through `redactForShare()` (27.5).
 - An expired or revoked link shows the plain "This link has expired" page (410 from the API).
 - Share-link cases are part of the NFR32 harness.
 - The share view passes a WCAG AA check (UX spec).
@@ -2436,7 +2434,7 @@ As the owner and as a user, I want login, setup, a user menu and screens for use
 **Acceptance Criteria:**
 - Screens and routes: `/login`, `/setup`, `/settings/users`, `/settings/tokens`, `/shares`, with the components named in the UX spec (`<LoginForm>`, `<UserMenu>`, `<UsersTable>`, `<TokenManager>`, `<ShareLinkDialog>`).
 - **Local mode shows none of it:** no user menu and no login (UX principle 5). A screenshot comparison of the main screens with auth off matches today's.
-- `<LivingPlaceholder>` renders redacted people in the tree, on the person page and in relation lists.
+- `<LivingPlaceholder>` renders redacted people in the share view (tree, person page, relation lists).
 - A 401 from any call shows the login screen and returns to the same page afterwards; 403 shows a plain "you don't have access" message.
 - Keyboard and screen-reader pass on the new screens.
 

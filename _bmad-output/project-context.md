@@ -113,7 +113,8 @@ schema  ← core  ← server
 - **No CORS, ever.** Single origin: localhost, or a same-origin proxy (Vercel rewrite) when hosted. Don't add CORS middleware "just in case."
 - **A network bind of the web app or REST API only with auth on** (ADR-P4). With auth off, only the token-protected `/mcp` may be exposed (Story 11.4).
 - **Every route and MCP tool has an entry in the permission table** (`server/src/auth/permissions.ts`, from 27.3). Unlisted means denied; the completeness test fails on a missing entry.
-- **Every display read goes through core's access layer with the request's principal** (`core/src/access/`, from 27.5). No raw `IndexDatabase` or canonical-store reads from routes or MCP tools: that is how living people and private records stay hidden (FR73, NFR32).
+- **Everyone with an account sees everything; roles limit changes, not reads** (ADR-P4). Don't add per-role read filtering.
+- **Share links are the only redacted surface:** a share principal may call only the share endpoints, and their output goes through `redactForShare()` (`core/src/access/share.ts`, from 27.5). Never let a share token reach any other route or MCP tool (FR73, NFR32).
 - **Never log** passwords, tokens, session ids, CSRF tokens, share tokens or signed URLs.
 
 #### MCP Server
@@ -254,7 +255,7 @@ There is no separate audit log database. Don't be tempted to add one. Don't be t
 - **❌ Wrapping success responses in `{data, error}` envelopes.** Successful operations return the resource directly. Errors use Problem Details. No envelope.
 - **❌ Mocking git in tests.** Use real ephemeral git repos in tmpdirs.
 - **❌ Adding CORS middleware "just in case."** Single origin (localhost or same-origin proxy).
-- **❌ Querying the index directly from a route or MCP tool for display.** Use core's access layer so the living filter applies.
+- **❌ Serving share-link data through a normal route.** Share links use the share endpoints only, so the living filter can't be skipped.
 - **❌ Auto-pushing on commit.** Push is user-initiated.
 - **❌ Per-file git commits during a multi-file operation.** Atomic at the logical-operation boundary.
 - **❌ Storing display labels in cross-references.** `[[person:Otto Reppot]]` is invalid. Use `[[person:P-01HX...]]`.

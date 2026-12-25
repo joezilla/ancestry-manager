@@ -1,6 +1,6 @@
 # Identity and access: implementation spec
 
-*Story 27.1, 2026-12-25. Implements ADR-P4 (identity and access) in `_bmad-output/planning-artifacts/architecture.md`. Stories 27.2–27.8 build against this document. If a story needs to deviate, it changes this spec in the same commit and says why. Values marked **(D n)** follow the owner's answer to that ADR-P4 decision; all eight recommendations were accepted on 2026-12-25.*
+*Story 27.1, 2026-12-25. Implements ADR-P4 (identity and access) in `_bmad-output/planning-artifacts/architecture.md`. Stories 27.2–27.8 build against this document. If a story needs to deviate, it changes this spec in the same commit and says why. Values marked **(D n)** follow the owner's answer to that ADR-P4 decision; all eight recommendations were accepted on 2026-12-25. **Revised the same day by the owner's correction:** everyone with an account sees everything; living people are hidden only from share links (ADR-P4 section 7).*
 
 Examples use synthetic IDs, names and tokens. No value here is real.
 
@@ -115,11 +115,9 @@ export type Principal =
   | { kind: 'token'; tokenId: string; userId: string; username: string; role: Role; scopes: Scope[]; commitEmail: string; displayName: string }
   | { kind: 'share'; shareId: string; scope: ShareScope };
 
-/** What the read layer needs: can this principal see private records and living people? */
+/** Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). */
 export function readLevel(p: Principal): 'full' | 'redacted' {
-  if (p.kind === 'local') return 'full';
-  if (p.kind === 'share') return 'redacted';
-  return p.role === 'viewer' ? 'redacted' : 'full';
+  return p.kind === 'share' ? 'redacted' : 'full';
 }
 ```
 
@@ -135,8 +133,9 @@ export function readLevel(p: Principal): 'full' | 'redacted' {
 | Capability | local | owner | editor | viewer | token | share |
 |---|---|---|---|---|---|---|
 | `public` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `read` (redacted for viewer and share, §7) | ✓ | ✓ | ✓ | ✓ | `read` | in scope only |
-| `review` (staging lists, batches, review stream, quality, todos) | ✓ | ✓ | ✓ | – | `read` and role ≠ viewer | – |
+| `read` (everything, unfiltered) | ✓ | ✓ | ✓ | ✓ | `read` | – |
+| `review` (staging lists, batches, review stream, quality, todos; read-only) | ✓ | ✓ | ✓ | ✓ | `read` | – |
+| `share_read` (the share endpoints, scoped and redacted, §7) | – | – | – | – | – | ✓ |
 | `write` (propose; direct todo, saved-view and smart-group edits; uploads; batches) | ✓ | ✓ | ✓ | – | `write` | – |
 | `approve` (approve, reject, bulk, edit a staged payload) | ✓ | ✓ | ✓ | – | `approve` | – |
 | `export` (GEDCOM) | ✓ | ✓ | ✓ | – | – | – |
@@ -382,7 +381,7 @@ cap(role) = owner|editor → {read, write, approve};  viewer → {read}
 effective = granted ∩ cap(user.role)          -- computed per request
 ```
 
-A token with `read` only that belongs to an editor can call `review` capabilities; a viewer's token cannot (§4).
+Any token with `read` can call `read` and `review` capabilities, whatever its user's role (§4).
 
 **6.4 Limits:** 20 active tokens per user. A name is 1–64 characters. Expiry can be none, 30, 90 or 365 days (the UI default is 90). Tokens never hold `users`, `self`, `shares`, `settings` or `maintenance` capabilities.
 
@@ -397,7 +396,9 @@ A token with `read` only that belongs to an editor can call `review` capabilitie
 - **The git author** is `display_name <commit_email>` of the acting user. A token write adds a `Via-Token: <token name>` trailer, and AI writes keep their existing trailers.
 - In local mode, the author is the configured identity, as today.
 
-## 7. Living rule, visibility and redaction (27.5)
+## 7. Living rule and share-link redaction (27.5)
+
+**Who is redacted:** only the `share` principal. Every account holder (owner, editor, viewer), every token and the `local` principal sees everything, unfiltered: living people, every visibility class, the review queue and todos. Visibility classes (FR68) stay unenforced, and there is no visibility migration (ADR-P4 correction, 2026-12-25).
 
 ### 7.1 The living rule
 
@@ -441,78 +442,54 @@ presumedLiving(p, thisYear):
 - It is written by `upsertEntity` for persons and by `rebuildIndex`.
 - At startup, and daily at 03:00 local time, rows with `computed_year < thisYear` are recomputed. This is cheap: a single pass over the person files' parsed birth years held in the index.
 
-### 7.3 Visibility
+### 7.3 Visibility classes
 
-| Record class | local / owner / editor | viewer | share link |
-|---|---|---|---|
-| `private` | ✓ | – (404) | – (404) |
-| `family_only` | ✓ | ✓ | ✓ in scope |
-| `public` | ✓ | ✓ | ✓ in scope |
+Not enforced in v1.5, for anyone. The share surface ignores them too; only the living rule applies there.
 
-A private **person** is treated like a living one (placeholder, with relations kept), so the tree shape holds.
+### 7.4 What a share link hides
 
-**Visibility migration (D2; 27.5, on the owner's go):**
-- `pnpm access:migrate-visibility --dry-run | --apply` rewrites `visibility: private` → `family_only` in every entity file, as one commit (`chore(access): visibility private → family_only (ADR-P4 D2)`).
-- It follows the 26.7 migration pattern: the server is stopped, the tree is clean, a backup export runs first, and exit checks confirm the counts are equal and only that line changed.
-- The schema default becomes `family_only` in the same release.
+Let **L** be the set of persons presumed living (§7.1).
 
-### 7.4 What is hidden from a redacted principal
-
-Let **L** be the set of persons that are presumed living or private.
-
-| Entity | Rule |
+| Entity | Rule (share principal only) |
 |---|---|
 | person ∈ L | placeholder (§7.5) |
-| person ∉ L | full, except relations to people in L show the placeholder name; conclusions citing sources hidden by this table drop those citations |
-| attachment | hidden (404) if linked from any person in L (person `attachments[]`, portrait, photo-people links, evidence) or if `private` |
-| photo / album | a photo is hidden if any tagged person is in L; an album lists only visible photos |
-| source | hidden if every person citing it is in L, or if it is `private`; otherwise shown, with **its citations of people in L and its extracted, transcribed and translated text removed** |
+| person ∉ L, in scope | full, except relations to people in L show the placeholder name; conclusions citing hidden sources drop those citations |
+| attachment, photo | hidden (404) if linked from any person in L (person `attachments[]`, portrait, photo-people links, evidence) |
+| source | hidden if every person citing it is in L; otherwise shown, with **its citations of people in L and its extracted, transcribed and translated text removed** |
 | note, artifact | hidden if it links any person in L |
-| todo | hidden from viewers entirely (review material) |
-| saved view, smart group | shown; members in L appear as placeholders |
-| staged writes, batches, quality | not reachable (`review` capability) |
-| search | hits in L or hidden entities are dropped **before** ranking and counting, and snippets come only from visible fields |
-| stats | computed over the visible set |
-| backlinks | links from or to hidden entities are dropped |
-| live events (SSE) | an event is sent to a redacted subscriber only if every entity id in it is visible; ids are never sent for hidden entities |
-| GEDCOM export | `export` is owner and editor only (§4); a later viewer export would apply the same rules (INDI in L → `1 NAME Living //` plus FAMC/FAMS) |
-| signed URL, thumbnail, `serve_attachment` | issued only after the attachment passes this table |
+| anything outside the scope (§8) | 404 |
+| signed URL, thumbnail | issued only after the attachment passes this table |
 
 ### 7.5 Placeholder shapes
 
 ```jsonc
-// GET /api/get_entity?id=P-…  (person in L, redacted principal)  → 200
+// GET /api/share/:token/entity/P-…  (person in L)  → 200
 { "id": "P-01J0000000000000000000000A", "type": "person", "living_redacted": true,
   "frontmatter": { "id": "P-01J0000000000000000000000A", "type": "person", "display_name": "Living",
                    "relations": [ { "kind": "parent", "other_id": "P-01J0000000000000000000000B" } ] },
   "body": "" }
 
-// tree node (POST /api/tree_neighborhood)
+// tree node (GET /api/share/:token/tree)
 { "id": "P-…A", "given": "Living", "surname": "", "birth": null, "death": null, "living_redacted": true,
   "sources": 0, "hints": 0, "portrait": null }
 
-// search: no hit is returned for a person in L.
-
-// MCP get_entity text: "P-…A — Living (details hidden)" plus the relation lines with placeholder names.
-
-// GEDCOM INDI (viewer export, future):  0 @I12@ INDI / 1 NAME Living // / 1 FAMC @F3@
+// The share surface has no search, MCP or GEDCOM export.
 ```
 
 Relations in a placeholder carry only `kind`, `other_id` and `pedigree`; `reasoning` and `evidence_refs` are dropped.
 
-### 7.6 Enforcement in core
+### 7.6 Enforcement
 
-- `packages/core/src/access/` exports the read API. Every function takes `(principal, …)`, applies §7.4, and is the only way server code reads entities for display:
-  - `readEntity`, `queryEntities`, `searchEntities`, `backlinks`, `treeNeighborhood`, `personGallery`, `listPhotos`, `getPhoto`, `listAlbums`, `getAlbum`, `listTodos`, `getTodo`, `listSavedViews`, `listSmartGroups`, `repositoryStats`, `attachmentForServing`, `filterEventIds`.
-- An ESLint rule in `packages/server` (`no-restricted-imports` for `IndexDatabase`, `readEntityFile` and the `canonical-store` readers) applies to `routes/**`, `mcp-tools/**`, `tree/**`, `photos/**` and `quality/**`. Exceptions are listed in the config with a reason: write operations, maintenance and staging internals.
-- 27.5 moves the 43 server reads behind the API. The 12 core files stay inside core, below the access layer.
+- `packages/core/src/access/share.ts` exports `redactForShare(principal, kind, payload, living)`. It is the only redaction code, and only the share endpoints (§8, §12) call it.
+- The permission table gives the share principal only `public` and `share_read`. Every other route and MCP tool refuses it (403).
+- The existing reads in routes and MCP tools are **not** changed: they serve account holders, who see everything.
 
 ## 8. Share links (27.6)
 
 - **URL:** `<public origin>/s/<token>`, where the token is 22 base64url characters (16 random bytes), stored as SHA-256.
 - **Resolution:**
   - `GET /s/:token` serves the SPA shell, which calls `GET /api/share/:token` → `{ scope, label, expires_at }` or 410 (expired or revoked) / 404 (unknown).
-  - Data calls then carry `X-Share-Token: <token>` and run as the `share` principal.
+  - Data calls go to the share endpoints only (§12): `/api/share/:token/tree`, `/api/share/:token/entity/:id`, `/api/share/:token/attachment/:id` (bytes or a signed URL) and `/api/share/:token/thumbnail/:id`. They run as the `share` principal, and every response passes through `redactForShare()` (§7). Every other route and MCP tool refuses a share principal.
 - **Scope check (per request):**
   - `person`: the target person plus their direct relations as placeholders or full (by §7.4).
   - `branch`: the target plus `ancestors` generations up and `descendants` generations down, through birth and adoptive pedigree edges.
@@ -573,27 +550,25 @@ A living person answers 200 with the placeholder (§7.5); this is not an error.
 | GET, POST | `/api/shares` | shares |
 | DELETE | `/api/shares/:id` | shares |
 | GET | `/api/share/:token` | public |
+| GET | `/api/share/:token/tree`, `/api/share/:token/entity/:id`, `/api/share/:token/attachment/:id`, `/api/share/:token/thumbnail/:id` | share_read |
 | GET | `/s/:token` | public (SPA shell) |
 | GET | `/api/audit` | users |
 | GET | `/healthz` | public (28.3) |
 
 The SPA routes (27.7, UX spec): `/login`, `/setup`, `/settings/users`, `/settings/tokens`, `/shares`, `/s/:token`.
 
-## 13. NFR32 test: every read as a viewer and as a share link (27.5)
+## 13. NFR32 test: share links leak no living person (27.5)
 
 - **Fixture** (`packages/server/src/auth/nfr32.fixture.ts`): a synthetic repo with people covering every row of §7.1's examples, plus:
-  - a private dead person and a `family_only` dead person;
-  - sources cited by (a) only living, (b) living and dead, (c) only dead people, with extracted text that contains a canary string;
-  - attachments, photos, an album, notes and todos linked both ways;
-  - a saved view mixing living and dead people;
+  - sources cited by (a) only living, (b) living and dead, (c) only dead people, with extracted text containing a canary string;
+  - attachments, photos and notes linked both ways;
   - a share link of each scope kind.
-  - Each living or private person's name, dates and places contain a unique canary (`CANARY-<n>`).
+  - Each living person's name, dates and places contain a unique canary (`CANARY-<n>`).
 - **Harness** (`nfr32.test.ts`):
-  1. It reads `HTTP_PERMISSIONS` and `MCP_PERMISSIONS`. For every entry with capability `read` (and `public`), it looks up a **call recipe** in `nfr32.recipes.ts` (arguments built from the fixture's ids). **A read entry without a recipe fails the test**, so a new read route can't skip it.
-  2. It runs each recipe as (a) a viewer session, (b) a viewer's token, (c) each share link, (d) no credentials. It collects the full response bodies, the SSE events for 2 seconds after a write by the owner, and any signed URLs issued.
-  3. It asserts that **no canary appears** in any byte of any response, and that no id of a hidden non-person entity appears.
-  4. It asserts that every `review`, `write`, `approve`, `export`, `maintenance`, `settings`, `users` and `shares` entry answers 403 (or 401 without credentials) for (a)–(d).
-  5. A control run as the owner asserts that every canary **does** appear, proving the fixture and recipes reach the data.
+  1. For every `share_read` entry in the permission table it looks up a **call recipe** in `nfr32.recipes.ts`. **A `share_read` entry without a recipe fails the test.**
+  2. It runs each recipe with each share link and asserts that **no canary appears** in any byte of any response, signed URL or redirect, and that no id of a hidden non-person entity appears.
+  3. It asserts that **every other HTTP route and every MCP tool answers 401 or 403 to a share token** (generated from the permission table, so new routes are covered automatically).
+  4. A control run as a **viewer** asserts that every canary **does** appear: account holders see everything, and the fixture reaches the data.
 - It runs in the normal suite (target under 30 s).
 
 ## 14. Story map
@@ -603,7 +578,7 @@ The SPA routes (27.7, UX spec): `/login`, `/setup`, `/settings/users`, `/setting
 | 27.2 Users and login | `auth.db`, modes, setup, login, sessions, CSRF, throttling, owner password reset, `auth:add-user` CLI | 1, 2, 5, 9, 10, 11, 12 (auth/users routes) |
 | 27.3 Role enforcement | principal, permission table and its completeness test, MCP check, git author, provenance `user` | 3, 4, 6.6 |
 | 27.4 Personal tokens | tokens, role cap, 11.4 import, bearer on `/api` and `/mcp` | 6, 12 (tokens) |
-| 27.5 Living filter | living rule and column, core access layer, lint rule, redaction, SSE and signed-URL checks, visibility migration (D2), NFR32 harness | 7, 13 |
-| 27.6 Share links (phase C) | share links and their scope resolution | 8, 12 (shares) |
+| 27.5 Living rule for share links (phase C) | living rule and column, `redactForShare()`, NFR32 harness for the share surface | 7, 13 |
+| 27.6 Share links (phase C) | share links, scope resolution, the share endpoints | 8, 12 (shares) |
 | 27.7 UI | login, setup, user menu (auth mode only), users, tokens, share manager, the `<LivingPlaceholder>` rendering | 12 (SPA routes), UX spec |
 | 27.8 MCP OAuth (optional) | authorization endpoint issuing into `tokens` (`source = 'oauth'`) | 6, ADR-P4 §13 |
