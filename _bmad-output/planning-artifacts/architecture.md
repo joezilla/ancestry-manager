@@ -1129,7 +1129,7 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 
 #### ADR-P4: Identity and access
 
-**Status:** Proposed (2026-12-25, Story 27.1). Becomes Accepted when the owner answers "Decisions for the owner (Story 27.1)" below. The implementation contract is `docs/design/identity-access-spec.md`.
+**Status:** Accepted (2026-12-25, approved by the owner with Story 27.1; the answers to "Decisions for the owner (Story 27.1)" are recorded at the end). The implementation contract is `docs/design/identity-access-spec.md`.
 
 **Context.**
 - Through v1.0 the app has **no authentication**. Safety comes from the bind address: loopback by default (FR65, NFR16). Story 11.4 lets `/mcp` be reached from the network with **one shared bearer token** (`MCP_HTTP_TOKEN`, or a Settings-screen token stored as SHA-256 in `.ancestry-manager-state/mcp-http.json`). On a non-loopback bind, the REST API and the SPA answer 403 to non-loopback clients.
@@ -1349,6 +1349,18 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 6. **D6: `auth.db` in backups:** left out of `backup:export` (recommended; you recreate users after a restore), or included with `--with-auth`.
 7. **D7: New dependencies:** `@node-rs/argon2` ^2.2 and `@fastify/cookie` ^11.1 (recommended), with throttling and CSRF written in-house.
 8. **D8: Session lifetimes:** idle 7 days and absolute 30 days (recommended), or shorter (for example idle 1 day and absolute 7 days).
+
+**Owner's answers (2026-12-25):** all eight recommendations.
+1. D1: no birth year and no death fact → presumed living (333 people hidden from viewers today).
+2. D2: one-off migration `private` → `family_only`; schema default `family_only`; `private` then means owner and editors only.
+3. D3: in auth mode everyone logs in, including from loopback.
+4. D4: stdio MCP has full owner rights in both modes.
+5. D5: placeholders keep the real id (200); other hidden entities answer 404.
+6. D6: `auth.db` is not in `backup:export`.
+7. D7: `@node-rs/argon2` ^2.2 and `@fastify/cookie` ^11.1 approved; throttling and CSRF written in-house.
+8. D8: sessions idle 7 days, absolute 30 days.
+
+All answers are the recommendations, so the ADR and the spec stand unchanged.
 
 ---
 

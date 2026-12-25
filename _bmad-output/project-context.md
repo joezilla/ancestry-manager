@@ -17,7 +17,7 @@ This file is the LLM-optimized rules digest. It is auto-loaded as a persistent f
 
 ## Project Identity (do not drift)
 
-- **What this is:** a personal-first, AI-peer-augmented, MCP-server-exposed ancestry & artifact archive. Plain-text + git canonical store with stable ULIDs and a GEDCOM-7-superset schema. **Single-user MVP.** Multi-user is post-MVP year 1–2.
+- **What this is:** a personal-first, AI-peer-augmented, MCP-server-exposed ancestry & artifact archive. Plain-text + git canonical store with stable ULIDs and a GEDCOM-7-superset schema. **Personal-first.** Single-user through v1.0; multi-user from v1.5 per ADR-P4 (auth mode is opt-in; local no-auth mode stays the default and looks exactly as before).
 - **Who is the user:** the developer themselves (Mark Reppot). The user *is* the operator. There is no separate "ops team."
 - **Magic moment (the success criterion):** all of the user's scattered ancestry research is centralized in one local, owned, plain-text archive — and an AI peer (via Claude Desktop / MCP) can answer questions about it and manipulate the tree and data on the user's behalf.
 - **AI-as-peer framing (non-negotiable):** AI is a peer collaborator with the same epistemic discipline as a human researcher. *Not* a "fallible attributed contributor." All claims (human or AI) are sourced; the discipline is universal, not AI-specific. Apply this framing in code comments, error messages, README copy, and prompt templates.
@@ -110,7 +110,11 @@ schema  ← core  ← server
 - Operation names are `snake_case`, identical between HTTP routes and MCP tools (`create_source`, `approve_staged_write`, `start_batch`).
 - **Never throw past a handler.** All errors return Problem Details (RFC 9457) with structured `type / title / status / detail / instance`. The Fastify error handler converts unhandled exceptions to Problem-Details + `level: error` log.
 - Every request carries an `x-request-id` header (ULID). Generate server-side if absent. Echo in response.
-- **No CORS in MVP.** localhost-only, single-origin. Don't add CORS middleware "just in case."
+- **No CORS, ever.** Single origin: localhost, or a same-origin proxy (Vercel rewrite) when hosted. Don't add CORS middleware "just in case."
+- **A network bind of the web app or REST API only with auth on** (ADR-P4). With auth off, only the token-protected `/mcp` may be exposed (Story 11.4).
+- **Every route and MCP tool has an entry in the permission table** (`server/src/auth/permissions.ts`, from 27.3). Unlisted means denied; the completeness test fails on a missing entry.
+- **Every display read goes through core's access layer with the request's principal** (`core/src/access/`, from 27.5). No raw `IndexDatabase` or canonical-store reads from routes or MCP tools: that is how living people and private records stay hidden (FR73, NFR32).
+- **Never log** passwords, tokens, session ids, CSRF tokens, share tokens or signed URLs.
 
 #### MCP Server
 
@@ -249,7 +253,8 @@ There is no separate audit log database. Don't be tempted to add one. Don't be t
 - **❌ Using `parse-gedcom` or another npm GEDCOM library.** We deliberately built a custom parser in `core/gedcom/parser-551.ts` for fidelity-report instrumentation. Don't suggest replacing it with a library.
 - **❌ Wrapping success responses in `{data, error}` envelopes.** Successful operations return the resource directly. Errors use Problem Details. No envelope.
 - **❌ Mocking git in tests.** Use real ephemeral git repos in tmpdirs.
-- **❌ Adding CORS middleware "just in case."** localhost-only, single-origin.
+- **❌ Adding CORS middleware "just in case."** Single origin (localhost or same-origin proxy).
+- **❌ Querying the index directly from a route or MCP tool for display.** Use core's access layer so the living filter applies.
 - **❌ Auto-pushing on commit.** Push is user-initiated.
 - **❌ Per-file git commits during a multi-file operation.** Atomic at the logical-operation boundary.
 - **❌ Storing display labels in cross-references.** `[[person:Otto Reppot]]` is invalid. Use `[[person:P-01HX...]]`.

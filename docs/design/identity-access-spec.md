@@ -1,6 +1,6 @@
 # Identity and access: implementation spec
 
-*Story 27.1, 2026-12-25. Implements ADR-P4 (identity and access) in `_bmad-output/planning-artifacts/architecture.md`. Stories 27.2–27.8 build against this document. If a story needs to deviate, it changes this spec in the same commit and says why. Values marked **(D n)** depend on the owner's answer to that ADR-P4 decision; the recommended value is written here.*
+*Story 27.1, 2026-12-25. Implements ADR-P4 (identity and access) in `_bmad-output/planning-artifacts/architecture.md`. Stories 27.2–27.8 build against this document. If a story needs to deviate, it changes this spec in the same commit and says why. Values marked **(D n)** follow the owner's answer to that ADR-P4 decision; all eight recommendations were accepted on 2026-12-25.*
 
 Examples use synthetic IDs, names and tokens. No value here is real.
 

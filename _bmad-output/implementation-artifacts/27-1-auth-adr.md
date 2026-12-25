@@ -1,6 +1,6 @@
 # Story 27.1: Identity and access ADR and spec (users, roles, sessions, tokens, living-person filter)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Gate: no Epic 27 implementation story (27.2–27.8) starts before this ADR is approved by the owner. Written during the 26.7 trial week; touches no data and no runtime code. -->
 
@@ -160,7 +160,7 @@ so that the app can be opened to family and co-researchers without leaking livin
   - [x] Markdown renders (tables, anchors).
   - [x] No names or IDs from the real archive appear anywhere.
 - [x] T10. Commit on `dev` (docs only). Set the story to **review** and present the "Decisions for the owner" to the owner, numbered.
-- [ ] T11. After the owner's answers: record them in the ADR, Status → Accepted, apply the project-context.md edits (AC 4), story → done, and fast-forward `main` to `dev` in `~/src/ancestry_manager` (`git merge --ff-only dev`).
+- [x] T11. After the owner's answers: record them in the ADR, Status → Accepted, apply the project-context.md edits (AC 4), story → done, and fast-forward `main` to `dev` in `~/src/ancestry_manager` (`git merge --ff-only dev`).
 
 ## Dev Notes
 
@@ -218,7 +218,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 - PRD: FR65 and NFR16 reworded; FR71–FR74 and NFR32–NFR33 added; changelog entry. FR73 is written with D1 as recommended and is adjusted if the owner chooses otherwise.
 - UX: principle 5 reworded; identity routes, components and the share-view WCAG requirement added. Architecture: "Authentication & Security" and the MCP transport line now point to ADR-P4.
 - No code under `packages/` or `scripts/` changed, and no dependency was added. Tests not run: docs-only change.
-- **T11 is open by design:** the story stays in review until the owner answers D1–D8 (AC 5). Then the answers are recorded, the ADR becomes Accepted, project-context.md is edited, and main is fast-forwarded.
+- **T11 done (2026-12-25):** the owner accepted all eight recommendations. The answers are recorded in ADR-P4 (Status: Accepted), the spec header notes them, and project-context.md has the identity rules (personal-first; no CORS, ever; network bind only with auth on; permission table; reads through core's access layer; never log secrets). The push rule is left for ADR-P5.
+- *(Earlier note)* T11 was open by design: the story stays in review until the owner answers D1–D8 (AC 5). Then the answers are recorded, the ADR becomes Accepted, project-context.md is edited, and main is fast-forwarded.
 
 ### File List
 
@@ -227,9 +228,11 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `_bmad-output/planning-artifacts/epics.md` (modified: Epic 27 section)
 - `_bmad-output/planning-artifacts/prd.md` (modified: FR65, NFR16, FR71–FR74, NFR32–NFR33, changelog)
 - `_bmad-output/planning-artifacts/ux-design-specification.md` (modified: principle 5, identity routes and components)
+- `_bmad-output/project-context.md` (modified: identity rules, after acceptance)
 - `_bmad-output/implementation-artifacts/27-1-auth-adr.md` (this file)
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
 - 2026-12-25: ADR-P4 (Proposed), identity-access spec, Epic 27 stories, PRD/UX/architecture identity updates. Status review, awaiting the owner's answers to D1–D8.
+- 2026-12-25: Owner accepted all recommendations (D1–D8). ADR-P4 Accepted; project-context.md updated. Status done.
