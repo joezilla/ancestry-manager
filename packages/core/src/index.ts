@@ -72,6 +72,29 @@ export type {
   MigrationSkip,
 } from './migrations/index.js';
 export { migration_2026_05_18_attachments_as_entities } from './migrations/index.js';
+// === Story 26.7 (one-time migration to the blob store and buckets) ===
+export {
+  blobStageA,
+  blobStageB,
+  blobStageC,
+  blobStageD,
+  checkFreshExport,
+  verifyBlobsStored,
+  verifyStageB,
+  legacyLeftovers,
+  nonRenameEntries,
+  stageDExit,
+  assertCleanTree,
+  MigrationRefusedError,
+  BINARY_KINDS,
+  UNREFERENCED_DIR,
+  type StageContext,
+  type StageAReport,
+  type StageBReport,
+  type StageCReport,
+  type StageDReport,
+  type ExportCheck,
+} from './migrations/index.js';
 
 // === Story 7.1 ===
 export {

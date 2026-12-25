@@ -16,6 +16,7 @@ const ALLOWED: Record<string, string> = {
   'core/src/attachments/rules.ts': 'doc comment only',
   'core/src/types/attachment.ts': 'record type',
   'core/src/migrations/2026-05-18-attachments-as-entities.ts': 'historical migration (git era)',
+  'core/src/migrations/blob-migration.ts': 'Story 26.7: hashes v1 records\' files (through the accessor\'s containment check) and drops local_path / image_local_path',
   'core/src/schema-validation/dual-write-check.ts': 'legacy Source image_local_path check (frontmatter only), dropped in 26.7',
   'server/src/routes/upload-attachment.ts': 'writer: git uploads (text, or no store) still get a local_path',
   'server/src/mcp-tools/upload-attachment-tool.ts': 'describes the upload result fields',

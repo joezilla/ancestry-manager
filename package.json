@@ -26,7 +26,10 @@
     "dev:server": "pnpm --filter @ancestry-manager/server dev",
     "backup:export": "pnpm --filter @ancestry-manager/scripts backup:export",
     "backup:import": "pnpm --filter @ancestry-manager/scripts backup:import",
-    "staging:archive": "pnpm --filter @ancestry-manager/scripts staging:archive"
+    "staging:archive": "pnpm --filter @ancestry-manager/scripts staging:archive",
+    "migrate:blobs": "pnpm --filter @ancestry-manager/scripts migrate:blobs",
+    "migrate:verify-rewrite": "pnpm --filter @ancestry-manager/scripts migrate:verify-rewrite",
+    "index:rebuild": "pnpm --filter @ancestry-manager/scripts index:rebuild"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

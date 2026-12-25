@@ -17,3 +17,27 @@ export type {
 } from './types.js';
 
 export { migration as migration_2026_05_18_attachments_as_entities } from './2026-05-18-attachments-as-entities.js';
+
+// Story 26.7 — the one-time migration to the blob store and the new layout.
+export {
+  blobStageA,
+  blobStageB,
+  blobStageC,
+  blobStageD,
+  checkFreshExport,
+  verifyBlobsStored,
+  verifyStageB,
+  legacyLeftovers,
+  nonRenameEntries,
+  stageDExit,
+  assertCleanTree,
+  MigrationRefusedError,
+  BINARY_KINDS,
+  UNREFERENCED_DIR,
+  type StageContext,
+  type StageAReport,
+  type StageBReport,
+  type StageCReport,
+  type StageDReport,
+  type ExportCheck,
+} from './blob-migration.js';

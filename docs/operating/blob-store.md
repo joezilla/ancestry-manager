@@ -112,6 +112,10 @@ With the `s3` driver the app keeps a **local cache** and an **upload queue** (th
 - **Without a store**, responses change only by adding `Accept-Ranges` and an exact `Content-Length`, and by a filename header that also carries non-English characters (`filename*=UTF-8''…`).
 - **Safe types only:** a file is shown in the browser only when its type is on the allow-list for its kind. HTML, SVG, XML and unknown types are offered as downloads.
 
+### Moving the existing archive (one-time)
+
+The one-time move of the existing binaries into the store, the new folder layout and the history rewrite are a runbook of their own: [migration-26-7.md](migration-26-7.md).
+
 ### R2 CORS (needed for the redirect)
 
 Images, video and audio follow the redirect without CORS. The PDF viewer (pdf.js) reads with `fetch`, so the bucket must allow the app's origins. In the Cloudflare dashboard: R2, your bucket, Settings, CORS policy:

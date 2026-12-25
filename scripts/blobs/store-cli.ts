@@ -3,9 +3,9 @@
  * (`--repo`), the configured store (environment or `[blob_store]` in the
  * app's `.ancestry-manager.toml`), the server lock and the upstream check.
  */
-import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, UpstreamFetchError, loadBlobStoreConfig, noUpstreamMessage, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfig, noUpstreamMessage, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -55,6 +55,13 @@ export async function serverRunning(repo: string): Promise<boolean> {
  * Same protocol as the server's own lock: a dead PID's lock is stale.
  */
 export async function holdServerLock(repo: string): Promise<() => Promise<void>> {
+  // Story 26.7: a fresh clone has no state folder yet; create it ignoring
+  // itself, as the server does.
+  const stateDir = path.dirname(lockPath(repo));
+  await mkdir(stateDir, { recursive: true });
+  await writeFile(path.join(stateDir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await writeFile(lockPath(repo), String(process.pid), { flag: 'wx' });

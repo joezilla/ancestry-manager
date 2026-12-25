@@ -268,6 +268,21 @@ Each stage is its own command, `pnpm migrate:blobs <stage> [--dry-run]`, and its
 
 **Baseline (read-only check, 2026-12-23):** every record's `sha256` matches its file (2,443 of 2,443); 1 orphan file (1 document with no record), which goes to the GC report; 285 hashes are shared by 748 records. 2,443 records therefore hold about 1,980 distinct contents (2,443 − (748 − 285)); without the 5 text files, which stay in git, stage A uploads about 1,975 blobs. The dry run reports the exact number.
 
+*As built (26.7, rehearsed 2026-12-24 on a scratch clone with a scratch store; runbook `docs/operating/migration-26-7.md`):*
+- **Command:** `pnpm migrate:blobs <A|B|C|D> --repo <path> [--dry-run] [--export <dir>]`, using the store itself (not the cache/outbox), holding the server lock, refusing a dirty tree. B and D re-run the export's restore before changing anything. Reports: counts in `implementation-artifacts/migration/`; ids and paths only in the data repo's local state folder.
+- **B also converts legacy references:** Source `image_local_path` is removed (its record is linked as `primary_scan`; added if missing); a filename `portrait_attachment_id` becomes the person's `portrait` attachment entry (other portrait entries become `other`). Any other `attachments/<binary kind>/` path in an entity file stops the stage. **The unreferenced file moves to `attachments/unreferenced/`** and stays in git (lossless; outside the folders the rewrite removes), instead of going to the GC report.
+- **Exit checks:**
+  - A: every blob stored, with the right size;
+  - B: index 0 errors; every doc and text file plus 200 images read back by sha256; blob audit clean; no leftovers;
+  - C: renames only, equal counts, a clean index;
+  - D: identical staged-writes rows.
+- **Rehearsal numbers:**
+  - A: 1,975 blobs (3.0 GB) in 28 s;
+  - B: 2,438 records to blob and 5 to git; 1,004 source paths and 194 portraits converted; 39 s;
+  - C: 14,139 moves, 34 s;
+  - D: 36,492 archived, 37 s.
+  - Each stage's export rehearsal adds about 40 s.
+
 Then the **one-week trial** on the new layout (owner decision), followed by the history rewrite.
 
 ## 9. History rewrite: runbook outline (26.7)
@@ -288,6 +303,18 @@ Then the **one-week trial** on the new layout (owner decision), followed by the 
    - point the app at the new clone.
 7. **Re-clone every other copy** (owner's list, Decision 5). Old clones must never push to the new repo; they have the old history.
 8. **Rollback:** the archived old repo and the pre-rewrite export restore the previous state exactly (26.8 import).
+
+*As built (26.7, rehearsed 2026-12-24):*
+- **filter-repo options:** `--force --prune-empty never --prune-degenerate never`. By default filter-repo drops commits that become empty (a commit that only added a binary), which would change the commit count.
+- **`pnpm migrate:verify-rewrite --old <repo> --new <rewritten>` checks:**
+  - every ref is kept;
+  - the live branch's tip tree is identical (older refs from before stage B lose their binaries by design and are only reported);
+  - the commit count and every message are the same, in order;
+  - `git fsck --full` is clean;
+  - the object store is under 150 MB;
+  - a clone rebuilds the same entity and staged-write counts.
+- **The new working copy** is a clone of the mirror with the live branch renamed to `main`. `pnpm index:rebuild --repo <path>` builds its index (the server doesn't).
+- **Rehearsal:** 2.8 GB → **46 MB**; 13,115 commits and messages kept; all checks passed. Reverting D, C, B in order restores the pre-migration tree.
 
 ## 10. Story map
 

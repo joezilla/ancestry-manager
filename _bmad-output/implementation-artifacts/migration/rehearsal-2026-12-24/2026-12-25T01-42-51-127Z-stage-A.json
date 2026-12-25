@@ -1,0 +1,19 @@
+{
+  "stage": "A",
+  "dry_run": false,
+  "records": 2443,
+  "records_to_check": 2438,
+  "text_records": 5,
+  "mismatches": 0,
+  "distinct_blobs": 1975,
+  "already_stored": 0,
+  "uploaded": 1975,
+  "bytes_to_upload": 3004958175,
+  "unreferenced_files": 1,
+  "exit": {
+    "ok": true,
+    "checked": 1975,
+    "missing": 0
+  },
+  "ms": 27997
+}

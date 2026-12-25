@@ -86,6 +86,10 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
     });
     // Story 25.2 review: long path lists go through stdin
     // (`--pathspec-from-file=-`) instead of argv, which has a size limit.
+    // Story 26.7: a git that exits before reading its stdin (a bad option, a
+    // failed command) must surface as that git error, not crash the process
+    // with an unhandled EPIPE on the pipe.
+    pending.child.stdin?.on('error', () => undefined);
     if (opts.input !== undefined) pending.child.stdin?.end(opts.input);
     else pending.child.stdin?.end();
     const { stdout } = await pending;

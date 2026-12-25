@@ -19,7 +19,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfig } from '@ancestry-manager/core';
-import { APP_ROOT, UsageError, fail, say } from '../backup/cli.js';
+import { APP_ROOT, UsageError } from '../backup/cli.js';
+import { fail as failBlobs, say } from './store-cli.js';
 
 async function readAll(r: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -83,7 +84,7 @@ export async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify({ ok, steps, cors_for_pdf_viewer: cors, ms: Date.now() - t0 }, null, 2)}\n`);
     if (!ok) process.exitCode = 1;
   } catch (err) {
-    fail(err, 'usage: blobs:smoke (configure the S3 blob store first; see docs/operating/blob-store.md)');
+    failBlobs(err, 'usage: blobs:smoke (configure the S3 blob store first; see docs/operating/blob-store.md)');
   }
 }
 

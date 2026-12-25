@@ -1,0 +1,40 @@
+{
+  "stage": "C",
+  "dry_run": false,
+  "moves": 14139,
+  "counts_before": {
+    "person": 2295,
+    "source": 3223,
+    "artifact": 1,
+    "place": 1159,
+    "event": 0,
+    "smart_group": 0,
+    "attachment": 2443,
+    "saved_view": 4,
+    "todo": 5014,
+    "album": 0,
+    "photo": 0
+  },
+  "exit": {
+    "ok": true,
+    "renames_only": true,
+    "counts_equal": true,
+    "index_entities": 14139,
+    "index_errors": 0
+  },
+  "ms": 34323,
+  "commit_sha": "605fd148f31732a41f0a8e8e592e412eb655c777",
+  "counts_after": {
+    "person": 2295,
+    "source": 3223,
+    "artifact": 1,
+    "place": 1159,
+    "event": 0,
+    "smart_group": 0,
+    "attachment": 2443,
+    "saved_view": 4,
+    "todo": 5014,
+    "album": 0,
+    "photo": 0
+  }
+}

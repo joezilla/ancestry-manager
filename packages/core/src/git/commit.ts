@@ -226,11 +226,13 @@ export async function committablePaths(cwd: string, paths: readonly string[]): P
     }),
   );
   if (missing.length === 0) return unique;
-  const tracked = new Set(
-    (await git(cwd, ['ls-files', '-z', ...pathspecArgs(missing)], pathspecInput(missing)))
-      .split('\0')
-      .filter(Boolean),
-  );
+  // Story 26.7: `git ls-files` has no --pathspec-from-file, so the paths go
+  // on argv in slices (a long list used to make git exit and Node crash).
+  const tracked = new Set<string>();
+  for (let i = 0; i < missing.length; i += ARGV_PATH_LIMIT) {
+    const slice = missing.slice(i, i + ARGV_PATH_LIMIT);
+    for (const p of (await git(cwd, ['ls-files', '-z', '--', ...slice])).split('\0')) if (p) tracked.add(p);
+  }
   return unique.filter((p) => present.includes(p) || tracked.has(p));
 }
 

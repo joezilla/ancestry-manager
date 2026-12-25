@@ -1,6 +1,6 @@
 # Story 26.7: One-time migration and history rewrite
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26 (last story). Contract: docs/design/blob-storage-spec.md §8 (stages A–D) and §9 (history rewrite); architecture.md ADR-P1 and ADR-P2; owner answers to Decisions 1–5. Builds on 26.4 (record v2, write path), 26.5 (serving), 26.6 (layout marker, resolver), 26.8 (export/import), 26.9 (staging archive). Before writing, the real data repo was surveyed read-only, counts only. -->
 
@@ -166,38 +166,38 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
 
 ## Tasks / Subtasks
 
-- [ ] **T1 Command skeleton** (AC1, AC2)
-  - [ ] Write `scripts/migrate/blobs.ts`, plus the root and package scripts.
-  - [ ] Shared entry checks: server lock, clean tree, write lock, store open.
-  - [ ] The export freshness check plus the import rehearsal in a scratch folder.
-  - [ ] Report writer; dry-run plumbing.
-- [ ] **T2 Stage A** (AC3)
-  - [ ] Core `migrations/blob-stage-a.ts`: hash-verify, then put distinct blobs (resumable, concurrency 4).
-  - [ ] Exit check.
-  - [ ] Tests: the local driver and MinIO where available; a mismatch stops with nothing uploaded; a re-run skips stored blobs; the orphan is not uploaded.
-- [ ] **T3 Stage B** (AC4)
-  - [ ] Core `migrations/blob-stage-b.ts`: rewrite the records; legacy references (sources, filename portraits, a scan for any other `attachments/` path); `git rm` the uploaded binaries; one commit.
-  - [ ] Exit checks (rebuild, `openAttachment` sample, audit, leftover scan).
-  - [ ] Tests:
+- [x] **T1 Command skeleton** (AC1, AC2)
+  - [x] Write `scripts/migrate/blobs.ts`, plus the root and package scripts.
+  - [x] Shared entry checks: server lock, clean tree, write lock, store open.
+  - [x] The export freshness check plus the import rehearsal in a scratch folder.
+  - [x] Report writer; dry-run plumbing.
+- [x] **T2 Stage A** (AC3)
+  - [x] Core `migrations/blob-stage-a.ts`: hash-verify, then put distinct blobs (resumable, concurrency 4).
+  - [x] Exit check.
+  - [x] Tests: the local driver and MinIO where available; a mismatch stops with nothing uploaded; a re-run skips stored blobs; the orphan is not uploaded.
+- [x] **T3 Stage B** (AC4)
+  - [x] Core `migrations/blob-stage-b.ts`: rewrite the records; legacy references (sources, filename portraits, a scan for any other `attachments/` path); `git rm` the uploaded binaries; one commit.
+  - [x] Exit checks (rebuild, `openAttachment` sample, audit, leftover scan).
+  - [x] Tests:
     - a v1 fixture with img, doc and text records, a shared hash, a source with `image_local_path`;
     - a filename portrait already linked, one linked with another role, one not linked;
     - an unknown legacy reference stops the stage;
     - the result passes schema validation; `openAttachment` reads every record.
-- [ ] **T4 Stage C** (AC5)
-  - [ ] Promote the reshard logic to `canonical-store/reshard.ts`; the test helper delegates to it.
-  - [ ] Stage C with the rename-only check and the count checks.
-  - [ ] Tests: renames only (R100) plus the marker; misplaced or duplicate files stop the stage; counts are equal.
-- [ ] **T5 Stage D** (AC6)
-  - [ ] Wrap `archiveDecidedStagingFiles` with the rows-identical exit check.
-  - [ ] Test.
-- [ ] **T6 Runbook** (AC11)
-  - [ ] Write `docs/operating/migration-26-7.md`: install `git filter-repo` (Q3); each stage; the app switch before B (Q1); the trial; the rewrite; the push commands; the switch-over; rollback.
-- [ ] **T7 Rehearsal on a scratch clone** (AC7)
-  - [ ] Run A–D with a local scratch store.
-  - [ ] Start the server and smoke-test pages.
-  - [ ] Rehearse the rewrite on the result: all verification checks, `.git` size.
-  - [ ] Rehearse a rollback through `backup:import`.
-  - [ ] Write the report; delete the scratch copies.
+- [x] **T4 Stage C** (AC5)
+  - [x] Promote the reshard logic to `canonical-store/reshard.ts`; the test helper delegates to it.
+  - [x] Stage C with the rename-only check and the count checks.
+  - [x] Tests: renames only (R100) plus the marker; misplaced or duplicate files stop the stage; counts are equal.
+- [x] **T5 Stage D** (AC6)
+  - [x] Wrap `archiveDecidedStagingFiles` with the rows-identical exit check.
+  - [x] Test.
+- [x] **T6 Runbook** (AC11)
+  - [x] Write `docs/operating/migration-26-7.md`: install `git filter-repo` (Q3); each stage; the app switch before B (Q1); the trial; the rewrite; the push commands; the switch-over; rollback.
+- [x] **T7 Rehearsal on a scratch clone** (AC7)
+  - [x] Run A–D with a local scratch store.
+  - [x] Start the server and smoke-test pages.
+  - [x] Rehearse the rewrite on the result: all verification checks, `.git` size.
+  - [x] Rehearse a rollback through `backup:import`.
+  - [x] Write the report; delete the scratch copies.
 - [ ] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
 - [ ] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
 - [ ] **T10 Trial** (AC9): record the dates, fix what comes up.
@@ -238,6 +238,8 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
 - `_bmad-output/planning-artifacts/epics.md` Story 26.7.
 - `docs/operating/blob-store.md` (configuration, CORS, smoke, audit, gc).
 
+### Owner answers (2026-12-24): all five defaults accepted — switch the app to v1.5 before B; `Dec22-2026` becomes `main` in the new repo; Homebrew `git filter-repo`; new repo keeps the rewritten history; one story, rewrite after the trial.
+
 ### Questions for the owner (defaults in bold; the story is written to the defaults)
 
 1. **App version during the migration:** stages B–D change the data so that only the v1.5 app can read it. **(A) Stage A runs any time; before B, you switch your running app to the v1.5 build (merge `dev` into `main` yourself, or run the app from the dev worktree)**, or (B) another plan.
@@ -250,14 +252,69 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Rehearsal bug 1: `holdServerLock` assumed `.ancestry-manager-state/` exists (a fresh clone has none). It now creates it with its self-ignoring `.gitignore`.
+- Rehearsal bug 2 (an older bug, surfaced by stage B's 2,438 deletions):
+  - `committablePaths` passed more than 100 missing paths to `git ls-files --pathspec-from-file`, which `ls-files` doesn't support. git exited, and the stdin write crashed Node with an unhandled EPIPE, mid-transaction, before the commit; the scratch tree was restored by hand.
+  - Fixed with argv slices, plus `git()` ignoring stdin pipe errors so the git error surfaces.
+- Rehearsal finding 3: filter-repo prunes commits that become empty by default; `--prune-empty never --prune-degenerate never` keeps the commit count and messages.
+- The stage modules use the store **itself** (`createBlobStore`), not the app's cache/outbox wrapper, whose `put` only queues locally.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- **Owner answers (all defaults):** switch the app to v1.5 before B; `Dec22-2026` becomes `main`; Homebrew `git filter-repo` (installed: 2.47.0); the new repo keeps the rewritten history; one story, rewrite after the trial.
+- **Core** `migrations/blob-migration.ts`:
+  - `blobStageA`–`blobStageD`, each under the repo write lock, with a dry run and the entry and exit checks of spec §8;
+  - `checkFreshExport` (age ≤ 24 h, manifest head = HEAD, an import rehearsal in a scratch folder);
+  - `verifyBlobsStored`, `verifyStageB`, `legacyLeftovers`, `nonRenameEntries`, `stageDExit`;
+  - every stage ensures the state folder ignores itself, refuses a dirty tree, and rebuilds the on-disk index after its commit.
+- **Stage B legacy references, as built:**
+  - Source `image_local_path` removed; its record added as `primary_scan` when not linked;
+  - a filename portrait becomes the person's `portrait` entry (promoted, or added), with other portrait entries demoted to `other` (26.4b rule);
+  - any `attachments/<binary kind>/` path left in an entity file, body included, stops the stage.
+  - **Deviation:** the unreferenced (orphan) file moves to `attachments/unreferenced/` and stays in git (lossless; outside the folders the rewrite removes), instead of going to the GC report or a pre-rewrite upload.
+- **Stage C:** `canonical-store/reshard.ts` (`planReshard` / `applyReshard`, the production move; the test helper delegates to it; path-guard allow-listed); one commit with the marker; the rename-only check uses `-M100%`.
+- **Stage D:** wraps `archiveDecidedStagingFiles`; the exit compares staged-writes rows before and after.
+- **Commands:**
+  - `pnpm migrate:blobs <A|B|C|D> --repo [--dry-run] [--export]`: server lock held, B/D need a fresh export (except dry runs), counts report to `implementation-artifacts/migration/` (or `ANCESTRY_MIGRATION_REPORTS`), ids and paths only in the data repo's state folder;
+  - `pnpm migrate:verify-rewrite --old --new [--max-mb]`;
+  - `pnpm index:rebuild --repo` (**addition:** the server doesn't build an index for a fresh clone, so the switch-over needs it).
+  - `blobs:smoke` now prints `[blobs]`.
+- **Runbook:** `docs/operating/migration-26-7.md` (every stage, the app switch, the trial, the rewrite with verification, the new repo, the switch-over, rollback).
+- **Rehearsal (T7)** on a scratch clone with a scratch store (deleted afterwards); report `implementation-artifacts/migration/2026-12-24-rehearsal.md`, stage JSONs in `migration/rehearsal-2026-12-24/`:
+  - A: 1,975 blobs (3.0 GB) in 28 s;
+  - B: 2,438 records to blob and 5 to git, 1,004 source paths, 194 portraits; exit ok;
+  - C: 14,139 renames, counts equal;
+  - D: 36,492 archived, rows identical;
+  - server smoke: 10 of 10 checks OK;
+  - rewrite: 2.8 GB → **46 MB**, `migrate:verify-rewrite` all checks passed (13,115 commits and messages kept);
+  - new working copy: `index:rebuild` 14,139 entities and 36,493 staged writes, server smoke OK;
+  - rollback by reverting D, C, B: back to the pre-migration tree, index clean.
+- **Checks:**
+  - full suite 384 files passed / 2 skipped; 3,283 tests passed / 33 skipped;
+  - typecheck and lint clean;
+  - mutations M1–M15 on the stage guards, the export checks, the server lock, `committablePaths` and the rewrite verification: 15 of 15 caught (M5, M7 and M11 after adding exit-check tests: a forgetful store, `nonRenameEntries`, `stageDExit`).
+- **Next:** T8 code review on the build, then T9 (real run, stage by stage, on the owner's go).
 
 ### File List
+
+- `packages/core/src/migrations/blob-migration.ts` (new), `blob-migration.test.ts` (new), `migrations/index.ts`
+- `packages/core/src/canonical-store/reshard.ts` (new), `reshard-for-tests.ts`, `path-guard.test.ts`
+- `packages/core/src/git/commit.ts`, `packages/core/src/git/exec.ts`
+- `packages/core/src/index.ts`
+- `packages/server/src/attachments/local-path-guard.test.ts`
+- `scripts/migrate/blobs.ts` (new), `scripts/migrate/verify-rewrite.ts` (new), `scripts/migrate/migrate.test.ts` (new)
+- `scripts/index/rebuild.ts` (new)
+- `scripts/blobs/store-cli.ts`, `scripts/blobs/smoke.ts`
+- `scripts/package.json`, `package.json`
+- `docs/operating/migration-26-7.md` (new), `docs/operating/blob-store.md`, `docs/design/blob-storage-spec.md`, `_bmad-output/planning-artifacts/architecture.md`
+- `_bmad-output/implementation-artifacts/migration/2026-12-24-rehearsal.md` (new), `migration/rehearsal-2026-12-24/*.json` (new)
 
 ## Change Log
 
 - 2026-12-24: Story created (bmad-create-story).
+- 2026-12-24: Built and rehearsed (T1–T7); owner chose the five defaults. Next: code review (T8), then the real run on the owner's go.

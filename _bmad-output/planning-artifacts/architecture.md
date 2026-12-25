@@ -1106,6 +1106,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
   - **Rebuild** reads open proposals from `staging/` and decided ones from history (one `git log` + one `git cat-file --batch`).
   - **Measured on the real archive:** 36,492 decided rows recovered, identical rows; full index rebuild 13.5 s against the 2-minute budget. **The per-batch archive fallback is not needed.**
   - **One-time archive** (`pnpm staging:archive`) is 26.7's stage D.
+- *As built in 26.7 (2026-12-24):* stage C uses `canonical-store/reshard.ts` (the production move; the test helper delegates to it): one rename-only commit with the marker. Rehearsed on the real archive: 14,139 moves, counts identical. The history rewrite (rehearsed: 2.8 GB → 46 MB) goes into a new repo; the old one stays as the fallback (Decision 5).
 
 #### Decisions for the owner (Story 26.1)
 
