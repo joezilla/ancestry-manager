@@ -1,15 +1,5 @@
 import type { Role, Scope } from '../auth/store.js';
 
-/**
- * Story 27.3 — who a request acts as (ADR-P4 decision 3, spec §3).
- *
- *   local  auth off, or MCP over stdio (and /mcp with the Story 11.4 shared
- *          token until 27.4): everything an owner can do, as today
- *   user   a logged-in person (session cookie)
- *   token  a user's personal token (27.4); `scopes` are the EFFECTIVE scopes
- *   share  an anonymous share-link holder (27.6)
- */
-
 /** Placeholder until Story 27.6 defines share scopes. */
 export interface ShareScope {
   kind: 'person' | 'branch' | 'saved_view';
@@ -26,6 +16,15 @@ export interface UserIdentityFields {
   displayName: string;
 }
 
+/**
+ * Story 27.3 — who a request acts as (ADR-P4 decision 3, spec §3).
+ *
+ *   local  auth off, or MCP over stdio (and /mcp with the Story 11.4 shared
+ *          token in local mode): everything an owner can do, as before
+ *   user   a logged-in person (session cookie)
+ *   token  a user's personal token (27.4); `scopes` are the EFFECTIVE scopes
+ *   share  an anonymous share-link holder (27.6)
+ */
 export type Principal =
   | { kind: 'local' }
   | ({ kind: 'user' } & UserIdentityFields)

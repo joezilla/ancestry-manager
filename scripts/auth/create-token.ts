@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { cleanTokenName, issueToken, parseExpiryDays, parseScopes } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes } from '@ancestry-manager/core';
 import { UsageError, parseFlags } from '../backup/cli.js';
 import { fail, openAuthStore, say } from './shared.js';
 
@@ -22,6 +22,9 @@ export async function main(argv: readonly string[]): Promise<void> {
     try {
       const u = store.getUserByUsername(values.username);
       if (!u) throw new UsageError(`no user "${values.username.toLowerCase()}" (auth:list-users shows them)`);
+      if (u.status !== 'active') throw new UsageError(`user "${u.username}" is disabled; a token for them would never work`);
+      if (effectiveScopes(scopes, u.role).length !== scopes.length) throw new UsageError(`--scopes: a ${u.role} can be granted at most ${effectiveScopes(['read', 'write', 'approve'], u.role).join(',')}`);
+      if (days === null && u.role !== 'owner') throw new UsageError('--expires-days none: only an owner can have a token without expiry');
       const { plain, row } = issueToken(store, { userId: u.id, name, scopes, expiresDays: days });
       store.audit({ action: 'token.created', actor: 'cli', target: row.id, detail: { name, scopes, hint: row.hint, expires_at: row.expires_at } });
       say(`created token "${name}" for ${u.username} (${scopes.join(', ')}${row.expires_at ? `, expires ${row.expires_at}` : ', no expiry'}); it is shown once, below`);

@@ -370,7 +370,7 @@ export function registerAllTools(
   // Story 27.4: list only the tools the caller may use (`local` sees all).
   server.setRequestHandler(ListToolsRequestSchema, (_req, extra) => {
     const principal = principalFromAuthInfo(extra?.authInfo);
-    if (!principal) return { tools: [] };
+    if (!principal) throw new Error('not allowed: invalid credentials'); // 27.4 review: refuse, don't list nothing
     if (principal.kind === 'local') return { tools };
     return { tools: tools.filter((t) => mcpToolGate(principal, t.name) === null) };
   });

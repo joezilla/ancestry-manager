@@ -141,7 +141,7 @@ Sets a new password, clears a lockout, and ends that user's logins. This is how 
 Lists usernames, roles and last logins.
 
 **`pnpm auth:create-token --repo <data repo> --username <name> --name <token name> [--scopes read,write,approve] [--expires-days 30|90|365|none]`**
-Creates a personal token for MCP or the API and prints it once (the only time it is shown). Scopes default to `read`; a token never does more than its user's role allows.
+Creates a personal token for MCP or the API and prints it once (the only time it is shown). Scopes default to `read` and can't exceed the user's role; `none` (no expiry) is for owners only. Commits made with tokens need git 2.32 or newer.
 
 **`pnpm auth:list-tokens --repo <data repo> [--username <name>]`** and **`pnpm auth:revoke-token --repo <data repo> --id TK-…`**
 List tokens (last 4 characters only) and revoke one immediately.

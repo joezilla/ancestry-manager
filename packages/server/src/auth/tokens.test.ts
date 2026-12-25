@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,8 @@ import { resolveHttpExposure } from '../transport/http-exposure.js';
 import { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { createAuthRuntime, SESSION_COOKIE, type AuthRuntime } from './plugin.js';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode } from './mode.js';
-import { importLegacySettingsToken, parseBearer } from './tokens.js';
+import { importLegacySettingsToken, parseBearer, wireLegacyTokenImport } from './tokens.js';
+import { MCP_PERMISSIONS } from './permissions.js';
 
 /**
  * Story 27.4 — personal tokens: the API, bearer on /api (no CSRF), /mcp in
@@ -128,7 +130,7 @@ describe('personal tokens', () => {
     h = await harness();
     const eddie = await h.login('eddie');
     const s = { cookie: `${SESSION_COOKIE}=${eddie.cookie}`, origin: ORIGIN, 'x-csrf-token': eddie.csrf };
-    const created = await h.app.inject({ method: 'POST', url: '/api/tokens', headers: s, payload: { name: 'Claude Desktop', scopes: ['read', 'write'], expires_days: 30 } });
+    const created = await h.app.inject({ method: 'POST', url: '/api/tokens', headers: s, payload: { name: 'Claude Desktop', scopes: ['read', 'write'], expires_days: 30, current_password: PW } });
     expect(created.statusCode, created.body).toBe(201);
     const { token, record } = created.json() as { token: string; record: { id: string; hint: string; scopes: string[]; expires_at: string } };
     expect(token).toMatch(/^amt_[A-Za-z0-9_-]{43}$/);
@@ -137,20 +139,31 @@ describe('personal tokens', () => {
     const listed = await h.app.inject({ method: 'GET', url: '/api/tokens', headers: s });
     expect(listed.body).not.toContain(token);
     expect((listed.json() as { tokens: unknown[] }).tokens).toHaveLength(1);
-    expect((await h.app.inject({ method: 'POST', url: '/api/tokens', headers: s, payload: { name: 'x', scopes: ['admin'] } })).statusCode).toBe(400);
-    expect((await h.app.inject({ method: 'POST', url: '/api/tokens', headers: s, payload: { name: 'x', scopes: ['read'], expires_days: 7 } })).statusCode).toBe(400);
-    expect((await h.app.inject({ method: 'POST', url: '/api/tokens', headers: s, payload: { name: 'bad\nname', scopes: ['read'] } })).statusCode).toBe(400);
+    const post = (payload: object, headers = s) => h.app.inject({ method: 'POST', url: '/api/tokens', headers, payload });
+    expect((await post({ name: 'x', scopes: ['admin'], current_password: PW })).statusCode).toBe(400);
+    expect((await post({ name: 'x', scopes: ['read'], expires_days: 7, current_password: PW })).statusCode).toBe(400);
+    expect((await post({ name: 'bad\nname', scopes: ['read'], current_password: PW })).statusCode).toBe(400);
+    expect((await post({ name: 'rtl\u202Ename', scopes: ['read'], current_password: PW })).statusCode).toBe(400);
+    // owner's decisions: the password is re-checked; only owners get "no expiry"
+    expect((await post({ name: 'x', scopes: ['read'] })).statusCode).toBe(400);
+    expect((await post({ name: 'x', scopes: ['read'], current_password: 'not my password' })).statusCode).toBe(400);
+    expect(h.store.listAudit({ limit: 200 }).some((r) => r.action === 'token.create_failed')).toBe(true);
+    expect((await post({ name: 'x', scopes: ['read'], expires_days: 'none', current_password: PW })).json()).toMatchObject({ detail: expect.stringMatching(/only an owner/) });
     // a token can't manage tokens (capability self)
     expect((await h.app.inject({ method: 'GET', url: '/api/tokens', headers: bearer(token) })).statusCode).toBe(403);
     // another non-owner can't see or revoke it
     const vera = await h.login('vera');
     const vs = { cookie: `${SESSION_COOKIE}=${vera.cookie}`, origin: ORIGIN, 'x-csrf-token': vera.csrf };
+    // ADR-P4: a viewer may create read tokens only (nothing dormant until a promotion)
+    expect((await post({ name: 'v', scopes: ['read', 'write'], current_password: PW }, vs)).json()).toMatchObject({ detail: expect.stringMatching(/at most: read/) });
+    expect((await post({ name: 'v', scopes: ['read'], current_password: PW }, vs)).statusCode).toBe(201);
     expect((await h.app.inject({ method: 'DELETE', url: `/api/tokens/${record.id}`, headers: vs })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: '/api/tokens?all=1', headers: vs })).statusCode).toBe(403);
     const olive = await h.login('olive');
     const os = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf };
     const all = (await h.app.inject({ method: 'GET', url: '/api/tokens?all=1', headers: os })).json() as { tokens: Array<{ username: string }> };
-    expect(all.tokens.map((t) => t.username)).toEqual(['eddie']);
+    expect(all.tokens.map((t) => t.username).sort()).toEqual(['eddie', 'vera']);
+    expect((await post({ name: 'forever', scopes: ['read', 'write', 'approve'], expires_days: 'none', current_password: PW }, os)).statusCode).toBe(201);
     const rv = await h.app.inject({ method: 'DELETE', url: `/api/tokens/${record.id}`, headers: os });
     expect(rv.json()).toMatchObject({ record: { revoked_at: expect.any(String) } });
     expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: bearer(token) })).statusCode).toBe(401);
@@ -172,14 +185,14 @@ describe('personal tokens', () => {
     expect(st.statusCode, st.body).toBe(200);
     const id = (st.json() as { request_id: string }).request_id;
     expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
-    expect(await lastMessage(h.repo)).toContain('Via-Token: Eddie agent');
+    expect(await lastMessage(h.repo)).toMatch(/Via-Token: Eddie agent \(TK-[0-9A-HJKMNP-TV-Z]{26}\)/);
     const rel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(id))!;
     expect((parseStagingFile(await readFile(path.join(h.repo, rel), 'utf8')).frontmatter as unknown as { proposed_by: Record<string, unknown> }).proposed_by).toMatchObject({ user: 'eddie' });
     expect((await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: bearer(write), payload: { staged_request_id: id, human_reasoning: 'x' } })).statusCode).toBe(403);
     const ap = await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: bearer(approve), payload: { staged_request_id: id, human_reasoning: 'ok' } });
     expect(ap.statusCode, ap.body).toBe(200);
     const msg = await lastMessage(h.repo);
-    expect(msg).toContain('Via-Token: Olive approver');
+    expect(msg).toContain('Via-Token: Olive approver (TK-');
     expect(msg).toContain('decided_by: olive');
     for (const [method, url] of [['GET', '/api/users'], ['GET', '/api/blobs/audit'], ['GET', '/api/settings/mcp'], ['POST', '/api/auth/password'], ['POST', '/api/export_gedcom_7']] as const) {
       expect((await h.app.inject({ method, url, headers: bearer(approve), payload: {} })).statusCode, url).toBe(403);
@@ -188,7 +201,11 @@ describe('personal tokens', () => {
     const olive = await h.login('olive');
     const withCookie = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf };
     expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: { ...withCookie, authorization: 'Bearer amt_not_a_real_token_value_xxxxxxxxxxxx' } })).statusCode).toBe(401);
-    expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: { ...withCookie, authorization: 'Basic b2xpdmU6eA==' } })).statusCode).toBe(401);
+    // owner's decision: another scheme (a proxy's Basic login) is ignored; the cookie applies
+    expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: { ...withCookie, authorization: 'Basic b2xpdmU6eA==' } })).statusCode).toBe(200);
+    // a bad bearer on a PUBLIC route doesn't fall back to the cookie: anonymous
+    const sess = await h.app.inject({ method: 'GET', url: '/api/auth/session', headers: { ...withCookie, authorization: 'Bearer amt_not_a_real_token_value_xxxxxxxxxxxx' } });
+    expect(sess.json()).not.toHaveProperty('user');
     // bearer wins over a cookie: an owner's cookie plus a read token can't write
     expect((await h.app.inject({ method: 'POST', url: '/api/create_person', headers: { ...withCookie, ...bearer(read) }, payload: { display_name: 'No' } })).statusCode).toBe(403);
     // a session-authored commit has no Via-Token
@@ -240,41 +257,87 @@ describe('personal tokens', () => {
     const ok = await e.callTool({ name: 'create_person', arguments: { display_name: 'Mcp Person', _provenance: { model: 'claude-test', version: '1', prompt_template_id: 'p' } } });
     expect(ok.isError, JSON.stringify(ok.content)).toBeFalsy();
     expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
-    expect(await lastMessage(h.repo)).toContain('Via-Token: Eddie MCP');
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: Eddie MCP (${edTok.row.id})`);
+    const staged = (await git(h.repo, ['ls-files', 'staging'])).trim().split('\n');
+    const mine = staged.map((p) => parseStagingFile(readFileSync(path.join(h.repo, p), 'utf8')).frontmatter as unknown as { proposed_by: { user?: string }; operation: string }).find((f) => f.operation === 'create_person');
+    expect(mine?.proposed_by.user).toBe('eddie');
     await e.close();
     h.store.revokeToken(edTok.row.id);
     await expect(mcpClient(h.url, edTok.plain)).rejects.toThrow();
+    const raw = await h.app.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${edTok.plain}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+    expect(raw.statusCode).toBe(401);
+    expect(h.store.listAudit({ limit: 200 }).some((r) => r.action === 'token.rejected')).toBe(true);
   });
 
   it('imports the Story 11.4 Settings token as an owner token; the old value keeps working on /mcp; idempotent', async () => {
     h = await harness();
     const old = (await h.settings.generateToken()).token; // made in local mode before auth was turned on
     expect(await importLegacySettingsToken(h.store, h.settings)).toBe('imported');
-    expect(h.settings.storedTokenForImport()).toBeNull();
+    // the hash stays in mcp-http.json (local mode keeps working if auth is turned off)
+    expect(h.settings.storedTokenForImport()?.sha256).toBe(sha256Hex(old));
     const rows = h.store.listAllTokens();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ user_id: h.ids.olive, name: 'Imported shared token', source: 'imported_11_4', hint: old.slice(-4) });
     expect(rows[0]!.token_sha256).toBe(sha256Hex(old));
     const c = await mcpClient(h.url, old);
-    expect((await c.listTools()).tools.length).toBe(49); // all 52 but the 2 maintenance tools and export (tokens never hold those)
+    const expected = Object.entries(MCP_PERMISSIONS).filter(([, cap]) => ['read', 'review', 'write', 'approve'].includes(cap)).length;
+    expect((await c.listTools()).tools.length).toBe(expected); // tokens never hold maintenance or export
     await c.close();
-    expect(await importLegacySettingsToken(h.store, h.settings)).toBe('none');
+    expect(await importLegacySettingsToken(h.store, h.settings)).toBe('already'); // no duplicate
     expect(h.store.listAllTokens()).toHaveLength(1);
     expect(h.store.listAudit().some((r) => r.action === 'token.imported')).toBe(true);
   });
 
-  it('imports right after setup creates the first owner', async () => {
+  it('imports right after setup creates the first owner (real wiring)', async () => {
     h = await harness({ withUsers: false });
     const old = (await h.settings.generateToken()).token;
-    expect(await importLegacySettingsToken(h.store, h.settings)).toBe('no_owner');
-    h.rt.afterOwnerCreated = async () => {
-      await importLegacySettingsToken(h.store, h.settings);
-    };
+    const warn: string[] = [];
+    await wireLegacyTokenImport(h.rt, h.settings, { info: () => undefined, warn: (_o, m) => warn.push(String(m)) })(); // no owner yet: nothing
     const r = await h.app.inject({ method: 'POST', url: '/api/auth/setup', headers: { origin: ORIGIN }, payload: { code: 'ABCD-EF12', username: 'boss', display_name: 'Boss', password: PW } });
     expect(r.statusCode, r.body).toBe(200);
     const rows = h.store.listAllTokens();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.token_sha256).toBe(sha256Hex(old));
+    expect(warn.join(' ')).toMatch(/OWNER token/);
+  });
+
+  it('import also runs when an owner is re-enabled; a token that wasn’t imported is refused on /mcp', async () => {
+    h = await harness();
+    h.store.db.prepare("UPDATE users SET role = 'editor' WHERE id = ?").run(h.ids.olive!); // simulate: no active owner at startup
+    const old = (await h.settings.generateToken()).token;
+    await wireLegacyTokenImport(h.rt, h.settings, { info: () => undefined, warn: () => undefined })();
+    expect(h.store.listAllTokens()).toHaveLength(0);
+    const r = await h.app.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${old}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+    expect(r.statusCode).toBe(401);
+    // the owner comes back through the users API → the import runs
+    h.store.createUser({ username: 'temp', display_name: 'T', role: 'owner', password_hash: await hashPassword(PW) });
+    const t = await h.login('temp');
+    const back = await h.app.inject({ method: 'PATCH', url: `/api/users/${h.ids.olive}`, headers: { cookie: `${SESSION_COOKIE}=${t.cookie}`, origin: ORIGIN, 'x-csrf-token': t.csrf }, payload: { role: 'owner' } });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(h.store.listAllTokens().map((x) => x.source)).toEqual(['imported_11_4']);
+  });
+
+  it('a password reset revokes the user’s tokens; tokens pause while a temporary password is pending', async () => {
+    h = await harness();
+    const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'agent', scopes: ['read'], expiresDays: 30 });
+    expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: bearer(t.plain) })).statusCode).toBe(200);
+    h.store.setPassword(h.ids.eddie!, await hashPassword('temporary pass phrase'), true); // pending temporary password
+    expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: bearer(t.plain) })).statusCode).toBe(401);
+    h.store.setPassword(h.ids.eddie!, await hashPassword(PW), false);
+    expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: bearer(t.plain) })).statusCode).toBe(200);
+    const olive = await h.login('olive');
+    const rs = await h.app.inject({ method: 'POST', url: `/api/users/${h.ids.eddie}/reset_password`, headers: { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf } });
+    expect(rs.statusCode).toBe(200);
+    expect(h.store.getToken(t.row.id)!.revoked_at).not.toBeNull();
+  });
+
+  it('a token-authored direct write carries Via-Token; local-mode commits never do', async () => {
+    h = await harness();
+    const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'direct agent', scopes: ['read', 'write'], expiresDays: 30 });
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: bearer(t.plain), payload: { display_name: 'Direct Tok', direct_execute: true } });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: direct agent (${t.row.id})`);
+    expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
   });
 
   it('in auth mode the Settings screen no longer makes or removes the shared token', async () => {
@@ -306,13 +369,16 @@ describe('startup and helpers', () => {
     expect(parseBearer(undefined)).toEqual({ kind: 'none' });
     expect(parseBearer('Bearer amt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG')).toEqual({ kind: 'bearer', value: 'amt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG' });
     expect(parseBearer('bearer   abcdefghijklmnopqrstuvwxyz')).toMatchObject({ kind: 'bearer' });
-    expect(parseBearer('Basic abc')).toEqual({ kind: 'invalid' });
+    expect(parseBearer('Basic abc')).toEqual({ kind: 'none' }); // other schemes are ignored (owner's decision)
     expect(parseBearer('Bearer short')).toEqual({ kind: 'invalid' });
+    expect(parseBearer('Bearer')).toEqual({ kind: 'invalid' });
     expect(parseBearer(['Bearer a', 'Bearer b'])).toEqual({ kind: 'invalid' });
+    expect(parseBearer(['Basic a', 'Basic b'])).toEqual({ kind: 'none' });
   });
 
-  it('a token name can’t inject a second trailer', () => {
+  it('a token name can’t inject a second trailer or hide behind direction marks', () => {
     expect(viaTokenTrailerArgs({ name: 'n', email: 'e@x', viaToken: 'agent\nDecided-By: someone' })).toEqual(['--trailer', 'Via-Token: agent Decided-By: someone']);
+    expect(viaTokenTrailerArgs({ name: 'n', email: 'e@x', viaToken: 'a\u202Eb' })).toEqual(['--trailer', 'Via-Token: a b']);
     expect(viaTokenTrailerArgs({ name: 'n', email: 'e@x' })).toEqual([]);
   });
 });

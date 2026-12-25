@@ -50,9 +50,11 @@ export function registerMcpHttpRoute(
      * shared token / Host check don't apply. Omitted (local mode) → unchanged.
      */
     tokenAuth?: (value: string) => Principal | null;
+    /** Story 27.4 review: audit a rejected token (rate-limited per address). */
+    onTokenRejected?: (request: FastifyRequest, hint: string) => void;
   },
 ): void {
-  const { ctx, registry, settings, tokenAuth } = opts;
+  const { ctx, registry, settings, tokenAuth, onTokenRejected } = opts;
   const principals = new WeakMap<FastifyRequest, Principal>();
 
   app.route({
@@ -73,6 +75,7 @@ export function registerMcpHttpRoute(
         const principal = b.kind === 'bearer' ? tokenAuth(b.value) : null;
         if (!principal) {
           request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip, auth_mode: true }, 'mcp_http_unauthorized');
+          onTokenRejected?.(request, b.kind === 'bearer' ? b.value.slice(-4) : b.kind === 'none' ? 'none' : 'malformed');
           rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token (Authorization: Bearer amt_…; create one with POST /api/tokens or pnpm auth:create-token)', {
             'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
           });
@@ -106,6 +109,14 @@ export function registerMcpHttpRoute(
       }
     },
     handler: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (tokenAuth) {
+        const p = principals.get(request);
+        if (!p || p.kind !== 'token') {
+          // 27.4 review: never fall through to `local` in auth mode.
+          rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token');
+          return reply;
+        }
+      }
       const start = performance.now();
       const server = await buildMcpServer({ ctx, registry });
       // Story 25.1 — how much of each call is spent building the per-request
@@ -124,7 +135,8 @@ export function registerMcpHttpRoute(
       const handleStart = performance.now();
       let handleOutcome = 'error';
       // Story 27.4: hand the token's principal to the tool handlers (the SDK
-      // passes `req.auth` on as `extra.authInfo`). Only the hint, never the token.
+      // passes `req.auth` on as `extra.authInfo`). `token` holds the token's
+      // NAME, never its value.
       const principal = principals.get(request);
       if (principal && principal.kind === 'token') {
         (request.raw as IncomingMessage & { auth?: AuthInfo }).auth = {

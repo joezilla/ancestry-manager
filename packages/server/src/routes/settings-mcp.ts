@@ -58,7 +58,10 @@ export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHtt
 
   app.get('/api/settings/mcp', async (request, reply) => {
     if (!guard(request, reply, false)) return;
-    return opts.authMode ? { ...settings.status(), auth_mode: true } : settings.status();
+    if (!opts.authMode) return settings.status();
+    // Auth mode: /mcp takes personal tokens only; any stored shared token is ignored.
+    const s = settings.status();
+    return { ...s, token: { configured: false, source: null, hint: null, created_at: null }, auth_mode: true };
   });
 
   app.put('/api/settings/mcp', async (request, reply) => {

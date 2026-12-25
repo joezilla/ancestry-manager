@@ -14,7 +14,7 @@ import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
-import { registerAuth, type AuthRuntime } from './auth/plugin.js';
+import { recordRejectedToken, registerAuth, type AuthRuntime } from './auth/plugin.js';
 import { assertRouteListed } from './auth/permissions.js';
 import { runAs } from './auth/acting.js';
 import { tokenPrincipal } from './auth/tokens.js';
@@ -180,7 +180,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
 
   if (mcpSettings) {
-    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings, ...(auth ? { tokenAuth: (v: string) => tokenPrincipal(auth.store, v) } : {}) });
+    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings, ...(auth ? { tokenAuth: (v: string) => tokenPrincipal(auth.store, v), onTokenRejected: (req, hint) => recordRejectedToken(auth, req, hint) } : {}) });
     registerSettingsMcpRoutes(app, mcpSettings, { authMode: auth !== undefined });
   }
 

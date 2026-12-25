@@ -418,6 +418,16 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
 - **`/mcp`:** checks the token itself in auth mode (JSON-RPC 401 otherwise) and passes the principal as `req.auth` (`authInfo.extra.principal`, with the token NAME, never its value, in `authInfo.token`). `tools/list` shows only the tools the principal may call.
 - **The old shared token:** the 11.4 value (43 characters, no `amt_` prefix) is imported by hash and still works, so any well-formed bearer value is looked up by hash. In auth mode `POST/DELETE /api/settings/mcp/token` answer 409, and `MCP_HTTP_TOKEN` stops startup.
 - **Loopback rule removed:** the 27.2 "loopback-only `/mcp` without a token" rule is gone, because a token is always required in auth mode.
+- **After the 27.4 review (owner's decisions of 2026-12-25):**
+  - only the `Bearer` scheme is a token credential (other `Authorization` schemes are ignored; the cookie applies);
+  - creating a token requires `current_password` (checked like a password change), and only owners may choose no expiry;
+  - scopes above the creator's role are refused at creation (ADR-P4: viewer `read` only);
+  - a password reset revokes all the user's tokens, and tokens are refused while `must_change_password` is set;
+  - the 11.4 import keeps the hash in `mcp-http.json` (auth mode ignores it; local mode keeps working if auth is turned off), is idempotent ("already"), never stops startup, also runs when an owner becomes active, and logs a warning;
+  - a request that sent a bearer is never upgraded by a cookie, even on public routes;
+  - rejected tokens are audited at most once a minute per client address, on `/api` and `/mcp`;
+  - `Via-Token` is `<name> (<token id>)`, and names refuse control and text-direction characters;
+  - pre-decision commits of unrecorded proposals carry no `Via-Token`.
 
 **6.6 Provenance and git author:**
 - Staged writes gain an optional `created_by.user` (username), and decision records gain `decided_by.user`.

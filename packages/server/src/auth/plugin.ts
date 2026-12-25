@@ -13,6 +13,7 @@ import {
   SETUP_ATTEMPTS_PER_IP,
   SETUP_WINDOW_MS,
   SlidingWindow,
+  clientKey,
 } from './throttle.js';
 import { registerAuthRoutes } from './routes.js';
 import { parseBearer, tokenPrincipal } from './tokens.js';
@@ -233,6 +234,24 @@ export function audit(rt: AuthRuntime, request: FastifyRequest | null, action: s
   rt.logger.info({ audit: action, actor: fields.actor ?? null, target: fields.target ?? null }, 'audit');
 }
 
+const rejectedAt = new WeakMap<AuthRuntime, Map<string, number>>();
+
+/**
+ * Audit a rejected token at most once a minute per client address (27.4 review:
+ * keyed by the caller-chosen hint, a flood of guesses grew memory and the audit
+ * log without limit). Used by the API hook and by /mcp.
+ */
+export function recordRejectedToken(rt: AuthRuntime, request: FastifyRequest, hint: string): void {
+  let seen = rejectedAt.get(rt);
+  if (!seen) rejectedAt.set(rt, (seen = new Map()));
+  const key = clientKey(request.ip);
+  const t = rt.nowMs();
+  if ((seen.get(key) ?? 0) >= t - 60_000) return;
+  if (seen.size >= 5_000) seen.clear();
+  seen.set(key, t);
+  audit(rt, request, 'token.rejected', { detail: { hint } });
+}
+
 export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promise<void> {
   await app.register(fastifyCookie);
   const deniedAt = new Map<string, number>();
@@ -271,20 +290,16 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
         request.principal = p;
         request.authUser = { id: p.userId, username: p.username, displayName: p.displayName, role: p.role, mustChangePassword: false };
       } else if (!isPublic) {
-        const hint = bearer.kind === 'bearer' ? bearer.value.slice(-4) : 'malformed';
-        const rk = `token ${hint}`;
-        const t = rt.nowMs();
-        if ((deniedAt.get(rk) ?? 0) < t - 60_000) {
-          deniedAt.set(rk, t);
-          audit(rt, request, 'token.rejected', { detail: { hint } });
-        }
+        recordRejectedToken(rt, request, bearer.kind === 'bearer' ? bearer.value.slice(-4) : 'malformed');
         sendProblem(reply, authProblem(request, 'unauthenticated', 'The bearer token is invalid, revoked or expired.'));
         return reply;
       }
     }
 
     // 3b. Resolve the session cookie (also on public routes, for /api/auth/session).
-    const raw = viaToken ? undefined : request.cookies?.[SESSION_COOKIE];
+    // A request that sent a bearer token is never upgraded by a cookie, even on a
+    // public route where a bad token isn't refused (27.4 review): it stays anonymous.
+    const raw = bearer.kind !== 'none' ? undefined : request.cookies?.[SESSION_COOKIE];
     let renew: { idSha256: string; raw: string } | null = null;
     if (typeof raw === 'string' && raw.length > 0) {
       const idSha256 = sha256Hex(raw);

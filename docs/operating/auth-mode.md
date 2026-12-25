@@ -84,16 +84,17 @@ In auth mode every AI agent or script uses a **personal token** of the person it
 
 A token never manages users, tokens, share links or settings, never runs storage maintenance and never exports. If its user is demoted, the token narrows on the next request; if the user is disabled or the token revoked or expired, it stops working at once.
 
-- **Create:** `POST /api/tokens {"name": "Claude Desktop", "scopes": ["read","write"], "expires_days": 90}` when logged in, or `pnpm auth:create-token --repo … --username … --name … --scopes read,write`. The token (`amt_…`) is shown once; only its last 4 characters are kept for display. Expiry: 30, 90 (default) or 365 days, or `none`. At most 20 active tokens per user.
+- **Create:** `POST /api/tokens {"name": "Claude Desktop", "scopes": ["read","write"], "expires_days": 90, "current_password": "…"}` when logged in (your password is asked again), or `pnpm auth:create-token --repo … --username … --name … --scopes read,write`. The token (`amt_…`) is shown once; only its last 4 characters are kept for display. Expiry: 30, 90 (default) or 365 days; only owners may choose `none`. A token can't be granted more than your role allows (a viewer: `read` only). At most 20 active tokens per user.
 - **List / revoke:** `GET /api/tokens`, `DELETE /api/tokens/:id` (owners can list all with `?all=1` and revoke anyone's), or `auth:list-tokens` / `auth:revoke-token`.
-- **Use:** send `Authorization: Bearer amt_…`. For an MCP client such as Claude Desktop, configure the `/mcp` URL with that header. Token requests don't need the CSRF token.
-- **In git:** changes made with a token are authored by its user and carry a `Via-Token: <token name>` line, so you can tell which agent did what.
+- **Use:** send `Authorization: Bearer amt_…`. For an MCP client such as Claude Desktop, configure the `/mcp` URL with that header. Token requests don't need the CSRF token. Only the `Bearer` scheme counts: other `Authorization` headers (for example a proxy's HTTP Basic login) are ignored, and the login cookie applies.
+- **Password resets:** resetting someone's password (by the owner, or `auth:set-password`) also revokes all their tokens, and a user's tokens don't work while a temporary password is pending.
+- **In git:** changes made with a token are authored by its user and carry a `Via-Token: <token name> (<token id>)` line, so you can tell which agent did what. This needs git 2.32 or newer (the server warns at startup otherwise).
 
 ### Moving from the shared token
 
 In **local mode** nothing changes: `/mcp` keeps the Story 11.4 token (`MCP_HTTP_TOKEN` or the Settings screen).
 
 When **auth mode** is turned on, `/mcp` requires a personal token:
-- A token made on the Settings screen becomes the owner's token "Imported shared token" automatically (at startup, or right after setup creates the owner), so existing MCP clients keep working with the same value.
+- A token made on the Settings screen becomes the owner's token "Imported shared token" automatically (at startup, right after setup creates the owner, or when an owner is re-enabled), so existing MCP clients keep working with the same value. It has owner power (read, write, approve) and no expiry, and the server logs a warning: replace it with a personal token and revoke it (`auth:list-tokens`, `auth:revoke-token`). The old value stays in the Settings file, so if you turn auth mode off again, local mode keeps working with it.
 - `MCP_HTTP_TOKEN` is refused at startup: create a personal token and use it instead.
 - The Settings screen no longer makes or removes a shared token.

@@ -18,8 +18,10 @@ export async function main(argv: readonly string[], opts: { readPassword?: Passw
       checkPasswordPolicy(pw, u.username);
       store.setPassword(u.id, await hashPassword(pw), false);
       const ended = store.deleteSessionsForUser(u.id);
-      store.audit({ action: 'password.reset', actor: 'cli', target: u.id });
-      say(`password set for "${u.username}"; lock cleared; ${ended} session(s) ended`);
+      // 27.4 review (owner's decision): a reset ends the user's tokens too.
+      const revoked = store.revokeAllTokens(u.id);
+      store.audit({ action: 'password.reset', actor: 'cli', target: u.id, detail: { tokens_revoked: revoked } });
+      say(`password set for "${u.username}"; lock cleared; ${ended} session(s) ended; ${revoked} token(s) revoked`);
     } finally {
       store.close();
     }

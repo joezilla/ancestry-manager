@@ -100,6 +100,36 @@ describe('auth CLI', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('token rules: role caps, disabled users, no-expiry for owners only, unknown user errors, reset revokes', async () => {
+    await addUser(['--repo', repo, '--username', 'joe', '--role', 'owner'], pw('a fine pass phrase'));
+    await addUser(['--repo', repo, '--username', 'vic', '--role', 'viewer'], pw('a fine pass phrase'));
+    await createToken(['--repo', repo, '--username', 'vic', '--name', 'v', '--scopes', 'read,write', '--expires-days', '30']);
+    expect(process.exitCode).toBe(1);
+    expect(out.join('')).toContain('at most read');
+    process.exitCode = 0;
+    await createToken(['--repo', repo, '--username', 'vic', '--name', 'v', '--scopes', 'read', '--expires-days', 'none']);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+    await createToken(['--repo', repo, '--username', 'vic', '--name', 'v', '--scopes', 'read', '--expires-days', '30']);
+    expect(process.exitCode ?? 0).toBe(0);
+    await listTokens(['--repo', repo, '--username', 'nobody']);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+    const s = AuthStore.open(repo);
+    const vic = s.getUserByUsername('vic')!;
+    expect(s.countActiveTokens(vic.id)).toBe(1);
+    s.close();
+    await setPassword(['--repo', repo, '--username', 'vic'], pw('another fine phrase'));
+    expect(out.join('')).toContain('1 token(s) revoked');
+    const s2 = AuthStore.open(repo);
+    expect(s2.countActiveTokens(vic.id)).toBe(0);
+    s2.updateUser(vic.id, { status: 'disabled' });
+    s2.close();
+    await createToken(['--repo', repo, '--username', 'vic', '--name', 'v', '--scopes', 'read', '--expires-days', '30']);
+    expect(process.exitCode).toBe(1);
+    expect(out.join('')).toContain('disabled');
+  });
+
   it('the first user must be an owner', async () => {
     await addUser(['--repo', repo, '--username', 'ed', '--role', 'editor'], pw('a fine pass phrase'));
     expect(process.exitCode).toBe(1);

@@ -24,7 +24,7 @@ import { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
-import { importLegacySettingsToken } from './auth/tokens.js';
+import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
@@ -123,15 +123,9 @@ async function main(): Promise<void> {
         ...(ctx.identity?.email ? { ownerCommitEmail: ctx.identity.email } : {}),
       });
       // Story 27.4: the Story 11.4 Settings token becomes the owner's personal
-      // token (now, or right after setup creates the first owner).
-      const rt = authStartup.runtime;
-      const settingsForImport = mcpSettings;
-      const importShared = async (): Promise<void> => {
-        const outcome = await importLegacySettingsToken(rt.store, settingsForImport);
-        if (outcome === 'imported' || outcome === 'already') ctx.logger.info({ outcome }, 'auth: the shared MCP token from the Settings screen is now an owner token (Imported shared token)');
-      };
-      rt.afterOwnerCreated = importShared;
-      await importShared();
+      // token (now, after setup, or when an owner is re-enabled); never fatal.
+      await wireLegacyTokenImport(authStartup.runtime, mcpSettings, ctx.logger)();
+      await warnIfGitTooOldForTrailers(ctx.dataRepoRoot, ctx.logger);
       if (exposure.networkExposed && !authMode.publicOrigin?.startsWith('https:')) {
         ctx.logger.warn(
           { host: exposure.host },
@@ -294,4 +288,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error('bootstrap failed:', err);
     process.exit(1);
   });
+}
+
+/** Story 27.4 review: `git commit --trailer` (Via-Token) needs git 2.32+. */
+async function warnIfGitTooOldForTrailers(cwd: string, logger: { warn(o: Record<string, unknown>, m?: string): void }): Promise<void> {
+  try {
+    const { git } = await import('@ancestry-manager/core');
+    const m = /git version (\d+)\.(\d+)/.exec(await git(cwd, ['version']));
+    if (m && (Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 32))) {
+      logger.warn({ git: `${m[1]}.${m[2]}` }, 'auth mode: git 2.32 or newer is needed for commits made with personal tokens (Via-Token trailer); upgrade git');
+    }
+  } catch {
+    // best effort
+  }
 }

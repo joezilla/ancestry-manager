@@ -527,7 +527,7 @@ export class AuthStore {
         throw err;
       }
       return this.getToken(id)!;
-    })();
+    }).immediate(); // 27.4 review: IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
   }
 
   getToken(id: string): TokenRow | undefined {
@@ -557,6 +557,11 @@ export class AuthStore {
     return this.db
       .prepare<[string, string], { n: number }>('SELECT COUNT(*) AS n FROM tokens WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)')
       .get(userId, this.iso())!.n;
+  }
+
+  /** Revoke every active token of a user (27.4 review: on a password reset). Returns how many. */
+  revokeAllTokens(userId: string): number {
+    return this.db.prepare('UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(this.iso(), userId).changes;
   }
 
   /** Revoke now; false when it doesn't exist or was already revoked. */

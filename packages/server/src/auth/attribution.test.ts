@@ -279,6 +279,7 @@ describe('local mode is unchanged', () => {
     expect(ap.statusCode, ap.body).toBe(200);
     expect(await lastAuthor(h.repo)).toBe('Configured Owner <configured@example.test>');
     expect(await lastMessage(h.repo)).not.toContain('decided_by');
+    expect(await lastMessage(h.repo)).not.toContain('Via-Token');
     expect(parseDecisionTrailers(await lastMessage(h.repo)).get(id)).not.toHaveProperty('decidedBy');
   });
 });

@@ -18,7 +18,8 @@ import { ERROR_TYPES, notFoundProblem, problem, validationProblem } from '../pro
 import { sendProblem } from '../plugins/error-handler.js';
 import { audit, authProblem, clearSessionCookie, safeEqual, startSession, type AuthRuntime } from './plugin.js';
 import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
-import { cleanTokenName, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@ancestry-manager/core';
+import { cleanTokenName, effectiveScopes, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@ancestry-manager/core';
+import { allowed } from './permissions.js';
 
 /**
  * Story 27.2 — auth routes (spec §12). Registered only in auth mode, behind the
@@ -99,6 +100,30 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
   const perUser = new PerKeyQueue();
   const setupRequired = (): boolean => store.countActiveOwners() === 0;
 
+  /**
+   * Re-check the caller's current password (password change, token creation).
+   * Wrong guesses count like failed logins (27.2 review): per-address limit, and
+   * 5 failures lock this user from this address. True when it matches, else the
+   * reply that was sent.
+   */
+  const checkCurrentPassword = async (request: FastifyRequest, reply: FastifyReply, userId: string, password: string, failAction: string): Promise<true | FastifyReply> => {
+    const row = store.getUser(userId)!;
+    const addr = clientKey(request.ip);
+    const wait = rt.loginLimiter.hit(addr);
+    if (wait > 0) return rateLimited(request, reply, wait);
+    const ok = await perUser.run(row.username, async () => {
+      if (store.isLockedFor(userId, addr)) return 'locked' as const;
+      if (await verifyPassword(row.password_hash, password)) return 'ok' as const;
+      const locked = store.recordLoginFailure(userId, addr, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS, LOGIN_FAILURE_WINDOW_MS);
+      audit(rt, request, failAction, { actor: userId, target: userId });
+      if (locked) audit(rt, request, 'login.locked', { target: userId });
+      return 'wrong' as const;
+    });
+    if (ok === 'locked') return rateLimited(request, reply, Math.ceil(LOGIN_LOCK_MS / 1000));
+    if (ok === 'wrong') return bad(request, reply, 'the current password is wrong');
+    return true;
+  };
+
   app.get('/api/auth/session', async (request) => {
     const u = request.authUser;
     return {
@@ -178,21 +203,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     const next = str(b, 'new_password', 1024);
     if (current instanceof Error || next instanceof Error || current === undefined || next === undefined) return bad(request, reply, 'passwords must be text');
     const row = store.getUser(u.id)!;
-    // Wrong current-password guesses count like failed logins (27.2 review):
-    // per address limit, and 5 failures lock this user from this address.
-    const addr = clientKey(request.ip);
-    const wait = rt.loginLimiter.hit(addr);
-    if (wait > 0) return rateLimited(request, reply, wait);
-    const ok = await perUser.run(row.username, async () => {
-      if (store.isLockedFor(u.id, addr)) return 'locked' as const;
-      if (await verifyPassword(row.password_hash, current)) return 'ok' as const;
-      const locked = store.recordLoginFailure(u.id, addr, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS, LOGIN_FAILURE_WINDOW_MS);
-      audit(rt, request, 'password.change_failed', { actor: u.id, target: u.id });
-      if (locked) audit(rt, request, 'login.locked', { target: u.id });
-      return 'wrong' as const;
-    });
-    if (ok === 'locked') return rateLimited(request, reply, Math.ceil(LOGIN_LOCK_MS / 1000));
-    if (ok === 'wrong') return bad(request, reply, 'the current password is wrong');
+    const checked = await checkCurrentPassword(request, reply, row.id, current, 'password.change_failed');
+    if (checked !== true) return checked;
     try {
       checkPasswordPolicy(next, row.username);
     } catch (err) {
@@ -317,6 +329,9 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (after.status !== before.status) audit(rt, request, after.status === 'disabled' ? 'user.disabled' : 'user.enabled', { actor, target: id });
       if (after.display_name !== before.display_name || after.email !== before.email || after.commit_email !== before.commit_email) audit(rt, request, 'user.updated', { actor, target: id });
       if (after.role !== before.role || after.status !== before.status) store.deleteSessionsForUser(id);
+      // 27.4 review: an owner becoming active (re-enabled or promoted) may make
+      // the pending 11.4 token import possible.
+      if (after.role === 'owner' && after.status === 'active' && (before.role !== 'owner' || before.status !== 'active')) await rt.afterOwnerCreated?.();
       return { user: store.publicUser(after) };
     } catch (err) {
       return storeError(request, reply, err);
@@ -348,7 +363,9 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       return storeError(request, reply, err); // deleted meanwhile → 404
     }
     store.deleteSessionsForUser(id);
-    audit(rt, request, 'password.reset', { actor: request.authUser!.id, target: id });
+    // Owner's decision (27.4 review): a reset ends the user's tokens too.
+    const revoked = store.revokeAllTokens(id);
+    audit(rt, request, 'password.reset', { actor: request.authUser!.id, target: id, detail: { tokens_revoked: revoked } });
     return { temporary_password: temporary };
   });
 
@@ -371,7 +388,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     const all = request.query?.all;
     if (all !== undefined && all !== '1') return bad(request, reply, 'all must be 1');
     if (all === '1') {
-      if (me.role !== 'owner') {
+      // Everyone's tokens: the table's `users` capability (owner), not a role check here.
+      if (!allowed(request.principal ?? undefined, 'users')) {
         sendProblem(reply, authProblem(request, 'forbidden', 'only an owner can list every user’s tokens'));
         return reply;
       }
@@ -383,7 +401,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
 
   app.post('/api/tokens', async (request, reply) => {
     const me = request.authUser!;
-    const b = readBody(request, ['name', 'scopes', 'expires_days'], ['name', 'scopes']);
+    const b = readBody(request, ['name', 'scopes', 'expires_days', 'current_password'], ['name', 'scopes', 'current_password']);
     if (typeof b === 'string') return bad(request, reply, b);
     const name = cleanTokenName(b.name);
     if (name instanceof Error) return bad(request, reply, name.message);
@@ -391,6 +409,17 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     if (scopes instanceof Error) return bad(request, reply, scopes.message);
     const days = parseExpiryDays(b.expires_days);
     if (days instanceof Error) return bad(request, reply, days.message);
+    // ADR-P4: a token may not be granted more than the user's role allows (a
+    // viewer: read only), so nothing lies dormant until a promotion.
+    const allowedScopes = effectiveScopes(scopes, me.role);
+    if (allowedScopes.length !== scopes.length) return bad(request, reply, `your role (${me.role}) can grant at most: ${effectiveScopes(['read', 'write', 'approve'], me.role).join(', ')}`);
+    // Owner's decision (27.4 review): only owners may create tokens that never expire.
+    if (days === null && me.role !== 'owner') return bad(request, reply, '"expires_days": only an owner can create a token without expiry; choose 30, 90 or 365');
+    // Owner's decision: creating a token re-checks the password (a hijacked
+    // session must not become permanent access).
+    if (typeof b.current_password !== 'string' || b.current_password.length > 1024) return bad(request, reply, '"current_password" must be text');
+    const checked = await checkCurrentPassword(request, reply, me.id, b.current_password, 'token.create_failed');
+    if (checked !== true) return checked;
     try {
       const { plain, row } = issueToken(store, { userId: me.id, name, scopes, expiresDays: days });
       audit(rt, request, 'token.created', { actor: me.id, target: row.id, detail: { name, scopes, hint: row.hint, expires_at: row.expires_at } });

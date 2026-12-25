@@ -59,7 +59,7 @@ export function actingIdentity(ctx: { identity?: GitIdentity }): GitIdentity | u
       name: gitSafeName(p.displayName) || p.username,
       email: gitSafeEmail(p.commitEmail) || `${p.username}@users.noreply.invalid`,
       // Story 27.4: commits made with a personal token name it (Via-Token trailer).
-      ...(p.kind === 'token' ? { viaToken: p.tokenName } : {}),
+      ...(p.kind === 'token' ? { viaToken: `${p.tokenName} (${p.tokenId})` } : {}),
     };
   }
   return ctx.identity;

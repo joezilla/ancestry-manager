@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import { git, gitAdd, gitStatus, resyncStagedWriteRows, withRepoWriteLock, type IndexDatabase } from '@ancestry-manager/core';
+import { identityConfigArgs } from '@ancestry-manager/core';
 
 /**
  * Story 7.2 — startup-recovery for orphaned uncommitted staging files.
@@ -105,15 +106,8 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
   try {
     await gitAdd(opts.dataRepoRoot, stagingFiles);
     const message = `stage(recovery): ${stagingFiles.length} orphan file${stagingFiles.length === 1 ? '' : 's'} committed on startup\n\nfiles: ${stagingFiles.length}\nrecovery: server-startup`;
-    const args = ['commit', '-m', message];
-    if (opts.identity) {
-      args.unshift(
-        '-c',
-        `user.name=${opts.identity.name}`,
-        '-c',
-        `user.email=${opts.identity.email}`,
-      );
-    }
+    // Startup: the configured identity, no token (27.4 review: shared helper).
+    const args = [...identityConfigArgs(opts.identity), 'commit', '-m', message];
     args.push('--', ...stagingFiles);
     await git(opts.dataRepoRoot, args);
     // P6 review patch: trim trailing newline from rev-parse output.

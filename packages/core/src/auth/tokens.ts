@@ -30,7 +30,7 @@ export function effectiveScopes(granted: readonly Scope[], role: Role): Scope[] 
 export function cleanTokenName(name: unknown): string | Error {
   if (typeof name !== 'string') return new Error('"name" must be text');
   // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1F\x7F]/.test(name)) return new Error('"name" must not contain control characters');
+  if (/[\x00-\x1F\x7F-\x9F\u200E\u200F\u202A-\u202E\u2066-\u2069]/.test(name)) return new Error('"name" must not contain control or text-direction characters');
   const n = name.trim();
   return n.length >= 1 && n.length <= 64 ? n : new Error('"name" must be 1–64 characters');
 }

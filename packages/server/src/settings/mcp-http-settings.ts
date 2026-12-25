@@ -193,11 +193,6 @@ export class McpHttpSettings {
     return s.token_sha256 ? { sha256: s.token_sha256, hint: s.token_hint ?? '????', createdAt: s.token_created_at } : null;
   }
 
-  /** Story 27.4 — drop the stored token after its import (auth mode checks personal tokens instead). */
-  async forgetStoredToken(): Promise<void> {
-    await this.save({ ...this.stored, token_sha256: null, token_hint: null, token_created_at: null });
-  }
-
   private async save(next: Stored): Promise<void> {
     const tmp = `${this.file}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });

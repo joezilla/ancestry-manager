@@ -630,6 +630,10 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 ## Deferred from: code review of 27-3-role-enforcement (2026-12-25)
 
-- The Story 11.4 shared `/mcp` token acts as `local` (full rights, configured author) in auth mode. 27.4 replaces it: personal tokens, MCP_HTTP_TOKEN refused in auth mode, the Settings token imported as an owner token.
-- `tools/list` isn't filtered by permission, so a read-only token sees tools it can't call. Handle with tokens in 27.4.
+- ~~The Story 11.4 shared `/mcp` token acts as `local` (full rights, configured author) in auth mode. 27.4 replaces it: personal tokens, MCP_HTTP_TOKEN refused in auth mode, the Settings token imported as an owner token.~~ **Resolved in 27.4 (2026-12-25).**
+- ~~`tools/list` isn't filtered by permission, so a read-only token sees tools it can't call. Handle with tokens in 27.4.~~ **Resolved in 27.4 (2026-12-25).**
 - `update_staged_payload` records no editor until the decision commit (which carries `edited_payload` and `decided_by`). Pre-existing design; revisit if edit history is needed.
+
+## Deferred from: code review of 27-4-per-user-mcp-tokens (2026-12-25)
+
+- A long-running request (bulk approve of hundreds of items, a long MCP tool call) keeps the token scopes it started with if the token is revoked or its user demoted mid-request. The per-request snapshot is the documented model; re-checking between chunks is a later hardening.
