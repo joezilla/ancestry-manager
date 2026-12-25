@@ -100,10 +100,10 @@ pnpm migrate:blobs D --repo $DATA --export ~/backups/pre-stage-D
 ## The one-week trial
 
 - Use the app normally on the new layout for a week. Write down the start and end dates here:
-  - start: ____
+  - start: 2026-12-25 (after stage D)
   - end: ____
 - Problems found are fixed before the rewrite.
-- **Note:** `blobs:gc --delete` (and the maintenance screen's delete) refuse until the repo has an upstream. That comes with the new GitHub repo after the rewrite.
+- **Note:** don't run `blobs:gc --delete` (or the maintenance screen's delete) during the trial. It refuses without an upstream; since the live branch was renamed `main` and pushed to the old GitHub repo (2026-12-25), it has one, but nothing needs deleting before the rewrite.
 
 ## The history rewrite (after the trial)
 
@@ -115,8 +115,8 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
 2. **Freeze and back up:** stop the app; `pnpm backup:export --repo $DATA --out ~/backups/pre-rewrite`, then rehearse it: `pnpm backup:import --from ~/backups/pre-rewrite --to /tmp/rehearsal` must pass. Delete `/tmp/rehearsal` afterwards.
 3. **Mirror** (first make sure nothing exists only on GitHub):
    ```sh
-   git -C $DATA fetch origin          # GitHub is behind; this only checks nothing is missing locally
-   git -C $DATA branch -a --no-merged Dec22-2026   # should list nothing you need
+   git -C $DATA fetch origin          # this only checks nothing is missing locally
+   git -C $DATA branch -a --no-merged main   # should list nothing you need
    W=~/migration-26-7; mkdir -p $W
    git clone --mirror $DATA $W/mirror.git
    ```
@@ -141,11 +141,10 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
    - the repo is under 150 MB;
    - a fresh clone rebuilds the index with the same entity and staged-write counts.
    If a check fails, stop: the old repo is untouched. Tell Claude.
-6. **New working copy**, with your live branch as `main`:
+6. **New working copy** (the live branch is `main`; it was `Dec22-2026` until 2026-12-25):
    ```sh
-   git clone --branch Dec22-2026 $W/mirror.git ~/src/jto-ancestry-data
+   git clone --branch main $W/mirror.git ~/src/jto-ancestry-data
    cd ~/src/jto-ancestry-data
-   git branch -m Dec22-2026 main
    git remote remove origin
    ```
 7. **New GitHub repo:** create a new **private** repo on GitHub (for example `jto-ancestry-data`), then:
@@ -154,7 +153,6 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
    git push -u origin main
    git push origin --tags
    ```
-   Your old local `main` is an ancestor of `Dec22-2026`, so its commits are all in the new `main`.
 8. **Switch the app:** point `ANCESTRY_DATA_REPO_ROOT` (or the toml) at the new folder; build its index with `pnpm index:rebuild --repo ~/src/jto-ancestry-data` (the server doesn't build one on its own), then start the app; open the same pages as after stage B.
 9. **The old copies:** keep `$DATA` and the old GitHub repo until you're happy. Then archive the old GitHub repo (Settings → Archive this repository). Old copies must never push to the new repo: their history is different.
 
