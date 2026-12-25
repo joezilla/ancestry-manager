@@ -617,3 +617,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - **get_staged_write after a manual `git revert`:** the file is back on disk as `proposed` while the index row is still terminal; the detail route shows the file's status. Wire a resync of the restored staging rows when FR55 (`gitRevert`) gets a production caller.
 - **Data repo nested inside another git work tree:** `git status --porcelain` and `git log --name-only` print paths relative to the outer top level, so the pre-decision commit and history recovery would not match. Data repos are standalone today; use `--relative` / `git rev-parse --show-prefix` if nesting is ever supported.
+
+## Deferred from: code review of 26-7-one-time-migration-and-history-rewrite.md (2026-12-24)
+
+- **Stage A against MinIO/S3 in tests:** the stage tests use the local driver. The S3 driver passes the 26.2 conformance suite through the same BlobStore interface, and the real run checks every stored blob by sha256 (review P1). Add an S3-backed stage A test when the MinIO harness is used for more than the driver.

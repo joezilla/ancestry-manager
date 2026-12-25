@@ -3,6 +3,7 @@
  * the new layout, one stage per run (docs/operating/migration-26-7.md).
  *
  *   pnpm migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>]
+ *   pnpm migrate:blobs undo-interrupted --repo <data repo>
  *
  * - Uses the blob store configured in the environment or `[blob_store]`, but
  *   talks to the store itself (no local cache or outbox): an upload is in the
@@ -27,6 +28,7 @@ import {
   blobStageC,
   blobStageD,
   checkFreshExport,
+  undoInterruptedStage,
   createBlobStore,
   describeBlobStoreConfig,
   loadBlobStoreConfig,
@@ -36,21 +38,28 @@ import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, parseFlags } from '../backup/cli.js';
 import { assertDataRepo, fail as failBlobs, holdServerLock, say as sayBlobs } from '../blobs/store-cli.js';
 
-const USAGE = 'usage: migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>]';
+const USAGE = 'usage: migrate:blobs <A|B|C|D> --repo <data repo> [--dry-run] [--export <dir>] | migrate:blobs undo-interrupted --repo <data repo>';
 const say = (m: string): void => sayBlobs(`migrate: ${m}`);
 
 type Stage = 'A' | 'B' | 'C' | 'D';
 
-/** Split a stage report into the committed part (counts) and the local part (ids, paths). */
-export function splitReport(report: Record<string, unknown>): { counts: Record<string, unknown>; details: unknown } {
-  const { details, ...counts } = report;
-  return { counts, details };
+/**
+ * Split what a stage returned or refused with into the committed part
+ * (counts) and the local part (ids, paths). A stage report carries its ids in
+ * `details`; anything else (raw refusal details) is local only.
+ */
+export function splitReport(report: unknown, stage: string, refusal?: string): { counts: Record<string, unknown>; details: unknown } {
+  if (report && typeof report === 'object' && (report as { stage?: unknown }).stage === stage) {
+    const { details, ...counts } = report as Record<string, unknown>;
+    return { counts: refusal ? { ...counts, refused: refusal } : counts, details };
+  }
+  return { counts: { stage, ...(refusal ? { refused: refusal } : {}) }, details: report };
 }
 
-async function writeReports(repo: string, stage: Stage, dryRun: boolean, report: Record<string, unknown>, failed: boolean): Promise<void> {
+async function writeReports(repo: string, stage: Stage, dryRun: boolean, split: { counts: Record<string, unknown>; details: unknown }, failed: boolean): Promise<void> {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const name = `${stamp}-stage-${stage}${dryRun ? '-dry-run' : ''}${failed ? '-refused' : ''}.json`;
-  const { counts, details } = splitReport(report);
+  const { counts, details } = split;
   // ANCESTRY_MIGRATION_REPORTS: another folder for the counts report, or
   // `off` (tests); by default the app checkout's implementation artifacts.
   const override = process.env.ANCESTRY_MIGRATION_REPORTS;
@@ -60,7 +69,7 @@ async function writeReports(repo: string, stage: Stage, dryRun: boolean, report:
     await mkdir(reportDir, { recursive: true });
     await writeFile(path.join(reportDir, name), `${JSON.stringify(counts, null, 2)}\n`);
   }
-  if (details !== undefined) {
+  if (details !== undefined && details !== null) {
     const local = path.join(repo, '.ancestry-manager-state', 'migration');
     await mkdir(local, { recursive: true });
     await writeFile(path.join(local, name.replace(/\.json$/, '-details.json')), `${JSON.stringify(details, null, 2)}\n`, { mode: 0o600 });
@@ -78,8 +87,25 @@ async function openBareStore(repo: string): Promise<{ store: BlobStore; describe
 export async function main(argv: readonly string[]): Promise<void> {
   try {
     const [stageArg, ...rest] = argv;
+    if (stageArg === 'undo-interrupted') {
+      const { values } = parseFlags(rest, { values: ['repo'] });
+      if (!values.repo) throw new UsageError('--repo <data repo> is required');
+      const repo = path.resolve(expandHome(values.repo));
+      await assertDataRepo(repo);
+      const release = await holdServerLock(repo);
+      try {
+        const r = await undoInterruptedStage(repo);
+        if (r.outcome === 'nothing_to_undo') say('no interrupted stage: nothing to undo');
+        else if (r.outcome === 'restored') say(`stage ${r.stage} was interrupted before its commit: the repo is back as it was before it (re-run the stage)`);
+        else say(`stage ${r.stage}'s commit had landed: nothing was touched; re-run stage ${r.stage} to re-check it`);
+        process.stdout.write(`${JSON.stringify(r)}\n`);
+      } finally {
+        await release();
+      }
+      return;
+    }
     const stage = (stageArg ?? '').toUpperCase();
-    if (!['A', 'B', 'C', 'D'].includes(stage)) throw new UsageError('give the stage first: A, B, C or D');
+    if (!['A', 'B', 'C', 'D'].includes(stage)) throw new UsageError('give the stage first (A, B, C or D) or undo-interrupted');
     const { values, flags } = parseFlags(rest, { values: ['repo', 'export'], booleans: ['dry-run'] });
     if (!values.repo) throw new UsageError('--repo <data repo> is required');
     const repo = path.resolve(expandHome(values.repo));
@@ -93,11 +119,13 @@ export async function main(argv: readonly string[]): Promise<void> {
     try {
       const { store, describe } = await openBareStore(repo);
       say(describe);
-      if (needsExport && values.export) {
+      let expectedHead: string | undefined;
+      if (needsExport && values.export && !dryRun) {
         const check = await checkFreshExport(repo, path.resolve(expandHome(values.export)), stage, { onProgress: say });
+        expectedHead = check.head;
         say(`export is ${check.age_hours} h old, made of the current HEAD; its restore rehearsal passed`);
       }
-      const ctx = { dataRepoRoot: repo, store, dryRun, onProgress: say };
+      const ctx = { dataRepoRoot: repo, store, dryRun, onProgress: say, expectedHead };
       const t0 = Date.now();
       if (stage === 'A') report = { ...(await blobStageA(ctx)) };
       else if (stage === 'B') {
@@ -107,12 +135,14 @@ export async function main(argv: readonly string[]): Promise<void> {
         report = { ...(await blobStageB({ ...ctx, validator })) };
       } else if (stage === 'C') report = { ...(await blobStageC(ctx)) };
       else report = { ...(await blobStageD(ctx)) };
-      await writeReports(repo, stage as Stage, dryRun, report, false);
+      const split = splitReport(report, stage);
       say(`stage ${stage}${dryRun ? ' (dry run)' : ''} done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-      process.stdout.write(`${JSON.stringify(splitReport(report).counts, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify(split.counts, null, 2)}\n`);
+      // The stage is done: a report that can't be written is only a warning.
+      await writeReports(repo, stage as Stage, dryRun, split, false).catch((err: Error) => say(`warning: the report could not be written (${err.message.split('\n')[0]})`));
     } catch (err) {
-      if (err instanceof MigrationRefusedError && err.details && typeof err.details === 'object') {
-        await writeReports(repo, stage as Stage, dryRun, err.details as Record<string, unknown>, true).catch(() => undefined);
+      if (err instanceof MigrationRefusedError) {
+        await writeReports(repo, stage as Stage, dryRun, splitReport(err.details, stage, err.message), true).catch(() => undefined);
       }
       throw err;
     } finally {

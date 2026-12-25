@@ -4,10 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IndexDatabase, SchemaValidator, git, gitInit, initializeDataRepo, newFrontmatterBase, withTransaction, type EntityFile } from '@ancestry-manager/core';
+import { IndexDatabase, SchemaValidator, createLocalBlobStore, git, gitInit, initializeDataRepo, newFrontmatterBase, withTransaction, type EntityFile } from '@ancestry-manager/core';
 import { main as migrate } from './blobs.js';
 import { main as rebuildMain } from '../index/rebuild.js';
-import { verifyRewrite } from './verify-rewrite.js';
+import { normaliseIds, verifyRewrite } from './verify-rewrite.js';
+import { Readable } from 'node:stream';
 
 /** Story 26.7 — the migrate, index-rebuild and rewrite-verification commands. */
 
@@ -123,6 +124,51 @@ describe('migrate:blobs', () => {
   });
 });
 
+describe('migrate:blobs — review fixes', () => {
+  it('stage D needs --export too', async () => {
+    await migrate(['D', '--repo', repo]);
+    expect(out.join('')).toMatch(/stage D needs --export/);
+  });
+
+  it('a refusal with raw details (ids) writes only the stage and the reason to the counts report', async () => {
+    // Stage B before stage A: refused with the ids of records whose blob is missing.
+    const exportDir = path.join(tmp, 'export');
+    const { exportArchive } = await import('@ancestry-manager/core');
+    await exportArchive({ repoRoot: repo, outDir: exportDir });
+    await migrate(['B', '--repo', repo, '--export', exportDir]);
+    expect(process.exitCode).toBe(1);
+    const refused = (await readdir(path.join(tmp, 'reports'))).find((f) => f.endsWith('-refused.json'))!;
+    const counts = JSON.parse(await readFile(path.join(tmp, 'reports', refused), 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(counts).sort()).toEqual(['refused', 'stage']);
+    expect(JSON.stringify(counts)).not.toMatch(/AT-/);
+    const local = await readdir(path.join(repo, '.ancestry-manager-state', 'migration'));
+    expect(local.some((f) => f.endsWith('-refused-details.json'))).toBe(true);
+  });
+
+  it('a report that cannot be written after a finished stage is only a warning', async () => {
+    const blocker = path.join(tmp, 'not-a-folder');
+    await writeFile(blocker, 'x');
+    process.env.ANCESTRY_MIGRATION_REPORTS = blocker;
+    await migrate(['A', '--repo', repo, '--dry-run']);
+    expect(process.exitCode).toBeUndefined();
+    expect(out.join('')).toMatch(/warning: the report could not be written/);
+    expect(lastJson()).toMatchObject({ stage: 'A', dry_run: true });
+  });
+
+  it('undo-interrupted restores an interrupted stage', async () => {
+    const head = await git(repo, ['rev-parse', 'HEAD']);
+    await mkdir(path.join(repo, '.ancestry-manager-state', 'migration'), { recursive: true });
+    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: 'x' }));
+    await writeFile(path.join(repo, 'attachments/img/x.jpg'), 'half-done');
+    await migrate(['A', '--repo', repo, '--dry-run']);
+    expect(out.join('')).toMatch(/interrupted/);
+    process.exitCode = undefined;
+    await migrate(['undo-interrupted', '--repo', repo]);
+    expect(lastJson()).toEqual({ stage: 'B', outcome: 'restored' });
+    expect(await git(repo, ['status', '--porcelain'])).toBe('');
+  });
+});
+
 describe('index:rebuild', () => {
   it('builds the on-disk index and prints counts', async () => {
     await rebuildMain(['--repo', repo]);
@@ -141,11 +187,52 @@ describe.skipIf(!hasFilterRepo)('migrate:verify-rewrite (needs git filter-repo)'
     return mirror;
   }
 
-  it('passes for a faithful rewrite', async () => {
+  it('passes for a faithful rewrite whose removed binaries are in the store; fails without them', async () => {
+    const store = await createLocalBlobStore({ dir: path.join(tmp, 'store'), dataRepoRoot: repo });
+    const img = Buffer.from('synthetic image');
+    await store.put({ sha256: sha(img), size: img.length }, Readable.from([img]));
+    // A revert in history: its message quotes a commit id that filter-repo rewrites.
+    await writeFile(path.join(repo, 'note.md'), 'x');
+    await git(repo, ['add', 'note.md']);
+    await git(repo, ['commit', '-qm', 'note']);
+    await git(repo, ['revert', '--no-edit', 'HEAD']);
     const mirror = await rewrite(['--prune-empty', 'never', '--prune-degenerate', 'never']);
-    const r = await verifyRewrite(repo, mirror, { maxMb: 150 });
-    expect(r.checks).toMatchObject({ all_refs_kept: true, live_branch_tree_identical: true, commits_and_messages_kept: true, fsck_clean: true, under_size_limit: true, index_counts_equal: true });
+    const r = await verifyRewrite(repo, mirror, { maxMb: 150, store });
+    expect(r.checks).toEqual({
+      all_refs_kept: true,
+      live_branch_tree_identical: true,
+      commits_and_messages_kept: true,
+      history_trees_match: true,
+      historical_binaries_preserved: true,
+      fsck_clean: true,
+      no_borrowed_objects: true,
+      under_size_limit: true,
+      index_counts_equal: true,
+    });
     expect(r.ok).toBe(true);
+    const withoutStore = await verifyRewrite(repo, mirror, { maxMb: 150, store: null });
+    expect(withoutStore.checks.historical_binaries_preserved).toBe(false);
+    expect(withoutStore.facts.historical_binaries_lost).toBe(1);
+  });
+
+  it('fails when the rewrite removed more than the binary folders from old commits', async () => {
+    const store = await createLocalBlobStore({ dir: path.join(tmp, 'store'), dataRepoRoot: repo });
+    const img = Buffer.from('synthetic image');
+    await store.put({ sha256: sha(img), size: img.length }, Readable.from([img]));
+    await writeFile(path.join(repo, 'note.md'), 'x');
+    await git(repo, ['add', 'note.md']);
+    await git(repo, ['commit', '-qm', 'note']);
+    await git(repo, ['rm', '-q', 'note.md']);
+    await git(repo, ['commit', '-qm', 'note gone']);
+    const mirror = await rewrite(['--prune-empty', 'never', '--prune-degenerate', 'never', '--path', 'note.md']);
+    const r = await verifyRewrite(repo, mirror, { maxMb: 150, store });
+    expect(r.checks.live_branch_tree_identical).toBe(true);
+    expect(r.checks.history_trees_match).toBe(false);
+  });
+
+  it('message ids are compared as ids (filter-repo rewrites them)', () => {
+    const sha256 = 'a'.repeat(64);
+    expect(normaliseIds(`This reverts commit ${'1'.repeat(40)}.\nsha256: ${sha256}`)).toBe(`This reverts commit <commit>.\nsha256: ${sha256}`);
   });
 
   it('fails when the rewrite dropped a commit (filter-repo prunes empty commits by default)', async () => {

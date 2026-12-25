@@ -55,6 +55,7 @@ export {
   decidedFromHistory,
   readDecidedStagedWrite,
   readStagedWriteAnyStatus,
+  catFileBatch,
   parseDecisionTrailers,
   encodeTrailerJson,
   type DecidedFromHistory,

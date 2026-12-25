@@ -71,7 +71,7 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      if (await serverRunning(repo)) throw new UsageError('the app server is running on this repo; stop it first (the clean-up commits a report)');
+      if (await serverRunning(repo)) throw new UsageError('the app server is running on this repo; stop it first');
       await unlink(lockPath(repo)).catch(() => undefined); // stale
     }
   }

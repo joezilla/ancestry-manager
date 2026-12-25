@@ -48,3 +48,20 @@ A `git clone --local` of the real data repo (branch `Dec22-2026`, 13,112 commits
 1. `holdServerLock` assumed the state folder exists; a fresh clone has none. It now creates the folder with its self-ignoring `.gitignore`.
 2. `committablePaths` passed more than 100 untracked-or-deleted paths to `git ls-files` through `--pathspec-from-file`, which `ls-files` doesn't support. git exited, and writing to its stdin crashed Node with an unhandled EPIPE. The crash was mid-stage B, before the commit: the clone's tree was restored by hand. Fixed with argv slices; `git()` now ignores stdin pipe errors, so a failing git surfaces as its own error.
 3. filter-repo prunes commits that become empty by default; `--prune-empty never --prune-degenerate never` keeps the commit count and messages identical (added to the runbook).
+
+## Re-rehearsal after the code-review fixes (2026-12-24)
+
+A fresh scratch clone and scratch store; same commands. Counts and timings only. All scratch copies were deleted afterwards.
+
+| Step | Result |
+|---|---|
+| A | 1,975 uploaded; **every stored file re-read and checked by sha256**: 1,975 of 1,975, 0 corrupt; 29 s |
+| B, killed 2 s after it started changing files | the commit had already landed (B writes in under 2 s); the kill hit the exit checks. Re-run with a fresh export: `already_done`, exit ok (index 0 errors, 425 read back, audit clean, 0 leftovers) |
+| C, killed 0.3 s after it started moving files | 3,885 of 14,139 files moved, no commit. The next run refused ("interrupted"); `undo-interrupted` restored the tree in 1 s (clean, no marker file) |
+| C | 14,139 renames, `destinations_as_planned`, counts equal, index 14,139 / 0 errors; 42 s |
+| D | 36,492 archived, 1 open kept, rows identical; 43 s |
+| Server on the result | 11 of 11 OK (health, person, gallery, **portrait thumbnail and file**, source, image, PDF range 206, text, PDF thumbnail, tree); 0 errors |
+| Rewrite | 46 MB. `migrate:verify-rewrite` with the store: **all 9 checks passed**. 202 commits across history compared, 0 mismatched. 1,975 historical binaries: 1,974 only in the store, 1 (the unreferenced file) in the repo, **0 lost**. Index counts 14,139 / 36,493 before and after |
+| New working copy | `.git` 47 MB; `index:rebuild` 14,139 entities, 36,493 staged writes in 12 s; server smoke 11 of 11, 0 errors |
+| Rollback through `backup:import` | the pre-D export restored and verified (`ok`, 0 problems, 14,139 entities, 36,493 staging rows, fsck ok) |
+| Rollback by revert (D, C, B) | 2,444 attachment files back; index 14,139 entities, 0 errors, 36,493 staged writes |

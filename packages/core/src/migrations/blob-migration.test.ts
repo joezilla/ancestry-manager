@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { Readable } from 'node:stream';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -30,6 +31,9 @@ import {
   legacyLeftovers,
   nonRenameEntries,
   stageDExit,
+  undoInterruptedStage,
+  pathKey,
+  REWRITE_PATHS,
   verifyBlobsStored,
 } from './blob-migration.js';
 
@@ -224,7 +228,7 @@ describe('stage B — records to v2, legacy references, binaries out of git', ()
 describe('stage C — reshard', () => {
   it('refuses before B; then moves every entity file in one rename-only commit with the marker', async () => {
     await seed();
-    await expect(blobStageC(ctx())).rejects.toThrow(/stage B has not run/);
+    await expect(blobStageC(ctx())).rejects.toThrow(/stage B's exit checks don't hold/);
     await blobStageA(ctx());
     await blobStageB({ ...ctx(), validator });
     const dry = await blobStageC(ctx({ dryRun: true }));
@@ -235,7 +239,8 @@ describe('stage C — reshard', () => {
     expect(repoLayout(repo)).toBe('bucketed-v1');
     const status = await git(repo, ['diff', '--name-status', '-M100%', 'HEAD~1', 'HEAD']);
     expect(status.split('\n').filter((l) => !l.startsWith('R100')).map((l) => l.trim())).toEqual(['A\t.ancestry-layout.json']);
-    await expect(blobStageC(ctx())).rejects.toThrow(/already bucketed/);
+    // Re-running a finished stage only re-checks it.
+    expect(await blobStageC(ctx())).toMatchObject({ already_done: true, exit: { ok: true, index_errors: 0 } });
   });
 });
 
@@ -273,7 +278,7 @@ describe('fresh export check (before B and D)', () => {
     const out = path.join(tmp, 'export');
     await exportArchive({ repoRoot: repo, outDir: out });
     const ok = await checkFreshExport(repo, out, 'B');
-    expect(ok).toMatchObject({ head_matches: true, rehearsal_ok: true });
+    expect(ok).toMatchObject({ head: await git(repo, ['rev-parse', 'HEAD']), rehearsal_ok: true });
     await expect(checkFreshExport(repo, out, 'B', { now: () => Date.now() + 25 * 3_600_000 })).rejects.toThrow(/h old/);
     await writeFile(path.join(repo, 'note.md'), 'x');
     await git(repo, ['add', 'note.md']);
@@ -309,20 +314,26 @@ describe('rehearsal regressions', () => {
     await writeFile(path.join(misplaced, `${P(9)}.md`), (await readFile(path.join(repo, 'people', `${P(4)}.md`), 'utf8')).replace(P(4), P(9)));
     await git(repo, ['add', '-A']);
     await git(repo, ['commit', '-qm', 'misplaced']);
-    await expect(blobStageC(ctx())).rejects.toThrow(/misplaced or duplicate/);
+    await expect(blobStageC(ctx())).rejects.toThrow(/misplaced, duplicate or unbucketable/);
   });
 });
 
 describe('exit checks that a normal run never trips', () => {
   it('stage A refuses when the store did not keep an upload', async () => {
     await seed();
+    // Forgets the records' uploads (the write probe still works).
+    const realPut = store.put.bind(store);
     const forgetful: BlobStore = Object.assign(Object.create(Object.getPrototypeOf(store)), store, {
-      put: async () => 'stored' as const,
+      put: async (ref: { sha256: string; size: number }, data: NodeJS.ReadableStream, o?: { contentType?: string }) =>
+        ref.size === 64 ? realPut(ref, data as never, o) : ('stored' as const),
       stat: store.stat.bind(store),
+      has: store.has.bind(store),
+      delete: store.delete.bind(store),
+      get: store.get.bind(store),
     });
     const err = await blobStageA({ dataRepoRoot: repo, store: forgetful, identity: ID }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(MigrationRefusedError);
-    expect((err as Error).message).toMatch(/still have no blob in the store/);
+    expect((err as Error).message).toMatch(/4 record\(s\) have no blob in the store/);
   });
 
   it('stage C: anything but a pure rename or the marker is reported', () => {
@@ -335,5 +346,203 @@ describe('exit checks that a normal run never trips', () => {
     expect(stageDExit(rows, rows, 1)).toEqual({ ok: true, rows_identical: true, staging_count: 1, open_rows: 1 });
     expect(stageDExit(rows, [rows[1]], 1).ok).toBe(false);
     expect(stageDExit(rows, rows, 2).ok).toBe(false);
+  });
+});
+
+describe('26.7 review fixes', () => {
+  const commitAll = async (msg: string): Promise<void> => {
+    await git(repo, ['add', '-A']);
+    await git(repo, ['commit', '-qm', msg]);
+  };
+
+  it('B pre-flight: an entity file that already fails to index stops B before any change', async () => {
+    await seed();
+    await blobStageA(ctx());
+    await writeFile(path.join(repo, 'people', `${P(7)}.md`), '---\nid: P-broken\n---\n');
+    await commitAll('broken');
+    const head = await git(repo, ['rev-parse', 'HEAD']);
+    await expect(blobStageB({ ...ctx(), validator })).rejects.toThrow(/fail to index already/);
+    expect(await git(repo, ['rev-parse', 'HEAD'])).toBe(head);
+  });
+
+  it('B keeps other record fields unchanged, and a re-run only re-checks', async () => {
+    await seed();
+    const before = await fm('attachment', AT(4));
+    await blobStageA(ctx());
+    await blobStageB({ ...ctx(), validator });
+    const after = await fm('attachment', AT(4));
+    const { schema_version: _a, storage: _b, local_path: _c, ...restBefore } = before;
+    const { schema_version: _d, storage: _e, ...restAfter } = after;
+    expect(restAfter).toEqual(restBefore);
+    const again = await blobStageB({ ...ctx(), validator });
+    expect(again).toMatchObject({ already_done: true, exit: { ok: true } });
+  });
+
+  it('v2 git records of a binary kind are uploaded in A and converted in B; empty legacy values are dropped; other-role links are counted', async () => {
+    await seed();
+    const extra = Buffer.from('git-stored image');
+    await writeFile(path.join(repo, 'attachments/img/g.jpg'), extra);
+    await writeAll([
+      { type: 'attachment', fm: { ...base(AT(6), 'attachment', 2), storage: 'git', kind: 'img', mime: 'image/jpeg', local_path: 'attachments/img/g.jpg', sha256: sha(extra), size_bytes: extra.length, extraction_status: 'not_applicable' } },
+      { type: 'source', fm: { ...base(S(3), 'source'), title: 'Other role', image_local_path: 'attachments/img/g.jpg', attachments: [{ attachment_id: AT(6), role: 'supporting_scan' }] } },
+      { type: 'person', fm: { ...base(P(8), 'person'), display_name: 'Eight' } },
+    ]);
+    // An empty portrait value only comes from a hand edit (the schema forbids it).
+    const p8 = path.join(repo, 'people', `${P(8)}.md`);
+    await writeFile(p8, (await readFile(p8, 'utf8')).replace('display_name: Eight', "display_name: Eight\nportrait_attachment_id: ''"));
+    await commitAll('extras');
+    const a = await blobStageA(ctx());
+    expect(a.records_to_check).toBe(5);
+    const b = await blobStageB({ ...ctx(), validator });
+    expect(b).toMatchObject({ records_to_blob: 5, sources_linked_other_role: 1, empty_legacy_dropped: 1, exit: { ok: true } });
+    expect(await fm('attachment', AT(6))).toMatchObject({ storage: 'blob' });
+    expect((await fm('person', P(8)))['portrait_attachment_id']).toBeUndefined();
+  });
+
+  it('A: a blob record whose blob is not in the store (still queued) gets a clear refusal', async () => {
+    await seed();
+    const b = Buffer.from('queued upload');
+    await writeAll([{ type: 'attachment', fm: { ...base(AT(7), 'attachment', 2), storage: 'blob', kind: 'img', mime: 'image/jpeg', sha256: sha(b), size_bytes: b.length, extraction_status: 'not_applicable' } }]);
+    await expect(blobStageA(ctx())).rejects.toThrow(/uploads still queued\?\); start the app/);
+  });
+
+  it('A: a store that cannot be written is refused by the probe', async () => {
+    await seed();
+    const readOnly: BlobStore = Object.assign(Object.create(Object.getPrototypeOf(store)), store, {
+      put: async () => {
+        throw new Error('AccessDenied');
+      },
+      stat: store.stat.bind(store),
+    });
+    await expect(blobStageA({ dataRepoRoot: repo, store: readOnly })).rejects.toThrow(/not reachable or not writable: AccessDenied/);
+  });
+
+  it('B: a non-list attachments value and an open proposal with a legacy path both stop B', async () => {
+    await seed();
+    await writeFile(path.join(repo, 'people', `${P(4)}.md`), (await readFile(path.join(repo, 'people', `${P(4)}.md`), 'utf8')).replace('attachments: []', 'attachments: oops\nportrait_attachment_id: b.jpg'));
+    await commitAll('odd attachments');
+    await blobStageA(ctx());
+    await expect(blobStageB({ ...ctx(), validator })).rejects.toThrow(/can't be converted/);
+  });
+
+  it('B: an open proposal that carries a legacy file path stops B', async () => {
+    await seed();
+    const idx = await IndexDatabase.openInMemory();
+    try {
+      await stage({ dataRepoRoot: repo, index: idx, validator, identity: ID, args: { requestId: '01HX5K3J9P0E2VKQ8M2NWNZA3Z', batchId: 'b2', proposedBy: { kind: 'agent', model: 'm', version: 'v', prompt_template_id: 'p' }, targetEntity: null, operation: 'create_source', payload: { title: 't', image_local_path: 'attachments/img/a.jpg' } } });
+    } finally {
+      idx.close();
+    }
+    await blobStageA(ctx());
+    await expect(blobStageB({ ...ctx(), validator })).rejects.toThrow(/open proposal\(s\) carry legacy file references/);
+  });
+
+  it('B: an existing destination for the unreferenced file stops B', async () => {
+    await seed();
+    await mkdir(path.join(repo, 'attachments/unreferenced/doc'), { recursive: true });
+    await writeFile(path.join(repo, 'attachments/unreferenced/doc/orphan.pdf'), 'older');
+    await commitAll('older orphan');
+    await blobStageA(ctx());
+    await expect(blobStageB({ ...ctx(), validator })).rejects.toThrow(/already exists/);
+  });
+
+  it('a detached HEAD and a moved HEAD (since the export) are refused', async () => {
+    await seed();
+    await git(repo, ['checkout', '-q', '--detach']);
+    await expect(blobStageA(ctx())).rejects.toThrow(/HEAD is detached/);
+    await git(repo, ['checkout', '-q', '-']);
+    await expect(blobStageA({ ...ctx(), expectedHead: '0'.repeat(40) })).rejects.toThrow(/HEAD moved since the export/);
+  });
+
+  it('an interrupted stage is refused until undone; undo restores the tree, or leaves a landed commit alone', async () => {
+    await seed();
+    const head = await git(repo, ['rev-parse', 'HEAD']);
+    // Simulate stage B cut off mid-way: marker written, files changed, no commit.
+    await mkdir(path.join(repo, '.ancestry-manager-state', 'migration'), { recursive: true });
+    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'B', head, started: NOW }));
+    await rm(path.join(repo, 'attachments/img/a.jpg'));
+    await writeFile(path.join(repo, 'people', `${P(4)}.md`), 'half-written');
+    await mkdir(path.join(repo, 'attachments/unreferenced/doc'), { recursive: true });
+    await writeFile(path.join(repo, 'attachments/unreferenced/doc/x.pdf'), 'moved');
+    await expect(blobStageA(ctx())).rejects.toThrow(/interrupted/);
+    expect(await undoInterruptedStage(repo)).toEqual({ stage: 'B', outcome: 'restored' });
+    expect(await git(repo, ['status', '--porcelain'])).toBe('');
+    expect(existsSync(path.join(repo, 'attachments/img/a.jpg'))).toBe(true);
+    // A marker from a stage whose commit landed: nothing is touched.
+    await writeFile(path.join(repo, '.ancestry-manager-state', 'migration', 'in-progress.json'), JSON.stringify({ stage: 'C', head: '1'.repeat(40), started: NOW }));
+    expect(await undoInterruptedStage(repo)).toEqual({ stage: 'C', outcome: 'committed' });
+    expect(await undoInterruptedStage(repo)).toEqual({ stage: '', outcome: 'nothing_to_undo' });
+  });
+
+  it('C: a duplicate (same id in both layouts) and an unbucketable id stop C', async () => {
+    await seed();
+    await blobStageA(ctx());
+    await blobStageB({ ...ctx(), validator });
+    const raw = await readFile(path.join(repo, 'people', `${P(4)}.md`), 'utf8');
+    await mkdir(path.join(repo, 'people', '4'), { recursive: true });
+    await writeFile(path.join(repo, 'people', '4', `${P(4)}.md`), raw);
+    await commitAll('duplicate');
+    await expect(blobStageC(ctx())).rejects.toThrow(/misplaced, duplicate or unbucketable/);
+  });
+
+  it('D pre-flight: an odd file in staging/ stops D before any change', async () => {
+    await seed();
+    await blobStageA(ctx());
+    await blobStageB({ ...ctx(), validator });
+    await blobStageC(ctx());
+    await mkdir(path.join(repo, 'staging'), { recursive: true });
+    await writeFile(path.join(repo, 'staging', 'README.md'), 'notes');
+    await commitAll('odd staging file');
+    const head = await git(repo, ['rev-parse', 'HEAD']);
+    await expect(blobStageD(ctx())).rejects.toThrow(/staging\/ holds/);
+    expect(await git(repo, ['rev-parse', 'HEAD'])).toBe(head);
+  });
+
+  it('A refuses when a stored file has the right size but the wrong bytes', async () => {
+    await seed();
+    const lying: BlobStore = Object.assign(Object.create(Object.getPrototypeOf(store)), store, {
+      put: store.put.bind(store),
+      stat: store.stat.bind(store),
+      has: store.has.bind(store),
+      delete: store.delete.bind(store),
+      get: async (sha256: string) => {
+        const st = await store.stat(sha256);
+        return Readable.from([Buffer.alloc(st?.size ?? 0)]);
+      },
+    });
+    await expect(blobStageA({ dataRepoRoot: repo, store: lying })).rejects.toThrow(/3 stored file\(s\) don't match their sha256/);
+  });
+
+  it('D pre-flight: a non-proposal file in staging/ stops D', async () => {
+    await seed();
+    await blobStageA(ctx());
+    await blobStageB({ ...ctx(), validator });
+    await blobStageC(ctx());
+    await mkdir(path.join(repo, 'staging'), { recursive: true });
+    await writeFile(path.join(repo, 'staging', 'notes.txt'), 'notes');
+    await commitAll('odd staging text file');
+    await expect(blobStageD(ctx())).rejects.toThrow(/1 other file\(s\)/);
+  });
+
+  it('a failing restore rehearsal refuses the stage', async () => {
+    await seed();
+    const out = path.join(tmp, 'export-bad');
+    await exportArchive({ repoRoot: repo, outDir: out });
+    const bundle = (await import('node:fs/promises').then((fs) => fs.readdir(out))).find((f) => f.endsWith('.bundle'));
+    if (bundle) await writeFile(path.join(out, bundle), 'corrupt');
+    await expect(checkFreshExport(repo, out, 'B')).rejects.toThrow();
+  });
+
+  it('path keys are Unicode-normalised (and case-folded on macOS/Windows)', () => {
+    const nfd = 'attachments/img/Mu\u0308ller.jpg';
+    const nfc = 'attachments/img/M\u00fcller.jpg';
+    expect(pathKey(nfd)).toBe(pathKey(nfc));
+    if (process.platform === 'darwin' || process.platform === 'win32') expect(pathKey('attachments/img/A.JPG')).toBe(pathKey('attachments/img/a.jpg'));
+  });
+
+  it('the runbook rewrites exactly the binary folders the stages move to the store', async () => {
+    const runbook = await readFile(path.join(__dirname, '..', '..', '..', '..', 'docs', 'operating', 'migration-26-7.md'), 'utf8');
+    const listed = [...runbook.matchAll(/--path (attachments\/[a-z]+)/g)].map((m) => m[1]);
+    expect([...new Set(listed)].sort()).toEqual([...REWRITE_PATHS].sort());
   });
 });

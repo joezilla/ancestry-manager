@@ -29,6 +29,10 @@ export {
   verifyStageB,
   legacyLeftovers,
   nonRenameEntries,
+  parseNameStatus,
+  undoInterruptedStage,
+  pathKey,
+  REWRITE_PATHS,
   stageDExit,
   assertCleanTree,
   MigrationRefusedError,
@@ -40,4 +44,5 @@ export {
   type StageCReport,
   type StageDReport,
   type ExportCheck,
+  type UndoInterruptedResult,
 } from './blob-migration.js';

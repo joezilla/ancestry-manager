@@ -198,11 +198,58 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
   - [x] Rehearse the rewrite on the result: all verification checks, `.git` size.
   - [x] Rehearse a rollback through `backup:import`.
   - [x] Write the report; delete the scratch copies.
-- [ ] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
+- [x] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
 - [ ] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
 - [ ] **T10 Trial** (AC9): record the dates, fix what comes up.
 - [ ] **T11 Rewrite and hand-over** (AC10): on the owner's go after the trial.
 - [ ] **T12 Docs** (AC12), the final story notes, then done.
+
+### Review Findings
+
+Code review 2026-12-24 of the build (T1–T7), by the Blind Hunter, Edge Case Hunter and Acceptance Auditor: 1 decision, 26 patches, 1 deferred, 5 dismissed. Read-only check on the real repo: **0 binaries exist only in old commits** (every binary ever committed is in the current tree), so the rewrite loses nothing that stage A has not uploaded. P2 proves this at rewrite time.
+
+- [x] [Review][Decision] The one unreferenced file — owner chose 1 (2026-12-24): keep it in git under `attachments/unreferenced/` (lossless). Recorded as an approved deviation from AC4/AC10.
+- [x] [Review][Patch] P1 Stored bytes checked by sha256, not only size: stage A re-hashes every blob from the store (pre-existing and uploaded) before its exit passes [packages/core/src/migrations/blob-migration.ts:207]
+- [x] [Review][Patch] P2 `migrate:verify-rewrite` proves every binary that ever existed under the removed folders is in the new repo or in the store [scripts/migrate/verify-rewrite.ts]
+- [x] [Review][Patch] P3 Refused runs never write ids or paths into the counts report (B, C and D entry refusals passed raw details) [scripts/migrate/blobs.ts:45]
+- [x] [Review][Patch] P4 Pre-flight before committing: B and C require a clean index rebuild of the current tree; B validates every rewritten file (dry run too); D requires an archive dry run with nothing unreadable or odd in `staging/` [packages/core/src/migrations/blob-migration.ts:400]
+- [x] [Review][Patch] P5 The next stage re-verifies the previous stage's exit: C runs B's exit checks; D re-checks C (no flat files left, marker, clean index) [packages/core/src/migrations/blob-migration.ts:647]
+- [x] [Review][Patch] P6 Stage B doesn't load about 3 GB of binaries into a rollback snapshot: binaries leave git through `git rm` outside the transaction and are restored from HEAD on failure [packages/core/src/migrations/blob-migration.ts:540]
+- [x] [Review][Patch] P7 Interrupted stages (Ctrl-C, crash, out of memory): an in-progress marker, plus `pnpm migrate:blobs undo-interrupted`, which restores the tree to HEAD (only when the marker exists); runbook step [scripts/migrate/blobs.ts]
+- [x] [Review][Patch] P8 B and C check whether the commit landed before undoing; the restore is git-based (covers a transaction that throws after writing) [packages/core/src/migrations/blob-migration.ts:582]
+- [x] [Review][Patch] P9 Re-running a completed B or C runs only the exit checks (`already_done`); an error after the commit says the commit was made and how to re-check [packages/core/src/migrations/blob-migration.ts:559]
+- [x] [Review][Patch] P10 verify-rewrite:
+  - commit ids inside messages are normalised (revert commits);
+  - tags' history is compared;
+  - sampled commits across history are compared through filter-repo's commit-map (old tree minus the removed folders = new tree);
+  - the whole git folder is measured; alternates are refused;
+  - the old repo is counted in place (no 2.9 GB clone);
+  - a detached HEAD needs `--branch`.
+  [scripts/migrate/verify-rewrite.ts]
+- [x] [Review][Patch] P11 Runbook:
+  - fetch before mirroring;
+  - push tags;
+  - `index:rebuild` after a revert;
+  - what to do when each check fails;
+  - the rewrite's preparation includes a `backup:import` rehearsal;
+  - the filter-repo path list is tested against `BINARY_KINDS`.
+  [docs/operating/migration-26-7.md]
+- [x] [Review][Patch] P12 v2 `storage: git` records of binary kinds (uploaded without a store) are uploaded in A and converted in B [packages/core/src/migrations/blob-migration.ts:241]
+- [x] [Review][Patch] P13 v2 blob records whose blob is not in the store yet (queued in the app's outbox) get a clear refusal: start the app and let uploads finish [packages/core/src/migrations/blob-migration.ts:207]
+- [x] [Review][Patch] P14 Path comparisons between records and git are Unicode-normalised (and case-insensitive on macOS) [packages/core/src/migrations/blob-migration.ts:524]
+- [x] [Review][Patch] P15 Stage A probes the store with put/has/delete (not in a dry run) [packages/core/src/migrations/blob-migration.ts:237]
+- [x] [Review][Patch] P16 A non-array `attachments` value refuses instead of being overwritten; null or empty legacy values are dropped and counted [packages/core/src/migrations/blob-migration.ts:459]
+- [x] [Review][Patch] P17 Open staging proposals that carry legacy payloads (an `image_local_path`, a filename portrait, a binary path) stop B [packages/core/src/migrations/blob-migration.ts:452]
+- [x] [Review][Patch] P18 C: unbucketable ids refuse (no crash); a tracked flat marker is handled; rename destinations are compared with the plan [packages/core/src/canonical-store/reshard.ts:27]
+- [x] [Review][Patch] P19 A detached HEAD is refused at every stage; the export's HEAD is re-checked inside the write lock [packages/core/src/migrations/blob-migration.ts:129]
+- [x] [Review][Patch] P20 A report-writing failure after a successful stage only warns; the counts are still printed [scripts/migrate/blobs.ts:110]
+- [x] [Review][Patch] P21 Moving an unreferenced file refuses an existing destination [packages/core/src/migrations/blob-migration.ts:555]
+- [x] [Review][Patch] P22 A source image already linked under another role is counted in the report (its role is kept) [packages/core/src/migrations/blob-migration.ts:468]
+- [x] [Review][Patch] P23 Messages: an export dated in the future; `holdServerLock`'s text; dry-run wording ("changes nothing tracked") [packages/core/src/migrations/blob-migration.ts:170]
+- [x] [Review][Patch] P24 Declared deviations recorded: the bare store instead of `openStoreForRepo`; the unreferenced file (per the decision) [_bmad-output/implementation-artifacts/26-7-one-time-migration-and-history-rewrite.md]
+- [x] [Review][Patch] P25 Missing tests: a duplicate file stops C; a failing restore rehearsal; D requires `--export` in the CLI; other record fields unchanged by B; refused-report contents; plus a test for each patch [packages/core/src/migrations/blob-migration.test.ts]
+- [x] [Review][Patch] P26 Re-rehearse on a scratch clone after the fixes, including a `backup:import` rollback and a portrait thumbnail in the server smoke [_bmad-output/implementation-artifacts/migration/]
+- [x] [Review][Defer] Stage A against MinIO or S3 in tests [packages/core/src/migrations/blob-migration.test.ts] — deferred: the S3 driver passes the 26.2 conformance suite through the same BlobStore interface; the real run uses R2 and checks every blob by sha256 (P1)
 
 ## Dev Notes
 
@@ -300,6 +347,51 @@ Claude Opus 5.5 (claude-opus-5-5)
   - mutations M1–M15 on the stage guards, the export checks, the server lock, `committablePaths` and the rewrite verification: 15 of 15 caught (M5, M7 and M11 after adding exit-check tests: a forgetful store, `nonRenameEntries`, `stageDExit`).
 - **Next:** T8 code review on the build, then T9 (real run, stage by stage, on the owner's go).
 
+- **Code review (T8, 2026-12-24):** 3 reviewers; 1 decision (owner chose 1: the unreferenced file stays in git under `attachments/unreferenced/`, an approved deviation from AC4/AC10); 26 patches applied; 1 deferred (stage A against MinIO/S3 in tests); 5 dismissed.
+  - **Data safety:**
+    - stage A re-reads every stored file by sha256;
+    - `verify-rewrite` proves every binary ever in git survives (in the repo or the store) and compares sampled commits across history through filter-repo's commit-map;
+    - commit ids in messages (reverts) are compared as ids; tags' history is checked; the whole git folder is measured; alternates are refused; the old repo is counted in place.
+  - **Failure handling:**
+    - each stage re-verifies the previous stage, and runs every check it can before its commit (index pre-flight, schema validation of every rewritten file, D's staging pre-flight);
+    - an in-progress marker plus `pnpm migrate:blobs undo-interrupted`;
+    - a git-based restore before the commit; never an undo after a landed commit;
+    - re-running a finished stage re-checks it (`already_done`); errors after a commit say so;
+    - binaries leave git through `git rm` (no 3 GB rollback snapshot in memory).
+  - **Edge cases:**
+    - v2 `storage: git` records of binary kinds are converted;
+    - queued uploads (v2 blob records not in the store yet) are refused with instructions;
+    - a put/has/delete probe;
+    - NFC-normalised path comparisons (case-folded on macOS);
+    - a non-list `attachments` value refuses; empty legacy values are dropped and counted;
+    - open proposals with legacy payloads refuse;
+    - unbucketable ids refuse;
+    - a tracked flat marker is handled; rename destinations are compared with the plan;
+    - a detached HEAD refuses; the export's HEAD is re-checked inside the lock;
+    - an unreferenced destination that already exists refuses;
+    - other-role source links are counted.
+  - **Privacy:** refusals write only the stage and reason to the counts report; ids go to the local details file. A report that can't be written after a finished stage is only a warning.
+  - **Runbook:**
+    - fetch before mirroring; push tags;
+    - `index:rebuild` after reverts; `undo-interrupted`;
+    - what to do for each refusal;
+    - the filter-repo path list is tested against `REWRITE_PATHS`.
+  - **Declared deviations:**
+    - the stages use the store itself (`createBlobStore`), not `openStoreForRepo`'s cache/outbox wrapper, whose `put` only queues locally;
+    - the unreferenced file is kept in git (owner decision);
+    - `index:rebuild` added.
+  - **Found while fixing:** `git rm` and `git mv` take paths out of git's index, so `committablePaths` dropped them from the commit list. Stage B now commits them directly (caught by the stage tests).
+  - **Checks:**
+    - full suite 384 files passed / 2 skipped; 3,303 tests passed / 33 skipped (plus 3 tests added after, 64 of 64 in the migration files);
+    - typecheck and lint clean;
+    - mutations R1–R22 on the new guards: 21 of 21 caught (R1, R10b and R22 after adding tests: a store returning wrong bytes, a rewrite removing a non-binary file from history, a non-proposal file in staging/).
+  - **Re-rehearsal (P26),** report appended to `migration/2026-12-24-rehearsal.md`:
+    - all stages pass;
+    - a kill mid-C restored by `undo-interrupted`; a kill after B's commit re-checked by a re-run;
+    - server smoke 11 of 11, including the portrait;
+    - rewrite 46 MB with all 9 verification checks; 0 historical binaries lost;
+    - rollback by `backup:import` and by revert both verified.
+
 ### File List
 
 - `packages/core/src/migrations/blob-migration.ts` (new), `blob-migration.test.ts` (new), `migrations/index.ts`
@@ -318,3 +410,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-24: Story created (bmad-create-story).
 - 2026-12-24: Built and rehearsed (T1–T7); owner chose the five defaults. Next: code review (T8), then the real run on the owner's go.
+- 2026-12-24: Code review (T8): owner decision 1 (keep the unreferenced file in git); 26 patches applied and re-rehearsed. Next: T9, the real run, stage by stage on the owner's go.
