@@ -12,6 +12,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { MAX_TEXT_LENGTH, parseSearchQuery } from '../routes/search.js';
+import { actingIdentity } from '../auth/acting.js';
 
 /**
  * Story 8.2 — `create_smart_group` operation (Task 4).
@@ -178,7 +179,7 @@ export async function executeCreateSmartGroup(
     },
     now: ctx.now,
   };
-  if (ctx.identity) txOpts.identity = ctx.identity;
+  { const actingId = actingIdentity(ctx); if (actingId) txOpts.identity = actingId; }
 
   // P1 review patch: id MUST be generated inside the transaction closure so
   // idempotent replays return the original id from the cached result rather

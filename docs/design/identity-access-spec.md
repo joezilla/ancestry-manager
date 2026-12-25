@@ -168,9 +168,11 @@ export const MCP_PERMISSIONS: Record<string, Capability> = { get_entity: 'read',
 
 ### 4.1 HTTP routes
 
+*As built in 27.3: regenerated from `server/src/auth/permissions.ts` (113 method + pattern pairs, auth mode with MCP settings; HEAD follows GET). That file is the source of truth; `permissions.test.ts` fails if it and the code disagree. Changes from the first table: the 27.2 auth routes; `GET /api/blob_queue` is `read` (upload status, which every account may see); the SPA wildcard is `/*`.*
+
 | Method | Path | Capability |
 |---|---|---|
-| GET | `*` | public |
+| GET | `/*` | public |
 | GET | `/api/albums` | read |
 | GET | `/api/albums/:id` | read |
 | POST | `/api/approve_staged_write` | approve |
@@ -179,7 +181,15 @@ export const MCP_PERMISSIONS: Record<string, Capability> = { get_entity: 'read',
 | GET | `/api/attachment` | read |
 | GET | `/api/attachment_thumbnail/:id` | read |
 | GET | `/api/attachments/:id/translations/:language` | read |
-| GET | `/api/blob_queue` | write |
+| GET | `/api/audit` | users |
+| POST | `/api/auth/login` | public |
+| POST | `/api/auth/logout` | self |
+| POST | `/api/auth/logout_all` | self |
+| POST | `/api/auth/password` | self |
+| GET | `/api/auth/session` | public |
+| GET | `/api/auth/setup` | public |
+| POST | `/api/auth/setup` | public |
+| GET | `/api/blob_queue` | read |
 | GET | `/api/blobs/audit` | maintenance |
 | POST | `/api/blobs/delete_unreferenced` | maintenance |
 | GET | `/api/blobs/unreferenced` | maintenance |
@@ -266,11 +276,19 @@ export const MCP_PERMISSIONS: Record<string, Capability> = { get_entity: 'read',
 | POST | `/api/update_source_regions` | write |
 | POST | `/api/update_staged_payload` | approve |
 | POST | `/api/upload_attachment` | write |
+| GET | `/api/users` | users |
+| POST | `/api/users` | users |
+| DELETE | `/api/users/:id` | users |
+| PATCH | `/api/users/:id` | users |
+| POST | `/api/users/:id/reset_password` | users |
+| POST | `/api/users/:id/unlock` | users |
 | DELETE | `/mcp` | token |
 | GET | `/mcp` | token |
 | POST | `/mcp` | token |
 
 ### 4.2 MCP tools
+
+*52 tools. Until 27.4 every MCP caller is `local` (stdio, or `/mcp` with the Story 11.4 shared token), so the table refuses nothing yet; personal tokens are checked against it from 27.4.*
 
 | MCP tool | Capability |
 |---|---|

@@ -56,6 +56,8 @@ export * from './blobs/index.js';
 // Story 27.2 — identity store (auth.db), passwords, and the small TOML table reader.
 export * from './auth/index.js';
 export * from './config/index.js';
+// Story 27.3 — principals (who a request acts as).
+export * from './access/index.js';
 export type {
   AttachmentRole,
   AttachmentRef,

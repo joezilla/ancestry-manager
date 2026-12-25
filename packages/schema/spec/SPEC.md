@@ -161,6 +161,8 @@ Every `created_by` and `updated_by` is either `{ kind: "human" }` or `{ kind: "a
 
 The same provenance shape is used in commit messages (encoded as `provenance: agent:<model>@<version>/<prompt_template_id>` for AI; `human` for human).
 
+**v1.5 (Story 27.3):** both shapes may carry an optional `user` (a username such as `alex`) when the app runs in auth mode: the account that made the change, or that an agent acted for. Staged proposals record it in `proposed_by.user`, and decision commits add a `decided_by: <username>` trailer. In local (single-user) mode it is absent.
+
 ### 4.4 Visibility Classifications
 
 `visibility` is one of `private`, `family_only`, `public`. Default: `private`. The web UI does not surface this field in MVP; it is data-model-only (NFR22). Year-1+ post-MVP features (share links, multi-user editing) will enforce.

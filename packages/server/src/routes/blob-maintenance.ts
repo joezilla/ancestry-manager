@@ -38,6 +38,7 @@ import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { hostAllowed, isLoopbackIp } from '../transport/http-exposure.js';
 import { BlobGcGateTimeoutError, blobGcGate } from '../attachments/blob-gc-gate.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 const DEFAULT_ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /** Most blobs one delete request may name (the screen sends what it listed). */
@@ -159,7 +160,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
               if (now.ahead > 0 || now.behind > 0) return { refused: notLevelMessage({ upstream, ...now }) } as const;
             }
             return deleteUnreferencedBlobs(
-              { ...actx(), index: ctx.index, validator: ctx.validator, ...(ctx.identity ? { identity: ctx.identity } : {}) },
+              { ...actx(), index: ctx.index, validator: ctx.validator, ...actingIdentityOpt(ctx) },
               { sha256s: shas, confirmed: true },
             );
           }),

@@ -7,6 +7,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentity } from '../auth/acting.js';
 
 /**
  * Story 8.2 — `delete_smart_group` operation (Task 6).
@@ -106,7 +107,7 @@ export async function executeDeleteSmartGroup(
     },
     now: ctx.now,
   };
-  if (ctx.identity) txOpts.identity = ctx.identity;
+  { const actingId = actingIdentity(ctx); if (actingId) txOpts.identity = actingId; }
 
   const result = await withTransaction(txOpts, (tx) => {
     tx.deleteEntity('smart_group', args.smart_group_id);

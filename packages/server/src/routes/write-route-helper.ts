@@ -15,6 +15,7 @@ import {
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 export interface WriteRouteOptions {
   /**
@@ -99,7 +100,7 @@ export function registerWriteRoute(
           dataRepoRoot: ctx.dataRepoRoot,
           index: ctx.index,
           validator: ctx.validator,
-          ...(ctx.identity ? { identity: ctx.identity } : {}),
+          ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
             provenance: { kind: 'human' },

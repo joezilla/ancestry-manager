@@ -29,6 +29,13 @@ export interface PendingStagingEntry {
   relPath: string;
   requestId: string;
   operation: string;
+  /**
+   * Story 27.3 — the git identity of whoever staged this write (auth mode).
+   * A flush commits each run of entries with the same identity separately, so
+   * every write is authored by the person (or agent's user) who made it.
+   * Absent: the flush's own identity (the configured one).
+   */
+  identity?: { name: string; email: string };
 }
 
 export interface BatchCommitBufferOptions {

@@ -27,6 +27,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentity } from '../auth/acting.js';
 
 export const SAVED_VIEW_NAME_MAX = 200;
 export const SAVED_VIEW_NOTES_MAX = 20_000;
@@ -233,7 +234,7 @@ function txOptions(ctx: ServerContext, requestId: string, operation: string, sum
     meta: { operation, scope: 'saved_view', summary, requestId, provenance: { kind: 'human' }, reasoning },
     now: ctx.now,
   };
-  if (ctx.identity) opts.identity = ctx.identity;
+  { const actingId = actingIdentity(ctx); if (actingId) opts.identity = actingId; }
   return opts;
 }
 

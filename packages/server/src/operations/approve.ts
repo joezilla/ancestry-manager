@@ -18,6 +18,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -445,7 +446,8 @@ export async function executeApproveStagedWrite(
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
     validator: ctx.validator,
-    ...(ctx.identity ? { identity: ctx.identity } : {}),
+    ...actingIdentityOpt(ctx),
+    ...decidedByOpt(),
     now: ctx.now,
     args: {
       stagedRequestId: args.staged_request_id,
@@ -515,7 +517,8 @@ export async function executeRejectStagedWrite(
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
     validator: ctx.validator,
-    ...(ctx.identity ? { identity: ctx.identity } : {}),
+    ...actingIdentityOpt(ctx),
+    ...decidedByOpt(),
     now: ctx.now,
     args: {
       stagedRequestId: args.staged_request_id,

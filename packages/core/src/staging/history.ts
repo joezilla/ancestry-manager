@@ -30,6 +30,8 @@ export interface DecisionTrailer {
   editedPayload?: unknown;
   /** When the decision was made (absent in older commits: use the author date). */
   decidedAt?: string;
+  /** Story 27.3 — who decided (auth mode only; absent in local mode and older commits). */
+  decidedBy?: string;
 }
 
 /** Decode a value written by `encodeTrailerJson`. */
@@ -121,7 +123,12 @@ export function parseDecisionTrailers(message: string): Map<string, DecisionTrai
     } else {
       reasoning = r.lineReasoning;
     }
-    const base = { decision: r.decision, ...(decidedAt !== undefined ? { decidedAt } : {}) };
+    const decidedBy = r.keys.get('decided_by');
+    const base = {
+      decision: r.decision,
+      ...(decidedAt !== undefined ? { decidedAt } : {}),
+      ...(decidedBy !== undefined && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(decidedBy) ? { decidedBy } : {}),
+    };
     const single = r.keys.get('staged_request_id');
     if (single !== undefined) {
       // Older single decisions record `staged_request_id: <id>; <reasoning>`
@@ -258,7 +265,7 @@ function decide(
       human_decision: trailer.decision,
       human_reasoning: trailer.reasoning,
       updated: trailer.decidedAt ?? commit.authorDate ?? fm.updated,
-      updated_by: { kind: 'human' },
+      updated_by: trailer.decidedBy ? { kind: 'human', user: trailer.decidedBy } : { kind: 'human' },
     },
     body: parsed.body,
   };

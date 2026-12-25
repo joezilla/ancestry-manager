@@ -27,6 +27,9 @@ import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV } from '../mcp-tools/test-harness.js';
 import { ERROR_TYPES } from '../problem-details.js';
 import type { BlobQueueResponse, HealthResponse } from './health.js';
+import Fastify from 'fastify';
+import { registerRequestIdPlugin } from '../plugins/request-id.js';
+import { registerErrorHandlerPlugin } from '../plugins/error-handler.js';
 
 /**
  * Story 26.3 — GET /api/health (blob store + upload queue), the
@@ -167,7 +170,11 @@ describe('GET /api/blob_queue (Story 26.4b)', () => {
 
 describe('blob_unavailable problem (Story 26.3)', () => {
   it('HTTP: BlobUnavailableError becomes 503 blob_unavailable with Retry-After, never a 500', async () => {
-    const app = await makeApp();
+    // Story 27.3: buildApp refuses routes missing from the permission table, so
+    // exercise the production error handler on a bare instance instead.
+    const app = Fastify({ logger: false });
+    await registerRequestIdPlugin(app);
+    await registerErrorHandlerPlugin(app);
     app.get('/api/test-blob-unavailable', async () => {
       throw new BlobUnavailableError('blob store get failed (TimeoutError)');
     });

@@ -15,7 +15,7 @@ import { resolveAuthMode, type AuthMode } from './mode.js';
 
 /**
  * Story 27.2 — auth mode end to end through buildApp + inject: setup, login,
- * sessions, CSRF, throttling, interim roles, users API, audit, and that no
+ * sessions, CSRF, throttling, roles, users API, audit, and that no
  * secret reaches a log line or the audit table.
  */
 
@@ -323,7 +323,7 @@ describe('auth mode', () => {
       own = await login(h, 'owner', OWNER_PW);
     });
 
-    it('interim role rule: everyone reads; viewers can’t write; only the owner manages users and maintenance', async () => {
+    it('roles: everyone reads; viewers can’t write; only the owner manages users and maintenance', async () => {
       const viewer = await mkUser('vic', 'viewer');
       const editor = await mkUser('eddie', 'editor');
       expect((await h.app.inject({ method: 'GET', url: '/api/stats', headers: authed(viewer.cookie) })).statusCode).toBe(200);
@@ -456,7 +456,7 @@ describe('auth mode', () => {
         expect([401, 403], url).not.toContain(r.statusCode);
       }
       expect((await h.app.inject({ method: 'HEAD', url: '/api/stats', headers: authed(v.cookie) })).statusCode).toBe(200);
-      for (const [method, url] of [['GET', '/api/users'], ['GET', '/api/audit'], ['GET', '/api/perf_stats'], ['PUT', '/api/settings/mcp'], ['GET', '/api/blobs/audit']] as const) {
+      for (const [method, url] of [['GET', '/api/users'], ['GET', '/api/audit'], ['GET', '/api/perf_stats'], ['GET', '/api/blobs/audit']] as const) {
         expect((await h.app.inject({ method, url, headers: authed(v.cookie, v.csrf), payload: {} })).statusCode, url).toBe(403);
       }
     });

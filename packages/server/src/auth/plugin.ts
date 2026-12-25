@@ -1,12 +1,12 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { sha256Hex, type AuthStore, type Role } from '@ancestry-manager/core';
+import { sha256Hex, type AuthStore, type Principal, type Role } from '@ancestry-manager/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { MCP_HTTP_PATH } from '../transport/streamable-http.js';
 import { isLoopbackIp } from '../transport/http-exposure.js';
-import { interimAllowed } from './interim-roles.js';
+import { allowed, capabilityFor } from './permissions.js';
 import type { AuthMode } from './mode.js';
 import {
   LOGIN_ATTEMPTS_PER_IP,
@@ -29,7 +29,7 @@ import { registerAuthRoutes } from './routes.js';
  *   2. no active owner yet → 503 setup-required (except setup, session, health, SPA);
  *   3. the session cookie → request.authUser (expired, deleted or disabled → none);
  *   4. no user → 401; must change password → 403 (except session/password/logout);
- *   5. the interim role rule (27.3 replaces it) → 403;
+ *   5. the permission table (permissions.ts) → 403;
  *   6. writes: same-origin proof, and the CSRF token for cookie sessions;
  *   7. renew the session at most once an hour.
  */
@@ -51,6 +51,11 @@ declare module 'fastify' {
     authUser?: AuthUser;
     /** Story 27.2 — the current session's hash and CSRF token (auth mode only). */
     authSession?: { idSha256: string; csrfToken: string };
+    /**
+     * Story 27.3 — who the request acts as: always `local` with auth off; in auth
+     * mode the logged-in user, or null when unauthenticated.
+     */
+    principal: Principal | null;
   }
 }
 
@@ -251,6 +256,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       const user = s ? rt.store.getUser(s.user_id) : undefined;
       if (s && user && user.status === 'active' && s.expires_at > now.toISOString()) {
         request.authUser = { id: user.id, username: user.username, displayName: user.display_name, role: user.role, mustChangePassword: user.must_change_password === 1 };
+        request.principal = { kind: 'user', userId: user.id, username: user.username, role: user.role, commitEmail: user.commit_email, displayName: user.display_name };
         request.authSession = { idSha256, csrfToken: s.csrf_token };
         if (now.getTime() - Date.parse(s.last_seen_at) > RENEW_AFTER_MS) renew = { idSha256, raw };
       } else {
@@ -278,8 +284,10 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       return reply;
     }
 
-    // 5. Interim role rule (replaced by Story 27.3's permission table).
-    if (!interimAllowed(user.role, method, path)) {
+    // 5. The permission table (Story 27.3). A matched route always has an entry
+    // (app.ts refuses to start otherwise); no matched route → let it 404.
+    const capability = request.routeOptions?.url ? capabilityFor(method, path) : undefined;
+    if (capability !== undefined && !allowed(request.principal ?? undefined, capability)) {
       const dk = `${user.id} ${key}`;
       const t = rt.nowMs();
       if ((deniedAt.get(dk) ?? 0) < t - 60_000) {

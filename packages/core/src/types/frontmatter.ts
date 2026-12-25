@@ -27,6 +27,8 @@ export type Provenance = HumanProvenance | AgentProvenance;
 
 export interface HumanProvenance {
   kind: 'human';
+  /** Story 27.3 — the account that made the change (auth mode only). */
+  user?: string;
 }
 
 export interface AgentProvenance {
@@ -34,6 +36,8 @@ export interface AgentProvenance {
   model: string;
   version: string;
   prompt_template_id: string;
+  /** Story 27.3 — the account the agent acted for (auth mode only). */
+  user?: string;
 }
 
 /** The on-disk representation of an entity: frontmatter + markdown body. */

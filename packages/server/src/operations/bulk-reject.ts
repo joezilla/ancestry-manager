@@ -60,6 +60,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
 
 /**
  * Story 13.6 — outcome of best-effort binary unlink for a rejected create_attachment.
@@ -239,7 +240,8 @@ export async function executeBulkRejectStagedWrites(
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
     validator: ctx.validator,
-    ...(ctx.identity ? { identity: ctx.identity } : {}),
+    ...actingIdentityOpt(ctx),
+    ...decidedByOpt(),
     now: ctx.now,
     args: {
       stagedRequestIds: args.staged_request_ids,

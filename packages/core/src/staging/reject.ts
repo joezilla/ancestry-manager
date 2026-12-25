@@ -27,6 +27,8 @@ export interface RejectOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: { name: string; email: string };
+  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  decidedBy?: string;
   now?: () => string;
   args: RejectArgs;
 }
@@ -140,6 +142,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
           ['staged_decision', 'reject'],
           ['staged_request_id', args.stagedRequestId],
           ['decided_at', decidedAt],
+          ...(opts.decidedBy && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(opts.decidedBy) ? ([['decided_by', opts.decidedBy]] as const) : []),
           // Story 26.9 review: the exact reasoning (git's message cleanup
           // trims whitespace in the readable `reasoning:` block).
           ['reasoning_json', encodeTrailerJson(args.humanReasoning)],

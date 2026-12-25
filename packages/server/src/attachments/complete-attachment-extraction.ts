@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { readEntity, withTransaction } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ExtractError, type PdfExtractResult } from './extract-pdf-text.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 export interface CompleteAttachmentExtractionInput {
   attachment_id: string;
@@ -106,7 +107,7 @@ export async function completeAttachmentExtraction(
         operation: 'complete_attachment_extraction',
         summary: `complete_attachment_extraction(${attachment_id})`,
       },
-      ...(ctx.identity ? { identity: ctx.identity } : {}),
+      ...actingIdentityOpt(ctx),
       now: ctx.now,
     },
     (tx) => {

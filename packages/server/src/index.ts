@@ -19,7 +19,7 @@ import { buildMcpServer } from './mcp.js';
 import { buildDefaultRegistry } from './operations/index.js';
 import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
-import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure } from './transport/http-exposure.js';
+import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -99,8 +99,8 @@ async function main(): Promise<void> {
   }
   ctx.logger.info({ git_fsmonitor: gitPerf.fsmonitor, git_untracked_cache: gitPerf.untrackedCache }, 'git performance settings');
   // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
-  let exposure;
-  let mcpSettings;
+  let exposure: HttpExposure;
+  let mcpSettings: McpHttpSettings;
   let authMode: AuthMode;
   let authStartup: AuthStartup | null = null;
   try {

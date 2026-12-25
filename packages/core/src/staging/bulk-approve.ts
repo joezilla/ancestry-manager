@@ -58,6 +58,8 @@ export interface BulkApproveOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: { name: string; email: string };
+  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  decidedBy?: string;
   now?: () => string;
   args: BulkApproveArgs;
   /**
@@ -153,6 +155,8 @@ export function buildBulkChunkCommitMessage(opts: {
   stagedRequestIds: readonly string[];
   /** Story 26.9: when the decision was made (ISO 8601). */
   decidedAt?: string;
+  /** Story 27.3: the deciding user's username (auth mode). */
+  decidedBy?: string;
 }): string {
   // Strip ALL control chars including \n and \r — embedding raw newlines lets
   // a user forge trailer lines (reasoning:, staged_request_ids:) in the
@@ -171,6 +175,7 @@ export function buildBulkChunkCommitMessage(opts: {
     `staged_decision: ${opts.scope}`,
     // eslint-disable-next-line no-control-regex
     ...(opts.decidedAt && !/[\x00-\x1F\x7F]/.test(opts.decidedAt) ? [`decided_at: ${opts.decidedAt}`] : []),
+    ...(opts.decidedBy && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(opts.decidedBy) ? [`decided_by: ${opts.decidedBy}`] : []),
     // Story 26.9 review: the exact reasoning (the readable line above has its
     // control characters, newlines included, replaced).
     `reasoning_json: ${encodeTrailerJson(opts.humanReasoning)}`,
@@ -518,6 +523,7 @@ async function processChunkLocked(
     humanReasoning: args.humanReasoning,
     stagedRequestIds,
     decidedAt,
+    ...(opts.decidedBy ? { decidedBy: opts.decidedBy } : {}),
   });
 
   // Story 25.2 review: only paths git can commit.

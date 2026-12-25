@@ -12,6 +12,8 @@ By default the app runs in **local mode**: one user, no login, bound to `127.0.0
 | editor | read, propose changes, approve and reject |
 | viewer | read everything, change nothing |
 
+Every route and MCP tool is checked against one permission table (`packages/server/src/auth/permissions.ts`). In auth mode each change is committed with the acting user as git author (`display name <commit email>`), proposals record who proposed them, and approvals and rejections record who decided (`decided_by` in the commit), so `git log` shows who changed what. In local mode commits keep the configured identity, as before.
+
 > The web app's login, setup and user screens arrive with Story 27.7. Until then, auth mode is used through the API and the `auth:*` commands; keep local mode for everyday use.
 
 ## Turning it on

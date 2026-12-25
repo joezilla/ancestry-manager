@@ -19,6 +19,9 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ServerContext } from '../context.js';
+import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
+import { allowed, MCP_PERMISSIONS } from '../auth/permissions.js';
+import { runAs } from '../auth/acting.js';
 import { stageOperation } from '../operations/execute.js';
 import {
   validateProvenanceEnvelope,
@@ -31,8 +34,10 @@ import {
   blobMissingProblem,
   blobUnavailableProblem,
   busyProblem,
+  ERROR_TYPES,
   internalProblem,
   isProblemDetails,
+  problem,
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
@@ -364,7 +369,7 @@ export function registerAllTools(
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     const suppliedId = args._request_id;
@@ -379,12 +384,25 @@ export function registerAllTools(
       );
     }
 
+    // Story 27.3 — the permission table (auth/permissions.ts). Every caller is
+    // `local` until Story 27.4 puts a token principal in the transport's auth info.
+    const principal = principalFromAuthInfo(extra?.authInfo);
+    const gate = mcpToolGate(principal, name);
+    if (gate !== null) {
+      ctx.logger.warn({ tool: name, request_id: requestId, reason: gate }, 'mcp tool refused');
+      return formatToolError(
+        problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: gate, requestId }),
+      );
+    }
+
     // Story 25.1 — per-tool timing for every transport (perf mode only).
     const perfOn = perfEnabled();
     const toolStart = perfOn ? performance.now() : 0;
     let toolOk = false;
     try {
-      const result = await dispatchTool(ctx, registry, name, args, requestId);
+      const run = () => dispatchTool(ctx, registry, name, args, requestId);
+      // Token principals (27.4) act as their user: commits authored by them.
+      const result = principal.kind === 'local' ? await run() : await runAs(principal, run);
       toolOk = !isProblemDetails(result);
       return formatToolResult(result);
     } catch (err) {
@@ -638,4 +656,21 @@ function formatToolError(pd: ProblemDetails): {
     content: [{ type: 'text', text: JSON.stringify(pd) }],
     isError: true,
   };
+}
+
+/**
+ * Story 27.3 — the caller's principal from the MCP transport's auth info.
+ * Story 27.4 sets `authInfo.extra.principal` for personal tokens; stdio and the
+ * Story 11.4 shared /mcp token carry none and act as `local`, as before.
+ */
+export function principalFromAuthInfo(info: { extra?: Record<string, unknown> } | undefined): Principal {
+  const p = info?.extra?.principal as Principal | undefined;
+  return p && typeof p === 'object' && typeof p.kind === 'string' ? p : LOCAL_PRINCIPAL;
+}
+
+/** Null when `principal` may call `tool`, else the reason (tool unlisted, or capability missing). */
+export function mcpToolGate(principal: Principal, tool: string): string | null {
+  const cap = MCP_PERMISSIONS[tool];
+  if (cap === undefined) return `tool ${tool} is not in the permission table`;
+  return allowed(principal, cap) ? null : `not allowed: ${cap}`;
 }

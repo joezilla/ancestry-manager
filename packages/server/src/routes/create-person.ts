@@ -15,6 +15,7 @@ import {
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { createPersonOperation, type CreatePersonPayload } from '../operations/create-person.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 12.4 Task 4 — POST /api/create_person with dual-mode dispatch.
@@ -102,7 +103,7 @@ export function registerCreatePersonRoute(
           dataRepoRoot: ctx.dataRepoRoot,
           index: ctx.index,
           validator: ctx.validator,
-          ...(ctx.identity ? { identity: ctx.identity } : {}),
+          ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
             provenance: { kind: 'human' },

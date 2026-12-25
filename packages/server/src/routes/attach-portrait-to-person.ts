@@ -17,6 +17,7 @@ import {
   attachPortraitToPersonOperation,
   type AttachPortraitToPersonPayload,
 } from '../operations/attach-portrait-to-person.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 12.7 portrait-fix — POST /api/attach_portrait_to_person with
@@ -98,7 +99,7 @@ export function registerAttachPortraitToPersonRoute(
             dataRepoRoot: ctx.dataRepoRoot,
             index: ctx.index,
             validator: ctx.validator,
-            ...(ctx.identity ? { identity: ctx.identity } : {}),
+            ...actingIdentityOpt(ctx),
             meta: {
               requestId: request.requestId,
               provenance: { kind: 'human' },

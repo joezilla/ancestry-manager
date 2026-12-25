@@ -42,6 +42,8 @@ export interface BulkRejectOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: { name: string; email: string };
+  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  decidedBy?: string;
   now?: () => string;
   args: BulkRejectArgs;
 }
@@ -377,6 +379,7 @@ async function processChunkLocked(
     humanReasoning: args.humanReasoning,
     stagedRequestIds,
     decidedAt,
+    ...(opts.decidedBy ? { decidedBy: opts.decidedBy } : {}),
   });
 
   // Story 25.2 review: only paths git can commit.

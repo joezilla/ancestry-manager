@@ -56,18 +56,37 @@ export async function flushBatchCommits(
   // chain, which could stall when a flush was requested from code already
   // holding the lock. A failed flush doesn't poison later ones: each call
   // re-reads the buffer. Story 25.1 — one span per chunk flush.
-  return withRepoWriteLock(opts.dataRepoRoot, 'flush', () => timeSpan('staging.flush', () => doFlush(opts, batchId)));
+  return withRepoWriteLock(opts.dataRepoRoot, 'flush', async () => {
+    // Story 27.3: one commit per run of entries with the same author. Usually a
+    // batch has one author, so this is a single commit as before.
+    let last: FlushSuccessInfo | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const before = opts.buffer.pendingFor(batchId).length;
+      if (before === 0) break;
+      const info = await timeSpan('staging.flush', () => doFlush(opts, batchId));
+      if (info) last = info;
+      if (opts.buffer.pendingFor(batchId).length >= before) break; // no progress
+    }
+    return last;
+  });
 }
+
+const identityKey = (id: { name: string; email: string } | undefined): string => (id ? `${id.name}\u0000${id.email}` : '');
 
 async function doFlush(
   opts: FlushBatchCommitsOptions,
   batchId: string,
 ): Promise<FlushSuccessInfo | null> {
-  const pending = opts.buffer.pendingFor(batchId);
-  if (pending.length === 0) {
+  const all = opts.buffer.pendingFor(batchId);
+  if (all.length === 0) {
     // Idempotent no-op — buffer was already drained.
     return null;
   }
+  // Story 27.3: this commit takes the leading run of entries that share one
+  // author; the next loop round (flushBatchCommits) takes the rest.
+  const author = all[0]!.identity ?? opts.identity;
+  const runEnd = all.findIndex((e) => identityKey(e.identity ?? opts.identity) !== identityKey(author));
+  const pending = runEnd === -1 ? all : all.slice(0, runEnd);
 
   // P7 review patch: PEEK the chunk index; only bump (`commitChunkIndex`)
   // after `git commit` succeeds. A failed commit leaves the counter at
@@ -114,8 +133,8 @@ async function doFlush(
   // here because chunk commits have a different trailer schema (no
   // single request_id; many).
   const args = ['commit', '-m', message];
-  if (opts.identity) {
-    args.unshift('-c', `user.name=${opts.identity.name}`, '-c', `user.email=${opts.identity.email}`);
+  if (author) {
+    args.unshift('-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`);
   }
   // Story 25.2: commit only this flush's paths.
   args.push('--', ...pendingPaths);

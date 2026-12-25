@@ -18,6 +18,7 @@ import {
   SMART_GROUP_DESCRIPTION_MAX_LENGTH,
   SMART_GROUP_NAME_MAX_LENGTH,
 } from './create-smart-group.js';
+import { actingIdentity } from '../auth/acting.js';
 
 /**
  * Story 8.2 — `update_smart_group` operation (Task 5).
@@ -219,7 +220,7 @@ export async function executeUpdateSmartGroup(
     },
     now: ctx.now,
   };
-  if (ctx.identity) txOpts.identity = ctx.identity;
+  { const actingId = actingIdentity(ctx); if (actingId) txOpts.identity = actingId; }
 
   const result = await withTransaction(txOpts, async (tx) => {
     // Authoritative read inside the transaction. The git+SQLite atomic

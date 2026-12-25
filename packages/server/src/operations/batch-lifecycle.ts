@@ -19,6 +19,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 7.1 — `start_batch`, `end_batch`, `list_batches` operation executors.
@@ -176,7 +177,7 @@ async function endBatchLocked(
       {
         dataRepoRoot: ctx.dataRepoRoot,
         buffer: ctx.batchCommitBuffer,
-        ...(ctx.identity ? { identity: ctx.identity } : {}),
+        ...actingIdentityOpt(ctx),
       },
       args.batch_id,
     );

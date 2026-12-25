@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AuthModeError, resolveAuthMode } from './mode.js';
 import { generateSetupCode } from './startup.js';
-import { interimAllowed } from './interim-roles.js';
+import { allowed, capabilityFor } from './permissions.js';
+import type { Principal } from '@ancestry-manager/core';
 import { clientKey, SlidingWindow } from './throttle.js';
 
-/** Story 27.2 — auth mode rules (spec §1), setup code, interim roles, throttle. */
+/** Story 27.2 — auth mode rules (spec §1), setup code, throttle; Story 27.3 — the role cases of the old interim rule, now against the permission table. */
 
 describe('resolveAuthMode', () => {
   it('defaults: off, 7/30 days, no proxy', () => {
@@ -56,7 +57,8 @@ describe('setup code', () => {
   });
 });
 
-describe('interim roles (replaced by 27.3)', () => {
+describe('permission table by role (the 27.2 interim cases, now spec §4)', () => {
+  const as = (role: 'owner' | 'editor' | 'viewer'): Principal => ({ kind: 'user', userId: 'U-1', username: 'u1', role, commitEmail: 'u@x.test', displayName: 'U' });
   it.each([
     ['viewer', 'GET', '/api/stats', true],
     ['viewer', 'HEAD', '/api/stats', true],
@@ -66,22 +68,45 @@ describe('interim roles (replaced by 27.3)', () => {
     ['viewer', 'POST', '/api/get_entity', true],
     ['viewer', 'POST', '/api/quality/scores', true],
     ['viewer', 'POST', '/api/quality/todos', false],
-    ['editor', 'GET', '/api/settings', false],
     ['viewer', 'POST', '/api/create_person', false],
     ['viewer', 'POST', '/api/auth/password', true],
     ['viewer', 'POST', '/api/auth/logout_all', true],
+    ['viewer', 'POST', '/api/export_gedcom_7', false],
+    ['viewer', 'GET', '/api/blob_queue', true],
     ['editor', 'POST', '/api/create_person', true],
     ['editor', 'POST', '/api/approve_staged_write', true],
+    ['editor', 'POST', '/api/export_gedcom_7', true],
     ['editor', 'GET', '/api/users', false],
     ['editor', 'GET', '/api/blobs/audit', false],
     ['editor', 'GET', '/api/perf_stats', false],
     ['editor', 'PUT', '/api/settings/mcp', false],
     ['editor', 'GET', '/api/audit', false],
     ['owner', 'GET', '/api/users', true],
-    ['owner', 'DELETE', '/api/users/U-1', true],
+    ['owner', 'DELETE', '/api/users/:id', true],
     ['owner', 'POST', '/api/blobs/delete_unreferenced', true],
+    ['owner', 'POST', '/mcp', false], // /mcp needs a token principal (27.4) or local
   ] as const)('%s %s %s → %s', (role, method, p, ok) => {
-    expect(interimAllowed(role, method, p)).toBe(ok);
+    const cap = capabilityFor(method, p);
+    expect(cap, `${method} ${p} has an entry`).toBeDefined();
+    expect(allowed(as(role), cap!)).toBe(ok);
+  });
+
+  it('local holds everything except self and share_read; share holds only share_read; tokens follow scopes', () => {
+    const local: Principal = { kind: 'local' };
+    expect(allowed(local, 'users')).toBe(true);
+    expect(allowed(local, 'token')).toBe(true);
+    expect(allowed(local, 'self')).toBe(false);
+    expect(allowed(local, 'share_read')).toBe(false);
+    const share: Principal = { kind: 'share', shareId: 'SL-1', scope: { kind: 'person', target: 'P-1' } };
+    expect(allowed(share, 'share_read')).toBe(true);
+    expect(allowed(share, 'read')).toBe(false);
+    const tok = (scopes: Array<'read' | 'write' | 'approve'>): Principal => ({ kind: 'token', tokenId: 'TK-1', tokenName: 't', scopes, userId: 'U-1', username: 'u1', role: 'owner', commitEmail: 'u@x.test', displayName: 'U' });
+    expect(allowed(tok(['read']), 'review')).toBe(true);
+    expect(allowed(tok(['read']), 'write')).toBe(false);
+    expect(allowed(tok(['read', 'write', 'approve']), 'approve')).toBe(true);
+    for (const c of ['users', 'self', 'shares', 'settings', 'maintenance', 'export'] as const) expect(allowed(tok(['read', 'write', 'approve']), c), c).toBe(false);
+    expect(allowed(undefined, 'read')).toBe(false);
+    expect(allowed(undefined, 'public')).toBe(true);
   });
 });
 

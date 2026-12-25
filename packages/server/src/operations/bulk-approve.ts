@@ -13,6 +13,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
+import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_REASONING_CHARS = 4000;
@@ -188,7 +189,8 @@ export async function executeBulkApproveStagedWrites(
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
     validator: ctx.validator,
-    ...(ctx.identity ? { identity: ctx.identity } : {}),
+    ...actingIdentityOpt(ctx),
+    ...decidedByOpt(),
     now: ctx.now,
     applyFnFactory: (operation: string) => {
       const op = registry.get(operation);

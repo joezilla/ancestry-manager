@@ -15,6 +15,9 @@ import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
 import { registerAuth, type AuthRuntime } from './auth/plugin.js';
+import { assertRouteListed } from './auth/permissions.js';
+import { runAs } from './auth/acting.js';
+import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
@@ -96,6 +99,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     disableRequestLogging: true,
     // Story 27.2 — trust X-Forwarded-* only from the configured proxy hops (never `true`).
     ...(auth && auth.mode.trustProxy.length > 0 ? { trustProxy: auth.mode.trustProxy } : {}),
+  });
+
+  // Story 27.3 — the permission table (auth/permissions.ts). Registration time
+  // only (no per-request cost): a route with no entry stops the server here, in
+  // both modes. In auth mode each handler also runs as its request's principal
+  // (auth/acting.ts), so writes are authored by the acting user.
+  app.decorateRequest('principal', auth ? null : { getter: () => LOCAL_PRINCIPAL });
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    for (const m of methods) assertRouteListed(m, route.url);
+    if (auth) {
+      const handler = route.handler;
+      route.handler = function (this: unknown, request, reply) {
+        const p = request.principal;
+        return p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply);
+      };
+    }
   });
 
   await registerRequestIdPlugin(app);

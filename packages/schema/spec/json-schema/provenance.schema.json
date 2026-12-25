@@ -8,9 +8,18 @@
       "type": "object",
       "title": "HumanProvenance",
       "properties": {
-        "kind": { "const": "human" }
+        "kind": {
+          "const": "human"
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,31}$",
+          "description": "v1.5 (Story 27.3): the account that made the change, or that an agent acted for. Present only when the app runs in auth mode; absent in local (single-user) mode."
+        }
       },
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "additionalProperties": false
     },
     {
@@ -18,7 +27,9 @@
       "title": "AgentProvenance",
       "description": "AI peer provenance. All four fields are REQUIRED on every AI-originated write. Fail closed if any field is absent (PROJECT-CONTEXT Rule 2).",
       "properties": {
-        "kind": { "const": "agent" },
+        "kind": {
+          "const": "agent"
+        },
         "model": {
           "type": "string",
           "description": "Model identifier, e.g., 'claude-sonnet-4-7' or 'claude-opus-4-7'.",
@@ -33,9 +44,19 @@
           "type": "string",
           "description": "Identifier of the prompt template used (e.g., 'research-v1', 'transcription-v2'). Tracks which prompt produced this claim for later reproducibility.",
           "minLength": 1
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,31}$",
+          "description": "v1.5 (Story 27.3): the account that made the change, or that an agent acted for. Present only when the app runs in auth mode; absent in local (single-user) mode."
         }
       },
-      "required": ["kind", "model", "version", "prompt_template_id"],
+      "required": [
+        "kind",
+        "model",
+        "version",
+        "prompt_template_id"
+      ],
       "additionalProperties": false
     }
   ]

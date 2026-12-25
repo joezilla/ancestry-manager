@@ -22,6 +22,7 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 export const TODO_KINDS = ['missing', 'inconsistent', 'duplicate', 'unsourced', 'question', 'other'] as const;
 export const TODO_PRIORITIES = ['low', 'normal', 'high'] as const;
@@ -319,7 +320,7 @@ export async function executeCreateTodo(
       index: ctx.index,
       validator: ctx.validator,
       meta: { operation: 'add_todo', scope: 'todo', summary: `${args.subject}: ${args.title}`, requestId, provenance: by, reasoning: `flag ${args.kind}` },
-      ...(ctx.identity ? { identity: ctx.identity } : {}),
+      ...actingIdentityOpt(ctx),
       now: ctx.now,
     },
     (tx) => {
@@ -361,7 +362,7 @@ export async function executeUpdateTodo(
       index: ctx.index,
       validator: ctx.validator,
       meta: { operation: 'update_todo', scope: 'todo', summary: `${args.id} (${fields.join(', ')})`, requestId, provenance: by, reasoning: args.resolution ?? `update ${fields.join(', ')}` },
-      ...(ctx.identity ? { identity: ctx.identity } : {}),
+      ...actingIdentityOpt(ctx),
       now: ctx.now,
     },
     async (tx) => {

@@ -27,6 +27,7 @@ import {
 } from '../problem-details.js';
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import { createHash } from 'node:crypto';
+import { actingIdentity, actingIdentityOpt, actingUsername } from '../auth/acting.js';
 
 /**
  * Story 20.1 — stable digest of an operation call. Keys are sorted at every
@@ -79,7 +80,9 @@ export async function stageOperation(
   if (isProblemDetails(parsed)) return parsed;
   const fingerprint = requestFingerprint(op.name, rawArgs);
 
-  const agentProvenance = envelopeToAgentProvenance(provenance);
+  // Story 27.3: in auth mode the proposal records the account it came from.
+  const proposer = actingUsername();
+  const agentProvenance = { ...envelopeToAgentProvenance(provenance), ...(proposer ? { user: proposer } : {}) };
   const batchId = options.batchId ?? defaultBatchId(ctx);
 
   // Story 7.1 AC5: if `batchId` matches an existing row in the `batches`
@@ -158,7 +161,7 @@ export async function stageOperation(
       dataRepoRoot: ctx.dataRepoRoot,
       index: ctx.index,
       validator: ctx.validator,
-      ...(ctx.identity ? { identity: ctx.identity } : {}),
+      ...actingIdentityOpt(ctx),
       now: ctx.now,
       args: {
         requestId,
@@ -321,24 +324,28 @@ export async function stageOperation(
           await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
             await gitAdd(ctx.dataRepoRoot, [filePath]);
             const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
-            if (ctx.identity) {
-              args.unshift('-c', `user.name=${ctx.identity.name}`, '-c', `user.email=${ctx.identity.email}`);
+            const actingId = actingIdentity(ctx);
+            if (actingId) {
+              args.unshift('-c', `user.name=${actingId.name}`, '-c', `user.email=${actingId.email}`);
             }
             args.push('--', filePath);
             await git(ctx.dataRepoRoot, args);
           });
         } else {
+          // Story 27.3: remember who staged it, so the flush commits it as them.
+          const stagedBy = actingIdentity(ctx);
           const { shouldFlush } = ctx.batchCommitBuffer.appendPending(batchId, {
             relPath: stagedFilePath,
             requestId,
             operation: op.name,
+            ...(stagedBy ? { identity: stagedBy } : {}),
           });
           if (shouldFlush) {
             const info = await flushBatchCommits(
               {
                 dataRepoRoot: ctx.dataRepoRoot,
                 buffer: ctx.batchCommitBuffer,
-                ...(ctx.identity ? { identity: ctx.identity } : {}),
+                ...actingIdentityOpt(ctx),
               },
               batchId,
             );
