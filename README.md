@@ -114,6 +114,8 @@ An export is a folder you can keep anywhere (an external disk, another machine).
 - A data-only export restores the git repo; the import reports how many files the records need that it didn't contain (they must already be in the store).
 - It refuses a target that overlaps a configured data repo, or (unless `--allow-inside-repo`) one inside another git work tree.
 
+**Looking inside an export:** your Markdown files and their full history are packed in `repo.bundle` (git's single-file format), not stored as loose files. To browse them without restoring, unpack a copy: `git clone <export>/repo.bundle ~/tmp/peek`. The attachment files are in `blobs/`, named by their sha256 (the `sha256` field of each attachment record).
+
 Moving to a new system: set up the app and its blob store there, run `backup:import` from a full export (it builds the index too), point `ANCESTRY_DATA_REPO_ROOT` at the new folder, and start the app. Full procedure: [docs/operating/backup-restore-procedure.md](docs/operating/backup-restore-procedure.md).
 
 ### Index and staging

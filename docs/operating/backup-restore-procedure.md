@@ -34,6 +34,8 @@ pnpm backup:export --repo ~/src/<data repo> --out /Volumes/Backup/ancestry-data-
 | `blobs/<aa>/<bb>/<sha256>` | the blob-store files, in a full export; empty in a data-only one |
 | `manifest.json` | format version, git object format, the refs, a sha256 for the bundle and each blob, the mode (`blobs_mode`: `full` or `data-only`), how many files the records need (`blobs_referenced`), and file counts per entity type. It is written last, so its presence marks a finished export. |
 
+**Looking inside an export:** your Markdown files and their full history are packed in `repo.bundle` (git's single-file format), not stored as loose files. To browse them without restoring, unpack a copy: `git clone <export>/repo.bundle ~/tmp/peek`. The attachment files are in `blobs/`, named by their sha256 (the `sha256` field of each attachment record).
+
 An export does not check itself; the **import** verifies everything before restoring.
 
 ### What is deliberately left out
