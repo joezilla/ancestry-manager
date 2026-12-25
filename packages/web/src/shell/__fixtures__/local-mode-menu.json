@@ -1,0 +1,22 @@
+{
+  "subheads": [
+    "Browse",
+    "Work",
+    "Data",
+    "App"
+  ],
+  "items": [
+    "groupsPeople",
+    "collections_bookmarkSources",
+    "inventory_2Artifacts",
+    "filter_altSaved searches",
+    "sellCategories",
+    "manage_searchSearch",
+    "inboxInbox",
+    "fact_checkReview queue",
+    "checklistTo-dos",
+    "downloadExport GEDCOM",
+    "cleaning_servicesStorage maintenance",
+    "settingsSettings"
+  ]
+}
