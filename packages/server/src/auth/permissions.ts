@@ -42,6 +42,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/auth/login': 'public',
   'POST /api/auth/setup': 'public',
   // self
+  'DELETE /api/tokens/:id': 'self',
+  'GET /api/tokens': 'self',
+  'POST /api/tokens': 'self',
   'POST /api/auth/logout': 'self',
   'POST /api/auth/logout_all': 'self',
   'POST /api/auth/password': 'self',

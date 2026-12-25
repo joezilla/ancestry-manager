@@ -8,10 +8,11 @@ import { mapLimit } from '../util/map-limit.js';
 import { removeEmptyBatchFolders } from './decide-helpers.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import { STAGING_PATH, repoHasCommits } from './history.js';
+import type { CommitIdentity } from '../git/identity.js';
 
 export interface ArchiveDecidedOptions {
   dataRepoRoot: string;
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   /** Count only; change nothing. */
   dryRun?: boolean;
 }

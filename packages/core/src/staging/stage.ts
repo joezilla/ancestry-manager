@@ -10,6 +10,7 @@ import {
   validateRequestId,
   type StagedWriteFrontmatter,
 } from './types.js';
+import type { CommitIdentity } from '../git/identity.js';
 
 export interface StageArgs {
   /** Caller-supplied ULID — must already pass ULID validation upstream (we re-check). */
@@ -40,7 +41,7 @@ export interface StageOptions {
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   now?: () => string;
   args: StageArgs;
   /**

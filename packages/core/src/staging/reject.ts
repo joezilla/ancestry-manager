@@ -16,6 +16,7 @@ import {
 } from './types.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { USERNAME_RE } from '../auth/store.js';
+import type { CommitIdentity } from '../git/identity.js';
 
 export interface RejectArgs {
   stagedRequestId: string;
@@ -27,7 +28,7 @@ export interface RejectOptions {
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;

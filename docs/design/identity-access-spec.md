@@ -412,6 +412,13 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
 - **Auth turned on, first start with users:** if `mcp-http.json` has a `token_sha256`, insert it into `tokens` as an owner token named "Imported shared token", with all three scopes and `source = 'imported_11_4'`, then clear the hash in `mcp-http.json` (the file keeps `enabled`). The owner's existing MCP clients keep working.
 - **Auth on with `MCP_HTTP_TOKEN` set:** refuse to start (§1).
 
+**6.5a As built in 27.4:**
+- **Store and helpers:** `AuthStore` token methods (core); the format, scope and expiry parsing and `issueToken` live in `core/src/auth/tokens.ts`, shared with the `auth:create-token` / `auth:list-tokens` / `auth:revoke-token` CLI.
+- **`/api`:** the hook resolves `Authorization: Bearer …` before the cookie (a bearer that doesn't resolve is 401). Token requests skip the same-origin and CSRF checks.
+- **`/mcp`:** checks the token itself in auth mode (JSON-RPC 401 otherwise) and passes the principal as `req.auth` (`authInfo.extra.principal`, with the token NAME, never its value, in `authInfo.token`). `tools/list` shows only the tools the principal may call.
+- **The old shared token:** the 11.4 value (43 characters, no `amt_` prefix) is imported by hash and still works, so any well-formed bearer value is looked up by hash. In auth mode `POST/DELETE /api/settings/mcp/token` answer 409, and `MCP_HTTP_TOKEN` stops startup.
+- **Loopback rule removed:** the 27.2 "loopback-only `/mcp` without a token" rule is gone, because a token is always required in auth mode.
+
 **6.6 Provenance and git author:**
 - Staged writes gain an optional `created_by.user` (username), and decision records gain `decided_by.user`.
 - The AI fields (`kind: 'agent'`, model, version, prompt template) are unchanged.
@@ -423,6 +430,7 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
   - **Direct human changes** (entities, todos, saved views, smart groups, payload edits) carry `{ kind: 'human', user }` in their provenance in auth mode, and approved changes record the approver the same way.
   - **Batched commits:** each staged entry remembers who staged it; a flush makes one commit per author (first-seen order) and falls back to the configured identity, never to whoever triggered the flush. A decision first flushes the decided proposals' waiting batches, so each proposal is committed by its proposer.
   - **Git idents:** display names and emails are cleaned the way git requires, with the username and `<username>@users.noreply.invalid` as fallbacks.
+  - **`Via-Token` (27.4):** commits made with a personal token add `--trailer "Via-Token: <token name>"` (control characters removed, at most 64 characters), at every commit site that applies an identity (`core/src/git/identity.ts`). Batch entries keep the token name, so a flush groups by author *and* token.
 
 ## 7. Living rule and share-link redaction (27.5)
 

@@ -32,7 +32,10 @@
     "index:rebuild": "pnpm --filter @ancestry-manager/scripts index:rebuild",
     "auth:add-user": "pnpm --filter @ancestry-manager/scripts auth:add-user",
     "auth:set-password": "pnpm --filter @ancestry-manager/scripts auth:set-password",
-    "auth:list-users": "pnpm --filter @ancestry-manager/scripts auth:list-users"
+    "auth:list-users": "pnpm --filter @ancestry-manager/scripts auth:list-users",
+    "auth:create-token": "pnpm --filter @ancestry-manager/scripts auth:create-token",
+    "auth:list-tokens": "pnpm --filter @ancestry-manager/scripts auth:list-tokens",
+    "auth:revoke-token": "pnpm --filter @ancestry-manager/scripts auth:revoke-token"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

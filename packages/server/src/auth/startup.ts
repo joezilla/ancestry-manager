@@ -32,8 +32,6 @@ export function startAuth(args: {
   mode: AuthMode;
   logger: AuthLogger;
   ownerCommitEmail?: string;
-  /** See AuthRuntime.mcpLoopbackOnly. */
-  mcpLoopbackOnly?: () => boolean;
   /** Where the setup code line goes (default process.stderr). */
   print?: (line: string) => void;
 }): AuthStartup {
@@ -52,7 +50,6 @@ export function startAuth(args: {
       return code;
     },
     ...(args.ownerCommitEmail ? { ownerCommitEmail: args.ownerCommitEmail } : {}),
-    ...(args.mcpLoopbackOnly ? { mcpLoopbackOnly: args.mcpLoopbackOnly } : {}),
   });
   const users = store.countUsers();
   args.logger.info(

@@ -35,7 +35,7 @@ export interface PendingStagingEntry {
    * every write is authored by the person (or agent's user) who made it.
    * Absent: the flush's own identity (the configured one).
    */
-  identity?: { name: string; email: string };
+  identity?: { name: string; email: string; viaToken?: string };
 }
 
 export interface BatchCommitBufferOptions {

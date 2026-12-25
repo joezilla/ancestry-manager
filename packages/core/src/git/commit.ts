@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { git } from './exec.js';
+import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';
 
 /**
  * Structured commit message inputs. The commit message body encodes:
@@ -131,7 +132,7 @@ function pathspecInput(paths: readonly string[]): { input?: string } {
 export async function gitCommit(
   cwd: string,
   meta: CommitMeta,
-  identity?: { name: string; email: string },
+  identity?: CommitIdentity,
   /**
    * Story 25.2 — commit ONLY these paths (`git commit -- <paths>`), never
    * whatever else happens to be staged (another writer's files). Omit only
@@ -141,10 +142,7 @@ export async function gitCommit(
 ): Promise<string> {
   const message = formatCommitMessage(meta);
   return withCommitMessageFile(message, async (messageArgs) => {
-    const args = ['commit', ...messageArgs];
-    if (identity) {
-      args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
-    }
+    const args = [...identityConfigArgs(identity), 'commit', ...messageArgs, ...viaTokenTrailerArgs(identity)];
     if (paths !== undefined) {
       // An empty pathspec would commit everything staged — another writer's
       // files. Refuse instead.

@@ -32,7 +32,7 @@ interface Harness {
   cleanup: () => Promise<void>;
 }
 
-async function harness(opts: { mode?: Partial<AuthMode>; withOwner?: boolean; mcpLoopbackOnly?: boolean } = {}): Promise<Harness> {
+async function harness(opts: { mode?: Partial<AuthMode>; withOwner?: boolean } = {}): Promise<Harness> {
   const dataRepoRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-auth-int-'));
   await initializeDataRepo(dataRepoRoot);
   await gitInit(dataRepoRoot);
@@ -55,7 +55,7 @@ async function harness(opts: { mode?: Partial<AuthMode>; withOwner?: boolean; mc
   const clock = { t: Date.parse('2026-12-25T10:00:00.000Z') };
   const store = AuthStore.openInMemory({ now: () => new Date(clock.t) });
   const mode = { ...resolveAuthMode({ ANCESTRY_AUTH: 'on' }), ...opts.mode };
-  const rt = createAuthRuntime({ store, mode, logger, setupCode: () => (store.countActiveOwners() === 0 ? SETUP_CODE : null), ownerCommitEmail: 'owner@example.test', mcpLoopbackOnly: () => opts.mcpLoopbackOnly === true });
+  const rt = createAuthRuntime({ store, mode, logger, setupCode: () => (store.countActiveOwners() === 0 ? SETUP_CODE : null), ownerCommitEmail: 'owner@example.test' });
   if (opts.withOwner !== false) store.createUser({ username: 'owner', display_name: 'Owner', role: 'owner', password_hash: await hashPassword(OWNER_PW) });
   const app = await buildApp({ ctx, registry: buildDefaultRegistry(), auth: rt });
   return {
@@ -409,15 +409,6 @@ describe('auth mode', () => {
       expect(esc.statusCode).toBe(403);
       expect((await h.app.inject({ method: 'GET', url: '/%61pi/%61udit', headers: authed(ed.cookie) })).statusCode).toBe(403);
       expect(h.store.getUserByUsername('boss2')).toBeUndefined();
-    });
-
-    it('/mcp without a token on a network bind: other machines are refused, this machine passes the hook', async () => {
-      await h.cleanup();
-      h = await harness({ mcpLoopbackOnly: true });
-      const far = await h.app.inject({ method: 'POST', url: '/mcp', headers: { host: 'localhost' }, remoteAddress: '192.0.2.10' });
-      expect(far.statusCode).toBe(403);
-      const near = await h.app.inject({ method: 'POST', url: '/mcp', remoteAddress: '127.0.0.1' });
-      expect(near.statusCode).not.toBe(403);
     });
 
     it('a lock applies to one address only; concurrent guesses are serialised', async () => {

@@ -5,7 +5,6 @@ import { sha256Hex, type AuthStore, type Principal, type Role } from '@ancestry-
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { MCP_HTTP_PATH } from '../transport/streamable-http.js';
-import { isLoopbackIp } from '../transport/http-exposure.js';
 import { allowed, capabilityFor } from './permissions.js';
 import type { AuthMode } from './mode.js';
 import {
@@ -16,6 +15,7 @@ import {
   SlidingWindow,
 } from './throttle.js';
 import { registerAuthRoutes } from './routes.js';
+import { parseBearer, tokenPrincipal } from './tokens.js';
 
 /**
  * Story 27.2 — auth mode (ADR-P4, spec §1, §5, §10, §11). Registered by
@@ -75,14 +75,10 @@ export interface AuthRuntime {
   ownerCommitEmail?: string;
   /** Milliseconds clock, for throttling (tests inject a fake). */
   nowMs: () => number;
-  /**
-   * True when /mcp has no token and the server is reachable from the network:
-   * then only loopback clients may use /mcp (its own fallback check reads the
-   * client-controlled Host header). Default: never.
-   */
-  mcpLoopbackOnly: () => boolean;
   loginLimiter: SlidingWindow;
   setupLimiter: SlidingWindow;
+  /** Story 27.4: run after setup creates the first owner (imports the 11.4 token). */
+  afterOwnerCreated?: () => Promise<void>;
 }
 
 export function createAuthRuntime(args: {
@@ -92,13 +88,12 @@ export function createAuthRuntime(args: {
   setupCode: () => string | null;
   ownerCommitEmail?: string;
   nowMs?: () => number;
-  mcpLoopbackOnly?: () => boolean;
+  afterOwnerCreated?: () => Promise<void>;
 }): AuthRuntime {
   const nowMs = args.nowMs ?? (() => args.store.now().getTime());
   return {
     ...args,
     nowMs,
-    mcpLoopbackOnly: args.mcpLoopbackOnly ?? (() => false),
     loginLimiter: new SlidingWindow(LOGIN_ATTEMPTS_PER_IP, LOGIN_IP_WINDOW_MS, nowMs),
     setupLimiter: new SlidingWindow(SETUP_ATTEMPTS_PER_IP, SETUP_WINDOW_MS, nowMs),
   };
@@ -247,15 +242,17 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
     const path = decisionPath(request);
     const key = `${method} ${path}`;
 
-    // 1. /mcp keeps its own bearer-token check (Story 11.4; personal tokens in 27.4).
-    if (path === MCP_HTTP_PATH) {
-      if (rt.mcpLoopbackOnly() && !isLoopbackIp(request.ip)) {
-        sendProblem(reply, authProblem(request, 'forbidden', 'MCP over HTTP has no token: only this machine may use it. Set MCP_HTTP_TOKEN or generate a token on the Settings screen.'));
-        return reply;
-      }
-      return;
-    }
+    // 1. /mcp checks its personal token itself (transport/streamable-http.ts,
+    // Story 27.4), answering in JSON-RPC form as MCP clients expect.
+    if (path === MCP_HTTP_PATH) return;
     const spa = isSpaRequest(request, method, path);
+    // Public routes come from the permission table (27.3 review: one source).
+    // The SPA wildcard (`/*`) counts as matched only for real SPA requests: an
+    // unknown /api path that falls into it is treated as unmatched (login, then 404).
+    const pattern = request.routeOptions?.url;
+    const matched = typeof pattern === 'string' && pattern !== '' && (pattern !== '/*' || spa);
+    const capability = matched ? capabilityFor(method, pattern) : undefined;
+    const isPublic = spa || capability === 'public';
 
     // 2. No active owner yet: only setup is possible.
     if (rt.store.countActiveOwners() === 0 && !spa && !SETUP_PHASE.has(key)) {
@@ -263,8 +260,31 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       return reply;
     }
 
-    // 3. Resolve the session cookie (also on public routes, for /api/auth/session).
-    const raw = request.cookies?.[SESSION_COOKIE];
+    // 3a. A personal token (Story 27.4) wins over the cookie. A bearer header
+    // that doesn't resolve is a 401 (never "try the cookie instead").
+    const bearer = parseBearer(request.headers.authorization);
+    let viaToken = false;
+    if (bearer.kind !== 'none') {
+      const p = bearer.kind === 'bearer' ? tokenPrincipal(rt.store, bearer.value) : null;
+      if (p && p.kind === 'token') {
+        viaToken = true;
+        request.principal = p;
+        request.authUser = { id: p.userId, username: p.username, displayName: p.displayName, role: p.role, mustChangePassword: false };
+      } else if (!isPublic) {
+        const hint = bearer.kind === 'bearer' ? bearer.value.slice(-4) : 'malformed';
+        const rk = `token ${hint}`;
+        const t = rt.nowMs();
+        if ((deniedAt.get(rk) ?? 0) < t - 60_000) {
+          deniedAt.set(rk, t);
+          audit(rt, request, 'token.rejected', { detail: { hint } });
+        }
+        sendProblem(reply, authProblem(request, 'unauthenticated', 'The bearer token is invalid, revoked or expired.'));
+        return reply;
+      }
+    }
+
+    // 3b. Resolve the session cookie (also on public routes, for /api/auth/session).
+    const raw = viaToken ? undefined : request.cookies?.[SESSION_COOKIE];
     let renew: { idSha256: string; raw: string } | null = null;
     if (typeof raw === 'string' && raw.length > 0) {
       const idSha256 = sha256Hex(raw);
@@ -282,19 +302,15 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       }
     }
 
-    // 6a. Every write, public ones included (login, setup), must come from our origin.
-    if (!isRead(method) && !sameOrigin(request, rt.mode)) {
+    // 6a. Every cookie or anonymous write, public ones included (login, setup),
+    // must come from our origin. A bearer token can't be attached by another
+    // site's page, so token requests skip it (and 6b).
+    if (!isRead(method) && !viaToken && !sameOrigin(request, rt.mode)) {
       sendProblem(reply, authProblem(request, 'csrf', 'This request did not come from this site.'));
       return reply;
     }
 
-    // Public routes come from the permission table (27.3 review: one source).
-    // The SPA wildcard (`/*`) counts as matched only for real SPA requests: an
-    // unknown /api path that falls into it is treated as unmatched (login, then 404).
-    const pattern = request.routeOptions?.url;
-    const matched = typeof pattern === 'string' && pattern !== '' && (pattern !== '/*' || spa);
-    const capability = matched ? capabilityFor(method, pattern) : undefined;
-    if (spa || capability === 'public') return;
+    if (isPublic) return;
 
     // 4. Login required.
     const user = request.authUser;
@@ -319,12 +335,15 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
         if (deniedAt.size > 5_000) deniedAt.clear();
         audit(rt, request, 'access.denied', { actor: user.id, target: key });
       }
-      sendProblem(reply, authProblem(request, 'forbidden', `Your role (${user.role}) can't do this.`));
+      sendProblem(
+        reply,
+        authProblem(request, 'forbidden', viaToken ? `This token can't do this (scopes: ${request.principal?.kind === 'token' ? request.principal.scopes.join(', ') || 'none' : ''}).` : `Your role (${user.role}) can't do this.`),
+      );
       return reply;
     }
 
     // 6b. CSRF token on cookie-session writes.
-    if (!isRead(method)) {
+    if (!isRead(method) && !viaToken) {
       const sent = request.headers['x-csrf-token'];
       if (typeof sent !== 'string' || !request.authSession || !safeEqual(sent, request.authSession.csrfToken)) {
         sendProblem(reply, authProblem(request, 'csrf', 'Missing or wrong CSRF token (X-CSRF-Token).'));

@@ -1,6 +1,6 @@
 # Story 27.4: Per-user MCP and API tokens
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (decision 6, owner's answers and correction, 27.2/27.3 review decisions) and docs/design/identity-access-spec.md §6 (+ §3 as built, §4, §12). Follows 27.3 (done, 726ed96). -->
 
@@ -99,15 +99,15 @@ so that my AI agents act as me, within my role, and I can cut one off without af
 
 ## Tasks / Subtasks
 
-- [ ] T1. Core `AuthStore` token methods + tests (AC 1–3).
-- [ ] T2. Token issue/verify helpers (format, hash, effective scopes, principal building) in `server/src/auth/tokens.ts` + tests.
-- [ ] T3. Hook: bearer resolution, CSRF and origin bypass for bearer, 401 for bad bearer (AC 4).
-- [ ] T4. `/mcp` auth-mode token requirement and `raw.auth` principal; `tools/list` filter (AC 5, 6).
-- [ ] T5. 11.4 import at startup and after setup; `MCP_HTTP_TOKEN` refusal; settings token routes 409 in auth mode (AC 7).
-- [ ] T6. `/api/tokens` routes + permission table entries (AC 8).
-- [ ] T7. `Via-Token` trailer through `GitIdentity.viaToken` at every commit site (AC 9).
-- [ ] T8. CLI (AC 10).
-- [ ] T9. Tests, docs, gates, mutations (AC 11, 12); story record; commit on `dev`. After review: fast-forward `main`, then in `~/src/ancestry_manager` run `pnpm install --frozen-lockfile` and `cd packages/core && npx tsc -b --force`, and check `curl localhost:3000/api/health`.
+- [x] T1. Core `AuthStore` token methods + tests (AC 1–3).
+- [x] T2. Token issue/verify helpers (format, hash, effective scopes, principal building) in `server/src/auth/tokens.ts` + tests.
+- [x] T3. Hook: bearer resolution, CSRF and origin bypass for bearer, 401 for bad bearer (AC 4).
+- [x] T4. `/mcp` auth-mode token requirement and `raw.auth` principal; `tools/list` filter (AC 5, 6).
+- [x] T5. 11.4 import at startup and after setup; `MCP_HTTP_TOKEN` refusal; settings token routes 409 in auth mode (AC 7).
+- [x] T6. `/api/tokens` routes + permission table entries (AC 8).
+- [x] T7. `Via-Token` trailer through `GitIdentity.viaToken` at every commit site (AC 9).
+- [x] T8. CLI (AC 10).
+- [x] T9. Tests, docs, gates, mutations (AC 11, 12); story record; commit on `dev`. After review: fast-forward `main`, then in `~/src/ancestry_manager` run `pnpm install --frozen-lockfile` and `cd packages/core && npx tsc -b --force`, and check `curl localhost:3000/api/health`.
 
 ## Dev Notes
 
@@ -152,14 +152,46 @@ pnpm typecheck > /tmp/tc.log 2>&1; echo exit=$?     # -s hides failures
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- `Scope` was defined in both `core/access/principal.ts` and `core/auth/store.ts`, which collide under `export *`: principal now imports it from the store.
+- The `auth:*` CLI depends only on core, so the pure token helpers (format, scopes, expiry, `issueToken`, `tokenRecord`) moved to `core/src/auth/tokens.ts`; the server keeps `parseBearer`, `tokenPrincipal` and the 11.4 import.
+- Test fixes (no code change): a `Host: localhost` header without the port failed the same-origin check (correctly); a DELETE with a JSON content type and no body is a Fastify 400.
+- **Mutations:**
+  - Removing the role cap in `effectiveScopes` first survived, because `allowed()` still capped by role (27.3 review defence). A unit test of the reported effective scopes now catches it.
+  - An "accept any error as already imported" mutation survived, because no test makes the store throw something else. It was replaced by a meaningful one: forgetting to clear the old hash after import, which is caught.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed: comprehensive developer guide created (2026-12-25).
+- **Built:**
+  - core `AuthStore` token methods: create (limit in the same transaction), get, active lookup by hash (not revoked, not expired, user active), list or list all, count active, revoke, touch last used at most once a minute, parse scopes;
+  - core `auth/tokens.ts` (format, `effectiveScopes`, name/scope/expiry parsing, `issueToken`, `tokenRecord`) and `git/identity.ts` (`CommitIdentity` with `viaToken`, `identityConfigArgs`, `viaTokenTrailerArgs`);
+  - server `auth/tokens.ts` (`parseBearer`, `tokenPrincipal`, `importLegacySettingsToken`).
+- **Request handling:**
+  - The hook resolves bearer before the cookie: a bad or other-scheme Authorization is 401 (rate-limited `token.rejected`, hint only), and token requests skip the same-origin and CSRF checks.
+  - `/mcp` in auth mode requires a personal token (JSON-RPC 401) and passes `req.auth` with the principal (token name, never the value).
+  - `tools/list` is filtered.
+  - The 27.2 loopback-only rule (`mcpLoopbackOnly`) is removed (a token is always required in auth mode).
+- **Commits:** `Via-Token` trailer at every identity commit site (`git/commit.ts`, decide-helpers, flush, bulk approve and reject, `execute.ts` post-close). Batch grouping includes the token name. Core option types use `CommitIdentity`.
+- **11.4 move-over:** `McpHttpSettings.storedTokenForImport()` and `forgetStoredToken()`. The import runs at startup with an active owner and through `rt.afterOwnerCreated` after setup. `assertNoSharedMcpTokenInAuthMode` stops startup when `MCP_HTTP_TOKEN` is set in auth mode. In auth mode the settings token routes answer 409 and GET reports `auth_mode`.
+- **Routes and CLI:** `GET/POST /api/tokens`, `DELETE /api/tokens/:id` (`self`; owner `?all=1` and revoke anyone's). CLI `auth:create-token`, `auth:list-tokens`, `auth:revoke-token`.
+- **Docs:** README, `docs/operating/auth-mode.md` (personal tokens; moving from the shared token), spec §6 as built.
+- **Tests:** core token store, `tokens.test.ts` (11: API, bearer scopes and admin denials, cookie vs bearer, no CSRF, Via-Token, demotion/disable/expiry/revoke, `/mcp` with token required, filtered list, refused call, authored commit, 11.4 import and its idempotence, import after setup, settings 409, startup refusal, `parseBearer`, trailer injection, effective scopes), CLI tokens. Full suite 3,491 passed / 33 skipped (394 files). Typecheck exit 0. Lint: 0 errors in changed files (0 at HEAD).
+- **Mutations 8/8 caught:** revoked token accepted, role cap removed, CSRF required for bearer, origin required for bearer, `tools/list` unfiltered, old hash not cleared after import, Via-Token dropped, `/mcp` without a token accepted.
+- **Closes 27.3 deferrals:** the shared `/mcp` token acting as `local` in auth mode; `tools/list` unfiltered.
 
 ### File List
+
+- `packages/core/src/auth/{store,tokens,index}.ts`, `access/principal.ts`, `git/{identity,commit,index}.ts`, `transaction/with-transaction.ts`, `staging/{approve,reject,archive,stage,bulk-approve,bulk-reject,decide-helpers,flush-batch-commits,batch-commit-buffer}.ts`, `auth/auth.test.ts`
+- `packages/server/src/auth/{tokens,plugin,routes,permissions,acting,mode,startup}.ts`, `auth/{tokens.test,auth.integration.test}.ts`, `transport/streamable-http.ts`, `mcp-tools/register.ts`, `settings/mcp-http-settings.ts`, `routes/settings-mcp.ts`, `operations/execute.ts`, `app.ts`, `index.ts`
+- `scripts/auth/{create-token,list-tokens,revoke-token}.ts`, `scripts/auth/auth-cli.test.ts`, `scripts/package.json`, `package.json`
+- `README.md`, `docs/operating/auth-mode.md`, `docs/design/identity-access-spec.md`
+- `_bmad-output/implementation-artifacts/27-4-per-user-mcp-tokens.md` (this file)
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
+- 2026-12-25: Implemented (dev-story). Status review.

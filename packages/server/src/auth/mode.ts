@@ -62,6 +62,15 @@ function parseDays(raw: string | undefined, name: string, dflt: number): number 
   return Number(raw);
 }
 
+/** Story 27.4: in auth mode /mcp takes personal tokens; an MCP_HTTP_TOKEN would be a shared back door. */
+export function assertNoSharedMcpTokenInAuthMode(mode: AuthMode, env: Record<string, string | undefined>): void {
+  if (mode.enabled && (env.MCP_HTTP_TOKEN ?? '').trim() !== '') {
+    throw new AuthModeError(
+      "MCP_HTTP_TOKEN can't be used with ANCESTRY_AUTH=on: create a personal token (POST /api/tokens, or pnpm auth:create-token) and use it instead",
+    );
+  }
+}
+
 export function resolveAuthMode(env: Record<string, string | undefined>, tomlText?: string): AuthMode {
   const toml = tomlText ? parseTomlTable(tomlText, 'auth', (m) => new AuthModeError(m)) : {};
   const get = (k: keyof typeof ENV_TO_TOML): string | undefined => {

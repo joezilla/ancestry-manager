@@ -367,7 +367,13 @@ export function registerAllTools(
   // grow the stats with arbitrary tool names.
   const knownToolNames = new Set(tools.map((t) => t.name));
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+  // Story 27.4: list only the tools the caller may use (`local` sees all).
+  server.setRequestHandler(ListToolsRequestSchema, (_req, extra) => {
+    const principal = principalFromAuthInfo(extra?.authInfo);
+    if (!principal) return { tools: [] };
+    if (principal.kind === 'local') return { tools };
+    return { tools: tools.filter((t) => mcpToolGate(principal, t.name) === null) };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const name = req.params.name;

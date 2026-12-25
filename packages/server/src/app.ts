@@ -17,6 +17,7 @@ import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http
 import { registerAuth, type AuthRuntime } from './auth/plugin.js';
 import { assertRouteListed } from './auth/permissions.js';
 import { runAs } from './auth/acting.js';
+import { tokenPrincipal } from './auth/tokens.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
@@ -179,8 +180,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
 
   if (mcpSettings) {
-    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings });
-    registerSettingsMcpRoutes(app, mcpSettings);
+    registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings, ...(auth ? { tokenAuth: (v: string) => tokenPrincipal(auth.store, v) } : {}) });
+    registerSettingsMcpRoutes(app, mcpSettings, { authMode: auth !== undefined });
   }
 
   // Story 2.1: SPA must be registered AFTER routes so `/api/*` wins. In dev

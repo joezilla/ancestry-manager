@@ -3,6 +3,7 @@ import { timeSpan } from '../perf/index.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { git } from '../git/exec.js';
 import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buffer.js';
+import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
  * Story 7.2 — flushBatchCommits: take the pending staging files for one
@@ -30,7 +31,7 @@ import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buff
 export interface FlushBatchCommitsOptions {
   dataRepoRoot: string;
   buffer: BatchCommitBuffer;
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   /**
    * Optional observability callback. If provided, called once per
    * successful commit with the chunk metadata.
@@ -71,7 +72,7 @@ export async function flushBatchCommits(
   });
 }
 
-const identityKey = (id: { name: string; email: string } | undefined): string => (id ? `${id.name}\u0000${id.email}` : '');
+const identityKey = (id: CommitIdentity | undefined): string => (id ? `${id.name}\u0000${id.email}\u0000${id.viaToken ?? ''}` : '');
 
 async function doFlush(
   opts: FlushBatchCommitsOptions,
@@ -131,10 +132,7 @@ async function doFlush(
   // git commit. We can't use the canonical `formatCommitMessage` helper
   // here because chunk commits have a different trailer schema (no
   // single request_id; many).
-  const args = ['commit', '-m', message];
-  if (author) {
-    args.unshift('-c', `user.name=${author.name}`, '-c', `user.email=${author.email}`);
-  }
+  const args = [...identityConfigArgs(author), 'commit', '-m', message, ...viaTokenTrailerArgs(author)];
   // Story 25.2: commit only this flush's paths.
   args.push('--', ...pendingPaths);
   await git(opts.dataRepoRoot, args);

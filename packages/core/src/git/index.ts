@@ -15,3 +15,4 @@ export {
 } from './commit.js';
 export { gitLog, gitRevert, RevertRefusedError, type GitLogEntry } from './log.js';
 export { upstreamStatus, upstreamName, aheadBehind, notLevelMessage, noUpstreamMessage, UpstreamFetchError, UPSTREAM_FETCH_TIMEOUT_MS, type UpstreamStatus } from './upstream.js';
+export { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';

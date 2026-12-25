@@ -29,6 +29,7 @@ import { createHash } from 'node:crypto';
 import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } from '../auth/acting.js';
 import { flushBatch } from './flush-batch.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
+import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
 /**
  * Story 20.1 — stable digest of an operation call. Keys are sorted at every
@@ -325,11 +326,8 @@ export async function stageOperation(
           const filePath = stagedFilePath;
           await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
             await gitAdd(ctx.dataRepoRoot, [filePath]);
-            const args = ['commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`];
             const actingId = actingIdentity(ctx);
-            if (actingId) {
-              args.unshift('-c', `user.name=${actingId.name}`, '-c', `user.email=${actingId.email}`);
-            }
+            const args = [...identityConfigArgs(actingId), 'commit', '-m', `stage: ${op.name} (post-close recovery)\n\nrequest_id: ${requestId}\nbatch_id: ${batchId}\nrecovery: stage-after-close`, ...viaTokenTrailerArgs(actingId)];
             args.push('--', filePath);
             await git(ctx.dataRepoRoot, args);
           });

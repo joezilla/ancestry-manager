@@ -6,6 +6,9 @@ import { AuthStore, gitInit, initializeDataRepo, verifyPassword } from '@ancestr
 import { main as addUser } from './add-user.js';
 import { main as setPassword } from './set-password.js';
 import { main as listUsers } from './list-users.js';
+import { main as createToken } from './create-token.js';
+import { main as listTokens } from './list-tokens.js';
+import { main as revokeToken } from './revoke-token.js';
 
 /** Story 27.2 — auth:add-user, auth:set-password, auth:list-users. */
 
@@ -67,6 +70,33 @@ describe('auth CLI', () => {
     expect(s2.getSession('x')).toBeUndefined();
     s2.close();
     await setPassword(['--repo', repo, '--username', 'nobody'], pw('a brand new phrase'));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('tokens: create prints the value once on stdout, list shows hints only, revoke works', async () => {
+    await addUser(['--repo', repo, '--username', 'joe', '--role', 'owner'], pw('a fine pass phrase'));
+    out.length = 0;
+    const stdout: string[] = [];
+    (process.stdout.write as unknown as { mockImplementation: (f: (c: unknown) => boolean) => void }).mockImplementation((c) => (stdout.push(String(c)), true));
+    await createToken(['--repo', repo, '--username', 'joe', '--name', 'Claude Desktop', '--scopes', 'read,write', '--expires-days', 'none']);
+    expect(process.exitCode ?? 0).toBe(0);
+    const token = stdout.join('').trim();
+    expect(token).toMatch(/^amt_[A-Za-z0-9_-]{43}$/);
+    stdout.length = 0;
+    await listTokens(['--repo', repo]);
+    const listing = stdout.join('');
+    expect(listing).toContain(`…${token.slice(-4)}`);
+    expect(listing).not.toContain(token);
+    expect(listing).toMatch(/joe\s+Claude Desktop\s+…\S{4}\s+read,write\s+active/);
+    const id = /^(TK-\S+)/m.exec(listing)![1]!;
+    await revokeToken(['--repo', repo, '--id', id]);
+    stdout.length = 0;
+    await listTokens(['--repo', repo, '--username', 'joe']);
+    expect(stdout.join('')).toContain('revoked');
+    await createToken(['--repo', repo, '--username', 'joe', '--name', 'x', '--scopes', 'admin']);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+    await createToken(['--repo', repo, '--username', 'joe', '--name', 'x', '--expires-days', '7']);
     expect(process.exitCode).toBe(1);
   });
 

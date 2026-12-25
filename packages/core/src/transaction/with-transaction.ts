@@ -36,6 +36,7 @@ import type { SchemaValidator } from '../schema-validation/validator.js';
 import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
+import type { CommitIdentity } from '../git/identity.js';
 
 /**
  * Context object passed to the user function inside withTransaction().
@@ -153,7 +154,7 @@ export interface WithTransactionOptions {
    * Production callers pass the user's git config; tests pass a deterministic
    * identity.
    */
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   /** For deterministic tests. Defaults to new Date().toISOString(). */
   now?: () => string;
   /**

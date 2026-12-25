@@ -60,7 +60,7 @@ set -a; . ./.env; set +a
 | `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
 | `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
 | `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
-| `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the token for `/mcp` |
+| `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the shared token for `/mcp` in local mode (in auth mode `/mcp` takes personal tokens, and `MCP_HTTP_TOKEN` is refused) |
 | `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). The web app's login screens arrive with Story 27.7; until then use the API and the `auth:*` commands |
 | `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
 | `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
@@ -140,7 +140,13 @@ Sets a new password, clears a lockout, and ends that user's logins. This is how 
 **`pnpm auth:list-users --repo <data repo>`**
 Lists usernames, roles and last logins.
 
-All three work while the app is running. Turning auth mode on, the first-owner setup code, and running behind a proxy: [docs/operating/auth-mode.md](docs/operating/auth-mode.md).
+**`pnpm auth:create-token --repo <data repo> --username <name> --name <token name> [--scopes read,write,approve] [--expires-days 30|90|365|none]`**
+Creates a personal token for MCP or the API and prints it once (the only time it is shown). Scopes default to `read`; a token never does more than its user's role allows.
+
+**`pnpm auth:list-tokens --repo <data repo> [--username <name>]`** and **`pnpm auth:revoke-token --repo <data repo> --id TK-…`**
+List tokens (last 4 characters only) and revoke one immediately.
+
+All of these work while the app is running. Turning auth mode on, the first-owner setup code, personal tokens, and running behind a proxy: [docs/operating/auth-mode.md](docs/operating/auth-mode.md).
 
 ### Blob store
 

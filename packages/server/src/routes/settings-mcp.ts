@@ -20,7 +20,16 @@ import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { McpSettingsError, type McpHttpSettings } from '../settings/mcp-http-settings.js';
 
-export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHttpSettings): void {
+export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHttpSettings, opts: { authMode?: boolean } = {}): void {
+  // Story 27.4: in auth mode /mcp takes personal tokens; the shared token is gone.
+  const personalTokensOnly = (request: FastifyRequest, reply: FastifyReply): boolean => {
+    if (!opts.authMode) return false;
+    sendProblem(
+      reply,
+      problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'auth mode uses personal tokens for MCP: create one with POST /api/tokens (or pnpm auth:create-token)', requestId: request.requestId }),
+    );
+    return true;
+  };
   const guard = (request: FastifyRequest, reply: FastifyReply, needsJson: boolean): boolean => {
     if (!settings.hostIsLocal(request.headers.host)) {
       sendProblem(
@@ -49,7 +58,7 @@ export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHtt
 
   app.get('/api/settings/mcp', async (request, reply) => {
     if (!guard(request, reply, false)) return;
-    return settings.status();
+    return opts.authMode ? { ...settings.status(), auth_mode: true } : settings.status();
   });
 
   app.put('/api/settings/mcp', async (request, reply) => {
@@ -71,6 +80,7 @@ export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHtt
 
   app.post('/api/settings/mcp/token', async (request, reply) => {
     if (!guard(request, reply, true)) return;
+    if (personalTokensOnly(request, reply)) return;
     try {
       const out = await settings.generateToken();
       request.log.info({ msg: 'settings_mcp_token_generated', hint: out.status.token.hint }, 'settings_mcp_token_generated');
@@ -84,6 +94,7 @@ export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHtt
 
   app.delete('/api/settings/mcp/token', async (request, reply) => {
     if (!guard(request, reply, false)) return;
+    if (personalTokensOnly(request, reply)) return;
     try {
       const status = await settings.clearToken();
       request.log.info({ msg: 'settings_mcp_token_removed' }, 'settings_mcp_token_removed');

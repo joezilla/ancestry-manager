@@ -25,6 +25,10 @@ import type { OperationRegistry } from '../operations/registry.js';
 import type { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { MCP_HTTP_BODY_LIMIT } from '../mcp-tools/limits.js';
 import { perfEnabled, recordSpan } from '@ancestry-manager/core';
+import type { IncomingMessage } from 'node:http';
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import type { Principal } from '@ancestry-manager/core';
+import { parseBearer } from '../auth/tokens.js';
 
 export const MCP_HTTP_PATH = '/mcp';
 
@@ -36,9 +40,20 @@ function rpcError(reply: FastifyReply, status: number, code: number, message: st
 
 export function registerMcpHttpRoute(
   app: FastifyInstance,
-  opts: { ctx: ServerContext; registry: OperationRegistry; settings: McpHttpSettings },
+  opts: {
+    ctx: ServerContext;
+    registry: OperationRegistry;
+    settings: McpHttpSettings;
+    /**
+     * Story 27.4 — auth mode: resolve a personal token to its principal (null
+     * when invalid). Given → a personal token is REQUIRED and Story 11.4's
+     * shared token / Host check don't apply. Omitted (local mode) → unchanged.
+     */
+    tokenAuth?: (value: string) => Principal | null;
+  },
 ): void {
-  const { ctx, registry, settings } = opts;
+  const { ctx, registry, settings, tokenAuth } = opts;
+  const principals = new WeakMap<FastifyRequest, Principal>();
 
   app.route({
     method: ['POST', 'GET', 'DELETE'],
@@ -52,6 +67,23 @@ export function registerMcpHttpRoute(
       if (!settings.isEnabled()) {
         rpcError(reply, 404, -32000, 'MCP over HTTP is switched off (Settings, or MCP_TRANSPORT=streamable-http)');
         return reply;
+      }
+      if (tokenAuth) {
+        const b = parseBearer(request.headers.authorization);
+        const principal = b.kind === 'bearer' ? tokenAuth(b.value) : null;
+        if (!principal) {
+          request.log.warn({ msg: 'mcp_http_unauthorized', ip: request.ip, auth_mode: true }, 'mcp_http_unauthorized');
+          rpcError(reply, 401, -32001, 'Unauthorized: auth mode needs a personal token (Authorization: Bearer amt_…; create one with POST /api/tokens or pnpm auth:create-token)', {
+            'www-authenticate': 'Bearer realm="ancestry-manager-mcp"',
+          });
+          return reply;
+        }
+        principals.set(request, principal);
+        if (request.method !== 'POST') {
+          rpcError(reply, 405, -32000, 'Method not allowed: this server is stateless; send JSON-RPC requests with POST', { allow: 'POST' });
+          return reply;
+        }
+        return;
       }
       const auth = settings.authorize(request.headers.authorization, request.headers.host);
       if (auth === 'unauthorized') {
@@ -91,6 +123,17 @@ export function registerMcpHttpRoute(
       });
       const handleStart = performance.now();
       let handleOutcome = 'error';
+      // Story 27.4: hand the token's principal to the tool handlers (the SDK
+      // passes `req.auth` on as `extra.authInfo`). Only the hint, never the token.
+      const principal = principals.get(request);
+      if (principal && principal.kind === 'token') {
+        (request.raw as IncomingMessage & { auth?: AuthInfo }).auth = {
+          token: principal.tokenName,
+          clientId: principal.tokenId,
+          scopes: [...principal.scopes],
+          extra: { principal },
+        };
+      }
       try {
         await server.connect(transport);
         await transport.handleRequest(request.raw, reply.raw, request.body);

@@ -188,6 +188,45 @@ describe('AuthStore', () => {
     expect(store.getSession('a')).toBeUndefined();
   });
 
+  it('tokens: create, list, active lookup, limit, expiry, revoke, touch, cascade', () => {
+    const u = mk('tess', 'editor');
+    const t1 = store.createToken({ userId: u.id, name: 'agent', scopes: ['write', 'read', 'read'], sha256: 'a'.repeat(64), hint: 'abcd', expiresAt: null });
+    expect(t1.id).toMatch(/^TK-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(AuthStore.parseScopes(t1.scopes)).toEqual(['read', 'write']);
+    expect(store.getActiveTokenByHash('a'.repeat(64))?.user.id).toBe(u.id);
+    expect(store.getActiveTokenByHash('b'.repeat(64))).toBeUndefined();
+    expect(() => store.createToken({ userId: u.id, name: 'dup', scopes: ['read'], sha256: 'a'.repeat(64), hint: 'x', expiresAt: null })).toThrow(AuthStoreError);
+    // expiry: exactly now is expired
+    store.createToken({ userId: u.id, name: 'soon', scopes: ['read'], sha256: 'c'.repeat(64), hint: 'cccc', expiresAt: new Date(clock.getTime() + 1000).toISOString() });
+    expect(store.getActiveTokenByHash('c'.repeat(64))).toBeDefined();
+    clock = new Date(clock.getTime() + 1000);
+    expect(store.getActiveTokenByHash('c'.repeat(64))).toBeUndefined();
+    expect(store.countActiveTokens(u.id)).toBe(1);
+    // limit (in the same transaction as the insert)
+    for (let i = 0; i < 2; i++) store.createToken({ userId: u.id, name: `n${i}`, scopes: ['read'], sha256: String(i).repeat(64), hint: 'h', expiresAt: null }, 3);
+    expect(() => store.createToken({ userId: u.id, name: 'over', scopes: ['read'], sha256: 'd'.repeat(64), hint: 'h', expiresAt: null }, 3)).toThrow(/at most 3/);
+    // touch at most once a minute
+    store.touchTokenLastUsed(t1.id);
+    const first = store.getToken(t1.id)!.last_used_at;
+    clock = new Date(clock.getTime() + 30_000);
+    store.touchTokenLastUsed(t1.id);
+    expect(store.getToken(t1.id)!.last_used_at).toBe(first);
+    clock = new Date(clock.getTime() + 31_000);
+    store.touchTokenLastUsed(t1.id);
+    expect(store.getToken(t1.id)!.last_used_at).not.toBe(first);
+    // revoke
+    expect(store.revokeToken(t1.id)).toBe(true);
+    expect(store.revokeToken(t1.id)).toBe(false);
+    expect(store.getActiveTokenByHash('a'.repeat(64))).toBeUndefined();
+    // disabled user → no active token; cascade on delete
+    const v = mk('vic2', 'viewer');
+    store.createToken({ userId: v.id, name: 'v', scopes: ['read'], sha256: 'e'.repeat(64), hint: 'eeee', expiresAt: null });
+    store.updateUser(v.id, { status: 'disabled' });
+    expect(store.getActiveTokenByHash('e'.repeat(64))).toBeUndefined();
+    store.deleteUser(v.id);
+    expect(store.listTokens(v.id)).toEqual([]);
+  });
+
   it('audit: append, page newest first, prune after a year', () => {
     store.audit({ action: 'login.ok', actor: 'U-1', ip: '127.0.0.1' });
     clock = new Date('2027-12-26T10:00:00.000Z');

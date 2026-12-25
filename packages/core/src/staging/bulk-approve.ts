@@ -23,6 +23,7 @@ import {
   validateRequestId,
 } from './types.js';
 import { USERNAME_RE } from '../auth/store.js';
+import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
  * Story 7.5 — bulk-approve a set of staged writes via chunked git commits.
@@ -58,7 +59,7 @@ export interface BulkApproveOptions {
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;
-  identity?: { name: string; email: string };
+  identity?: CommitIdentity;
   /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
@@ -539,15 +540,7 @@ async function processChunkLocked(
     // Story 26.9 review: the message goes in a file (a long reasoning must
     // not exceed the per-argument limit).
     await withCommitMessageFile(message, async (messageArgs) => {
-    const commitArgs = ['commit', ...messageArgs];
-    if (opts.identity) {
-      commitArgs.unshift(
-        '-c',
-        `user.name=${opts.identity.name}`,
-        '-c',
-        `user.email=${opts.identity.email}`,
-      );
-    }
+    const commitArgs = [...identityConfigArgs(opts.identity), 'commit', ...messageArgs, ...viaTokenTrailerArgs(opts.identity)];
     // A pathspec-less commit would take everything staged — never allow it.
     if (chunkPaths.length === 0) throw new Error('bulk chunk transaction reported no written paths');
     commitArgs.push('--', ...chunkPaths);

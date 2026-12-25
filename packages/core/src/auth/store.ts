@@ -64,6 +64,23 @@ export interface SessionRow {
   user_agent: string | null;
 }
 
+export type Scope = 'read' | 'write' | 'approve';
+export type TokenSource = 'user' | 'imported_11_4' | 'oauth';
+
+export interface TokenRow {
+  id: string;
+  user_id: string;
+  name: string;
+  token_sha256: string;
+  hint: string;
+  scopes: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  source: TokenSource;
+}
+
 export interface AuditRow {
   id: number;
   at: string;
@@ -490,6 +507,76 @@ export class AuthStore {
 
   pruneExpiredSessions(): number {
     return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(this.iso()).changes;
+  }
+
+  /* ---------------- personal tokens (Story 27.4) ---------------- */
+
+  /** Create a token row (the caller hashes the plain token). Enforces `maxActive` in the same transaction. */
+  createToken(r: { userId: string; name: string; scopes: Scope[]; sha256: string; hint: string; expiresAt: string | null; source?: TokenSource; createdAt?: string }, maxActive = 20): TokenRow {
+    return this.db.transaction(() => {
+      if (!this.getUser(r.userId)) throw new AuthStoreError('no such user', 'not_found');
+      if (this.countActiveTokens(r.userId) >= maxActive) throw new AuthStoreError(`a user can have at most ${maxActive} active tokens; revoke one first`, 'invalid');
+      const id = `TK-${ulid()}`;
+      const scopes = [...new Set(r.scopes)].sort();
+      try {
+        this.db
+          .prepare('INSERT INTO tokens (id, user_id, name, token_sha256, hint, scopes, created_at, expires_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(id, r.userId, r.name, r.sha256, r.hint, JSON.stringify(scopes), r.createdAt ?? this.iso(), r.expiresAt, r.source ?? 'user');
+      } catch (err) {
+        if (/UNIQUE constraint failed: tokens.token_sha256/.test(String(err))) throw new AuthStoreError('this token already exists', 'username_taken');
+        throw err;
+      }
+      return this.getToken(id)!;
+    })();
+  }
+
+  getToken(id: string): TokenRow | undefined {
+    return this.db.prepare<[string], TokenRow>('SELECT * FROM tokens WHERE id = ?').get(id);
+  }
+
+  /** A usable token by its hash: not revoked, not expired, user active. */
+  getActiveTokenByHash(sha256: string): { token: TokenRow; user: UserRow } | undefined {
+    const tok = this.db.prepare<[string], TokenRow>('SELECT * FROM tokens WHERE token_sha256 = ?').get(sha256);
+    if (!tok || tok.revoked_at !== null) return undefined;
+    if (tok.expires_at !== null && tok.expires_at <= this.iso()) return undefined;
+    const user = this.getUser(tok.user_id);
+    if (!user || user.status !== 'active') return undefined;
+    return { token: tok, user };
+  }
+
+  listTokens(userId: string): TokenRow[] {
+    return this.db.prepare<[string], TokenRow>('SELECT * FROM tokens WHERE user_id = ? ORDER BY created_at DESC, id DESC').all(userId);
+  }
+
+  listAllTokens(): TokenRow[] {
+    return this.db.prepare<[], TokenRow>('SELECT * FROM tokens ORDER BY created_at DESC, id DESC').all();
+  }
+
+  /** Active = not revoked and not expired. */
+  countActiveTokens(userId: string): number {
+    return this.db
+      .prepare<[string, string], { n: number }>('SELECT COUNT(*) AS n FROM tokens WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)')
+      .get(userId, this.iso())!.n;
+  }
+
+  /** Revoke now; false when it doesn't exist or was already revoked. */
+  revokeToken(id: string): boolean {
+    return this.db.prepare('UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(this.iso(), id).changes > 0;
+  }
+
+  /** Record use, at most once a minute (avoids a write per request). */
+  touchTokenLastUsed(id: string): void {
+    const cutoff = new Date(this.clock().getTime() - 60_000).toISOString();
+    this.db.prepare('UPDATE tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)').run(this.iso(), id, cutoff);
+  }
+
+  static parseScopes(raw: string): Scope[] {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return Array.isArray(v) ? (v.filter((s) => s === 'read' || s === 'write' || s === 'approve') as Scope[]) : [];
+    } catch {
+      return [];
+    }
   }
 
   /* ---------------- audit ---------------- */

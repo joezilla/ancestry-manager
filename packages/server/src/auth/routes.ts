@@ -18,6 +18,7 @@ import { ERROR_TYPES, notFoundProblem, problem, validationProblem } from '../pro
 import { sendProblem } from '../plugins/error-handler.js';
 import { audit, authProblem, clearSessionCookie, safeEqual, startSession, type AuthRuntime } from './plugin.js';
 import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
+import { cleanTokenName, issueToken, parseExpiryDays, parseScopes as parseTokenScopes, tokenRecord } from '@ancestry-manager/core';
 
 /**
  * Story 27.2 — auth routes (spec §12). Registered only in auth mode, behind the
@@ -237,6 +238,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       });
       const { csrfToken } = startSession(rt, request, reply, owner.id);
       audit(rt, request, 'setup.done', { actor: owner.id, target: owner.id });
+      // Story 27.4: the 11.4 shared MCP token (if any) becomes this owner's token.
+      await rt.afterOwnerCreated?.().catch((err: unknown) => rt.logger.warn({ err: (err as Error).message }, 'auth: importing the shared MCP token after setup failed'));
       return { user: pub(owner.id), csrf_token: csrfToken };
     } catch (err) {
       return storeError(request, reply, err);
@@ -359,6 +362,56 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     } catch (err) {
       return storeError(request, reply, err);
     }
+  });
+
+  /* ---------------- personal tokens (Story 27.4; capability `self`) ---------------- */
+
+  app.get<{ Querystring: { all?: string } }>('/api/tokens', async (request, reply) => {
+    const me = request.authUser!;
+    const all = request.query?.all;
+    if (all !== undefined && all !== '1') return bad(request, reply, 'all must be 1');
+    if (all === '1') {
+      if (me.role !== 'owner') {
+        sendProblem(reply, authProblem(request, 'forbidden', 'only an owner can list every user’s tokens'));
+        return reply;
+      }
+      const users = new Map(store.listUsers().map((u) => [u.id, u]));
+      return { tokens: store.listAllTokens().map((r) => tokenRecord(r, users.get(r.user_id)?.role, users.get(r.user_id)?.username)) };
+    }
+    return { tokens: store.listTokens(me.id).map((r) => tokenRecord(r, me.role)) };
+  });
+
+  app.post('/api/tokens', async (request, reply) => {
+    const me = request.authUser!;
+    const b = readBody(request, ['name', 'scopes', 'expires_days'], ['name', 'scopes']);
+    if (typeof b === 'string') return bad(request, reply, b);
+    const name = cleanTokenName(b.name);
+    if (name instanceof Error) return bad(request, reply, name.message);
+    const scopes = parseTokenScopes(b.scopes);
+    if (scopes instanceof Error) return bad(request, reply, scopes.message);
+    const days = parseExpiryDays(b.expires_days);
+    if (days instanceof Error) return bad(request, reply, days.message);
+    try {
+      const { plain, row } = issueToken(store, { userId: me.id, name, scopes, expiresDays: days });
+      audit(rt, request, 'token.created', { actor: me.id, target: row.id, detail: { name, scopes, hint: row.hint, expires_at: row.expires_at } });
+      reply.code(201).header('cache-control', 'no-store');
+      return { token: plain, record: tokenRecord(row, me.role) };
+    } catch (err) {
+      return storeError(request, reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/tokens/:id', async (request, reply) => {
+    const me = request.authUser!;
+    const row = /^TK-[0-9A-HJKMNP-TV-Z]{26}$/.test(request.params.id) ? store.getToken(request.params.id) : undefined;
+    // Your own token, or any token if you're an owner; otherwise it doesn't exist for you.
+    if (!row || (row.user_id !== me.id && me.role !== 'owner')) {
+      sendProblem(reply, notFoundProblem(request.requestId, 'no such token'));
+      return reply;
+    }
+    const revoked = store.revokeToken(row.id);
+    if (revoked) audit(rt, request, 'token.revoked', { actor: me.id, target: row.id, detail: { hint: row.hint, owner_id: row.user_id } });
+    return { record: tokenRecord(store.getToken(row.id)!, store.getUser(row.user_id)?.role) };
   });
 
   app.get<{ Querystring: { before?: string; limit?: string } }>('/api/audit', async (request, reply) => {

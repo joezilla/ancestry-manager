@@ -1,4 +1,4 @@
-import type { Role } from '../auth/store.js';
+import type { Role, Scope } from '../auth/store.js';
 
 /**
  * Story 27.3 — who a request acts as (ADR-P4 decision 3, spec §3).
@@ -9,7 +9,6 @@ import type { Role } from '../auth/store.js';
  *   token  a user's personal token (27.4); `scopes` are the EFFECTIVE scopes
  *   share  an anonymous share-link holder (27.6)
  */
-export type Scope = 'read' | 'write' | 'approve';
 
 /** Placeholder until Story 27.6 defines share scopes. */
 export interface ShareScope {

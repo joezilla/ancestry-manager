@@ -23,7 +23,8 @@ import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { AuthModeError, resolveAuthMode, type AuthMode } from './auth/mode.js';
+import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
+import { importLegacySettingsToken } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
@@ -108,6 +109,7 @@ async function main(): Promise<void> {
     // Story 27.2 — ANCESTRY_AUTH / [auth] (auth/mode.ts).
     const tomlText = await readFile(path.join(process.cwd(), '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
     authMode = resolveAuthMode(process.env, tomlText);
+    assertNoSharedMcpTokenInAuthMode(authMode, process.env);
     // Settings screen (stored in .ancestry-manager-state/, never committed).
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
     // In auth mode the app itself is gated by login, so a network bind no
@@ -119,11 +121,17 @@ async function main(): Promise<void> {
         mode: authMode,
         logger: ctx.logger,
         ...(ctx.identity?.email ? { ownerCommitEmail: ctx.identity.email } : {}),
-        // Story 11.4 refused a network bind without an MCP token; in auth mode the
-        // app is gated by login instead, so /mcp without a token is limited to
-        // this machine (its fallback check trusts the client's Host header).
-        mcpLoopbackOnly: () => exposure.networkExposed && exposure.token === null && !mcpSettings.hasToken,
       });
+      // Story 27.4: the Story 11.4 Settings token becomes the owner's personal
+      // token (now, or right after setup creates the first owner).
+      const rt = authStartup.runtime;
+      const settingsForImport = mcpSettings;
+      const importShared = async (): Promise<void> => {
+        const outcome = await importLegacySettingsToken(rt.store, settingsForImport);
+        if (outcome === 'imported' || outcome === 'already') ctx.logger.info({ outcome }, 'auth: the shared MCP token from the Settings screen is now an owner token (Imported shared token)');
+      };
+      rt.afterOwnerCreated = importShared;
+      await importShared();
       if (exposure.networkExposed && !authMode.publicOrigin?.startsWith('https:')) {
         ctx.logger.warn(
           { host: exposure.host },

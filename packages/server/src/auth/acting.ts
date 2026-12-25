@@ -27,7 +27,7 @@ export function actingPrincipal(): Principal | undefined {
   return store.getStore();
 }
 
-export type GitIdentity = { name: string; email: string };
+export type GitIdentity = { name: string; email: string; viaToken?: string };
 
 /** Run `fn` outside any request context: work it starts is attributed to the configured identity. */
 export function outsideRequest<T>(fn: () => T): T {
@@ -58,6 +58,8 @@ export function actingIdentity(ctx: { identity?: GitIdentity }): GitIdentity | u
     return {
       name: gitSafeName(p.displayName) || p.username,
       email: gitSafeEmail(p.commitEmail) || `${p.username}@users.noreply.invalid`,
+      // Story 27.4: commits made with a personal token name it (Via-Token trailer).
+      ...(p.kind === 'token' ? { viaToken: p.tokenName } : {}),
     };
   }
   return ctx.identity;

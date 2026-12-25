@@ -2,6 +2,7 @@ import { rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { git } from '../git/exec.js';
 import { gitAdd } from '../git/commit.js';
+import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
  * Story 26.9 — commit staging files that git has not recorded yet (an
@@ -15,7 +16,7 @@ import { gitAdd } from '../git/commit.js';
 export async function commitUntrackedProposals(
   dataRepoRoot: string,
   relPaths: readonly string[],
-  identity?: { name: string; email: string },
+  identity?: CommitIdentity,
 ): Promise<string[]> {
   const unique = [...new Set(relPaths)];
   if (unique.length === 0) return [];
@@ -40,8 +41,7 @@ export async function commitUntrackedProposals(
     `batch_id: ${batches.length === 1 ? batches[0] : '(mixed)'}`,
     `files: ${pending.length}`,
   ].join('\n');
-  const args = ['commit', '-m', message, '--pathspec-from-file=-', '--pathspec-file-nul'];
-  if (identity) args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
+  const args = [...identityConfigArgs(identity), 'commit', '-m', message, ...viaTokenTrailerArgs(identity), '--pathspec-from-file=-', '--pathspec-file-nul'];
   await git(dataRepoRoot, args, { input: pending.join('\0') });
   return pending;
 }
