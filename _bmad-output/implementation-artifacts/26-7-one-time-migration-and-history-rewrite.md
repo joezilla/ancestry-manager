@@ -397,7 +397,12 @@ Claude Opus 5.5 (claude-opus-5-5)
   - run: 1,975 uploaded to R2 `jto-ancestry-main`, every one re-read and matched by sha256 (0 missing, 0 corrupt); 295 s;
   - the repo is unchanged (tree clean);
   - reports in `migration/` (counts only).
-  - Next: the owner switches the app to the v1.5 build, then stage B.
+  - The owner switched the app to the v1.5 build (run from the dev worktree); spot check OK.
+- **T9 real run — stage B (2026-12-25, on the owner's go; server stopped):**
+  - fresh export `~/backups/pre-stage-B` (18 s); B's restore rehearsal of it passed;
+  - dry run (28 s), then run (87 s): 2,438 records to blob, 5 to git; 1,004 source image paths removed (0 entries added); 194 portraits converted (179 promoted, 9 added, 2 other entries demoted); 2,438 binaries removed from git; 1 unreferenced file kept;
+  - exit ok: 0 index errors, 425 attachments read back with 0 failures, 0 audit problems, 0 leftovers; one commit on the data repo; tree clean.
+  - Next: the owner checks the app, then stage C.
 
 ### File List
 

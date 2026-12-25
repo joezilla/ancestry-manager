@@ -1,0 +1,19 @@
+{
+  "stage": "B",
+  "dry_run": true,
+  "already_done": false,
+  "records_to_blob": 2438,
+  "records_to_git": 5,
+  "sources_image_path_removed": 1004,
+  "sources_entry_added": 0,
+  "sources_linked_other_role": 0,
+  "portraits_converted": 194,
+  "portrait_entries_added": 9,
+  "portrait_entries_promoted": 179,
+  "portrait_entries_demoted": 2,
+  "empty_legacy_dropped": 0,
+  "binaries_removed": 2438,
+  "unreferenced_kept": 1,
+  "exit": null,
+  "ms": 27928
+}

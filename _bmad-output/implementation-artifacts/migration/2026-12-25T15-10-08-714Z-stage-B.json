@@ -1,0 +1,27 @@
+{
+  "stage": "B",
+  "dry_run": false,
+  "already_done": false,
+  "records_to_blob": 2438,
+  "records_to_git": 5,
+  "sources_image_path_removed": 1004,
+  "sources_entry_added": 0,
+  "sources_linked_other_role": 0,
+  "portraits_converted": 194,
+  "portrait_entries_added": 9,
+  "portrait_entries_promoted": 179,
+  "portrait_entries_demoted": 2,
+  "empty_legacy_dropped": 0,
+  "binaries_removed": 2438,
+  "unreferenced_kept": 1,
+  "exit": {
+    "ok": true,
+    "index_errors": 0,
+    "opened": 425,
+    "open_failures": 0,
+    "audit_problems": 0,
+    "leftovers": 0
+  },
+  "ms": 86921,
+  "commit_sha": "85650af5605da0f45f5447d2e416defa7c963b06"
+}
