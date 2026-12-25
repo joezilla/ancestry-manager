@@ -2250,7 +2250,7 @@ Stories after 25.1 were renumbered; none had been started.
 
 ## v1.5 Platform — Epics 26–29
 
-Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Epic 26's stories are written below, from ADR-P1/P2 and `docs/design/blob-storage-spec.md` (Story 26.1). Epics 27–29 are still pending their ADRs; until then the proposal holds the authoritative story list.
+Approved 2026-12-22 in `sprint-change-proposal-2026-12-22.md` (§4.2–4.6). Epic 26's stories are written below, from ADR-P1/P2 and `docs/design/blob-storage-spec.md` (Story 26.1), and Epic 27's from ADR-P4 and `docs/design/identity-access-spec.md` (Story 27.1). Epics 28–29 are still pending their ADRs; until then the proposal holds the authoritative story list.
 
 ## Epic 26: Blob Storage & Data-Repo Layout (v1.5 phase A; 26.8 in v1.0)
 
@@ -2361,6 +2361,91 @@ As the owner, I want `staging/` to hold only open proposals, so that it stays sm
 - **Test:** delete the index, rebuild, and get identical staged-writes rows (open and decided).
 - Rebuild time on the real archive is measured. If it exceeds the PRD's index-rebuild budget, stop and take ADR-P2's fallback (per-batch archive files) to the owner.
 
-- **Epic 27: Identity & Access** — users and roles, per-user MCP tokens, living-person filter, share links, optional MCP OAuth.
+## Epic 27: Identity & Access (v1.5 phase B; 27.6 and 27.8 in phase C)
+
+Owners, editors, family viewers, AI agents on personal tokens and share-link recipients each see and do exactly what their role allows, and living relatives never reach anyone who shouldn't see them. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 and 27.5 (either order) → 27.7; 27.6 after ADR-P5 (Epic 28); 27.8 optional, last. *Changed from the SCP by ADR-P4:* todos and quality findings are owner/editor only; `private` gets a one-off migration to `family_only` (D2); tokens can never manage users, tokens or share links.
+
+### Story 27.1: Identity and access ADR and spec
+ADR-P4 in `architecture.md`; the implementation spec; this story breakdown; the identity items in the PRD (FR65, NFR16, FR71–FR74, NFR32, NFR33) and the UX spec. Story file: `implementation-artifacts/27-1-auth-adr.md`.
+
+### Story 27.2: Users and login (spec §1, §2, §5, §9–§12)
+As the owner, I want to turn on auth mode, create the first owner safely and let family and co-researchers log in, so that the app can be reached from the network without being open to everyone.
+
+**Acceptance Criteria:**
+- Mode rules exactly as spec §1. With auth off, no auth code runs on a request, and every existing test passes unchanged.
+- `auth.db` as spec §2 (mode 0600, own connection, migrations). An index delete or rebuild and `backup:import` leave it untouched (test).
+- First owner: one-time setup code printed at startup, `/api/auth/setup`, 503 `setup-required` elsewhere until done; `pnpm auth:add-user --role owner` for headless hosts.
+- Login, logout, logout everywhere, password change, owner password reset (temporary password plus forced change), owner unlock: all as spec §5.
+- argon2id parameters, password policy and common-password list as spec §5. Unknown usernames take the same time as known ones (test with a timing tolerance).
+- Cookie attributes, lifetimes and renewal as spec §5. CSRF token plus Origin / `Sec-Fetch-Site` on cookie-authenticated non-GET requests (tests for missing, wrong and cross-origin).
+- Throttling as spec §5 (5 per user per 15 min, then a lock; 20 per IP per 15 min → 429).
+- The last active owner can't be disabled, demoted or deleted (409 `last-owner`).
+- `trustProxy` only from `ANCESTRY_TRUST_PROXY`, never `true`.
+- Audit events as spec §11. A test greps the logs and `audit_log` for the test's password, session id and CSRF token and finds none.
+- New dependencies `@node-rs/argon2` and `@fastify/cookie`, pinned (D7).
+
+### Story 27.3: Role enforcement (spec §3, §4, §6.6)
+As the owner, I want every HTTP route and MCP tool checked against one permission table, so that no screen or tool can do more than the caller's role allows, today or after new features land.
+
+**Acceptance Criteria:**
+- `Principal` in core as spec §3; resolved once per request; `{ kind: 'local' }` with auth off.
+- `HTTP_PERMISSIONS` and `MCP_PERMISSIONS` as spec §4, regenerated from the code. The server refuses to start with an unlisted route; an unlisted MCP tool is denied.
+- **Completeness test:** the table's keys equal `app.printRoutes()` and `tools/list` (fails on any addition or removal).
+- A matrix test runs one representative route per capability as each role and checks 200/401/403 against spec §4.
+- Git author is the acting user (`display_name <commit_email>`); token writes add a `Via-Token` trailer; staged writes and decisions record `user` (spec §6.6). AI provenance fields are unchanged.
+- Local mode: author, provenance and behaviour identical to today (regression test).
+
+### Story 27.4: Per-user MCP and API tokens (spec §6)
+As a user, I want my own revocable tokens with chosen scopes, so that my AI agents act as me, within my role, and I can cut one off without affecting anyone else.
+
+**Acceptance Criteria:**
+- Token format, storage, hint, expiry and the 20-per-user limit as spec §6.1–6.4. The plain token is shown once.
+- Effective scopes = granted ∩ role cap, computed per request; demoting a user narrows their tokens immediately (test).
+- Bearer works on `/mcp` and `/api/*` and skips CSRF. Tokens can never reach `users`, `self`, `shares`, `settings` or `maintenance`.
+- 11.4 migration as spec §6.5: local mode unchanged; the Settings-screen token is imported as an owner token when auth is first turned on; `MCP_HTTP_TOKEN` with auth on refuses to start, with guidance.
+- Revocation takes effect on the next request (test).
+
+### Story 27.5: Living-person filter and visibility (spec §7, §13)
+As the owner, I want living relatives and private records hidden from viewers and share links on every read path, so that opening the archive to family never exposes someone who is alive.
+
+**Acceptance Criteria:**
+- The living rule exactly as spec §7.1 (D1 applied), with all 16 worked examples as unit tests.
+- `people_living` column, written on upsert and rebuild, recomputed at startup and daily when the year changes (spec §7.2).
+- `core/src/access/` read API (spec §7.6). Every display read in `routes/`, `mcp-tools/`, `tree/`, `photos/` and `quality/` goes through it; the ESLint rule fails on direct `IndexDatabase` or canonical-store reads there, with allow-listed exceptions.
+- Redaction exactly as spec §7.4 and placeholder shapes as spec §7.5. A hidden non-person entity answers 404, identical to a missing one.
+- SSE events, signed URLs, thumbnails and `serve_attachment` pass the same check.
+- **NFR32 harness as spec §13:** every `read` entry needs a recipe; no canary leaks for a viewer, a viewer token or any share link; the owner control run sees every canary.
+- Visibility migration (D2) as spec §7.3: a dry run, then one commit on the owner's go, with the 26.7-style entry and exit checks. Schema default → `family_only`.
+- NFR30 still met as a viewer and as the owner (25.1 load script).
+- The quality screen lists "no birth year, no death fact" people (presumed living under D1) and "burial without death", with a bulk "mark deceased" (`living: false`) action that goes through staging.
+
+### Story 27.6: Share links (spec §8) *(phase C, after ADR-P5)*
+As the owner, I want to send a relative a link to one person, a branch or a saved view, so that they can browse it without an account, and I can revoke it at any time.
+
+**Acceptance Criteria:**
+- Link format, storage, scope kinds, required expiry, rate limit, `noindex` and the no-referrer and no-store headers as spec §8.
+- The scope is resolved per request; entities outside it answer 404.
+- The share principal always gets the redacted read level (spec §7) and fails every non-read capability.
+- An expired or revoked link shows the plain "This link has expired" page (410 from the API).
+- Share-link cases are part of the NFR32 harness.
+- The share view passes a WCAG AA check (UX spec).
+
+### Story 27.7: Auth and admin UI (spec §12; UX spec)
+As the owner and as a user, I want login, setup, a user menu and screens for users, tokens and share links, so that I manage access without the command line.
+
+**Acceptance Criteria:**
+- Screens and routes: `/login`, `/setup`, `/settings/users`, `/settings/tokens`, `/shares`, with the components named in the UX spec (`<LoginForm>`, `<UserMenu>`, `<UsersTable>`, `<TokenManager>`, `<ShareLinkDialog>`).
+- **Local mode shows none of it:** no user menu and no login (UX principle 5). A screenshot comparison of the main screens with auth off matches today's.
+- `<LivingPlaceholder>` renders redacted people in the tree, on the person page and in relation lists.
+- A 401 from any call shows the login screen and returns to the same page afterwards; 403 shows a plain "you don't have access" message.
+- Keyboard and screen-reader pass on the new screens.
+
+### Story 27.8 (optional): MCP OAuth 2.1 (ADR-P4 §13)
+As a user of a remote MCP client, I want to sign in through the browser instead of pasting a token, so that connecting an agent is simpler and safer.
+
+**Acceptance Criteria:**
+- `/mcp` publishes protected resource metadata (RFC 9728) and accepts tokens issued by the app's own authorization endpoint (login plus consent, PKCE, resource indicator per RFC 8707).
+- Issued tokens are rows in `tokens` with `source = 'oauth'`, the same scopes and role cap, and are revocable on the tokens screen.
+
 - **Epic 28: Hosted Split Deployment** — Vercel static front-end + API container, under $10/month (amends Epic 11-3).
 - **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.

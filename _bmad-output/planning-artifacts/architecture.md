@@ -627,7 +627,7 @@ Apache Tika was evaluated and rejected — its Node bridges require JDK 17 on th
 **Decision:** **Two supported transports:**
 
 1. **stdio** (default for native run; matches Claude Desktop's local-server config conventions; minimum-friction for the primary user).
-2. **Streamable HTTP** (required for Docker deployment; localhost-only port binding per NFR16; configured via `MCP_TRANSPORT=streamable-http` env var).
+2. **Streamable HTTP** (required for Docker deployment; localhost-only port binding by default per NFR16, with a network bind protected by a bearer token: 11.4's shared token in local mode, personal tokens in auth mode per ADR-P4; configured via `MCP_TRANSPORT=streamable-http` env var).
 
 The MCP server's tool catalog and behavior are identical across both transports — only the byte-level transport differs. The Anthropic MCP TypeScript SDK supports both natively.
 
@@ -745,9 +745,9 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 #### Authentication
 
-**Decision:** **None in MVP.** Localhost-only binding (FR65, NFR16) + single-user trust model. Visibility classifications (FR68) are representable in data model but not enforced by the web app.
+**Decision:** **See ADR-P4 (v1.5).** Local mode (the default) still has no authentication: loopback bind and a single-user trust model, exactly as through v1.0. Auth mode (users, roles, sessions, personal tokens, share links, and the living-person filter enforced in core's read layer) is required for any network exposure of the REST API or the web app.
 
-**Rationale.** Per PRD scope. Auth is post-MVP year-1+ work introduced with read-only family-share links. Architecture is built so adding auth later is additive (auth middleware in the Fastify pipeline, role check on each endpoint), not a rewrite.
+**History.** Through v1.0 there was no auth at all. FR65/NFR16 kept the app on localhost, and FR68 visibility classes were stored but not enforced. The design kept auth additive (Fastify hooks plus a permission check per operation), which is how ADR-P4 adds it.
 
 #### Backup encryption
 
@@ -939,7 +939,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 ### v1.5 Platform decisions (ADR-P1…)
 
-*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock; ADR-P4…P6 (auth, deployment, git refs) are written with Epics 27–29.*
+*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock. ADR-P4 (identity and access) was added with Story 27.1 (contract: `docs/design/identity-access-spec.md`); ADR-P5 and P6 (deployment, git refs) are written with Epics 28 and 29.*
 
 #### ADR-P1: Blob storage
 
@@ -1126,6 +1126,229 @@ Each has a recommendation; the owner's answer is recorded here before the status
 5. (2026-12-24) No other clones: the only working copy is the owner's Mac, plus local zip backups. The rewrite goes to an entirely new repo; the old repo is left as it is (archived), as the fallback.
 
 All four answers are the recommendations, so the ADR text above stands unchanged.
+
+#### ADR-P4: Identity and access
+
+**Status:** Proposed (2026-12-25, Story 27.1). Becomes Accepted when the owner answers "Decisions for the owner (Story 27.1)" below. The implementation contract is `docs/design/identity-access-spec.md`.
+
+**Context.**
+- Through v1.0 the app has **no authentication**. Safety comes from the bind address: loopback by default (FR65, NFR16). Story 11.4 lets `/mcp` be reached from the network with **one shared bearer token** (`MCP_HTTP_TOKEN`, or a Settings-screen token stored as SHA-256 in `.ancestry-manager-state/mcp-http.json`). On a non-loopback bind, the REST API and the SPA answer 403 to non-loopback clients.
+- v1.5 opens the archive to **family viewers, co-researchers, a personal AI token per user, and share links** (SCP 2026-12-22 §3, §4.3), first locally on the network and then hosted (ADR-P5).
+- **Entry points today** (generated from the code on 2026-12-25 with `app.printRoutes()` and MCP `tools/list`):
+  - 77 HTTP paths under `/api/` (including `/api/settings/mcp*`), 99 method + path pairs in all;
+  - `/mcp` (mounted with the MCP settings);
+  - the SPA fallback `*`;
+  - 52 MCP tools, of which 28 are write operations from the operation registry (`server/src/operations/`), shared by HTTP and MCP under the same name.
+- **Visibility (FR68)** is a required field (`private | family_only | public`, schema default `private`), indexed but never enforced. **All 14,139 records in the real archive are `private`** (read-only count, 2026-12-25), so enforcing it literally would show a viewer nothing.
+- **Living people.** Person records have an optional `living: boolean`. The tree already guesses "plausibly alive": no death fact, `living !== false`, born within 100 years. A read-only count of the real archive on 2026-12-25, with cut-off year 1926:
+
+  | People (2,295 in total) | Count |
+  |---|---|
+  | Have a death fact | 1,373 |
+  | No death fact, explicitly `living: false` | 140 |
+  | No death fact, born 1926 or earlier | 449 |
+  | **No death fact, born after 1926** (3 with an estimated date) | **86** |
+  | **No death fact, no birth year** (18 of them have a child born after 1926, or a spouse who is living under the rule) | **247** |
+  | Explicitly `living: true` | 0 |
+
+  Sources and attachments linked from a living person's record:
+  - under the 86-person rule: 86 sources (59 linked only to living people) and 74 attachments (60 only);
+  - under the 333-person rule: 264 sources (121 only) and 141 attachments (85 only).
+- **Reads bypass a common layer.** 43 server files and 12 core files query the index or read records directly. There is no single place to filter today.
+- **The git author** is the configured identity (`ctx.identity`) for every commit. AI provenance lives in the staged write's `created_by` / `by`.
+
+**Decision.**
+
+1. **Two modes; local stays as it is.**
+   - **Local mode (`auth = off`, the default)** behaves exactly as today: no login screen, no user menu, loopback bind, stdio MCP, and 11.4's `/mcp` shared token unchanged. It meets the v1.5 gate by construction, since no auth code runs on a request.
+   - **Auth mode (`auth = on`)** is set with `ANCESTRY_AUTH=on`, or `auth.enabled = true` in `.ancestry-manager.toml`; the environment wins.
+     - It is required for any non-loopback bind that serves the REST API or the SPA, and for hosted mode.
+     - At startup a non-loopback `HOST` with `auth = off` keeps 11.4's rule (only `/mcp`, with a token).
+     - `ANCESTRY_TRUST_PROXY` with `auth = off` is refused.
+   - **In auth mode, everyone logs in, including from loopback.** Behind a reverse proxy, every request arrives from loopback, so "loopback is the owner" would hand the archive to the internet.
+2. **Identity store.** `.ancestry-manager-state/auth.db` (SQLite, WAL, mode 0600).
+   - Tables: `users`, `sessions`, `tokens`, `share_links`, `audit_log`, `schema_meta`.
+   - It is separate from `index.db`: index delete or rebuild, 26.9 recovery and `backup:import` never touch it. It has its own connection, outside the git write lock.
+   - It is never committed (the state dir's `.gitignore` is `*`), and it is **not in `backup:export`** by default. An `--with-auth` export option is a decision for the owner (D6).
+   - **Login name:** a username (`^[a-z0-9][a-z0-9._-]{1,31}$`). Email is optional; there's no email delivery in v1.5.
+   - Each user has a display name and a **commit email** (default `<username>@users.noreply.invalid`; the owner's defaults to today's git identity).
+   - Users have a status (`active` / `disabled`).
+   - **There is always at least one active owner**: disabling, demoting or deleting the last owner is refused.
+3. **Roles and principals.** A request runs as one **principal**:
+
+   | Kind | Who |
+   |---|---|
+   | `owner`, `editor`, `viewer` | a logged-in user |
+   | `token` | a user's personal token, with scopes; its role is its user's |
+   | `share` | an anonymous share-link holder, scoped |
+   | `local` | local mode, and stdio MCP in either mode: everything an owner can do |
+
+   **Permission matrix** (✓ allowed, – denied; "scope" means up to the token's scopes):
+
+   | Capability | owner | editor | viewer | token | share link |
+   |---|---|---|---|---|---|
+   | read non-living content (`family_only`/`public`) | ✓ | ✓ | ✓ | ✓ (read) | ✓ within its scope |
+   | read `private` content | ✓ | ✓ | – | as user | – |
+   | read living people (unredacted) | ✓ | ✓ | – | as user | – |
+   | propose a write (staging) | ✓ | ✓ | – | write scope | – |
+   | approve / reject (incl. bulk) | ✓ | ✓ | – | approve scope | – |
+   | review queue, staged writes, batches, quality, todos | ✓ | ✓ | – | as user | – |
+   | export GEDCOM | ✓ | ✓ | – | – | – |
+   | maintenance (blob audit and GC, perf stats) | ✓ | – | – | – | – |
+   | settings (MCP, auth) | ✓ | – | – | – | – |
+   | manage users | ✓ | – | – | – | – |
+   | own tokens (create or revoke) | ✓ | ✓ | ✓ (read scope only) | – | – |
+   | share links (create or revoke) | ✓ | – | – | – | – |
+
+   - "Agents may approve" (2026-12-19) holds: a token with the `approve` scope belonging to an owner or editor can approve, including whole batches.
+   - Tokens can never manage users, tokens, share links or settings, even an owner's.
+4. **One permission table, denied by default.**
+   - `server/src/auth/permissions.ts` maps every operation name, HTTP route (method + URL pattern) and MCP tool to a capability from the matrix.
+   - A Fastify `onRoute` hook refuses to start the server if a route has no entry. The MCP `CallTool` handler checks the same table.
+   - A test compares the table with `app.printRoutes()` and `tools/list`, so a new route or tool without an entry fails the build.
+   - `public` entries are `/api/health`, `/healthz`, the login and setup endpoints, share-link resolution (`/s/:token`) and the SPA's static files.
+5. **Sessions.**
+   - The session id is an opaque 256-bit random value in the cookie `amt_session`: `HttpOnly`, `Secure` (except on plain-http loopback), `SameSite=Lax`, `Path=/`, host-only (no `Domain`). The server stores only its SHA-256.
+   - **Lifetimes:** idle 7 days and absolute 30 days, renewed on use at most once an hour. A new id is issued on login and on a role change.
+   - Logout deletes the row. "Log out everywhere" deletes all of a user's rows. Disabling a user or resetting their password deletes their sessions.
+   - **CSRF** uses a synchronizer token: a random value stored with the session, returned by `GET /api/auth/session` and required as `X-CSRF-Token` on every non-GET/HEAD request, compared in constant time. On top of that, `Origin` (or `Sec-Fetch-Site`) must be same-origin. `SameSite=Lax` alone does not cover same-site subdomains or top-level POSTs from old browsers.
+   - **Passwords:**
+     - argon2id with memory 19 MiB, iterations 2, parallelism 1 (the OWASP Password Storage minimum, sized for a small host; the parameters are stored in each hash, so they can be raised later and old hashes are upgraded at the next login);
+     - 12 to 256 characters, no composition rules, checked against a bundled list of common passwords (NIST SP 800-63B);
+     - **reset by the owner**, who sets a one-time temporary password; the user must change it at next login.
+   - **Login throttling:** 5 failures per username per 15 minutes, then a 15-minute lock; 20 attempts per IP per 15 minutes. Lockouts are written to `audit_log`. An owner can unlock a user.
+   - **Stateless JWTs are rejected:** they can't be revoked or ended when a user is disabled without a server-side list, which brings back the session table anyway.
+6. **Personal tokens** (27.4).
+   - **Format:** `amt_` + 43 base64url characters (256 bits). Stored as SHA-256, the same as 11.4; high entropy needs no slow hash.
+   - Each token stores a 4-character hint, a name, its scopes, created, last used (updated at most once a minute), and an optional expiry.
+   - **Scopes** are `read`, `write` and `approve`, and **are capped by the user's role at request time**: a viewer's token is `read` whatever was granted, and demoting a user narrows their tokens at once.
+   - Limit: 20 active tokens per user. Revocation takes effect immediately.
+   - **Sent as** `Authorization: Bearer amt_…` on `/mcp` and `/api/*`. A bearer request does not use cookies and needs no CSRF token.
+   - **Provenance:** a token write records `created_by` as today (`kind: 'agent'` with the AI headers, or `kind: 'human'`) **plus `user: <username>`**. The git author is the token's user; the agent stays visible in the commit trailer and provenance (SCP 27.3).
+   - **Migration from 11.4:**
+     - In local mode, `MCP_HTTP_TOKEN` and the Settings-screen token keep working unchanged.
+     - When auth mode is first turned on, a Settings-screen token is imported as an owner token named "imported shared token" with all scopes.
+     - `MCP_HTTP_TOKEN` is refused in auth mode, with a startup message that says how to create a personal token.
+7. **Living people and visibility** (27.5): one rule, enforced in core.
+   - **Living rule.** A person is **presumed living** unless shown otherwise:
+
+     | Person | Presumed living? |
+     |---|---|
+     | Has a death fact (`died`/`death`, any precision) | No |
+     | `living: true` | Yes |
+     | `living: false` (an explicit deceased mark) | No |
+     | Preferred birth year after (today's year − 100) | Yes |
+     | No birth year | **Yes** (D1; recommended) |
+     | Otherwise | No |
+
+     - Estimated, ranged or partial dates use their **latest** year (`c. 1930` → 1930; `1925–1932` → 1932; `bef. 1930` → 1930; `aft. 1920` → 1920).
+     - Relatives do **not** change anyone's status, so the rule stays explainable. Instead, people with no birth year are listed on the quality screen, where the owner can mark them `living: false` in bulk.
+     - With D1 as recommended, 333 of 2,295 people are hidden from viewers today; under the tree's current rule it would be 86.
+   - **Visibility classes:**
+     - `private`: owner and editors only.
+     - `family_only`: also viewers and share links.
+     - `public`: also anonymous visitors (no anonymous surface in v1.5 beyond share links, so it behaves like `family_only`).
+     - **Because `private` was the schema default and never a choice,** a one-off migration (27.5, one commit, run on the owner's go) sets every record to `family_only`. The schema default becomes `family_only`, and from then on `private` is a deliberate choice (D2; recommended).
+   - **Living overrides visibility for viewers and share links.** A living person is redacted whatever their class. Owners and editors see everything.
+   - **Redaction, not removal:**
+     - **A living person** keeps their id and relations, so the tree keeps its shape. Everything else is replaced by the placeholder `{ id, type: 'person', living_redacted: true, display_name: 'Living' }`, with no facts, dates, places, notes, sources, attachments, portrait, tags or hints. The id is kept (D5): it identifies no one by itself and keeps links and the tree stable.
+     - **Content linked to a living person** is handled by its links:
+       - attachments and notes linked to **any** living person are hidden; todos are review material (owner and editors only);
+       - a source linked to any living person is shown **without** its citations of, and extracted text about, that person. If every person it is linked to is living, it is hidden. (Extracted and transcribed text can't be redacted reliably, so it is withheld from viewers on any source linked to a living person.)
+       - Conclusions and evidence belong to their person and go with them.
+     - **A `private` person** is shown to viewers as the same placeholder, so the tree keeps its shape.
+     - **A hidden non-person entity answers 404** to viewers and share links, so its existence isn't confirmed. A living person answers 200 with the placeholder, because the tree already shows the node.
+   - **Where it is enforced:** core's read layer.
+     - A new `core/src/access/` module exposes the read API (`readEntity`, `queryEntities`, `search`, `treeNeighborhood`, `backlinks`, `stats`, `listAttachmentsFor`, …), and each function takes a `Principal`.
+     - Living status is a column computed at index time (`people_living.living`, with the year it was computed). It is recomputed on index rebuild, on every person write, and when the calendar year changes (a check at startup and daily).
+     - **After 27.5, routes and MCP tools may not import `IndexDatabase` or read canonical files for display.** An ESLint `no-restricted-imports` rule enforces this; write paths, maintenance and core internals are allow-listed.
+     - The 43 + 12 reads move behind the API in 27.5.
+     - Signed blob URLs (ADR-P1), thumbnails, SSE live events (entity ids in an event are filtered per subscriber), GEDCOM export (living INDI records reduced to `NAME Living` and the family links) and quality findings all go through the same check.
+8. **Share links** (27.6; design only).
+   - **Format:** `/s/<token>` with a 128-bit base64url token, stored as SHA-256.
+   - **Scope** is one of: a person; a person plus N generations of ancestors and/or descendants (N ≤ 10); or a saved view. It is resolved **at request time**, so later edits show up.
+   - **Expiry** is required (default 30 days, at most 1 year). Links can be revoked, and are read-only and anonymous.
+   - The living filter and visibility classes always apply (the link reads as a viewer, limited to its scope).
+   - `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, 60 requests per minute per link.
+   - An expired or revoked link gets a plain page: "This link has expired. Ask the person who shared it for a new one." The scope cannot be changed after creation (revoke and create a new link).
+9. **Same origin and proxy.**
+   - Hosted, the browser sees one origin: Vercel serves the SPA and rewrites `/api/*`, `/mcp` and `/s/*` to the API container (ADR-P5). **Still no CORS.**
+   - Fastify's `trustProxy` is an explicit list of hops (`ANCESTRY_TRUST_PROXY`, comma-separated CIDRs), never `true`.
+   - `request.ip` (for throttling) and `request.protocol` (for `Secure`) come from `X-Forwarded-For` / `X-Forwarded-Proto` only through those hops.
+   - Cookies are host-only, on the public origin.
+10. **Every entry point:**
+    - **REST:** the permission table.
+    - **SPA files:** public. The shell holds no data, and on 401 it shows the login screen.
+    - **SSE** `/api/events` and `/api/staged-writes/stream`: authenticated when opened, with events filtered per principal; the review stream is owner and editor only.
+    - **`/mcp`:** a bearer token in auth mode; 11.4's rules in local mode.
+    - **stdio MCP:** the `local` principal. It is a child process of the machine user, who can read the repo anyway. Hosted mode doesn't start stdio.
+    - **`/api/serve_attachment`, thumbnails, signed URLs:** read permission plus the living check before signing.
+    - **`/api/health`, `/healthz`:** public, with no data.
+    - **CLI scripts** (`backup:*`, `blobs:*`, `index:*`, `staging:*`, `auth:*`) run as the machine user directly on the repo and state dir: outside auth, by design.
+11. **Audit.**
+    - **What is recorded:** login success and failure, logout, lockouts, setup, user created, changed, disabled or deleted, role changes, password resets, token created or revoked, share link created or revoked, permission denials (rate-limited) and mode changes.
+    - **Where:** each event goes to `audit_log` (when, actor, action, target, IP, user agent) and to Pino at `info`.
+    - **Never logged:** passwords, tokens, session ids, CSRF tokens, share-link tokens or signed URLs. Only token hints appear.
+    - Retention: 1 year, pruned at startup.
+12. **First owner.**
+    - In auth mode with no users, the server prints a **one-time setup code** (8 base32 characters, valid until an owner exists) to stdout at startup.
+    - `/setup` asks for it, then for the owner's username and password. Until then, every other route answers 503 "setup required".
+    - On a headless host, `pnpm auth:add-user --role owner` does the same from the shell.
+13. **Room for MCP OAuth 2.1** (27.8, optional).
+    - The MCP authorization spec makes `/mcp` an OAuth 2.1 resource server: protected resource metadata (RFC 9728), resource indicators (RFC 8707), and bearer access tokens.
+    - A later authorization endpoint (login plus consent, PKCE) would issue tokens into the **same `tokens` table** with the same scopes and role cap, so the permission layer doesn't change.
+14. **New runtime dependencies** (D7):
+    - `@node-rs/argon2` `^2.2` (prebuilt N-API binaries, no install-time build);
+    - `@fastify/cookie` `^11.1`.
+
+    Throttling and CSRF are about 150 lines of our own code on `auth.db` and an in-memory map: one process, and lockout state survives restarts. `@fastify/rate-limit` and `@fastify/csrf-protection` are not needed. `argon2` (node-argon2, 0.45) would also work, and Epic 10 will need argon2id for backup keys; `@node-rs/argon2` serves both.
+
+**Alternatives considered.**
+- **An external identity provider in front** (Auth0, Clerk, Cloudflare Access). Rejected:
+  - it breaks local and self-hosted use without network access (FR66);
+  - it adds an outside dependency and cost (NFR19, NFR31);
+  - it still needs roles, the living filter and per-user tokens inside the app.
+  - Cloudflare Access stays possible as an **extra** outer gate for a hosted instance.
+- **HTTP Basic auth at the proxy.** Rejected: no roles, no logout, no per-user tokens, and a password sent with every request.
+- **Stateless JWT sessions.** Rejected: they can't be revoked (see 5).
+- **Passkeys / WebAuthn only.** Deferred: family viewers on shared or older devices need a password path. Passkeys can be added as a second login method on the same `users` table later.
+- **An auth library** (better-auth 1.7, or Lucia-style patterns). Rejected:
+  - better-auth brings its own schema, routes and plugin model, built for email-based SaaS sign-up;
+  - what we need is small (username + password, owner-managed users, opaque sessions), and the hard parts (the permission table, living redaction) are ours anyway.
+  - Lucia's guidance itself recommends a few hundred lines of your own code.
+- **Users stored in the data repo.** Rejected (SCP): password hashes and session state would enter git history, where they can't be deleted, and the data repo is meant to be shareable.
+- **The living filter in route handlers.** Rejected: one forgotten route leaks living relatives. That is the main risk named in the SCP; enforcement in core plus a lint rule and the NFR32 test is the mitigation.
+- **Presumed living only with a birth year** (the tree's current rule). Offered as D1's alternative: it hides 86 people instead of 333. The 247 without a birth year include people who may well be living, and privacy errors can't be undone once a link is shared.
+- **Enforcing `private` literally, with no migration.** Rejected: every record is `private`, so viewers would see nothing, and the owner would face 14,139 edits.
+
+**Consequences.**
+- **Local mode is unchanged.** No auth code runs, there's no extra click or latency, and 11.4 setups keep working.
+- **27.5 is the largest story.** It moves 55 direct reads behind `core/src/access/`, adds the lint rule, the living column and the NFR32 harness, and runs the one-off visibility migration (one commit touching 14,139 files on the owner's go). 27.3 and 27.4 are moderate. 27.2 and 27.7 are standard.
+- **Performance budget (NFR30).**
+  - The permission check is one map lookup.
+  - Living status is precomputed, so redaction is a set lookup per person.
+  - The person page must stay under 300 ms p95, and tree and search under 1 s p95, measured with 25.1's load script as a viewer and as the owner.
+- **Commit authorship changes in auth mode.** Commits are authored by the acting user, so `git log` shows who did what. In local mode the author is the configured identity, as today.
+- **The schema changes** (27.5):
+  - the default `visibility` becomes `family_only`;
+  - `living` is documented as an override;
+  - staged-write provenance gains an optional `user`.
+- **Owner workload:** after the migration, the owner marks anything that must stay owner-only as `private`, and works through the "no birth year" list to release people known to be deceased.
+
+**Affects:** FR65 (amended), FR68 (now enforced), FR71–FR74 (new); NFR16 (amended), NFR32, NFR33 (new); Stories 27.2–27.8; 11.4 (shared token in local mode only); 26.5 (permission before signing); 28.2–28.4 (proxy, `trustProxy`, setup on a headless host); 29.4–29.9 (branch permissions build on the principal).
+
+#### Decisions for the owner (Story 27.1)
+
+Each has a recommendation. The owner's answers are recorded here before the status becomes Accepted.
+
+1. **D1: People with no birth year and no death fact** (247 today): presumed living, hidden from viewers until marked `living: false` (recommended; 333 hidden in total). Or not living (today's tree rule; 86 hidden).
+2. **D2: The meaning of `private`.** A one-off migration sets every record to `family_only`, the schema default becomes `family_only`, and `private` then means owner and editors only (recommended). Or keep `private` and add a setting "viewers may read private records".
+3. **D3: Logging in from your own machine when auth is on:** everyone logs in, including from loopback (recommended, because of reverse proxies). Or loopback skips login (only safe with no proxy, ever).
+4. **D4: MCP over stdio** runs with full owner rights in both modes (recommended), or is turned off in auth mode.
+5. **D5: Hidden people:** keep their real id in the placeholder and answer 200; other hidden entities answer 404 (recommended). Or replace ids with opaque per-response tokens (stronger, but breaks links and tree caching).
+6. **D6: `auth.db` in backups:** left out of `backup:export` (recommended; you recreate users after a restore), or included with `--with-auth`.
+7. **D7: New dependencies:** `@node-rs/argon2` ^2.2 and `@fastify/cookie` ^11.1 (recommended), with throttling and CSRF written in-house.
+8. **D8: Session lifetimes:** idle 7 days and absolute 30 days (recommended), or shorter (for example idle 1 day and absolute 7 days).
 
 ---
 

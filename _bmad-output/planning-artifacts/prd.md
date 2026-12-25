@@ -2,8 +2,10 @@
 stepsCompleted: ['step-01-init', 'step-02-discovery', 'step-02b-vision', 'step-02c-executive-summary', 'step-03-success', 'step-04-journeys', 'step-05-domain-skipped', 'step-06-innovation', 'step-07-project-type', 'step-08-scoping', 'step-09-functional', 'step-10-nonfunctional', 'step-11-polish', 'step-12-complete', 'step-e-01-discovery', 'step-e-02-review', 'step-e-03-edit']
 status: complete
 completedAt: '2026-05-10'
-lastEdited: '2026-12-23'
+lastEdited: '2026-12-25'
 editHistory:
+  - date: '2026-12-25'
+    changes: 'Identity items of SCP 2026-12-22 §4.7, made with Story 27.1 (ADR-P4, Proposed): FR65 and NFR16 reworded (localhost by default; network exposure of the app only with auth on); FR71 users and roles, FR72 per-user tokens, FR73 living-person filter on every read path, FR74 share links added (v1.5); NFR32 viewer and share-link read test, NFR33 auth security baseline added. Still pending bmad-edit-prd: the v1.5 section, FR56, FR66, NFR19, FR77–FR80, NFR30–NFR31.'
   - date: '2026-12-23'
     changes: 'Storage items of SCP 2026-12-22 §4.7, made with Story 26.1 (ADR-P1/P2): NFR21 reworded (binaries may live in an S3-compatible store the user owns; free complete export; provider switch = config + copy); NFR28 amended (binaries outside git by content hash, git holds references); FR75 (content-hash blob store, v1.5) and FR76 (full export/import, v1.0, done in Story 26.8) added. The rest of §4.7 (v1.5 section, FR56/65/66, NFR16/19, FR71–74/77–80, NFR30–33) is still pending bmad-edit-prd.'
   - date: '2026-05-18'
@@ -775,12 +777,16 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 ### Web App Surface & System Behavior
 
 - **FR64:** User can interact with the canonical store through a single-page React + Material UI web application.
-- **FR65:** System binds the web application to localhost-only in MVP — no remote network exposure.
+- **FR65:** System binds the web application to localhost by default. From v1.5, the web application and REST API may be exposed on a network only when authentication is on (ADR-P4); with auth off, only the token-protected MCP endpoint may be (Story 11.4).
 - **FR66:** System runs fully offline in MVP — no MVP feature requires an outbound network call other than user-initiated git push.
 - **FR67:** User can view a light dashboard surfacing the inbox triage queue and recent edits.
 - **FR68:** System represents per-entity visibility classifications (private / family-only / public) in the data model, even though the web UI does not surface them in MVP.
 - **FR69:** System never charges for, paywalls, or otherwise gates core data integrity features (export, history, raw access, backup) regardless of any future monetization.
 - **FR70:** System never surfaces AI suggestions or hints as an interruption stream — AI-originated proposals appear only in the explicit review queue surface.
+- **FR71 (v1.5):** The owner can turn on authentication and manage users with the roles owner, editor and viewer. Each HTTP operation and MCP tool is allowed or refused by one permission table, and anything not listed is refused. With authentication off (the default), the app behaves as a single-user local app with no login (ADR-P4, Epic 27).
+- **FR72 (v1.5):** Each user can create and revoke personal API and MCP tokens with the scopes read, write and approve, always capped by the user's current role. AI writes made with a token record the user as well as the agent (ADR-P4, Story 27.4).
+- **FR73 (v1.5):** People presumed living (no death fact and born within 100 years, no birth year, or explicitly marked living, unless explicitly marked deceased) and records classed `private` are hidden from viewers and share-link recipients on every read path, including tree, search, statistics, attachments, live updates, exports and MCP. A hidden person appears as a "Living" placeholder so the tree keeps its shape (ADR-P4, Story 27.5).
+- **FR74 (v1.5, phase C):** The owner can create anonymous, read-only, expiring and revocable share links scoped to one person, a branch of up to 10 generations, or a saved view, with the living-person filter always applied (ADR-P4, Story 27.6).
 - **FR75 (v1.5):** Binary attachments are stored in a content-hash blob store (S3-compatible, such as Cloudflare R2, or a local folder), deduplicated by SHA-256. The data repository holds only text records that reference them. Local mode keeps working offline through a verified read-through cache and an upload outbox (ADR-P1, Epic 26).
 - **FR76 (v1.0):** User can produce a complete export of the archive (git bundle of all branches and tags, every blob, and a checksummed manifest) and restore it into a fresh location, with the restore verified before use: refs, counts, full index build and `git fsck` (Story 26.8).
 
@@ -822,7 +828,7 @@ This product's central value proposition is durability over decades, not five-ni
 
 The product handles uniquely sensitive data — family genealogical research including names, dates, and stories of living relatives — but the operating posture (single-user, localhost, self-hosted, no telemetry) collapses most conventional security threat models. NFRs focus on what genuinely matters.
 
-- **NFR16:** The web application binds to `localhost` only in MVP; no remote network port is exposed.
+- **NFR16:** The web application binds to `localhost` by default; no remote network port is exposed unless the user enables it. A network bind that serves the web application or REST API requires authentication to be on (v1.5, ADR-P4).
 - **NFR17:** Encrypted local backup snapshots use a strong, modern symmetric encryption standard (e.g., AES-256-GCM or equivalent), with the key derived from a user-supplied passphrase via a current-best-practice KDF.
 - **NFR18:** Outbound network calls (only: user-initiated `git push`) use TLS for transport.
 - **NFR19:** The application performs no telemetry, analytics, error reporting, or usage tracking — no outbound network calls beyond NFR18.
@@ -848,3 +854,5 @@ Integration is unusually load-bearing for this product: the MCP server is a prim
 - **NFR29:** Configuration and the canonical store use widely-adopted formats (markdown, YAML or TOML for frontmatter and config) — no proprietary or application-specific binary formats for any user-meaningful data.
 - **NFR29a:** Uploaded files are validated by content-based (magic-byte) type detection in addition to declared MIME type; mismatches between declared and detected type are rejected at upload time.
 - **NFR29b:** Audio and video metadata extraction (duration, codec, dimensions) is gated on the host providing an `ffprobe` binary in PATH; the feature degrades gracefully when absent — files remain uploadable and playable, metadata fields unset.
+- **NFR32 (v1.5):** An automated test runs every read operation (HTTP and MCP) as a viewer, as a viewer's token and as each kind of share link against a fixture with living, private and deceased people, and fails if any living or private person's name, date, place or linked content appears in any response, live-update event or signed URL. A read operation without a test case fails the test (ADR-P4, spec §13).
+- **NFR33 (v1.5):** With authentication on: passwords are hashed with argon2id (at least 19 MiB memory, 2 iterations) and must be 12–256 characters and not a common password; sessions are opaque server-side ids (at least 256 bits) in HttpOnly, SameSite=Lax cookies, Secure on https, with idle and absolute expiry; state-changing cookie requests require a CSRF token and a same-origin check; logins are throttled per account and per IP; tokens and session ids are stored only as hashes; and no password, token, session id or signed URL is ever logged (ADR-P4, spec §5).

@@ -1,6 +1,6 @@
 # Story 27.1: Identity and access ADR and spec (users, roles, sessions, tokens, living-person filter)
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Gate: no Epic 27 implementation story (27.2–27.8) starts before this ADR is approved by the owner. Written during the 26.7 trial week; touches no data and no runtime code. -->
 
@@ -138,28 +138,28 @@ so that the app can be opened to family and co-researchers without leaking livin
 
 ## Tasks / Subtasks
 
-- [ ] T1. Read the inputs (AC 1–4)
-  - [ ] SCP 2026-12-22 §3, §4.3, §4.7, §4.8, §4.9; sprint plan v1.5; architecture ADR-P1/P2, "Authentication & Security", MCP transport, Run model; PRD FR65–68 and the NFR16–19 block; UX principle 5; project-context rules on CORS, localhost and single user.
-  - [ ] Code: `transport/http-exposure.ts`, `transport/streamable-http.ts`, `settings/mcp-http-settings.ts`, `routes/settings-mcp.ts`, `app.ts`, `index.ts`, `context.ts`, `operations/{types,registry,execute}.ts`, `mcp-tools/register.ts`, `live-events.ts`, `tree/derive.ts` (living heuristic), `quality/engine.ts`, `core/src/index-db/{schema.sql,query.ts}`, `core/src/types/frontmatter.ts`.
-- [ ] T2. Inventory every entry point (AC 1c, 1i, 2)
-  - [ ] List every HTTP route (method + path) from Fastify's route table (e.g. `app.printRoutes()` in a throwaway script or test, not committed if it's a one-off), every MCP tool from `tools/list`, and every operation name. Classify each as read, write (propose), approve, admin, or public.
-  - [ ] List every place that reads the index or the canonical store directly (the 43 server + 12 core files) and group them by read surface. This sizes 27.5.
-- [ ] T3. Read-only measurements on the real archive (AC 1f, 6)
-  - [ ] With a read-only SQLite connection to `~/src/jto-ancestry-tree-data/.ancestry-manager-state/index.db` (or a read-only parse of `people/`), count the people hidden under each living-rule option: born within 100 years with no death fact; explicit `living: true`; no birth and no death fact; and what relative-inference would add. Also count the `visibility` distribution. **Counts only.**
-- [ ] T4. Check current libraries and standards (AC 1d, 1e, 1k, 1l)
-  - [ ] Current stable versions and advisories for the argon2 bindings (`argon2`, `@node-rs/argon2`), `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/csrf-protection` (or the reason to hand-roll), on Node 24 with pnpm 9 (`neverBuiltDependencies` / native build rules in `package.json`: a native argon2 binding needs a build-approval entry).
-  - [ ] OWASP Session Management and Password Storage cheat sheets; RFC 9106; NIST SP 800-63B; the MCP authorization spec (current revision) for the 27.8 note.
-- [ ] T5. Write ADR-P4 in `architecture.md` (AC 1, 5): Status Proposed, with the "Decisions for the owner" list.
-- [ ] T6. Write `docs/design/identity-access-spec.md` (AC 2), including the generated permission table and the NFR32 test design.
-- [ ] T7. Write the Epic 27 section in `epics.md` (AC 3).
-- [ ] T8. PRD, UX and architecture text updates (AC 4, except project-context.md).
-- [ ] T9. Self-check
-  - [ ] Every AC 1 item (a–l) is answered in the ADR or the spec, with a cross-reference.
-  - [ ] Every existing route, tool and operation appears exactly once in the permission table.
-  - [ ] Every edge case from AC 1f has a worked example.
-  - [ ] Markdown renders (tables, anchors).
-  - [ ] No names or IDs from the real archive appear anywhere.
-- [ ] T10. Commit on `dev` (docs only). Set the story to **review** and present the "Decisions for the owner" to the owner, numbered.
+- [x] T1. Read the inputs (AC 1–4)
+  - [x] SCP 2026-12-22 §3, §4.3, §4.7, §4.8, §4.9; sprint plan v1.5; architecture ADR-P1/P2, "Authentication & Security", MCP transport, Run model; PRD FR65–68 and the NFR16–19 block; UX principle 5; project-context rules on CORS, localhost and single user.
+  - [x] Code: `transport/http-exposure.ts`, `transport/streamable-http.ts`, `settings/mcp-http-settings.ts`, `routes/settings-mcp.ts`, `app.ts`, `index.ts`, `context.ts`, `operations/{types,registry,execute}.ts`, `mcp-tools/register.ts`, `live-events.ts`, `tree/derive.ts` (living heuristic), `quality/engine.ts`, `core/src/index-db/{schema.sql,query.ts}`, `core/src/types/frontmatter.ts`.
+- [x] T2. Inventory every entry point (AC 1c, 1i, 2)
+  - [x] List every HTTP route (method + path) from Fastify's route table (e.g. `app.printRoutes()` in a throwaway script or test, not committed if it's a one-off), every MCP tool from `tools/list`, and every operation name. Classify each as read, write (propose), approve, admin, or public.
+  - [x] List every place that reads the index or the canonical store directly (the 43 server + 12 core files) and group them by read surface. This sizes 27.5.
+- [x] T3. Read-only measurements on the real archive (AC 1f, 6)
+  - [x] With a read-only SQLite connection to `~/src/jto-ancestry-tree-data/.ancestry-manager-state/index.db` (or a read-only parse of `people/`), count the people hidden under each living-rule option: born within 100 years with no death fact; explicit `living: true`; no birth and no death fact; and what relative-inference would add. Also count the `visibility` distribution. **Counts only.**
+- [x] T4. Check current libraries and standards (AC 1d, 1e, 1k, 1l)
+  - [x] Current stable versions and advisories for the argon2 bindings (`argon2`, `@node-rs/argon2`), `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/csrf-protection` (or the reason to hand-roll), on Node 24 with pnpm 9 (`neverBuiltDependencies` / native build rules in `package.json`: a native argon2 binding needs a build-approval entry).
+  - [x] OWASP Session Management and Password Storage cheat sheets; RFC 9106; NIST SP 800-63B; the MCP authorization spec (current revision) for the 27.8 note.
+- [x] T5. Write ADR-P4 in `architecture.md` (AC 1, 5): Status Proposed, with the "Decisions for the owner" list.
+- [x] T6. Write `docs/design/identity-access-spec.md` (AC 2), including the generated permission table and the NFR32 test design.
+- [x] T7. Write the Epic 27 section in `epics.md` (AC 3).
+- [x] T8. PRD, UX and architecture text updates (AC 4, except project-context.md).
+- [x] T9. Self-check
+  - [x] Every AC 1 item (a–l) is answered in the ADR or the spec, with a cross-reference.
+  - [x] Every existing route, tool and operation appears exactly once in the permission table.
+  - [x] Every edge case from AC 1f has a worked example.
+  - [x] Markdown renders (tables, anchors).
+  - [x] No names or IDs from the real archive appear anywhere.
+- [x] T10. Commit on `dev` (docs only). Set the story to **review** and present the "Decisions for the owner" to the owner, numbered.
 - [ ] T11. After the owner's answers: record them in the ADR, Status → Accepted, apply the project-context.md edits (AC 4), story → done, and fast-forward `main` to `dev` in `~/src/ancestry_manager` (`git merge --ff-only dev`).
 
 ## Dev Notes
@@ -200,14 +200,36 @@ so that the app can be opened to family and co-researchers without leaking livin
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Inventory: a throwaway vitest file (deleted afterwards) built the app and MCP server on a temp repo and wrote `app.printRoutes({ commonPrefix: false })` and `tools/list` to the scratchpad: 77 `/api` paths, 99 method + path pairs (incl. settings and `/mcp`), 52 MCP tools, 28 registry operations.
+- Real-archive counts: a throwaway tsx script (deleted) parsed `people/**` read-only with core's `parseFrontmatter` and the tree's `pickPreferred`/`formatDate`; a read-only sqlite3 query (`mode=ro`) gave the visibility distribution. Counts only; the server kept running.
+- Library check: `npm view` on 2026-12-25: argon2 0.45.3, @node-rs/argon2 2.2.2, @fastify/cookie 11.1.6, @fastify/rate-limit 11.3.1, @fastify/csrf-protection 8.0.2, better-auth 1.7.32.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed: comprehensive developer guide created (2026-12-25).
+- ADR-P4 written in `architecture.md` (Status: Proposed), covering AC 1a–1l, alternatives, consequences, affects, and "Decisions for the owner (Story 27.1)" D1–D8 with recommendations.
+- Real-archive facts used (counts only): 2,295 people. 86 have no death fact and were born after 1926; 247 have no death fact and no birth year (18 of them with a recent child or living-rule spouse); 140 are explicitly `living: false`; 0 are `living: true`. All 14,139 records are `visibility: private`. Linked content under the 333-person rule: 264 sources (121 linked only to living people) and 141 attachments (85).
+- Spec `docs/design/identity-access-spec.md`: 14 sections, including the generated permission table (99 HTTP pairs, 52 MCP tools, each listed once), 16 worked living-rule examples, the placeholder shapes, and the NFR32 harness design.
+- Epic 27 section in `epics.md` (27.1–27.8 with ACs, order, and the changes from the SCP).
+- PRD: FR65 and NFR16 reworded; FR71–FR74 and NFR32–NFR33 added; changelog entry. FR73 is written with D1 as recommended and is adjusted if the owner chooses otherwise.
+- UX: principle 5 reworded; identity routes, components and the share-view WCAG requirement added. Architecture: "Authentication & Security" and the MCP transport line now point to ADR-P4.
+- No code under `packages/` or `scripts/` changed, and no dependency was added. Tests not run: docs-only change.
+- **T11 is open by design:** the story stays in review until the owner answers D1–D8 (AC 5). Then the answers are recorded, the ADR becomes Accepted, project-context.md is edited, and main is fast-forwarded.
 
 ### File List
+
+- `_bmad-output/planning-artifacts/architecture.md` (modified: ADR-P4, Authentication & Security, MCP transport, v1.5 section note)
+- `docs/design/identity-access-spec.md` (new)
+- `_bmad-output/planning-artifacts/epics.md` (modified: Epic 27 section)
+- `_bmad-output/planning-artifacts/prd.md` (modified: FR65, NFR16, FR71–FR74, NFR32–NFR33, changelog)
+- `_bmad-output/planning-artifacts/ux-design-specification.md` (modified: principle 5, identity routes and components)
+- `_bmad-output/implementation-artifacts/27-1-auth-adr.md` (this file)
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
+- 2026-12-25: ADR-P4 (Proposed), identity-access spec, Epic 27 stories, PRD/UX/architecture identity updates. Status review, awaiting the owner's answers to D1–D8.
