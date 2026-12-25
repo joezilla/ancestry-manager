@@ -1,0 +1,244 @@
+# Story 26.9: Archive decided proposals out of `staging/`
+
+Status: ready-for-dev
+
+<!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §7; architecture.md ADR-P2 ("Decided proposals leave staging/"). Prepares 26.7 stage D (the one-time archive commit). Before writing, every reader of staging files and of `staged_writes.file_path` was surveyed, along with read-only counts and timings on the real data repo. -->
+
+## Story
+
+As the owner,
+I want `staging/` to hold only open proposals,
+so that it stays small and fast to walk, while the full review history (decided rows, their reasoning and edits) stays available from git.
+
+## Context
+
+- **Today:** every AI proposal is a file `staging/<batch_id>/<request_id>.md` (`stagingFilePath`, `staging/types.ts:75`). A decision (approve, reject, bulk) **rewrites the file** with `status: approved|rejected`, `human_decision`, `human_reasoning`, `updated` and, for an edit-approve, the edited `payload`. The file then stays forever.
+- **Real repo (read-only count, 2026-12-24):**
+  - 36,493 staging files in 485 batch folders, 143 MB;
+  - statuses: 36,259 approved, 233 rejected, **1 proposed**;
+  - 13,112 commits; `git log --name-only -- staging/` takes 0.5 s;
+  - reading every staging blob at HEAD with one `git cat-file --batch` takes 0.5 s;
+  - **no staging file has ever been deleted** (`git log --diff-filter=D -- staging/` is empty).
+- **The index** `staged_writes` (`index-db/schema.sql:122`) holds one row per proposal: request_id, batch_id, status, proposed_by_agent, proposed_at, target_entity, operation, file_path, surety. The review queue lists rows from the index only (`staging/list.ts`). `rebuild()` (`staging/rebuild.ts`) truncates the table and reloads it **from the files on disk**: after this story that would lose every decided row.
+- **Code that reads a staging file through `row.file_path`.** Each would break, or give the wrong answer, once decided files are gone:
+  - `loadStagingFile` (`staging/load-staging-file.ts`): used by core `approve`, `reject`, `bulkApprove` and `bulkReject`, and by server `approve.ts:395,429`, `bulk-approve.ts:181`, `update-staged-payload.ts:199` and `get-staged-write.ts:68`. Each **checks for a terminal status by reading the file**. With the file gone, an "already approved" 409 turns into a 404 or an ENOENT message.
+  - `get_staged_write` (`server/src/routes/get-staged-write.ts`): feeds the review detail page (`web/.../StagedWriteProvenancePanel.tsx:114-123` shows the decision and the reasoning). For a decided proposal it must now read **from git**.
+  - `findStagedPayloadInBatch` (`staging/find-staged.ts:105`): already filters `status = 'proposed'`. Unaffected.
+  - Server `bulk-reject.ts:197,380` pre-scan: reads the files of the ids passed in. A decided id would log `bulk_reject_prescan_failed`; it should be skipped quietly.
+  - The blob audit's `stagedReferences` (`attachments/audit.ts:122-146`): walks `staging/` and keeps only `proposed` create_attachment files. It gets **faster**; its result does not change.
+- **Proposals not yet committed.** With `flushStrategy: 'batched'` (Story 7.2, `staging/batch-commit-buffer.ts`), proposals sit **untracked** in the working tree until their chunk is flushed. Agents may approve over MCP, including whole batches (owner, 2026-12-19). If a decision deletes a file git has never seen, `committablePaths` (`git/commit.ts:182`) drops it, the proposal **never appears in history**, and a rebuild cannot recover the decided row.
+- **Commit messages today:**
+  - single decision: `formatCommitMessage` (`git/commit.ts`), header `approved(<op>): apply …` or `rejected(<op>): reject …`, `request_id:` (the decision's own id), `batch_id:`, and a multi-line `reasoning: |` holding `staged_request_id: <id>; <human reasoning>`;
+  - bulk chunk: `buildBulkChunkCommitMessage` (`staging/bulk-approve.ts:144`), header `approve(bulk-chunk)` or `reject(bulk-chunk)`, single-line `reasoning:`, and `staged_request_ids: a, b, …`.
+  - Neither format records an edited payload. Parsing the decision out of the free-text reasoning is fragile.
+- **Who calls `rebuild()`:**
+  - backup import (`backup/import.ts:300`): the restored repo is a git bundle with **full history**, so history recovery works there;
+  - `scripts/perf/prepare.ts:89`;
+  - tests.
+  - The server does not rebuild staging at startup.
+- **`countAtRev`** (`backup/repo-facts.ts:29`) counts staging files at HEAD; after this story that means open proposals only. Import compares `manifest.staging_count` with that count, so both sides stay consistent. The new rebuild row count (open + decided) is reported separately.
+- **`gitRevert`** has no production caller. Reverting a decision commit restores the file at its pre-decision content (`status: proposed`), so the proposal is open again; that matches today's behaviour.
+
+## Scope
+
+**In scope:**
+- Decisions remove the staged file in the decision commit.
+- Proposals are committed before they are decided.
+- Structured decision trailers in commit messages.
+- History-aware `rebuild()`.
+- Terminal checks driven by the index row.
+- `get_staged_write` reads decided proposals from git.
+- A one-time `archiveDecidedStagingFiles` function plus a CLI, for 26.7 stage D.
+- The rebuild-equality test.
+- The measurement on a scratch clone of the real repo.
+- SPEC.md and blob-storage-spec §7 notes.
+
+**Out of scope:**
+- Running stage D on the owner's repo (that is 26.7).
+- ADR-P2's fallback (`staging-archive/*.jsonl`): only if the measured budget fails, and then only with the owner's approval.
+- Changes to the review UI beyond what the unchanged `get_staged_write` DTO already supports.
+- Wiring `gitRevert` into the server.
+
+## Acceptance Criteria
+
+1. **A decision removes the file.**
+   - `approve`, `reject`, `bulkApprove` and `bulkReject` delete `staging/<batch>/<req>.md` (via `tx.deleteFile`) **in the same commit** that records the decision. Approve's canonical writes land in that commit too.
+   - The index row is updated to `approved` or `rejected` and **keeps its `file_path`** (the historical path).
+   - An empty batch folder left behind is removed from disk. Git doesn't track folders, so this only matters for `readdir`.
+   - After a decision, `git show HEAD --stat` lists the staging path as deleted. Nothing else in `staging/` changes.
+
+2. **Proposals are committed before their decision.**
+   - Under the repo write lock, a decision first checks which target staging files are not tracked at HEAD (`git ls-files`). It commits those first, in one commit: `stage(pre-decision): N proposal(s) committed before decision`, with `batch_id:` (or `(mixed)`) and `files: N`.
+   - The server's `BatchCommitBuffer` drops those entries (a new `removePending(batchId, requestIds)`), so a later flush doesn't list them. A flush must also tolerate a path that has already been deleted, as it does today through `committablePaths`.
+   - **Test:** stage with `flushStrategy: 'batched'`, approve before `end_batch`, delete the index, rebuild: the decided row comes back.
+
+3. **Decision trailers.** Every decision commit carries machine-readable lines that the rebuild parses. The free-text reasoning is never parsed.
+   - **Single decision:** `staged_decision: approve|reject` and `staged_request_id: <id>`. For an edit-approve, also `edited_payload: <JSON.stringify(payload)>`; JSON escapes newlines, so it stays on one line.
+   - **Bulk chunk:** `staged_decision: approve|reject`. The existing `staged_request_ids:` line keeps listing only the ids this chunk actually decided.
+   - Control characters in the reasoning are already stripped for bulk. The single-decision reasoning stays in its indented `reasoning: |` block, and a reasoning line can't forge a trailer: the parser reads trailers only **above** `reasoning:` (single) or by exact key (bulk). Write a test with a reasoning containing `\nstaged_decision: reject`.
+   - `gitLog`'s existing parsing (`reasoning:` prefix) still works. Extend its tests.
+
+4. **History-aware rebuild.** `rebuild(index, root)` builds rows from:
+   - **(a) open files on disk**, as today (they win for their request_id); and
+   - **(b) decided proposals recovered from history:**
+     - run one `git log --diff-filter=D --no-renames --name-only --format=<sha + body marker> -- staging/` (newest first; the **newest** deletion of a path wins);
+     - read every `<sha>^:<path>` blob through **one** `git cat-file --batch` process. Never one `git show` per file.
+   - **The status of a recovered row:**
+     - if the blob's frontmatter status is already terminal (files decided before this story; 26.7 stage D deletes them in one commit), use it;
+     - otherwise use the deletion commit's `staged_decision` for that request_id;
+     - for an edit-approve, `surety` comes from `edited_payload`.
+   - A deletion with **no** decision for that id (a manual `git rm`, a cleanup) and a non-terminal blob is **skipped**, and reported in `skipped` with a reason. It never becomes a row.
+   - A repo with no commits, or no `staging/` history, behaves as today.
+   - Any git error **throws**. It is never read as "no history".
+   - The rows are built before SQLite is touched, as today. `resyncStagedWriteRows` is unchanged for open files; a file that is missing **and** whose row is terminal is **not** deleted (only a missing file whose row is still `proposed` drops its row, as today).
+
+5. **Required test (spec §7):**
+   - In a fixture repo: proposals staged and committed, some approved (one with an edit), some rejected, a bulk approve and a bulk reject, and one batched proposal decided before its flush.
+   - Snapshot `SELECT * FROM staged_writes ORDER BY request_id`.
+   - Delete the index file, open a fresh one, `rebuild`.
+   - The rows are **identical** (open and decided).
+   - Run it in the flat and the bucketed layouts (26.6 helpers).
+
+6. **Terminal checks come from the index row.**
+   - `loadStagingFile` checks the row first. If the row's status is terminal it throws a typed `StagedWriteDecidedError` (exported) **before** touching disk.
+   - Callers map it to the **same** responses as today's terminal check:
+     - core approve and reject: `{ok:false, path:'/status', 'staging row is already approved; terminal'}`;
+     - bulk: per-item `already_terminal` (or whatever status they use today);
+     - `update_staged_payload` and server approve with `edit_payload`: 409 conflict, not 404.
+   - A proposed row whose file is missing stays a 404 or validation error, as today.
+   - Server bulk-reject's pre-scan skips ids whose row isn't `proposed`, without a warning.
+
+7. **`get_staged_write` for a decided proposal.**
+   - Same DTO as today. For a terminal row:
+     - find the deletion commit with `git log -1 --diff-filter=D --no-renames --format=%H -- <file_path>`;
+     - read `<sha>^:<file_path>`;
+     - fill `status`, `human_decision`, `human_reasoning`, `updated` (the commit's author date) and `updated_by: {kind:'human'}` from the blob when it is already terminal, otherwise from the trailers. The reasoning is the trailer block's reasoning, without the `staged_request_id: …;` prefix. For an edit-approve, `payload` comes from `edited_payload`.
+   - A terminal row with no deletion commit (the file is still on disk, i.e. not yet archived) is read from disk, as today.
+   - Not found anywhere: 404 with a clear message.
+   - The git work runs **outside** the repo write lock.
+   - Measure one lookup on the scratch clone; it must be ≤ 1 s. If it isn't, add a small LRU or a `decided_commit` column, and say which in the Dev Agent Record.
+
+8. **One-time archive for 26.7 stage D.**
+   - `archiveDecidedStagingFiles({dataRepoRoot, index, identity?, dryRun?})` in core:
+     - runs under the write lock;
+     - requires a clean `staging/` (no untracked or modified files) and refuses otherwise;
+     - finds every file at HEAD whose frontmatter status is terminal, then deletes them all in **one** commit: `archive(staging): N decided proposals moved to history` with `files: N`;
+     - empties batch folders on disk;
+     - leaves index rows untouched (their status is already terminal);
+     - returns `{archived, kept_open, skipped:[{path, message}]}`. An unparseable file is **kept** and reported; never deleted.
+   - CLI `scripts/staging/archive.ts` (`pnpm staging:archive [--dry-run] [--data <path>]`, wired like `backup:export`: a root script forwarding to `@ancestry-manager/scripts`): counts only, never names or ids.
+   - **Exit check:** staged-writes rows are identical before and after a rebuild, and `countAtRev(HEAD).staging_count` equals the open rows.
+
+9. **Measurement (spec §7, ADR-P2).**
+   - On a **scratch clone** of the real data repo (never the owner's repo):
+     - run the archive CLI;
+     - delete the index;
+     - time `rebuildIndex` + staging `rebuild`;
+     - compare the rows with a pre-archive snapshot: they must be identical;
+     - time one `get_staged_write` for a decided row.
+   - Record the counts and timings in the Dev Agent Record.
+   - **If the staging rebuild plus `rebuildIndex` exceeds the PRD budget (≤ 2 min, `prd.md:506`): stop**, report to the owner, and propose ADR-P2's fallback. Don't build it.
+   - Delete the scratch clone afterwards.
+
+10. **Docs.**
+    - `packages/schema/spec/SPEC.md`: `staging/` holds open proposals only; decided proposals live in git history; the decision trailers.
+    - `docs/design/blob-storage-spec.md` §7: an "As built" note.
+    - ADR-P2: an "As built in 26.9" note.
+    - The doc comments of `staging/index.ts`, `types.ts` and `rebuild.ts` are updated; the "terminal states are immutable" comment now says "and archived".
+
+## Tasks / Subtasks
+
+- [ ] **T1 Decision trailers** (AC3)
+  - [ ] Extend `CommitMeta` with an optional `trailers?: Array<[key, value]>`, written above `reasoning:`, with values validated to a single line.
+  - [ ] `approve` and `reject` pass `staged_decision`, `staged_request_id` and, for an edit-approve, `edited_payload`.
+  - [ ] `buildBulkChunkCommitMessage` adds `staged_decision`.
+  - [ ] Add a parser `parseDecisionTrailers(message) → Map<requestId, {decision, editedPayload?, reasoning}>` with forgery tests.
+- [ ] **T2 Terminal checks from the row** (AC6)
+  - [ ] Add `StagedWriteDecidedError` in `load-staging-file.ts` and export it.
+  - [ ] Update core approve, reject, bulkApprove and bulkReject; server approve, update-staged-payload and the bulk-reject pre-scan.
+  - [ ] Tests: decided then edit gives 409; decided then approve gives the terminal error; the response bodies are unchanged.
+- [ ] **T3 Delete on decision** (AC1)
+  - [ ] Replace `tx.writeFile(updatedRaw)` with `tx.deleteFile(relativePath)` in the four core paths. Keep the row upsert with the terminal status.
+  - [ ] Remove empty batch folders after a successful commit.
+  - [ ] Confirm that a failed transaction restores the file (path snapshot) and test it.
+  - [ ] Bulk: `committablePaths` keeps the tracked deleted paths. Test.
+- [ ] **T4 Commit before deciding** (AC2)
+  - [ ] Add a shared helper `commitUntrackedProposals(root, relPaths)` under the lock, called by all four paths before their transaction.
+  - [ ] Add `BatchCommitBuffer.removePending`; the server calls it after core reports the pre-committed ids. A callback option or a returned list works; choose the simplest.
+  - [ ] Test with batched mode.
+- [ ] **T5 History-aware rebuild** (AC4, AC5)
+  - [ ] Add `decidedFromHistory(root)` in a new `staging/history.ts`: one `git log` plus one `cat-file --batch`, streaming and parsing.
+  - [ ] Merge it with the disk scan in `rebuild`; update the `resyncStagedWriteRows` missing-file rule.
+  - [ ] Write the equality test (flat and bucketed) and edge tests: restored-then-redecided (newest deletion wins), a manual `git rm` is skipped, no commits, a git error throws.
+  - [ ] Import report: `staging_rows` now includes decided rows. Make sure the import's checks don't compare it with `staging_count`.
+- [ ] **T6 `get_staged_write` from history** (AC7)
+  - [ ] Add a core helper `readDecidedStagedWrite(root, row)` returning frontmatter-shaped data; use it in the route.
+  - [ ] Tests: approved, edit-approved, rejected, bulk-approved, pre-archive (still on disk), missing.
+- [ ] **T7 Archive function + CLI** (AC8)
+  - [ ] Write `staging/archive.ts` and `scripts/staging/archive.ts`, plus the `package.json` script.
+  - [ ] Tests: dirty staging is refused; unparseable files are kept; rows are identical after a rebuild; `staging_count` equals the open rows; dry run changes nothing.
+- [ ] **T8 Measurement + docs** (AC9, AC10)
+  - [ ] Scratch-clone dry run: report counts and timings only.
+  - [ ] Update SPEC.md, spec §7, ADR-P2 and the comments.
+  - [ ] Run the full suite, typecheck and lint, then mutation-check the key guards: newest deletion wins, the manual-rm skip, the terminal-from-row check, the pre-decision commit, trailer forgery.
+
+## Dev Notes
+
+### Guardrails
+
+- **Never parse free-text reasoning** for the status. Trailers only.
+- **Reading history:** one `git log` and one `cat-file --batch`. Never spawn git once per file: 36k files would take minutes, the very problem 25.2 fixed (`rebuild.ts` comment on `resyncStagedWriteRows`).
+- **`staging/` is not bucketed** (ADR-P2, 26.6). Don't use the entity resolver for staging paths; `stagingFilePath` stays the only builder.
+- **Every decision path takes the repo write lock** (25.2). The pre-decision commit runs inside the same lock, before the transaction.
+- **Bulk idempotency:** a cached bulk result replays without touching files. A replayed single approval returns its stored result **before** any terminal check (approve.ts:106-124 order). Keep that order.
+- **Data privacy:** the dry run reports counts and timings only. No names, ids or reasoning text in logs or reports.
+- **Never touch the owner's real data repo.** Use scratch clones only, deleted afterwards.
+- **Coding rules:** `exactOptionalPropertyTypes`; no `console.log` (scripts use the existing CLI output helpers); synthetic test data; real git in tests.
+
+### Current state (from the survey)
+
+- `approve.ts:150-204`: builds `updatedFrontmatter` and `serializeStagingFile`, then calls `tx.writeFile(loaded.relativePath, updatedRaw)` and `tx.upsertStagedWrite({…status:'approved', file_path, surety: extractSuretyFromPayload(payload)})`. The edit-approve surety comes from the **edited** payload: the rebuild needs `edited_payload` to reproduce it.
+- `reject.ts:108-150`: the same pattern, with `status:'rejected'`.
+- `bulk-approve.ts` and `bulk-reject.ts`: chunks of `BULK_CHUNK_SIZE` run in `withTransaction` (skipGitCommit); then `committablePaths`, `gitAdd` and one commit with `buildBulkChunkCommitMessage`. On failure, recovery resyncs via `resyncStagedWriteRows(chunkPaths.filter(staging/))`. That resync must not drop terminal rows whose files are now gone (AC4).
+- `rebuild.ts`: walks `staging/<batch>/*.md` on disk, validates with `validateStagedWriteFrontmatter`, truncates the table and inserts. `resyncStagedWriteRows` deletes the row when the file is missing (25.2 review).
+- `with-transaction.ts:317`: `deleteFile` queues a deletion; the rollback snapshot covers written paths. Verify that it covers deleted ones too.
+- `recovery.ts:57-70`: startup recovery ignores `D` entries under `staging/`. A decision deletion is committed in the same transaction, so recovery is unaffected; leave it as is.
+- `backup/repo-facts.ts:29`: `staging_count` counts files at HEAD (open only after this story); `import.ts:291-315` checks it against the manifest.
+
+### Previous story intelligence (26.6, 26.8, 25.2)
+
+- **26.6:**
+  - Cover both layouts in tests (`reshard-for-tests.ts`).
+  - Rebuild warnings are non-fatal and carry repo-relative paths.
+  - Mutation checks must really change behaviour: M4 at first changed nothing. Rebuild core with `npx tsc -b --force` after restoring a mutated file.
+- **26.8:** import proves counts against the manifest. Keep `staging_count` (files at HEAD) and the rebuilt row count as separate facts.
+- **25.2:** never `git add -A` (other batches' untracked files). Stage exactly the paths a chunk wrote. Expensive preparation runs outside the lock.
+
+### References
+
+- `docs/design/blob-storage-spec.md` §7 (contract), §8 stage D (the 26.7 entry and exit checks that use AC8).
+- `_bmad-output/planning-artifacts/architecture.md` ADR-P2 (decision, budget, fallback).
+- `_bmad-output/planning-artifacts/prd.md:506` (index rebuild ≤ 2 min at 5k entities).
+- `_bmad-output/planning-artifacts/epics.md` Story 26.9.
+
+### Questions for the owner (defaults in bold; the story is written to the defaults)
+
+1. **Where does the decision live once the file is gone?** **(A) Structured trailers in the decision commit (`staged_decision`, `staged_request_id`, `edited_payload`)**, or (B) ADR-P2's fallback, per-batch archive files now.
+2. **A decision on a proposal that isn't committed yet:** **(A) commit it first, automatically, in a `stage(pre-decision)` commit**, or (B) refuse with 409 until the batch is ended.
+3. **Archive CLI:** **(A) ship `pnpm staging:archive` in 26.9 and test it; 26.7 stage D only calls it**, or (B) leave it all to 26.7.
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+- Ultimate context engine analysis completed - comprehensive developer guide created.
+
+### File List
+
+## Change Log
+
+- 2026-12-24: Story created (bmad-create-story).
