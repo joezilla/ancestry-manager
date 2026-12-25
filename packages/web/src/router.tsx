@@ -1,5 +1,9 @@
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
-import { RootlineShell } from './shell/RootlineShell';
+import { AuthGate } from './auth/AuthGate';
+import { RequireCap } from './auth/RequireCap';
+import { LoginPage, PasswordPage, SetupPage } from './auth/AuthScreens';
+import { TokensPage } from './features/account/TokensPage';
+import { UsersPage } from './features/account/UsersPage';
 import { LaterPage } from './shell/LaterPage';
 import PeopleList from './routes/people-list';
 import PeopleDetail from './routes/people-detail';
@@ -37,11 +41,17 @@ import Maintenance from './routes/maintenance';
  * only place route paths are listed.
  */
 const ROUTES: RouteObject[] = [
+  // Story 27.7 — auth mode's full-page screens (outside the shell). In local
+  // mode they redirect to the tree.
+  { path: 'login', element: <LoginPage /> },
+  { path: 'setup', element: <SetupPage /> },
+  { path: 'account/password', element: <PasswordPage /> },
   {
     // The app shell (docs/design/rootline-app/APP_SHELL.md): one header with
     // section tabs. The Tree screen is rendered by the shell itself and kept
     // mounted across tabs, so its routes have no element of their own.
-    element: <RootlineShell />,
+    // Story 27.7: <AuthGate> renders the shell unchanged in local mode.
+    element: <AuthGate />,
     children: [
       { index: true, element: <Navigate to="/tree" replace /> },
       { path: 'tree', element: null },
@@ -50,14 +60,16 @@ const ROUTES: RouteObject[] = [
       { path: 'timeline', element: <LaterPage section="timeline" /> },
       { path: 'places', element: <LaterPage section="places" /> },
       { path: 'collaborators', element: <LaterPage section="collaborators" /> },
-      { path: 'settings', element: <Settings /> },
-      { path: 'maintenance', element: <Maintenance /> },
+      { path: 'settings', element: <RequireCap cap="settings" what="settings"><Settings /></RequireCap> },
+      { path: 'settings/users', element: <UsersPage /> }, // Story 27.7 (owner)
+      { path: 'settings/tokens', element: <TokensPage /> }, // Story 27.7
+      { path: 'maintenance', element: <RequireCap cap="maintenance" what="storage maintenance"><Maintenance /></RequireCap> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },
       // Story 12.1 placeholder — Story 12.5 wires the real edit page.
-      { path: 'people/:id/edit', element: <PeopleDetailEdit /> },
+      { path: 'people/:id/edit', element: <RequireCap cap="write" what="editing"><PeopleDetailEdit /></RequireCap> },
       // Story 12.6 — full edit-relationships page.
-      { path: 'people/:id/edit-relationships', element: <PeopleDetailEditRelationships /> },
+      { path: 'people/:id/edit-relationships', element: <RequireCap cap="write" what="editing"><PeopleDetailEditRelationships /></RequireCap> },
       { path: 'sources', element: <SourcesList /> },
       { path: 'sources/:id', element: <SourcesDetail /> },
       { path: 'places/:id', element: <PlacesDetail /> },
@@ -72,9 +84,9 @@ const ROUTES: RouteObject[] = [
       { path: 'albums/:albumId/photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
-      { path: 'inbox', element: <Inbox /> },
+      { path: 'inbox', element: <RequireCap cap="write" what="the inbox"><Inbox /></RequireCap> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },
-      { path: 'export', element: <Export /> },
+      { path: 'export', element: <RequireCap cap="export" what="GEDCOM export"><Export /></RequireCap> },
       { path: 'search', element: <Search /> },
       { path: 'smart-groups', element: <SmartGroupsRoute /> },
       { path: 'smart-groups/:id', element: <SmartGroupsDetailRoute /> },

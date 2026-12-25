@@ -21,6 +21,7 @@ import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { AlbumDialog } from './AlbumDialog';
 import { useUploadQueue } from './use-upload-queue';
+import { Can } from '../../auth/Can';
 
 /**
  * Epic 24 — Albums: nested albums on the left; the open album on the right
@@ -142,9 +143,11 @@ function AllAlbums({ albums, loading, onNew }: { albums: AlbumNode[]; loading: b
             Your own photos and the family’s old albums. Tag who is in each picture, link it to the event it shows, and keep the handwriting on the back.
           </Typography>
         </Box>
+        <Can cap="write">
         <Button variant="contained" startIcon={<Icon name="add" />} onClick={onNew} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           New album
         </Button>
+        </Can>
       </Box>
       {loading ? null : top.length === 0 ? (
         <Box sx={{ p: 5, textAlign: 'center', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--border-2, var(--neutral-80))' }}>
@@ -236,15 +239,21 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
+          <Can cap="write">
           <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setEditing(true)}>
             Edit
           </Button>
+          </Can>
+          <Can cap="write">
           <Button size="small" startIcon={<Icon name="create_new_folder" />} onClick={onNewSub}>
             Sub-album
           </Button>
+          </Can>
+          <Can cap="write">
           <Button size="small" variant="contained" startIcon={<Icon name="upload" />} onClick={() => fileInput.current?.click()} data-testid="album-upload">
             Add photos
           </Button>
+          </Can>
           <input
             ref={fileInput}
             type="file"
@@ -393,9 +402,11 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
                 Make cover
               </Button>
             )}
+            <Can cap="write">
             <Button size="small" color="inherit" onClick={() => void act(() => updateAlbumItems({ album_id: albumId, remove: [...selected] }))} data-testid="photos-remove">
               Remove from album
             </Button>
+            </Can>
             <Button size="small" onClick={() => setSelected(new Set())}>
               Clear
             </Button>

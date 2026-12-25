@@ -14,6 +14,7 @@ import {
   type PhotoPatch,
 } from '../../api/photos';
 import { faceName } from './PhotoStage';
+import { Can } from '../../auth/Can';
 
 /**
  * Epic 24 — everything about one photo: when and where, who is in it, the
@@ -144,9 +145,11 @@ export function PhotoDetailsPanel({
         title={`People${p.people.length ? ` · ${p.people.length}` : ''}`}
         testId="photo-people"
         action={
+          <Can cap="write">
           <Button size="small" startIcon={<Icon name="person_add" />} onClick={() => setAdding((a) => !a)}>
             Add
           </Button>
+          </Can>
         }
       >
         {adding && (
@@ -250,9 +253,11 @@ export function PhotoDetailsPanel({
         }
       >
         {!p.back && (
+          <Can cap="write">
           <Button variant="outlined" size="small" startIcon={<Icon name="add_photo_alternate" />} onClick={() => backFile.current?.click()} sx={{ mb: 1.5 }} data-testid="photo-add-back">
             Add the back
           </Button>
+          </Can>
         )}
         <input
           ref={backFile}
@@ -317,9 +322,11 @@ export function PhotoDetailsPanel({
         testId="photo-notes"
         action={
           !notesEdit ? (
+            <Can cap="write">
             <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setNotesEdit(true)}>
               {p.notes ? 'Edit' : 'Add'}
             </Button>
+            </Can>
           ) : undefined
         }
       >

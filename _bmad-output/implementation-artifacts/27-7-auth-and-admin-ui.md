@@ -1,6 +1,6 @@
 # Story 27.7: Auth and admin UI
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (with the owner's correction and the 27.2–27.4 review decisions), docs/design/identity-access-spec.md §5, §6, §10, §12, UX spec principle 5 and the v1.5 identity routes and components. Follows 27.4 (done, 9032d23). Share links (/shares, /s/:token, <ShareLinkDialog>, <LivingPlaceholder>) are NOT in this story: they come with 27.5/27.6 in phase C. -->
 
@@ -140,15 +140,15 @@ so that people can use auth mode in the browser and I can manage access without 
 
 ## Tasks / Subtasks
 
-- [ ] T1. Take the local-mode header fixture first (AC 1), before any shell change.
-- [ ] T2. `src/auth/session-store.ts`, mode detection, `useCan`; client CSRF and error hooks; SSE pause (AC 1, 8).
-- [ ] T3. Routes and `<AuthGate>`; `/login`, `/setup`, `/account/password` (AC 2–4).
-- [ ] T4. Account menu in the shell; role-filtered menu items (AC 5).
-- [ ] T5. `/settings/users` with Users and Activity tabs (AC 6).
-- [ ] T6. `/settings/tokens` (AC 7).
-- [ ] T7. Role-aware controls across the app; list them (AC 9). MCP panel in auth mode (AC 10).
-- [ ] T8. Accessibility pass (AC 11); tests (AC 12).
-- [ ] T9. Gates, web build, manual browser check (AC 13); docs (`docs/operating/auth-mode.md`: remove "web screens arrive with 27.7", add the screens; README note); story record; commit on `dev`. After review: fast-forward `main`, then in `~/src/ancestry_manager` run `pnpm install --frozen-lockfile` and `cd packages/core && npx tsc -b --force` and check `curl localhost:3000/api/health`. The owner's `pnpm dev` rebuilds the web bundle itself (vite build --watch).
+- [x] T1. Take the local-mode header fixture first (AC 1), before any shell change.
+- [x] T2. `src/auth/session-store.ts`, mode detection, `useCan`; client CSRF and error hooks; SSE pause (AC 1, 8).
+- [x] T3. Routes and `<AuthGate>`; `/login`, `/setup`, `/account/password` (AC 2–4).
+- [x] T4. Account menu in the shell; role-filtered menu items (AC 5).
+- [x] T5. `/settings/users` with Users and Activity tabs (AC 6).
+- [x] T6. `/settings/tokens` (AC 7).
+- [x] T7. Role-aware controls across the app; list them (AC 9). MCP panel in auth mode (AC 10).
+- [x] T8. Accessibility pass (AC 11); tests (AC 12).
+- [x] T9. Gates, web build, manual browser check (AC 13); docs (`docs/operating/auth-mode.md`: remove "web screens arrive with 27.7", add the screens; README note); story record; commit on `dev`. After review: fast-forward `main`, then in `~/src/ancestry_manager` run `pnpm install --frozen-lockfile` and `cd packages/core && npx tsc -b --force` and check `curl localhost:3000/api/health`. The owner's `pnpm dev` rebuilds the web bundle itself (vite build --watch).
 
 ## Dev Notes
 
@@ -199,14 +199,67 @@ pnpm --filter @ancestry-manager/web build
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- MUI 9 `Stack`/`Typography` refuse system props (`alignItems`, `fontWeight`, …): moved into `sx` (typecheck exit 1 → 0).
+- Two test queries failed because an open MUI menu/dialog hides the rest of the page from accessibility queries; fixed with `hidden: true` and waiting for the close transition.
+- Manual browser check found: Log out landed on `/login?next=<page>` (the gate redirected before the shell's navigate). Fixed with `signedOut(true)` / `loggedOutByUser`; test added and mutation-checked (fails without the fix).
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed: comprehensive developer guide created (2026-12-25).
+- **AC 1 local mode unchanged:** the header and menu fixtures (T1, commit 8527612) still match. The session probe treats a 404, a non-auth body or an unreachable server as local mode. Every role check returns true outside auth mode.
+- **AC 2–4 screens:** `/login` (server messages, 429 wait, password cleared on failure, `next=` sanitised by `safeNext`), `/setup` (repeat must match; 409 → login), `/account/password` (forced and normal; the forced form offers Log out). `<AuthGate>` wraps the shell.
+- **AC 5 account menu:** initials and `aria-label="Account: <name>, <role>"`; an Account group (Personal tokens, Change password, Log out, Log out everywhere with a confirmation dialog). Owners get Users and activity. Role filtering: viewers lose Inbox, Export, Storage maintenance, Settings, the inbox button and the upload chip; editors lose Storage maintenance and Settings. **Deviation:** the story says "Settings stays for everyone but its MCP panel is owner-only". Today the Settings page holds only the MCP panel (`GET /api/settings/mcp` needs the owner-only `settings` capability), so for non-owners it would be an empty page with a load error. Settings is therefore listed and routed for owners only; non-owners reach their own things (tokens, password) from the Account group. When a panel for everyone is added, switch the menu item back to `read`.
+- **AC 6 users:** add (temporary password shown once), role, disable/enable, reset password, unlock, delete; last-owner message; the Activity tab is the audit log with Load more.
+- **AC 7 tokens:** scopes limited by role, "never" only for owners, password asked again, the token shown once then cleared, MCP hint, revoke, and an owners' "All users" view.
+- **AC 8 client:** `X-CSRF-Token` on writes; a stale CSRF token refreshes the session and retries once; 401, 503 setup-required and 403 password-change-required route to the right screen. The live-update stream pauses while logged out.
+- **AC 9 role-aware controls (hidden with `<Can>`; the server still enforces):** review-queue bulk bar and A/R shortcuts, staged-write Approve / Edit then approve / Reject (viewers see an explanation), the person review tab's Accept/Reject, the person header's Edit profile, the gallery's Upload, To-dos Add, albums (New, Edit, New sub-album, Upload, Remove photos), photo details (tag person, add back, edit notes). Write-only routes show "no access" through `<RequireCap>`: settings, maintenance, person edit and edit-relationships, inbox, export.
+- **AC 10 MCP panel:** in auth mode it explains personal tokens and links to `/settings/tokens`; generate/rotate/remove are hidden; snippets show `<your token>`.
+- **AC 11:** each new screen has an `<h1>`, labelled fields and `role="alert"` errors; dialogs are MUI (focus trap and return).
+- **AC 12 tests:** `src/auth/auth-ui.test.tsx` (23 tests: mode detection, client hooks, screens and gate, menus by role, logout redirect, users, tokens, role-aware approve controls), plus the local-mode fixture test and `no-direct-fetch`.
+- **AC 13 gates:** typecheck exit 0; no new lint errors (30 touched files compared with HEAD); full suite 3520 passed / 33 skipped; web build OK. Manual check on a throwaway auth-mode server (port 3998, scratch repo): setup (through the API, so the setup code stays out of the transcript) → gate to `/login?next=` → login → owner menu → add viewer (temporary password shown once) → log out → viewer login (Enter submits) → forced password change → viewer menu filtered → token created with read only, accepted by `/mcp` → Log out everywhere. Two checks fell back to unit tests because the browser script tool lost page access at the end: the inbox "no access" message and the token being cleared after Done.
+- Removed the server startup warning "web app login screens arrive with Story 27.7"; updated `docs/operating/auth-mode.md` and README.
 
 ### File List
+
+- packages/web/src/shell/local-mode-header.test.tsx, shell/__fixtures__/local-mode-header.html, shell/__fixtures__/local-mode-menu.json (T1, commit 8527612)
+- packages/web/src/api/auth-hooks.ts (new)
+- packages/web/src/api/auth.ts (new)
+- packages/web/src/api/client.ts
+- packages/web/src/api/settings.ts
+- packages/web/src/auth/session-store.ts (new)
+- packages/web/src/auth/use-can.ts (new)
+- packages/web/src/auth/Can.tsx (new)
+- packages/web/src/auth/RequireCap.tsx (new)
+- packages/web/src/auth/NoAccess.tsx (new)
+- packages/web/src/auth/safe-next.ts (new)
+- packages/web/src/auth/AuthScreens.tsx (new)
+- packages/web/src/auth/AuthGate.tsx (new)
+- packages/web/src/auth/auth-ui.test.tsx (new)
+- packages/web/src/features/account/OneTimeSecret.tsx (new)
+- packages/web/src/features/account/UsersPage.tsx (new)
+- packages/web/src/features/account/TokensPage.tsx (new)
+- packages/web/src/router.tsx
+- packages/web/src/main.tsx
+- packages/web/src/live/LiveUpdatesProvider.tsx
+- packages/web/src/shell/RootlineShell.tsx
+- packages/web/src/features/settings/McpSettingsPanel.tsx
+- packages/web/src/features/review-queue/ReviewQueueView.tsx
+- packages/web/src/features/review-queue/StagedWriteDetailView.tsx
+- packages/web/src/features/person/ReviewQueueTab.tsx
+- packages/web/src/features/person/EnrichedIdentityHeader.tsx
+- packages/web/src/features/person/GalleryTab.tsx
+- packages/web/src/features/todos/TodoList.tsx
+- packages/web/src/features/albums/AlbumsPage.tsx
+- packages/web/src/features/photos/PhotoDetailsPanel.tsx
+- packages/server/src/auth/startup.ts
+- docs/operating/auth-mode.md
+- README.md
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
+- 2026-12-25: Implemented (bmad-dev-story): auth screens, gate, account menu, users and tokens pages, client CSRF/auth hooks, role-aware controls, MCP panel in auth mode, docs. Status review.

@@ -14,7 +14,17 @@ By default the app runs in **local mode**: one user, no login, bound to `127.0.0
 
 Every route and MCP tool is checked against one permission table (`packages/server/src/auth/permissions.ts`). In auth mode each change is committed with the acting user as git author (`display name <commit email>`), proposals record who proposed them, and approvals and rejections record who decided (`decided_by` in the commit), so `git log` shows who changed what. In local mode commits keep the configured identity, as before.
 
-> The web app's login, setup and user screens arrive with Story 27.7. Until then, auth mode is used through the API and the `auth:*` commands; keep local mode for everyday use.
+### In the web app
+
+In auth mode the browser shows:
+
+- **Log in** (`/login`). After logging in you return to the page you were on. A temporary password leads to **Choose a new password** (`/account/password`) first.
+- **First-owner setup** (`/setup`), while no owner exists. Enter the code from the server's terminal.
+- **The account menu** (the initials button, top right): your name and role, *Personal tokens*, *Change password*, *Log out*, *Log out everywhere*. Owners also get *Users and activity*. Pages your role can't use are not listed. Viewers see no edit, approve or upload buttons, and write-only pages say "You don't have access".
+- **Users and activity** (`/settings/users`, owners): add users (the temporary password is shown once), change roles, disable or enable, reset passwords (which also revokes their tokens), unlock, delete, and the activity log.
+- **Personal tokens** (`/settings/tokens`): create (your password is asked again; scopes limited to your role; "never expires" only for owners), copy once, revoke. Owners can see and revoke everyone's.
+
+In local mode none of this appears: the app looks exactly as before.
 
 ## Turning it on
 

@@ -18,6 +18,7 @@ const SAFE_PORTRAIT_BASENAME = /^[A-Za-z0-9._-]+\.[A-Za-z0-9]+$/;
 import { formatPreciseDate, Icon, PlacePill } from '../../ui';
 import type { Conclusion, DateValue, PersonFrontmatter } from './types';
 import { PhotoUploadModal } from './modals';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.1 — Identity header for the Person page.
@@ -411,14 +412,16 @@ export function EnrichedIdentityHeader({
           </span>
         </Tooltip>
         <ViewInTreeButton personId={person.id} />
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={onEditProfile}
-          startIcon={<Icon name="edit" />}
-        >
-          Edit profile
-        </Button>
+        <Can cap="write">
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={onEditProfile}
+            startIcon={<Icon name="edit" />}
+          >
+            Edit profile
+          </Button>
+        </Can>
       </Box>
 
       {focalId !== undefined && (

@@ -61,7 +61,7 @@ set -a; . ./.env; set +a
 | `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
 | `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
 | `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the shared token for `/mcp` in local mode (in auth mode `/mcp` takes personal tokens, and `MCP_HTTP_TOKEN` is refused) |
-| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). The web app's login screens arrive with Story 27.7; until then use the API and the `auth:*` commands |
+| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). In auth mode the web app shows login, first-owner setup, account, users and personal-token screens |
 | `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
 | `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
 | `LOG_LEVEL` | server log level (logs go to stderr) |

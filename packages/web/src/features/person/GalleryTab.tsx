@@ -35,6 +35,7 @@ import { factLabel } from './FactCard';
 import { GalleryUploadModal } from './GalleryUploadModal';
 import { invalidatePersonQueries, PERSON_QUERY_KEYS } from './person-query-keys';
 import type { Conclusion, PersonFrontmatter } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 21.6 — the person's Gallery (Ancestry-style): their own media and
@@ -148,9 +149,11 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
         <SectionHeading flush meta={`${total} item${total === 1 ? '' : 's'}`}>
           Gallery
         </SectionHeading>
+        <Can cap="write">
         <Button variant="outlined" startIcon={<Icon name="upload" />} onClick={() => setUploading(true)} data-testid="gallery-upload">
           Upload
         </Button>
+        </Can>
       </Box>
 
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', mb: 2 }} role="group" aria-label="Filter">

@@ -26,6 +26,7 @@ import {
   type TodoRow,
   type TodoStatus,
 } from '../../api/todos';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 22.1 — research to-dos: things missing, inconsistent or unresolved,
@@ -95,9 +96,11 @@ export function TodoList({ subject, heading = 'To-dos' }: { subject?: string; he
           {heading}
         </SectionHeading>
         {subject && !adding && (
+          <Can cap="write">
           <Button variant="outlined" startIcon={<Icon name="add" />} onClick={() => setAdding(true)} data-testid="todo-add">
             Add to-do
           </Button>
+          </Can>
         )}
       </Box>
 

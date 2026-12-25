@@ -18,8 +18,11 @@ import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Divider, ListSubheader, Menu, MenuItem, Snackbar } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, ListSubheader, Menu, MenuItem, Snackbar } from '@mui/material';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { logout, logoutAll } from '../api/auth';
+import { initials, useSession } from '../auth/session-store';
+import { canRole, type Capability } from '../auth/use-can';
 import { listStagedWrites } from '../api/entities';
 import { ErrorBoundary } from '../ui';
 import { useToastStore } from '../features/smart-groups';
@@ -33,7 +36,7 @@ import { ShellSearch } from './ShellSearch';
  * (The most used ones also have faster routes: section sub-navigation, the
  * Inbox and Review queue buttons, and the search box's saved searches.)
  */
-export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; to: string; icon: string }> }> = [
+export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; to: string; icon: string; cap?: Capability }> }> = [
   {
     label: 'Browse',
     pages: [
@@ -48,7 +51,7 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
   {
     label: 'Work',
     pages: [
-      { label: 'Inbox', to: '/inbox', icon: 'inbox' },
+      { label: 'Inbox', to: '/inbox', icon: 'inbox', cap: 'write' },
       { label: 'Review queue', to: '/review-queue', icon: 'fact_check' },
       { label: 'To-dos', to: '/todos', icon: 'checklist' },
     ],
@@ -56,11 +59,11 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
   {
     label: 'Data',
     pages: [
-      { label: 'Export GEDCOM', to: '/export', icon: 'download' },
-      { label: 'Storage maintenance', to: '/maintenance', icon: 'cleaning_services' },
+      { label: 'Export GEDCOM', to: '/export', icon: 'download', cap: 'export' },
+      { label: 'Storage maintenance', to: '/maintenance', icon: 'cleaning_services', cap: 'maintenance' },
     ],
   },
-  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
+  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings', cap: 'settings' }] },
 ];
 
 /**
@@ -79,9 +82,25 @@ function useReviewCount(): number | null {
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
 
+/** Story 27.7 — auth mode only: the owner's extra page. */
+const OWNER_PAGES = [{ label: 'Users and activity', to: '/settings/users', icon: 'manage_accounts' }];
+
 export function RootlineShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  // Story 27.7 — auth mode: the account group and role-filtered pages. In local
+  // mode `account` is null and everything below renders exactly as before.
+  const mode = useSession((s) => s.mode);
+  const sessionUser = useSession((s) => s.user);
+  const account = mode === 'auth' ? sessionUser : null;
+  const can = (cap?: Capability) => !cap || canRole(account?.role, mode, cap);
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+  const qc = useQueryClient();
+  const doLogout = async (all: boolean) => {
+    await (all ? logoutAll() : logout()).catch(() => undefined);
+    qc.clear();
+    useSession.getState().signedOut(true); // the gate then sends the browser to /login
+  };
   const section = sectionForPath(location.pathname);
   const onTree = isTreePath(location.pathname);
   const [treeVisited, setTreeVisited] = useState(onTree);
@@ -158,9 +177,9 @@ export function RootlineShell() {
         </nav>
         <ShellSearch />
         <div className="sh-actions">
-          <UploadQueueChip />
+          {can('write') ? <UploadQueueChip /> : null}
           <IconButton icon="ios_share" title="Share (not available yet)" />
-          <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} />
+          {can('write') ? <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} /> : null}
           <span className="sh-bell">
             <IconButton
               icon="notifications"
@@ -176,13 +195,13 @@ export function RootlineShell() {
           <button
             type="button"
             className="sh-user"
-            aria-label="Account and more pages"
+            aria-label={account ? `Account: ${account.display_name}, ${account.role}` : 'Account and more pages'}
             aria-haspopup="menu"
             aria-expanded={menuEl !== null}
             onClick={(e) => setMenuEl(e.currentTarget)}
           >
             <span className="av av-sm av-amber" aria-hidden="true">
-              <span className="material-symbols-rounded">person</span>
+              {account ? initials(account.display_name) : <span className="material-symbols-rounded">person</span>}
             </span>
           </button>
           <Menu
@@ -192,7 +211,39 @@ export function RootlineShell() {
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
-            {MENU_GROUPS.flatMap((g, gi) => [
+            {account
+              ? [
+                  <ListSubheader key="h-account" className="sh-menu-h">
+                    {account.display_name} · {account.role}
+                  </ListSubheader>,
+                  ...[
+                    { label: 'Personal tokens', icon: 'key', run: () => navigate('/settings/tokens') },
+                    { label: 'Change password', icon: 'password', run: () => navigate('/account/password') },
+                    { label: 'Log out', icon: 'logout', run: () => void doLogout(false) },
+                    { label: 'Log out everywhere', icon: 'devices_off', run: () => setConfirmLogoutAll(true) },
+                  ].map((a) => (
+                    <MenuItem
+                      key={a.label}
+                      onClick={() => {
+                        setMenuEl(null);
+                        a.run();
+                      }}
+                    >
+                      <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+                        {a.icon}
+                      </span>
+                      {a.label}
+                    </MenuItem>
+                  )),
+                  <Divider key="d-account" />,
+                ]
+              : null}
+            {MENU_GROUPS.map((g) => ({
+              ...g,
+              pages: [...g.pages.filter((p) => can(p.cap)), ...(account && g.label === 'App' && can('users') ? OWNER_PAGES : [])],
+            }))
+              .filter((g) => g.pages.length > 0)
+              .flatMap((g, gi) => [
               ...(gi > 0 ? [<Divider key={`d-${g.label}`} />] : []),
               <ListSubheader key={`h-${g.label}`} className="sh-menu-h">
                 {g.label}
@@ -214,6 +265,24 @@ export function RootlineShell() {
               )),
             ])}
           </Menu>
+          <Dialog open={confirmLogoutAll} onClose={() => setConfirmLogoutAll(false)} aria-labelledby="logout-all-title">
+            <DialogTitle id="logout-all-title">Log out everywhere?</DialogTitle>
+            <DialogContent>
+              <DialogContentText>This ends all your sessions, on every device. Your personal tokens keep working.</DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setConfirmLogoutAll(false)}>Cancel</Button>
+              <Button
+                variant="contained"
+                onClick={() => {
+                  setConfirmLogoutAll(false);
+                  void doLogout(true);
+                }}
+              >
+                Log out everywhere
+              </Button>
+            </DialogActions>
+          </Dialog>
         </div>
       </header>
       <div className="sh-body">

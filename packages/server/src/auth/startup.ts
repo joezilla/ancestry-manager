@@ -56,7 +56,6 @@ export function startAuth(args: {
     { auth: 'on', users, setup_required: code !== null, trust_proxy: args.mode.trustProxy, public_origin: args.mode.publicOrigin },
     'auth mode',
   );
-  args.logger.warn({}, 'auth mode: the web app login screens arrive with Story 27.7; until then use the API and the auth:* commands');
   if (code !== null) {
     (args.print ?? ((l: string) => process.stderr.write(l)))(`\nAuth setup: open /setup and enter code ${code} (valid until an owner exists)\n\n`);
   }

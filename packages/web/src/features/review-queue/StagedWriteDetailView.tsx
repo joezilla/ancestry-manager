@@ -20,6 +20,7 @@ import { ApproveDialog } from './ApproveDialog';
 import { EditApproveDialog } from './EditApproveDialog';
 import { RejectDialog } from './RejectDialog';
 import { isEditableOperation } from './edit-approve-operations';
+import { useCan } from '../../auth/use-can';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -66,6 +67,8 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
   // during the detail view's lifetime.
   const location = useLocation();
   const returnSearchRef = useRef<string>(location.search);
+
+  const canApprove = useCan('approve'); // Story 27.7
 
   const [approveOpen, setApproveOpen] = useState(false);
   const [editApproveOpen, setEditApproveOpen] = useState(false);
@@ -214,6 +217,8 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
         <Alert severity="info">
           This staged write is in a terminal state ({detail.status}) and cannot be acted on.
         </Alert>
+      ) : !canApprove ? (
+        <Alert severity="info">Only owners and editors can approve or reject proposals.</Alert>
       ) : (
         <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Button

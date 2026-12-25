@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import {
   Alert,
+  Link,
   Box,
   Button,
   Card,
@@ -30,6 +31,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link as RouterLink } from 'react-router';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 
@@ -107,7 +109,7 @@ export function McpSettingsPanel() {
   }
   const s = q.data;
   const url = `http://${s.http.network_exposed ? '<this-machine>' : '127.0.0.1'}:${s.http.port}${s.http.path}`;
-  const tokenForSnippet = freshToken ?? (s.token.configured ? '<your token>' : null);
+  const tokenForSnippet = freshToken ?? (s.token.configured || s.auth_mode ? '<your token>' : null);
   const envToken = s.token.source === 'environment';
 
   return (
@@ -148,6 +150,15 @@ export function McpSettingsPanel() {
               : 'Only this computer can connect (bound to 127.0.0.1). To allow other machines, start the server with HOST=0.0.0.0 and a token.'}
           </Alert>
 
+          {s.auth_mode ? (
+            <Alert severity="info">
+              In auth mode, MCP clients use <b>personal tokens</b>: each one acts as its user, within their role.{' '}
+              <Link component={RouterLink} to="/settings/tokens">
+                Create one under Personal tokens
+              </Link>
+              , then use it as the token below.
+            </Alert>
+          ) : (
           <Box>
             <Typography variant="subtitle2" component="h3" gutterBottom>
               Access token
@@ -181,6 +192,7 @@ export function McpSettingsPanel() {
               </Stack>
             )}
           </Box>
+          )}
 
           {freshToken && (
             <Alert severity="success" icon={<Icon name="key" />}>

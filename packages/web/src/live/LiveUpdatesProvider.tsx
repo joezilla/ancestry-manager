@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { connectStagedWritesStream, type ChangedEvent, type StagedWriteEvent, type StagedWritesStreamOptions } from '../api/sse';
 import type { InvalidateQueryFilters } from '@tanstack/react-query';
 import { collectInvalidations, filterKey, mergeFilters } from './live-invalidation';
+import { useSession } from '../auth/session-store';
 
 /**
  * Story 21.3 — one live connection to the server for the whole app.
@@ -58,7 +59,11 @@ export function LiveUpdatesProvider({
   const windows = useRef({ coalesce: 250, max: 1000 });
   windows.current = { coalesce: windowMs(coalesceMs, 250), max: windowMs(maxFlushIntervalMs, 1000) };
 
+  // Story 27.7: in auth mode, no stream while logged out (avoids a reconnect
+  // storm of 401s); it opens again after login. Local mode: unchanged.
+  const canStream = useSession((s) => !(s.mode === 'auth' && (s.user === null || s.loggedOut)));
   useEffect(() => {
+    if (!canStream) return;
     // Monotonic clock: a wall-clock jump must not stall live updates.
     const now = () => performance.now();
     let pending: ChangedEvent[] = [];
@@ -140,7 +145,7 @@ export function LiveUpdatesProvider({
       if (pending.length > 0 || carried.length > 0) flush();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [qc]);
+  }, [qc, canStream]);
 
   const value = useMemo<LiveUpdates>(
     () => ({

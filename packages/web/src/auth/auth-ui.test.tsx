@@ -1,0 +1,372 @@
+/**
+ * Story 27.7 — auth UI: mode detection, the client's CSRF and auth-error
+ * hooks, login / setup / password screens, the gate, the account menu,
+ * users and tokens screens, and role-aware controls.
+ */
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ThemeProvider } from '@mui/material';
+import { buildRouteTree } from '../router';
+import { rootlineTheme } from '../theme/rootlineTheme';
+import { apiGet, apiPost } from '../api/client';
+import { fetchSession, type SessionUser } from '../api/auth';
+import { setAuthHooks } from '../api/auth-hooks';
+import { installAuthHooks, initials, useSession } from './session-store';
+import { safeNext } from './safe-next';
+import { canRole } from './use-can';
+import { UsersTable } from '../features/account/UsersPage';
+import { TokensPage, grantableScopes } from '../features/account/TokensPage';
+import { StagedWriteDetailView } from '../features/review-queue/StagedWriteDetailView';
+
+const RID = '01HXAUTHUI0TEST00000000000';
+const ERR = 'https://ancestry-manager.dev/errors/';
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID, ...headers } });
+}
+function problem(status: number, type: string, detail: string, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify({ type: `${ERR}${type}`, title: type, status, detail, instance: `request:${RID}` }), {
+    status,
+    headers: { 'content-type': 'application/problem+json', 'x-request-id': RID, ...headers },
+  });
+}
+
+const OWNER: SessionUser = { id: 'U-OWNER', username: 'olive', display_name: 'Olive Owner', role: 'owner', must_change_password: false };
+const EDITOR: SessionUser = { ...OWNER, id: 'U-ED', username: 'eddie', display_name: 'Eddie Editor', role: 'editor' };
+const VIEWER: SessionUser = { ...OWNER, id: 'U-VI', username: 'vera', display_name: 'Vera Viewer', role: 'viewer' };
+
+function setSession(partial: Partial<ReturnType<typeof useSession.getState>>) {
+  useSession.setState({ mode: 'auth', user: null, csrfToken: null, setupRequired: false, loggedOut: false, loggedOutByUser: false, ...partial });
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  window.localStorage.clear();
+  fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({})));
+  vi.stubGlobal('fetch', fetchMock);
+  installAuthHooks();
+  useSession.setState({ mode: 'unknown', user: null, csrfToken: null, setupRequired: false, loggedOut: false, loggedOutByUser: false });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  setAuthHooks(null);
+});
+
+function renderRoutes(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(buildRouteTree(), { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={qc}>
+      <ThemeProvider theme={rootlineTheme}>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
+  return { router, qc };
+}
+
+function Wrap({ children }: { children: ReactNode }) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return (
+    <QueryClientProvider client={qc}>
+      <ThemeProvider theme={rootlineTheme}>
+        <MemoryRouter>{children}</MemoryRouter>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe('mode detection and helpers', () => {
+  it('404 or a body without mode:auth → local; an auth body → auth', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(404, 'not-found', 'no route')));
+    expect((await fetchSession()).mode).toBe('local');
+    fetchMock.mockImplementationOnce(() => Promise.resolve(json({})));
+    expect((await fetchSession()).mode).toBe('local');
+    fetchMock.mockImplementationOnce(() => Promise.resolve(json({ mode: 'auth', setup_required: false, user: OWNER, csrf_token: 'c1' })));
+    expect(await fetchSession()).toEqual({ mode: 'auth', setup_required: false, user: OWNER, csrf_token: 'c1' });
+  });
+
+  it('an unreachable server means local (never blocks the app)', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')));
+    await useSession.getState().load();
+    expect(useSession.getState().mode).toBe('local');
+  });
+
+  it('safeNext accepts only app paths', () => {
+    expect(safeNext('/people/P-1?x=1')).toBe('/people/P-1?x=1');
+    for (const bad of ['//evil.test', 'https://evil.test', '/\\evil', '/javascript:alert(1)', null, '', 'people', '/login', '/setup'])
+      expect(safeNext(bad as string | null)).toBe('/tree');
+  });
+
+  it('initials and role capabilities', () => {
+    expect(initials('Ada Lovelace')).toBe('AL');
+    expect(initials('Cher')).toBe('CH');
+    expect(canRole('viewer', 'auth', 'write')).toBe(false);
+    expect(canRole('viewer', 'auth', 'review')).toBe(true);
+    expect(canRole('editor', 'auth', 'maintenance')).toBe(false);
+    expect(canRole(undefined, 'local', 'users')).toBe(true);
+    expect(grantableScopes('viewer')).toEqual(['read']);
+    expect(grantableScopes('editor')).toEqual(['read', 'write', 'approve']);
+  });
+});
+
+describe('API client hooks', () => {
+  it('writes carry X-CSRF-Token; reads don’t; local mode adds nothing', async () => {
+    await apiPost('/api/x', {});
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).headers).not.toHaveProperty('x-csrf-token');
+    setSession({ user: OWNER, csrfToken: 'tok-1' });
+    await apiPost('/api/x', {});
+    expect((fetchMock.mock.calls[1]![1] as RequestInit).headers).toMatchObject({ 'x-csrf-token': 'tok-1' });
+    await apiGet('/api/y');
+    expect((fetchMock.mock.calls[2]![1] as RequestInit).headers).not.toHaveProperty('x-csrf-token');
+  });
+
+  it('a stale CSRF token refreshes the session and retries once', async () => {
+    setSession({ user: OWNER, csrfToken: 'old' });
+    fetchMock
+      .mockImplementationOnce(() => Promise.resolve(problem(403, 'csrf', 'stale')))
+      .mockImplementationOnce(() => Promise.resolve(json({ mode: 'auth', setup_required: false, user: OWNER, csrf_token: 'new' })))
+      .mockImplementationOnce(() => Promise.resolve(json({ ok: true })));
+    const r = await apiPost<object, { ok: boolean }>('/api/x', {});
+    expect(r.data).toEqual({ ok: true });
+    expect((fetchMock.mock.calls[2]![1] as RequestInit).headers).toMatchObject({ 'x-csrf-token': 'new' });
+  });
+
+  it('401 → logged out; 503 setup-required → setup; 403 password-change-required → must change', async () => {
+    setSession({ user: OWNER, csrfToken: 'c' });
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(401, 'unauthenticated', 'Log in to continue.')));
+    await expect(apiGet('/api/stats')).rejects.toBeTruthy();
+    expect(useSession.getState().loggedOut).toBe(true);
+    setSession({ user: OWNER });
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(403, 'password-change-required', 'Change it')));
+    await expect(apiGet('/api/stats')).rejects.toBeTruthy();
+    expect(useSession.getState().user?.must_change_password).toBe(true);
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(503, 'setup-required', 'setup')));
+    await expect(apiGet('/api/stats')).rejects.toBeTruthy();
+    expect(useSession.getState().setupRequired).toBe(true);
+  });
+
+  it('a 401 while the mode was thought local switches to auth mode (server turned auth on)', async () => {
+    useSession.setState({ mode: 'local' });
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(401, 'unauthenticated', 'Log in to continue.')));
+    await expect(apiGet('/api/stats')).rejects.toBeTruthy();
+    expect(useSession.getState()).toMatchObject({ mode: 'auth', loggedOut: true });
+  });
+});
+
+describe('screens and gate', () => {
+  it('the gate sends a logged-out browser to /login, keeping the page to return to', async () => {
+    setSession({ user: null, loggedOut: true });
+    const { router } = renderRoutes('/people?x=1');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/people?x=1')}`);
+    expect(screen.getByRole('heading', { name: 'Log in' })).toBeTruthy();
+  });
+
+  it('login: wrong password shows the server message; success returns to next', async () => {
+    setSession({ user: null, loggedOut: true });
+    const { router } = renderRoutes('/login?next=%2Fpeople');
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(401, 'unauthenticated', 'Username or password is wrong.')));
+    fireEvent.change(screen.getByLabelText(/Username/), { target: { value: 'olive' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'wrong wrong wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Username or password is wrong.');
+    expect((screen.getByLabelText(/Password/) as HTMLInputElement).value).toBe(''); // cleared
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/auth/login' ? json({ user: { ...OWNER, email: null, commit_email: 'o@x', status: 'active', locked: false, last_login_at: null, created_at: '', updated_at: '' }, csrf_token: 'c9', must_change_password: false }) : json({ rows: [], total: 0 })),
+    );
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'right pass phrase 1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/people'));
+    expect(useSession.getState()).toMatchObject({ user: { username: 'olive' }, csrfToken: 'c9', loggedOut: false });
+  });
+
+  it('login: 429 shows the wait; a temporary password goes to the password screen', async () => {
+    setSession({ user: null, loggedOut: true });
+    const { router } = renderRoutes('/login');
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(429, 'rate-limited', 'Too many attempts; try again in 600 s.', { 'retry-after': '600' })));
+    fireEvent.change(screen.getByLabelText(/Username/), { target: { value: 'olive' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'whatever whatever' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('try again in 600 s');
+    fetchMock.mockImplementationOnce(() => Promise.resolve(json({ user: { ...VIEWER, must_change_password: true }, csrf_token: 'c', must_change_password: true })));
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'temporary pass 12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/account/password'));
+    expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeTruthy();
+  });
+
+  it('setup: the repeat must match; 409 sends you to login', async () => {
+    setSession({ setupRequired: true });
+    const { router } = renderRoutes('/tree');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/setup'));
+    expect(screen.getByText(/printed in the server’s terminal/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Setup code/), { target: { value: 'ABCD-EF12' } });
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'olive' } });
+    fireEvent.change(screen.getByLabelText(/Display name/), { target: { value: 'Olive' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a long pass phrase' } });
+    fireEvent.change(screen.getByLabelText(/Repeat password/), { target: { value: 'different phrase' } });
+    expect(screen.getByRole('button', { name: /Create owner/ })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Repeat password/), { target: { value: 'a long pass phrase' } });
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(409, 'conflict', 'setup is already done; log in instead')));
+    fireEvent.click(screen.getByRole('button', { name: /Create owner/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+  });
+
+  it('local mode: /login and /setup go to the tree', async () => {
+    useSession.setState({ mode: 'local' });
+    const { router } = renderRoutes('/login');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tree'));
+  });
+});
+
+describe('account menu and role-filtered pages', () => {
+  async function openMenu(user: SessionUser) {
+    setSession({ user, csrfToken: 'c' });
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url.startsWith('/api/list_staged_writes') ? json({ rows: [], total: 0 }) : json({ rows: [], total: 0 })));
+    renderRoutes('/people');
+    fireEvent.click(await screen.findByRole('button', { name: `Account: ${user.display_name}, ${user.role}` }));
+    return (await screen.findAllByRole('menuitem')).map((m) => m.textContent ?? '');
+  }
+
+  it('owner: account group, users page, everything else', async () => {
+    const items = (await openMenu(OWNER)).join('|');
+    for (const t of ['Personal tokens', 'Change password', 'Log out', 'Log out everywhere', 'Inbox', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).toContain(t);
+    expect(screen.getByRole('button', { name: /Account: Olive Owner/, hidden: true })).toHaveTextContent('OO'); // the open menu hides the header from a11y queries
+  });
+
+  it('viewer: no inbox, export, maintenance, settings or users; no upload chip or inbox button', async () => {
+    const items = (await openMenu(VIEWER)).join('|');
+    for (const t of ['Inbox', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).not.toContain(t);
+    expect(items).toContain('Review queue');
+    expect(items).toContain('Personal tokens');
+    expect(screen.queryByRole('button', { name: 'Inbox' })).toBeNull();
+  });
+
+  it('log out goes to plain /login (no next=), unlike an expired session', async () => {
+    setSession({ user: EDITOR, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json({ rows: [], total: 0 })));
+    const { router } = renderRoutes('/settings/tokens');
+    fireEvent.click(await screen.findByRole('button', { name: /Account: Eddie Editor/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^logoutLog out$|^Log out$/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(router.state.location.search).toBe('');
+    expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/auth/logout' && (i as RequestInit | undefined)?.method === 'POST')).toBe(true);
+  });
+
+  it('log out everywhere asks first', async () => {
+    await openMenu(EDITOR);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Log out everywhere/ }));
+    expect(await screen.findByRole('dialog', { name: 'Log out everywhere?' })).toBeTruthy();
+  });
+
+  it('write-only pages show “no access” to a viewer', async () => {
+    setSession({ user: VIEWER, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json({ rows: [], total: 0 })));
+    renderRoutes('/inbox');
+    expect(await screen.findByText(/You don’t have access to the inbox/)).toBeTruthy();
+  });
+});
+
+describe('users and tokens screens', () => {
+  it('add user shows the temporary password once; last-owner refusal is explained', async () => {
+    setSession({ user: OWNER, csrfToken: 'c' });
+    const users = [{ id: 'U-OWNER', username: 'olive', display_name: 'Olive Owner', email: null, commit_email: 'o@x', role: 'owner', status: 'active', must_change_password: false, locked: false, last_login_at: null, created_at: '', updated_at: '' }];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/users' && (!init?.method || init.method === 'GET')) return Promise.resolve(json({ users }));
+      if (url === '/api/users' && init?.method === 'POST') return Promise.resolve(json({ user: { ...users[0], id: 'U-NEW', username: 'newbie', display_name: 'New Bie', role: 'viewer' }, temporary_password: 'TempPass23456789' }, 201));
+      if (url.startsWith('/api/users/U-OWNER') && init?.method === 'PATCH') return Promise.resolve(problem(409, 'last-owner', 'there must always be at least one active owner'));
+      return Promise.resolve(json({}));
+    });
+    render(<Wrap><UsersTable /></Wrap>);
+    expect(await screen.findByText('Olive Owner')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Add user' });
+    fireEvent.change(within(dlg).getByLabelText(/Username/), { target: { value: 'newbie' } });
+    fireEvent.change(within(dlg).getByLabelText(/Display name/), { target: { value: 'New Bie' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Add' }));
+    const secret = await screen.findByRole('dialog', { name: /New Bie can log in/ });
+    expect((within(secret).getByLabelText('Temporary password') as HTMLInputElement).value).toBe('TempPass23456789');
+    fireEvent.click(within(secret).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('TempPass23456789')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable' })); // after the dialog's close transition
+    expect(await screen.findByRole('alert')).toHaveTextContent('There must always be at least one active owner.');
+  });
+
+  it('tokens: a viewer can grant read only and can’t choose “never”; the new token shows once and is cleared', async () => {
+    setSession({ user: VIEWER, csrfToken: 'c' });
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/tokens' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        expect(body).toMatchObject({ scopes: ['read'], expires_days: 90, current_password: 'my pass phrase 1' });
+        return Promise.resolve(json({ token: 'amt_SECRETsecretSECRETsecretSECRETsecretSECRE', record: {} }, 201));
+      }
+      return Promise.resolve(json({ tokens: [] }));
+    });
+    render(<Wrap><TokensPage /></Wrap>);
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Create token' });
+    expect(within(dlg).queryByLabelText(/Write/)).toBeNull();
+    expect(within(dlg).queryByLabelText(/Approve/)).toBeNull();
+    fireEvent.mouseDown(within(dlg).getByRole('combobox', { name: /Expires/ }));
+    expect(screen.queryByRole('option', { name: 'never' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.change(within(dlg).getByLabelText(/^Name/), { target: { value: 'my agent' } });
+    fireEvent.change(within(dlg).getByLabelText(/Your password/), { target: { value: 'my pass phrase 1' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Create' }));
+    const shown = await screen.findByRole('dialog', { name: 'Your new token' });
+    expect((within(shown).getByLabelText('Token') as HTMLInputElement).value).toMatch(/^amt_SECRET/);
+    fireEvent.click(within(shown).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByDisplayValue(/amt_SECRET/)).toBeNull());
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('tokens: an owner may choose “never”', async () => {
+    setSession({ user: OWNER, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));
+    render(<Wrap><TokensPage /></Wrap>);
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Create token' });
+    expect(within(dlg).getByLabelText(/Approve/)).toBeTruthy();
+    fireEvent.mouseDown(within(dlg).getByRole('combobox', { name: /Expires/ }));
+    expect(await screen.findByRole('option', { name: 'never' })).toBeTruthy();
+  });
+});
+
+describe('role-aware controls', () => {
+  const STAGED_ID = '01HXSTAGED0000000000000000';
+  const DETAIL = {
+    request_id: STAGED_ID,
+    batch_id: 'b',
+    status: 'proposed',
+    proposed_by: { kind: 'agent', model: 'm', version: 'v', prompt_template_id: 'p' },
+    proposed_at: '2026-05-13T12:00:00.000Z',
+    target_entity: null,
+    operation: 'create_source',
+    payload: { title: 't', source_type: 'document' },
+    human_decision: null,
+    human_reasoning: null,
+    updated: '2026-05-13T12:00:00.000Z',
+    updated_by: { kind: 'agent', model: 'm', version: 'v', prompt_template_id: 'p' },
+    body: '',
+    file_path: 'staging/b/x.md',
+  };
+  it.each([
+    [VIEWER, false],
+    [EDITOR, true],
+  ])('a proposal’s approve/reject controls: %s → %s', async (user, visible) => {
+    setSession({ user, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json(DETAIL)));
+    await act(async () => {
+      render(<Wrap><StagedWriteDetailView id={STAGED_ID} /></Wrap>);
+    });
+    await screen.findByText(/create_source|t/);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' }) !== null).toBe(visible));
+    expect(screen.queryByRole('button', { name: 'Reject' }) !== null).toBe(visible);
+    if (!visible) expect(screen.getByText(/Only owners and editors can approve/)).toBeTruthy();
+  });
+});

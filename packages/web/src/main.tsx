@@ -17,6 +17,12 @@ import App from './App';
 import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
 import { rootlineTheme } from './theme/rootlineTheme';
 import { queryClient } from './api';
+import { installAuthHooks, useSession } from './auth/session-store';
+
+// Story 27.7 — find out whether the server runs in auth mode (404 → local
+// mode: nothing changes). Doesn't block the first render.
+installAuthHooks();
+void useSession.getState().load();
 
 const root = document.getElementById('root');
 if (!root) {

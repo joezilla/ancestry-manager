@@ -43,6 +43,7 @@ import {
 import { useReviewQueueUrlSync } from './use-review-queue-url-sync';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 import { useStagedWritesStream } from './use-staged-writes-stream';
+import { useCan } from '../../auth/use-can';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -104,6 +105,8 @@ export function ReviewQueueView() {
     (s) => s.markSelectAllFetched,
   );
   const selectAllFetched = useReviewQueueSelectionStore((s) => s.selectAllFetched);
+
+  const canApprove = useCan('approve'); // Story 27.7
 
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
@@ -195,9 +198,9 @@ export function ReviewQueueView() {
       // Story 7.5 review-fix (P-WEB-10): normalize to lowercase so Shift-A
       // (capital "A") still fires the shortcut.
       const key = e.key.toLowerCase();
-      if (key === 'a' && selectionCount > 0) {
+      if (key === 'a' && selectionCount > 0 && canApprove) {
         setBulkApproveOpen(true);
-      } else if (key === 'r' && selectionCount > 0) {
+      } else if (key === 'r' && selectionCount > 0 && canApprove) {
         setBulkRejectOpen(true);
       } else if (key === 's' && total > 0) {
         setSpotCheckOpen(true);
@@ -338,12 +341,14 @@ export function ReviewQueueView() {
       )}
 
       {/* AC3 — bulk action bar (renders null when 0 selected) */}
-      <BulkActionBar
-        onApprove={() => setBulkApproveOpen(true)}
-        onReject={() => setBulkRejectOpen(true)}
-        onSpotCheck={() => setSpotCheckOpen(true)}
-        onClear={clearSelection}
-      />
+      {canApprove ? (
+        <BulkActionBar
+          onApprove={() => setBulkApproveOpen(true)}
+          onReject={() => setBulkRejectOpen(true)}
+          onSpotCheck={() => setSpotCheckOpen(true)}
+          onClear={clearSelection}
+        />
+      ) : null}
 
       {/* AC4 — bulk approve dialog */}
       <BulkApproveDialog

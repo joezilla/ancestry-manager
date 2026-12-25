@@ -1,5 +1,6 @@
 import { ERROR_TYPES, isProblemDetails, type ProblemDetails } from './problem-details';
 import { ApiError, newRequestId, type RequestId } from './types';
+import { AUTH_ERROR_TYPES, authHooks } from './auth-hooks';
 
 export interface ApiResult<T> {
   data: T;
@@ -192,7 +193,49 @@ export function __resetOwnWrites(): void {
   lastOwnWriteAt = 0;
 }
 
+/**
+ * Story 27.7 — auth mode: writes carry the session's CSRF token; a stale token
+ * (403 csrf) refreshes the session and retries once; 401 / 503 setup-required /
+ * 403 password-change-required are reported to the auth state (api/auth-hooks.ts).
+ * In local mode the hooks are no-ops and nothing changes.
+ */
+function withAuthHeaders(init: RequestInit): RequestInit {
+  const out: RequestInit = { ...init, credentials: 'same-origin' };
+  if (init.method && init.method !== 'GET') {
+    const token = authHooks().csrfToken();
+    if (token) out.headers = { ...(init.headers as Record<string, string>), 'x-csrf-token': token };
+  }
+  return out;
+}
+
+function reportAuthError(err: unknown): void {
+  if (!(err instanceof ApiError)) return;
+  const t = err.problem.type;
+  if (t === AUTH_ERROR_TYPES.unauthenticated) authHooks().onAuthError('unauthenticated');
+  else if (t === AUTH_ERROR_TYPES.setup_required) authHooks().onAuthError('setup_required');
+  else if (t === AUTH_ERROR_TYPES.password_change_required) authHooks().onAuthError('password_change_required');
+}
+
 async function executeFetch<T>(
+  path: string,
+  init: RequestInit,
+  requestId: RequestId,
+  retriedCsrf = false,
+): Promise<ApiResult<T>> {
+  try {
+    return await executeFetchOnce<T>(path, withAuthHeaders(init), requestId);
+  } catch (err) {
+    if (!retriedCsrf && err instanceof ApiError && err.problem.type === AUTH_ERROR_TYPES.csrf && path !== '/api/auth/session') {
+      await authHooks().refreshSession();
+      return executeFetch<T>(path, init, requestId, true);
+    }
+    // The login/setup/session calls report their own outcome to the screen.
+    if (!path.startsWith('/api/auth/')) reportAuthError(err);
+    throw err;
+  }
+}
+
+async function executeFetchOnce<T>(
   path: string,
   init: RequestInit,
   requestId: RequestId,

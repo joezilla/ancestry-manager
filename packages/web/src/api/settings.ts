@@ -7,6 +7,8 @@ export interface McpHttpStatus {
   http: { enabled: boolean; locked_by_environment: boolean; path: '/mcp'; host: string; port: number; network_exposed: boolean };
   token: { configured: boolean; source: 'environment' | 'settings' | null; hint: string | null; created_at: string | null };
   stdio: { enabled: boolean };
+  /** Story 27.4/27.7 — present (true) when the server runs in auth mode. */
+  auth_mode?: boolean;
 }
 
 export function getMcpSettings(opts?: ApiOptions): Promise<ApiResult<McpHttpStatus>> {

@@ -21,6 +21,7 @@ import {
 } from '../../api/entities';
 import { newRequestId } from '../../api/types';
 import type { Conclusion, Surety } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.3 — ReviewQueueTab.
@@ -244,6 +245,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
           >
             Spot-check
           </Button>
+          <Can cap="approve">
           <Button
             size="small"
             variant="outlined"
@@ -267,6 +269,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
           >
             Accept
           </Button>
+          </Can>
         </Box>
       )}
 
