@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { BlobConfigError } from './errors.js';
+import { parseTomlTable } from '../config/toml-table.js';
 import { isInside, realpathDeep } from '../backup/repo-facts.js';
 import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
 import { createLocalBlobStore } from './local.js';
@@ -58,49 +59,12 @@ const KEYS = {
 } as const;
 type EnvKey = keyof typeof KEYS;
 
-const TABLE_HEADER = /^\[\s*blob_store\s*\]\s*(?:#.*)?$/;
-const SIMPLE_ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
-
-/** Decode a TOML basic string's escapes; an unknown escape is an error (never silently mangled). */
-function decodeBasic(raw: string, key: string): string {
-  return raw.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (_m, esc: string) => {
-    if (esc.length > 1) {
-      const cp = Number.parseInt(esc.slice(1), 16);
-      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw new BlobConfigError(`[blob_store] ${key}: invalid \\${esc[0]} escape`);
-      return String.fromCodePoint(cp);
-    }
-    const out = SIMPLE_ESCAPES[esc];
-    if (out === undefined) throw new BlobConfigError(`[blob_store] ${key}: unsupported escape in a "…" string (use '…' for literal backslashes)`);
-    return out;
-  });
-}
-
 /**
- * The `[blob_store]` table of a TOML text: `key = "string"`, `key = 'string'`
- * or `key = 123` lines until the next table. (The app's config is small; a
- * full TOML parser isn't needed.) Errors name the line number and key, never
- * the line's content (it may hold a secret).
+ * The `[blob_store]` table of a TOML text (see `config/toml-table.ts`). Errors
+ * name the line number and key, never the line's content (it may hold a secret).
  */
 export function parseBlobStoreToml(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  let inTable = false;
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] ?? '').trim();
-    if (line.startsWith('[')) {
-      inTable = TABLE_HEADER.test(line);
-      continue;
-    }
-    if (!inTable || line === '' || line.startsWith('#')) continue;
-    const m = /^([A-Za-z0-9_]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([0-9][0-9_]*))\s*(?:#.*)?$/.exec(line);
-    if (!m) {
-      const key = /^([A-Za-z0-9_]+)\s*=/.exec(line)?.[1];
-      throw new BlobConfigError(`[blob_store] line ${i + 1}${key ? ` (${key})` : ''} cannot be read: use key = "text", key = 'text' or key = 123 on one line`);
-    }
-    const [, key, dq, sq, num] = m as unknown as [string, string, string | undefined, string | undefined, string | undefined];
-    out[key] = dq !== undefined ? decodeBasic(dq, key) : (sq ?? (num ?? '').replace(/_/g, ''));
-  }
-  return out;
+  return parseTomlTable(text, 'blob_store', (m) => new BlobConfigError(m));
 }
 
 export function loadBlobStoreConfig(env: Record<string, string | undefined>, tomlText?: string): BlobStoreConfig | null {

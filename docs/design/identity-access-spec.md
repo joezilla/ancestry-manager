@@ -9,7 +9,7 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 | Setting | Env | `.ancestry-manager.toml` | Default | Notes |
 |---|---|---|---|---|
 | Auth mode | `ANCESTRY_AUTH=on\|off` | `[auth] enabled = true` | off | env wins |
-| Trusted proxy hops | `ANCESTRY_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = [...]` | none | refused when auth is off |
+| Trusted proxy hops | `ANCESTRY_TRUST_PROXY=<cidr>[,<cidr>…]` | `[auth] trust_proxy = "<cidr>,…"` (a comma-separated string: the app's TOML reader has no arrays) | none | refused when auth is off |
 | Session idle / absolute | `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | `[auth] session_idle_days`, `session_max_days` | 7 / 30 **(D8)** | |
 | Public origin | `ANCESTRY_PUBLIC_ORIGIN=https://…` | `[auth] public_origin` | derived from `Host` on loopback | required when `trust_proxy` is set; used for Origin checks and share-link URLs |
 
@@ -20,11 +20,11 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 | off | loopback | today's behaviour, unchanged |
 | off | non-loopback | 11.4's rule: only `/mcp` with a token; REST and SPA answer 403 to non-loopback clients |
 | off | any, with `ANCESTRY_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set ANCESTRY_AUTH=on" |
-| on | any | every route goes through the permission table (§4); `MCP_HTTP_TOKEN` set → **refuse to start** with a message saying how to create a personal token (§6.5) |
+| on | any | every route goes through the permission table (§4); `MCP_HTTP_TOKEN` set → **refuse to start** with a message saying how to create a personal token (§6.5). *As built in 27.2: until 27.4, `/mcp` keeps its 11.4 token check in both modes and this refusal is not active; a network bind in auth mode no longer needs an MCP token, and Story 11.4's "only /mcp from other machines" hook is replaced by the login gate.* |
 
 ## 2. `auth.db` (27.2)
 
-Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `server/src/auth/store.ts` with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL files in `server/src/auth/migrations/`, applied at startup inside a transaction, and the version is kept in `schema_meta`.
+Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL files in `server/src/auth/migrations/`, applied at startup inside a transaction, and the version is kept in `schema_meta`.
 
 ```sql
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,6 +41,7 @@ CREATE TABLE users (
   must_change_password INTEGER NOT NULL DEFAULT 0,
   failed_logins INTEGER NOT NULL DEFAULT 0,
   locked_until  TEXT,                        -- ISO time or NULL
+  last_login_at TEXT,                        -- added in 27.2 (auth:list-users)
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
 );
@@ -100,7 +101,7 @@ CREATE TABLE audit_log (
 CREATE INDEX audit_at ON audit_log(at);
 ```
 
-**Invariant:** at least one `users` row with `role = 'owner' AND status = 'active'`. It is enforced in `store.ts` inside the same transaction as any update, disable or delete; violating it raises `LastOwnerError` → 409.
+**Invariant:** at least one `users` row with `role = 'owner' AND status = 'active'`. It is enforced in `store.ts` inside the same transaction as any update, disable or delete: a change that would take the active-owner count from one or more to zero raises `AuthStoreError` with code `last_owner` → 409.
 
 ## 3. The principal (27.3)
 
@@ -333,7 +334,7 @@ export const MCP_PERMISSIONS: Record<string, Capability> = { get_entity: 'read',
 | Attribute | Value |
 |---|---|
 | `HttpOnly` | always |
-| `Secure` | when the effective protocol is https (via trusted proxy) or the host is not loopback |
+| `Secure` | when the effective protocol is https (via trusted proxy) or the public origin is https. *As built in 27.2:* not on plain http, because browsers drop Secure cookies there; a non-loopback bind without https gets a startup warning instead |
 | `SameSite` | `Lax` |
 | `Path` | `/` |
 | `Domain` | not set (host-only) |
@@ -355,7 +356,7 @@ Multipart uploads send the header like any other request. The SPA reads the toke
 **Password hashing:**
 - `@node-rs/argon2` `hash(pw, { algorithm: Argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 })`.
 - `verify()` is used for checks. When a stored hash has weaker parameters than the current ones, it is re-hashed on successful login.
-- Policy: 12–256 characters after NFC normalisation, not equal to the username, and not in `server/src/auth/common-passwords.txt` (the top 10,000 list, bundled).
+- Policy: 12–256 characters after NFC normalisation, not equal to the username, and not a common password. *As built in 27.2:* `core/src/auth/common-passwords.ts` holds the 10,000 most common passwords of 12+ characters from SecLists' 1M list (the top-10k list has only 10 entries that long).
 
 **Throttling** (in-memory counters plus `users.failed_logins` and `locked_until`):
 

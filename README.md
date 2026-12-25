@@ -61,6 +61,9 @@ set -a; . ./.env; set +a
 | `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
 | `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
 | `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the token for `/mcp` |
+| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). The web app's login screens arrive with Story 27.7; until then use the API and the `auth:*` commands |
+| `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
+| `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
 | `LOG_LEVEL` | server log level (logs go to stderr) |
 
 Setting up R2, CORS for the PDF viewer, and every blob-store setting: [docs/operating/blob-store.md](docs/operating/blob-store.md).
@@ -125,6 +128,19 @@ Rebuilds the local SQLite index from the files: entities, open proposals, and de
 
 **`pnpm staging:archive --repo <data repo> [--dry-run]`**
 Moves every decided proposal out of `staging/` in one commit. Their content stays in git history, and the index recovers them from there.
+
+### Users and login (auth mode)
+
+**`pnpm auth:add-user --repo <data repo> --username <name> --role owner|editor|viewer [--display-name <name>]`**
+Adds a user. The password is asked for twice (not shown), or read as one line from stdin; it is never a command-line argument. Use it to create the first owner on a server without a browser.
+
+**`pnpm auth:set-password --repo <data repo> --username <name>`**
+Sets a new password, clears a lockout, and ends that user's logins. This is how you get back in if you forget your password.
+
+**`pnpm auth:list-users --repo <data repo>`**
+Lists usernames, roles and last logins.
+
+All three work while the app is running. Turning auth mode on, the first-owner setup code, and running behind a proxy: [docs/operating/auth-mode.md](docs/operating/auth-mode.md).
 
 ### Blob store
 

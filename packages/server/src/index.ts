@@ -21,6 +21,10 @@ import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { AuthModeError, resolveAuthMode, type AuthMode } from './auth/mode.js';
+import { startAuth, type AuthStartup } from './auth/startup.js';
 
 export const SERVER_VERSION = '0.1.0' as const;
 
@@ -97,15 +101,41 @@ async function main(): Promise<void> {
   // Story 11.4 — MCP_TRANSPORT / HOST / MCP_HTTP_TOKEN (transport/http-exposure.ts).
   let exposure;
   let mcpSettings;
+  let authMode: AuthMode;
+  let authStartup: AuthStartup | null = null;
   try {
     exposure = resolveHttpExposure(process.env);
+    // Story 27.2 — ANCESTRY_AUTH / [auth] (auth/mode.ts).
+    const tomlText = await readFile(path.join(process.cwd(), '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
+    authMode = resolveAuthMode(process.env, tomlText);
     // Settings screen (stored in .ancestry-manager-state/, never committed).
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
-    assertNetworkBindHasToken(exposure, mcpSettings.hasToken);
+    // In auth mode the app itself is gated by login, so a network bind no
+    // longer needs an MCP token (/mcp keeps its own token check).
+    if (!authMode.enabled) assertNetworkBindHasToken(exposure, mcpSettings.hasToken);
+    if (authMode.enabled) {
+      authStartup = startAuth({
+        dataRepoRoot: ctx.dataRepoRoot,
+        mode: authMode,
+        logger: ctx.logger,
+        ...(ctx.identity?.email ? { ownerCommitEmail: ctx.identity.email } : {}),
+      });
+      if (exposure.networkExposed && !authMode.publicOrigin?.startsWith('https:')) {
+        ctx.logger.warn(
+          { host: exposure.host },
+          'auth mode on a network bind without https: passwords and session cookies cross the network unencrypted; put a TLS proxy in front (ANCESTRY_TRUST_PROXY, ANCESTRY_PUBLIC_ORIGIN)',
+        );
+      }
+    }
   } catch (err) {
+    authStartup?.close();
     await ctx.blobCache?.close().catch(() => undefined);
     ctx.releaseLock?.();
     ctx.index.close();
+    if (err instanceof AuthModeError) {
+      ctx.logger.error({ err: err.message }, 'invalid auth configuration');
+      process.exit(1);
+    }
     if (err instanceof HttpExposureError) {
       ctx.logger.error({ err: err.message }, 'invalid network/MCP configuration');
       process.exit(1);
@@ -113,7 +143,7 @@ async function main(): Promise<void> {
     throw err;
   }
   const registry = buildDefaultRegistry();
-  const app = await buildApp({ ctx, registry, exposure, mcpSettings });
+  const app = await buildApp({ ctx, registry, exposure, mcpSettings, ...(authStartup ? { auth: authStartup.runtime } : {}) });
   const mcp = await buildMcpServer({ ctx, registry });
 
   try {
@@ -123,6 +153,7 @@ async function main(): Promise<void> {
     // single-writer lock before propagating so a second bootstrap
     // attempt isn't blocked by a stale lockfile.
     await ctx.blobCache?.close().catch(() => undefined);
+    authStartup?.close();
     ctx.releaseLock?.();
     ctx.index.close();
     throw err;
@@ -222,6 +253,7 @@ async function main(): Promise<void> {
         await within(git(ctx.dataRepoRoot, ['fsmonitor--daemon', 'stop']).catch(() => ''), 5_000);
       }
       ctx.index.close();
+      authStartup?.close();
       ctx.releaseLock?.();
       process.exit(0);
     } catch (err) {

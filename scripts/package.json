@@ -22,7 +22,10 @@
     "index:rebuild": "tsx index/rebuild.ts",
     "blobs:smoke": "tsx blobs/smoke.ts",
     "blobs:audit": "tsx blobs/audit.ts",
-    "blobs:gc": "tsx blobs/gc.ts"
+    "blobs:gc": "tsx blobs/gc.ts",
+    "auth:add-user": "tsx auth/add-user.ts",
+    "auth:set-password": "tsx auth/set-password.ts",
+    "auth:list-users": "tsx auth/list-users.ts"
   },
   "dependencies": {
     "@ancestry-manager/core": "workspace:*",

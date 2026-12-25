@@ -33,6 +33,18 @@ export const ERROR_TYPES = {
   blob_missing: 'https://ancestry-manager.dev/errors/blob-missing',
   /** Story 26.4 — a blob's bytes don't match the record's sha256. */
   blob_integrity: 'https://ancestry-manager.dev/errors/blob-integrity',
+  /** Story 27.2 — auth mode: no valid session (spec §10). */
+  unauthenticated: 'https://ancestry-manager.dev/errors/unauthenticated',
+  /** Story 27.2 — a cookie-authenticated write without a valid CSRF token or same-origin proof. */
+  csrf: 'https://ancestry-manager.dev/errors/csrf',
+  /** Story 27.2 — the user must change their (temporary) password first. */
+  password_change_required: 'https://ancestry-manager.dev/errors/password-change-required',
+  /** Story 27.2 — the change would leave no active owner. */
+  last_owner: 'https://ancestry-manager.dev/errors/last-owner',
+  /** Story 27.2 — too many attempts; see Retry-After. */
+  rate_limited: 'https://ancestry-manager.dev/errors/rate-limited',
+  /** Story 27.2 — auth mode is on and no owner exists yet: open /setup. */
+  setup_required: 'https://ancestry-manager.dev/errors/setup-required',
 } as const;
 
 /** Story 26.4 — 500: the attachment's record exists, but its blob is not in the store. */

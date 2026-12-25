@@ -1,6 +1,6 @@
 # Story 27.2: Users and login
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (Accepted, with the owner's correction of 2026-12-25) in architecture.md and docs/design/identity-access-spec.md §1, §2, §5, §9–§12. Follows 27.1 (done). -->
 
@@ -131,18 +131,18 @@ so that the app can be reached from the network without being open to everyone, 
 
 ## Tasks / Subtasks
 
-- [ ] T1. Config: `parseTomlTable` in core (refactor `parseBlobStoreToml` onto it, blob tests unchanged); `server/src/auth/mode.ts` + tests (AC 1). Update spec §1 (comma-separated `trust_proxy`; `MCP_HTTP_TOKEN` refusal moved to 27.4).
-- [ ] T2. Dependencies: add `@node-rs/argon2` to core and `@fastify/cookie` to server; verify install, build and load on Node 24 (AC 14).
-- [ ] T3. `core/src/auth/passwords.ts` + common-password list + tests (AC 4).
-- [ ] T4. `core/src/auth/store.ts` (schema, migrations, users, sessions, audit, last-owner invariant) + tests, including the isolation tests (AC 3). Update spec §2's path to core.
-- [ ] T5. Error types (`problem-details.ts`) per spec §10.
-- [ ] T6. `server/src/auth/plugin.ts`: cookie, trustProxy, session hook, public list, setup-required, must-change-password, CSRF, throttling, interim roles (AC 5–7, 9). Wire into `buildApp` (auth on only) and `index.ts` (mode, `auth.db` open and close, setup code, startup logs) (AC 2, 10, 13).
-- [ ] T7. Routes: session, login, logout(s), password, setup, users, audit (AC 8).
-- [ ] T8. Audit events and the secrets test (AC 12).
-- [ ] T9. CLI `scripts/auth/{add-user,set-password,list-users}.ts` + root scripts + tests (AC 11).
-- [ ] T10. Tests: auth-off regression (route list identical, 11.4 behaviour), the role-class matrix, the CSRF matrix, throttling (fake clock), the setup race (two concurrent setup POSTs → exactly one owner), sessions (renewal, idle and absolute expiry, logout-all, role change ends sessions). Mutation spot-checks (AC 15).
-- [ ] T11. Docs: README "Settings" table (`ANCESTRY_AUTH` etc. and the `auth:*` commands, marked "web login screens arrive with 27.7"); `docs/operating/` short note "Turning on auth mode" (first owner, recovery with `auth:set-password`, proxy settings).
-- [ ] T12. Full gates (typecheck, lint, full suite), story file updates, commit on `dev`, and fast-forward `main` after review.
+- [x] T1. Config: `parseTomlTable` in core (refactor `parseBlobStoreToml` onto it, blob tests unchanged); `server/src/auth/mode.ts` + tests (AC 1). Update spec §1 (comma-separated `trust_proxy`; `MCP_HTTP_TOKEN` refusal moved to 27.4).
+- [x] T2. Dependencies: add `@node-rs/argon2` to core and `@fastify/cookie` to server; verify install, build and load on Node 24 (AC 14).
+- [x] T3. `core/src/auth/passwords.ts` + common-password list + tests (AC 4).
+- [x] T4. `core/src/auth/store.ts` (schema, migrations, users, sessions, audit, last-owner invariant) + tests, including the isolation tests (AC 3). Update spec §2's path to core.
+- [x] T5. Error types (`problem-details.ts`) per spec §10.
+- [x] T6. `server/src/auth/plugin.ts`: cookie, trustProxy, session hook, public list, setup-required, must-change-password, CSRF, throttling, interim roles (AC 5–7, 9). Wire into `buildApp` (auth on only) and `index.ts` (mode, `auth.db` open and close, setup code, startup logs) (AC 2, 10, 13).
+- [x] T7. Routes: session, login, logout(s), password, setup, users, audit (AC 8).
+- [x] T8. Audit events and the secrets test (AC 12).
+- [x] T9. CLI `scripts/auth/{add-user,set-password,list-users}.ts` + root scripts + tests (AC 11).
+- [x] T10. Tests: auth-off regression (route list identical, 11.4 behaviour), the role-class matrix, the CSRF matrix, throttling (fake clock), the setup race (two concurrent setup POSTs → exactly one owner), sessions (renewal, idle and absolute expiry, logout-all, role change ends sessions). Mutation spot-checks (AC 15).
+- [x] T11. Docs: README "Settings" table (`ANCESTRY_AUTH` etc. and the `auth:*` commands, marked "web login screens arrive with 27.7"); `docs/operating/` short note "Turning on auth mode" (first owner, recovery with `auth:set-password`, proxy settings).
+- [x] T12. Full gates (typecheck, lint, full suite), story file updates, commit on `dev`, and fast-forward `main` after review.
 
 ## Dev Notes
 
@@ -196,14 +196,47 @@ pnpm -s typecheck
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- `Algorithm.Argon2id` from `@node-rs/argon2` is an ambient const enum (TS2748 with isolatedModules): the params use `algorithm: 2` with a comment.
+- The last-owner check first refused deleting a viewer in a store with no owner at all; it now refuses only a change that takes the active-owner count from ≥1 to 0.
+- The SecLists top-10k list has only 10 entries of 12+ characters, so the bundled list is the 10,000 most common 12+ character passwords from the 1M list (`common-passwords.ts`, a TS module so it ships in core's dist).
+- **Mutation run incident (fixed):** the first mutation script restored files with `git checkout`, which reverted the uncommitted `app.ts` wiring and failed silently for the untracked new files, leaving mutations in place. Every file was repaired by hand and checked (typecheck, 62 auth tests), then the mutation run was repeated with per-file backups. A stale core `dist` (the restored file had an older mtime, so `tsc -b` skipped it) was fixed with `tsc -b --force`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed: comprehensive developer guide created (2026-12-25).
+- **Built:**
+  - core: `auth/store.ts` (`AuthStore`: schema v1 per spec §2 plus `last_login_at`, users, sessions, audit, last-owner invariant, atomic first owner), `auth/passwords.ts` (argon2id 19 MiB/t2/p1, policy, re-hash check, dummy verify, temporary passwords), `auth/common-passwords.ts`, `config/toml-table.ts` (`parseTomlTable`; `parseBlobStoreToml` now uses it, and `true`/`false` values are accepted).
+  - server: `auth/mode.ts` (spec §1), `auth/plugin.ts` (cookie, session hook, setup-required, must-change-password, interim roles, same-origin + CSRF, hourly renewal, audit helper), `auth/routes.ts` (session, login, logout, logout_all, password, setup, users CRUD, reset, unlock, audit), `auth/throttle.ts`, `auth/interim-roles.ts`, `auth/startup.ts` (open auth.db, prune, setup code to stderr, warnings).
+  - `app.ts` registers auth only when given, instead of 11.4's network hook, and sets `trustProxy` only from the configured list. `index.ts` resolves the mode, skips the MCP-token network rule in auth mode, warns on a non-https network bind, and closes auth.db on every exit path. New error types in `problem-details.ts`.
+  - CLI: `scripts/auth/{add-user,set-password,list-users}.ts` + root and scripts `package.json` entries.
+  - Docs: README settings and "Users and login"; `docs/operating/auth-mode.md`; spec §1, §2, §5 "as built" notes.
+- **Deviations from the story/spec, all recorded in the spec:**
+  - `Secure` cookie on https (protocol or https public origin) only, not "non-loopback bind": browsers drop Secure cookies on plain http, which would make LAN login impossible. A startup warning covers a non-https network bind instead.
+  - `MCP_HTTP_TOKEN` refusal in auth mode is deferred to 27.4 (as the story said).
+  - The store lives in core (CLI access).
+  - `POST /api/auth/setup` after setup answers 409 (not 503).
+  - Per-username failures count consecutively until success or lock (stored in auth.db) rather than in a 15-minute window.
+- **Tests:** core auth 16, server mode/roles/throttle 24, integration 19, CLI 3 (62 total). Full suite 3,377 passed / 33 skipped (391 files). Typecheck clean. Lint clean apart from one warning that predates this story (`index.ts` unused eslint-disable).
+- **Mutations: 9 of 9 caught:** CSRF compare, last-owner check, `trustProxy: true`, setup-only-when-empty, session expiry, interim write rule, must-change-password gate, same-origin check, account lock. Skipping the dummy verify is a timing-only change that no test catches; the code path is covered by the "same message" test.
+- **Real start:** a throwaway repo on port 3999 with `ANCESTRY_AUTH=on`: setup code printed once to stderr, 503 before setup, setup + session work, nothing on stdout, no secret in the logs. Stopped afterwards; the owner's server wasn't touched.
 
 ### File List
+
+- `packages/core/src/auth/{store,passwords,common-passwords,index}.ts`, `packages/core/src/auth/auth.test.ts` (new)
+- `packages/core/src/config/{toml-table,index}.ts` (new)
+- `packages/core/src/blobs/config.ts`, `packages/core/src/index.ts`, `packages/core/package.json` (modified)
+- `packages/server/src/auth/{mode,plugin,routes,throttle,interim-roles,startup}.ts`, `packages/server/src/auth/{mode.test,auth.integration.test}.ts` (new)
+- `packages/server/src/{app,index,problem-details}.ts`, `packages/server/package.json` (modified)
+- `scripts/auth/{shared,add-user,set-password,list-users}.ts`, `scripts/auth/auth-cli.test.ts` (new)
+- `scripts/package.json`, `package.json`, `pnpm-lock.yaml` (modified)
+- `README.md`, `docs/design/identity-access-spec.md` (modified); `docs/operating/auth-mode.md` (new)
+- `_bmad-output/implementation-artifacts/27-2-users-and-login.md` (this file)
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
+- 2026-12-25: Implemented (dev-story). Status review.

@@ -14,6 +14,7 @@ import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
+import { registerAuth, type AuthRuntime } from './auth/plugin.js';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
@@ -52,6 +53,12 @@ export interface BuildAppOptions {
    * mounted (answering 404 while switched off) and /api/settings/mcp exists.
    */
   mcpSettings?: McpHttpSettings;
+  /**
+   * Story 27.2 — auth mode (auth/plugin.ts). Given only when ANCESTRY_AUTH=on:
+   * login, sessions, CSRF and the interim role rule. It replaces Story 11.4's
+   * "only /mcp from other machines" hook. Omitted (local mode): no auth code runs.
+   */
+  auth?: AuthRuntime;
 }
 
 /**
@@ -69,7 +76,7 @@ export interface BuildAppOptions {
  * static-spa plugin is deferred to Story 2.1 (web app shell).
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
-  const { ctx, registry, exposure, mcpSettings } = options;
+  const { ctx, registry, exposure, mcpSettings, auth } = options;
 
   // Note: we don't pass `ctx.logger` to Fastify directly — Fastify's strict
   // generic inference on the logger surface conflicts with our explicit
@@ -87,6 +94,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     // We emit our own request/response logs from the logging plugin so they
     // carry our standard structured fields; the default ones would duplicate.
     disableRequestLogging: true,
+    // Story 27.2 — trust X-Forwarded-* only from the configured proxy hops (never `true`).
+    ...(auth && auth.mode.trustProxy.length > 0 ? { trustProxy: auth.mode.trustProxy } : {}),
   });
 
   await registerRequestIdPlugin(app);
@@ -111,7 +120,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
 
-  if (exposure?.networkExposed) {
+  if (auth) {
+    await registerAuth(app, auth);
+  } else if (exposure?.networkExposed) {
     app.addHook('onRequest', async (request, reply) => {
       const path = request.url.split('?')[0];
       if (path === MCP_HTTP_PATH || isLoopbackIp(request.ip)) return;
