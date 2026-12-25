@@ -1355,6 +1355,10 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 - 27.5 shrinks to the share surface and moves to phase C with 27.6.
 - The ADR text and the spec were revised to match.
 
+**Owner's decisions in the Story 27.2 code review (2026-12-25):**
+- The session cookie is `Secure` only on https (the request's protocol or an https public origin). Browsers drop Secure cookies on plain http, so the "or the bind isn't loopback" rule would break logins on a home network; the server warns at startup instead when auth mode runs on a non-https network bind. Accepted as built.
+- Failed-login locks apply per user **and client address**, so a stranger can only lock themselves out (decision 5's per-account lock is narrowed accordingly).
+
 ---
 
 ### Decision Impact Analysis

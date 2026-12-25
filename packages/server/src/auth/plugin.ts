@@ -5,6 +5,7 @@ import { sha256Hex, type AuthStore, type Role } from '@ancestry-manager/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { MCP_HTTP_PATH } from '../transport/streamable-http.js';
+import { isLoopbackIp } from '../transport/http-exposure.js';
 import { interimAllowed } from './interim-roles.js';
 import type { AuthMode } from './mode.js';
 import {
@@ -20,9 +21,12 @@ import { registerAuthRoutes } from './routes.js';
  * Story 27.2 — auth mode (ADR-P4, spec §1, §5, §10, §11). Registered by
  * buildApp ONLY when auth is on: in local mode none of this runs.
  *
- * One onRequest hook, in order:
- *   1. public routes (health, session, login, setup, /mcp, SPA files) pass;
- *   2. no users yet → 503 setup-required (except setup, session, health, SPA);
+ * One onRequest hook, in order. Every decision uses the MATCHED ROUTE PATTERN
+ * (`request.routeOptions.url`), not the raw URL: the router decodes
+ * percent-encoding, so `/%61pi/users` reaches `/api/users` (27.2 review).
+ *   1. /mcp keeps its own token check; on a network bind without an MCP token,
+ *      only this machine may use it;
+ *   2. no active owner yet → 503 setup-required (except setup, session, health, SPA);
  *   3. the session cookie → request.authUser (expired, deleted or disabled → none);
  *   4. no user → 401; must change password → 403 (except session/password/logout);
  *   5. the interim role rule (27.3 replaces it) → 403;
@@ -66,6 +70,12 @@ export interface AuthRuntime {
   ownerCommitEmail?: string;
   /** Milliseconds clock, for throttling (tests inject a fake). */
   nowMs: () => number;
+  /**
+   * True when /mcp has no token and the server is reachable from the network:
+   * then only loopback clients may use /mcp (its own fallback check reads the
+   * client-controlled Host header). Default: never.
+   */
+  mcpLoopbackOnly: () => boolean;
   loginLimiter: SlidingWindow;
   setupLimiter: SlidingWindow;
 }
@@ -77,11 +87,13 @@ export function createAuthRuntime(args: {
   setupCode: () => string | null;
   ownerCommitEmail?: string;
   nowMs?: () => number;
+  mcpLoopbackOnly?: () => boolean;
 }): AuthRuntime {
   const nowMs = args.nowMs ?? (() => args.store.now().getTime());
   return {
     ...args,
     nowMs,
+    mcpLoopbackOnly: args.mcpLoopbackOnly ?? (() => false),
     loginLimiter: new SlidingWindow(LOGIN_ATTEMPTS_PER_IP, LOGIN_IP_WINDOW_MS, nowMs),
     setupLimiter: new SlidingWindow(SETUP_ATTEMPTS_PER_IP, SETUP_WINDOW_MS, nowMs),
   };
@@ -92,12 +104,28 @@ const PUBLIC_EXACT = new Set(['GET /api/health', 'HEAD /api/health', 'GET /api/a
 /** Still reachable while no owner exists. */
 const SETUP_PHASE = new Set(['GET /api/health', 'HEAD /api/health', 'GET /api/auth/session', 'GET /api/auth/setup', 'POST /api/auth/setup']);
 /** Reachable while the user must change their password. */
-const MUST_CHANGE_OK = new Set(['GET /api/auth/session', 'POST /api/auth/password', 'POST /api/auth/logout']);
+const MUST_CHANGE_OK = new Set(['GET /api/auth/session', 'POST /api/auth/password', 'POST /api/auth/logout', 'POST /api/auth/logout_all']);
 
-const pathOf = (url: string): string => url.split('?')[0] ?? url;
 const isRead = (m: string): boolean => m === 'GET' || m === 'HEAD';
+
+/**
+ * The path the hook decides on: the matched route pattern when a route matched
+ * (the router has already decoded the URL), else the decoded, slash-collapsed
+ * request path. A path that can't be decoded is treated as an API path (gated).
+ */
+export function decisionPath(request: FastifyRequest): string {
+  const pattern = request.routeOptions?.url;
+  if (typeof pattern === 'string' && pattern !== '') return pattern;
+  const raw = (request.url.split('?')[0] ?? request.url).replace(/\/{2,}/g, '/');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return '/api/<undecodable>';
+  }
+}
+
 /** SPA static files and client routes: anything that isn't the API or MCP. */
-const isSpaPath = (method: string, path: string): boolean => isRead(method) && !path.startsWith('/api/') && path !== '/api' && path !== MCP_HTTP_PATH;
+const isSpaPath = (method: string, path: string): boolean => isRead(method) && path !== '/api' && !path.startsWith('/api/') && path !== MCP_HTTP_PATH;
 
 export function authProblem(request: FastifyRequest, kind: 'unauthenticated' | 'forbidden' | 'csrf' | 'password_change_required' | 'setup_required' | 'rate_limited' | 'last_owner', detail: string): ProblemDetails {
   const map = {
@@ -194,15 +222,21 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
 
   app.addHook('onRequest', async (request, reply) => {
     const method = request.method;
-    const path = pathOf(request.url);
+    const path = decisionPath(request);
     const key = `${method} ${path}`;
 
     // 1. /mcp keeps its own bearer-token check (Story 11.4; personal tokens in 27.4).
-    if (path === MCP_HTTP_PATH) return;
+    if (path === MCP_HTTP_PATH) {
+      if (rt.mcpLoopbackOnly() && !isLoopbackIp(request.ip)) {
+        sendProblem(reply, authProblem(request, 'forbidden', 'MCP over HTTP has no token: only this machine may use it. Set MCP_HTTP_TOKEN or generate a token on the Settings screen.'));
+        return reply;
+      }
+      return;
+    }
     const spa = isSpaPath(method, path);
 
-    // 2. No owner yet: only setup is possible.
-    if (rt.store.countUsers() === 0 && !spa && !SETUP_PHASE.has(key)) {
+    // 2. No active owner yet: only setup is possible.
+    if (rt.store.countActiveOwners() === 0 && !spa && !SETUP_PHASE.has(key)) {
       sendProblem(reply, authProblem(request, 'setup_required', 'Auth mode is on and no owner exists yet: open /setup and enter the code printed when the server started.'));
       return reply;
     }

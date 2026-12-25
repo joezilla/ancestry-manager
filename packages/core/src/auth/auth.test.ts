@@ -12,6 +12,7 @@ import {
   hashPassword,
   needsRehash,
   PasswordPolicyError,
+  TEMP_PASSWORD_ALPHABET,
   verifyDummy,
   verifyPassword,
 } from './index.js';
@@ -64,6 +65,13 @@ describe('passwords', () => {
     expect(Date.now() - t).toBeGreaterThanOrEqual(1);
   });
 
+  it('temporary passwords use all 57 characters of the alphabet', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 400; i++) for (const c of generateTemporaryPassword()) seen.add(c);
+    expect(seen.size).toBe(TEMP_PASSWORD_ALPHABET.length);
+    expect(TEMP_PASSWORD_ALPHABET.length).toBe(57);
+  });
+
   it('temporary passwords are 16 characters from the unambiguous alphabet and pass the policy', () => {
     const seen = new Set<string>();
     for (let i = 0; i < 50; i++) {
@@ -89,9 +97,9 @@ describe('AuthStore', () => {
     store.createUser({ username, display_name: username, role, password_hash: 'h' });
 
   it('migrates to the current version and is idempotent', () => {
-    expect(store.schemaVersion()).toBe(1);
+    expect(store.schemaVersion()).toBe(2);
     const tables = store.db.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'schema_meta']));
+    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'tokens', 'share_links', 'audit_log', 'login_failures', 'schema_meta']));
   });
 
   it('creates users with lowercase usernames, default commit email, unique names', () => {
@@ -129,16 +137,40 @@ describe('AuthStore', () => {
     expect(store.getUser(o.id)).toBeUndefined();
   });
 
-  it('login failures lock after the limit; success and unlock reset', () => {
+  it('login failures lock the user from ONE address after the limit; other addresses are unaffected', () => {
     const u = mk('carol');
-    for (let i = 0; i < 4; i++) expect(store.recordLoginFailure(u.id, 5, 15 * 60_000)).toBe(false);
-    expect(store.recordLoginFailure(u.id, 5, 15 * 60_000)).toBe(true);
-    expect(store.isLocked(store.getUser(u.id)!)).toBe(true);
-    clock = new Date(clock.getTime() + 15 * 60_000 + 1);
-    expect(store.isLocked(store.getUser(u.id)!)).toBe(false);
-    store.recordLoginFailure(u.id, 5, 1000);
+    const W = 15 * 60_000;
+    for (let i = 0; i < 4; i++) expect(store.recordLoginFailure(u.id, '203.0.113.9', 5, W, W)).toBe(false);
+    expect(store.recordLoginFailure(u.id, '203.0.113.9', 5, W, W)).toBe(true);
+    expect(store.isLockedFor(u.id, '203.0.113.9')).toBe(true);
+    expect(store.isLockedFor(u.id, '198.51.100.1')).toBe(false);
+    expect(store.isLockedAnywhere(u.id)).toBe(true);
+    expect(store.publicUser(store.getUser(u.id)!).locked).toBe(true);
+    clock = new Date(clock.getTime() + W + 1);
+    expect(store.isLockedFor(u.id, '203.0.113.9')).toBe(false);
+    store.recordLoginFailure(u.id, '203.0.113.9', 5, W, W);
     store.unlock(u.id);
-    expect(store.getUser(u.id)!.failed_logins).toBe(0);
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM login_failures').get()).toEqual({ n: 0 });
+  });
+
+  it('failures older than the window no longer count', () => {
+    const u = mk('cleo');
+    const W = 15 * 60_000;
+    for (let i = 0; i < 4; i++) store.recordLoginFailure(u.id, 'a', 5, W, W);
+    clock = new Date(clock.getTime() + W + 1);
+    expect(store.recordLoginFailure(u.id, 'a', 5, W, W)).toBe(false); // count restarts at 1
+    store.recordLoginSuccess(u.id, 'a');
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM login_failures').get()).toEqual({ n: 0 });
+    store.recordLoginFailure(u.id, 'b', 5, W, W);
+    clock = new Date(clock.getTime() + W + 1);
+    expect(store.pruneLoginFailures(W)).toBe(1);
+  });
+
+  it('createFirstOwner works while there is no ACTIVE owner, even if other users exist', () => {
+    mk('early-editor', 'editor');
+    expect(store.countActiveOwners()).toBe(0);
+    expect(store.createFirstOwner({ username: 'boss', display_name: 'B', password_hash: 'h' }).role).toBe('owner');
+    expect(store.countActiveOwners()).toBe(1);
   });
 
   it('sessions: create, touch, delete, delete-all-but-one, prune; cascade on user delete', () => {
@@ -176,6 +208,28 @@ describe('auth.db on disk', () => {
     await initializeDataRepo(repo);
   });
   afterEach(async () => rm(repo, { recursive: true, force: true }));
+
+  it('refuses a newer schema version; two opens of a new file both succeed', async () => {
+    const a = AuthStore.open(repo);
+    const b = AuthStore.open(repo); // second process-style open: migrations already applied
+    expect(b.schemaVersion()).toBe(2);
+    a.db.prepare("UPDATE schema_meta SET value = '99' WHERE key = 'version'").run();
+    a.close();
+    b.close();
+    expect(() => AuthStore.open(repo)).toThrow(/newer than this app understands/);
+  });
+
+  it('the -wal and -shm files are 0600 too', async () => {
+    const s = AuthStore.open(repo);
+    s.createUser({ username: 'gwen', display_name: 'G', role: 'owner', password_hash: 'h' });
+    s.close();
+    const s2 = AuthStore.open(repo); // chmod happens on open
+    for (const ext of ['-wal', '-shm']) {
+      const st = await stat(authDatabasePath(repo) + ext).catch(() => null);
+      if (st) expect(st.mode & 0o777, ext).toBe(0o600);
+    }
+    s2.close();
+  });
 
   it('is created 0600 in the state dir, ignored by git, and reopens with its data', async () => {
     const s = AuthStore.open(repo);

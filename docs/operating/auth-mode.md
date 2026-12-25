@@ -28,7 +28,7 @@ Auth setup: open /setup and enter code XXXX-XXXX (valid until an owner exists)
 
 Until an owner exists, every API call except setup answers `503 setup-required`. The code lives only in memory: restarting makes a new one, and it stops working once an owner exists.
 
-On a server without a browser, create the owner from the shell instead (this works while the server is running):
+Setup stays open until an **owner** exists (a user with another role doesn't close it). On a server without a browser, create the owner from the shell instead (this works while the server is running); `auth:add-user` refuses another role until an owner exists:
 
 ```sh
 pnpm auth:add-user --repo ~/src/my-tree-data --username joe --role owner
@@ -39,7 +39,7 @@ pnpm auth:add-user --repo ~/src/my-tree-data --username joe --role owner
 - `POST /api/auth/login {"username","password"}` sets an `amt_session` cookie (HttpOnly, SameSite=Lax; Secure on https) and returns a `csrf_token`.
 - Every request that changes something must send that token as `X-CSRF-Token` **and** come from the same origin (an `Origin` header equal to the app's address, or `Sec-Fetch-Site: same-origin`).
 - A login lasts 7 days without use and 30 days at most (`ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS`).
-- Five wrong passwords lock an account for 15 minutes. One address may try 20 logins per 15 minutes.
+- Five wrong passwords from one address lock that account **for that address** for 15 minutes; the person can still log in from elsewhere, and a stranger can't lock you out. One address may try 20 logins per 15 minutes. Wrong current passwords when changing a password count the same way.
 - New users and password resets get a 16-character temporary password, which must be changed at the first login.
 
 The owner manages users with `GET|POST /api/users`, `PATCH|DELETE /api/users/:id`, `POST /api/users/:id/reset_password` and `POST /api/users/:id/unlock`. The activity log is at `GET /api/audit`. There must always be at least one active owner.
@@ -63,6 +63,7 @@ ANCESTRY_PUBLIC_ORIGIN=https://tree.example.com
 - `X-Forwarded-For` and `X-Forwarded-Proto` are trusted only from those addresses.
 - A proxy setting without auth mode is refused at startup, because behind a proxy every request looks local.
 - In auth mode everyone logs in, including from the machine itself.
+- With `ANCESTRY_PUBLIC_ORIGIN` set, open the app at that address: requests that change something from any other address (such as `http://127.0.0.1:3000`) are refused as cross-site.
 - If the app is reachable on the network without https, the server warns at startup: passwords would cross the network unencrypted.
 
 ## Where the data lives
@@ -71,4 +72,4 @@ Users, logins and the activity log are in `<data repo>/.ancestry-manager-state/a
 
 ## MCP
 
-`/mcp` keeps its token from Story 11.4 (`MCP_HTTP_TOKEN` or the Settings screen) in both modes for now. Personal tokens per user arrive with Story 27.4.
+`/mcp` keeps its token from Story 11.4 (`MCP_HTTP_TOKEN` or the Settings screen) in both modes for now. If the server is reachable from the network and no MCP token is set, only this machine may use `/mcp`. Personal tokens per user arrive with Story 27.4.

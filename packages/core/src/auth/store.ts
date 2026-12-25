@@ -162,6 +162,17 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_at ON audit_log(at);
   `,
+  /* 2 (27.2 review) — failed logins per user AND client address, so a stranger
+     can only lock themselves out (owner's decision, 2026-12-25). */ `
+  CREATE TABLE login_failures (
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    addr           TEXT NOT NULL,
+    failures       INTEGER NOT NULL DEFAULT 0,
+    last_failed_at TEXT NOT NULL,
+    locked_until   TEXT,
+    PRIMARY KEY (user_id, addr)
+  );
+  `,
 ];
 
 export interface AuthStoreOptions {
@@ -209,6 +220,11 @@ export class AuthStore {
     db.pragma('busy_timeout = 5000');
     const store = new AuthStore(db, opts.now ?? (() => new Date()));
     store.migrate();
+    // SQLite creates the -wal and -shm files with the umask default; they hold
+    // recent pages (hashes, CSRF tokens), so restrict them like the database.
+    for (const extra of [`${file}-wal`, `${file}-shm`]) {
+      if (existsSync(extra) && (statSync(extra).mode & 0o077) !== 0) chmodSync(extra, 0o600);
+    }
     return store;
   }
 
@@ -232,18 +248,32 @@ export class AuthStore {
     return this.clock().toISOString();
   }
 
+  /**
+   * Apply pending migrations. Each runs in an IMMEDIATE transaction that re-reads
+   * the version first, so the server and an `auth:*` command opening a new
+   * auth.db at the same moment don't both apply it. A version newer than this
+   * code knows is refused (a downgrade would run against an unknown schema).
+   */
   private migrate(): void {
     this.db.exec('CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-    const row = this.db.prepare<[], { value: string }>("SELECT value FROM schema_meta WHERE key = 'version'").get();
-    let version = row ? Number(row.value) : 0;
-    while (version < MIGRATIONS.length) {
-      const sql = MIGRATIONS[version]!;
-      const next = version + 1;
-      this.db.transaction(() => {
-        this.db.exec(sql);
-        this.db.prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(next));
-      })();
-      version = next;
+    const readVersion = (): number => {
+      const row = this.db.prepare<[], { value: string }>("SELECT value FROM schema_meta WHERE key = 'version'").get();
+      return row ? Number(row.value) : 0;
+    };
+    const check = (v: number): void => {
+      if (v > MIGRATIONS.length) throw new Error(`auth.db has schema version ${v}, newer than this app understands (${MIGRATIONS.length}); upgrade the app`);
+    };
+    check(readVersion());
+    for (;;) {
+      const done = this.db.transaction((): boolean => {
+        const version = readVersion();
+        check(version);
+        if (version >= MIGRATIONS.length) return true;
+        this.db.exec(MIGRATIONS[version]!);
+        this.db.prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(version + 1));
+        return false;
+      }).immediate();
+      if (done) break;
     }
   }
 
@@ -254,7 +284,7 @@ export class AuthStore {
 
   /* ---------------- users ---------------- */
 
-  static toPublic(u: UserRow, now: Date): PublicUser {
+  static toPublic(u: UserRow, now: Date, lockedAnywhere = false): PublicUser {
     return {
       id: u.id,
       username: u.username,
@@ -264,18 +294,23 @@ export class AuthStore {
       role: u.role,
       status: u.status,
       must_change_password: u.must_change_password === 1,
-      locked: u.locked_until !== null && u.locked_until > now.toISOString(),
+      locked: lockedAnywhere || (u.locked_until !== null && u.locked_until > now.toISOString()),
       last_login_at: u.last_login_at,
       created_at: u.created_at,
       updated_at: u.updated_at,
     };
   }
   publicUser(u: UserRow): PublicUser {
-    return AuthStore.toPublic(u, this.clock());
+    return AuthStore.toPublic(u, this.clock(), this.isLockedAnywhere(u.id));
   }
 
   countUsers(): number {
     return this.db.prepare<[], { n: number }>('SELECT COUNT(*) AS n FROM users').get()!.n;
+  }
+
+  /** Active owners; setup is open while this is 0. */
+  countActiveOwners(): number {
+    return this.activeOwnerCount();
   }
 
   private activeOwnerCount(): number {
@@ -308,10 +343,10 @@ export class AuthStore {
     return this.getUser(id)!;
   }
 
-  /** Create the first owner, only while there are no users at all (atomic: two racing setups → one owner). */
+  /** Create the first owner, only while no active owner exists (atomic: two racing setups → one owner). */
   createFirstOwner(u: Omit<NewUser, 'role'>): UserRow {
     return this.db.transaction(() => {
-      if (this.countUsers() !== 0) throw new AuthStoreError('setup is already done', 'not_empty');
+      if (this.activeOwnerCount() !== 0) throw new AuthStoreError('setup is already done', 'not_empty');
       return this.createUser({ ...u, role: 'owner' });
     }).immediate();
   }
@@ -367,34 +402,63 @@ export class AuthStore {
       .prepare('UPDATE users SET password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = NULL, updated_at = ? WHERE id = ?')
       .run(passwordHash, mustChange ? 1 : 0, this.iso(), id);
     if (r.changes === 0) throw new AuthStoreError('no such user', 'not_found');
+    this.db.prepare('DELETE FROM login_failures WHERE user_id = ?').run(id);
   }
 
-  /** Count a failed login; lock when the count reaches `limit`. Returns true when this failure locked the account. */
-  recordLoginFailure(id: string, limit: number, lockMs: number): boolean {
+  /**
+   * Count a failed login for this user FROM this client address (27.2 review:
+   * per user + address, so a stranger can only lock themselves out). Failures
+   * older than `windowMs` no longer count. At `limit` the pair is locked for
+   * `lockMs`. Returns true when this failure locked it.
+   */
+  recordLoginFailure(id: string, addr: string, limit: number, lockMs: number, windowMs: number): boolean {
     return this.db.transaction(() => {
-      const u = this.getUser(id);
-      if (!u) return false;
-      const failures = u.failed_logins + 1;
-      if (failures >= limit) {
-        this.db.prepare('UPDATE users SET failed_logins = 0, locked_until = ? WHERE id = ?').run(new Date(this.clock().getTime() + lockMs).toISOString(), id);
-        return true;
-      }
-      this.db.prepare('UPDATE users SET failed_logins = ? WHERE id = ?').run(failures, id);
-      return false;
+      if (!this.getUser(id)) return false;
+      const now = this.clock().getTime();
+      const row = this.db.prepare<[string, string], { failures: number; last_failed_at: string }>('SELECT failures, last_failed_at FROM login_failures WHERE user_id = ? AND addr = ?').get(id, addr);
+      const recent = row && Date.parse(row.last_failed_at) > now - windowMs ? row.failures : 0;
+      const failures = recent + 1;
+      const locked = failures >= limit;
+      this.db
+        .prepare(
+          `INSERT INTO login_failures (user_id, addr, failures, last_failed_at, locked_until) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, addr) DO UPDATE SET failures = excluded.failures, last_failed_at = excluded.last_failed_at, locked_until = excluded.locked_until`,
+        )
+        .run(id, addr, locked ? 0 : failures, new Date(now).toISOString(), locked ? new Date(now + lockMs).toISOString() : null);
+      return locked;
     })();
   }
 
-  isLocked(u: UserRow): boolean {
-    return u.locked_until !== null && u.locked_until > this.iso();
+  /** Is this user locked for logins from this address? */
+  isLockedFor(id: string, addr: string): boolean {
+    const row = this.db.prepare<[string, string], { locked_until: string | null }>('SELECT locked_until FROM login_failures WHERE user_id = ? AND addr = ?').get(id, addr);
+    return row?.locked_until != null && row.locked_until > this.iso();
   }
 
-  recordLoginSuccess(id: string): void {
+  /** Locked from at least one address (shown to the owner and in auth:list-users). */
+  isLockedAnywhere(id: string): boolean {
+    const row = this.db.prepare<[string, string], { n: number }>('SELECT COUNT(*) AS n FROM login_failures WHERE user_id = ? AND locked_until > ?').get(id, this.iso());
+    return (row?.n ?? 0) > 0;
+  }
+
+  recordLoginSuccess(id: string, addr: string): void {
+    this.db.prepare('DELETE FROM login_failures WHERE user_id = ? AND addr = ?').run(id, addr);
     this.db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ? WHERE id = ?').run(this.iso(), id);
   }
 
+  /** Clear every lock and failure count for the user (owner unlock, CLI). */
   unlock(id: string): void {
     const r = this.db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(id);
     if (r.changes === 0) throw new AuthStoreError('no such user', 'not_found');
+    this.db.prepare('DELETE FROM login_failures WHERE user_id = ?').run(id);
+  }
+
+  /** Drop failure rows that no longer count and aren't locked. */
+  pruneLoginFailures(windowMs: number): number {
+    const now = this.clock().getTime();
+    return this.db
+      .prepare('DELETE FROM login_failures WHERE (locked_until IS NULL OR locked_until <= ?) AND last_failed_at <= ?')
+      .run(new Date(now).toISOString(), new Date(now - windowMs).toISOString()).changes;
   }
 
   /* ---------------- sessions ---------------- */

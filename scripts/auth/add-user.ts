@@ -12,6 +12,7 @@ export async function main(argv: readonly string[], opts: { readPassword?: Passw
     if (!values.role || !ROLES.includes(values.role as Role)) throw new UsageError('--role must be owner, editor or viewer');
     const store = await openAuthStore(values.repo);
     try {
+      if (values.role !== 'owner' && store.countActiveOwners() === 0) throw new UsageError('there is no owner yet: create an owner first (--role owner)');
       if (store.getUserByUsername(values.username)) throw new UsageError(`user "${values.username.toLowerCase()}" already exists (use auth:set-password to reset a password)`);
       const pw = await readNewPassword(opts.readPassword ?? readPassword);
       checkPasswordPolicy(pw, values.username);

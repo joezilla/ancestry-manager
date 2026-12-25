@@ -119,6 +119,10 @@ async function main(): Promise<void> {
         mode: authMode,
         logger: ctx.logger,
         ...(ctx.identity?.email ? { ownerCommitEmail: ctx.identity.email } : {}),
+        // Story 11.4 refused a network bind without an MCP token; in auth mode the
+        // app is gated by login instead, so /mcp without a token is limited to
+        // this machine (its fallback check trusts the client's Host header).
+        mcpLoopbackOnly: () => exposure.networkExposed && exposure.token === null && !mcpSettings.hasToken,
       });
       if (exposure.networkExposed && !authMode.publicOrigin?.startsWith('https:')) {
         ctx.logger.warn(

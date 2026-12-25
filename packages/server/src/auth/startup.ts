@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { AuthStore } from '@ancestry-manager/core';
+import { AuthStore, warmDummyHash } from '@ancestry-manager/core';
+import { LOGIN_FAILURE_WINDOW_MS } from './throttle.js';
 import { createAuthRuntime, type AuthLogger, type AuthRuntime } from './plugin.js';
 import type { AuthMode } from './mode.js';
 
@@ -31,26 +32,31 @@ export function startAuth(args: {
   mode: AuthMode;
   logger: AuthLogger;
   ownerCommitEmail?: string;
+  /** See AuthRuntime.mcpLoopbackOnly. */
+  mcpLoopbackOnly?: () => boolean;
   /** Where the setup code line goes (default process.stderr). */
   print?: (line: string) => void;
 }): AuthStartup {
   const store = AuthStore.open(args.dataRepoRoot);
   store.pruneExpiredSessions();
   store.pruneAudit();
-  let code: string | null = store.countUsers() === 0 ? generateSetupCode() : null;
+  store.pruneLoginFailures(LOGIN_FAILURE_WINDOW_MS);
+  void warmDummyHash();
+  let code: string | null = store.countActiveOwners() === 0 ? generateSetupCode() : null;
   const runtime = createAuthRuntime({
     store,
     mode: args.mode,
     logger: args.logger,
     setupCode: () => {
-      if (code !== null && store.countUsers() > 0) code = null;
+      if (code !== null && store.countActiveOwners() > 0) code = null;
       return code;
     },
     ...(args.ownerCommitEmail ? { ownerCommitEmail: args.ownerCommitEmail } : {}),
+    ...(args.mcpLoopbackOnly ? { mcpLoopbackOnly: args.mcpLoopbackOnly } : {}),
   });
   const users = store.countUsers();
   args.logger.info(
-    { auth: 'on', users, setup_required: users === 0, trust_proxy: args.mode.trustProxy, public_origin: args.mode.publicOrigin },
+    { auth: 'on', users, setup_required: code !== null, trust_proxy: args.mode.trustProxy, public_origin: args.mode.publicOrigin },
     'auth mode',
   );
   args.logger.warn({}, 'auth mode: the web app login screens arrive with Story 27.7; until then use the API and the auth:* commands');
@@ -60,6 +66,8 @@ export function startAuth(args: {
   const timer = setInterval(() => {
     try {
       store.pruneExpiredSessions();
+      store.pruneAudit();
+      store.pruneLoginFailures(LOGIN_FAILURE_WINDOW_MS);
     } catch {
       // best effort
     }

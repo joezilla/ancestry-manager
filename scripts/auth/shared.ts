@@ -57,14 +57,18 @@ export const readPassword: PasswordReader = async (prompt) => {
           resolve(pw);
           return;
         }
-        if (c === '\u0003') {
+        if (c === '\u0003' || c === '\u0004') {
+          // Ctrl-C / Ctrl-D: stop reading so the process can exit.
           stdin.setRawMode(false);
+          stdin.pause();
           stdin.off('data', onData);
+          process.stderr.write('\n');
           reject(new UsageError('cancelled'));
           return;
         }
+        if (c === '\u001b') break; // an escape sequence (arrow keys): ignore the rest of this chunk
         if (c === '\u007f' || c === '\b') pw = pw.slice(0, -1);
-        else pw += c;
+        else if (c >= ' ') pw += c; // other control characters are never part of a password
       }
     };
     stdin.on('data', onData);

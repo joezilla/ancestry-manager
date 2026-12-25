@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AuthStoreError,
   checkPasswordPolicy,
+  normalizePassword,
   generateTemporaryPassword,
   hashPassword,
   needsRehash,
@@ -16,7 +17,7 @@ import {
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { audit, authProblem, clearSessionCookie, safeEqual, startSession, type AuthRuntime } from './plugin.js';
-import { LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
+import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS } from './throttle.js';
 
 /**
  * Story 27.2 — auth routes (spec §12). Registered only in auth mode, behind the
@@ -70,15 +71,36 @@ function rateLimited(request: FastifyRequest, reply: FastifyReply, retryAfter: n
   return reply;
 }
 
+/**
+ * Run password checks for one username one at a time (27.2 review): otherwise
+ * N parallel guesses all pass the lock check before the first failure is
+ * recorded, and the lock allows N guesses instead of 5.
+ */
+class PerKeyQueue {
+  private readonly tails = new Map<string, Promise<unknown>>();
+  run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.tails.get(key) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const tail = next.catch(() => undefined);
+    this.tails.set(key, tail);
+    void tail.then(() => {
+      if (this.tails.get(key) === tail) this.tails.delete(key);
+    });
+    return next;
+  }
+}
+
 export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void {
   const { store } = rt;
   const pub = (id: string) => store.publicUser(store.getUser(id)!);
+  const perUser = new PerKeyQueue();
+  const setupRequired = (): boolean => store.countActiveOwners() === 0;
 
   app.get('/api/auth/session', async (request) => {
     const u = request.authUser;
     return {
       mode: 'auth',
-      setup_required: store.countUsers() === 0,
+      setup_required: setupRequired(),
       ...(u
         ? {
             user: { id: u.id, username: u.username, display_name: u.displayName, role: u.role, must_change_password: u.mustChangePassword },
@@ -89,7 +111,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
   });
 
   app.post('/api/auth/login', async (request, reply) => {
-    const wait = rt.loginLimiter.hit(request.ip ?? 'unknown');
+    const addr = clientKey(request.ip);
+    const wait = rt.loginLimiter.hit(addr);
     if (wait > 0) return rateLimited(request, reply, wait);
     const b = readBody(request, ['username', 'password'], ['username', 'password']);
     if (typeof b === 'string') return bad(request, reply, b);
@@ -101,19 +124,26 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       sendProblem(reply, authProblem(request, 'unauthenticated', LOGIN_FAILED));
       return reply;
     };
-    const user = store.getUserByUsername(username);
-    if (!user || user.status !== 'active' || store.isLocked(user)) {
-      await verifyDummy(password);
-      audit(rt, request, 'login.failed', { target: user?.id ?? null, detail: { reason: !user ? 'unknown' : user.status !== 'active' ? 'disabled' : 'locked' } });
-      return fail();
-    }
-    if (!(await verifyPassword(user.password_hash, password))) {
-      const locked = store.recordLoginFailure(user.id, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS);
-      audit(rt, request, 'login.failed', { target: user.id, detail: { reason: 'password' } });
-      if (locked) audit(rt, request, 'login.locked', { target: user.id });
-      return fail();
-    }
-    store.recordLoginSuccess(user.id);
+    // Checks for one username run one at a time, so the lock is honoured.
+    const verdict = await perUser.run(username.toLowerCase(), async (): Promise<string | null> => {
+      const user = store.getUserByUsername(username);
+      // A lock applies to this user FROM THIS ADDRESS only (owner's decision).
+      if (!user || user.status !== 'active' || store.isLockedFor(user.id, addr)) {
+        await verifyDummy(password);
+        audit(rt, request, 'login.failed', { target: user?.id ?? null, detail: { reason: !user ? 'unknown' : user.status !== 'active' ? 'disabled' : 'locked' } });
+        return null;
+      }
+      if (!(await verifyPassword(user.password_hash, password))) {
+        const locked = store.recordLoginFailure(user.id, addr, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS, LOGIN_FAILURE_WINDOW_MS);
+        audit(rt, request, 'login.failed', { target: user.id, detail: { reason: 'password' } });
+        if (locked) audit(rt, request, 'login.locked', { target: user.id });
+        return null;
+      }
+      store.recordLoginSuccess(user.id, addr);
+      return user.id;
+    });
+    if (verdict === null) return fail();
+    const user = store.getUser(verdict)!;
     if (needsRehash(user.password_hash)) store.setPassword(user.id, await hashPassword(password), user.must_change_password === 1);
     if (request.authSession) store.deleteSession(request.authSession.idSha256);
     const { csrfToken } = startSession(rt, request, reply, user.id);
@@ -145,13 +175,27 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     const next = str(b, 'new_password', 1024);
     if (current instanceof Error || next instanceof Error || current === undefined || next === undefined) return bad(request, reply, 'passwords must be text');
     const row = store.getUser(u.id)!;
-    if (!(await verifyPassword(row.password_hash, current))) return bad(request, reply, 'the current password is wrong');
+    // Wrong current-password guesses count like failed logins (27.2 review):
+    // per address limit, and 5 failures lock this user from this address.
+    const addr = clientKey(request.ip);
+    const wait = rt.loginLimiter.hit(addr);
+    if (wait > 0) return rateLimited(request, reply, wait);
+    const ok = await perUser.run(row.username, async () => {
+      if (store.isLockedFor(u.id, addr)) return 'locked' as const;
+      if (await verifyPassword(row.password_hash, current)) return 'ok' as const;
+      const locked = store.recordLoginFailure(u.id, addr, LOGIN_FAILURES_PER_USER, LOGIN_LOCK_MS, LOGIN_FAILURE_WINDOW_MS);
+      audit(rt, request, 'password.change_failed', { actor: u.id, target: u.id });
+      if (locked) audit(rt, request, 'login.locked', { target: u.id });
+      return 'wrong' as const;
+    });
+    if (ok === 'locked') return rateLimited(request, reply, Math.ceil(LOGIN_LOCK_MS / 1000));
+    if (ok === 'wrong') return bad(request, reply, 'the current password is wrong');
     try {
       checkPasswordPolicy(next, row.username);
     } catch (err) {
       return storeError(request, reply, err);
     }
-    if (current === next) return bad(request, reply, 'the new password must differ from the current one');
+    if (normalizePassword(current) === normalizePassword(next)) return bad(request, reply, 'the new password must differ from the current one');
     store.setPassword(u.id, await hashPassword(next), false);
     store.deleteSessionsForUser(u.id);
     const { csrfToken } = startSession(rt, request, reply, u.id);
@@ -159,7 +203,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     return { user: pub(u.id), csrf_token: csrfToken };
   });
 
-  app.get('/api/auth/setup', async () => ({ setup_required: store.countUsers() === 0 }));
+  app.get('/api/auth/setup', async () => ({ setup_required: setupRequired() }));
 
   app.post('/api/auth/setup', async (request, reply) => {
     const wait = rt.setupLimiter.hit(request.ip ?? 'unknown');
@@ -172,7 +216,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     const password = str(b, 'password', 1024);
     for (const v of [code, username, displayName, password]) if (v instanceof Error) return bad(request, reply, v.message);
     const expected = rt.setupCode();
-    if (store.countUsers() !== 0 || expected === null) {
+    if (!setupRequired() || expected === null) {
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'setup is already done; log in instead', requestId: request.requestId }));
       return reply;
     }
@@ -293,7 +337,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       return reply;
     }
     const temporary = generateTemporaryPassword();
-    store.setPassword(id, await hashPassword(temporary), true);
+    try {
+      store.setPassword(id, await hashPassword(temporary), true);
+    } catch (err) {
+      return storeError(request, reply, err); // deleted meanwhile → 404
+    }
     store.deleteSessionsForUser(id);
     audit(rt, request, 'password.reset', { actor: request.authUser!.id, target: id });
     return { temporary_password: temporary };

@@ -1,6 +1,6 @@
 # Story 27.2: Users and login
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (Accepted, with the owner's correction of 2026-12-25) in architecture.md and docs/design/identity-access-spec.md §1, §2, §5, §9–§12. Follows 27.1 (done). -->
 
@@ -144,6 +144,38 @@ so that the app can be reached from the network without being open to everyone, 
 - [x] T11. Docs: README "Settings" table (`ANCESTRY_AUTH` etc. and the `auth:*` commands, marked "web login screens arrive with 27.7"); `docs/operating/` short note "Turning on auth mode" (first owner, recovery with `auth:set-password`, proxy settings).
 - [x] T12. Full gates (typecheck, lint, full suite), story file updates, commit on `dev`, and fast-forward `main` after review.
 
+### Review Findings
+
+*Code review 2026-12-25 (Blind Hunter, Edge Case Hunter, Acceptance Auditor) of commit 41948d5.*
+
+- [x] [Review][Decision] Account lockout can be used to lock out anyone, including the only owner — **owner chose: lock per username + client address** (a stranger only locks themselves out); becomes a patch below. Original: five wrong passwords from anyone lock an account for 15 minutes; one address can keep 4 accounts locked indefinitely; the owner then needs shell access (`auth:set-password`). Options: keep it (CLI recovery), lock per username + address, or replace the lock with a growing delay.
+- [x] [Review][Decision] `Secure` cookie only on https (narrows ADR-P4/AC 7 "or the bind isn't loopback") — **owner accepted the deviation as built (startup warning on a non-https network bind), 2026-12-25**; record in ADR-P4. Original: the owner signs off on the deviation, or the server refuses (rather than warns about) auth mode on a non-https network bind.
+- [x] [Review][Patch] Lockout per username + client address (from Decision 1): failures and locks keyed on (username, address /64 for IPv6); a locked pair doesn't block the same user from another address; owner unlock clears all pairs for the user [core/auth/store.ts; routes.ts login]
+- [x] [Review][Patch] Percent-encoded paths skip the login gate and the owner-only rule (`GET /%61pi/users` unauthenticated; editor `POST /api/%75sers {role:owner}`) — gate on the matched route pattern [packages/server/src/auth/plugin.ts:97; interim-roles.ts:13]
+- [x] [Review][Patch] `/mcp` open on a network bind in auth mode with no MCP token (Host header check only, client-controlled) — refuse non-loopback clients when no token is configured [packages/server/src/index.ts:115; plugin.ts:hook]
+- [x] [Review][Patch] Viewers refused read-only POST routes (search, query, get_entity, tree_neighborhood, backlinks, staged-write lists, quality scores) [packages/server/src/auth/interim-roles.ts:18]
+- [x] [Review][Patch] Setup closes without an owner when the CLI adds a non-owner first — key setup on "no active owner"; CLI refuses a non-owner first user [plugin.ts; startup.ts; core/auth/store.ts createFirstOwner; scripts/auth/add-user.ts]
+- [x] [Review][Patch] Concurrent logins get past the per-user lock — serialise login attempts per username [packages/server/src/auth/routes.ts:105]
+- [x] [Review][Patch] No limit on wrong `current_password` guesses in password change [routes.ts:140]
+- [x] [Review][Patch] Login failures never expire (old failures count toward a lock); AC 9 / spec §5 say 5 per 15 min — add `last_failed_at` (migration 2) and a 15-minute window [core/auth/store.ts:373]
+- [x] [Review][Patch] `auth.db-wal` / `auth.db-shm` not 0600 [core/auth/store.ts:open]
+- [x] [Review][Patch] Temporary-password alphabet has 57 characters; rejection bound assumes 56 (biased) [core/auth/passwords.ts:generateTemporaryPassword]
+- [x] [Review][Patch] Per-IP limiter keyed on the exact address (IPv6 rotation inside a /64) and its map can grow without bound [packages/server/src/auth/throttle.ts]
+- [x] [Review][Patch] Two processes migrating a new auth.db at once can crash; a newer schema version is opened silently [core/auth/store.ts:migrate]
+- [x] [Review][Patch] `logout_all` blocked while the user must change their password [plugin.ts MUST_CHANGE_OK]
+- [x] [Review][Patch] "New password must differ" compares un-normalised strings [routes.ts:154]
+- [x] [Review][Patch] Reset of a user deleted at the same moment answers 500 [routes.ts reset_password]
+- [x] [Review][Patch] Audit log pruned only at startup [packages/server/src/auth/startup.ts]
+- [x] [Review][Patch] CLI: Ctrl-C at the prompt leaves stdin flowing (hang); control characters become part of the password [scripts/auth/shared.ts:60]
+- [x] [Review][Patch] Dummy hash made lazily on first unknown-user login (cold-start timing tell) — make it at startup [core/auth/passwords.ts:verifyDummy]
+- [x] [Review][Patch] AC 2 route-list test isn't an exact comparison with today's list — compare with a committed fixture [packages/server/src/auth/auth.integration.test.ts]
+- [x] [Review][Patch] AC 12 secrets test never runs setup (setup code never sent or captured) [auth.integration.test.ts]
+- [x] [Review][Patch] Missing tests: owner-only routes as viewer, settings/perf in integration, GET setup, user.enabled, HEAD, setup-code limit, encoded paths, read-only POSTs as viewer [auth.integration.test.ts]
+- [x] [Review][Patch] Record gaps: spec §12 still says 503 for setup-after-setup (409 as built), §2 still names `server/src/auth/migrations/`, `LastOwnerError` → `AuthStoreError('last_owner')`, `[blob_store]` now accepts booleans, `importArchive` isolation is moot (import needs an empty target), public-origin installs must be opened at the public origin [docs/design/identity-access-spec.md; story Dev Agent Record; docs/operating/auth-mode.md]
+- [x] [Review][Defer] Deleting a user who created share links fails (FK without cascade) [core/auth/store.ts share_links] — deferred, share links arrive in 27.6
+- [x] [Review][Defer] Expected Origin derived from Host when no public origin is set (DNS rebinding can drive login/setup attempts and lockouts on loopback) [plugin.ts expectedOrigin] — deferred, low impact; revisit with 27.3/ADR-P5 hosting
+- [x] [Review][Defer] `.ancestry-manager.toml` read from the working directory; a missing or unreadable file silently means auth off [packages/server/src/index.ts] — deferred, pre-existing config-location pattern (blob store, git identity); prefer `ANCESTRY_AUTH` in the environment
+
 ## Dev Notes
 
 ### Guardrails
@@ -226,6 +258,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ### File List
 
+- *(review fixes)* `packages/server/src/auth/local-mode-routes.txt` (new: the local-mode route list taken before 27.2, byte-identical to the 27.1 inventory); `docs/operating/auth-mode.md`, `_bmad-output/planning-artifacts/architecture.md` (ADR-P4 review decisions), `_bmad-output/implementation-artifacts/deferred-work.md` (modified)
+
 - `packages/core/src/auth/{store,passwords,common-passwords,index}.ts`, `packages/core/src/auth/auth.test.ts` (new)
 - `packages/core/src/config/{toml-table,index}.ts` (new)
 - `packages/core/src/blobs/config.ts`, `packages/core/src/index.ts`, `packages/core/package.json` (modified)
@@ -240,3 +274,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
 - 2026-12-25: Implemented (dev-story). Status review.
+- 2026-12-25: Code review (3 layers): 2 decisions (owner: lock per user + address; Secure-on-https accepted), 22 patches applied, 3 deferred, 6 dismissed. Main fixes: the login gate and role rule now use the matched route pattern (percent-encoded paths bypassed both); `/mcp` without a token is loopback-only on a network bind in auth mode; read-only POSTs allowed for viewers; setup open while no active owner; per-user serialised login checks; per-address lock with a 15-minute failure window (auth.db migration 2); password-change guesses limited; WAL/SHM 0600; migration race and newer-schema refusal; unbiased temporary passwords; IPv6 /64 keys and a bounded limiter; dummy hash at startup; exact local-mode route fixture; setup-inclusive secrets test; 24 new tests. Recorded deviations: `[blob_store]` accepts `true`/`false`; `AuthStoreError('last_owner')` instead of `LastOwnerError`; the `importArchive` isolation case is moot (import needs an empty target); CLI audit rows go to auth.db only (the CLI has no Pino). Full suite 3,401 passed / 33 skipped. Status done.

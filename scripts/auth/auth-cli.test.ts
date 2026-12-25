@@ -55,19 +55,25 @@ describe('auth CLI', () => {
     await addUser(['--repo', repo, '--username', 'joe', '--role', 'owner'], pw('a fine pass phrase'));
     const s = AuthStore.open(repo);
     const u = s.getUserByUsername('joe')!;
-    s.recordLoginFailure(u.id, 1, 60_000);
+    s.recordLoginFailure(u.id, '203.0.113.9', 1, 60_000, 60_000);
     s.createSession({ id_sha256: 'x', user_id: u.id, csrf_token: 'c', expires_at: '2099-01-01T00:00:00.000Z' });
     s.close();
     await setPassword(['--repo', repo, '--username', 'JOE'], pw('a brand new phrase'));
     expect(process.exitCode ?? 0).toBe(0);
     const s2 = AuthStore.open(repo);
     const after = s2.getUserByUsername('joe')!;
-    expect(s2.isLocked(after)).toBe(false);
+    expect(s2.isLockedAnywhere(after.id)).toBe(false);
     expect(await verifyPassword(after.password_hash, 'a brand new phrase')).toBe(true);
     expect(s2.getSession('x')).toBeUndefined();
     s2.close();
     await setPassword(['--repo', repo, '--username', 'nobody'], pw('a brand new phrase'));
     expect(process.exitCode).toBe(1);
+  });
+
+  it('the first user must be an owner', async () => {
+    await addUser(['--repo', repo, '--username', 'ed', '--role', 'editor'], pw('a fine pass phrase'));
+    expect(process.exitCode).toBe(1);
+    expect(out.join('')).toContain('create an owner first');
   });
 
   it('usage errors: missing repo, not a data repo, password as an argument', async () => {

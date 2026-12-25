@@ -621,3 +621,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 26-7-one-time-migration-and-history-rewrite.md (2026-12-24)
 
 - **Stage A against MinIO/S3 in tests:** the stage tests use the local driver. The S3 driver passes the 26.2 conformance suite through the same BlobStore interface, and the real run checks every stored blob by sha256 (review P1). Add an S3-backed stage A test when the MinIO harness is used for more than the driver.
+
+## Deferred from: code review of 27-2-users-and-login (2026-12-25)
+
+- Deleting a user who created share links fails with a foreign-key error (share_links.created_by has no cascade). Handle in 27.6 (revoke or reassign links on delete). Reason: share links arrive in 27.6.
+- With no public origin configured, the expected Origin is derived from the Host header, so a DNS-rebinding page can drive login/setup attempts (and lockouts) against a loopback server. Low impact; revisit with 27.3 / ADR-P5 hosting.
+- `.ancestry-manager.toml` is read from the server's working directory, and a missing or unreadable file silently means auth off. Pre-existing pattern (blob store, git identity); prefer `ANCESTRY_AUTH` in the environment.

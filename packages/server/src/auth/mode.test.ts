@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AuthModeError, resolveAuthMode } from './mode.js';
 import { generateSetupCode } from './startup.js';
 import { interimAllowed } from './interim-roles.js';
-import { SlidingWindow } from './throttle.js';
+import { clientKey, SlidingWindow } from './throttle.js';
 
 /** Story 27.2 — auth mode rules (spec §1), setup code, interim roles, throttle. */
 
@@ -61,7 +61,12 @@ describe('interim roles (replaced by 27.3)', () => {
     ['viewer', 'GET', '/api/stats', true],
     ['viewer', 'HEAD', '/api/stats', true],
     ['viewer', 'GET', '/api/list_staged_writes', true],
-    ['viewer', 'POST', '/api/search', false],
+    ['viewer', 'POST', '/api/search', true],
+    ['viewer', 'POST', '/api/tree_neighborhood', true],
+    ['viewer', 'POST', '/api/get_entity', true],
+    ['viewer', 'POST', '/api/quality/scores', true],
+    ['viewer', 'POST', '/api/quality/todos', false],
+    ['editor', 'GET', '/api/settings', false],
     ['viewer', 'POST', '/api/create_person', false],
     ['viewer', 'POST', '/api/auth/password', true],
     ['viewer', 'POST', '/api/auth/logout_all', true],
@@ -80,6 +85,17 @@ describe('interim roles (replaced by 27.3)', () => {
   });
 });
 
+describe('clientKey', () => {
+  it('IPv4 as is, IPv4-mapped unwrapped, IPv6 by /64', () => {
+    expect(clientKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(clientKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(clientKey('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1:2::/64');
+    expect(clientKey('2001:db8:1:2:bbbb:cccc:dddd:eeee')).toBe('2001:db8:1:2::/64');
+    expect(clientKey('2001:db8::5')).toBe('2001:db8:0:0::/64');
+    expect(clientKey(undefined)).toBe('unknown');
+  });
+});
+
 describe('SlidingWindow', () => {
   it('allows `limit` hits per window, then reports the wait', () => {
     let t = 0;
@@ -89,5 +105,11 @@ describe('SlidingWindow', () => {
     expect(w.hit('b')).toBe(0);
     t = 1001;
     expect(w.hit('a')).toBe(0);
+  });
+
+  it('stays bounded when flooded with live keys', () => {
+    const w = new SlidingWindow(5, 60_000, () => 0);
+    for (let i = 0; i < 12_000; i++) w.hit(`k${i}`);
+    expect((w as unknown as { hits: Map<string, number[]> }).hits.size).toBeLessThanOrEqual(10_001);
   });
 });

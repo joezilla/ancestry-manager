@@ -60,25 +60,35 @@ export function needsRehash(phc: string): boolean {
 }
 
 let dummy: Promise<string> | null = null;
+
+/** Make the dummy hash now (call at startup), so the first unknown-user login isn't slower than later ones. */
+export function warmDummyHash(): Promise<string> {
+  dummy ??= hash('not-a-real-password-' + randomBytes(8).toString('hex'), ARGON2_PARAMS);
+  return dummy;
+}
+
 /**
  * Run one verify against a fixed dummy hash, so an unknown username takes
  * about as long as a wrong password (no account enumeration by timing).
  */
 export async function verifyDummy(password: string): Promise<false> {
-  dummy ??= hash('not-a-real-password-' + randomBytes(8).toString('hex'), ARGON2_PARAMS);
-  await verifyPassword(await dummy, password);
+  await verifyPassword(await warmDummyHash(), password);
   return false;
 }
 
-const TEMP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+/** Unambiguous characters (no I, O, l, 0, 1): 24 + 25 + 8 = 57. */
+export const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+const TEMP_BOUND = Math.floor(256 / TEMP_PASSWORD_ALPHABET.length) * TEMP_PASSWORD_ALPHABET.length; // 228
+
 /** A 16-character temporary password (owner reset, new users); the user must change it. */
 export function generateTemporaryPassword(): string {
-  const bytes = randomBytes(32);
   let out = '';
-  for (const b of bytes) {
-    if (b >= 224) continue; // 224 = 56 * 4: rejection sampling keeps every character equally likely
-    out += TEMP_ALPHABET[b % TEMP_ALPHABET.length];
-    if (out.length === 16) break;
+  while (out.length < 16) {
+    for (const b of randomBytes(32)) {
+      if (b >= TEMP_BOUND) continue; // rejection sampling: every character equally likely
+      out += TEMP_PASSWORD_ALPHABET[b % TEMP_PASSWORD_ALPHABET.length];
+      if (out.length === 16) break;
+    }
   }
-  return out.length === 16 ? out : generateTemporaryPassword();
+  return out;
 }

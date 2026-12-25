@@ -24,7 +24,7 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 
 ## 2. `auth.db` (27.2)
 
-Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL files in `server/src/auth/migrations/`, applied at startup inside a transaction, and the version is kept in `schema_meta`.
+Path: `<data repo>/.ancestry-manager-state/auth.db`, created with mode 0600, WAL mode, `foreign_keys = ON`. It is opened by `core/src/auth/store.ts` (`AuthStore`, in core so the `auth:*` CLI can use it; as built in 27.2) with its own `better-sqlite3` connection, never through `IndexDatabase`. Migrations are numbered SQL strings (`MIGRATIONS` in `core/src/auth/store.ts`, as built in 27.2), each applied in an IMMEDIATE transaction that re-reads the version (so two processes can open a new file at once); the version is kept in `schema_meta`, and a version newer than the code knows is refused. Migration 2 (27.2 review) adds `login_failures (user_id, addr, failures, last_failed_at, locked_until)`: failed logins are counted per user **and client address** (owner's decision, 2026-12-25). The `-wal`/`-shm` files are chmod 0600 on open too.
 
 ```sql
 CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -369,6 +369,8 @@ Multipart uploads send the header like any other request. The SPA reads the toke
 - A locked user gets the same "username or password is wrong" message (no account enumeration). Unknown usernames still run one argon2 verify against a dummy hash, so timing doesn't reveal which names exist.
 - An owner unlocks a user via `POST /api/users/:id/unlock`.
 
+*As built in 27.2 (after review):* failures and locks are per **user + client address** (IPv6 counted per /64), in `login_failures`; failures older than 15 minutes don't count; a stranger can therefore only lock that account for their own address. Login checks for one username run one at a time, so parallel guesses can't get past the lock. Wrong `current_password` guesses on `POST /api/auth/password` count the same way (per-address limit, lock after 5, then 429). The setup phase lasts while there is **no active owner** (not "no users"), and `auth:add-user` refuses a non-owner while no owner exists.
+
 ## 6. Personal tokens (27.4)
 
 **6.1 Format:** `amt_` + 43 base64url characters (32 random bytes). Shown once on creation. The hint is the last 4 characters. Example: `amt_EXAMPLEexampleEXAMPLEexampleEXAMPLEexa`.
@@ -542,7 +544,7 @@ A living person answers 200 with the placeholder (§7.5); this is not an error.
 | POST | `/api/auth/login` | public |
 | POST | `/api/auth/logout`, `/api/auth/logout_all` | self |
 | POST | `/api/auth/password` | self |
-| GET, POST | `/api/auth/setup` | public (503 once an owner exists) |
+| GET, POST | `/api/auth/setup` | public (`POST` answers 409 once an active owner exists; as built in 27.2) |
 | GET, POST | `/api/users` | users |
 | PATCH, DELETE | `/api/users/:id` | users |
 | POST | `/api/users/:id/reset_password`, `/api/users/:id/unlock` | users |
