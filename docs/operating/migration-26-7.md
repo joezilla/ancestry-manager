@@ -107,6 +107,8 @@ pnpm migrate:blobs D --repo $DATA --export ~/backups/pre-stage-D
 
 ## The history rewrite (after the trial)
 
+> **Not yet:** today's `backup:export` copies git only, not the files in R2 (found during stage D). It is fixed before the rewrite (Story 26.7 T10a); until then, step 2's export is not a full backup.
+
 Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the result goes into a new folder and a new GitHub repo.
 
 1. **Install the tool** (once): `brew install git-filter-repo`.

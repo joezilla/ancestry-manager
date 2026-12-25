@@ -1,0 +1,17 @@
+{
+  "stage": "D",
+  "dry_run": false,
+  "already_done": false,
+  "archived": 36492,
+  "kept_open": 1,
+  "unreadable_kept": 0,
+  "rows_before": 36493,
+  "exit": {
+    "ok": true,
+    "rows_identical": true,
+    "staging_count": 1,
+    "open_rows": 1
+  },
+  "ms": 49414,
+  "commit_sha": "3d161a1865947bb55e42f383be6cacce5c9c82ce"
+}

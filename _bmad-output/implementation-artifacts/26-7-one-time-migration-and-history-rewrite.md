@@ -199,9 +199,10 @@ so that `.git` shrinks from about 2.9 GB to under 150 MB without losing anything
   - [x] Rehearse a rollback through `backup:import`.
   - [x] Write the report; delete the scratch copies.
 - [x] **T8 Code review checkpoint.** Run the BMad code review on T1–T6 before touching the real repo.
-- [ ] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
+- [x] **T9 Real run, A–D** (AC8): each stage on the owner's go, each with its report.
 - [ ] **T10 Trial** (AC9): record the dates, fix what comes up.
-- [ ] **T11 Rewrite and hand-over** (AC10): on the owner's go after the trial.
+- [ ] **T10a Backup includes the blob store** (found in T9, before T11): `backup:export` never passes a `blobSource`, so since stage B an export holds git only, none of the R2 blobs; `backup:import` must restore them too. Wire both to the configured store (with tests and a rehearsal) before the pre-rewrite export.
+- [ ] **T11 Rewrite and hand-over** (AC10): on the owner's go after the trial, and after T10a.
 - [ ] **T12 Docs** (AC12), the final story notes, then done.
 
 ### Review Findings
@@ -406,7 +407,12 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **T9 real run — stage C (2026-12-25, on the owner's go; server stopped):**
   - dry run (27 s): 14,139 moves (every entity file), 0 problems;
   - run (62 s): exit ok — renames only, destinations as planned, counts equal; one commit on the data repo; tree clean.
-  - Next: the owner checks the app, then stage D (fresh export first).
+  - The owner checked the app after C: everything fine.
+- **T9 real run — stage D (2026-12-25, on the owner's go; server stopped):**
+  - fresh export `~/backups/pre-stage-D` (16 s); D's restore rehearsal of it passed;
+  - dry run (12 s), then run (49 s): 36,492 decided proposals archived, 1 open kept, 0 unreadable; exit ok — rows identical, staging count 1 = open rows 1; one commit on the data repo; tree clean.
+  - **Found:** the export holds 0 blobs since B (`backup:export` never wires the blob store). No risk for D (it touches no attachment; every binary is in R2, re-read, and still in git history). Must be fixed before T11: T10a.
+  - T9 done. Next: the one-week trial (T10), T10a, then the rewrite (T11).
 
 ### File List
 
