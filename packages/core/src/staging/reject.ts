@@ -15,6 +15,7 @@ import {
   validateRequestId,
 } from './types.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { USERNAME_RE } from '../auth/store.js';
 
 export interface RejectArgs {
   stagedRequestId: string;
@@ -142,7 +143,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
           ['staged_decision', 'reject'],
           ['staged_request_id', args.stagedRequestId],
           ['decided_at', decidedAt],
-          ...(opts.decidedBy && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(opts.decidedBy) ? ([['decided_by', opts.decidedBy]] as const) : []),
+          ...(opts.decidedBy && USERNAME_RE.test(opts.decidedBy) ? ([['decided_by', opts.decidedBy]] as const) : []),
           // Story 26.9 review: the exact reasoning (git's message cleanup
           // trims whitespace in the readable `reasoning:` block).
           ['reasoning_json', encodeTrailerJson(args.humanReasoning)],

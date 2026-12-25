@@ -14,6 +14,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const COMPOSITE_EVIDENCE_REF_PATTERN =
@@ -758,7 +759,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         ...primary.frontmatter,
         relations: updatedRelations,
         updated: now,
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: primary.body,
     });
@@ -854,7 +855,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
             ...other.frontmatter,
             relations: otherRelations,
             updated: now,
-            updated_by: { kind: 'human' },
+            updated_by: actingHumanProvenance(),
           },
           body: other.body,
         });

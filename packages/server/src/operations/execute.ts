@@ -1,6 +1,5 @@
 import {
   BlobUnavailableError,
-  flushBatchCommits,
   getBatch,
   getStagedWriteRow,
   gitAdd,
@@ -27,7 +26,9 @@ import {
 } from '../problem-details.js';
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import { createHash } from 'node:crypto';
-import { actingIdentity, actingIdentityOpt, actingUsername } from '../auth/acting.js';
+import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } from '../auth/acting.js';
+import { flushBatch } from './flush-batch.js';
+import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 
 /**
  * Story 20.1 — stable digest of an operation call. Keys are sorted at every
@@ -110,6 +111,7 @@ export async function stageOperation(
     requestId,
     provenance: agentProvenance,
     batchId,
+    principal: actingPrincipal() ?? LOCAL_PRINCIPAL,
   };
 
   // Story 13.4 — optional async validation hook (file I/O, SHA-256, etc.).
@@ -340,29 +342,7 @@ export async function stageOperation(
             operation: op.name,
             ...(stagedBy ? { identity: stagedBy } : {}),
           });
-          if (shouldFlush) {
-            const info = await flushBatchCommits(
-              {
-                dataRepoRoot: ctx.dataRepoRoot,
-                buffer: ctx.batchCommitBuffer,
-                ...actingIdentityOpt(ctx),
-              },
-              batchId,
-            );
-            if (info) {
-              ctx.logger.info(
-                {
-                  msg: 'batch_chunk_flushed',
-                  batch_id: info.batch_id,
-                  chunk_index: info.chunk_index,
-                  chunk_size: info.chunk_size,
-                  commit_sha: info.commit_sha,
-                  request_ids: info.request_ids,
-                },
-                'batch_chunk_flushed',
-              );
-            }
-          }
+          if (shouldFlush) await flushBatch(ctx, batchId, 'chunk_full');
         }
       });
     } catch (err) {

@@ -61,6 +61,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
+import { flushBatchesOf } from './flush-batch.js';
 
 /**
  * Story 13.6 — outcome of best-effort binary unlink for a rejected create_attachment.
@@ -236,6 +237,8 @@ export async function executeBulkRejectStagedWrites(
     });
   }
 
+  // 27.3 review: commit the proposals' waiting batches as their proposers first.
+  await flushBatchesOf(ctx, args.staged_request_ids.map((id) => getStagedWriteRow(ctx.index, id)?.batch_id));
   const result = await coreBulkReject({
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,

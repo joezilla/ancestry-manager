@@ -15,6 +15,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -423,7 +424,7 @@ export const createConclusionOperation: OperationDefinition<
     const updatedConclusions = payload.preferred
       ? conclusions.map((c) =>
           c.fact === payload.fact && c.preferred === true
-            ? { ...c, preferred: false, updated: now, updated_by: { kind: 'human' } }
+            ? { ...c, preferred: false, updated: now, updated_by: actingHumanProvenance() }
             : c,
         )
       : conclusions;
@@ -438,16 +439,16 @@ export const createConclusionOperation: OperationDefinition<
       ...(payload.qualifiers !== undefined ? { qualifiers: payload.qualifiers } : {}),
       preferred: payload.preferred,
       created: now,
-      created_by: { kind: 'human' },
+      created_by: actingHumanProvenance(),
       updated: now,
-      updated_by: { kind: 'human' },
+      updated_by: actingHumanProvenance(),
     };
     tx.writeEntity('person', {
       frontmatter: {
         ...person.frontmatter,
         conclusions: [...updatedConclusions, newConclusion],
         updated: now,
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: person.body,
     });

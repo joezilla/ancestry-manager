@@ -1,4 +1,4 @@
-import type { TransactionContext, AgentProvenance } from '@ancestry-manager/core';
+import type { TransactionContext, AgentProvenance, Principal } from '@ancestry-manager/core';
 import type { ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 
@@ -18,6 +18,8 @@ export interface OperationExecutionCtx {
   requestId: string;
   provenance: AgentProvenance;
   batchId: string;
+  /** Story 27.3 — who the call acts as (`local` with auth off). */
+  principal: Principal;
 }
 
 /**

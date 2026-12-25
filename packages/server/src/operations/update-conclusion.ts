@@ -7,6 +7,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const CONCLUSION_ID_PATTERN = /^CO-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -325,7 +326,7 @@ export const updateConclusionOperation: OperationDefinition<
           ...(payload.reasoning !== undefined ? { reasoning: payload.reasoning } : {}),
           ...(payload.preferred !== undefined ? { preferred: payload.preferred } : {}),
           updated: now,
-          updated_by: { kind: 'human' },
+          updated_by: actingHumanProvenance(),
         };
         if (payload.value_patch) {
           if (!isPatchable(c.value)) {
@@ -364,7 +365,7 @@ export const updateConclusionOperation: OperationDefinition<
             ...c,
             preferred: false,
             updated: now,
-            updated_by: { kind: 'human' },
+            updated_by: actingHumanProvenance(),
           };
         }
         return c;
@@ -378,7 +379,7 @@ export const updateConclusionOperation: OperationDefinition<
         // Approval is human-initiated regardless of who proposed; the staged
         // file records the proposer via `proposed_by`. Mirrors create-note's
         // approach.
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: entity.body,
     });

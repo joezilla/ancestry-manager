@@ -12,6 +12,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID_MAX_LENGTH = 256;
@@ -196,7 +197,7 @@ export const attachPortraitToPersonOperation: OperationDefinition<
         ...person.frontmatter,
         portrait_attachment_id: payload.portrait_attachment_id,
         updated: now,
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: person.body,
     });

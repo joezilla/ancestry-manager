@@ -6,6 +6,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const CONCLUSION_ID_PATTERN = /^CO-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -155,7 +156,7 @@ export const deleteConclusionOperation: OperationDefinition<
         updated: ctx.now(),
         // Approval is human-initiated regardless of who proposed; the staged
         // file records the proposer via `proposed_by` (as update_conclusion).
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: entity.body,
     });

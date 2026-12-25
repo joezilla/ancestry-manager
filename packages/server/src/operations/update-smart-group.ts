@@ -18,7 +18,7 @@ import {
   SMART_GROUP_DESCRIPTION_MAX_LENGTH,
   SMART_GROUP_NAME_MAX_LENGTH,
 } from './create-smart-group.js';
-import { actingIdentity } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 8.2 — `update_smart_group` operation (Task 5).
@@ -215,12 +215,12 @@ export async function executeUpdateSmartGroup(
       scope: 'smart_group',
       summary: `${args.smart_group_id} (${fields_changed.join(', ')})`,
       requestId,
-      provenance: { kind: 'human' },
+      provenance: actingHumanProvenance(),
       reasoning: `update smart group ${fields_changed.join(', ')}`,
     },
     now: ctx.now,
   };
-  { const actingId = actingIdentity(ctx); if (actingId) txOpts.identity = actingId; }
+  Object.assign(txOpts, actingIdentityOpt(ctx));
 
   const result = await withTransaction(txOpts, async (tx) => {
     // Authoritative read inside the transaction. The git+SQLite atomic
@@ -250,7 +250,7 @@ export async function executeUpdateSmartGroup(
         ...(mergedDescription !== undefined ? { description: mergedDescription } : {}),
         query: mergedQuery,
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: existing.body,
     });

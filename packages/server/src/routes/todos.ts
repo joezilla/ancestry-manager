@@ -20,6 +20,7 @@ import {
   parseListTodosArgs,
   parseUpdateTodoArgs,
 } from '../operations/todos.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 export function registerTodoRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get('/api/todos', async (request: FastifyRequest<{ Querystring: Record<string, string> }>, reply: FastifyReply) => {
@@ -39,7 +40,7 @@ export function registerTodoRoutes(app: FastifyInstance, ctx: ServerContext): vo
   app.post('/api/todos', async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = parseCreateTodoArgs(request.body, request.requestId);
     if (isProblemDetails(parsed)) return sendProblem(reply, parsed);
-    const res = await executeCreateTodo(ctx, request.requestId, parsed, { kind: 'human' });
+    const res = await executeCreateTodo(ctx, request.requestId, parsed, actingHumanProvenance());
     if (isProblemDetails(res)) return sendProblem(reply, res);
     reply.code(201);
     return res;
@@ -49,7 +50,7 @@ export function registerTodoRoutes(app: FastifyInstance, ctx: ServerContext): vo
     const body = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {};
     const parsed = parseUpdateTodoArgs({ ...body, id: request.params.id }, request.requestId);
     if (isProblemDetails(parsed)) return sendProblem(reply, parsed);
-    const res = await executeUpdateTodo(ctx, request.requestId, parsed, { kind: 'human' });
+    const res = await executeUpdateTodo(ctx, request.requestId, parsed, actingHumanProvenance());
     if (isProblemDetails(res)) return sendProblem(reply, res);
     return res;
   });

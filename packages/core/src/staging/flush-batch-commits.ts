@@ -57,15 +57,15 @@ export async function flushBatchCommits(
   // holding the lock. A failed flush doesn't poison later ones: each call
   // re-reads the buffer. Story 25.1 — one span per chunk flush.
   return withRepoWriteLock(opts.dataRepoRoot, 'flush', async () => {
-    // Story 27.3: one commit per run of entries with the same author. Usually a
-    // batch has one author, so this is a single commit as before.
+    // Story 27.3: one commit per author among the entries pending NOW (usually
+    // one author, so one commit as before). Entries appended meanwhile wait for
+    // the next flush. `onFlush` reports every commit; the last one is returned.
+    const authors = new Set(opts.buffer.pendingFor(batchId).map((e) => identityKey(e.identity ?? opts.identity)));
     let last: FlushSuccessInfo | null = null;
-    for (let guard = 0; guard < 10_000; guard++) {
-      const before = opts.buffer.pendingFor(batchId).length;
-      if (before === 0) break;
-      const info = await timeSpan('staging.flush', () => doFlush(opts, batchId));
-      if (info) last = info;
-      if (opts.buffer.pendingFor(batchId).length >= before) break; // no progress
+    for (let round = 0; round < authors.size; round++) {
+      const r = await timeSpan('staging.flush', () => doFlush(opts, batchId));
+      if (r.info) last = r.info;
+      if (r.drained === 0) break; // nothing left for this snapshot
     }
     return last;
   });
@@ -76,17 +76,16 @@ const identityKey = (id: { name: string; email: string } | undefined): string =>
 async function doFlush(
   opts: FlushBatchCommitsOptions,
   batchId: string,
-): Promise<FlushSuccessInfo | null> {
+): Promise<{ info: FlushSuccessInfo | null; drained: number }> {
   const all = opts.buffer.pendingFor(batchId);
   if (all.length === 0) {
     // Idempotent no-op — buffer was already drained.
-    return null;
+    return { info: null, drained: 0 };
   }
-  // Story 27.3: this commit takes the leading run of entries that share one
-  // author; the next loop round (flushBatchCommits) takes the rest.
+  // Story 27.3: this commit takes every pending entry of the first entry's
+  // author (first-seen order); the next round takes the next author.
   const author = all[0]!.identity ?? opts.identity;
-  const runEnd = all.findIndex((e) => identityKey(e.identity ?? opts.identity) !== identityKey(author));
-  const pending = runEnd === -1 ? all : all.slice(0, runEnd);
+  const pending = all.filter((e) => identityKey(e.identity ?? opts.identity) === identityKey(author));
 
   // P7 review patch: PEEK the chunk index; only bump (`commitChunkIndex`)
   // after `git commit` succeeds. A failed commit leaves the counter at
@@ -121,7 +120,7 @@ async function doFlush(
     // so subsequent flushes can proceed. Surface via onFlush as a
     // null-sha info so observability can spot the recovery.
     opts.buffer.drainEntries(batchId, pending);
-    return null;
+    return { info: null, drained: pending.length };
   }
   // Story 26.9: the commit (and its message) covers only what it records.
   const committing = pending.filter((e) => staged.has(e.relPath));
@@ -165,7 +164,7 @@ async function doFlush(
       // Observability callback errors must not roll back the commit.
     }
   }
-  return info;
+  return { info, drained: pending.length };
 }
 
 /**

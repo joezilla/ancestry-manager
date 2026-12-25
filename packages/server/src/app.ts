@@ -105,7 +105,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // only (no per-request cost): a route with no entry stops the server here, in
   // both modes. In auth mode each handler also runs as its request's principal
   // (auth/acting.ts), so writes are authored by the acting user.
-  app.decorateRequest('principal', auth ? null : { getter: () => LOCAL_PRINCIPAL });
+  app.decorateRequest('principal', auth ? null : { getter: () => LOCAL_PRINCIPAL, setter: () => undefined });
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
     for (const m of methods) assertRouteListed(m, route.url);

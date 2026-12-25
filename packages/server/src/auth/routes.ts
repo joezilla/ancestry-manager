@@ -26,7 +26,9 @@ import { clientKey, LOGIN_FAILURE_WINDOW_MS, LOGIN_FAILURES_PER_USER, LOGIN_LOCK
 
 const LOGIN_FAILED = 'Username or password is wrong.';
 const USER_ID_RE = /^U-[0-9A-HJKMNP-TV-Z]{26}$/;
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
+/** 27.3 review: no whitespace, control characters, quotes or angle brackets (git idents). */
+// eslint-disable-next-line no-control-regex
+const EMAIL_RE = /^[^\s@<>"\x00-\x1F\x7F]{1,64}@[^\s@<>"\x00-\x1F\x7F]{1,190}$/;
 
 type Body = Record<string, unknown>;
 

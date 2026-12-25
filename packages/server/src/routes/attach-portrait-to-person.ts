@@ -17,7 +17,7 @@ import {
   attachPortraitToPersonOperation,
   type AttachPortraitToPersonPayload,
 } from '../operations/attach-portrait-to-person.js';
-import { actingIdentityOpt } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 12.7 portrait-fix — POST /api/attach_portrait_to_person with
@@ -91,7 +91,7 @@ export function registerAttachPortraitToPersonRoute(
         const payload: AttachPortraitToPersonPayload = {
           person_id: parsed.person_id,
           portrait_attachment_id: parsed.attachment_id,
-          proposed_by: { kind: 'human' },
+          proposed_by: actingHumanProvenance(),
           proposed_at: ctx.now(),
         };
         const result = await withTransaction(
@@ -102,7 +102,7 @@ export function registerAttachPortraitToPersonRoute(
             ...actingIdentityOpt(ctx),
             meta: {
               requestId: request.requestId,
-              provenance: { kind: 'human' },
+              provenance: actingHumanProvenance(),
               operation: 'attach_portrait_to_person',
               summary: parsed.attachment_id,
             },

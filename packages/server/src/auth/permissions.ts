@@ -239,16 +239,19 @@ export function allowed(principal: Principal | undefined, capability: Capability
     case 'local':
       return LOCAL_CAPS.has(capability);
     case 'user':
-      return ROLE_CAPS[principal.role].has(capability);
+      return ROLE_CAPS[principal.role]?.has(capability) ?? false;
     case 'token': {
-      // Tokens (27.4): scopes, already capped by the user's role; never self,
-      // users, shares, settings or maintenance.
-      const s = new Set(principal.scopes);
+      // Tokens (27.4): only read, review, write and approve, by scope; never
+      // export, self, users, shares, settings or maintenance. The scope must
+      // also be within the user's CURRENT role (27.3 review: a second line of
+      // defence behind 27.4's per-request cap).
+      const roleCaps = ROLE_CAPS[principal.role];
+      if (!roleCaps || !Array.isArray(principal.scopes)) return false;
       if (capability === 'token') return true;
-      if (capability === 'read' || capability === 'review') return s.has('read');
-      if (capability === 'write') return s.has('write');
-      if (capability === 'approve') return s.has('approve');
-      return false;
+      const s = new Set(principal.scopes);
+      const byScope =
+        capability === 'read' || capability === 'review' ? s.has('read') : capability === 'write' ? s.has('write') : capability === 'approve' ? s.has('approve') : false;
+      return byScope && roleCaps.has(capability);
     }
     case 'share':
       return capability === 'share_read';
@@ -265,5 +268,11 @@ export function assertRouteListed(method: string, url: string): void {
 /** The capability for a matched route, or undefined when the table has no entry. HEAD follows GET. */
 export function capabilityFor(method: string, pattern: string): Capability | undefined {
   const m = method === 'HEAD' ? 'GET' : method;
-  return HTTP_PERMISSIONS[`${m} ${pattern}`];
+  const key = `${m} ${pattern}`;
+  return Object.hasOwn(HTTP_PERMISSIONS, key) ? HTTP_PERMISSIONS[key] : undefined;
+}
+
+/** The capability for an MCP tool, or undefined (own properties only: `constructor` is not a tool). */
+export function capabilityForTool(name: string): Capability | undefined {
+  return Object.hasOwn(MCP_PERMISSIONS, name) ? MCP_PERMISSIONS[name] : undefined;
 }

@@ -12,7 +12,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { MAX_TEXT_LENGTH, parseSearchQuery } from '../routes/search.js';
-import { actingIdentity } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 8.2 — `create_smart_group` operation (Task 4).
@@ -174,12 +174,12 @@ export async function executeCreateSmartGroup(
       scope: 'smart_group',
       summary: args.name,
       requestId,
-      provenance: { kind: 'human' },
+      provenance: actingHumanProvenance(),
       reasoning: 'create smart group from search query',
     },
     now: ctx.now,
   };
-  { const actingId = actingIdentity(ctx); if (actingId) txOpts.identity = actingId; }
+  Object.assign(txOpts, actingIdentityOpt(ctx));
 
   // P1 review patch: id MUST be generated inside the transaction closure so
   // idempotent replays return the original id from the cached result rather
@@ -193,7 +193,7 @@ export async function executeCreateSmartGroup(
       type: 'smart_group',
       schemaVersion: 1,
       now: ctx.now(),
-      by: { kind: 'human' },
+      by: actingHumanProvenance(),
     });
     tx.writeEntity('smart_group', {
       frontmatter: {

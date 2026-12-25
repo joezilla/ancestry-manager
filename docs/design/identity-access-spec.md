@@ -126,6 +126,7 @@ export function readLevel(p: Principal): 'full' | 'redacted' {
 - With auth off, every request is `{ kind: 'local' }`, with no lookup.
 - The principal is passed to operations through `OperationExecutionCtx.principal` and to every core read function as the first argument.
 - For a token, `scopes` holds the **effective** scopes: granted ∩ the role cap (§6.3), computed by the hook on every request.
+- *As built in 27.3:* the token variant also carries `tokenName` (for the `Via-Token` trailer, 27.4). `request.principal` is a decorator: always `local` with auth off; in auth mode the session user, or null. Operations receive it as `OperationExecutionCtx.principal`. Writes find their author through `auth/acting.ts` (AsyncLocalStorage set by wrapping each route handler at registration in auth mode, and around each MCP call); work a request only queues (the extraction queue) runs outside it and is authored by the configured identity. `allowed()` caps a token's scopes by the user's current role as well. An MCP auth info with a malformed principal is refused, never treated as `local`; an unknown tool name gets the dispatcher's "unknown MCP tool" error.
 
 ## 4. Permission table (27.3)
 
@@ -416,6 +417,12 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
 - The AI fields (`kind: 'agent'`, model, version, prompt template) are unchanged.
 - **The git author** is `display_name <commit_email>` of the acting user. A token write adds a `Via-Token: <token name>` trailer, and AI writes keep their existing trailers.
 - In local mode, the author is the configured identity, as today.
+- *As built in 27.3 (with the review and the owner's decision of 2026-12-25):*
+  - **Proposals** record `proposed_by.user`.
+  - **Approvals, rejections and bulk decisions** add a `decided_by: <username>` commit trailer, which a rebuild from history turns into `updated_by.user` (there is no `decided_by.user` field; the decided file is deleted by the decision commit).
+  - **Direct human changes** (entities, todos, saved views, smart groups, payload edits) carry `{ kind: 'human', user }` in their provenance in auth mode, and approved changes record the approver the same way.
+  - **Batched commits:** each staged entry remembers who staged it; a flush makes one commit per author (first-seen order) and falls back to the configured identity, never to whoever triggered the flush. A decision first flushes the decided proposals' waiting batches, so each proposal is committed by its proposer.
+  - **Git idents:** display names and emails are cleaned the way git requires, with the username and `<username>@users.noreply.invalid` as fallbacks.
 
 ## 7. Living rule and share-link redaction (27.5)
 

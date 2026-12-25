@@ -25,6 +25,7 @@ import {
   repositoryStats,
   scoresFor,
 } from '../quality/service.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const LINEAGES: Lineage[] = ['home', 'ancestor', 'close', 'other'];
@@ -140,7 +141,7 @@ export function registerQualityRoutes(app: FastifyInstance, ctx: ServerContext):
       ctx,
       request.requestId,
       { check: b.check, person_ids: b.person_ids as string[], home: b.home as string | undefined },
-      { kind: 'human' },
+      actingHumanProvenance(),
     );
     if (!res) return sendProblem(reply, notFoundProblem(request.requestId, 'quality/todos: unknown check'));
     if (isProblemDetails(res)) return sendProblem(reply, res);

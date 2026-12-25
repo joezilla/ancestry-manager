@@ -11,6 +11,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type SuretyLevel = (typeof SURETY_VALUES)[number];
@@ -290,7 +291,7 @@ export const createEvidenceOperation: OperationDefinition<
       frontmatter: {
         ...source.frontmatter,
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
         evidence: [...existing, newEvidence],
       },
       body: source.body,

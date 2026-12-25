@@ -9,9 +9,12 @@ import { principalUsername, type Principal } from '@ancestry-manager/core';
  * (wrapped once at registration by the onRoute hook in app.ts), so any write
  * started by the request, however deep, can ask `actingIdentity(ctx)` without
  * threading a parameter through every call. In local mode nothing is wrapped:
- * `actingIdentity(ctx)` is `ctx.identity`, exactly as before. Background work
- * (startup, recovery, shutdown flushes, the extraction queue) runs outside any
- * request and also gets `ctx.identity`.
+ * `actingIdentity(ctx)` is `ctx.identity`, exactly as before.
+ *
+ * Background work gets `ctx.identity` too: startup, recovery and shutdown run
+ * outside any request, and work a request merely QUEUES (the extraction queue)
+ * is started inside `outsideRequest(…)`, so it never inherits the request's
+ * user (27.3 review: a promise chain or timer created inside `runAs` would).
  */
 
 const store = new AsyncLocalStorage<Principal>();
@@ -26,19 +29,47 @@ export function actingPrincipal(): Principal | undefined {
 
 export type GitIdentity = { name: string; email: string };
 
-/** Make a display name safe for `git -c user.name=…`: no <, >, newlines or control characters. */
+/** Run `fn` outside any request context: work it starts is attributed to the configured identity. */
+export function outsideRequest<T>(fn: () => T): T {
+  return store.exit(fn);
+}
+
+/**
+ * Make a display name safe for `git -c user.name=…`. Git refuses `<`, `>` and
+ * newlines, and trims (and rejects a name made only of) `.,:;<>"\'` and
+ * whitespace at the ends (27.3 review). Returns '' when nothing usable is left.
+ */
 export function gitSafeName(name: string): string {
   // eslint-disable-next-line no-control-regex
-  return name.replace(/[<>\x00-\x1F\x7F]/g, '').trim();
+  return name.replace(/[<>\x00-\x1F\x7F]/g, '').replace(/^[\s.,:;"'\\]+|[\s.,:;"'\\]+$/g, '');
+}
+
+/** A commit email git accepts: no <, >, whitespace or control characters, one @; else ''. */
+export function gitSafeEmail(email: string): string {
+  // eslint-disable-next-line no-control-regex
+  const e = email.replace(/[<>\s\x00-\x1F\x7F]/g, '');
+  return /^[^@]+@[^@]+$/.test(e) ? e : '';
 }
 
 /** The commit identity for the current request's principal, else the configured one. */
 export function actingIdentity(ctx: { identity?: GitIdentity }): GitIdentity | undefined {
   const p = store.getStore();
   if (p && (p.kind === 'user' || p.kind === 'token')) {
-    return { name: gitSafeName(p.displayName) || p.username, email: p.commitEmail };
+    return {
+      name: gitSafeName(p.displayName) || p.username,
+      email: gitSafeEmail(p.commitEmail) || `${p.username}@users.noreply.invalid`,
+    };
   }
   return ctx.identity;
+}
+
+/**
+ * Story 27.3 review (owner's decision) — the provenance of a direct human
+ * change: `{ kind: 'human', user }` in auth mode, `{ kind: 'human' }` in local mode.
+ */
+export function actingHumanProvenance(): { kind: 'human'; user?: string } {
+  const u = actingUsername();
+  return u ? { kind: 'human', user: u } : { kind: 'human' };
 }
 
 /** `{ identity }` for spreading into option objects, or `{}` when there is none. */

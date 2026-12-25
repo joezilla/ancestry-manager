@@ -15,7 +15,8 @@ import {
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingIdentityOpt } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 
 export interface WriteRouteOptions {
   /**
@@ -86,7 +87,7 @@ export function registerWriteRoute(
         sendProblem(reply, parsed);
         return;
       }
-      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId };
+      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId, principal: request.principal ?? LOCAL_PRINCIPAL };
       if (op.validateAsync) {
         const bad = await op.validateAsync(parsed, ectx);
         if (bad) {
@@ -94,7 +95,7 @@ export function registerWriteRoute(
           return;
         }
       }
-      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: { kind: 'human' } };
+      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: actingHumanProvenance() };
       const result = await withTransaction(
         {
           dataRepoRoot: ctx.dataRepoRoot,
@@ -103,7 +104,7 @@ export function registerWriteRoute(
           ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
-            provenance: { kind: 'human' },
+            provenance: actingHumanProvenance(),
             operation: opName,
             summary: op.targetEntity(parsed) ?? opName,
           },

@@ -1,7 +1,6 @@
 import {
   createBatch,
   finishBatch,
-  flushBatchCommits,
   getBatch,
   isRepoBusyError,
   listBatches,
@@ -19,7 +18,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
-import { actingIdentityOpt } from '../auth/acting.js';
+import { flushBatch } from './flush-batch.js';
 
 /**
  * Story 7.1 — `start_batch`, `end_batch`, `list_batches` operation executors.
@@ -173,28 +172,7 @@ async function endBatchLocked(
   // after the row is marked closed). If the flush throws, surface 500
   // and leave the batch open for retry.
   try {
-    const flushInfo = await flushBatchCommits(
-      {
-        dataRepoRoot: ctx.dataRepoRoot,
-        buffer: ctx.batchCommitBuffer,
-        ...actingIdentityOpt(ctx),
-      },
-      args.batch_id,
-    );
-    if (flushInfo) {
-      ctx.logger.info(
-        {
-          msg: 'batch_chunk_flushed',
-          batch_id: flushInfo.batch_id,
-          chunk_index: flushInfo.chunk_index,
-          chunk_size: flushInfo.chunk_size,
-          commit_sha: flushInfo.commit_sha,
-          request_ids: flushInfo.request_ids,
-          trigger: 'end_batch',
-        },
-        'batch_chunk_flushed',
-      );
-    }
+    await flushBatch(ctx, args.batch_id, 'end_batch');
   } catch (err) {
     // Story 25.2 — waited too long for the write lock: tell the caller to
     // retry (busy), the batch stays open.

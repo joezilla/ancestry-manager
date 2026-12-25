@@ -11,6 +11,7 @@ import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { JsonSchemaFragment, OperationDefinition, OperationExecutionCtx } from './types.js';
 import { ROLES_BY_TARGET_TYPE } from './attach-to-entity.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -196,7 +197,7 @@ export const updatePersonAttachmentsOperation: OperationDefinition<UpdatePersonA
       ? next.map((a) => (a.role === 'portrait' && a.attachment_id !== newPortrait ? { ...a, role: 'other' } : a))
       : next;
     const now = ctx.now();
-    const frontmatter: Record<string, unknown> = { ...fm, updated: now, updated_by: { kind: 'human' } };
+    const frontmatter: Record<string, unknown> = { ...fm, updated: now, updated_by: actingHumanProvenance() };
     if (finalList.length > 0) frontmatter.attachments = finalList;
     else delete frontmatter.attachments;
     if (newPortrait) delete frontmatter.portrait_attachment_id;

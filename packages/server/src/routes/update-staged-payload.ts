@@ -21,6 +21,7 @@ import {
 } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { validateTagsArray } from '../operations/create-source.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
  * Story 6.3 — `POST /api/update_staged_payload`.
@@ -325,7 +326,7 @@ export function registerUpdateStagedPayloadRoute(
         ],
         operation: 'update_staged_payload',
         requestId: request.requestId,
-        provenance: { kind: 'human' },
+        provenance: actingHumanProvenance(),
       });
 
       if (parsed.batch_id !== undefined) {

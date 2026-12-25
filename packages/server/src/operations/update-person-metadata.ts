@@ -7,6 +7,7 @@ import type {
   OperationExecutionCtx,
 } from './types.js';
 import { validateTagsArray } from './create-source.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 const DISPLAY_NAME_MAX = 200;
@@ -256,7 +257,7 @@ export const updatePersonMetadataOperation: OperationDefinition<
         ...person.frontmatter,
         ...sanitizedPatch,
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: person.body,
     });

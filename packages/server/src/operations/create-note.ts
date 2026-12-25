@@ -7,6 +7,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const ENTITY_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -99,7 +100,7 @@ export const createNoteOperation: OperationDefinition<CreateNoteArgs, CreateNote
       frontmatter: {
         ...entity.frontmatter,
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: appended,
     });

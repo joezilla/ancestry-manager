@@ -6,7 +6,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
-import { actingIdentity } from '../auth/acting.js';
+import { actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 7.7 — `export_gedcom_7` operation executor.
@@ -130,7 +130,7 @@ export async function executeExportGedcom7(
     validator: ctx.validator,
     requestId,
   };
-  { const actingId = actingIdentity(ctx); if (actingId) emitOpts.identity = actingId; }
+  Object.assign(emitOpts, actingIdentityOpt(ctx));
   if (ctx.now) emitOpts.now = ctx.now;
   if (args.output_relative_path !== undefined) {
     emitOpts.outputRelativePath = args.output_relative_path;

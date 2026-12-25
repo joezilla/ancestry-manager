@@ -22,6 +22,7 @@ import {
   proposedByAgentString,
   validateRequestId,
 } from './types.js';
+import { USERNAME_RE } from '../auth/store.js';
 
 /**
  * Story 7.5 — bulk-approve a set of staged writes via chunked git commits.
@@ -175,7 +176,7 @@ export function buildBulkChunkCommitMessage(opts: {
     `staged_decision: ${opts.scope}`,
     // eslint-disable-next-line no-control-regex
     ...(opts.decidedAt && !/[\x00-\x1F\x7F]/.test(opts.decidedAt) ? [`decided_at: ${opts.decidedAt}`] : []),
-    ...(opts.decidedBy && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(opts.decidedBy) ? [`decided_by: ${opts.decidedBy}`] : []),
+    ...(opts.decidedBy && USERNAME_RE.test(opts.decidedBy) ? [`decided_by: ${opts.decidedBy}`] : []),
     // Story 26.9 review: the exact reasoning (the readable line above has its
     // control characters, newlines included, replaced).
     `reasoning_json: ${encodeTrailerJson(opts.humanReasoning)}`,

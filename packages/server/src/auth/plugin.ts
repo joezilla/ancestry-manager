@@ -105,7 +105,6 @@ export function createAuthRuntime(args: {
 }
 
 /** Public: no session needed. */
-const PUBLIC_EXACT = new Set(['GET /api/health', 'HEAD /api/health', 'GET /api/auth/session', 'POST /api/auth/login', 'GET /api/auth/setup', 'POST /api/auth/setup']);
 /** Still reachable while no owner exists. */
 const SETUP_PHASE = new Set(['GET /api/health', 'HEAD /api/health', 'GET /api/auth/session', 'GET /api/auth/setup', 'POST /api/auth/setup']);
 /** Reachable while the user must change their password. */
@@ -129,8 +128,26 @@ export function decisionPath(request: FastifyRequest): string {
   }
 }
 
-/** SPA static files and client routes: anything that isn't the API or MCP. */
-const isSpaPath = (method: string, path: string): boolean => isRead(method) && path !== '/api' && !path.startsWith('/api/') && path !== MCP_HTTP_PATH;
+const isApiPath = (p: string): boolean => p === '/api' || p.startsWith('/api/') || p === MCP_HTTP_PATH;
+
+/** The decoded, slash-collapsed request path (never the route pattern). */
+function decodedRequestPath(request: FastifyRequest): string {
+  const raw = (request.url.split('?')[0] ?? request.url).replace(/\/{2,}/g, '/');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return '/api/<undecodable>';
+  }
+}
+
+/**
+ * SPA static files and client routes: a read whose route pattern AND decoded
+ * request path are both outside /api and /mcp. (27.3 review: with the SPA
+ * built, `GET /api/<unknown>` matches the `/*` wildcard; it must still be
+ * treated as an API path, so it needs a login.)
+ */
+const isSpaRequest = (request: FastifyRequest, method: string, path: string): boolean =>
+  isRead(method) && !isApiPath(path) && !isApiPath(decodedRequestPath(request));
 
 export function authProblem(request: FastifyRequest, kind: 'unauthenticated' | 'forbidden' | 'csrf' | 'password_change_required' | 'setup_required' | 'rate_limited' | 'last_owner', detail: string): ProblemDetails {
   const map = {
@@ -238,7 +255,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       }
       return;
     }
-    const spa = isSpaPath(method, path);
+    const spa = isSpaRequest(request, method, path);
 
     // 2. No active owner yet: only setup is possible.
     if (rt.store.countActiveOwners() === 0 && !spa && !SETUP_PHASE.has(key)) {
@@ -271,7 +288,13 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       return reply;
     }
 
-    if (spa || PUBLIC_EXACT.has(key)) return;
+    // Public routes come from the permission table (27.3 review: one source).
+    // The SPA wildcard (`/*`) counts as matched only for real SPA requests: an
+    // unknown /api path that falls into it is treated as unmatched (login, then 404).
+    const pattern = request.routeOptions?.url;
+    const matched = typeof pattern === 'string' && pattern !== '' && (pattern !== '/*' || spa);
+    const capability = matched ? capabilityFor(method, pattern) : undefined;
+    if (spa || capability === 'public') return;
 
     // 4. Login required.
     const user = request.authUser;
@@ -286,8 +309,9 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
 
     // 5. The permission table (Story 27.3). A matched route always has an entry
     // (app.ts refuses to start otherwise); no matched route → let it 404.
-    const capability = request.routeOptions?.url ? capabilityFor(method, path) : undefined;
-    if (capability !== undefined && !allowed(request.principal ?? undefined, capability)) {
+    // Deny by default: a matched route without an entry is refused (app.ts
+    // refuses to start with one, so this is a second line of defence).
+    if (matched && (capability === undefined || !allowed(request.principal ?? undefined, capability))) {
       const dk = `${user.id} ${key}`;
       const t = rt.nowMs();
       if ((deniedAt.get(dk) ?? 0) < t - 60_000) {

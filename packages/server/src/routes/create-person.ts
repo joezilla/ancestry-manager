@@ -15,7 +15,7 @@ import {
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { createPersonOperation, type CreatePersonPayload } from '../operations/create-person.js';
-import { actingIdentityOpt } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
  * Story 12.4 Task 4 — POST /api/create_person with dual-mode dispatch.
@@ -95,7 +95,7 @@ export function registerCreatePersonRoute(
         ...(parsed.visibility !== undefined ? { visibility: parsed.visibility } : {}),
         ...(parsed.tags !== undefined ? { tags: [...parsed.tags] } : {}),
         ...(parsed.living !== undefined ? { living: parsed.living } : {}),
-        created_by: { kind: 'human' },
+        created_by: actingHumanProvenance(),
         created_at: ctx.now(),
       };
       const result = await withTransaction<{ person_id: string }>(
@@ -106,7 +106,7 @@ export function registerCreatePersonRoute(
           ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
-            provenance: { kind: 'human' },
+            provenance: actingHumanProvenance(),
             operation: 'create_person',
             summary: payload.display_name,
           },

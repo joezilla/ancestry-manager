@@ -17,6 +17,7 @@ import { BlobUnavailableError, isRepoBusyError, readAttachmentBuffer, readEntity
 import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
+import { outsideRequest } from '../auth/acting.js';
 
 export interface ExtractionQueueStatus {
   pending: number;
@@ -42,7 +43,10 @@ export class ExtractionQueue {
     // approval transaction (inside the repo write lock). Register the queue
     // step OUTSIDE that async context, so the later write takes the lock on
     // its own instead of inheriting "already held".
-    runOutsideWriteLock(() => this.enqueueStep(attachment_id));
+    // Story 27.3 review: and outside the request's acting user, so the
+    // extraction commit is authored by the configured identity, the same as a
+    // job resumed after a restart.
+    runOutsideWriteLock(() => outsideRequest(() => this.enqueueStep(attachment_id)));
   }
 
   private readonly busyRetries = new Map<string, number>();

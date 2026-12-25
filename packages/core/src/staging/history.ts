@@ -4,6 +4,7 @@ import path from 'node:path';
 import { git, gitEnv, gitPerformanceArgs } from '../git/exec.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
+import { USERNAME_RE } from '../auth/store.js';
 
 /**
  * Story 26.9 — decided proposals live in git history, not in `staging/`.
@@ -127,7 +128,7 @@ export function parseDecisionTrailers(message: string): Map<string, DecisionTrai
     const base = {
       decision: r.decision,
       ...(decidedAt !== undefined ? { decidedAt } : {}),
-      ...(decidedBy !== undefined && /^[a-z0-9][a-z0-9._-]{1,31}$/.test(decidedBy) ? { decidedBy } : {}),
+      ...(decidedBy !== undefined && USERNAME_RE.test(decidedBy) ? { decidedBy } : {}),
     };
     const single = r.keys.get('staged_request_id');
     if (single !== undefined) {

@@ -627,3 +627,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - Deleting a user who created share links fails with a foreign-key error (share_links.created_by has no cascade). Handle in 27.6 (revoke or reassign links on delete). Reason: share links arrive in 27.6.
 - With no public origin configured, the expected Origin is derived from the Host header, so a DNS-rebinding page can drive login/setup attempts (and lockouts) against a loopback server. Low impact; revisit with 27.3 / ADR-P5 hosting.
 - `.ancestry-manager.toml` is read from the server's working directory, and a missing or unreadable file silently means auth off. Pre-existing pattern (blob store, git identity); prefer `ANCESTRY_AUTH` in the environment.
+
+## Deferred from: code review of 27-3-role-enforcement (2026-12-25)
+
+- The Story 11.4 shared `/mcp` token acts as `local` (full rights, configured author) in auth mode. 27.4 replaces it: personal tokens, MCP_HTTP_TOKEN refused in auth mode, the Settings token imported as an owner token.
+- `tools/list` isn't filtered by permission, so a read-only token sees tools it can't call. Handle with tokens in 27.4.
+- `update_staged_payload` records no editor until the decision commit (which carries `edited_payload` and `decided_by`). Pre-existing design; revisit if edit history is needed.

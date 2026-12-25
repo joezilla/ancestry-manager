@@ -8,6 +8,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
  * Story 5.1 — `update_place_metadata`.
@@ -354,7 +355,7 @@ export const updatePlaceMetadataOperation: OperationDefinition<
         ...place.frontmatter,
         ...(payload.frontmatter as Record<string, unknown>),
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: place.body,
     });

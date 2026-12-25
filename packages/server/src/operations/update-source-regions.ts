@@ -7,6 +7,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const REGION_ID_PATTERN = /^REG-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -571,7 +572,7 @@ export const updateSourceRegionsOperation: OperationDefinition<
         updated: now,
         // Approval is human-initiated regardless of proposer; the staged file
         // records the proposer via `proposed_by`. Mirrors update_conclusion.
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: entity.body,
     });

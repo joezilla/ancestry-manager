@@ -22,7 +22,7 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, notFoundProblem, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
-import { actingIdentityOpt } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 export const TODO_KINDS = ['missing', 'inconsistent', 'duplicate', 'unsourced', 'question', 'other'] as const;
 export const TODO_PRIORITIES = ['low', 'normal', 'high'] as const;
@@ -286,7 +286,7 @@ function toDoc(fm: Record<string, unknown>, body: string): TodoDoc {
     ...(typeof fm.resolved_at === 'string' ? { resolved_at: fm.resolved_at } : {}),
     created: String(fm.created ?? ''),
     updated: String(fm.updated ?? ''),
-    created_by: (fm.created_by as Provenance) ?? { kind: 'human' },
+    created_by: (fm.created_by as Provenance) ?? actingHumanProvenance(),
     ...(typeof fm.check === 'string' ? { check: fm.check } : {}),
   };
 }

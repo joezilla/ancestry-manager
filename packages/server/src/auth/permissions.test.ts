@@ -15,7 +15,7 @@ import { resolveHttpExposure } from '../transport/http-exposure.js';
 import { McpHttpSettings } from '../settings/mcp-http-settings.js';
 import { createAuthRuntime, SESSION_COOKIE } from './plugin.js';
 import { resolveAuthMode } from './mode.js';
-import { CAPABILITIES, HTTP_PERMISSIONS, MCP_PERMISSIONS, assertRouteListed, capabilityFor } from './permissions.js';
+import { CAPABILITIES, HTTP_PERMISSIONS, MCP_PERMISSIONS, assertRouteListed, capabilityFor, capabilityForTool } from './permissions.js';
 import { mcpToolGate, principalFromAuthInfo } from '../mcp-tools/register.js';
 import type { Principal } from '@ancestry-manager/core';
 
@@ -126,14 +126,59 @@ describe('MCP gate', () => {
   it('local (stdio, 11.4 token) may call every tool, as before', () => {
     for (const t of toolNames) expect(mcpToolGate(principalFromAuthInfo(undefined), t), t).toBeNull();
   });
-  it('refuses an unlisted tool and missing capabilities', () => {
-    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toMatch(/not in the permission table/);
+  it('leaves unknown tools to the dispatcher; refuses missing capabilities and invalid principals', () => {
+    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toBeNull(); // dispatcher answers "unknown MCP tool"
+    expect(mcpToolGate({ kind: 'local' }, 'constructor')).toBeNull();
+    expect(mcpToolGate({ kind: 'local' }, '__proto__')).toBeNull();
+    expect(mcpToolGate(undefined, 'search')).toMatch(/invalid credentials/);
+    expect(principalFromAuthInfo({ extra: { principal: { kind: 'user', username: 'u', role: 'admin' } } })).toBeUndefined();
+    expect(principalFromAuthInfo({ extra: { principal: { kind: 'token', username: 'u', role: 'editor', scopes: 'read' } } })).toBeUndefined();
+    expect(principalFromAuthInfo({ extra: { principal: 'local' } })).toBeUndefined();
+    expect(principalFromAuthInfo({ extra: {} })).toEqual({ kind: 'local' });
     expect(mcpToolGate(token(['read']), 'create_person')).toBe('not allowed: write');
     expect(mcpToolGate(token(['read']), 'search')).toBeNull();
     expect(mcpToolGate(token(['read', 'write']), 'approve_staged_write')).toBe('not allowed: approve');
     expect(mcpToolGate(token(['read', 'write', 'approve']), 'audit_blobs')).toBe('not allowed: maintenance');
     expect(mcpToolGate(user('viewer'), 'create_person')).toBe('not allowed: write');
     expect(principalFromAuthInfo({ extra: { principal: token(['read']) } }).kind).toBe('token');
+  });
+});
+
+describe('lookups and role caps (27.3 review)', () => {
+  it('only own properties count', () => {
+    expect(capabilityFor('GET', 'constructor')).toBeUndefined();
+    expect(capabilityForTool('constructor')).toBeUndefined();
+    expect(capabilityForTool('toString')).toBeUndefined();
+    expect(capabilityForTool('search')).toBe('read');
+  });
+  it('a token never exceeds its user’s current role', () => {
+    const t = (role: 'owner' | 'editor' | 'viewer', scopes: Array<'read' | 'write' | 'approve'>): Principal => ({ kind: 'token', tokenId: 'TK-1', tokenName: 't', scopes, userId: 'U-1', username: 'u', role, commitEmail: 'u@x.test', displayName: 'U' });
+    expect(mcpToolGate(t('viewer', ['read', 'write', 'approve']), 'create_person')).toBe('not allowed: write');
+    expect(mcpToolGate(t('viewer', ['read', 'write', 'approve']), 'search')).toBeNull();
+    expect(mcpToolGate(t('editor', ['read', 'write', 'approve']), 'approve_staged_write')).toBeNull();
+    expect(mcpToolGate(t('owner', ['read', 'write', 'approve']), 'export_gedcom_7')).toBe('not allowed: export');
+  });
+});
+
+describe('buildApp refuses an unlisted route (both modes)', () => {
+  for (const authOn of [false, true]) {
+    it(authOn ? 'auth mode' : 'local mode', async () => {
+      const ctx = { dataRepoRoot: repo, index, validator: new SchemaValidator(), eventHub: new StagedWritesEventHub(), batchCommitBuffer: new BatchCommitBuffer(), logger: pino({ level: 'silent' }), port: 0, now: () => new Date().toISOString() } as ServerContext;
+      const a = await buildApp({
+        ctx,
+        registry: buildDefaultRegistry(),
+        ...(authOn ? { auth: createAuthRuntime({ store, mode: resolveAuthMode({ ANCESTRY_AUTH: 'on' }), logger: pino({ level: 'silent' }), setupCode: () => null }) } : {}),
+      });
+      expect(() => a.get('/api/zz_not_in_the_table', async () => ({}))).toThrow(/has no entry in HTTP_PERMISSIONS/);
+      await a.close();
+    });
+  }
+});
+
+describe('unknown API paths need a login (27.3 review)', () => {
+  it('GET /api/<unknown> without a session is 401, not the public SPA wildcard', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/definitely_not_a_route' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/%61pi/definitely_not_a_route' })).statusCode).toBe(401);
   });
 });
 

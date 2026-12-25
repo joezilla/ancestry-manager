@@ -19,6 +19,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
+import { flushBatchesOf } from './flush-batch.js';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -442,6 +443,8 @@ export async function executeApproveStagedWrite(
     }
   }
 
+  // 27.3 review: commit this proposal's waiting batch as its proposer first.
+  await flushBatchesOf(ctx, [getStagedWriteRow(ctx.index, args.staged_request_id)?.batch_id]);
   const result = await coreApprove({
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
@@ -512,6 +515,8 @@ export async function executeRejectStagedWrite(
     );
   }
   const rejectionRequestId = args.rejection_request_id ?? newRequestId();
+  // 27.3 review: commit this proposal's waiting batch as its proposer first.
+  await flushBatchesOf(ctx, [row.batch_id]);
 
   const result = await coreReject({
     dataRepoRoot: ctx.dataRepoRoot,

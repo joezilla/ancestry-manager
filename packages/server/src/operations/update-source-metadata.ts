@@ -8,6 +8,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const TITLE_MAX_LENGTH = 1_000;
@@ -322,7 +323,7 @@ export const updateSourceMetadataOperation: OperationDefinition<
         ...source.frontmatter,
         ...(payload.frontmatter as Record<string, unknown>),
         updated: ctx.now(),
-        updated_by: { kind: 'human' },
+        updated_by: actingHumanProvenance(),
       },
       body: source.body,
     });

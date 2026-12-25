@@ -6,6 +6,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
  * Story 5.3 — `mark_disambiguation_relation`.
@@ -213,7 +214,7 @@ export const markDisambiguationRelationOperation: OperationDefinition<
           ...personA.frontmatter,
           dnd_pair_ids: addToDndPairs(fmAShape, payload.entity_id_b),
           updated: now,
-          updated_by: { kind: 'human' },
+          updated_by: actingHumanProvenance(),
         },
         body: personA.body,
       });
@@ -222,7 +223,7 @@ export const markDisambiguationRelationOperation: OperationDefinition<
           ...personB.frontmatter,
           dnd_pair_ids: addToDndPairs(fmBShape, payload.entity_id_a),
           updated: now,
-          updated_by: { kind: 'human' },
+          updated_by: actingHumanProvenance(),
         },
         body: personB.body,
       });
@@ -238,7 +239,7 @@ export const markDisambiguationRelationOperation: OperationDefinition<
             now,
           ),
           updated: now,
-          updated_by: { kind: 'human' },
+          updated_by: actingHumanProvenance(),
         },
         body: personA.body,
       });
@@ -252,7 +253,7 @@ export const markDisambiguationRelationOperation: OperationDefinition<
             now,
           ),
           updated: now,
-          updated_by: { kind: 'human' },
+          updated_by: actingHumanProvenance(),
         },
         body: personB.body,
       });

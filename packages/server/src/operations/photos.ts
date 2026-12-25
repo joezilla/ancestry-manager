@@ -26,6 +26,7 @@ import {
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { JsonSchemaFragment, OperationDefinition, OperationExecutionCtx } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const U = '[0-9A-HJKMNP-TV-Z]{26}';
 const ALBUM_ID = new RegExp(`^AL-${U}$`);
@@ -141,7 +142,7 @@ async function checkRefs(
 }
 
 function by(p: Prov): Rec {
-  return p.kind === 'human' ? { kind: 'human' } : (p as unknown as Rec);
+  return p.kind === 'human' ? actingHumanProvenance() : (p as unknown as Rec);
 }
 function stamp(fm: Rec, p: Prov, now: string): Rec {
   return { ...fm, updated: now, updated_by: by(p) };

@@ -20,7 +20,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ServerContext } from '../context.js';
 import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
-import { allowed, MCP_PERMISSIONS } from '../auth/permissions.js';
+import { allowed, capabilityForTool } from '../auth/permissions.js';
 import { runAs } from '../auth/acting.js';
 import { stageOperation } from '../operations/execute.js';
 import {
@@ -389,7 +389,7 @@ export function registerAllTools(
     const principal = principalFromAuthInfo(extra?.authInfo);
     const gate = mcpToolGate(principal, name);
     if (gate !== null) {
-      ctx.logger.warn({ tool: name, request_id: requestId, reason: gate }, 'mcp tool refused');
+      ctx.logger.warn({ tool: String(name).slice(0, 64), request_id: requestId, reason: gate }, 'mcp tool refused');
       return formatToolError(
         problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: gate, requestId }),
       );
@@ -400,9 +400,9 @@ export function registerAllTools(
     const toolStart = perfOn ? performance.now() : 0;
     let toolOk = false;
     try {
-      const run = () => dispatchTool(ctx, registry, name, args, requestId);
-      // Token principals (27.4) act as their user: commits authored by them.
-      const result = principal.kind === 'local' ? await run() : await runAs(principal, run);
+      // Every call runs as its own principal (local included), so nothing from an
+      // enclosing request context can change who a write is attributed to.
+      const result = await runAs(principal!, () => dispatchTool(ctx, registry, name, args, requestId));
       toolOk = !isProblemDetails(result);
       return formatToolResult(result);
     } catch (err) {
@@ -663,14 +663,46 @@ function formatToolError(pd: ProblemDetails): {
  * Story 27.4 sets `authInfo.extra.principal` for personal tokens; stdio and the
  * Story 11.4 shared /mcp token carry none and act as `local`, as before.
  */
-export function principalFromAuthInfo(info: { extra?: Record<string, unknown> } | undefined): Principal {
-  const p = info?.extra?.principal as Principal | undefined;
-  return p && typeof p === 'object' && typeof p.kind === 'string' ? p : LOCAL_PRINCIPAL;
+export function principalFromAuthInfo(info: { extra?: Record<string, unknown> } | undefined): Principal | undefined {
+  if (!info?.extra || !Object.hasOwn(info.extra, 'principal')) return LOCAL_PRINCIPAL;
+  // A principal was supplied: it must be well formed, or nothing is allowed
+  // (27.3 review: never fall back to `local` for a malformed one).
+  return isPrincipal(info.extra.principal) ? info.extra.principal : undefined;
 }
 
-/** Null when `principal` may call `tool`, else the reason (tool unlisted, or capability missing). */
-export function mcpToolGate(principal: Principal, tool: string): string | null {
-  const cap = MCP_PERMISSIONS[tool];
-  if (cap === undefined) return `tool ${tool} is not in the permission table`;
+const ROLE_NAMES = new Set(['owner', 'editor', 'viewer']);
+const SCOPE_NAMES = new Set(['read', 'write', 'approve']);
+function isPrincipal(p: unknown): p is Principal {
+  if (!p || typeof p !== 'object') return false;
+  const v = p as Record<string, unknown>;
+  switch (v.kind) {
+    case 'local':
+      return true;
+    case 'user':
+      return typeof v.username === 'string' && typeof v.role === 'string' && ROLE_NAMES.has(v.role);
+    case 'token':
+      return (
+        typeof v.username === 'string' &&
+        typeof v.role === 'string' &&
+        ROLE_NAMES.has(v.role) &&
+        Array.isArray(v.scopes) &&
+        v.scopes.every((s) => typeof s === 'string' && SCOPE_NAMES.has(s))
+      );
+    case 'share':
+      return typeof v.shareId === 'string';
+    default:
+      return false;
+  }
+}
+
+/**
+ * Null when `principal` may call `tool`, else the reason. A name that isn't in
+ * the table isn't a tool (the completeness test keeps every registered tool in
+ * it), so it is left to the dispatcher's "unknown MCP tool" error, as before.
+ */
+export function mcpToolGate(principal: Principal | undefined, tool: string): string | null {
+  if (!principal) return 'not allowed: invalid credentials';
+  const cap = capabilityForTool(tool);
+  if (cap === undefined) return null; // unknown tool: the dispatcher refuses it
   return allowed(principal, cap) ? null : `not allowed: ${cap}`;
 }

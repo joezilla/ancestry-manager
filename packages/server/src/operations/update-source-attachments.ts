@@ -11,6 +11,7 @@ import { validationProblem, type ProblemDetails } from '../problem-details.js';
 import type { ServerContext } from '../context.js';
 import type { JsonSchemaFragment, OperationDefinition, OperationExecutionCtx } from './types.js';
 import { ROLES_BY_TARGET_TYPE } from './attach-to-entity.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 const SOURCE_ID = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -189,7 +190,7 @@ export const updateSourceAttachmentsOperation: OperationDefinition<UpdateSourceA
       return [out];
     });
     const now = ctx.now();
-    const frontmatter: Record<string, unknown> = { ...fm, updated: now, updated_by: { kind: 'human' } };
+    const frontmatter: Record<string, unknown> = { ...fm, updated: now, updated_by: actingHumanProvenance() };
     if (next.length > 0) frontmatter.attachments = next;
     else delete frontmatter.attachments;
     tx.writeEntity('source', { frontmatter: frontmatter as typeof entity.frontmatter, body: entity.body });

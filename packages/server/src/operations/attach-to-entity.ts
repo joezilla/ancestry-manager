@@ -52,6 +52,7 @@ import type {
   OperationDefinition,
   OperationExecutionCtx,
 } from './types.js';
+import { actingHumanProvenance } from '../auth/acting.js';
 
 /** Story 13.5: post-Story-13.2 prefix set. `A-` artifact prefix migrated to `AR-`. */
 const TARGET_ENTITY_PATTERN = /^(P|S|AR|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -389,7 +390,7 @@ export const attachToEntityOperation: OperationDefinition<
       ...entity.frontmatter,
       attachments: kept,
       updated: ctx.now(),
-      updated_by: { kind: 'human' },
+      updated_by: actingHumanProvenance(),
     };
     if (newPortrait) delete nextFm['portrait_attachment_id'];
     tx.writeEntity(targetType, {

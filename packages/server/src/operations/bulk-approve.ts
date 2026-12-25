@@ -14,6 +14,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { actingIdentityOpt, decidedByOpt } from '../auth/acting.js';
+import { flushBatchesOf } from './flush-batch.js';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_REASONING_CHARS = 4000;
@@ -185,6 +186,8 @@ export async function executeBulkApproveStagedWrites(
     if (payload !== undefined && payload !== null) await op.prepareApply(payload, ctx);
   }
 
+  // 27.3 review: commit the proposals' waiting batches as their proposers first.
+  await flushBatchesOf(ctx, orderedIds.map((id) => getStagedWriteRow(ctx.index, id)?.batch_id));
   const result = await coreBulkApprove({
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,

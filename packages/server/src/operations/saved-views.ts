@@ -27,7 +27,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
-import { actingIdentity } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 export const SAVED_VIEW_NAME_MAX = 200;
 export const SAVED_VIEW_NOTES_MAX = 20_000;
@@ -231,10 +231,10 @@ function txOptions(ctx: ServerContext, requestId: string, operation: string, sum
     dataRepoRoot: ctx.dataRepoRoot,
     index: ctx.index,
     validator: ctx.validator,
-    meta: { operation, scope: 'saved_view', summary, requestId, provenance: { kind: 'human' }, reasoning },
+    meta: { operation, scope: 'saved_view', summary, requestId, provenance: actingHumanProvenance(), reasoning },
     now: ctx.now,
   };
-  { const actingId = actingIdentity(ctx); if (actingId) opts.identity = actingId; }
+  Object.assign(opts, actingIdentityOpt(ctx));
   return opts;
 }
 
@@ -260,7 +260,7 @@ export async function executeCreateSavedView(
     txOptions(ctx, requestId, 'create_saved_view', args.name, 'save tree view'),
     (tx) => {
       const id = newSavedViewId();
-      const fm = newFrontmatterBase({ id, type: 'saved_view', schemaVersion: 2, now: ctx.now(), by: { kind: 'human' } });
+      const fm = newFrontmatterBase({ id, type: 'saved_view', schemaVersion: 2, now: ctx.now(), by: actingHumanProvenance() });
       const frontmatter = { ...fm, name: args.name, view: args.view };
       tx.writeEntity('saved_view', { frontmatter, body: bodyFor(args.notes) });
       return toSavedViewDoc(id, frontmatter as unknown as Record<string, unknown>, bodyFor(args.notes));

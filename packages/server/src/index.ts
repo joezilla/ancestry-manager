@@ -226,6 +226,9 @@ async function main(): Promise<void> {
               {
                 dataRepoRoot: ctx.dataRepoRoot,
                 buffer: ctx.batchCommitBuffer,
+                // Intended exception to "acting identity" (27.3): no user acts at
+                // shutdown. Entries carry the identity they were staged with; only
+                // entries without one fall back to the configured identity.
                 ...(ctx.identity ? { identity: ctx.identity } : {}),
               },
               batchId,

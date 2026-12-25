@@ -1,6 +1,6 @@
 # Story 27.3: Role enforcement
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (Accepted, with the owner's correction and the 27.2 review decisions) and docs/design/identity-access-spec.md §3, §4, §6.6. Follows 27.2 (done, d61919e). -->
 
@@ -79,6 +79,39 @@ so that no screen or tool can do more than the caller's role allows, today or af
 - [x] T6. Provenance `user` in schema, types, staging, decision trailer, rebuild (AC 8).
 - [x] T7. Tests: completeness, matrix, encoded paths, local regression, git author, batch identity, provenance/rebuild (AC 6–8).
 - [x] T8. Gates + mutation spot-checks (AC 9); docs (AC 10); story record; commit on `dev`; after review, fast-forward `main` **and** run `pnpm install --frozen-lockfile` + `cd packages/core && npx tsc -b --force` in `~/src/ancestry_manager`, then check `curl localhost:3000/api/health`.
+
+### Review Findings
+
+*Code review 2026-12-25 (Blind Hunter, Edge Case Hunter, Acceptance Auditor) of commit 29cc1d2.*
+
+- [x] [Review][Decision] Direct human changes in auth mode don't record `user` in the entity's provenance — **owner chose (2026-12-25): record it** — `created_by`/`updated_by` carry `user` for direct changes in auth mode; becomes a patch below. Original: only the git author shows who made them; proposals (`proposed_by.user`) and decisions (`decided_by`) do record it. SPEC.md's new note says both provenance shapes may carry `user`. Options: record `user` in `created_by`/`updated_by` of entities, todos, saved views and smart groups changed directly in auth mode; or keep the git author as the record and correct the spec text.
+- [x] [Review][Patch] Direct human changes record `user` in `created_by`/`updated_by` in auth mode (from the decision): withTransaction meta provenance `{ kind: 'human', user }` wherever a human write builds it (write-route-helper direct execute, create-person direct, attach-portrait, todos, saved views, smart groups, update-staged-payload's provenance, photos/albums) [server operations/routes]
+- [x] [Review][Patch] Gate: a matched route with no table entry passes — refuse it, and look up by `request.routeOptions.url` directly [packages/server/src/auth/plugin.ts:hook step 5]
+- [x] [Review][Patch] Extraction queue commits as whoever enqueued it (the ALS context leaks into `.then`/timers), while a resumed job uses the configured identity — run queued background work outside the request context; fix the acting.ts comment [server/src/attachments/extraction-queue.ts; auth/acting.ts]
+- [x] [Review][Patch] Deciding on a proposal still in an unflushed batch commits it as the decider — flush that batch (each entry as its proposer) before the decision [operations/approve.ts, bulk-approve.ts, bulk-reject.ts]
+- [x] [Review][Patch] Batch entries without an identity take the flusher's identity — the flush fallback is the configured identity, never the caller's [operations/execute.ts, batch-lifecycle.ts, index.ts flush calls]
+- [x] [Review][Patch] Interleaved authors (A,B,A,B) make one commit per entry — group a flush by author (first-seen order), not by leading run [core/staging/flush-batch-commits.ts]
+- [x] [Review][Patch] Multi-commit flush: only the last commit is returned/logged; "no progress" check confused by concurrent appends; silent guard — report every commit via onFlush, count drained entries for progress, log the guard [flush-batch-commits.ts; callers]
+- [x] [Review][Patch] Git ident hygiene: display names made only of characters git rejects (`'`, `,`, `;`, …) fail every commit; commit emails with `<`, `>` or control characters are passed through — strip git's rejected characters with a username fallback; clean the email with a fallback; tighten `EMAIL_RE` [auth/acting.ts; auth/routes.ts]
+- [x] [Review][Patch] The username pattern is copy-pasted in five places — use core's `USERNAME_RE` [core/staging/{approve,reject,bulk-approve,history}.ts]
+- [x] [Review][Patch] Prove `decided_by` can't be forged through reasoning text (approve with reasoning containing `\ndecided_by: someone`) [test: attribution.test.ts]
+- [x] [Review][Patch] `allowed()` for tokens ignores the role — intersect scopes with the role's capabilities as a second line of defence; fix the comment (tokens never get `export` either) [auth/permissions.ts]
+- [x] [Review][Patch] Unknown MCP tool in local mode now gets 403 instead of the old "unknown MCP tool" error — an unlisted name falls through to the dispatcher's unknown-tool error; log names truncated [mcp-tools/register.ts]
+- [x] [Review][Patch] `constructor`/`__proto__` tool names or route keys hit Object.prototype — own-property lookups [auth/permissions.ts; register.ts]
+- [x] [Review][Patch] A malformed principal in MCP auth info throws, and an invalid one would fall back to `local` — validate it; invalid → refused [register.ts principalFromAuthInfo]
+- [x] [Review][Patch] MCP dispatch for `local` runs without its own context — always `runAs(principal, …)` [register.ts]
+- [x] [Review][Patch] Unauthenticated `GET /api/<unknown>` matches the SPA wildcard `/*` and passes as public (404 instead of 401) — a decoded `/api` path is never an SPA path [auth/plugin.ts isSpaPath]
+- [x] [Review][Patch] `OperationExecutionCtx` has no `principal` (AC 1) — add it and pass it from stage/route/MCP paths [operations/types.ts, execute.ts, write-route-helper.ts]
+- [x] [Review][Patch] Public routes are decided by 27.2's `PUBLIC_EXACT` list, not the table — use the table's `public` capability for matched routes [auth/plugin.ts]
+- [x] [Review][Patch] No test proves `buildApp` itself refuses an unlisted route (both modes) — register a route on the built app before `ready()` [auth/permissions.test.ts]
+- [x] [Review][Patch] AC 7 checklist: a test that greps server sources for direct `ctx.identity` use outside the allowed places; comment the shutdown flush exception [index.ts; new test]
+- [x] [Review][Patch] Missing tests: a direct write's author in auth mode (todo), a single-author batch through real staging (start_batch → stages → end_batch), stage → approve → index delete → rebuild → `get_staged_write` shows the decider [attribution.test.ts]
+- [x] [Review][Patch] `request.principal` has no setter in local mode (assignment would throw) — add a no-op setter [app.ts]
+- [x] [Review][Patch] Five one-line blocks `{ const actingId = …; if (actingId) txOpts.identity = actingId; }` — use `Object.assign(txOpts, actingIdentityOpt(ctx))` [operations/*smart-group*.ts, saved-views.ts, export-gedcom-7.ts]
+- [x] [Review][Patch] Record gaps: `tokenName` in the token principal; no `identityFor` (ALS instead, recorded); test expectation changes (settings case moved to the matrix, patterns instead of URLs); spec §6.6 as-built (`proposed_by.user` + `decided_by` trailer); per-author grouping [story Dev Agent Record; docs/design/identity-access-spec.md §3, §6.6]
+- [x] [Review][Defer] The Story 11.4 shared `/mcp` token acts as `local` (full rights, configured author) in auth mode [register.ts] — deferred to 27.4 (personal tokens; MCP_HTTP_TOKEN refused in auth mode; Settings token imported as an owner token)
+- [x] [Review][Defer] `tools/list` isn't filtered by permission (a read token sees write tools it can't call) [register.ts] — deferred to 27.4 (tokens)
+- [x] [Review][Defer] `update_staged_payload` records no editor until the decision commit (which carries `edited_payload` and `decided_by`) [routes/update-staged-payload.ts] — deferred, pre-existing design: edits are recorded at decision time
 
 ## Dev Notes
 
@@ -159,6 +192,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ### File List
 
+- *(review fixes)* `packages/server/src/operations/flush-batch.ts` (new); `auth/{acting,plugin,permissions,routes,attribution.test,permissions.test}.ts`, `mcp-tools/register.ts`, `attachments/extraction-queue.ts`, `app.ts`, `index.ts`, `operations/{types,execute,approve,bulk-approve,bulk-reject,batch-lifecycle,…}.ts` (about 25 operation and route files now use `actingHumanProvenance()`), `packages/core/src/staging/{flush-batch-commits,approve,reject,bulk-approve,history}.ts`, `docs/design/identity-access-spec.md` §3, §6.6, `_bmad-output/implementation-artifacts/deferred-work.md` (modified)
+
 - `packages/core/src/access/{principal,index}.ts` (new); `packages/core/src/index.ts`, `types/frontmatter.ts`, `staging/{approve,reject,bulk-approve,bulk-reject,batch-commit-buffer,flush-batch-commits,history}.ts` (modified)
 - `packages/schema/spec/json-schema/provenance.schema.json`, `packages/schema/spec/SPEC.md` (modified)
 - `packages/server/src/auth/{permissions,acting}.ts`, `permissions.test.ts`, `attribution.test.ts` (new); `auth/interim-roles.ts` (deleted); `auth/{plugin,mode.test,auth.integration.test}.ts` (modified)
@@ -170,3 +205,39 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
 - 2026-12-25: Implemented (dev-story). Status review.
+- 2026-12-25: Code review (3 layers): 1 decision (owner: record `user` in the provenance of direct human changes), 24 patches applied, 3 deferred to 27.4/pre-existing, 4 dismissed.
+  - **Main fixes:**
+    - the gate refuses a matched route without an entry and takes `public` from the table;
+    - unknown `/api` paths under the SPA wildcard need a login;
+    - the MCP gate validates principals (a malformed one is refused, not `local`), sends unknown tools to the dispatcher's error, and always runs the call in its own context;
+    - tokens are capped by role;
+    - own-property lookups;
+    - queued extraction work runs outside the request (configured author);
+    - decisions flush the proposal's waiting batch first (proposer authors it);
+    - flushes group by author (first-seen order), fall back to the configured identity, report every commit and count drained entries;
+    - git name and email hygiene with fallbacks, and a tighter `EMAIL_RE`;
+    - `USERNAME_RE` shared;
+    - `OperationExecutionCtx.principal`;
+    - a local-mode setter for `request.principal`;
+    - `actingHumanProvenance()` for every direct human change;
+    - the shutdown-flush exception commented.
+  - **Tests added:**
+    - `buildApp` refusal in both modes;
+    - unknown-path 401;
+    - prototype keys;
+    - the token role cap;
+    - invalid principals;
+    - direct-change author + `created_by.user`;
+    - a display name git rejects;
+    - a single-author batch through real staging;
+    - pre-decision flush authorship;
+    - reasoning can't forge `decided_by`, and `get_staged_write` shows the decider from history;
+    - ident hygiene;
+    - `outsideRequest`;
+    - the `ctx.identity` checklist grep.
+  - **Recorded:**
+    - `tokenName` on the token principal (for 27.4's `Via-Token`);
+    - ALS instead of an `identityFor(principal, ctx)` helper;
+    - the 27.2 test expectations moved to the matrix (settings cases run in `permissions.test.ts`, where MCP settings exist; table cases use route patterns such as `/api/users/:id` instead of URLs);
+    - per-author grouping (one commit per author, not per run).
+  - Full suite 3,480 passed / 33 skipped. Typecheck exit 0. Lint 8 errors now = 8 at HEAD in the touched files (none new). Mutations 7/7 caught. The request-time "matched route without an entry" refusal can't be triggered while the startup rule holds; it is a second line of defence, with no test. Status done.
