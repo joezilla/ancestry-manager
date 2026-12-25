@@ -402,7 +402,11 @@ Claude Opus 5.5 (claude-opus-5-5)
   - fresh export `~/backups/pre-stage-B` (18 s); B's restore rehearsal of it passed;
   - dry run (28 s), then run (87 s): 2,438 records to blob, 5 to git; 1,004 source image paths removed (0 entries added); 194 portraits converted (179 promoted, 9 added, 2 other entries demoted); 2,438 binaries removed from git; 1 unreferenced file kept;
   - exit ok: 0 index errors, 425 attachments read back with 0 failures, 0 audit problems, 0 leftovers; one commit on the data repo; tree clean.
-  - Next: the owner checks the app, then stage C.
+  - The owner checked the app after B: source images, PDFs and portraits load from R2.
+- **T9 real run — stage C (2026-12-25, on the owner's go; server stopped):**
+  - dry run (27 s): 14,139 moves (every entity file), 0 problems;
+  - run (62 s): exit ok — renames only, destinations as planned, counts equal; one commit on the data repo; tree clean.
+  - Next: the owner checks the app, then stage D (fresh export first).
 
 ### File List
 
