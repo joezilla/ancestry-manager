@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -15,7 +16,7 @@ import {
 import { stage } from './stage.js';
 import { reject } from './reject.js';
 import { approve } from './approve.js';
-import { parseStagingFile } from './serialize.js';
+import { readDecidedStagedWrite } from './history.js';
 
 const NOW = '2026-05-11T10:00:00.000Z';
 const LATER = '2026-05-11T11:00:00.000Z';
@@ -87,12 +88,10 @@ describe('staging.reject', () => {
     });
     expect(result.ok).toBe(true);
 
-    // Staging file flipped
-    const raw = await readFile(
-      path.join(dataRoot, 'staging', 'batch-reject', `${stagedRequestId}.md`),
-      'utf8',
-    );
-    const staged = parseStagingFile(raw);
+    // Story 26.9: the decision commit deletes the staging file; read the
+    // decided proposal back from history.
+    expect(existsSync(path.join(dataRoot, 'staging', 'batch-reject', `${stagedRequestId}.md`))).toBe(false);
+    const staged = (await readDecidedStagedWrite(dataRoot, `staging/batch-reject/${stagedRequestId}.md`))!;
     expect(staged.frontmatter.status).toBe('rejected');
     expect(staged.frontmatter.human_decision).toBe('reject');
     expect(staged.frontmatter.human_reasoning).toBe('not corroborated by another source');

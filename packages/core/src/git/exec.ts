@@ -60,7 +60,8 @@ export const REPO_REDIRECTING_GIT_ENV = [
   'GIT_PREFIX',
 ] as const;
 
-function gitEnv(): NodeJS.ProcessEnv {
+/** The environment every core git child process runs with (exported for streaming spawns). */
+export function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' };
   for (const k of REPO_REDIRECTING_GIT_ENV) delete env[k];
   return env;

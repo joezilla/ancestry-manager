@@ -1,4 +1,6 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { readDecidedStagedWrite } from './history.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -161,19 +163,13 @@ describe('staging integration: stage → list → approve/reject → rebuild →
     expect(subjects.some((s) => s.startsWith('approved(create_person)'))).toBe(true);
     expect(subjects.filter((s) => s.startsWith('staged(create_person)')).length).toBe(2);
 
-    // staging files on disk reflect terminal states
-    const fileA = await readFile(
-      path.join(dataRoot, 'staging', 'batch-int', `${stagedA}.md`),
-      'utf8',
-    );
-    expect(fileA).toContain('status: approved');
-    const fileB = await readFile(
-      path.join(dataRoot, 'staging', 'batch-int', `${stagedB}.md`),
-      'utf8',
-    );
-    expect(fileB).toContain('status: rejected');
+    // Story 26.9: decided staging files leave staging/ (history keeps them)
+    expect(existsSync(path.join(dataRoot, 'staging', 'batch-int', `${stagedA}.md`))).toBe(false);
+    expect(existsSync(path.join(dataRoot, 'staging', 'batch-int', `${stagedB}.md`))).toBe(false);
+    expect((await readDecidedStagedWrite(dataRoot, `staging/batch-int/${stagedA}.md`))?.frontmatter.status).toBe('approved');
+    expect((await readDecidedStagedWrite(dataRoot, `staging/batch-int/${stagedB}.md`))?.frontmatter.status).toBe('rejected');
 
-    // Rebuild rebuilds the table from files; counts and statuses match
+    // Rebuild recovers both decided rows from history; counts and statuses match
     const rebuilt = await rebuild(idx, dataRoot);
     expect(rebuilt.count).toBe(2);
     expect(list(idx, { status: 'approved' }).total).toBe(1);

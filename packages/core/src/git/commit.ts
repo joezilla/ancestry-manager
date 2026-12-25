@@ -29,6 +29,12 @@ export interface CommitMeta {
   provenance: Provenance;
   /** Optional reasoning note. Markdown allowed. */
   reasoning?: string;
+  /**
+   * Story 26.9 — machine-readable `key: value` lines, written after
+   * `provenance:` and before `reasoning:`. Keys are `[a-z_]+`; values are a
+   * single line (a newline would let a value forge another trailer).
+   */
+  trailers?: ReadonlyArray<readonly [string, string]>;
 }
 
 /**
@@ -58,6 +64,13 @@ export function formatCommitMessage(meta: CommitMeta): string {
       ? 'human'
       : `agent:${meta.provenance.model}@${meta.provenance.version}/${meta.provenance.prompt_template_id}`;
   lines.push(`provenance: ${provenanceStr}`);
+
+  for (const [key, value] of meta.trailers ?? []) {
+    if (!/^[a-z_]+$/.test(key)) throw new Error(`commit trailer key '${key}' must match [a-z_]+`);
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1F\x7F]/.test(value)) throw new Error(`commit trailer '${key}' must be a single line without control characters`);
+    lines.push(`${key}: ${value}`);
+  }
 
   if (meta.reasoning) {
     lines.push(`reasoning: |`);

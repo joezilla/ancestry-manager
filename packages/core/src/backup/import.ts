@@ -298,13 +298,21 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     try {
       const built = await rebuildIndex(index, target);
       const staging = await rebuildStaging(index, target);
+      // Story 26.9: staging_rows counts open AND decided proposals (decided
+      // ones are recovered from history); it is not compared with
+      // staging_count (files at HEAD = open proposals). A staging deletion
+      // in history that recorded no decision is shown, not a failure.
+      const warnings = [
+        ...built.warnings,
+        ...(staging.historySkipped ?? []).map((s) => ({ file: s.path, warning: `staging history: ${s.message}` })),
+      ];
       report.index = {
         entities: built.indexed,
         errors: built.errors.length,
         staging_rows: staging.count,
         staging_skipped: staging.skipped.length,
         // Story 26.6 review: duplicates / misplaced files — shown, not a failure.
-        ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
       const expectedEntities = Object.values(manifest.entity_counts).reduce((s, n) => s + n, 0);
       if (built.errors.length > 0) {

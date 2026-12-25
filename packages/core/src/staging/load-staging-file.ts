@@ -6,7 +6,24 @@ import { parseStagingFile } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
 
 /**
- * Locate, read, and parse a staging file by its `request_id`.
+ * Story 26.9 — the staged write is already decided. Its file was deleted by
+ * the decision commit (or will be by the archive), so the terminal check
+ * comes from the index row, before any disk read. Callers map this to the
+ * same "already <status>; terminal" response as before.
+ */
+export class StagedWriteDecidedError extends Error {
+  constructor(
+    readonly requestId: string,
+    readonly status: 'approved' | 'rejected',
+  ) {
+    super(`staging row is already ${status}; terminal`);
+    this.name = 'StagedWriteDecidedError';
+  }
+}
+
+/**
+ * Locate, read, and parse an OPEN staging file by its `request_id`.
+ * Throws `StagedWriteDecidedError` when the row is already decided.
  *
  * Looks up the `staged_writes` row first for a fast path to the file path.
  * Returns the parsed frontmatter, body, the relative path, and the index row
@@ -32,6 +49,7 @@ export async function loadStagingFile(
   if (!row) {
     throw new Error(`no staged_writes row found for request_id ${requestId}`);
   }
+  if (row.status !== 'proposed') throw new StagedWriteDecidedError(requestId, row.status);
   const absPath = path.join(dataRepoRoot, row.file_path);
   const raw = await readFile(absPath, 'utf8');
   const parsed = parseStagingFile(raw);

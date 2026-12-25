@@ -25,7 +25,8 @@
     "acceptance:report": "pnpm --filter @ancestry-manager/scripts run acceptance-gate",
     "dev:server": "pnpm --filter @ancestry-manager/server dev",
     "backup:export": "pnpm --filter @ancestry-manager/scripts backup:export",
-    "backup:import": "pnpm --filter @ancestry-manager/scripts backup:import"
+    "backup:import": "pnpm --filter @ancestry-manager/scripts backup:import",
+    "staging:archive": "pnpm --filter @ancestry-manager/scripts staging:archive"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

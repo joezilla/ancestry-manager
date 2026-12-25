@@ -192,7 +192,9 @@ export async function executeBulkRejectStagedWrites(
   >();
   for (const stagedId of args.staged_request_ids) {
     const row = getStagedWriteRow(ctx.index, stagedId);
-    if (!row || row.operation !== 'create_attachment') continue;
+    // Story 26.9: a decided write has no staged file to scan (and is skipped
+    // as terminal by core anyway).
+    if (!row || row.operation !== 'create_attachment' || row.status !== 'proposed') continue;
     const fm = await readStagedFrontmatterSafe(
       path.join(ctx.dataRepoRoot, row.file_path),
     );

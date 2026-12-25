@@ -1101,6 +1101,11 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
   - **Resolver:** one resolver in `canonical-store/paths.ts`. Reads find both layouts, the current one first; writes use the current layout and remove any other-layout copy in the same commit.
   - **Counting:** one counting rule (`isEntityRelPath` / `countEntityRelPaths`) for `rebuildIndex` and `countAtRev`. Each id counts once; misplaced files are reported, not counted.
   - **Reverts:** reverting a pre-reshard commit that touches flat entity paths is **refused** (no path mapping); merge commits too.
+- *As built in 26.9 (2026-12-24):*
+  - **Decisions delete the staged file** in the decision commit, which carries machine-readable decision lines (`staged_decision`, `staged_request_id(s)`, `decided_at`, `edited_payload`). An unrecorded proposal is committed just before its decision.
+  - **Rebuild** reads open proposals from `staging/` and decided ones from history (one `git log` + one `git cat-file --batch`).
+  - **Measured on the real archive:** 36,492 decided rows recovered, identical rows; full index rebuild 13.5 s against the 2-minute budget. **The per-batch archive fallback is not needed.**
+  - **One-time archive** (`pnpm staging:archive`) is 26.7's stage D.
 
 #### Decisions for the owner (Story 26.1)
 

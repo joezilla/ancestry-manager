@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { IndexDatabase, initializeDataRepo, newRequestId } from '../index.js';
+import { IndexDatabase, gitInit, initializeDataRepo, newRequestId } from '../index.js';
 import { rebuild } from './rebuild.js';
 import { buildStagingBody, serializeStagingFile } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
@@ -53,6 +53,8 @@ describe('staging.rebuild', () => {
   beforeEach(async () => {
     dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-staging-rebuild-'));
     await initializeDataRepo(dataRoot);
+    // Story 26.9: rebuild also reads git history, so the data repo is a git repo.
+    await gitInit(dataRoot);
     idx = await IndexDatabase.openInMemory();
   });
 

@@ -7,12 +7,15 @@ import type { AgentProvenance, Provenance } from '../types/frontmatter.js';
  * - `approved`: human approved; the proposed change has been applied to the canonical store
  * - `rejected`: human rejected; the canonical store is unchanged
  *
- * Terminal states (`approved`, `rejected`) are immutable — see AC5.
+ * Terminal states (`approved`, `rejected`) are immutable — see AC5 — and
+ * archived: Story 26.9 deletes the staged file in the decision commit; the
+ * decided proposal lives in git history (see `history.ts`).
  */
 export type StagedWriteStatus = 'proposed' | 'approved' | 'rejected';
 
 /**
- * On-disk frontmatter shape for `staging/<batch-id>/<request-id>.md`.
+ * On-disk frontmatter shape for `staging/<batch-id>/<request-id>.md`
+ * (open proposals; decided ones are read back from history in this shape).
  *
  * Mirrors architecture.md lines 419–431. Keys are `snake_case` per
  * project-context.md Top 10 Rule 4 (data-boundary discipline).

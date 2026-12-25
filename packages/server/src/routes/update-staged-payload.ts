@@ -5,6 +5,7 @@ import {
   extractSuretyFromPayload,
   notifyCommitted,
   loadStagingFile,
+  StagedWriteDecidedError,
   serializeStagingFile,
   upsertStagedWriteRow,
   validateBatchId,
@@ -198,6 +199,18 @@ export function registerUpdateStagedPayloadRoute(
       try {
         loaded = await loadStagingFile(ctx.index, ctx.dataRepoRoot, parsed.staged_request_id);
       } catch (err) {
+        // Story 26.9: a decided write's file is gone; the terminal check
+        // comes from its index row — still a 409, as before.
+        if (err instanceof StagedWriteDecidedError) {
+          sendProblem(
+            reply,
+            conflictProblem(
+              request.requestId,
+              `update_staged_payload: cannot modify a ${err.status} staged write (request_id=${parsed.staged_request_id})`,
+            ),
+          );
+          return;
+        }
         sendProblem(
           reply,
           notFoundStaging(

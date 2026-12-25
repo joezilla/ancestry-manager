@@ -43,7 +43,7 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 ├── albums/              (AL-<ULID>.md)
 ├── photos/              (PH-<ULID>.md)
 ├── inbox/          (untriaged Source files + attached scans before classification)
-├── staging/        (AI-peer staged writes, batch-organized, git-tracked; never bucketed)
+├── staging/        (open AI-peer proposals, batch-organized, git-tracked; never bucketed)
 ├── attachments/    (binary files: scan images, photos, audio, PDFs)
 │   ├── img/
 │   └── doc/
@@ -56,6 +56,20 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 The app's runtime settings file, `.ancestry-manager.toml`, lives in the **app** folder (where the server is started), not in the data repo.
 
 `inbox/` and `staging/` are part of the canonical store and are committed to git. `attachments/` and `reports/` are also committed (binary blobs included). With a blob store configured (Story 26.4), new binaries go to the store instead (text files stay under `attachments/`), and blob clean-ups commit a report under `reports/maintenance/`. The `.ancestry-manager-state/` directory holding the derived SQLite index is **gitignored** — it is rebuildable from the canonical files and must not pollute git history. It also holds machine-local working files: `server.lock`, upload spools (`upload-tmp/`), temporary copies (`tmp/`) and the blob upload ledger (`blob-uploads.log`, used by the clean-up's grace period).
+
+### 2.0 `staging/`: open proposals only (Story 26.9)
+
+- An AI proposal is a file `staging/<batch_id>/<request_id>.md`. **`staging/` holds only open (`proposed`) proposals.**
+- **The commit that records a decision** (approve, reject, bulk approve or bulk reject) **deletes the staged file.** The decided proposal stays in git history: its content is the file just before that commit, and its decision is in the commit message as machine-readable lines:
+  - `staged_decision: approve` or `reject`;
+  - `staged_request_id: <id>` (one decision) or `staged_request_ids: <id>, <id>, …` (a bulk chunk);
+  - `decided_at: <ISO time>`;
+  - for an approval with edits, `edited_payload: <JSON on one line>` (the payload that was applied).
+  The human reasoning stays in `reasoning:`; it is never parsed for the decision.
+- A proposal that is not committed yet when it is decided is committed first (`stage(pre-decision): …`), so history always has it.
+- Files decided before Story 26.9 still carry `status: approved|rejected` inside them. A one-time archive commit (`archive(staging): …`, run by `pnpm staging:archive`) removes them; history keeps them.
+- **The index's staged-writes table keeps every proposal**, open and decided. A full rebuild reads open ones from `staging/` and decided ones from history (the newest deletion of each path). A staged file that was deleted without a recorded decision is reported and skipped.
+- Reverting a decision commit brings the file back as `proposed`, so the proposal is open again.
 
 ### 2.1 Entity folder layouts: flat and hash buckets (Story 26.6)
 

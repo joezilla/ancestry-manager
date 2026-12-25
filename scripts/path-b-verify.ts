@@ -17,14 +17,13 @@
  *   1 — script error (missing batch, no data repo)
  */
 
-import path from 'node:path';
-import { readFile } from 'node:fs/promises';
 import {
   IndexDatabase,
   indexDatabasePath,
   list,
   readEntity,
-  parseStagingFile,
+  readStagedWriteAnyStatus,
+  type StagedWriteFrontmatter,
   type StagedWriteRow,
 } from '@ancestry-manager/core';
 import {
@@ -165,20 +164,19 @@ async function checkRowProvenance(
   dataRepoRoot: string,
   row: StagedWriteRow,
 ): Promise<ProvenanceCheck> {
-  let raw: string;
+  // Story 26.9: a decided write's file is deleted by its decision commit;
+  // read it from disk or, failing that, from git history.
+  let fm: StagedWriteFrontmatter;
   try {
-    raw = await readFile(path.join(dataRepoRoot, row.file_path), 'utf8');
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    // ENOENT is operationally distinct from a provenance failure — the
-    // staging file may have been manually deleted or rebased away.
-    if (err.code === 'ENOENT') {
-      return { kind: 'missing_file', detail: `staging file ${row.file_path} not found` };
+    const found = await readStagedWriteAnyStatus(dataRepoRoot, row.file_path);
+    if (found === null) {
+      return { kind: 'missing_file', detail: `staging file ${row.file_path} not found on disk or in history` };
     }
-    return { kind: 'invalid', detail: `staging file read failed: ${err.message}` };
+    fm = found.frontmatter;
+  } catch (e) {
+    return { kind: 'invalid', detail: `staging file read failed: ${(e as Error).message}` };
   }
   try {
-    const fm = parseStagingFile(raw).frontmatter;
     if (fm.proposed_by.kind !== 'agent') {
       return { kind: 'invalid', detail: `proposed_by.kind must be 'agent'; got '${fm.proposed_by.kind}'` };
     }
@@ -201,9 +199,8 @@ async function checkRowEntityExists(
   let entityId: string | null = row.target_entity;
   if (!entityId && row.operation === 'create_source') {
     try {
-      const raw = await readFile(path.join(dataRepoRoot, row.file_path), 'utf8');
-      const fm = parseStagingFile(raw).frontmatter;
-      const payload = fm.payload as { source_id?: string };
+      const found = await readStagedWriteAnyStatus(dataRepoRoot, row.file_path);
+      const payload = found?.frontmatter.payload as { source_id?: string } | undefined;
       if (typeof payload?.source_id === 'string') entityId = payload.source_id;
     } catch {
       // fall through to the "no entity to check" branch

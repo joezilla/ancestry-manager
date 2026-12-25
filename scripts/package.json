@@ -16,6 +16,7 @@
     "perf:baseline": "tsx perf/baseline.ts",
     "backup:export": "tsx backup/export.ts",
     "backup:import": "tsx backup/import.ts",
+    "staging:archive": "tsx staging/archive.ts",
     "blobs:smoke": "tsx blobs/smoke.ts",
     "blobs:audit": "tsx blobs/audit.ts",
     "blobs:gc": "tsx blobs/gc.ts"

@@ -15,12 +15,11 @@ import { loadStagingFile } from './load-staging-file.js';
 import { mapLimit } from '../util/map-limit.js';
 import { resyncStagedWriteRows } from './rebuild.js';
 import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
-import { serializeStagingFile } from './serialize.js';
+import { commitUntrackedProposals, removeEmptyBatchFolders } from './decide-helpers.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
   proposedByAgentString,
   validateRequestId,
-  type StagedWriteFrontmatter,
 } from './types.js';
 
 export { BULK_CHUNK_SIZE, BULK_MAX_ITEMS };
@@ -271,6 +270,14 @@ async function processChunkLocked(
       }
     }),
   );
+  // Story 26.9: proposals git has not recorded yet are committed before the
+  // decision deletes them (an error fails the chunk below, as a load would).
+  let precommitError: Error | null = null;
+  try {
+    await commitUntrackedProposals(opts.dataRepoRoot, [...prefetched.values()].map((l) => l.relativePath), opts.identity);
+  } catch (err) {
+    precommitError = err as Error;
+  }
 
   const chunkTransactionRequestId = newRequestId();
   const txResult = await withTransaction<{
@@ -294,7 +301,7 @@ async function processChunkLocked(
       skipGitCommit: true,
     },
     async (tx) => {
-      const now = opts.now?.() ?? new Date().toISOString();
+      if (precommitError) throw new Error(`could not commit proposals before their decision: ${precommitError.message}`);
       const perItemDone: Array<{ stagedRequestId: string; rejectionRequestId: string }> = [];
       for (const c of chunkClassifications) {
         const loaded =
@@ -305,16 +312,8 @@ async function processChunkLocked(
             `staging row ${c.stagedRequestId} is already ${loaded.frontmatter.status}; terminal`,
           );
         }
-        const updatedFrontmatter: StagedWriteFrontmatter = {
-          ...loaded.frontmatter,
-          status: 'rejected',
-          human_decision: 'reject',
-          human_reasoning: args.humanReasoning,
-          updated: now,
-          updated_by: { kind: 'human' },
-        };
-        const updatedRaw = serializeStagingFile(updatedFrontmatter, loaded.body);
-        tx.writeFile(loaded.relativePath, updatedRaw);
+        // Story 26.9: the decision commit deletes the staged file.
+        tx.deleteFile(loaded.relativePath);
         tx.upsertStagedWrite({
           request_id: c.stagedRequestId,
           batch_id: loaded.rowBatchId,
@@ -365,6 +364,7 @@ async function processChunkLocked(
     batchId: batchIdForMessage,
     humanReasoning: args.humanReasoning,
     stagedRequestIds,
+    decidedAt: opts.now?.() ?? new Date().toISOString(),
   });
 
   // Story 25.2 review: only paths git can commit.
@@ -473,5 +473,6 @@ async function processChunkLocked(
     });
   }
 
+  await removeEmptyBatchFolders(opts.dataRepoRoot, chunkPaths);
   return { ok: true };
 }

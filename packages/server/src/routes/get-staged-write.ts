@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { getStagedWriteRow, loadStagingFile } from '@ancestry-manager/core';
+import {
+  getStagedWriteRow,
+  loadStagingFile,
+  readStagedWriteAnyStatus,
+  type StagedWriteFrontmatter,
+  type StagedWriteRow,
+} from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import {
   internalProblem,
@@ -57,12 +63,16 @@ export async function executeGetStagedWrite(
   // Short-circuit on missing row so the not-found path doesn't rely on
   // string-matching `loadStagingFile`'s error message. `loadStagingFile`'s
   // other failure modes (fs read, parse) bubble up as 500.
-  if (getStagedWriteRow(ctx.index, input.request_id) === undefined) {
+  const row = getStagedWriteRow(ctx.index, input.request_id);
+  if (row === undefined) {
     return notFoundProblem(
       requestId,
       `get_staged_write: no staged write found for request_id ${input.request_id}`,
     );
   }
+  // Story 26.9: a decided write's file was deleted by its decision commit;
+  // read it from git history (or from disk while it is not archived yet).
+  if (row.status !== 'proposed') return decidedDetail(ctx, requestId, row);
   let loaded: Awaited<ReturnType<typeof loadStagingFile>>;
   try {
     loaded = await loadStagingFile(ctx.index, ctx.dataRepoRoot, input.request_id);
@@ -99,6 +109,43 @@ export async function executeGetStagedWrite(
     updated_by: loaded.frontmatter.updated_by as StagedWriteDetailDto['updated_by'],
     body: loaded.body,
     file_path: loaded.relativePath,
+  };
+}
+
+async function decidedDetail(
+  ctx: ServerContext,
+  requestId: string,
+  row: StagedWriteRow,
+): Promise<StagedWriteDetailDto | ProblemDetails> {
+  let found: { frontmatter: StagedWriteFrontmatter; body: string } | null;
+  try {
+    // Not archived yet: the decided file is still on disk; else from history.
+    found = await readStagedWriteAnyStatus(ctx.dataRepoRoot, row.file_path);
+  } catch (err) {
+    return internalProblem(requestId, `get_staged_write: failed to load the decided write (${(err as Error).message})`);
+  }
+  if (found === null) {
+    return notFoundProblem(
+      requestId,
+      `get_staged_write: the decided write ${row.request_id} is not on disk or in history`,
+    );
+  }
+  const fm = found.frontmatter;
+  return {
+    request_id: fm.request_id,
+    batch_id: fm.batch_id,
+    status: fm.status,
+    proposed_by: fm.proposed_by as StagedWriteDetailDto['proposed_by'],
+    proposed_at: fm.proposed_at,
+    target_entity: row.target_entity,
+    operation: row.operation,
+    payload: fm.payload,
+    human_decision: fm.human_decision,
+    human_reasoning: fm.human_reasoning,
+    updated: fm.updated,
+    updated_by: fm.updated_by as StagedWriteDetailDto['updated_by'],
+    body: found.body,
+    file_path: row.file_path,
   };
 }
 

@@ -5,6 +5,7 @@ import {
   getStagedWriteRow,
   loadStagingFile,
   newRequestId,
+  StagedWriteDecidedError,
   type TransactionContext,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
@@ -394,6 +395,12 @@ export async function executeApproveStagedWrite(
     try {
       loaded = await loadStagingFile(ctx.index, ctx.dataRepoRoot, args.staged_request_id);
     } catch (err) {
+      // Story 26.9: decided → the same terminal response core gives.
+      if (err instanceof StagedWriteDecidedError) {
+        return validationProblem(requestId, `/status: ${err.message}`, {
+          errors: [{ path: '/status', message: err.message }],
+        });
+      }
       return notFoundProblem(
         requestId,
         `approve_staged_write: failed to load staging file for ${args.staged_request_id}: ${(err as Error).message}`,

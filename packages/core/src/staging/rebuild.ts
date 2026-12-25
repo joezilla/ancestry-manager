@@ -10,10 +10,20 @@ import {
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import { proposedByAgentString } from './types.js';
 import { extractSuretyFromPayload } from './stage.js';
+import { decidedFromHistory } from './history.js';
+import { getStagedWriteRow } from '../index-db/staged-writes.js';
 
 export interface RebuildResult {
   count: number;
+  /** Staging files on disk that could not be loaded. */
   skipped: Array<{ path: string; message: string }>;
+  /**
+   * Story 26.9 — staging deletions in history that give no decided row (a
+   * manual `git rm`, an unreadable old file). Non-fatal.
+   */
+  historySkipped?: Array<{ path: string; message: string }>;
+  /** Story 26.9 — rows recovered from git history (decided proposals). */
+  fromHistory?: number;
 }
 
 export interface RebuildOptions {
@@ -26,9 +36,13 @@ export interface RebuildOptions {
 }
 
 /**
- * Rebuild the `staged_writes` SQLite table from the markdown files under
- * `staging/`. Truncates the table first and re-inserts one row per parseable
- * file.
+ * Rebuild the `staged_writes` SQLite table. Truncates the table first and
+ * re-inserts one row per proposal:
+ *   - open proposals (and any decided file not yet archived) from the
+ *     markdown files under `staging/`;
+ *   - Story 26.9: decided proposals from git history (their file was deleted
+ *     by the decision commit). A file on disk wins over history for its
+ *     request_id (a reverted decision reopens the proposal).
  *
  * Idempotent across re-runs. Used on startup (when the SQLite index has been
  * deleted or might be stale) and in tests.
@@ -84,6 +98,30 @@ export async function rebuild(
     }
   }
 
+  // Story 26.9: decided proposals from history. Any git error throws, before
+  // SQLite is touched.
+  const history = await decidedFromHistory(dataRepoRoot);
+  const onDisk = new Set(rows.map((r) => r.request_id));
+  let fromHistory = 0;
+  for (const d of history.decided) {
+    const fm = d.frontmatter;
+    if (onDisk.has(fm.request_id)) continue;
+    onDisk.add(fm.request_id);
+    fromHistory++;
+    rows.push({
+      request_id: fm.request_id,
+      batch_id: fm.batch_id,
+      status: fm.status,
+      proposed_by_agent: proposedByAgentString(fm.proposed_by),
+      proposed_at: fm.proposed_at,
+      target_entity: fm.target_entity ?? null,
+      operation: fm.operation,
+      file_path: d.path,
+      surety: extractSuretyFromPayload(fm.payload),
+    });
+  }
+  for (const s of history.skipped) options.logger?.warn(s);
+
   // Truncate + bulk insert in one SQLite transaction.
   index.transaction(() => {
     clearStagedWrites(index);
@@ -92,7 +130,7 @@ export async function rebuild(
     }
   });
 
-  return { count: rows.length, skipped };
+  return { count: rows.length, skipped, historySkipped: history.skipped, fromHistory };
 }
 
 /**
@@ -143,7 +181,12 @@ export async function resyncStagedWriteRows(
   }
   index.transaction(() => {
     for (const row of rows) upsertStagedWriteRow(index, row);
-    for (const id of missingRequestIds) deleteStagedWriteRow(index, id);
+    for (const id of missingRequestIds) {
+      // Story 26.9: a decided proposal's file is gone by design (its
+      // decision commit deleted it); only an open row loses its row.
+      const existing = getStagedWriteRow(index, id);
+      if (existing === undefined || existing.status === 'proposed') deleteStagedWriteRow(index, id);
+    }
   });
   return { count: rows.length, skipped };
 }

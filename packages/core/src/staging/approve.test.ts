@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,7 @@ import {
 import { stage } from './stage.js';
 import { approve } from './approve.js';
 import { parseStagingFile } from './serialize.js';
+import { readDecidedStagedWrite } from './history.js';
 
 const NOW = '2026-05-11T10:00:00.000Z';
 const LATER = '2026-05-11T11:00:00.000Z';
@@ -113,10 +115,11 @@ describe('staging.approve', () => {
 
     expect(result.ok).toBe(true);
 
-    // Staging file flipped
+    // Story 26.9: the decision commit deletes the staging file; the decided
+    // proposal is read back from git history.
     const stagedPath = path.join(dataRoot, 'staging', 'batch-approve', `${stagedRequestId}.md`);
-    const stagingRaw = await readFile(stagedPath, 'utf8');
-    const staged = parseStagingFile(stagingRaw);
+    expect(existsSync(stagedPath)).toBe(false);
+    const staged = (await readDecidedStagedWrite(dataRoot, `staging/batch-approve/${stagedRequestId}.md`))!;
     expect(staged.frontmatter.status).toBe('approved');
     expect(staged.frontmatter.human_decision).toBe('approve');
     expect(staged.frontmatter.human_reasoning).toBe('verified against the obituary');
@@ -430,7 +433,8 @@ describe('staging.approve', () => {
     // Staging file frontmatter.payload reflects the EDIT — the permanent
     // record matches what was actually applied.
     const stagedPath = path.join(dataRoot, 'staging', 'batch-approve', `${stagedRequestId}.md`);
-    const staged = parseStagingFile(await readFile(stagedPath, 'utf8'));
+    expect(existsSync(stagedPath)).toBe(false);
+    const staged = (await readDecidedStagedWrite(dataRoot, `staging/batch-approve/${stagedRequestId}.md`))!;
     expect(staged.frontmatter.status).toBe('approved');
     expect(staged.frontmatter.human_decision).toBe('approve');
     expect(staged.frontmatter.updated_by.kind).toBe('human');
@@ -483,8 +487,7 @@ describe('staging.approve', () => {
     expect(result.ok).toBe(true);
 
     // Staged frontmatter.payload UNCHANGED from the original stage.
-    const stagedPath = path.join(dataRoot, 'staging', 'batch-approve', `${stagedRequestId}.md`);
-    const staged = parseStagingFile(await readFile(stagedPath, 'utf8'));
+    const staged = (await readDecidedStagedWrite(dataRoot, `staging/batch-approve/${stagedRequestId}.md`))!;
     const payload = staged.frontmatter.payload as { id: string; display_name: string };
     expect(payload.display_name).toBe('Otto Reppot');
     expect(payload.id).toBe(personId);

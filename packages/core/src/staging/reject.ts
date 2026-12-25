@@ -5,13 +5,12 @@ import {
 import { getProcessedRequest } from '../transaction/idempotency.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
-import { serializeStagingFile } from './serialize.js';
-import { loadStagingFile } from './load-staging-file.js';
+import { loadStagingFile, StagedWriteDecidedError } from './load-staging-file.js';
+import { commitUntrackedProposals, removeEmptyBatchFolders } from './decide-helpers.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
   proposedByAgentString,
   validateRequestId,
-  type StagedWriteFrontmatter,
 } from './types.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 
@@ -88,6 +87,11 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
     loaded = await loadStagingFile(opts.index, opts.dataRepoRoot, args.stagedRequestId);
   } catch (err) {
     const e = err as Error;
+    // Story 26.9: the terminal check comes from the index row (the decided
+    // file is gone); same response as before.
+    if (e instanceof StagedWriteDecidedError) {
+      return { ok: false, errors: [{ path: '/status', message: e.message }] };
+    }
     return { ok: false, errors: [{ path: '/staged_request_id', message: e.message }] };
   }
   if (loaded.frontmatter.status !== 'proposed') {
@@ -102,21 +106,18 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
     };
   }
 
-  const now = opts.now?.() ?? new Date().toISOString();
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
+  const decidedAt = opts.now?.() ?? new Date().toISOString();
 
-  const updatedFrontmatter: StagedWriteFrontmatter = {
-    ...loaded.frontmatter,
-    status: 'rejected',
-    human_decision: 'reject',
-    human_reasoning: args.humanReasoning,
-    updated: now,
-    updated_by: { kind: 'human' },
-  };
-  const updatedRaw = serializeStagingFile(updatedFrontmatter, loaded.body);
+  // Story 26.9: commit an unrecorded proposal before its decision (see approve).
+  try {
+    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
+  } catch (err) {
+    return { ok: false, errors: [{ path: '/', message: `could not commit the proposal before its decision: ${(err as Error).message}` }] };
+  }
 
-  return withTransaction<RejectResult>(
+  const result = await withTransaction<RejectResult>(
     {
       dataRepoRoot: opts.dataRepoRoot,
       index: opts.index,
@@ -129,12 +130,18 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
         batchId: loaded.rowBatchId,
         provenance: { kind: 'human' },
         reasoning: `staged_request_id: ${args.stagedRequestId}; ${args.humanReasoning}`,
+        trailers: [
+          ['staged_decision', 'reject'],
+          ['staged_request_id', args.stagedRequestId],
+          ['decided_at', decidedAt],
+        ],
       },
       ...(opts.identity ? { identity: opts.identity } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     },
     (tx) => {
-      tx.writeFile(loaded.relativePath, updatedRaw);
+      // Story 26.9: the decision commit deletes the staged file.
+      tx.deleteFile(loaded.relativePath);
       tx.upsertStagedWrite({
         request_id: args.stagedRequestId,
         batch_id: loaded.rowBatchId,
@@ -153,4 +160,6 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
       };
     },
   );
+  if (result.ok && !result.replayed) await removeEmptyBatchFolders(opts.dataRepoRoot, [loaded.relativePath]);
+  return result;
 }

@@ -6,13 +6,13 @@ import {
 import { getProcessedRequest } from '../transaction/idempotency.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
-import { serializeStagingFile } from './serialize.js';
-import { loadStagingFile } from './load-staging-file.js';
+import { loadStagingFile, StagedWriteDecidedError } from './load-staging-file.js';
+import { commitUntrackedProposals, removeEmptyBatchFolders } from './decide-helpers.js';
+import { encodeTrailerJson } from './history.js';
 import { extractSuretyFromPayload } from './stage.js';
 import {
   proposedByAgentString,
   validateRequestId,
-  type StagedWriteFrontmatter,
 } from './types.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 
@@ -129,6 +129,11 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
     loaded = await loadStagingFile(opts.index, opts.dataRepoRoot, args.stagedRequestId);
   } catch (err) {
     const e = err as Error;
+    // Story 26.9: the terminal check comes from the index row (the decided
+    // file is gone); same response as before.
+    if (e instanceof StagedWriteDecidedError) {
+      return { ok: false, errors: [{ path: '/status', message: e.message }] };
+    }
     return { ok: false, errors: [{ path: '/staged_request_id', message: e.message }] };
   }
   if (loaded.frontmatter.status !== 'proposed') {
@@ -149,22 +154,19 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
   // applied, and the staging frontmatter records what the human edited to.
   const editApplied = args.editPayload !== undefined;
   const payload = editApplied ? args.editPayload : loaded.frontmatter.payload;
-  const now = opts.now?.() ?? new Date().toISOString();
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
+  const decidedAt = opts.now?.() ?? new Date().toISOString();
 
-  const updatedFrontmatter: StagedWriteFrontmatter = {
-    ...loaded.frontmatter,
-    ...(editApplied ? { payload } : {}),
-    status: 'approved',
-    human_decision: 'approve',
-    human_reasoning: args.humanReasoning,
-    updated: now,
-    updated_by: { kind: 'human' },
-  };
-  const updatedRaw = serializeStagingFile(updatedFrontmatter, loaded.body);
+  // Story 26.9: a proposal git has not recorded yet (an unflushed batched
+  // write) is committed first, so its decided row can be rebuilt from history.
+  try {
+    await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
+  } catch (err) {
+    return { ok: false, errors: [{ path: '/', message: `could not commit the proposal before its decision: ${(err as Error).message}` }] };
+  }
 
-  return withTransaction<ApproveResult>(
+  const result = await withTransaction<ApproveResult>(
     {
       dataRepoRoot: opts.dataRepoRoot,
       index: opts.index,
@@ -177,13 +179,23 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
         batchId: loaded.rowBatchId,
         provenance: { kind: 'human' },
         reasoning: `staged_request_id: ${args.stagedRequestId}; ${args.humanReasoning}`,
+        // Story 26.9: the decision, machine-readable (the staged file is
+        // deleted by this commit; a rebuild reads these trailers).
+        trailers: [
+          ['staged_decision', 'approve'],
+          ['staged_request_id', args.stagedRequestId],
+          ['decided_at', decidedAt],
+          ...(editApplied ? ([['edited_payload', encodeTrailerJson(payload)]] as const) : []),
+        ],
       },
       ...(opts.identity ? { identity: opts.identity } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     },
     async (tx) => {
       await args.applyFn(tx, payload);
-      tx.writeFile(loaded.relativePath, updatedRaw);
+      // Story 26.9: decided proposals leave staging/ in the decision commit;
+      // the review history is recovered from git.
+      tx.deleteFile(loaded.relativePath);
       tx.upsertStagedWrite({
         request_id: args.stagedRequestId,
         batch_id: loaded.rowBatchId,
@@ -204,4 +216,6 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
       };
     },
   );
+  if (result.ok && !result.replayed) await removeEmptyBatchFolders(opts.dataRepoRoot, [loaded.relativePath]);
+  return result;
 }

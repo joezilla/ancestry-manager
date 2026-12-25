@@ -247,6 +247,14 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 - **Required test:** delete the index, rebuild, and get the same staged-writes rows (open and decided) as before.
 - **Budget:** a rebuild stays within the PRD's index-rebuild target. If recovery exceeds it on the real archive, stop and take ADR-P2's fallback to the owner.
 
+*As built (26.9, 2026-12-24):*
+- **Decision trailers.** Each decision commit carries `staged_decision`, `staged_request_id` (or a bulk chunk's `staged_request_ids`), `decided_at` and, for an edit-approve, `edited_payload` (one-line JSON). The file at `<commit>^` is still `proposed`, so the decision comes from these lines; free-text reasoning is never parsed. A file already decided when deleted (the one-time archive) carries its decision itself.
+- **Recovery reads history in two git processes:** one `git log --diff-filter=D -- staging/` and one `git cat-file --batch` for every commit and pre-deletion blob. The newest deletion of a path wins; a file on disk wins over history (a reverted decision reopens the proposal). A deletion with no recorded decision is skipped and reported (a warning in backup import, not a failure).
+- **Unrecorded proposals** (a batched write not yet flushed) are committed in a `stage(pre-decision)` commit before their decision. A later batch flush commits only what git can still add.
+- **Terminal checks** come from the index row (`StagedWriteDecidedError`); the "already decided" responses are unchanged. The review detail page reads a decided write from disk while it is not archived, else from history.
+- **One-time archive:** `archiveDecidedStagingFiles` / `pnpm staging:archive --repo <path> [--dry-run]` removes every decided file in one commit (26.7 stage D calls it); it refuses a dirty `staging/` and keeps unreadable files.
+- **Measured on a scratch clone of the real repo (2026-12-24):** 36,493 proposals (36,259 approved, 233 rejected, 1 open). Archive commit 21 s. After it, `rebuildIndex` 7.0 s plus staging rebuild 6.5 s = **13.5 s** (budget 2 min); 36,492 rows recovered from history, **rows identical** to before, 0 skipped; `staging_count` at HEAD = 1. A decided write's detail lookup takes 0.02–0.05 s. The fallback (per-batch archive files) is not needed.
+
 ## 8. Migration (26.7): stages, entry and exit checks
 
 Each stage is its own command, `pnpm migrate:blobs <stage> [--dry-run]`, and its own commit or commits. A full 26.8 export and rehearsal must have passed within 24 hours before stages **B** and **D**.

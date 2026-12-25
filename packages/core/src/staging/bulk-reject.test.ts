@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import { stage } from './stage.js';
 import { reject } from './reject.js';
 import { bulkReject } from './bulk-reject.js';
 import { parseStagingFile } from './serialize.js';
+import { readDecidedStagedWrite } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
 
 async function installFailingPreCommitHook(dataRoot: string): Promise<void> {
@@ -101,7 +103,8 @@ describe('staging.bulkReject', () => {
 
     for (const s of seeded) {
       const stagedPath = path.join(dataRoot, 'staging', 'batch-bulk-rej', `${s.stagedRequestId}.md`);
-      const parsed = parseStagingFile(await readFile(stagedPath, 'utf8'));
+      expect(existsSync(stagedPath)).toBe(false);
+      const parsed = (await readDecidedStagedWrite(dataRoot, `staging/batch-bulk-rej/${s.stagedRequestId}.md`))!;
       expect(parsed.frontmatter.status).toBe('rejected');
       expect(parsed.frontmatter.human_decision).toBe('reject');
       expect(parsed.frontmatter.human_reasoning).toBe('duplicates of existing rows');

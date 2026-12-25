@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import { stage } from './stage.js';
 import { approve } from './approve.js';
 import { bulkApprove, BULK_CHUNK_SIZE } from './bulk-approve.js';
 import { parseStagingFile } from './serialize.js';
+import { readDecidedStagedWrite } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
 
 async function installFailingPreCommitHook(dataRoot: string): Promise<void> {
@@ -150,9 +152,10 @@ describe('staging.bulkApprove', () => {
 
     // Staging files flipped
     for (const s of seeded) {
+      // Story 26.9: deleted by the chunk commit; read back from history.
       const stagedPath = path.join(dataRoot, 'staging', 'batch-bulk', `${s.stagedRequestId}.md`);
-      const raw = await readFile(stagedPath, 'utf8');
-      const parsed = parseStagingFile(raw);
+      expect(existsSync(stagedPath)).toBe(false);
+      const parsed = (await readDecidedStagedWrite(dataRoot, `staging/batch-bulk/${s.stagedRequestId}.md`))!;
       expect(parsed.frontmatter.status).toBe('approved');
       expect(parsed.frontmatter.human_decision).toBe('approve');
       expect(parsed.frontmatter.human_reasoning).toBe('verified the batch in spot-check');

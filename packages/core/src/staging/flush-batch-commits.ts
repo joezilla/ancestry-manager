@@ -1,4 +1,4 @@
-import { gitAdd } from '../git/commit.js';
+import { committablePaths, gitAdd } from '../git/commit.js';
 import { timeSpan } from '../perf/index.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { git } from '../git/exec.js';
@@ -74,16 +74,15 @@ async function doFlush(
   // its old value, so the retry re-uses the same chunk_index — no holes
   // in git history.
   const chunkIndex = opts.buffer.peekNextChunkIndex(batchId);
-  const chunkSize = pending.length;
-  const message = buildChunkCommitMessage(batchId, chunkIndex, pending);
 
-  // git add the staging files first. The paths are repo-relative (as
-  // returned by `path.relative(dataRepoRoot, absPath)` upstream).
-  // gitAdd uses the `--` separator internally; we don't need to add it.
-  await gitAdd(
+  // Story 26.9: a pending proposal may already be committed and decided
+  // (a decision commits unrecorded proposals first, then deletes the file).
+  // Add only the paths git can still add.
+  const addable = await committablePaths(
     opts.dataRepoRoot,
     pending.map((e) => e.relPath),
   );
+  await gitAdd(opts.dataRepoRoot, addable);
 
   // P4 review patch: detect the empty-commit retry trap. If a prior
   // attempt staged the files but failed before committing, `gitAdd`
@@ -93,11 +92,11 @@ async function doFlush(
   // already committed by a previous run; drain the buffer and warn."
   // Story 25.2: look only at THIS flush's paths — another writer's staged
   // files must not make an empty flush look non-empty.
-  const pendingPaths = pending.map((e) => e.relPath);
-  const stagedOutput = await git(opts.dataRepoRoot, [
-    'diff', '--cached', '--name-only', '--', ...pendingPaths,
+  const stagedOutput = addable.length === 0 ? '' : await git(opts.dataRepoRoot, [
+    'diff', '--cached', '--name-only', '--', ...addable,
   ]);
-  if (stagedOutput.trim().length === 0) {
+  const staged = new Set(stagedOutput.split('\n').filter(Boolean));
+  if (staged.size === 0) {
     // Files were staged but already committed (or never made it to
     // the index due to some prior intervention). Drain the buffer
     // so subsequent flushes can proceed. Surface via onFlush as a
@@ -105,6 +104,11 @@ async function doFlush(
     opts.buffer.drainEntries(batchId, pending);
     return null;
   }
+  // Story 26.9: the commit (and its message) covers only what it records.
+  const committing = pending.filter((e) => staged.has(e.relPath));
+  const pendingPaths = committing.map((e) => e.relPath);
+  const chunkSize = committing.length;
+  const message = buildChunkCommitMessage(batchId, chunkIndex, committing);
 
   // git commit. We can't use the canonical `formatCommitMessage` helper
   // here because chunk commits have a different trailer schema (no
@@ -133,7 +137,7 @@ async function doFlush(
     chunk_index: chunkIndex,
     chunk_size: chunkSize,
     commit_sha: commitSha,
-    request_ids: pending.map((e) => e.requestId),
+    request_ids: committing.map((e) => e.requestId),
   };
   if (opts.onFlush) {
     try {

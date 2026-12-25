@@ -12,7 +12,7 @@ import {
   initializeDataRepo,
   list,
   newRequestId,
-  parseStagingFile,
+  readStagedWriteAnyStatus,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -223,9 +223,8 @@ describe('Story 7.4: approve_staged_write with edit_payload', () => {
       (row) => row.request_id === stagedRequestId,
     );
     expect(stagedRow).toBeDefined();
-    const fm = parseStagingFile(
-      await readFile(path.join(ctx.dataRepoRoot, stagedRow!.file_path), 'utf8'),
-    ).frontmatter;
+    // Story 26.9: the decided file is read back from git history.
+    const fm = (await readStagedWriteAnyStatus(ctx.dataRepoRoot, stagedRow!.file_path))!.frontmatter;
     expect(fm.status).toBe('approved');
     expect(fm.human_decision).toBe('approve');
     expect(fm.human_reasoning).toBe('edited then approved');
@@ -296,9 +295,8 @@ describe('Story 7.4: approve_staged_write with edit_payload', () => {
       (row) => row.request_id === stagedRequestId,
     );
     expect(stagedRow).toBeDefined();
-    const fm = parseStagingFile(
-      await readFile(path.join(ctx.dataRepoRoot, stagedRow!.file_path), 'utf8'),
-    ).frontmatter;
+    // Story 26.9: the decided file is read back from git history.
+    const fm = (await readStagedWriteAnyStatus(ctx.dataRepoRoot, stagedRow!.file_path))!.frontmatter;
     const payload = fm.payload as { title: string; source_id: string };
     expect(payload.title).toBe('first-edit-title');
     const entityFile = await readFile(
@@ -367,9 +365,8 @@ describe('Story 7.4: approve_staged_write with edit_payload', () => {
       (row) => row.request_id === evStagedId,
     );
     expect(stagedRow).toBeDefined();
-    const fm = parseStagingFile(
-      await readFile(path.join(ctx.dataRepoRoot, stagedRow!.file_path), 'utf8'),
-    ).frontmatter;
+    // Story 26.9: the decided file is read back from git history.
+    const fm = (await readStagedWriteAnyStatus(ctx.dataRepoRoot, stagedRow!.file_path))!.frontmatter;
     const payload = fm.payload as {
       statement: string;
       surety: string;
@@ -432,9 +429,8 @@ describe('Story 7.4: approve_staged_write with edit_payload', () => {
       (row) => row.request_id === updStagedId,
     );
     expect(stagedRow).toBeDefined();
-    const fm = parseStagingFile(
-      await readFile(path.join(ctx.dataRepoRoot, stagedRow!.file_path), 'utf8'),
-    ).frontmatter;
+    // Story 26.9: the decided file is read back from git history.
+    const fm = (await readStagedWriteAnyStatus(ctx.dataRepoRoot, stagedRow!.file_path))!.frontmatter;
     const stagedPayload = fm.payload as {
       source_id: string;
       frontmatter: { title: string };
