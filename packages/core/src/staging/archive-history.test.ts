@@ -212,14 +212,17 @@ describe('terminal checks come from the index row (AC6)', () => {
     expect(again2.errors?.[0]?.path).toBe('/status');
   });
 
-  it('resync keeps a decided row whose file is gone; drops an open row whose file is gone', async () => {
+  it('resync keeps a decided row whose file is gone, and an open row whose file is still at HEAD; drops an open row gone everywhere', async () => {
     const a = await propose('b-resync');
     const b = await propose('b-resync');
+    const c = await propose('b-resync-u', { note: 'u' }, 'batched'); // never committed
     expect((await approveOne(a.id)).ok).toBe(true);
-    await unlink(path.join(root, b.rel));
-    await resyncStagedWriteRows(idx, root, [a.rel, b.rel]);
+    await unlink(path.join(root, b.rel)); // working copy lost, still committed
+    await unlink(path.join(root, c.rel));
+    await resyncStagedWriteRows(idx, root, [a.rel, b.rel, c.rel]);
     expect(getStagedWriteRow(idx, a.id)?.status).toBe('approved');
-    expect(getStagedWriteRow(idx, b.id)).toBeUndefined();
+    expect(getStagedWriteRow(idx, b.id)?.status).toBe('proposed');
+    expect(getStagedWriteRow(idx, c.id)).toBeUndefined();
   });
 });
 
@@ -321,7 +324,7 @@ describe('rebuild from history (AC4, AC5)', () => {
     try {
       await expect(decidedFromHistory(empty)).rejects.toThrow(/git/);
       await gitInit(empty);
-      expect(await decidedFromHistory(empty)).toEqual({ decided: [], skipped: [] });
+      expect(await decidedFromHistory(empty)).toEqual({ decided: [], skipped: [], warnings: [] });
     } finally {
       await rm(empty, { recursive: true, force: true });
     }
@@ -422,5 +425,187 @@ describe('backup export → import (26.8) keeps decided rows', () => {
       await rm(out, { recursive: true, force: true });
       await rm(target, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Story 26.9 review fixes', () => {
+  const commitAs = (msg: string) => git(root, ['-c', `user.name=${ID.name}`, '-c', `user.email=${ID.email}`, 'commit', '-qm', msg]);
+
+  it('reasoning comes back exactly: blank lines, whitespace-only, and multi-line bulk reasoning', async () => {
+    const a = await propose('b-r1');
+    const b = await propose('b-r1');
+    const c = await propose('b-r2');
+    expect((await approveOne(a.id, { reasoning: 'Matches the obituary.\n\n  But the year differs.  ' })).ok).toBe(true);
+    expect((await rejectOne(b.id, '   ')).ok).toBe(true);
+    const br = await bulkApprove({
+      dataRepoRoot: root,
+      index: idx,
+      validator,
+      identity: ID,
+      applyFnFactory: () => noop,
+      args: { stagedRequestIds: [c.id], humanReasoning: 'line one\n\tline two', bulkRequestId: newRequestId() },
+    });
+    expect(br.succeeded).toBe(1);
+    expect((await readDecidedStagedWrite(root, a.rel))?.frontmatter.human_reasoning).toBe('Matches the obituary.\n\n  But the year differs.  ');
+    expect((await readDecidedStagedWrite(root, b.rel))?.frontmatter.human_reasoning).toBe('   ');
+    expect((await readDecidedStagedWrite(root, c.rel))?.frontmatter.human_reasoning).toBe('line one\n\tline two');
+  });
+
+  it('older messages without reasoning_json: blank block lines are kept, the prefix is stripped even when git trimmed its space', () => {
+    const id = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const msg = `approved(x): y\n\nrequest_id: R\nprovenance: human\nstaged_decision: approve\nstaged_request_id: ${id}\nreasoning: |\n  staged_request_id: ${id}; para one\n\n  para two\n`;
+    expect(parseDecisionTrailers(msg).get(id)?.reasoning).toBe('para one\n\npara two');
+    const ws = `rejected(x): y\n\nstaged_decision: reject\nstaged_request_id: ${id}\nreasoning: |\n  staged_request_id: ${id};\n`;
+    expect(parseDecisionTrailers(ws).get(id)?.reasoning).toBe('');
+  });
+
+  it('a squashed message with several decisions gives every one of them', () => {
+    const a = '01ARZ3NDEKTSV4RRFFQ69G5FAA';
+    const b = '01ARZ3NDEKTSV4RRFFQ69G5FAB';
+    const c = '01ARZ3NDEKTSV4RRFFQ69G5FAC';
+    const msg = [
+      `approved(x): y`, '', `staged_decision: approve`, `staged_request_id: ${a}`, `edited_payload: {"v":1}`, `reasoning: |`, `  ok`, '',
+      `rejected(x): z`, '', `staged_decision: reject`, `staged_request_id: ${b}`, `reasoning: |`, `  no`, '',
+      `reject(bulk-chunk): 1`, '', `staged_decision: reject`, `reasoning: dupes`, `staged_request_ids: ${c}`,
+    ].join('\n');
+    const p = parseDecisionTrailers(msg);
+    expect(p.get(a)).toMatchObject({ decision: 'approve', editedPayload: { v: 1 }, reasoning: 'ok' });
+    expect(p.get(b)).toMatchObject({ decision: 'reject', reasoning: 'no' });
+    expect(p.get(b)?.editedPayload).toBeUndefined();
+    expect(p.get(c)).toMatchObject({ decision: 'reject', reasoning: 'dupes' });
+  });
+
+  it('owner decision: a revert of a revert falls back to the newest deletion that recorded a decision, and says so', async () => {
+    const a = await propose('b-rr');
+    expect((await approveOne(a.id)).ok).toBe(true);
+    await git(root, ['-c', `user.name=${ID.name}`, '-c', `user.email=${ID.email}`, 'revert', '--no-edit', 'HEAD']);
+    await git(root, ['-c', `user.name=${ID.name}`, '-c', `user.email=${ID.email}`, 'revert', '--no-edit', 'HEAD']);
+    expect(existsSync(path.join(root, a.rel))).toBe(false);
+    const { rows, result } = await rebuildFresh();
+    expect(rows).toEqual([expect.objectContaining({ request_id: a.id, status: 'approved' })]);
+    expect(result.historySkipped).toEqual([]);
+    expect(result.historyWarnings).toHaveLength(1);
+    expect(result.historyWarnings?.[0]?.message).toMatch(/recorded no decision; used the decision of/);
+    const d = await readDecidedStagedWrite(root, a.rel);
+    expect(d?.frontmatter.status).toBe('approved');
+    expect(d?.fallbackFrom).toBeDefined();
+  });
+
+  it('a shallow clone is refused, never read as missing history', async () => {
+    const a = await propose('b-sh');
+    expect((await approveOne(a.id)).ok).toBe(true);
+    const shallow = await mkdtemp(path.join(tmpdir(), 'ancestry-26-9-shallow-'));
+    try {
+      await git(shallow, ['clone', '-q', '--depth', '1', `file://${root}`, 'c']);
+      await expect(decidedFromHistory(path.join(shallow, 'c'))).rejects.toThrow(/shallow/);
+    } finally {
+      await rm(shallow, { recursive: true, force: true });
+    }
+  });
+
+  it('a broken HEAD in a repository with commits throws (history and archive)', async () => {
+    await propose('b-head');
+    await writeFile(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/does-not-exist\n');
+    await expect(decidedFromHistory(root)).rejects.toThrow(/HEAD does not resolve/);
+    await expect(archiveDecidedStagingFiles({ dataRepoRoot: root })).rejects.toThrow(/HEAD does not resolve/);
+  });
+
+  it('odd staging paths: the archive keeps them; history reports deleted ones', async () => {
+    const odd = 'staging/b-odd/not-a-ulid.md';
+    await import('node:fs/promises').then((fs) => fs.mkdir(path.join(root, 'staging/b-odd'), { recursive: true }));
+    await writeFile(path.join(root, odd), serializeStagingFile({
+      request_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', batch_id: 'b-odd', status: 'approved', proposed_by: AGENT, proposed_at: T0,
+      target_entity: null, operation: 'create_evidence', payload: {}, human_decision: 'approve', human_reasoning: 'r', updated: T1, updated_by: { kind: 'human' },
+    }, buildStagingBody()));
+    await git(root, ['add', odd]);
+    await commitAs('odd');
+    const res = await archiveDecidedStagingFiles({ dataRepoRoot: root, identity: ID });
+    expect(res.archived).toBe(0);
+    expect(res.skipped).toEqual([{ path: odd, message: 'not a staging/<batch>/<request_id>.md path; kept' }]);
+    expect(existsSync(path.join(root, odd))).toBe(true);
+    await git(root, ['rm', '-q', odd]);
+    await commitAs('remove odd');
+    const { result } = await rebuildFresh();
+    expect(result.historySkipped).toEqual([{ path: odd, message: 'not a staging/<batch>/<request_id>.md path; not read' }]);
+  });
+
+  it('a failed decision commit puts the row back, so a retry works', async () => {
+    const a = await propose('b-hook');
+    const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+    await import('node:fs/promises').then((fs) => fs.mkdir(path.dirname(hook), { recursive: true }));
+    await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const failed = await approveOne(a.id);
+    expect(failed.ok).toBe(false);
+    expect(getStagedWriteRow(idx, a.id)?.status).toBe('proposed');
+    expect(existsSync(path.join(root, a.rel))).toBe(true);
+    await unlink(hook);
+    const again = await approveOne(a.id);
+    expect(again.ok).toBe(true);
+    expect(getStagedWriteRow(idx, a.id)?.status).toBe('approved');
+  });
+
+  it('readStagedWriteAnyStatus: only staging paths; a malformed file throws', async () => {
+    const { readStagedWriteAnyStatus } = await import('./history.js');
+    expect(await readStagedWriteAnyStatus(root, '../outside.md')).toBeNull();
+    expect(await readStagedWriteAnyStatus(root, 'README.md')).toBeNull(); // exists, not a staging path
+    expect(await readStagedWriteAnyStatus(root, 'people/P-01ARZ3NDEKTSV4RRFFQ69G5FAV.md')).toBeNull();
+    const rel = 'staging/b-bad/01ARZ3NDEKTSV4RRFFQ69G5FAV.md';
+    await import('node:fs/promises').then((fs) => fs.mkdir(path.join(root, 'staging/b-bad'), { recursive: true }));
+    await writeFile(path.join(root, rel), '---\nrequest_id: x\n---\n');
+    await expect(readStagedWriteAnyStatus(root, rel)).rejects.toThrow();
+  });
+
+  it('git status -z: a rename entry carries its original path as an extra field', async () => {
+    const { parsePorcelainZ } = await import('./decide-helpers.js');
+    expect(parsePorcelainZ('R  staging/b/new.md\0staging/b/old.md\0?? staging/b/x.md\0')).toEqual([
+      { code: 'R ', path: 'staging/b/new.md', origPath: 'staging/b/old.md' },
+      { code: '??', path: 'staging/b/x.md' },
+    ]);
+  });
+
+  it('a decision commit changes only its own staging path', async () => {
+    const a = await propose('b-only');
+    const b = await propose('b-only');
+    expect((await approveOne(a.id)).ok).toBe(true);
+    const names = (await git(root, ['show', '--name-only', '--format=', 'HEAD'])).split('\n').filter((p) => p.startsWith('staging/'));
+    expect(names).toEqual([a.rel]);
+    expect(existsSync(path.join(root, b.rel))).toBe(true);
+  });
+
+  it('AC5 literally: delete the on-disk index file, open a new one, rebuild — identical rows', async () => {
+    const { IndexDatabase: Db } = await import('../index.js');
+    const a = await propose('b-disk');
+    await propose('b-disk');
+    expect((await approveOne(a.id)).ok).toBe(true);
+    const dbPath = path.join(root, '.ancestry-manager-state', 'index.sqlite');
+    await import('node:fs/promises').then((fs) => fs.mkdir(path.dirname(dbPath), { recursive: true }));
+    let disk = await Db.open(dbPath);
+    await rebuild(disk, root);
+    const before = snapshot(disk);
+    disk.close();
+    await rm(dbPath, { force: true });
+    await rm(`${dbPath}-wal`, { force: true });
+    await rm(`${dbPath}-shm`, { force: true });
+    disk = await Db.open(dbPath);
+    await rebuild(disk, root);
+    expect(snapshot(disk)).toEqual(before);
+    expect(before).toHaveLength(2);
+    disk.close();
+  });
+
+  it('a long edited payload (over the per-argument limit) is committed and read back', async () => {
+    const a = await propose('b-long', { statement: 's' });
+    const big = 'x'.repeat(200_000);
+    expect((await approveOne(a.id, { editPayload: { statement: big } })).ok).toBe(true);
+    expect(((await readDecidedStagedWrite(root, a.rel))?.frontmatter.payload as { statement: string }).statement).toHaveLength(200_000);
+  });
+
+  it('gitLog still parses request_id and reasoning with trailers in between', async () => {
+    const { gitLog } = await import('../index.js');
+    const a = await propose('b-log');
+    expect((await approveOne(a.id, { reasoning: 'why' })).ok).toBe(true);
+    const [entry] = await gitLog(root, { limit: 1 });
+    expect(entry?.parsedMeta.requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(entry?.parsedMeta.reasoning).toContain(`staged_request_id: ${a.id}; why`);
   });
 });

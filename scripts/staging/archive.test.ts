@@ -61,4 +61,18 @@ describe('staging:archive CLI', () => {
     const all = out.join('');
     expect(all).not.toMatch(/Private Person|private reasoning|01ARZ3NDEKTSV4RRFFQ69G5FAV|batch-x/);
   });
+
+  it('refuses while a live server holds the data repo lock (dry run still allowed)', async () => {
+    await mkdir(path.join(repo, '.ancestry-manager-state'), { recursive: true });
+    await writeFile(path.join(repo, '.ancestry-manager-state', 'server.lock'), String(process.pid));
+    const prevExit = process.exitCode;
+    await main(['--repo', repo]);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = prevExit;
+    expect(out.join('')).toMatch(/\[staging\] the server is running on this data repo/);
+    expect(await readdir(path.join(repo, 'staging'))).toEqual(['batch-x']);
+    out.length = 0;
+    await main(['--repo', repo, '--dry-run']);
+    expect(JSON.parse(out.find((s) => s.startsWith('{'))!)).toMatchObject({ dry_run: true, archived: 1 });
+  });
 });

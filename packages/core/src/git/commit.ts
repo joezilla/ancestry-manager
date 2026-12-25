@@ -1,5 +1,6 @@
 import type { Provenance } from '../types/frontmatter.js';
-import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { git } from './exec.js';
 
@@ -139,22 +140,39 @@ export async function gitCommit(
   paths?: readonly string[],
 ): Promise<string> {
   const message = formatCommitMessage(meta);
-  const args = ['commit', '-m', message];
-  if (identity) {
-    args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
-  }
-  if (paths !== undefined) {
-    // An empty pathspec would commit everything staged — another writer's
-    // files. Refuse instead.
-    if (paths.length === 0) throw new Error('gitCommit: refusing to commit with an empty path list');
-    args.push(...pathspecArgs(paths));
-  }
-  // Use -F - would be cleaner for multi-line but execFile + arg list handles it
-  // since `-m` accepts a literal string with embedded newlines.
-  await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
+  return withCommitMessageFile(message, async (messageArgs) => {
+    const args = ['commit', ...messageArgs];
+    if (identity) {
+      args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
+    }
+    if (paths !== undefined) {
+      // An empty pathspec would commit everything staged — another writer's
+      // files. Refuse instead.
+      if (paths.length === 0) throw new Error('gitCommit: refusing to commit with an empty path list');
+      args.push(...pathspecArgs(paths));
+    }
+    await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
 
-  const sha = await git(cwd, ['rev-parse', 'HEAD']);
-  return sha;
+    const sha = await git(cwd, ['rev-parse', 'HEAD']);
+    return sha;
+  });
+}
+
+/**
+ * Story 26.9 review — pass a commit message as a file (`-F <file>`), never as
+ * one `-m` argument: a long message (an edited payload in a decision trailer)
+ * would exceed the per-argument limit on Linux (E2BIG, ~128 KiB). The file
+ * lives in a private temp folder and is removed afterwards.
+ */
+export async function withCommitMessageFile<T>(message: string, fn: (messageArgs: string[]) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-commit-'));
+  const file = path.join(dir, 'message.txt');
+  try {
+    await writeFile(file, message, { encoding: 'utf8', mode: 0o600 });
+    return await fn(['-F', file]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**

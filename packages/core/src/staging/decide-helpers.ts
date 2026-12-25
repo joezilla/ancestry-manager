@@ -26,9 +26,7 @@ export async function commitUntrackedProposals(
   for (let i = 0; i < unique.length; i += 100) {
     const slice = unique.slice(i, i + 100);
     const out = await git(dataRepoRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...slice]);
-    for (const entry of out.split('\0').filter(Boolean)) {
-      const code = entry.slice(0, 2);
-      const p = entry.slice(3);
+    for (const { code, path: p } of parsePorcelainZ(out)) {
       if (code.includes('D') || code.includes('R') || code.includes('C')) continue;
       if (slice.includes(p)) pending.push(p);
     }
@@ -46,6 +44,29 @@ export async function commitUntrackedProposals(
   if (identity) args.unshift('-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`);
   await git(dataRepoRoot, args, { input: pending.join('\0') });
   return pending;
+}
+
+/**
+ * Parse `git status --porcelain=v1 -z`. A rename or copy entry (`R`/`C` in
+ * either column) is followed by one more NUL-terminated field, its original
+ * path, which is not an entry of its own.
+ */
+export function parsePorcelainZ(out: string): Array<{ code: string; path: string; origPath?: string }> {
+  const fields = out.split('\0');
+  const entries: Array<{ code: string; path: string; origPath?: string }> = [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i]!;
+    if (f.length < 4) continue;
+    const code = f.slice(0, 2);
+    const entry: { code: string; path: string; origPath?: string } = { code, path: f.slice(3) };
+    if (code.includes('R') || code.includes('C')) {
+      const orig = fields[i + 1];
+      if (orig !== undefined) entry.origPath = orig;
+      i++;
+    }
+    entries.push(entry);
+  }
+  return entries;
 }
 
 /**

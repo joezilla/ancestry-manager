@@ -305,6 +305,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
       const warnings = [
         ...built.warnings,
         ...(staging.historySkipped ?? []).map((s) => ({ file: s.path, warning: `staging history: ${s.message}` })),
+        ...(staging.historyWarnings ?? []).map((s) => ({ file: s.path, warning: `staging history: ${s.message}` })),
       ];
       report.index = {
         entities: built.indexed,

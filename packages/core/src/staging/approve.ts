@@ -4,6 +4,7 @@ import {
   type TransactionResult,
 } from '../transaction/with-transaction.js';
 import { getProcessedRequest } from '../transaction/idempotency.js';
+import { getStagedWriteRow, upsertStagedWriteRow } from '../index-db/staged-writes.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { loadStagingFile, StagedWriteDecidedError } from './load-staging-file.js';
@@ -157,6 +158,10 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
   const decidedAt = opts.now?.() ?? new Date().toISOString();
+  // Story 26.9 review: the terminal check reads the row, so a decision that
+  // fails after the index update (e.g. the git commit) must put the row back,
+  // or every retry would answer "already decided".
+  const originalRow = getStagedWriteRow(opts.index, args.stagedRequestId);
 
   // Story 26.9: a proposal git has not recorded yet (an unflushed batched
   // write) is committed first, so its decided row can be rebuilt from history.
@@ -185,6 +190,9 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
           ['staged_decision', 'approve'],
           ['staged_request_id', args.stagedRequestId],
           ['decided_at', decidedAt],
+          // Story 26.9 review: the exact reasoning (git's message cleanup
+          // trims whitespace in the readable `reasoning:` block).
+          ['reasoning_json', encodeTrailerJson(args.humanReasoning)],
           ...(editApplied ? ([['edited_payload', encodeTrailerJson(payload)]] as const) : []),
         ],
       },
@@ -216,6 +224,7 @@ async function approveLocked(opts: ApproveOptions): Promise<TransactionResult<Ap
       };
     },
   );
+  if (!result.ok && originalRow) upsertStagedWriteRow(opts.index, originalRow);
   if (result.ok && !result.replayed) await removeEmptyBatchFolders(opts.dataRepoRoot, [loaded.relativePath]);
   return result;
 }

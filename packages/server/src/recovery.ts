@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import { git, gitAdd, gitStatus, withRepoWriteLock } from '@ancestry-manager/core';
+import { git, gitAdd, gitStatus, resyncStagedWriteRows, withRepoWriteLock, type IndexDatabase } from '@ancestry-manager/core';
 
 /**
  * Story 7.2 — startup-recovery for orphaned uncommitted staging files.
@@ -24,10 +24,18 @@ export interface RecoveryResult {
   uncommittedFiles: number;
   /** The recovery commit SHA, or `null` if no files needed committing. */
   recoveryCommit: string | null;
+  /**
+   * Story 26.9 review — committed staging files found deleted but not
+   * committed (a decision interrupted between its index update and its
+   * commit), restored from HEAD: the proposal is open again.
+   */
+  restoredFiles?: number;
 }
 
 export interface RecoveryOptions {
   dataRepoRoot: string;
+  /** Story 26.9 review — when given, restored proposals' rows are resynced. */
+  index?: IndexDatabase;
   logger: Logger;
   identity?: { name: string; email: string };
 }
@@ -53,6 +61,25 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
     return { uncommittedFiles: 0, recoveryCommit: null };
   }
 
+  // Story 26.9 review: a decision deletes its staging file and commits the
+  // deletion. A deletion still uncommitted at startup means the decision was
+  // interrupted (crash between the index update and the commit): restore
+  // the file from HEAD and resync its row, so the proposal is open again.
+  const interrupted = dirty
+    .filter((entry) => entry.path.startsWith('staging/') && entry.status.includes('D'))
+    .map((entry) => entry.path);
+  let restoredFiles = 0;
+  if (interrupted.length > 0) {
+    try {
+      await git(opts.dataRepoRoot, ['checkout', 'HEAD', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: interrupted.join('\0') });
+      restoredFiles = interrupted.length;
+      if (opts.index) await resyncStagedWriteRows(opts.index, opts.dataRepoRoot, interrupted);
+      opts.logger.warn({ msg: 'staging_recovery_restored', restored_files: restoredFiles }, 'staging_recovery: interrupted decisions undone; proposals reopened');
+    } catch (err) {
+      opts.logger.error({ err, interrupted_files: interrupted.length }, 'staging_recovery: could not restore interrupted staging deletions');
+    }
+  }
+
   // P5 review patch: filter on status codes to only accept additions
   // and modifications under `staging/`. Reject `D` (deletion), `R`
   // (rename — the target side flows through the porcelain v1 stream
@@ -72,7 +99,7 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
     .map((entry) => entry.path);
 
   if (stagingFiles.length === 0) {
-    return { uncommittedFiles: 0, recoveryCommit: null };
+    return { uncommittedFiles: 0, recoveryCommit: null, ...(restoredFiles > 0 ? { restoredFiles } : {}) };
   }
 
   try {
@@ -99,7 +126,7 @@ async function recoverLocked(opts: RecoveryOptions): Promise<RecoveryResult> {
       },
       'staging_recovery',
     );
-    return { uncommittedFiles: stagingFiles.length, recoveryCommit: sha };
+    return { uncommittedFiles: stagingFiles.length, recoveryCommit: sha, ...(restoredFiles > 0 ? { restoredFiles } : {}) };
   } catch (err) {
     opts.logger.error(
       { err, uncommitted_files: stagingFiles.length },

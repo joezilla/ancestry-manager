@@ -1,6 +1,7 @@
 export { git, configureGitPerformance, gitPerformanceArgs, type GitPerformanceSettings } from './exec.js';
 export {
   formatCommitMessage,
+  withCommitMessageFile,
   gitInit,
   gitAdd,
   gitCommit,

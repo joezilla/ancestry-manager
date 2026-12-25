@@ -1,6 +1,6 @@
 # Story 26.9: Archive decided proposals out of `staging/`
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-24 by bmad-create-story. Epic 26. Contract: docs/design/blob-storage-spec.md §7; architecture.md ADR-P2 ("Decided proposals leave staging/"). Prepares 26.7 stage D (the one-time archive commit). Before writing, every reader of staging files and of `staged_writes.file_path` was surveyed, along with read-only counts and timings on the real data repo. -->
 
@@ -104,7 +104,7 @@ so that it stays small and fast to walk, while the full review history (decided 
    - Callers map it to the **same** responses as today's terminal check:
      - core approve and reject: `{ok:false, path:'/status', 'staging row is already approved; terminal'}`;
      - bulk: per-item `already_terminal` (or whatever status they use today);
-     - `update_staged_payload` and server approve with `edit_payload`: 409 conflict, not 404.
+     - `update_staged_payload`: 409 conflict, not 404. Server approve with `edit_payload`: the same 400 `/status … terminal` validation response as before (corrected in review: today's response was 400, not 409; kept unchanged).
    - A proposed row whose file is missing stays a 404 or validation error, as today.
    - Server bulk-reject's pre-scan skips ids whose row isn't `proposed`, without a warning.
 
@@ -182,6 +182,34 @@ so that it stays small and fast to walk, while the full review history (decided 
   - [x] Update SPEC.md, spec §7, ADR-P2 and the comments.
   - [x] Run the full suite, typecheck and lint, then mutation-check the key guards: newest deletion wins, the manual-rm skip, the terminal-from-row check, the pre-decision commit, trailer forgery.
 
+### Review Findings
+
+Code review 2026-12-24 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 1 decision, 19 patches, 2 deferred, 9 dismissed.
+
+- [x] [Review][Decision] Newest deletion without a decision hides an older decision — owner chose option 1 (2026-12-24): fall back to the newest deletion that recorded a decision; the row is kept and the fallback reported.
+- [x] [Review][Patch] History falls back to the newest deletion of a path that recorded a decision (revert of a revert, manual `git rm` after a revert); the fallback is reported [packages/core/src/staging/history.ts:252]
+- [x] [Review][Patch] Reasoning cut at the first blank line, and the `staged_request_id:` prefix not stripped for whitespace-only reasoning (git `-m` cleanup) — record the exact reasoning as a `reasoning_json` trailer (single and bulk); parser prefers it, block parser tolerates blank lines [packages/core/src/staging/history.ts:61]
+- [x] [Review][Patch] Bulk reasoning flattened (control characters → spaces) in history — covered by the `reasoning_json` trailer [packages/core/src/staging/bulk-approve.ts:157]
+- [x] [Review][Patch] Failed git commit leaves the row decided, so every retry says "already decided" (terminal check now reads the row) — approve/reject restore the original row when the transaction fails [packages/core/src/staging/approve.ts:198]
+- [x] [Review][Patch] Crash between the index update and the commit: the uncommitted staging deletion is never recovered (startup recovery ignores `D`) — recovery restores tracked-deleted staging files from HEAD and resyncs their rows [packages/server/src/recovery.ts:57]
+- [x] [Review][Patch] Bulk failure with a failed rollback drops a still-committed open proposal from the index — resync keeps a missing file's row as `proposed` when the path is still at HEAD [packages/core/src/staging/rebuild.ts:184]
+- [x] [Review][Patch] Bulk pre-decision commit covers only prefetched items — pass every chunk item's row path [packages/core/src/staging/bulk-approve.ts:376]
+- [x] [Review][Patch] "No commits" check swallows real git errors (history and archive; archive also wraps `ls-tree`) — distinguish an unborn HEAD from a git failure; throw otherwise [packages/core/src/staging/history.ts:206]
+- [x] [Review][Patch] Archive deletes decided files the history reader never reads back (paths outside `staging/<batch>/<ULID>.md`); history ignores them silently — archive keeps and reports such files; history reports odd deleted staging paths in `skipped` [packages/core/src/staging/archive.ts:61]
+- [x] [Review][Patch] Several decisions in one commit message (squash): first key wins — parse decision blocks (each `staged_decision` starts a record) [packages/core/src/staging/history.ts:81]
+- [x] [Review][Patch] Shallow clone silently loses decided rows — history refuses a shallow repository with a clear message [packages/core/src/staging/history.ts:236]
+- [x] [Review][Patch] Path-limited log may simplify merges, and ordering relies on commit dates — add `--full-history --topo-order` [packages/core/src/staging/history.ts:240]
+- [x] [Review][Patch] Long commit messages (`edited_payload`) can exceed the per-argument limit (E2BIG on Linux) — `gitCommit` passes the message with `-F <file>` [packages/core/src/git/commit.ts:142]
+- [x] [Review][Patch] `git status -z` rename entries carry an extra path field that is misread — skip it [packages/core/src/staging/decide-helpers.ts:30]
+- [x] [Review][Patch] `readStagedWriteAnyStatus` reads any path and returns unvalidated frontmatter — apply the staging-path guard and shape validation to the disk branch [packages/core/src/staging/history.ts:260]
+- [x] [Review][Patch] `catFileBatch` concatenates all output (2× memory) — parse incrementally as data arrives [packages/core/src/staging/history.ts:120]
+- [x] [Review][Patch] Archive CLI can run beside a live server (lock is per process), and a commit that landed before an error is "restored" — CLI refuses while the server lock is held; archive checks HEAD moved before restoring [packages/core/src/staging/archive.ts:85]
+- [x] [Review][Patch] Bulk `decided_at` computed after the transaction — compute once per chunk before it [packages/core/src/staging/bulk-approve.ts:503]
+- [x] [Review][Patch] AC6 text says 409 for server approve with `edit_payload`; today's (and kept) response is 400 — correct the AC text and list it as a deviation [_bmad-output/implementation-artifacts/26-9-archive-decided-staged-writes.md]
+- [x] [Review][Patch] Test gaps: `gitLog` with trailers; bulk-reject pre-scan logs no warning for a decided id; a decision commit touches no other staging path; AC5 with an on-disk index file deleted; bulk-approved detail over HTTP; a git failure inside a valid repo throws [packages/core/src/staging/archive-history.test.ts]
+- [x] [Review][Defer] Detail route after a manual `git revert` without a resync shows the file's `proposed` status beside a terminal row [packages/server/src/routes/get-staged-write.ts:140] — deferred, `gitRevert` is not wired (FR55)
+- [x] [Review][Defer] Data repo nested inside another git work tree: porcelain/log paths are relative to the outer top level [packages/core/src/staging/decide-helpers.ts:30] — deferred, data repos are standalone today
+
 ## Dev Notes
 
 ### Guardrails
@@ -256,6 +284,14 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Measurement (scratch clone of the real repo, deleted afterwards):** 36,493 proposals (36,259 approved, 233 rejected, 1 open). Staging rebuild before the archive 3.6 s. Archive 36,492 files in one commit, 21 s. Then `rebuildIndex` 7.0 s (14,139 entities, 0 errors) + staging rebuild 6.5 s = **13.5 s** (budget 2 min); 36,492 rows from history, **rows identical**, 0 skipped; `staging_count` at HEAD = 1. Detail lookups of decided rows 0.02–0.05 s (≤ 1 s; no cache or column needed). Real server on the archived clone: `get_staged_write` 200 for approved, rejected and open rows with decision and reasoning; the approved list total is unchanged; no error lines in the log.
 - **Checks:** full suite 382 files passed / 2 skipped; 3,241 tests passed / 33 skipped (plus 1 test added after it, 19/19 in its file). Typecheck clean. Lint: only older findings in touched files (`bulk-approve.test.ts:100`, `approve.edit.test.ts:4`, server `bulk-reject.ts:34`, `path-b-verify.ts:69`). Mutations M1–M12 (newest deletion wins, no-decision skip, terminal-from-row, pre-decision commit, bulk reasoning stripping, resync rule, disk wins, edited payload, flush filter, dirty refusal, delete on decision, reasoning block): **12 of 12 caught**.
 
+- **Code review (2026-12-24):** 3 reviewers; 1 decision (owner chose 1: fall back to the newest deletion that recorded a decision), 20 patches applied, 2 deferred, 9 dismissed.
+  - **Exact reasoning:** a `reasoning_json` trailer (single and bulk) carries the reasoning exactly; the parser prefers it. For older messages the block parser keeps blank lines and strips the `staged_request_id:` prefix even when git trimmed its space.
+  - **Stuck after a failed commit:** approve and reject put the original row back when the transaction fails, so a retry works. **Interrupted decisions:** startup recovery restores committed staging files found deleted but uncommitted, and resyncs their rows (the proposal reopens). **Resync** keeps a missing file's row as `proposed` while the path is still committed at HEAD.
+  - **History reader:** each `staged_decision` starts a record (squashed messages give every decision); newest deletion first with fallback to an older deletion that recorded a decision (`historyWarnings`, shown as import warnings); `--full-history --topo-order`; a shallow clone is refused; odd deleted `.md` paths under `staging/` are reported; `repoHasCommits` tells an unborn HEAD from a broken one (throws); `cat-file --batch` output is parsed as it arrives.
+  - **Archive:** checks HEAD first, keeps and reports paths the history reader would not read back, does not undo a commit that landed; the CLI refuses while a live server holds the repo lock (dry run allowed) and labels its errors `[staging]`.
+  - **Smaller:** commit messages go through `-F <file>` (`withCommitMessageFile`; no per-argument limit); the bulk pre-decision commit covers every chunk item; bulk `decided_at` is taken before the transaction; `git status -z` rename fields are parsed; `readStagedWriteAnyStatus` only reads staging paths and validates the file; the AC6 text corrected (server approve with `edit_payload` keeps today's 400).
+  - **Checks:** full suite 382 files passed / 2 skipped; 3,260 tests passed / 33 skipped. Typecheck clean; lint only the older `context.ts:85,92`. Mutations R1–R17 on the fixes: 17 of 17 caught (R12 after adding a test with an existing non-staging file). Re-measured on a fresh scratch clone: archive 21.9 s, full rebuild 12.8 s, rows identical, 0 skipped; a decided detail lookup 0.18–0.26 s (the topological order walks the whole history; still ≤ 1 s).
+
 ### File List
 
 - `packages/core/src/staging/history.ts` (new)
@@ -279,3 +315,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-24: Story created (bmad-create-story).
 - 2026-12-24: Implemented (bmad-dev-story); owner chose the three defaults. Status: review.
+- 2026-12-24: Code review — owner decision 1; 20 patches applied; 2 deferred. Status: done.

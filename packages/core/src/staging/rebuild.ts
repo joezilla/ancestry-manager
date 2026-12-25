@@ -12,6 +12,7 @@ import { proposedByAgentString } from './types.js';
 import { extractSuretyFromPayload } from './stage.js';
 import { decidedFromHistory } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
+import { git } from '../git/exec.js';
 
 export interface RebuildResult {
   count: number;
@@ -24,6 +25,11 @@ export interface RebuildResult {
   historySkipped?: Array<{ path: string; message: string }>;
   /** Story 26.9 — rows recovered from git history (decided proposals). */
   fromHistory?: number;
+  /**
+   * Story 26.9 review — decided rows recovered from an OLDER deletion because
+   * the newest one recorded no decision (a revert of a revert). Non-fatal.
+   */
+  historyWarnings?: Array<{ path: string; message: string }>;
 }
 
 export interface RebuildOptions {
@@ -121,6 +127,7 @@ export async function rebuild(
     });
   }
   for (const s of history.skipped) options.logger?.warn(s);
+  for (const w of history.warnings) options.logger?.warn(w);
 
   // Truncate + bulk insert in one SQLite transaction.
   index.transaction(() => {
@@ -130,7 +137,7 @@ export async function rebuild(
     }
   });
 
-  return { count: rows.length, skipped, historySkipped: history.skipped, fromHistory };
+  return { count: rows.length, skipped, historySkipped: history.skipped, fromHistory, historyWarnings: history.warnings };
 }
 
 /**
@@ -150,6 +157,7 @@ export async function resyncStagedWriteRows(
   const rows: StagedWriteRow[] = [];
   const skipped: Array<{ path: string; message: string }> = [];
   const missingRequestIds: string[] = [];
+  const missingPaths: string[] = [];
   for (const relativePath of new Set(relativePaths)) {
     try {
       const raw = await readFile(path.join(dataRepoRoot, relativePath), 'utf8');
@@ -176,12 +184,18 @@ export async function resyncStagedWriteRows(
       // row (as a full rebuild would), so no zombie row points at nothing.
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         missingRequestIds.push(path.basename(relativePath, '.md'));
+        missingPaths.push(relativePath);
       }
     }
   }
+  // Story 26.9 review: a missing file that is still committed at HEAD is an
+  // open proposal whose working copy is gone (a failed rollback, a crash
+  // mid-decision): keep its row; startup recovery restores the file.
+  const atHead = await pathsAtHead(dataRepoRoot, missingPaths);
+  const missingIds = missingRequestIds.filter((_, i) => !atHead.has(missingPaths[i]!));
   index.transaction(() => {
     for (const row of rows) upsertStagedWriteRow(index, row);
-    for (const id of missingRequestIds) {
+    for (const id of missingIds) {
       // Story 26.9: a decided proposal's file is gone by design (its
       // decision commit deleted it); only an open row loses its row.
       const existing = getStagedWriteRow(index, id);
@@ -189,6 +203,25 @@ export async function resyncStagedWriteRows(
     }
   });
   return { count: rows.length, skipped };
+}
+
+/**
+ * Of `relPaths`, those committed at HEAD. On any git failure every path is
+ * treated as committed, so a recovery never drops a row it can't check.
+ */
+async function pathsAtHead(dataRepoRoot: string, relPaths: readonly string[]): Promise<Set<string>> {
+  if (relPaths.length === 0) return new Set();
+  try {
+    const out = new Set<string>();
+    for (let i = 0; i < relPaths.length; i += 100) {
+      const slice = relPaths.slice(i, i + 100);
+      const listed = await git(dataRepoRoot, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', ...slice]);
+      for (const p of listed.split('\0')) if (p) out.add(p);
+    }
+    return out;
+  } catch {
+    return new Set(relPaths);
+  }
 }
 
 async function directoryExists(p: string): Promise<boolean> {

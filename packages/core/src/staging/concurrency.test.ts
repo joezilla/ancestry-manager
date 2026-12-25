@@ -393,12 +393,12 @@ describe('concurrent writers (Story 25.2)', () => {
     // The tampered unrelated row was not touched → no full rebuild ran.
     expect(getStagedWriteRow(idx, tampered.stagedRequestId)?.status).toBe('approved');
     // The rollback itself failed, so the chunk's rows were resynced from their
-    // staging files: index and disk agree (no zombie row). Story 26.9: the
-    // decision deleted the files, so a file the rollback could not restore
-    // has no row.
+    // staging files: no zombie "approved" row. Story 26.9 review: a file the
+    // rollback could not restore is still committed at HEAD, so its proposal
+    // stays open in the index (startup recovery restores the file).
     for (const c of chunk) {
       const raw = await readFile(path.join(dataRoot, c.filePath), 'utf8').catch(() => null);
-      const onDisk = raw === null ? undefined : /^status: (\w+)$/m.exec(raw)?.[1];
+      const onDisk = raw === null ? 'proposed' : /^status: (\w+)$/m.exec(raw)?.[1];
       expect(getStagedWriteRow(idx, c.stagedRequestId)?.status).toBe(onDisk);
     }
   });

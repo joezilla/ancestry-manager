@@ -612,3 +612,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - HEIC/TIFF tiles download the full original when no thumbnail can be drawn; revisit with server-side HEIC decoding.
 - Image tiles don't retry after a transient 503 until remounted.
 - No server-level MinIO route test for the real cached + S3 redirect (driver-level conformance covers signed URLs with Range and expiry).
+
+## Deferred from: code review of 26-9-archive-decided-staged-writes.md (2026-12-24)
+
+- **get_staged_write after a manual `git revert`:** the file is back on disk as `proposed` while the index row is still terminal; the detail route shows the file's status. Wire a resync of the restored staging rows when FR55 (`gitRevert`) gets a production caller.
+- **Data repo nested inside another git work tree:** `git status --porcelain` and `git log --name-only` print paths relative to the outer top level, so the pre-decision commit and history recovery would not match. Data repos are standalone today; use `--relative` / `git rev-parse --show-prefix` if nesting is ever supported.

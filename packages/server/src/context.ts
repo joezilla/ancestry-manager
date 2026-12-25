@@ -219,6 +219,7 @@ export async function buildServerContext(
     const { recoverOrphanStagingFiles } = await import('./recovery.js');
     await recoverOrphanStagingFiles({
       dataRepoRoot,
+      index,
       logger,
       ...(identity ? { identity } : {}),
     });

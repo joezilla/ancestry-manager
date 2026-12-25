@@ -7,6 +7,7 @@ import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { mapLimit } from '../util/map-limit.js';
 import { removeEmptyBatchFolders } from './decide-helpers.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
+import { STAGING_PATH, repoHasCommits } from './history.js';
 
 export interface ArchiveDecidedOptions {
   dataRepoRoot: string;
@@ -42,23 +43,28 @@ export function archiveDecidedStagingFiles(opts: ArchiveDecidedOptions): Promise
 
 async function archiveLocked(opts: ArchiveDecidedOptions): Promise<ArchiveDecidedResult> {
   const root = opts.dataRepoRoot;
+  // Story 26.9 review: HEAD first. An unborn HEAD means nothing to archive;
+  // any other git failure throws (never read as "nothing to archive").
+  const hasCommits = await repoHasCommits(root);
   const dirty = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', 'staging/']);
   if (dirty.length > 0) {
     const n = dirty.split('\0').filter(Boolean).length;
     throw new Error(`staging archive: staging/ has ${n} uncommitted change(s); commit or end open batches first`);
   }
-  let tracked: string[] = [];
-  try {
-    await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
-    tracked = (await git(root, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', 'staging/'])).split('\0').filter(Boolean);
-  } catch {
-    tracked = []; // no commits yet
-  }
+  const tracked = hasCommits
+    ? (await git(root, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', 'staging/'])).split('\0').filter(Boolean)
+    : [];
   const decided: string[] = [];
   const skipped: Array<{ path: string; message: string }> = [];
   let keptOpen = 0;
   await mapLimit(tracked, 32, async (rel) => {
     if (!rel.endsWith('.md')) return;
+    // Story 26.9 review: only paths the history reader reads back are
+    // archived; anything else is kept and reported.
+    if (!STAGING_PATH.test(rel)) {
+      skipped.push({ path: rel, message: 'not a staging/<batch>/<request_id>.md path; kept' });
+      return;
+    }
     try {
       const parsed = parseStagingFile(await readFile(path.join(root, rel), 'utf8'));
       const err = validateStagedWriteFrontmatter(parsed.frontmatter);
@@ -73,9 +79,11 @@ async function archiveLocked(opts: ArchiveDecidedOptions): Promise<ArchiveDecide
     }
   });
   decided.sort();
+  skipped.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const result: ArchiveDecidedResult = { archived: decided.length, kept_open: keptOpen, skipped };
   if (opts.dryRun || decided.length === 0) return result;
 
+  const headBefore = await git(root, ['rev-parse', 'HEAD']);
   await mapLimit(decided, 32, (rel) => rm(path.join(root, rel), { force: true }));
   try {
     await gitAdd(root, decided);
@@ -93,7 +101,12 @@ async function archiveLocked(opts: ArchiveDecidedOptions): Promise<ArchiveDecide
       decided,
     );
   } catch (err) {
-    // Put the files back exactly as they were at HEAD.
+    // Put the files back exactly as they were at HEAD — unless the archive
+    // commit landed and something after it failed.
+    const headNow = await git(root, ['rev-parse', 'HEAD']).catch(() => headBefore);
+    if (headNow !== headBefore) {
+      throw new Error(`staging archive: the archive commit ${headNow.slice(0, 12)} was made, then failed: ${(err as Error).message}`, { cause: err });
+    }
     await git(root, ['checkout', 'HEAD', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: decided.join('\0') }).catch(() => undefined);
     throw err;
   }

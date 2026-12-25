@@ -21,6 +21,7 @@ import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
 import type { StagedWriteDetailDto } from './get-staged-write.js';
+import { recoverOrphanStagingFiles } from '../recovery.js';
 
 /**
  * Story 26.9 — decided proposals leave staging/: the review detail page reads
@@ -159,5 +160,59 @@ describe('Story 26.9: decided proposals over HTTP', () => {
     upsertStagedWriteRow(index, { ...row, request_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', file_path: 'staging/nowhere/01ARZ3NDEKTSV4RRFFQ69G5FAV.md' });
     const missing = await detail('01ARZ3NDEKTSV4RRFFQ69G5FAV');
     expect(missing.statusCode).toBe(404);
+  });
+
+  const commitAll = async (msg: string): Promise<void> => {
+    await git(root, ['add', '-A', '--', 'staging']);
+    await git(root, ['-c', `user.name=${IDENTITY.name}`, '-c', `user.email=${IDENTITY.email}`, 'commit', '-qm', msg]).catch(() => undefined);
+  };
+
+  it('review: a bulk-approved write opens over HTTP with its decision and exact reasoning', async () => {
+    const id = await proposeSource('bulk one');
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/bulk_approve_staged_writes',
+      headers: { 'content-type': 'application/json' },
+      payload: { staged_request_ids: [id], human_reasoning: 'checked\n\nall of them' },
+    });
+    expect(r.statusCode).toBe(200);
+    const body = (await detail(id)).json() as StagedWriteDetailDto;
+    expect(body).toMatchObject({ status: 'approved', human_decision: 'approve', human_reasoning: 'checked\n\nall of them' });
+  });
+
+  it('review: bulk reject of an already-decided create_attachment id logs no pre-scan warning', async () => {
+    const lines: string[] = [];
+    const prev = ctx.logger;
+    ctx.logger = pino({ level: 'warn' }, { write: (l: string) => void lines.push(l) });
+    try {
+      const fake = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+      upsertStagedWriteRow(index, {
+        request_id: fake, batch_id: 'b-gone', status: 'rejected', proposed_by_agent: 'm@v/p', proposed_at: '2026-05-13T13:00:00.000Z',
+        target_entity: null, operation: 'create_attachment', file_path: `staging/b-gone/${fake}.md`, surety: null,
+      });
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/bulk_reject_staged_writes',
+        headers: { 'content-type': 'application/json' },
+        payload: { staged_request_ids: [fake], human_reasoning: 'x' },
+      });
+      expect(r.statusCode).toBe(200);
+      expect(lines.join('')).not.toContain('bulk_reject_prescan_failed');
+    } finally {
+      ctx.logger = prev;
+    }
+  });
+
+  it('review: startup recovery undoes an interrupted decision (uncommitted staging deletion) and reopens the proposal', async () => {
+    const id = await proposeSource('interrupted');
+    await commitAll('commit pending proposals');
+    const row = getStagedWriteRow(index, id)!;
+    const fs = await import('node:fs/promises');
+    await fs.unlink(path.join(root, row.file_path)); // the decision deleted it…
+    upsertStagedWriteRow(index, { ...row, status: 'approved' }); // …and updated the index, then the process died
+    const res = await recoverOrphanStagingFiles({ dataRepoRoot: root, index, logger: pino({ level: 'silent' }), identity: IDENTITY });
+    expect(res.restoredFiles).toBe(1);
+    expect(existsSync(path.join(root, row.file_path))).toBe(true);
+    expect(getStagedWriteRow(index, id)?.status).toBe('proposed');
   });
 });

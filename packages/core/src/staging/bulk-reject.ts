@@ -1,6 +1,6 @@
 import { newRequestId } from '../ids/index.js';
 import { git } from '../git/exec.js';
-import { committablePaths, gitAdd } from '../git/commit.js';
+import { committablePaths, gitAdd, withCommitMessageFile } from '../git/commit.js';
 import { countEvent, timeSpan } from '../perf/index.js';
 import type { IndexDatabase } from '../index-db/database.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
@@ -74,6 +74,8 @@ interface PreflightClassification {
         operation: string;
         batch_id: string;
         target_entity: string | null;
+        /** Story 26.9 review: the staging path (for the pre-decision commit). */
+        file_path: string;
       }
     | undefined;
   problem?: ProblemDetails | undefined;
@@ -155,6 +157,7 @@ export async function bulkReject(
         operation: row.operation,
         batch_id: row.batch_id,
         target_entity: row.target_entity,
+        file_path: row.file_path,
       },
     });
   }
@@ -274,11 +277,20 @@ async function processChunkLocked(
   // decision deletes them (an error fails the chunk below, as a load would).
   let precommitError: Error | null = null;
   try {
-    await commitUntrackedProposals(opts.dataRepoRoot, [...prefetched.values()].map((l) => l.relativePath), opts.identity);
+    // Every item of the chunk (not only the prefetched ones: an item loaded
+    // again inside the transaction must be committed too).
+    await commitUntrackedProposals(
+      opts.dataRepoRoot,
+      chunkClassifications.flatMap((c) => (c.cachedRow ? [c.cachedRow.file_path] : [])),
+      opts.identity,
+    );
   } catch (err) {
     precommitError = err as Error;
   }
 
+  // Story 26.9 review: the decision time is taken once, before the chunk's
+  // transaction (recorded as `decided_at`).
+  const decidedAt = opts.now?.() ?? new Date().toISOString();
   const chunkTransactionRequestId = newRequestId();
   const txResult = await withTransaction<{
     perItem: Array<{ stagedRequestId: string; rejectionRequestId: string }>;
@@ -364,7 +376,7 @@ async function processChunkLocked(
     batchId: batchIdForMessage,
     humanReasoning: args.humanReasoning,
     stagedRequestIds,
-    decidedAt: opts.now?.() ?? new Date().toISOString(),
+    decidedAt,
   });
 
   // Story 25.2 review: only paths git can commit.
@@ -374,7 +386,10 @@ async function processChunkLocked(
     // Story 25.2: stage exactly what this chunk's transaction wrote (never
     // `git add -A`, which swept in other batches' pending staging files).
     await gitAdd(opts.dataRepoRoot, chunkPaths);
-    const commitArgs = ['commit', '-m', message];
+    // Story 26.9 review: the message goes in a file (a long reasoning must
+    // not exceed the per-argument limit).
+    await withCommitMessageFile(message, async (messageArgs) => {
+    const commitArgs = ['commit', ...messageArgs];
     if (opts.identity) {
       commitArgs.unshift(
         '-c',
@@ -387,6 +402,7 @@ async function processChunkLocked(
     if (chunkPaths.length === 0) throw new Error('bulk chunk transaction reported no written paths');
     commitArgs.push('--', ...chunkPaths);
     await git(opts.dataRepoRoot, commitArgs);
+    });
     commitSha = (await git(opts.dataRepoRoot, ['rev-parse', 'HEAD'])).trim();
   } catch (err) {
     // Mirrors bulk-approve's recovery path: capture every step's error so
