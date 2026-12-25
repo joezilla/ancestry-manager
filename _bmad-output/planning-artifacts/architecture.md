@@ -1122,7 +1122,7 @@ Each has a recommendation; the owner's answer is recorded here before the status
 2. Derived blobs in the store.
 3. 15 minutes.
 4. 10 GiB.
-5. Open; asked before 26.7.
+5. (2026-12-24) No other clones: the only working copy is the owner's Mac, plus local zip backups. The rewrite goes to an entirely new repo; the old repo is left as it is (archived), as the fallback.
 
 All four answers are the recommendations, so the ADR text above stands unchanged.
 
