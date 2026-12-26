@@ -135,3 +135,19 @@ Desktop's own "custom connector" UI is meant for remote servers it can reach dir
   or re-hash it; see [blob-store.md](blob-store.md).
 - `/mcp` requests are logged (`mcp_http`: JSON-RPC method, tool name, status, duration). The token is
   never logged.
+
+## Using the home server
+
+With the app running in Docker on your home server (server mode, [`unraid.md`](unraid.md)), MCP is always on, at `/mcp` on the same port as the web app, and sign-in is always on.
+
+1. In the web app, open **Settings → Personal tokens** and create a token with the scopes your agent needs (read, write, approve). It is shown once.
+2. Point the client at the server's address on your network. Claude Code:
+
+   ```bash
+   claude mcp add --transport http ancestry http://<server-ip>:3000/mcp --header "Authorization: Bearer <token>"
+   ```
+
+   Claude Desktop uses the same URL and header in its remote MCP settings.
+3. The agent acts as you, within your role. Its writes are attributed to you, with the token named in the commit (`Via-Token`).
+
+The MCP panel in **Settings** shows the address to use (the one your browser reached the server at). `MCP_HTTP_TOKEN` (the old shared token) is refused in server mode; use personal tokens.

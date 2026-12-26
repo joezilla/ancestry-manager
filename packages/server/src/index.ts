@@ -163,6 +163,15 @@ async function main(): Promise<void> {
       const store = authStartup.runtime.store;
       ctx.audit = (action, detail) => store.audit({ action, actor: 'system', detail });
     }
+    // Story 28.7 — SQLite on Unraid's user share (/mnt/user, FUSE) risks corruption: say so loudly.
+    const { fuseFolders, readMounts } = await import('./server-setup/mount-check.js');
+    const { stateDir } = await import('@ancestry-manager/core');
+    for (const f of fuseFolders(await readMounts(), { state: stateDir(ctx.dataRepoRoot), data: ctx.dataRepoRoot })) {
+      ctx.logger.warn(
+        { folder: f.label, path: f.path, fs: f.fsType },
+        `the ${f.label} folder is on a FUSE user share (${f.fsType}); on Unraid use a pool path such as /mnt/cache/appdata/ancestry-manager/${f.label} instead of /mnt/user/... (SQLite and git need it)`,
+      );
+    }
     const snapshot = await runtime.reloadSettings();
     if (await runtime.setupNeeded(snapshot, ctx.dataRepoRoot)) {
       ctx.serverSetup = { phase: 'needs-config' };

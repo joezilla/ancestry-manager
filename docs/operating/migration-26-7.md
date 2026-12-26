@@ -159,3 +159,7 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
 - **Before the rewrite:** each stage is one commit. Undo them newest first: `git -C $DATA revert <D commit>`, then C, then B, followed by `pnpm index:rebuild --repo $DATA`. Undoing B brings back the v1 records and the binaries, which are still in history. Stage A changed nothing in the repo; its uploads are harmless (`blobs:gc` can remove them).
 - **After the rewrite:** `$DATA` and the old GitHub repo are untouched; point the app back at `$DATA`.
 - **From an export:** `pnpm backup:import --from ~/backups/pre-rewrite --to <new folder>` restores the exact pre-rewrite state (git, and the files into the configured blob store), verified.
+
+## The home server (Epic 28)
+
+If a server-mode container (Unraid) holds a clone of the data repo, it must move to the new repository too. After a rewrite its sync stops on its own ("GitHub's history was rewritten") and never merges the old history back in. The steps are in [`unraid.md` §8](unraid.md#8-history-rewrite-267-t11-checklist-for-the-server): let it push, stop it, rewrite on the Mac, re-clone the new repository into `data/`, add the deploy key to the new repository, start.
