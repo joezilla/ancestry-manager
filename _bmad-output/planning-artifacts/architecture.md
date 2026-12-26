@@ -627,7 +627,7 @@ Apache Tika was evaluated and rejected — its Node bridges require JDK 17 on th
 **Decision:** **Two supported transports:**
 
 1. **stdio** (default for native run; matches Claude Desktop's local-server config conventions; minimum-friction for the primary user).
-2. **Streamable HTTP** (required for Docker deployment; localhost-only port binding by default per NFR16, with a network bind protected by a bearer token: 11.4's shared token in local mode, personal tokens in auth mode per ADR-P4; configured via `MCP_TRANSPORT=streamable-http` env var).
+2. **Streamable HTTP** (required for Docker deployment; localhost-only port binding by default per NFR16 in native runs, the LAN in server mode with auth on per ADR-P5, with a network bind protected by a bearer token: 11.4's shared token in local mode, personal tokens in auth mode per ADR-P4; configured via `MCP_TRANSPORT=streamable-http` env var).
 
 The MCP server's tool catalog and behavior are identical across both transports — only the byte-level transport differs. The Anthropic MCP TypeScript SDK supports both natively.
 
@@ -773,68 +773,25 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 1. **Native run (primary).** `pnpm dev` for development; `pnpm build && pnpm start` for production. The Fastify server runs as a user process; the MCP server uses **stdio transport** (Claude Desktop spawns it as a subprocess per its standard local-server config).
 
-2. **Docker container (secondary, supported by v1.0).** A multi-stage `Dockerfile` produces a slim production image; `docker-compose.yml` mounts the user's *data repo* and config file as volumes. The Fastify server publishes on `localhost:<port>`; the MCP server uses **Streamable HTTP transport** (Claude Desktop's `remote MCP` config points at `http://localhost:<port>/mcp`).
+2. **Docker container: server mode (v1.5, ADR-P5).** One container on the owner's always-on server (Unraid first), reachable on the home network with **auth on**. Settings, state and the git checkout are three mounted volumes (`/config`, `/state`, `/data`), and the image holds only code. A first-run wizard configures a fresh install. The MCP server uses **Streamable HTTP** at `/mcp` with personal tokens. *(Until 2026-12-25 this read: "Docker, v1.0, port bound to `127.0.0.1`, `node:lts-alpine`". ADR-P5 replaces that: Debian-slim, the LAN with auth, three volumes.)*
 
 **Rationale for two modes.**
 
 Native run is the lowest-friction path for the primary user (solo developer on macOS) and matches the PRD's stdio-transport default. Docker is added because:
 
 - It enables running on a home NAS / always-on small server without Node.js setup.
-- It produces a reproducible runtime that's easy to redistribute (year-1+ share-link rollout makes this more relevant).
-- It survives machine migration cleanly: clone the data repo + pull the image + `docker compose up`.
+- It lets family members and the owner's own devices use one shared copy on the home network (v1.5).
+- It survives machine migration cleanly: the volumes plus a rebuilt image.
 
-**Trade-off:** Docker requires the MCP server to use HTTP transport because stdio doesn't cross the container boundary cleanly (Claude Desktop spawns a subprocess; in Docker that subprocess would need to be a `docker exec` invocation, which is fragile). The MCP TypeScript SDK supports Streamable HTTP transport natively, so this is configuration-only on both sides.
+**Trade-off:** Docker requires the MCP server to use HTTP transport because stdio doesn't cross the container boundary cleanly. The MCP TypeScript SDK supports Streamable HTTP natively, so this is configuration-only on both sides.
 
-This keeps NFR16 (localhost-only) intact: the Docker container's HTTP port is bound to `127.0.0.1`, not exposed to the LAN. *True* remote MCP (reachable from other devices) remains post-MVP per the PRD.
+NFR16 holds: a network bind serves the web app and REST API only with auth on (ADR-P4), and server mode requires auth (ADR-P5 decision 2).
 
-**Dockerfile structure (sketch — finalized in v1.0 implementation):**
+**Dockerfile and compose.** The reference is `docs/design/server-deployment-spec.md` §9; the files are `docker/Dockerfile` and `docker/docker-compose.yml` (Story 28.4). Base `node:24-trixie-slim` with git, openssh-client and tini; runs as `user: "99:100"`; volumes `/config`, `/state`, `/data` (and optionally `/blobs`); `stop_grace_period: 60s`; healthcheck on `/api/health`.
 
-```dockerfile
-# Build stage
-FROM node:lts-alpine AS build
-WORKDIR /app
-COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
-COPY packages/schema ./packages/schema
-COPY packages/core ./packages/core
-COPY packages/server ./packages/server
-COPY packages/web ./packages/web
-RUN corepack enable && pnpm install --frozen-lockfile
-RUN pnpm -r build
+**Phase placement.** Docker server mode is a **v1.5 deliverable** (Epic 28). It was originally planned for v1.0 (Story 11.3, now superseded by 28.4).
 
-# Run stage
-FROM node:lts-alpine
-WORKDIR /app
-COPY --from=build /app/packages/server/dist ./packages/server/dist
-COPY --from=build /app/packages/web/dist ./packages/web/dist
-COPY --from=build /app/packages/core/dist ./packages/core/dist
-COPY --from=build /app/packages/schema ./packages/schema
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/packages/server/package.json ./packages/server/
-EXPOSE 3000
-CMD ["node", "packages/server/dist/index.js"]
-```
-
-**`docker-compose.yml` structure (sketch):**
-
-```yaml
-services:
-  ancestry-manager:
-    image: ancestry-manager:v1.0
-    ports:
-      - "127.0.0.1:3000:3000"
-    volumes:
-      - "${ANCESTRY_DATA_DIR}:/data:rw"
-      - "${ANCESTRY_CONFIG}:/config/ancestry-manager.toml:ro"
-    environment:
-      - NODE_ENV=production
-      - ANCESTRY_DATA_DIR=/data
-      - ANCESTRY_CONFIG=/config/ancestry-manager.toml
-      - MCP_TRANSPORT=streamable-http
-```
-
-**Phase placement.** Docker support is a **v1.0 deliverable**, not v0.1 or v0.5. Native run is the v0.1 / v0.5 default. The Dockerfile work is straightforward once the native run is solid, and pushing it to v1.0 keeps v0.1's two-path acceptance gate uncluttered.
-
-**Image registry.** Public on GitHub Container Registry (ghcr.io) at v1.0 release, alongside the open-source repository.
+**Image registry.** Built on the owner's server from a git checkout in v1.5. GHCR publishing moves to Epic 30.
 
 **Affects:** FR65, FR66, NFR15, NFR16, NFR23.
 
@@ -939,7 +896,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 ### v1.5 Platform decisions (ADR-P1…)
 
-*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock. ADR-P4 (identity and access) was added with Story 27.1 (contract: `docs/design/identity-access-spec.md`); ADR-P5 and P6 (deployment, git refs) are written with Epics 28 and 29.*
+*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock. ADR-P4 (identity and access) was added with Story 27.1 (contract: `docs/design/identity-access-spec.md`); ADR-P5 (self-hosted deployment, Unraid first) was added with Story 28.1 (contract: `docs/design/server-deployment-spec.md`, SCP 2026-12-25). ADR-P6 (git refs) is written with Epic 29.*
 
 #### ADR-P1: Blob storage
 
@@ -1133,7 +1090,7 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 
 **Context.**
 - Through v1.0 the app has **no authentication**. Safety comes from the bind address: loopback by default (FR65, NFR16). Story 11.4 lets `/mcp` be reached from the network with **one shared bearer token** (`MCP_HTTP_TOKEN`, or a Settings-screen token stored as SHA-256 in `.ancestry-manager-state/mcp-http.json`). On a non-loopback bind, the REST API and the SPA answer 403 to non-loopback clients.
-- v1.5 opens the archive to **family viewers, co-researchers, a personal AI token per user, and share links** (SCP 2026-12-22 §3, §4.3), first locally on the network and then hosted (ADR-P5).
+- v1.5 opens the archive to **family viewers, co-researchers, a personal AI token per user, and share links** (SCP 2026-12-22 §3, §4.3), first on the home network (ADR-P5: one container on the owner's server) and later from outside (Epic 30).
 - **Entry points today** (generated from the code on 2026-12-25 with `app.printRoutes()` and MCP `tools/list`):
   - 77 HTTP paths under `/api/` (including `/api/settings/mcp*`), 99 method + path pairs in all;
   - `/mcp` (mounted with the MCP settings);
@@ -1262,7 +1219,7 @@ All four answers are the recommendations, so the ADR text above stands unchanged
    - `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, 60 requests per minute per link.
    - An expired or revoked link gets a plain page: "This link has expired. Ask the person who shared it for a new one." The scope cannot be changed after creation (revoke and create a new link).
 9. **Same origin and proxy.**
-   - Hosted, the browser sees one origin: Vercel serves the SPA and rewrites `/api/*`, `/mcp` and `/s/*` to the API container (ADR-P5). **Still no CORS.**
+   - The server itself serves the SPA, the API, `/mcp` and `/s/*` from one origin (ADR-P5). A later remote or cloud setup (Epic 30) must keep one origin. **Still no CORS.** *(Changed 2026-12-25: this read "Vercel serves the SPA and rewrites …"; see ADR-P5.)*
    - Fastify's `trustProxy` is an explicit list of hops (`ANCESTRY_TRUST_PROXY`, comma-separated CIDRs), never `true`.
    - `request.ip` (for throttling) and `request.protocol` (for `Secure`) come from `X-Forwarded-For` / `X-Forwarded-Proto` only through those hops.
    - Cookies are host-only, on the public origin.
@@ -1361,6 +1318,230 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 
 ---
 
+#### ADR-P5: Self-hosted deployment (Unraid first)
+
+**Status:** Accepted (2026-12-25). The owner asked for all recommendations to be accepted during an unattended run, to be reviewed the next morning. The answers to "Decisions for the owner (Story 28.1)" are recorded at the end. The implementation contract is `docs/design/server-deployment-spec.md`. This ADR replaces the 2026-12-22 plan for ADR-P5 (a Vercel front end plus an API container), per SCP 2026-12-25.
+
+**Context.**
+- **Owner decisions of 2026-12-25 (SCP 2026-12-25, D1–D6):**
+  - run the app in Docker on the owner's Unraid server, **home network only** at first;
+  - keep **nothing inside the container**: settings, state and the GitHub checkout each sit on a mounted volume;
+  - set up a fresh install with a **first-run wizard** in the browser;
+  - the **Unraid copy is the primary writer**;
+  - build the image on Unraid;
+  - run it through a Compose file.
+- **The deep dive that led here** (SCP 2026-12-25 §1):
+  - Vercel's 120 s limit on rewrites to an outside origin would cut SSE and MCP streams.
+  - Vercel has no fixed egress IPs, so the CIDR-based `ANCESTRY_TRUST_PROXY` can't recognise it.
+  - A 2.8 GB `.git` (until 26.7 T11) is too big for a small cloud disk.
+  - The server already serves the SPA (`plugins/static-spa.ts`), so one container on one port is enough.
+- **What the code assumed until now** (surveyed on `dev` at `ec5f90d`):
+  - `.ancestry-manager.toml` is read from `process.cwd()` and is never written by the app (a hand-rolled parser in `context.ts`, `scripts/shared.ts`, `config/toml-table.ts`).
+  - The state folder is hard-coded to `<data repo>/.ancestry-manager-state/`. It holds `index.db`, `auth.db`, `server.lock`, `mcp-http.json`, `blob-cache/`, `blob-outbox/`, `blob-uploads.log`, `thumbs/` and `thumbs-retired`.
+  - The server throws at start when no data repo is configured.
+  - `/api/health` is public and works during auth setup.
+  - Shutdown already drains in order (SSE → HTTP → MCP → batch buffers → write queue → index → lock).
+- **Owner's box:** Unraid with Docker. The appdata convention is user and group 99:100. Forum reports tie SQLite corruption to databases reached through the FUSE user share (`/mnt/user`); the advice is a direct pool path ([forum 55028](https://forums.unraid.net/topic/55028-mntuserappdata-vs-mntcacheappdata/), [forum 192903](https://forums.unraid.net/topic/192903-sqlite-database-corruption-again/)). The original Docker Compose Manager plugin is deprecated in favour of Compose Manager Plus ([forum](https://forums.unraid.net/topic/197334-plugin-compose-manager-plus)).
+- **Footprint on the owner's archive:**
+  - working tree about 200 MB; `.git` 2.8 GB (about 46 MB after 26.7 T11);
+  - state folder about 84 MB;
+  - index rebuild about 8 s;
+  - about 260 MB RSS in dev mode;
+  - binaries about 3 GB in R2.
+
+**Decision.**
+
+1. **Topology: one container, one port, one origin.**
+
+   ```mermaid
+   flowchart LR
+     subgraph LAN[Home network]
+       B[Browser: owner, family] -->|http://unraid:PORT| C
+       M[Mac: browser + MCP client, personal token] -->|http://unraid:PORT /mcp| C
+       subgraph U[Unraid]
+         C[ancestry-manager container<br/>SPA · REST · SSE · /mcp]
+         C --- V1[(/config)]
+         C --- V2[(/state)]
+         C --- V3[(/data)]
+       end
+     end
+     C -->|git fetch/push, ssh deploy key| G[GitHub data repo]
+     C -->|S3 API| R[R2 bucket]
+     B -.->|signed URLs| R
+   ```
+
+   - The server serves the SPA, REST, SSE, `/mcp` (Streamable HTTP, personal tokens per ADR-P4) and later `/s/*`, all from one origin. Still **no CORS**.
+   - **One replica only:**
+     - the per-repo write lock and SQLite are per process;
+     - `server.lock` in `/state` refuses a second process;
+     - the compose file has no `replicas` and `restart: unless-stopped`.
+   - MCP over stdio is not used in the container.
+   - Signed R2 URLs (ADR-P1) go straight from the browser to R2, so the container doesn't carry the bytes.
+2. **Server mode.** It is a new, explicit mode, turned on by `ANCESTRY_SERVER_MODE=on`, which the image sets.
+   - **It requires auth.** If `ANCESTRY_AUTH` is unset, server mode turns it on. An explicit `off` stops the start with guidance.
+   - **What changes in server mode:**
+     - JSON logs to stdout;
+     - the push scheduler (decision 7);
+     - a not-configured start is allowed (decision 6);
+     - Settings → Server is shown;
+     - the `/mnt/user` warning (decision 11).
+   - **Local mode (`ANCESTRY_SERVER_MODE` unset) is unchanged:** same files, same defaults, no wizard, manual push. The UX line "no setup wizard" stays true for it.
+3. **Three volumes; the image holds only code.**
+
+   | Mount | Holds | Mode |
+   |---|---|---|
+   | `/config` | `.ancestry-manager.toml` (optional, hand-edited, read-only to the app) · `server-settings.json` (app-written) · `secrets.json` (app-written) · `ssh/id_ed25519{,.pub}` · `ssh/known_hosts` | files 0600 (the toml may be 0644), folder 0700 |
+   | `/state` | `index.db` (+WAL) · `auth.db` · `server.lock` · `mcp-http.json` · `blob-cache/` · `blob-outbox/` · `blob-uploads.log` · `thumbs/` · `thumbs-retired` · `.gitignore` | as today (0600 for databases and settings) |
+   | `/data` | The data repo's git checkout only, including the tracked `.ancestry-layout.json` | git defaults |
+   | `/blobs` (optional) | The local blob driver's folder, if R2 isn't used | as today |
+
+   - Both `/state` and `/data` sit on an Unraid **pool path**: SQLite in `/state`, and git's many small writes in `/data`.
+   - `/config` may be mounted read-only after setup. The app then reports wizard fields as read-only.
+4. **Settings: four sources, one order.** From highest to lowest:
+   1. environment variables;
+   2. the hand-edited `.ancestry-manager.toml`;
+   3. the app-written `server-settings.json` and `secrets.json`;
+   4. defaults.
+   - The app **never rewrites the toml**. Its comments and the owner's hand edits stay intact, and the existing parser stays.
+   - The wizard and Settings → Server write only the two JSON files:
+     - always atomically (temp file in the same folder, `fsync`, `rename`), at mode 0600;
+     - **secrets** (S3 keys) only in `secrets.json`;
+     - **never sent back to the browser** (the API answers `"set": true`).
+   - A field whose value comes from a higher source is **locked** in the UI, with its source named: "set by the environment" or "set in the config file".
+   - `ANCESTRY_CONFIG_DIR` names the folder holding all three files. The file name stays `.ancestry-manager.toml`; the default folder is `process.cwd()`, as today.
+   - `scripts/` resolve settings through the same function as the server, so a CLI run inside the container (`docker compose exec … pnpm blobs:audit`) sees the same settings.
+   - The time zone comes from the container's `TZ` variable (Unraid passes it). It isn't a wizard field, since changing a process's time zone needs a restart.
+5. **`ANCESTRY_STATE_DIR`.** It names the state folder. The default is `<data repo>/.ancestry-manager-state` (today).
+   - When set, it must be an absolute path. It must not be inside the data repo's tracked tree (under `.ancestry-manager-state` is allowed), and must not be the data repo or contain it.
+   - The blob cache and outbox overlap checks (`blobs/config.ts`) apply to the new location.
+   - The `.gitignore` (`*`) is still written into the folder.
+   - `pnpm state:move --to <dir>` moves an existing folder. It refuses while the server runs (`server.lock`), copies, verifies by size and SQLite `integrity_check`, then removes the old copy only on success and prints the variable to set.
+   - Local mode needs nothing new.
+6. **Not-configured start (server mode only).**
+   - **"Configured"** means a data repo root is resolved from one of the sources in decision 4 and is a valid data repo: a git work tree with the expected layout or an empty initialised repo.
+   - **If it isn't configured**, the server:
+     - opens `auth.db` in `/state` (which is why decision 5 comes first);
+     - serves `/api/health`, the auth setup routes, the session, login and logout routes, the server-setup API, and the SPA shell;
+     - answers 503 `setup-required` everywhere else.
+   - **Wizard steps:**
+     1. the setup code from the log (existing);
+     2. the owner account (existing);
+     3. the data repo: clone from GitHub with a generated deploy key, use an existing checkout in `/data`, or start an empty repo;
+     4. binaries: R2/S3 tested with a put, get and delete of a test object, a local folder, or none;
+     5. basics: the server's commit name and email, and the push interval;
+     6. finish.
+   - **No step after 2 is reachable without an owner session**, so no secret is accepted from an anonymous client.
+   - **Finish:**
+     - the clone runs, the full server context is built (index rebuild with progress) and the schedulers start, all **in place, without a restart**;
+     - routes registered at start answer 503 until the context is ready;
+     - if any step fails, the server stays in setup and shows the error, so it never runs half-configured.
+7. **Git on the server, and the writer rule.**
+   - **Credentials: a deploy key, generated in the wizard.**
+     - `ssh-keygen -t ed25519 -N ''` writes `/config/ssh/id_ed25519{,.pub}` (0600/0644). The owner pastes the public key into the GitHub repo with **write** access.
+     - Git uses it through `GIT_SSH_COMMAND="ssh -i /config/ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/config/ssh/known_hosts -o StrictHostKeyChecking=yes"`.
+     - `known_hosts` is written from GitHub's **published** host keys, shipped in the code with their source ([GitHub's SSH key fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)). For another host, the owner supplies `/config/ssh/known_hosts`.
+     - An HTTPS remote with a token is rejected: a personal access token reaches every repo the account can, while a deploy key reaches one repo.
+   - **Writer rule:** the Unraid copy is primary, on branch `main`. The push scheduler, in server mode only:
+     - **Timing:** it runs every `push_interval_minutes` (default 15). It also runs 60 s after the last approval or commit, debounced.
+     - **Fetch first.** If `origin/main` is an ancestor of `HEAD`, it pushes. If `HEAD` is an ancestor of `origin/main` and the work tree is clean, it fast-forwards, and the index refreshes the changed entities. If both moved, it makes **a merge commit, never a rebase**, because the index, staging archive trailers and decision history reference commit SHAs that a rebase would rewrite.
+     - **On a merge conflict** it aborts the merge and **stops pushing**. Committing locally continues. The owner sees a banner and an audit event (`git.sync.conflict`). Recovery means resolving on the Mac or by hand, then "Resume" in Settings → Server.
+     - **Network or auth errors** back off (1, 2, 4 … up to 60 min). Status (last success, ahead/behind counts, last error) is shown to the owner only.
+     - All of this runs under the per-repo write lock (ADR-P3).
+   - **The Mac:**
+     - **Normally** it uses the server (browser and MCP over the LAN with a personal token).
+     - **For offline work in local mode:** pull before, push after; the server merges on its next run.
+     - **Unsafe:** editing the same entity on both sides offline. That produces a conflict, which stops the server's push but loses nothing.
+   - **Commit identity:** the acting user in auth mode (27.3). The server's own commits (scheduler merges, recovery) use the wizard's basics (`git_identity_name` / `git_identity_email`).
+   - **Blob GC:** `blobs:gc --delete` runs on the server only, since it holds the upload ledger and is the primary copy. On the Mac it stays a read-only audit.
+   - **26.7 T11:** the Unraid clone is re-pointed at the new repo and re-cloned (runbook step).
+8. **Image and runtime.**
+   - **Base image:** `node:24-trixie-slim` (Debian 13; better-sqlite3 has glibc prebuilds). Multi-stage: build with pnpm, then a production install.
+   - **Packages:** `git`, `openssh-client` and `tini` (as the entrypoint, for signals). ffprobe is optional and not included by default.
+   - **Non-root:**
+     - It runs with compose **`user: "99:100"`**, with no root at start and no privilege drop.
+     - The image needs no writable path outside the volumes: `HOME=/state/home`, `TMPDIR=/state/tmp` and `GIT_CONFIG_GLOBAL=/state/home/.gitconfig` are created at start if missing.
+     - The image contains no config, secrets or data. A test checks this.
+   - **Building:** on Unraid from a git checkout of the app: `docker compose build`, tagged `ancestry-manager:<git describe>` and `:local`. GHCR comes later (Epic 30).
+   - **Memory:** 512 MB minimum, 1 GB recommended (index rebuild, thumbnails, git).
+9. **Network on the LAN.**
+   - `HOST=0.0.0.0` inside the container, with the published port set from a compose variable (default 3000) and `MCP_TRANSPORT=streamable-http`.
+   - Auth is on, so the existing network-bind rule is met. The existing plain-http warning stays.
+   - `ANCESTRY_PUBLIC_ORIGIN` and `ANCESTRY_TRUST_PROXY` stay unset until Epic 30. `MCP_HTTP_TOKEN` is refused with auth on (27.4).
+   - The Mac's MCP client uses `http://<unraid>:<port>/mcp` with a personal token. The MCP panel shows the LAN address (28.6).
+10. **Health, shutdown, backup, upgrade.**
+    - **Health:** `/api/health` stays the single public health route and gains `status: starting | setup-required | ready`. The Docker `HEALTHCHECK` passes for `setup-required` and `ready`. There is no separate `/healthz`.
+    - **Push status** is never in the public health body.
+    - **Shutdown:** the existing ordered shutdown is the contract. Compose sets `stop_grace_period: 60s` (30 s HTTP drain plus flush and write queue). Server mode adds a final push attempt bounded at 10 s, skipped when offline.
+    - **Backup:**
+      - GitHub holds the data and R2 holds the binaries.
+      - `/config` and `/state` must be backed up: `auth.db`, plus **`blob-outbox/`, which holds uploads not yet in R2**. The index can be rebuilt.
+      - Use the Appdata Backup plugin (it stops containers, so SQLite and the outbox are quiet), or the documented script (`docker compose stop`, copy, `start`).
+    - **Upgrade and rollback:**
+      - **migrations in `auth.db` and `index.db` are forward-only**, so back up `/state` before every upgrade;
+      - roll back by redeploying the previous image tag with that backup (or a fresh index rebuild; `auth.db` needs the backup).
+11. **Unraid specifics.**
+    - **Paths:** appdata on a pool path (`/mnt/cache/appdata/ancestry-manager/{config,state,data}` or the pool's name), with the share's Exclusive Access on and the mover off.
+    - **Never switch an existing `/state` between `/mnt/user` and a pool path.**
+    - **Warning:** in server mode the app warns at start when `/state` or `/data` resolves under `/mnt/user` (it reads `/proc/self/mountinfo` for a `shfs`/FUSE mount).
+    - **Compose:** set up through Compose Manager Plus, with secrets in an env file next to the compose file, never in it.
+12. **Later (Epic 30), not blocked by this design.**
+    - Remote access, by Tailscale Serve or a reverse proxy with TLS, setting `ANCESTRY_PUBLIC_ORIGIN` and `ANCESTRY_TRUST_PROXY` (CIDR).
+    - GHCR images, cloud hosting and NFR31.
+    - Share links (27.5, 27.6) and MCP OAuth (27.8) follow.
+    - The 2026-12-22 Vercel analysis is kept as Epic 30 background. Any cloud setup must keep one origin.
+
+**Alternatives considered.**
+- **Vercel front end + rewrite to a cloud API container (the 2026-12-22 plan).** Rejected for v1.5:
+  - the 120 s limit on external rewrites cuts SSE and MCP streams;
+  - Vercel has no fixed egress IPs to trust;
+  - it needs two deploys;
+  - the repo size made it wait for 26.7.
+  - Kept as background for Epic 30.
+- **Unraid XML template instead of Compose.** Rejected: it ties the setup to Unraid, while a Compose file carries over to any host.
+- **linuxserver-style image (s6, PUID/PGID, starts as root).** Rejected: compose `user:` gives a non-root process with no root phase and less code. PUID/PGID can be added later if a host needs it.
+- **Docker named volumes instead of bind mounts.** Rejected: the owner wants the files visible in appdata for backups and inspection.
+- **State folder kept inside the checkout.** Rejected: it mixes app state with the GitHub working tree, and the wizard needs `auth.db` before any repo exists.
+- **The app rewrites `.ancestry-manager.toml`.** Rejected: it needs a TOML writer, loses comments and hand edits, and mixes secrets into a hand-edited file.
+- **Two containers (app + Caddy) on the LAN.** Rejected: there's nothing for Caddy to do without TLS or a domain. It returns with Epic 30's reverse proxy.
+- **Build on the Mac and push to a registry.** Deferred: the image is built for amd64 on the Mac (arm64), and it needs a registry and a token. GHCR comes with Epic 30.
+- **Mac primary, server as a pull-only mirror.** Rejected: family edits on the server would have nowhere to go, and the Mac would have to be always on.
+- **Rebase on sync.** Rejected: it rewrites SHAs that the index and the staging decision history reference. Merge commits keep them.
+- **HTTPS + personal access token.** Rejected: too broad (every repo of the account). A deploy key is scoped to one repo.
+- **A separate `/healthz`.** Rejected: `/api/health` is already public and in the setup phase. Adding `status` avoids a second route in the permission table.
+
+**Consequences.**
+- **28.2** touches every module that builds a state path (`index-db/database.ts`, `auth/store.ts`, `blobs/config.ts`, `attachments/{upload-ledger,content,audit}.ts`, `backup/import.ts`, `migrations/blob-migration.ts`, `server/context.ts`, `settings/mcp-http-settings.ts`, `attachments/thumbnails.ts`, and the scripts), behind one resolver. It also adds the config-folder resolver and the JSON settings files.
+- **28.3** is smaller than first planned: shutdown already drains in order. It adds the server-mode switch, JSON logs, the health status and the final push.
+- **28.5** is new code: the git sync service and scheduler. **28.6** is the largest story: the not-configured start, the setup API, the wizard UI and Settings → Server.
+- **Local mode is unchanged:** every new setting defaults to today's behaviour, and the full test suite must pass unchanged.
+- **The owner's MCP clients** move to a personal token on the LAN URL. The Mac's own `:3000` server keeps running for offline work.
+- **Disk:** about 3.1 GB on the pool until 26.7 T11 (`.git` 2.8 GB, state 84 MB, working tree 200 MB), then about 350 MB. Memory: 0.5–1 GB.
+- **26.7 T11** gains a step: re-clone the Unraid copy.
+
+**Affects:** FR56, FR65, FR66, FR80, FR81, NFR16, NFR31; Stories 28.2–28.7, 10-1, 11-3 (superseded), 11-5 (split), 26.7 (T11), 27.7 (deferred MCP-panel item).
+
+#### Decisions for the owner (Story 28.1)
+
+Each was answered "accept the recommendation" (owner, 2026-12-25, standing instruction for the unattended run).
+
+| # | Decision | Recommendation (accepted) |
+|---|---|---|
+| 1 | How server mode is turned on | Explicit `ANCESTRY_SERVER_MODE=on`, set in the image; it implies auth on |
+| 2 | Settings the app writes | Separate `server-settings.json` + `secrets.json` in `/config` (0600, atomic); the toml stays hand-edited and read-only to the app |
+| 3 | Config file name in `/config` | Keep `.ancestry-manager.toml`; `ANCESTRY_CONFIG_DIR` changes only the folder |
+| 4 | Non-root | Compose `user: "99:100"`; no root phase; `HOME`/`TMPDIR` under `/state` |
+| 5 | Base image | `node:24-trixie-slim` + git, openssh-client, tini |
+| 6 | Push timing | Every 15 min, plus 60 s after the last approval or commit (debounced) |
+| 7 | When both sides moved | Merge commit (never rebase); a conflict stops pushing, keeps committing, shows a banner and records an audit event |
+| 8 | Credentials | ed25519 deploy key generated in the wizard; pinned GitHub host keys |
+| 9 | Health | Extend `/api/health` with `status`; no `/healthz` |
+| 10 | Stop time | `stop_grace_period: 60s`; a final push bounded at 10 s |
+| 11 | Backup | Appdata Backup plugin (stops containers) or the documented stop-copy-start script; back up `/state` before every upgrade |
+| 12 | Where `/data` lives | On the pool next to `/state` (not the array) |
+| 13 | Time zone | From the container's `TZ` (not a wizard field) |
+| 14 | Blob GC | `blobs:gc --delete` on the server only |
+
+
 ### Decision Impact Analysis
 
 #### Implementation Sequence (v0.1 work order)
@@ -1376,7 +1557,7 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 9. `server` — Fastify HTTP API + Anthropic MCP server (minimum tools for v0.1 Path B).
 10. v0.1 acceptance: Path A (GEDCOM round-trip) + Path B (AI-peer extraction proof).
 
-The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec before any UI code" commitment. v0.5 begins web UI work. Docker support is in v1.0.
+The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec before any UI code" commitment. v0.5 begins web UI work. Docker support is in v1.5 (Epic 28, ADR-P5).
 
 #### Cross-component dependencies
 
@@ -1399,7 +1580,7 @@ The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec be
 | FR64–70 (Web App Surface) | Vite + React 19 + MUI v9 + React Router v7 + Zustand + TanStack Query SPA, Fastify localhost-only |
 | NFR1–7 (Performance) | SQLite + FTS5, derived index, atomic-commit-with-rollback, Vite build defaults |
 | NFR8–15 (Reliability/Durability) | Plain-text canonical, `core/withTransaction`, restore-test docs, Node + standard git only |
-| NFR16–22 (Security) | localhost-only Fastify (native + Docker), `node:crypto` AES-256-GCM, `argon2` KDF, no telemetry, separate data repo, visibility in data model |
+| NFR16–22 (Security) | localhost-only Fastify natively; the LAN with auth on in Docker server mode (ADR-P4, ADR-P5), `node:crypto` AES-256-GCM, `argon2` KDF, no telemetry, separate data repo, visibility in data model |
 | NFR23–29 (Integration) | MCP SDK pinned with stdio + Streamable HTTP transports, JSON Schema MCP tools published, custom GEDCOM parser with fidelity report, standard git only, gray-matter |
 
 ## Implementation Patterns & Consistency Rules
@@ -1722,7 +1903,7 @@ ancestry-manager/
 │   └── operating/
 │       ├── backup-restore-procedure.md
 │       └── gedcom-roundtrip-checkpoint.md
-├── docker/                                 (v1.0 deliverable)
+├── docker/                                 (v1.5 deliverable, Story 28.4)
 │   ├── Dockerfile
 │   ├── docker-compose.yml
 │   └── docker-compose.dev.yml              (optional dev variant)
@@ -2193,7 +2374,7 @@ pnpm start                                  # node packages/server/dist/index.js
 ```bash
 docker compose -f docker/docker-compose.yml up
                                             # serves SPA + HTTP API + Streamable HTTP MCP
-                                            # mounts user's data repo + config as volumes
+                                            # server mode (ADR-P5): mounts /config, /state, /data
 ```
 
 **Test:**
@@ -2379,4 +2560,4 @@ Sequence within v0.1 (from Step 4 Implementation Sequence):
 9. `server` — Fastify + MCP minimum tool surface
 10. v0.1 acceptance: Path A (GEDCOM round-trip) + Path B (AI-peer extraction proof)
 
-The web UI (`packages/web/`) is *not* in v0.1 scope. v0.5 begins web UI work. Docker support is a v1.0 deliverable.
+The web UI (`packages/web/`) is *not* in v0.1 scope. v0.5 begins web UI work. Docker support is a v1.5 deliverable (Epic 28, ADR-P5).

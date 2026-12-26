@@ -28,7 +28,7 @@ This file is the LLM-optimized rules digest. It is auto-loaded as a persistent f
 
 - **v0.1 = foundation + two-path acceptance gate.** Schema spec → bootstrap → `core/*` modules → `server/` minimum surface → Path A (GEDCOM round-trip) + Path B (AI-peer browser-mediated extraction). **Both paths must clear before any v0.5 work begins.** No web UI in v0.1.
 - **v0.5 = consolidation MVP.** Web app, three-layer evidence operational, sources/artifacts/places, capture/inbox, MCP write-quality production-grade with bulk operations + bulk review queue. The user can stop using Ancestry as primary.
-- **v1.0 = full MVP.** Smart Groups, full-text search, backlinks, dashboard, encrypted backup with restore-test, OSS release artifacts, **Docker deployment as v1.0 secondary mode**.
+- **v1.0 = full MVP.** Smart Groups, full-text search, backlinks, dashboard, encrypted backup with restore-test, OSS release artifacts, **Docker deployment as v1.0 secondary mode** *(moved to v1.5 as server mode, Epic 28 / ADR-P5)*.
 - **First implementation story is Story 1.1: Author and Publish GEDCOM-7-Superset Schema Specification.** No code ships before the schema spec.
 
 ---
@@ -110,7 +110,7 @@ schema  ← core  ← server
 - Operation names are `snake_case`, identical between HTTP routes and MCP tools (`create_source`, `approve_staged_write`, `start_batch`).
 - **Never throw past a handler.** All errors return Problem Details (RFC 9457) with structured `type / title / status / detail / instance`. The Fastify error handler converts unhandled exceptions to Problem-Details + `level: error` log.
 - Every request carries an `x-request-id` header (ULID). Generate server-side if absent. Echo in response.
-- **No CORS, ever.** Single origin: localhost, or a same-origin proxy (Vercel rewrite) when hosted. Don't add CORS middleware "just in case."
+- **No CORS, ever.** Single origin: localhost natively, or the server container itself on the home network (ADR-P5: it serves the SPA, API, `/mcp` and `/s/*`). No Vercel rewrite in v1.5; any later remote or cloud setup (Epic 30) must keep one origin. Don't add CORS middleware "just in case."
 - **A network bind of the web app or REST API only with auth on** (ADR-P4). With auth off, only the token-protected `/mcp` may be exposed (Story 11.4).
 - **Every route and MCP tool has an entry in the permission table** (`server/src/auth/permissions.ts`, from 27.3). Unlisted means denied; the completeness test fails on a missing entry.
 - **Everyone with an account sees everything; roles limit changes, not reads** (ADR-P4). Don't add per-role read filtering.
@@ -124,7 +124,8 @@ schema  ← core  ← server
 - **Required AI-provenance fields on every write tool:** `model`, `version`, `prompt_template_id`. Server validates; **fail closed** with Problem-Details if any are absent. *Do not* invent permissive defaults.
 - **AI-originated Evidence defaults to `surety: medium`** unless the AI explicitly specifies higher. *Never* auto-promote AI Evidence to a Conclusion — Conclusion promotion is an explicit human action through the UI or a user-driven `approve_staged_write` call.
 - Tool results: structured JSON for success; Problem-Details for errors. *No plain-text "say to user" content* — the AI client formats output, not the tool.
-- Two transports supported: `stdio` (native) + `streamable-http` (Docker). Behavior is identical across transports.
+- Two transports supported: `stdio` (native) + `streamable-http` (Docker server mode, and native when enabled). Behavior is identical across transports.
+- **Server mode (ADR-P5)** is `ANCESTRY_SERVER_MODE=on` (the Docker image): auth required, settings from `/config`, state in `/state`, checkout in `/data`, scheduled push. **Local mode must not change**: every new setting defaults to today's behaviour. State-folder paths come only from the `stateDir()` resolver, never a hard-coded `.ancestry-manager-state`.
 
 #### React + MUI (web)
 
@@ -254,7 +255,7 @@ There is no separate audit log database. Don't be tempted to add one. Don't be t
 - **❌ Using `parse-gedcom` or another npm GEDCOM library.** We deliberately built a custom parser in `core/gedcom/parser-551.ts` for fidelity-report instrumentation. Don't suggest replacing it with a library.
 - **❌ Wrapping success responses in `{data, error}` envelopes.** Successful operations return the resource directly. Errors use Problem Details. No envelope.
 - **❌ Mocking git in tests.** Use real ephemeral git repos in tmpdirs.
-- **❌ Adding CORS middleware "just in case."** Single origin (localhost or same-origin proxy).
+- **❌ Adding CORS middleware "just in case."** Single origin (localhost, or the server container on the LAN).
 - **❌ Serving share-link data through a normal route.** Share links use the share endpoints only, so the living filter can't be skipped.
 - **❌ Auto-pushing on commit.** Push is user-initiated.
 - **❌ Per-file git commits during a multi-file operation.** Atomic at the logical-operation boundary.

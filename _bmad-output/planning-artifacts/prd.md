@@ -5,6 +5,8 @@ completedAt: '2026-05-10'
 lastEdited: '2026-12-25'
 editHistory:
   - date: '2026-12-25'
+    changes: 'Deployment items of SCP 2026-12-25 (Epic 28 re-scoped to self-hosted Docker on Unraid, home network first), made with Story 28.1 (ADR-P5, Accepted): FR56 adds server-mode scheduled push; FR66 splits local mode (offline) from server mode (network for git and the blob store); FR80 self-hosted server deployment added (v1.5); FR81 first-run setup added (v1.5); NFR31 added, scoped to cloud hosting (Epic 30). FR77–FR79, NFR19 and NFR30 from SCP 2026-12-22 §4.7 stay pending for bmad-edit-prd.'
+  - date: '2026-12-25'
     changes: 'Identity items of SCP 2026-12-22 §4.7, made with Story 27.1 (ADR-P4, Proposed): FR65 and NFR16 reworded (localhost by default; network exposure of the app only with auth on); FR71 users and roles, FR72 per-user tokens, FR73 read access for everyone with an account and the living-person filter for share links (revised the same day by the owner), FR74 share links added (v1.5); NFR32 share-link leak test, NFR33 auth security baseline added. Still pending bmad-edit-prd: the v1.5 section, FR56, FR66, NFR19, FR77–FR80, NFR30–NFR31.'
   - date: '2026-12-23'
     changes: 'Storage items of SCP 2026-12-22 §4.7, made with Story 26.1 (ADR-P1/P2): NFR21 reworded (binaries may live in an S3-compatible store the user owns; free complete export; provider switch = config + copy); NFR28 amended (binaries outside git by content hash, git holds references); FR75 (content-hash blob store, v1.5) and FR76 (full export/import, v1.0, done in Story 26.8) added. The rest of §4.7 (v1.5 section, FR56/65/66, NFR16/19, FR71–74/77–80, NFR30–33) is still pending bmad-edit-prd.'
@@ -765,7 +767,7 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 - **FR54:** System produces a complete audit trail in git for every change to the canonical store, including human and AI provenance and reasoning notes.
 - **FR54a:** User can run a maintenance command that lists every Attachment file on disk not referenced by any entity, and deletes selected orphans only on explicit user confirmation.
 - **FR55:** User can revert any merge, change, or commit using standard git operations.
-- **FR56:** User can push the canonical store to a private remote git repository (e.g., GitHub) for off-machine backup.
+- **FR56:** User can push the canonical store to a private remote git repository (e.g., GitHub) for off-machine backup. In server mode (v1.5, ADR-P5) the system also pushes on a schedule, fetching first; when GitHub has conflicting changes it stops pushing, keeps every commit locally and alerts the owner.
 - **FR57:** System produces an encrypted local backup snapshot suitable for off-machine storage.
 - **FR58:** User can perform a full restore from an encrypted backup snapshot and verify content integrity afterward.
 - **FR59:** System enforces audit-trail-protected merges: every merge of two entities is reversible and requires explicit reasoning.
@@ -778,7 +780,7 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 
 - **FR64:** User can interact with the canonical store through a single-page React + Material UI web application.
 - **FR65:** System binds the web application to localhost by default. From v1.5, the web application and REST API may be exposed on a network only when authentication is on (ADR-P4); with auth off, only the token-protected MCP endpoint may be (Story 11.4).
-- **FR66:** System runs fully offline in MVP — no MVP feature requires an outbound network call other than user-initiated git push.
+- **FR66:** System runs fully offline in MVP — no MVP feature requires an outbound network call other than user-initiated git push. From v1.5, local mode stays fully offline (binaries through the verified cache and outbox); server mode needs network access for git fetch/push and the S3-compatible blob store.
 - **FR67:** User can view a light dashboard surfacing the inbox triage queue and recent edits.
 - **FR68:** System represents per-entity visibility classifications (private / family-only / public) in the data model, even though the web UI does not surface them in MVP.
 - **FR69:** System never charges for, paywalls, or otherwise gates core data integrity features (export, history, raw access, backup) regardless of any future monetization.
@@ -789,6 +791,8 @@ This is the capability contract. Each FR is a testable, implementation-agnostic 
 - **FR74 (v1.5, phase C):** The owner can create anonymous, read-only, expiring and revocable share links scoped to one person, a branch of up to 10 generations, or a saved view, with the living-person filter always applied (ADR-P4, Story 27.6).
 - **FR75 (v1.5):** Binary attachments are stored in a content-hash blob store (S3-compatible, such as Cloudflare R2, or a local folder), deduplicated by SHA-256. The data repository holds only text records that reference them. Local mode keeps working offline through a verified read-through cache and an upload outbox (ADR-P1, Epic 26).
 - **FR76 (v1.0):** User can produce a complete export of the archive (git bundle of all branches and tags, every blob, and a checksummed manifest) and restore it into a fresh location, with the restore verified before use: refs, counts, full index build and `git fsck` (Story 26.8).
+- **FR80 (v1.5):** The app can run as a self-hosted server: one Docker container on the user's own always-on machine, reachable on the home network with authentication on. Settings, app state and the git checkout live on mounted volumes, never inside the container, and one server copy is the primary writer (ADR-P5, Epic 28). Remote access and cloud hosting follow later (Epic 30).
+- **FR81 (v1.5):** A new server install can be configured entirely from the browser through a first-run setup: owner account, data repository (clone with a generated deploy key, existing checkout, or empty), blob store (tested before saving) and basics. Values set by environment variables or the config file override the setup and appear locked; secrets are never shown again after saving (ADR-P5, Story 28.6).
 
 ## Non-Functional Requirements
 
@@ -856,3 +860,4 @@ Integration is unusually load-bearing for this product: the MCP server is a prim
 - **NFR29b:** Audio and video metadata extraction (duration, codec, dimensions) is gated on the host providing an `ffprobe` binary in PATH; the feature degrades gracefully when absent — files remain uploadable and playable, metadata fields unset.
 - **NFR32 (v1.5):** An automated test runs every share-link read endpoint with each kind of share link against a fixture with living and deceased people, and fails if any living person's name, date, place or linked content appears in any response or signed URL. It also checks that every other HTTP route and MCP tool refuses a share link, and fails if a share endpoint has no test case (ADR-P4, spec §13).
 - **NFR33 (v1.5):** With authentication on: passwords are hashed with argon2id (at least 19 MiB memory, 2 iterations) and must be 12–256 characters and not a common password; sessions are opaque server-side ids (at least 256 bits) in HttpOnly, SameSite=Lax cookies, Secure on https, with idle and absolute expiry; state-changing cookie requests require a CSRF token and a same-origin check; logins are throttled per account and per IP; tokens and session ids are stored only as hashes; and no password, token, session id or signed URL is ever logged (ADR-P4, spec §5).
+- **NFR31 (v1.5, cloud hosting, Epic 30):** When cloud-hosted, the running cost stays at or under $10/month at the reference size (about 5,000 people, 20 GB of binaries). The self-hosted server deployment (ADR-P5) adds no running cost beyond the blob store, which stays inside R2's free tier at today's size.

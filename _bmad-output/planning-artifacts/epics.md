@@ -2473,8 +2473,9 @@ As the owner, I want the server to behave well as a long-running container, so t
 **Acceptance Criteria:**
 - Every setting can come from environment variables; a startup summary logs where each setting came from (env, file, default) and never logs a secret value.
 - JSON logs to stdout in server mode; the current pretty logs stay in local dev.
-- `GET /healthz`: 200 once ready, 503 while starting or rebuilding the index; no auth needed; no data in the body.
-- SIGTERM: stop accepting new writes, drain the per-repo write queue and outbox, flush the index, then exit 0. Tested with a queued write in flight.
+- `GET /api/health` (already public) gains `status: starting | setup-required | ready` and `server_mode`: 503 while starting, 200 in setup-required and ready; no data in the body (ADR-P5 decision 10: no separate `/healthz`).
+- `ANCESTRY_SERVER_MODE=on` turns server mode on; it implies auth on and refuses an explicit `ANCESTRY_AUTH=off`.
+- SIGTERM: the existing ordered shutdown stays the contract (stop new work, flush batch buffers, drain the write queue, close the index); server mode adds a final push bounded at 10 s (skipped when offline or in conflict). Tested with a queued write in flight.
 - `ANCESTRY_TRUST_PROXY` unchanged (CIDR list, never `true`); documented for a reverse proxy later (Epic 30).
 - With a network bind and no https: the existing warning stays; startup refuses a network bind with auth off (unchanged rule, regression test).
 
@@ -2495,8 +2496,8 @@ As the owner, I want the server to keep its checkout in sync with GitHub on its 
 **Acceptance Criteria:**
 - The deploy key lives in `/config` (mode 0600); git uses it through `GIT_SSH_COMMAND`, with `known_hosts` pinned for github.com.
 - First start: clone into `/data` if it is empty; reuse an existing checkout if it is a valid data repo (same remote); refuse anything else with a clear message.
-- Scheduled push in server mode (interval set in config; default 15 min; also after a batch is approved). Before each push: fetch; fast-forward or rebase if GitHub moved; on a conflict, stop pushing, keep committing locally, raise an owner banner and an audit event.
-- Push status (last push, ahead/behind, last error) is visible to the owner in Settings and in `/healthz` detail for the owner only.
+- Scheduled push in server mode (interval set in config; default 15 min; also 60 s after the last commit, debounced). Before each push: fetch; fast-forward if only GitHub moved; **a merge commit (never a rebase)** if both moved; on a conflict, abort the merge, stop pushing, keep committing locally, raise an owner banner and an audit event (ADR-P5 decision 7).
+- Push status (last push, ahead/behind, last error) is visible to the owner only, in Settings → Server (`GET /api/server/sync`); never in the public health body.
 - Local mode: push stays manual (FR56 unchanged); no scheduler runs.
 - Tested against a temp bare repo for: empty start, reuse, conflict, and network down (retries with backoff).
 
@@ -2510,7 +2511,7 @@ As the owner installing a new instance, I want the app to walk me through the ba
   2. owner account (existing);
   3. data repo: clone from GitHub (the app generates an ed25519 deploy key, shows the public key to paste into GitHub, then tests read and write access), use an existing checkout in `/data`, or start an empty repo;
   4. binaries: R2/S3 (endpoint, bucket, keys; tested by writing, reading and deleting a test object), a local folder, or none;
-  5. basics: commit name and email, push interval, time zone;
+  5. basics: commit name and email, push interval (the time zone comes from the container's `TZ`);
   6. finish: clone and index build with visible progress, then the normal app.
 - Secrets are written only to `/config` (mode 0600) and are never sent back to the browser; the page shows "set" with a Replace action.
 - A field set by an environment variable shows as locked ("set by the environment") and can't be changed in the wizard.

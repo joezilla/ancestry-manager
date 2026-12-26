@@ -1,6 +1,6 @@
 # Story 28.1: Deployment ADR (ADR-P5): Unraid, home network, three volumes
 
-Status: ready-for-dev
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 28 (v1.5 Platform, phase C), as re-scoped by SCP 2026-12-25. Gate: no Epic 28 implementation story (28.2–28.7) starts before ADR-P5 is Accepted by the owner. Design story: Markdown only, no runtime code, no data changes. Can run during the 26.7 trial week. -->
 
@@ -207,34 +207,34 @@ Not state (stays in `/data`, tracked): `.ancestry-layout.json` (26.6 layout mark
 
 ## Tasks / Subtasks
 
-- [ ] T1. Read the inputs (AC 1–5)
-  - [ ] SCP 2026-12-25 (all), SCP 2026-12-22 §3 and §4.4 (background), sprint plan v1.5.
-  - [ ] Architecture: ADR-P1/P2/P4 (format and the parts that touch deployment), Run model, MCP transport, cross-cutting table, source tree.
-  - [ ] PRD FR56, FR65, FR66, NFR16, NFR31; UX l.138 and l.550–570; project-context l.31, 113, 127, 257.
-  - [ ] Specs: `docs/design/identity-access-spec.md` §1 (modes), §4 (permission table format), §9 (proxy); `docs/design/blob-storage-spec.md` (cache and outbox); `docs/operating/{auth-mode,mcp-over-http,blob-store,backup-restore-procedure,running-natively}.md`.
-- [ ] T2. Inventory from the code (AC 1c, 1d, 2 §2–§3)
-  - [ ] Every env var and toml key the server, core and scripts read, with its default and whether it is a secret. Generate the list with grep or a scratch script; don't type it from memory. Include `HOST`, `PORT`, `MCP_*`, `STATIC_SPA_*`, `ANCESTRY_*`, `LOG_LEVEL`, `NODE_ENV`.
-  - [ ] Every path under `.ancestry-manager-state/` and every `process.cwd()` config read (server, core, scripts), with the owning module. Confirm or correct the two tables in Context.
-  - [ ] The routes in `SETUP_PHASE` and the permission-table entries the wizard API will need (27.3 completeness test: new routes must be listed).
-- [ ] T3. Check current platform facts (AC 1h, 1m)
-  - [ ] Node 24 slim tags (trixie vs bookworm) and better-sqlite3 13 prebuild support for the chosen glibc and arch (amd64; say whether arm64 matters).
-  - [ ] GitHub's published SSH host key fingerprints (the source for pinned `known_hosts`).
-  - [ ] Compose Manager Plus: current Unraid support, env-file and external-path handling.
-  - [ ] Unraid Appdata Backup plugin behaviour (stops containers or not).
-  - [ ] Cite the sources in the ADR.
-- [ ] T4. Write ADR-P5 in `architecture.md` (AC 1, 6): Status Proposed, with a topology diagram and the "Decisions for the owner" list.
-- [ ] T5. Write `docs/design/server-deployment-spec.md` (AC 2), including the generated settings table and the volume map.
-- [ ] T6. Architecture text updates (AC 3).
-- [ ] T7. UX spec updates (AC 4).
-- [ ] T8. PRD updates with a changelog entry (AC 5).
-- [ ] T9. Self-check
-  - [ ] Every AC 1 item (a–n) is answered in the ADR or the spec, with a cross-reference.
-  - [ ] Every env var, toml key and state file found in T2 appears exactly once in spec §2/§3.
-  - [ ] No remaining text in architecture, UX or PRD plans a Vercel front end for v1.5 (grep `Vercel`; Epic 30 background mentions are fine).
-  - [ ] Markdown renders (tables, Mermaid).
-  - [ ] No names, IDs, secrets or real tokens anywhere (examples use obvious fakes such as `amt_EXAMPLE…`).
-- [ ] T10. Commit on `dev` (docs only). Set the story to **review** and present the "Decisions for the owner", numbered.
-- [ ] T11. After the owner's answers: record them in the ADR, set Status to Accepted, apply the project-context.md edits (AC 7), set the story to done, update sprint-status, and fast-forward `main` to `dev` in `~/src/ancestry_manager` (`git merge --ff-only dev`, then `pnpm install --frozen-lockfile`, `cd packages/core && npx tsc -b --force`, `curl localhost:3000/api/health`).
+- [x] T1. Read the inputs (AC 1–5)
+  - [x] SCP 2026-12-25 (all), SCP 2026-12-22 §3 and §4.4 (background), sprint plan v1.5.
+  - [x] Architecture: ADR-P1/P2/P4 (format and the parts that touch deployment), Run model, MCP transport, cross-cutting table, source tree.
+  - [x] PRD FR56, FR65, FR66, NFR16, NFR31; UX l.138 and l.550–570; project-context l.31, 113, 127, 257.
+  - [x] Specs: `docs/design/identity-access-spec.md` §1 (modes), §4 (permission table format), §9 (proxy); `docs/design/blob-storage-spec.md` (cache and outbox); `docs/operating/{auth-mode,mcp-over-http,blob-store,backup-restore-procedure,running-natively}.md`.
+- [x] T2. Inventory from the code (AC 1c, 1d, 2 §2–§3)
+  - [x] Every env var and toml key the server, core and scripts read, with its default and whether it is a secret. Generate the list with grep or a scratch script; don't type it from memory. Include `HOST`, `PORT`, `MCP_*`, `STATIC_SPA_*`, `ANCESTRY_*`, `LOG_LEVEL`, `NODE_ENV`.
+  - [x] Every path under `.ancestry-manager-state/` and every `process.cwd()` config read (server, core, scripts), with the owning module. Confirm or correct the two tables in Context.
+  - [x] The routes in `SETUP_PHASE` and the permission-table entries the wizard API will need (27.3 completeness test: new routes must be listed).
+- [x] T3. Check current platform facts (AC 1h, 1m)
+  - [x] Node 24 slim tags (trixie vs bookworm) and better-sqlite3 13 prebuild support for the chosen glibc and arch (amd64; say whether arm64 matters).
+  - [x] GitHub's published SSH host key fingerprints (the source for pinned `known_hosts`).
+  - [x] Compose Manager Plus: current Unraid support, env-file and external-path handling.
+  - [x] Unraid Appdata Backup plugin behaviour (stops containers or not).
+  - [x] Cite the sources in the ADR.
+- [x] T4. Write ADR-P5 in `architecture.md` (AC 1, 6): Status Proposed, with a topology diagram and the "Decisions for the owner" list.
+- [x] T5. Write `docs/design/server-deployment-spec.md` (AC 2), including the generated settings table and the volume map.
+- [x] T6. Architecture text updates (AC 3).
+- [x] T7. UX spec updates (AC 4).
+- [x] T8. PRD updates with a changelog entry (AC 5).
+- [x] T9. Self-check
+  - [x] Every AC 1 item (a–n) is answered in the ADR or the spec, with a cross-reference.
+  - [x] Every env var, toml key and state file found in T2 appears exactly once in spec §2/§3.
+  - [x] No remaining text in architecture, UX or PRD plans a Vercel front end for v1.5 (grep `Vercel`; Epic 30 background mentions are fine).
+  - [x] Markdown renders (tables, Mermaid).
+  - [x] No names, IDs, secrets or real tokens anywhere (examples use obvious fakes such as `amt_EXAMPLE…`).
+- [x] T10. Commit on `dev` (docs only). Set the story to **review** and present the "Decisions for the owner", numbered.
+- [x] T11. After the owner's answers: record them in the ADR, set Status to Accepted, apply the project-context.md edits (AC 7), set the story to done, update sprint-status, and fast-forward `main` to `dev` in `~/src/ancestry_manager` (`git merge --ff-only dev`, then `pnpm install --frozen-lockfile`, `cd packages/core && npx tsc -b --force`, `curl localhost:3000/api/health`).
 
 ## Dev Notes
 
@@ -308,14 +308,41 @@ Not state (stays in `/data`, tracked): `.ancestry-layout.json` (26.6 layout mark
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- Inventory of env vars, toml keys and state-folder users by grep over `packages/server/src`, `packages/core/src`, `scripts` (2026-12-25); results are in spec §2–§3.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- ADR-P5 written in `architecture.md` (after ADR-P4) with a topology diagram, 12 decisions, alternatives, consequences and 14 "Decisions for the owner".
+- **Accepted on the owner's standing instruction** (2026-12-25: "go through this entire epic … accepting the recommendations"). All 14 recommendations are recorded as answers. The owner reviews in the morning.
+- Decisions that differ from the SCP 2026-12-25 wording:
+  - **merge commits instead of rebase** on sync (the index and the staging decision history reference SHAs);
+  - **`/api/health` gains `status`** instead of a new `/healthz`;
+  - **time zone from `TZ`**, not a wizard field.
+  - `epics.md` 28.3, 28.5 and 28.6 were aligned.
+- Spec `docs/design/server-deployment-spec.md` (§1–§11): modes and the start-up state machine; the volume map; the settings table (one row per setting); the app-written JSON files; folder resolution and `state:move`; git sync; the setup API; health, logs and shutdown; the Dockerfile and compose reference; Unraid operations; the test plan.
+- Other docs updated:
+  - **architecture:** Run model, MCP transport, the v1.5 intro, ADR-P4's Vercel line, the cross-cutting table, the source tree, the production-run block;
+  - **UX:** first-run setup flow, Settings → Server, the conflict banner, and reconciling "no setup wizard" (local mode);
+  - **PRD:** FR56, FR66, FR80, FR81 and NFR31, with a changelog entry;
+  - **project-context:** v1.0 Docker line, CORS/origin, transports plus server-mode rule, anti-pattern.
+- No code, no data touched.
 
 ### File List
+
+- `_bmad-output/planning-artifacts/architecture.md` (ADR-P5 + text updates)
+- `docs/design/server-deployment-spec.md` (new)
+- `_bmad-output/planning-artifacts/ux-design-specification.md`
+- `_bmad-output/planning-artifacts/prd.md`
+- `_bmad-output/planning-artifacts/epics.md` (28.3, 28.5, 28.6 aligned with ADR-P5)
+- `_bmad-output/project-context.md`
+- `_bmad-output/implementation-artifacts/28-1-deployment-adr.md`
 
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story) from SCP 2026-12-25. Status ready-for-dev.
+- 2026-12-25: ADR-P5, spec and doc updates written; recommendations accepted on the owner's standing instruction; status done.

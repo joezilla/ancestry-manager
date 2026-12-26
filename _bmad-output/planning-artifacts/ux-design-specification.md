@@ -135,7 +135,7 @@ The product is for someone who wants to *do genealogy properly*, with the emotio
 
 | Journey moment | Desired emotion | UI mechanism |
 |---|---|---|
-| Open app for the first time | Hospitable, oriented | Recent-edits panel + tree canvas snapshot; no setup wizard, no empty-state lecture |
+| Open app for the first time | Hospitable, oriented | Recent-edits panel + tree canvas snapshot; no setup wizard, no empty-state lecture. *(Local mode. A fresh **server** install (Docker, ADR-P5) is the one exception: it opens a short first-run setup, see "v1.5 server setup".)* |
 | Drop 84 trip photos into Inbox | Relieved (the photos are off the phone) | Instant batch confirmation; no required-field gates; `trip-2026-04-cologne` bulk tag auto-suggested from date |
 | Find a conflicting fact in two sources | Curious, not stressed | Both statements visible; reasoning note inline; preference is a calm editorial act |
 | Reviewing a batch of AI proposals | In control, not overwhelmed | Filter + spot-check + bulk-accept; provenance always visible; reject-with-reason is one keystroke |
@@ -571,6 +571,41 @@ Information architecture (full route map):
 - A plain "You don't have access to this" state for 403, and the login screen for 401.
 
 **Accessibility:** the share-link view (`/s/:token`) must pass WCAG 2.2 AA from v1.5, since its users are relatives on unknown devices.
+
+**v1.5 server setup** (ADR-P5, Epic 28; **server mode only**, never in local mode):
+
+```
+/setup                  Step 1–2 (existing): setup code, then the owner account
+/setup/server           Steps 3–6 of the first-run setup (owner only, until the server is configured)
+/settings/server        Settings → Server: repo, binaries, basics, sync status (owner only, after setup)
+```
+
+- **First-run setup flow.** It appears only when a server-mode install has no data repo yet. One column, with a step indicator ("Step 3 of 6"), Back and Next, and the current step's errors shown inline next to the field.
+  1. **Setup code** (existing `/setup`).
+  2. **Owner account** (existing `/setup`).
+  3. **Data repo.** Three choices as radio cards:
+     - *Clone from GitHub*: a remote URL field (`git@github.com:you/repo.git`), then **Create deploy key**. The public key is shown in a monospace box with a Copy button and the instruction "Add this key to the repository on GitHub → Settings → Deploy keys, and tick *Allow write access*". Then **Test access**, with results per check (read ✓, write ✓ / ✗ with a plain reason such as "the key was added without write access").
+     - *Use the existing folder*: shows the folder's remote URL to confirm.
+     - *Start an empty archive*.
+  4. **Binaries.** Three choices:
+     - *Cloudflare R2 / S3*: endpoint, bucket, region, access key id, secret key, then **Test connection**, with results per step (put, read, delete).
+     - *A folder on the server*.
+     - *None for now*.
+  5. **Basics.** The server's commit name and email (prefilled from the owner's account), and how often to push to GitHub (minutes, default 15).
+  6. **Finish.** A summary, then **Finish setup**. Progress shows in steps (cloning with a count of objects, building the index with entities done of total, starting), then "Your archive is ready" and a button to open it.
+- **Locked fields.** A field set by the environment or the config file is read-only, with a lock icon and a caption: "Set by the environment (`ANCESTRY_S3_BUCKET`)" or "Set in the config file".
+- **Secrets** are never shown again after saving. The field reads "Saved" with a **Replace** button, which opens an empty field.
+- **Failure states,** each with a plain sentence and a retry:
+  - the key wasn't added or has no write access;
+  - the host key doesn't match;
+  - the network can't be reached;
+  - the R2 keys are wrong or the bucket is missing;
+  - the clone failed (the server stays in setup, and nothing is half-configured).
+- **Settings → Server** (owner only): the same fields as steps 3–5. The repo is read-only once set; binaries and basics can be edited.
+  - It adds a **Sync** panel: state (in sync, ahead or behind by N commits, offline with the next retry time, stopped by a conflict), the last successful push, **Sync now**, and **Resume** after a conflict.
+  - A conflict also shows a banner to the owner on every page: "Pushing to GitHub is paused: GitHub has changes that conflict with this server. Nothing is lost. Resolve it, then press Resume in Settings → Server."
+- The Settings page shows a **"Server"** link card for the owner in server mode.
+- The MCP panel shows the server's LAN address instead of `127.0.0.1`.
 
 Left-rail order (top to bottom): Dashboard → Tree → People → Sources → Places → Artifacts → Inbox → Review Queue → Smart Groups → Settings.
 
