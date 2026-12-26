@@ -34,7 +34,7 @@ import {
   catFileBatch,
   createBlobStore,
   git,
-  loadBlobStoreConfig,
+  loadBlobStoreConfigFromSettings,
   rebuild as rebuildStaging,
   rebuildIndex,
   type BlobStore,
@@ -248,8 +248,7 @@ export async function verifyRewrite(
 }
 
 async function configuredStore(repo: string): Promise<BlobStore | null> {
-  const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
-  const config = loadBlobStoreConfig(process.env, toml);
+  const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
   return config ? createBlobStore(config, { dataRepoRoot: repo }) : null;
 }
 

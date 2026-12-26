@@ -8,6 +8,7 @@ import { BlobIntegrityError } from '../blobs/errors.js';
 import { isSha256 } from '../blobs/keys.js';
 import { verifyingStream } from '../blobs/streams.js';
 import type { BlobRef, BlobStore } from '../blobs/types.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * Story 26.4 — the ONLY way to reach an Attachment's binary bytes (spec §4,
@@ -49,9 +50,14 @@ export class AttachmentContentError extends Error {
 }
 
 const ATTACHMENTS_PREFIX = 'attachments/';
-const TMP_DIR = path.join('.ancestry-manager-state', 'tmp');
+const TMP_DIR = 'tmp';
 /** Story 26.4 — where blob uploads are spooled before they go to the store (inside the gitignored state folder). */
-export const UPLOAD_TMP_DIR = path.join('.ancestry-manager-state', 'upload-tmp');
+export const UPLOAD_TMP_DIR = 'upload-tmp';
+
+/** Story 28.2 — the upload spool folder (in the state folder). */
+export function uploadTmpDir(dataRepoRoot: string): string {
+  return path.join(stateDir(dataRepoRoot), UPLOAD_TMP_DIR);
+}
 
 /**
  * Story 26.4 — remove temp files a crash left in the state folder's `tmp/`
@@ -62,7 +68,7 @@ export async function sweepAttachmentTemp(dataRepoRoot: string, maxAgeMs = 24 * 
   const cutoff = Date.now() - maxAgeMs;
   let removed = 0;
   for (const rel of [TMP_DIR, UPLOAD_TMP_DIR]) {
-    const dir = path.join(dataRepoRoot, rel);
+    const dir = path.join(stateDir(dataRepoRoot), rel);
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       const p = path.join(dir, name);
       const s = await stat(p).catch(() => null);
@@ -192,7 +198,7 @@ export async function withAttachmentFile<T>(ctx: AttachmentContentContext, fm: R
   const loc = attachmentContent(fm);
   if (loc.kind === 'git') return fn(await resolveGitAttachmentPath(ctx.dataRepoRoot, loc.relPath));
   const store = storeFor(ctx, fm);
-  const dir = path.join(ctx.dataRepoRoot, TMP_DIR, `att-${randomBytes(6).toString('hex')}`);
+  const dir = path.join(stateDir(ctx.dataRepoRoot), TMP_DIR, `att-${randomBytes(6).toString('hex')}`);
   await mkdir(dir, { recursive: true });
   try {
     // Keep the extension so tools that look at it (ffprobe format guessing) behave as with the git file.

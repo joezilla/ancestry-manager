@@ -14,11 +14,9 @@
  * docs/operating/blob-store.md.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfig } from '@ancestry-manager/core';
+import { createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings } from '@ancestry-manager/core';
 import { APP_ROOT, UsageError } from '../backup/cli.js';
 import { fail as failBlobs, say } from './store-cli.js';
 
@@ -51,8 +49,7 @@ async function corsProbe(url: string, origin: string): Promise<Record<string, st
 
 export async function main(): Promise<void> {
   try {
-    const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
-    const config = loadBlobStoreConfig(process.env, toml);
+    const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
     say(describeBlobStoreConfig(config));
     if (!config || config.driver !== 's3') throw new UsageError('blobs:smoke needs ANCESTRY_BLOB_DRIVER=s3 and the ANCESTRY_S3_* settings');
     const store = await createBlobStore(config);

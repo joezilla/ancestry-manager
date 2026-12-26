@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { git } from '../git/exec.js';
-import { IndexDatabase, STATE_DIR_GITIGNORE, indexDatabasePath } from '../index-db/database.js';
+import { IndexDatabase, STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { rebuild as rebuildStaging } from '../staging/rebuild.js';
 import { sha256File, verifyingStream, type BlobSink } from './blob-io.js';
@@ -20,6 +20,7 @@ import {
   localRefs,
   realpathDeep,
 } from './repo-facts.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * Story 26.8 — restore a full export into a fresh folder and prove it.
@@ -305,9 +306,11 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     const restoredHead = await git(target, ['rev-parse', 'HEAD']);
     if (restoredHead !== headSha) problems.push(`HEAD: expected ${headSha}, got ${restoredHead}`);
 
-    const stateDir = path.dirname(indexDatabasePath(target));
-    await mkdir(stateDir, { recursive: true });
-    await writeFile(path.join(stateDir, '.gitignore'), STATE_DIR_GITIGNORE);
+    // Story 28.2: the restore is verified with a scratch index in the restored repo's own
+    // state folder, never in ANCESTRY_STATE_DIR (that may be a live server's).
+    const restoreState = stateDir(target, {});
+    await mkdir(restoreState, { recursive: true });
+    await writeFile(path.join(restoreState, '.gitignore'), STATE_DIR_GITIGNORE);
 
     const found = await countAtRev(target, 'HEAD');
     for (const type of new Set([...Object.keys(manifest.entity_counts), ...Object.keys(found.entity_counts)])) {
@@ -322,7 +325,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     if (found.tracked_files !== manifest.tracked_files) problems.push(`tracked files: ${found.tracked_files}, expected ${manifest.tracked_files}`);
 
     say('building the index…');
-    const index = await IndexDatabase.open(indexDatabasePath(target));
+    const index = await IndexDatabase.open(path.join(restoreState, 'index.db'));
     try {
       const built = await rebuildIndex(index, target);
       const staging = await rebuildStaging(index, target);

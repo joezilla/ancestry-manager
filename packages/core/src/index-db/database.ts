@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { emitPerf, perfEnabled, sqlFingerprint } from '../perf/index.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * SQLite derived index handle.
@@ -85,7 +86,7 @@ export class IndexDatabase {
 export const STATE_DIR_GITIGNORE = '# Derived index and local app settings: never committed (SPEC.md §2).\n*\n';
 
 export function indexDatabasePath(dataRepoRoot: string): string {
-  return path.join(dataRepoRoot, '.ancestry-manager-state', 'index.db');
+  return path.join(stateDir(dataRepoRoot), 'index.db');
 }
 
 /**

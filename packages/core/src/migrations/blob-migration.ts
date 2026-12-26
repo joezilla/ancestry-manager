@@ -59,6 +59,7 @@ import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { mapLimit } from '../util/map-limit.js';
+import { LEGACY_STATE_DIR_NAME, stateDir } from '../config/paths.js';
 
 /** Kinds whose binaries go to the store and leave git (all but text). */
 export const BINARY_KINDS = ATTACHMENT_KINDS.filter((k) => k !== 'text');
@@ -67,7 +68,7 @@ export const REWRITE_PATHS = BINARY_KINDS.map((k) => `attachments/${k}`);
 /** Where unreferenced binaries found in git are kept (outside the folders the rewrite removes). */
 export const UNREFERENCED_DIR = 'attachments/unreferenced';
 const BINARY_PATH = new RegExp(`attachments/(?:${BINARY_KINDS.join('|')})/`);
-const MARKER = path.join('.ancestry-manager-state', 'migration', 'in-progress.json');
+const markerPath = (root: string): string => path.join(stateDir(root), 'migration', 'in-progress.json');
 
 export class MigrationRefusedError extends Error {
   constructor(
@@ -148,7 +149,8 @@ async function trackedFiles(root: string, prefix: string): Promise<string[]> {
  * server and a restore set it up; make sure it does before checking the tree.
  */
 async function ensureStateDirIgnored(root: string): Promise<void> {
-  const dir = path.join(root, '.ancestry-manager-state');
+  // The repo's own ignored state folder (whether or not ANCESTRY_STATE_DIR moves the state elsewhere).
+  const dir = path.join(root, LEGACY_STATE_DIR_NAME);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'EEXIST') throw err;
@@ -197,20 +199,20 @@ interface Marker {
 
 async function readMarker(root: string): Promise<Marker | null> {
   try {
-    return JSON.parse(await readFile(path.join(root, MARKER), 'utf8')) as Marker;
+    return JSON.parse(await readFile(markerPath(root), 'utf8')) as Marker;
   } catch {
     return null;
   }
 }
 
 async function beginChanges(root: string, stage: string): Promise<void> {
-  await mkdir(path.dirname(path.join(root, MARKER)), { recursive: true });
+  await mkdir(path.dirname(markerPath(root)), { recursive: true });
   const marker: Marker = { stage, head: await git(root, ['rev-parse', 'HEAD']), started: new Date().toISOString() };
-  await writeFile(path.join(root, MARKER), `${JSON.stringify(marker)}\n`);
+  await writeFile(markerPath(root), `${JSON.stringify(marker)}\n`);
 }
 
 async function endChanges(root: string): Promise<void> {
-  await rm(path.join(root, MARKER), { force: true });
+  await rm(markerPath(root), { force: true });
 }
 
 /** Put the tree back to HEAD: tracked files restored, files a stage created removed. The tree was clean when the stage started. */

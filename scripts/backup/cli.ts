@@ -2,10 +2,9 @@
  * Story 26.8 — shared argument handling for `backup:export` / `backup:import`.
  * Flags are strict: an unknown flag or a missing value is a usage error.
  */
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BackupError, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfig, type BlobStore } from '@ancestry-manager/core';
+import { BackupError, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@ancestry-manager/core';
 import { overlaps, protectedRepoPaths, resolvePath } from '../perf/safety.js';
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -19,8 +18,7 @@ export class UsageError extends Error {}
  * into it). `null` when none is configured.
  */
 export async function openConfiguredStore(dataRepoRoot: string): Promise<{ store: BlobStore; describe: string } | null> {
-  const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
-  const config = loadBlobStoreConfig(process.env, toml);
+  const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
   if (!config) return null;
   return { store: await createBlobStore(config, { dataRepoRoot }), describe: describeBlobStoreConfig(config) };
 }

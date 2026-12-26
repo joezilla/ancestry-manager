@@ -10,6 +10,11 @@ import {
   type CachedBlobStore,
   IndexDatabase,
   loadBlobStoreConfig,
+  loadSettingsSnapshot,
+  resolveDataRepoRoot,
+  resolveGitIdentity,
+  blobStoreAppLayer,
+  stateDir,
   openConfiguredBlobStore,
   indexDatabasePath,
   type KindRule,
@@ -138,10 +143,9 @@ export interface BuildServerContextOptions {
 export async function buildServerContext(
   options: BuildServerContextOptions = {},
 ): Promise<ServerContext> {
-  const dataRepoRoot =
-    options.dataRepoRoot ??
-    process.env.ANCESTRY_DATA_REPO_ROOT ??
-    (await readDataRepoRootFromConfig());
+  // Story 28.2 — settings from env > .ancestry-manager.toml > app-written files (ADR-P5 decision 4).
+  const settings = await loadSettingsSnapshot(process.env);
+  const dataRepoRoot = options.dataRepoRoot ?? resolveDataRepoRoot(settings).value;
   if (!dataRepoRoot || dataRepoRoot.length === 0) {
     throw new Error(
       'data_repo_root is not configured. Set ANCESTRY_DATA_REPO_ROOT env var or add data_repo_root="<path>" to .ancestry-manager.toml.',
@@ -152,11 +156,11 @@ export async function buildServerContext(
   // or broken JSON stops startup with its message (never a silent guess).
   repoLayout(dataRepoRoot);
 
-  const identity = await readIdentityFromConfig();
+  const identity = resolveGitIdentity(settings);
   // Story 26.3 — blob-store settings. Read (and validated) before anything is
   // opened: a BlobConfigError fails startup with its message (never secrets).
   const blobConfig =
-    options.blobStoreConfig !== undefined ? options.blobStoreConfig : loadBlobStoreConfig(process.env, await readConfigFileText());
+    options.blobStoreConfig !== undefined ? options.blobStoreConfig : loadBlobStoreConfig(process.env, settings.tomlText, blobStoreAppLayer(settings));
   const port = options.port ?? Number.parseInt(process.env.PORT ?? '3000', 10);
 
   // CRITICAL: write Pino logs to STDERR (fd 2), never stdout (fd 1).
@@ -262,10 +266,10 @@ export async function buildServerContext(
       // Story 26.5 — thumbnails now live in the store (derived blobs); the old
       // folder is derived state nobody reads any more. Remove it once.
       // Once (a marker records it): records without a usable sha256 still use the folder afterwards.
-      const marker = path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs-retired');
+      const marker = path.join(stateDir(dataRepoRoot), 'thumbs-retired');
       if (!(await readFile(marker, 'utf8').then(() => true, () => false))) {
         try {
-          await rm(path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs'), { recursive: true, force: true });
+          await rm(path.join(stateDir(dataRepoRoot), 'thumbs'), { recursive: true, force: true });
           await writeFile(marker, `thumbnails moved to the blob store on ${new Date().toISOString()}\n`, 'utf8');
         } catch (err) {
           logger.warn({ err: (err as Error).message }, 'could not remove the retired thumbnail folder; it can be deleted by hand');
@@ -350,7 +354,7 @@ export async function buildServerContext(
  * Exported for direct testing.
  */
 export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
-  const lockDir = path.join(dataRepoRoot, '.ancestry-manager-state');
+  const lockDir = stateDir(dataRepoRoot);
   await mkdir(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, 'server.lock');
   const myPid = process.pid;
@@ -435,49 +439,3 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
   return release;
 }
 
-/**
- * Tiny single-purpose TOML reader for `.ancestry-manager.toml` — looks up
- * exactly one key. The PRD/architecture says the file is greenfield in v0.1
- * and contains a small flat key=value section; a 20-line parser is enough.
- * If/when the format grows, swap in a real TOML lib (`@iarna/toml`).
- */
-async function readDataRepoRootFromConfig(): Promise<string | undefined> {
-  return readTomlString('data_repo_root');
-}
-
-async function readIdentityFromConfig(): Promise<
-  { name: string; email: string } | undefined
-> {
-  // Convention: `[git_identity] \n name = "..." \n email = "..."`. Optional.
-  // For v0.1 we read flat scalars `git_identity_name` and `git_identity_email`
-  // — keeps the parser trivial; revisit when adding sections.
-  const name = await readTomlString('git_identity_name');
-  const email = await readTomlString('git_identity_email');
-  if (name && email) return { name, email };
-  return undefined;
-}
-
-/** Story 26.3 — the whole `.ancestry-manager.toml` text (for `[blob_store]`), or undefined. */
-async function readConfigFileText(): Promise<string | undefined> {
-  try {
-    return await readFile(path.join(process.cwd(), '.ancestry-manager.toml'), 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-async function readTomlString(key: string): Promise<string | undefined> {
-  const filePath = path.join(process.cwd(), '.ancestry-manager.toml');
-  try {
-    const raw = await readFile(filePath, 'utf8');
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
-      const m = trimmed.match(/^([A-Za-z0-9_]+)\s*=\s*"([^"]*)"$/);
-      if (m && m[1] === key) return m[2];
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}

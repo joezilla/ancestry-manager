@@ -4,6 +4,7 @@ import path from 'node:path';
 import Database, { type Database as DatabaseType } from 'better-sqlite3';
 import { ulid } from 'ulid';
 import { STATE_DIR_GITIGNORE } from '../index-db/database.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * Story 27.2 — the identity store `auth.db` (ADR-P4 decision 2, spec §2).
@@ -104,7 +105,7 @@ export class AuthStoreError extends Error {
 
 export const AUTH_DB_FILE = 'auth.db';
 export function authDatabasePath(dataRepoRoot: string): string {
-  return path.join(dataRepoRoot, '.ancestry-manager-state', AUTH_DB_FILE);
+  return path.join(stateDir(dataRepoRoot), AUTH_DB_FILE);
 }
 
 export const sha256Hex = (s: string): string => createHash('sha256').update(s).digest('hex');

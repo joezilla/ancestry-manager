@@ -21,8 +21,7 @@ import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { readConfigToml } from '@ancestry-manager/core';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
 import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
@@ -107,7 +106,7 @@ async function main(): Promise<void> {
   try {
     exposure = resolveHttpExposure(process.env);
     // Story 27.2 — ANCESTRY_AUTH / [auth] (auth/mode.ts).
-    const tomlText = await readFile(path.join(process.cwd(), '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
+    const tomlText = await readConfigToml(process.env);
     authMode = resolveAuthMode(process.env, tomlText);
     assertNoSharedMcpTokenInAuthMode(authMode, process.env);
     // Settings screen (stored in .ancestry-manager-state/, never committed).

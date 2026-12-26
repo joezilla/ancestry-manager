@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isSha256 } from '../blobs/keys.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * Story 26.4 review — the blob upload ledger: one line per upload to the blob
@@ -13,11 +14,12 @@ import { isSha256 } from '../blobs/keys.js';
  * machine's uploads only (see the shared-store warning in the GC command).
  */
 
-const LEDGER = path.join('.ancestry-manager-state', 'blob-uploads.log');
+const LEDGER = 'blob-uploads.log';
+const ledgerPath = (dataRepoRoot: string): string => path.join(stateDir(dataRepoRoot), LEDGER);
 
 export async function recordBlobUpload(dataRepoRoot: string, sha256: string, nowMs: number = Date.now()): Promise<void> {
   if (!isSha256(sha256)) throw new TypeError('recordBlobUpload: not a sha256');
-  const file = path.join(dataRepoRoot, LEDGER);
+  const file = ledgerPath(dataRepoRoot);
   await mkdir(path.dirname(file), { recursive: true });
   await appendFile(file, `${new Date(nowMs).toISOString()} ${sha256}\n`, 'utf8');
 }
@@ -25,7 +27,7 @@ export async function recordBlobUpload(dataRepoRoot: string, sha256: string, now
 async function readLedger(dataRepoRoot: string): Promise<Array<{ t: number; sha256: string; line: string }>> {
   let text: string;
   try {
-    text = await readFile(path.join(dataRepoRoot, LEDGER), 'utf8');
+    text = await readFile(ledgerPath(dataRepoRoot), 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
@@ -48,7 +50,7 @@ export async function recentBlobUploads(dataRepoRoot: string, sinceMs: number): 
 /** Drop entries older than `beforeMs` (GC calls this while it holds the server lock). Best effort. */
 export async function pruneBlobUploads(dataRepoRoot: string, beforeMs: number): Promise<void> {
   const keep = (await readLedger(dataRepoRoot)).filter((e) => e.t >= beforeMs);
-  const file = path.join(dataRepoRoot, LEDGER);
+  const file = ledgerPath(dataRepoRoot);
   const tmp = `${file}.tmp-${process.pid}`;
   await writeFile(tmp, keep.map((e) => `${e.line.trim()}\n`).join(''), 'utf8');
   await rename(tmp, file);

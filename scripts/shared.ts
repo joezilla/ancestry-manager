@@ -5,8 +5,7 @@
  * The "no console.*" project rule applies to server/library code, not here.
  */
 
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { loadSettingsSnapshot, resolveDataRepoRoot as resolveSettingsDataRepoRoot } from '@ancestry-manager/core';
 
 export type ScriptExit = 0 | 1 | 2;
 
@@ -26,24 +25,10 @@ export async function resolveDataRepoRoot(args: string[]): Promise<string | null
   if (process.env.ANCESTRY_DATA_REPO_ROOT) {
     return process.env.ANCESTRY_DATA_REPO_ROOT;
   }
-  return readTomlString('data_repo_root');
+  // Story 28.2: env > .ancestry-manager.toml > app-written settings, in the config folder.
+  return resolveSettingsDataRepoRoot(await loadSettingsSnapshot(process.env)).value ?? null;
 }
 
-async function readTomlString(key: string): Promise<string | null> {
-  const filePath = path.join(process.cwd(), '.ancestry-manager.toml');
-  try {
-    const raw = await readFile(filePath, 'utf8');
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
-      const m = trimmed.match(/^([A-Za-z0-9_]+)\s*=\s*"([^"]*)"$/);
-      if (m && m[1] === key && m[2] !== undefined) return m[2];
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Print a clear "data repo not configured" error to stderr and return exit

@@ -17,7 +17,7 @@
  *   Ids and paths (mismatches, leftovers) go only to a local file in the data
  *   repo's gitignored `.ancestry-manager-state/migration/`.
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -31,7 +31,8 @@ import {
   undoInterruptedStage,
   createBlobStore,
   describeBlobStoreConfig,
-  loadBlobStoreConfig,
+  loadBlobStoreConfigFromSettings,
+  stateDir,
   type BlobStore,
 } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
@@ -70,16 +71,15 @@ async function writeReports(repo: string, stage: Stage, dryRun: boolean, split: 
     await writeFile(path.join(reportDir, name), `${JSON.stringify(counts, null, 2)}\n`);
   }
   if (details !== undefined && details !== null) {
-    const local = path.join(repo, '.ancestry-manager-state', 'migration');
+    const local = path.join(stateDir(repo), 'migration');
     await mkdir(local, { recursive: true });
     await writeFile(path.join(local, name.replace(/\.json$/, '-details.json')), `${JSON.stringify(details, null, 2)}\n`, { mode: 0o600 });
-    say(`details (ids and paths) kept locally in ${path.join('.ancestry-manager-state', 'migration')}`);
+    say(`details (ids and paths) kept locally in ${local}`);
   }
 }
 
 async function openBareStore(repo: string): Promise<{ store: BlobStore; describe: string }> {
-  const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
-  const config = loadBlobStoreConfig(process.env, toml);
+  const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
   if (!config) throw new UsageError('no blob store is configured (set ANCESTRY_BLOB_DRIVER or [blob_store])');
   return { store: await createBlobStore(config, { dataRepoRoot: repo }), describe: describeBlobStoreConfig(config) };
 }

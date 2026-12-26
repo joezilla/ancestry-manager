@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { BlobConfigError } from './errors.js';
 import { parseTomlTable } from '../config/toml-table.js';
+import { stateDir } from '../config/paths.js';
+import { blobStoreAppLayer, loadSettingsSnapshot } from '../config/settings.js';
 import { isInside, realpathDeep } from '../backup/repo-facts.js';
 import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
 import { createLocalBlobStore } from './local.js';
@@ -67,12 +69,14 @@ export function parseBlobStoreToml(text: string): Record<string, string> {
   return parseTomlTable(text, 'blob_store', (m) => new BlobConfigError(m));
 }
 
-export function loadBlobStoreConfig(env: Record<string, string | undefined>, tomlText?: string): BlobStoreConfig | null {
+export function loadBlobStoreConfig(env: Record<string, string | undefined>, tomlText?: string, app?: Record<string, string>): BlobStoreConfig | null {
   const toml = tomlText ? parseBlobStoreToml(tomlText) : {};
   const get = (k: EnvKey): string | undefined => {
     // An empty environment variable counts as unset, so it doesn't hide the toml value.
+    // Story 28.2: the app-written settings (`blobStoreAppLayer`) are the lowest layer.
     const e = env[k];
-    const v = e !== undefined && e !== '' ? e : toml[KEYS[k]];
+    const t = toml[KEYS[k]];
+    const v = e !== undefined && e !== '' ? e : t !== undefined && t !== '' ? t : app?.[KEYS[k]];
     return v === undefined || v === '' ? undefined : v;
   };
   const name = (k: EnvKey): string => `${k} (or ${KEYS[k]} in [blob_store])`;
@@ -196,14 +200,14 @@ export async function openConfiguredBlobStore(args: {
   const describe = describeBlobStoreConfig(config);
   const serving = { signedUrlSeconds: config.signedUrlSeconds, signedUrlMediaSeconds: config.signedUrlMediaSeconds, redirect: config.redirect };
   if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe, ...serving };
-  const stateDir = path.join(path.resolve(dataRepoRoot), '.ancestry-manager-state');
-  const outboxDir = path.join(stateDir, 'blob-outbox');
-  const cacheDir = config.cache.dir ?? path.join(stateDir, 'blob-cache');
+  const state = stateDir(dataRepoRoot);
+  const outboxDir = path.join(state, 'blob-outbox');
+  const cacheDir = config.cache.dir ?? path.join(state, 'blob-cache');
   if (config.cache.dir) {
     // Cache eviction must never reach queued blobs, and a cache inside the repo (outside its ignored state folder) would be committed.
-    const [cacheReal, outboxReal, stateReal, repoReal] = await Promise.all([realpathDeep(cacheDir), realpathDeep(outboxDir), realpathDeep(stateDir), realpathDeep(dataRepoRoot)]);
+    const [cacheReal, outboxReal, stateReal, repoReal] = await Promise.all([realpathDeep(cacheDir), realpathDeep(outboxDir), realpathDeep(state), realpathDeep(dataRepoRoot)]);
     if (isInside(cacheReal, outboxReal) || isInside(outboxReal, cacheReal)) {
-      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) must not overlap the upload queue folder (.ancestry-manager-state/blob-outbox)');
+      throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) must not overlap the upload queue folder (blob-outbox in the state folder)');
     }
     if (isInside(cacheReal, repoReal) && !isInside(cacheReal, stateReal)) {
       throw new BlobConfigError('ANCESTRY_BLOB_CACHE_DIR (or cache_dir in [blob_store]) is inside the data repo; use a folder outside it (or leave it unset)');
@@ -216,4 +220,14 @@ export async function openConfiguredBlobStore(args: {
     logger: args.logger,
   });
   return { store: cached, cached, describe, ...serving };
+}
+
+/**
+ * Story 28.2 — the blob-store settings for a CLI or the server, from all
+ * sources (env > `.ancestry-manager.toml` > app-written files) in the config
+ * folder (`ANCESTRY_CONFIG_DIR`, else `fallbackDir`).
+ */
+export async function loadBlobStoreConfigFromSettings(env: Record<string, string | undefined> = process.env, fallbackDir: string = process.cwd()): Promise<BlobStoreConfig | null> {
+  const snap = await loadSettingsSnapshot(env, fallbackDir);
+  return loadBlobStoreConfig(env, snap.tomlText, blobStoreAppLayer(snap));
 }

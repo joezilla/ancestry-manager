@@ -8,7 +8,7 @@ import {
   BlobUnavailableError,
   KIND_RULES,
   recordBlobUpload,
-  UPLOAD_TMP_DIR,
+  uploadTmpDir,
   type AttachmentKind,
   type BlobStore,
   type AttachmentId,
@@ -827,7 +827,7 @@ interface BlobUploadArgs {
 async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUploadArgs): Promise<UploadAttachmentResult | ProblemDetails> {
   const { sniffed, kind, effectiveMime, requestId } = a;
   const { hard_max: hardCap, practical_max: practicalCap } = a.rules[kind];
-  const tmpDir = path.join(path.resolve(ctx.dataRepoRoot), UPLOAD_TMP_DIR);
+  const tmpDir = uploadTmpDir(path.resolve(ctx.dataRepoRoot));
   await mkdir(tmpDir, { recursive: true });
   const tempAbsPath = path.join(tmpDir, `.${a.storedFilename}.uploading`);
   const hasher = createHashingPassthrough();

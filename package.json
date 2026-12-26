@@ -27,6 +27,7 @@
     "backup:export": "pnpm --filter @ancestry-manager/scripts backup:export",
     "backup:import": "pnpm --filter @ancestry-manager/scripts backup:import",
     "staging:archive": "pnpm --filter @ancestry-manager/scripts staging:archive",
+    "state:move": "pnpm --filter @ancestry-manager/scripts state:move",
     "migrate:blobs": "pnpm --filter @ancestry-manager/scripts migrate:blobs",
     "migrate:verify-rewrite": "pnpm --filter @ancestry-manager/scripts migrate:verify-rewrite",
     "index:rebuild": "pnpm --filter @ancestry-manager/scripts index:rebuild",

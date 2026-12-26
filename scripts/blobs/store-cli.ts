@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfig, noUpstreamMessage, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfigFromSettings, noUpstreamMessage, stateDir, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -28,13 +28,12 @@ export async function openStoreForRepo(repoFlag: string | undefined): Promise<{ 
   if (!repoFlag) throw new UsageError('--repo <data repo> is required');
   const repo = path.resolve(expandHome(repoFlag));
   await assertDataRepo(repo);
-  const toml = await readFile(path.join(APP_ROOT, '.ancestry-manager.toml'), 'utf8').catch(() => undefined);
-  const configured = await openConfiguredBlobStore({ config: loadBlobStoreConfig(process.env, toml), dataRepoRoot: repo });
+  const configured = await openConfiguredBlobStore({ config: await loadBlobStoreConfigFromSettings(process.env, APP_ROOT), dataRepoRoot: repo });
   if (!configured) throw new UsageError('no blob store is configured (set ANCESTRY_BLOB_DRIVER or [blob_store]); binaries are in git, nothing to do');
   return { repo, configured };
 }
 
-const lockPath = (repo: string): string => path.join(repo, '.ancestry-manager-state', 'server.lock');
+const lockPath = (repo: string): string => path.join(stateDir(repo), 'server.lock');
 
 /** True when an app server holds the repo's PID lock (and that process is alive). */
 export async function serverRunning(repo: string): Promise<boolean> {
@@ -57,9 +56,9 @@ export async function serverRunning(repo: string): Promise<boolean> {
 export async function holdServerLock(repo: string): Promise<() => Promise<void>> {
   // Story 26.7: a fresh clone has no state folder yet; create it ignoring
   // itself, as the server does.
-  const stateDir = path.dirname(lockPath(repo));
-  await mkdir(stateDir, { recursive: true });
-  await writeFile(path.join(stateDir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
+  const state = path.dirname(lockPath(repo));
+  await mkdir(state, { recursive: true });
+  await writeFile(path.join(state, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'EEXIST') throw err;
   });
   for (let attempt = 0; attempt < 2; attempt++) {

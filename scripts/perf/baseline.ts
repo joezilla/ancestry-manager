@@ -320,6 +320,9 @@ export async function main(): Promise<void> {
     cwd: APP_ROOT,
     env: {
       ...process.env,
+      // Story 28.2: the sandbox keeps its own state folder, whatever the caller's environment says.
+      ANCESTRY_STATE_DIR: '',
+      ANCESTRY_SERVER_MODE: '',
       ANCESTRY_DATA_REPO_ROOT: sandbox,
       PORT: String(port),
       HOST: '127.0.0.1',

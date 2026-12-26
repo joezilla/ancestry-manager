@@ -8,6 +8,7 @@ export {
   createBlobStore,
   describeBlobStoreConfig,
   loadBlobStoreConfig,
+  loadBlobStoreConfigFromSettings,
   openConfiguredBlobStore,
   parseBlobStoreToml,
   type BlobStoreConfig,

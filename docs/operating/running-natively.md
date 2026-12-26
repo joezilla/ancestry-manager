@@ -48,6 +48,24 @@ By default the MCP server speaks stdio. Set `MCP_TRANSPORT=streamable-http` (or 
 | Index DB | `<data_repo_root>/.ancestry-manager-state/index.db` | Gitignored; rebuildable from canonical markdown |
 | Server lock | `<data_repo_root>/.ancestry-manager-state/server.lock` | PID lockfile prevents two servers writing to the same repo |
 | Pino logs | stderr (fd 2) | Stdout is reserved for MCP JSON-RPC frames; never write logs there |
+| Settings file | `.ancestry-manager.toml` in the start folder, or in `ANCESTRY_CONFIG_DIR` | Hand-edited; the app never rewrites it. The app's own settings (written by the server setup, Story 28.6) go to `server-settings.json` and `secrets.json` in the same folder |
+| State folder | `<data_repo_root>/.ancestry-manager-state/`, or `ANCESTRY_STATE_DIR` | Index, auth database, MCP settings, blob cache and upload queue. Setting the variable moves all of it out of the checkout (it must be absolute, and not inside the repo except under its ignored state folder) |
+
+### Settings: which source wins
+
+Environment variable, then `.ancestry-manager.toml`, then the app-written `server-settings.json` / `secrets.json`, then the default. An empty environment variable counts as unset. The full table is in `docs/design/server-deployment-spec.md` §3. New in v1.5 (ADR-P5): `ANCESTRY_CONFIG_DIR`, `ANCESTRY_STATE_DIR`, `ANCESTRY_GIT_NAME`, `ANCESTRY_GIT_EMAIL` (override `git_identity_name` / `git_identity_email`), `ANCESTRY_PUSH_INTERVAL_MINUTES` (server mode).
+
+### Moving the state folder
+
+To move the state out of the data repo (for example before running the app in Docker with a `/state` volume):
+
+```bash
+# Stop the server first.
+pnpm state:move --to /absolute/path/to/state        # prints: export ANCESTRY_STATE_DIR="…"
+export ANCESTRY_STATE_DIR=/absolute/path/to/state   # set it wherever you start the server
+```
+
+The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.ancestry-manager-state.moved-<time>` and kept until you delete it. Nothing in local mode needs this: without the variable, everything stays where it was.
 
 ## Sanity-check the install
 

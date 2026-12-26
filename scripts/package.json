@@ -17,6 +17,7 @@
     "backup:export": "tsx backup/export.ts",
     "backup:import": "tsx backup/import.ts",
     "staging:archive": "tsx staging/archive.ts",
+    "state:move": "tsx state/move.ts",
     "migrate:blobs": "tsx migrate/blobs.ts",
     "migrate:verify-rewrite": "tsx migrate/verify-rewrite.ts",
     "index:rebuild": "tsx index/rebuild.ts",

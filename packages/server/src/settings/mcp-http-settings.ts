@@ -17,10 +17,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { STATE_DIR_GITIGNORE } from '@ancestry-manager/core';
+import { STATE_DIR_GITIGNORE, stateDir } from '@ancestry-manager/core';
 import { hostAllowed, type HttpExposure } from '../transport/http-exposure.js';
 
-export const STATE_DIR_NAME = '.ancestry-manager-state';
+export { LEGACY_STATE_DIR_NAME as STATE_DIR_NAME } from '@ancestry-manager/core';
 export const MCP_SETTINGS_FILE = 'mcp-http.json';
 
 interface Stored {
@@ -66,7 +66,7 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 /** Write the state directory's own .gitignore so nothing in it is ever committed. */
 export async function ensureStateDir(dataRepoRoot: string): Promise<string> {
-  const dir = path.join(dataRepoRoot, STATE_DIR_NAME);
+  const dir = stateDir(dataRepoRoot);
   await mkdir(dir, { recursive: true });
   const gi = path.join(dir, '.gitignore');
   const want = STATE_DIR_GITIGNORE;

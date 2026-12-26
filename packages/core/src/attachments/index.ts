@@ -32,6 +32,7 @@ export {
   resolveGitAttachmentPath,
   sweepAttachmentTemp,
   UPLOAD_TMP_DIR,
+  uploadTmpDir,
   AttachmentContentError,
   type AttachmentLocation,
   type AttachmentContentContext,

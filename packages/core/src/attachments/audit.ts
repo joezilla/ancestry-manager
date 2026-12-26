@@ -13,6 +13,7 @@ import type { SchemaValidator } from '../schema-validation/validator.js';
 import { parseStagingFile } from '../staging/serialize.js';
 import { withTransaction } from '../transaction/with-transaction.js';
 import { pruneBlobUploads, recentBlobUploads } from './upload-ledger.js';
+import { stateDir } from '../config/paths.js';
 
 /**
  * Story 26.4 — blob audit and garbage collection (spec §4, ADR-P1 h; absorbs
@@ -377,9 +378,9 @@ export async function deleteUnreferencedBlobs(
       result.report_path = reportPath;
     } catch (err) {
       // The blobs are gone: keep a trace even when the commit fails.
-      const fallback = path.join('.ancestry-manager-state', `blob-gc-${requestId}.md`);
-      await mkdir(path.join(ctx.dataRepoRoot, '.ancestry-manager-state'), { recursive: true });
-      await writeFile(path.join(ctx.dataRepoRoot, fallback), body, 'utf8');
+      const fallback = path.join(stateDir(ctx.dataRepoRoot), `blob-gc-${requestId}.md`);
+      await mkdir(path.dirname(fallback), { recursive: true });
+      await writeFile(fallback, body, 'utf8');
       throw new Error(
         `deleted ${result.deleted.length} blobs, but the report commit failed (${err instanceof Error ? err.message : String(err)}); the report is at ${fallback}`,
         { cause: err },

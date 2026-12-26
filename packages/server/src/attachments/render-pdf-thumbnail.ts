@@ -15,6 +15,7 @@
 
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { stateDir } from '@ancestry-manager/core';
 
 /** Story 26.5: CORRUPT_IMAGE and UNSUPPORTED (a format the image decoder can't read, e.g. HEIC) for image thumbnails. */
 export type ThumbnailErrorCode = 'TIMEOUT' | 'CORRUPT_PDF' | 'CORRUPT_IMAGE' | 'UNSUPPORTED' | 'TOO_LARGE' | 'UNKNOWN';
@@ -117,7 +118,7 @@ export class PdfThumbnailCache {
     /** Story 26.5 — image thumbnails share the folder: a key prefix and their file extension. */
     private readonly naming: { prefix?: string; ext: string } = { ext: 'png' },
   ) {
-    this.dir = path.join(dataRepoRoot, '.ancestry-manager-state', 'thumbs');
+    this.dir = path.join(stateDir(dataRepoRoot), 'thumbs');
   }
 
   /** Stable cache key; also used as the thumbnail's ETag. */

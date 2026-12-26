@@ -1,6 +1,7 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { configDir, configFilePath, readAppSettings } from '@ancestry-manager/core';
 
 /**
  * Story 25.1 — the load test must NEVER write to the real data repo.
@@ -88,11 +89,18 @@ export async function protectedRepoPaths(
   const found: Array<{ p: string; base: string }> = [];
   if (env.ANCESTRY_DATA_REPO_ROOT) found.push({ p: env.ANCESTRY_DATA_REPO_ROOT, base: process.cwd() });
   try {
-    const t = parseTomlDataRepoRoot(await readFile(path.join(appRoot, '.ancestry-manager.toml'), 'utf8'));
+    const t = parseTomlDataRepoRoot(await readFile(configFilePath(env, appRoot), 'utf8'));
     // The server resolves a relative data_repo_root against its cwd: the app root.
     if (t) found.push({ p: t, base: appRoot });
   } catch {
     // no toml — nothing to protect from it
+  }
+  // Story 28.2: a data repo set up through the app-written settings is protected too.
+  try {
+    const app = await readAppSettings(configDir(env, appRoot));
+    if (app.data_repo_root) found.push({ p: app.data_repo_root, base: appRoot });
+  } catch {
+    // unreadable app settings — the server would refuse to start anyway
   }
   try {
     for (const r of parseRunShDataRepoRoots(await readFile(path.join(appRoot, 'run.sh'), 'utf8'))) {
