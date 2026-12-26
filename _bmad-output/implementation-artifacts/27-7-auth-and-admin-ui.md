@@ -1,6 +1,6 @@
 # Story 27.7: Auth and admin UI
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story. Epic 27 (v1.5 Platform, phase B). Contract: ADR-P4 (with the owner's correction and the 27.2–27.4 review decisions), docs/design/identity-access-spec.md §5, §6, §10, §12, UX spec principle 5 and the v1.5 identity routes and components. Follows 27.4 (done, 9032d23). Share links (/shares, /s/:token, <ShareLinkDialog>, <LivingPlaceholder>) are NOT in this story: they come with 27.5/27.6 in phase C. -->
 
@@ -150,6 +150,40 @@ so that people can use auth mode in the browser and I can manage access without 
 - [x] T8. Accessibility pass (AC 11); tests (AC 12).
 - [x] T9. Gates, web build, manual browser check (AC 13); docs (`docs/operating/auth-mode.md`: remove "web screens arrive with 27.7", add the screens; README note); story record; commit on `dev`. After review: fast-forward `main`, then in `~/src/ancestry_manager` run `pnpm install --frozen-lockfile` and `cd packages/core && npx tsc -b --force` and check `curl localhost:3000/api/health`. The owner's `pnpm dev` rebuilds the web bundle itself (vite build --watch).
 
+### Review Findings
+
+Code review 2026-12-25 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). Owner chose all recommendations: 1-1, 2-1, 3-1, 4-1, apply every patch.
+
+- [x] [Review][Decision→Patch] Role-aware sweep (1-1): hide every write control the AC 9 minimum names (place, artifact, person tabs, tree saved views, transcription, photo fields and suggestions, to-do actions, album drag/drop/reorder/cover, smart groups, saved searches); list file + capability; viewer/editor tests for review queue and person page
+- [x] [Review][Decision→Patch] Settings for everyone (2-1): "Your account" section for all; MCP panel owner-only
+- [x] [Review][Decision→Patch] Own row in Users (3-1): only a "Change password" link on your own row
+- [x] [Review][Decision→Patch] Session probe (4-1): neutral loading until the probe answers; local only on 404/non-auth body; 3 retries with backoff, then "Can't reach the server" + Retry
+- [x] [Review][Patch] Failed logout / logout-all reported as success [shell/RootlineShell.tsx, auth/AuthScreens.tsx]
+- [x] [Review][Patch] One-time secret dialogs close on Esc/backdrop [features/account/TokensPage.tsx, UsersPage.tsx]
+- [x] [Review][Patch] Copy says "Copied" when it failed [features/account/OneTimeSecret.tsx]
+- [x] [Review][Patch] Temporary password kept in the react-query mutation cache [features/account/UsersPage.tsx]
+- [x] [Review][Patch] safeNext lets control characters through; check the resolved origin [auth/safe-next.ts]
+- [x] [Review][Patch] Stale canApprove in review-queue shortcuts; unguarded A/R/E in the detail view [features/review-queue/*]
+- [x] [Review][Patch] Per-user stores survive logout / user switch [auth/session-store.ts]
+- [x] [Review][Patch] SSE keeps reconnecting while a password change is required [live/LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] 403 forbidden not mapped to the shared no-access component (AC 8) [api, ui]
+- [x] [Review][Patch] Auth-route 401/503 never update auth state [api/client.ts]
+- [x] [Review][Patch] Setup treats every 409 as "already set up" [auth/AuthScreens.tsx]
+- [x] [Review][Patch] Login with must-change user; password Cancel leaves app; next drops hash [auth/*]
+- [x] [Review][Patch] /settings/users and /settings/tokens not guarded in local mode [router.tsx]
+- [x] [Review][Patch] BulkActionBar hidden entirely for viewers (Spot-check, Clear) [features/review-queue/ReviewQueueView.tsx]
+- [x] [Review][Patch] Token list lacks Created (AC 7) [features/account/TokensPage.tsx]
+- [x] [Review][Patch] Add user lacks email / commit email (AC 6) [features/account/UsersPage.tsx]
+- [x] [Review][Patch] Activity: target column, loading names, refresh after actions (AC 6) [features/account/UsersPage.tsx]
+- [x] [Review][Patch] UX: Add user keeps state after Cancel; "undefined" in closing dialogs; token shown after Cancel mid-request [features/account/*]
+- [x] [Review][Patch] Error text: empty detail; Retry-After; dead branch [auth/AuthScreens.tsx]
+- [x] [Review][Patch] Missing tests: MCP panel auth mode (AC 10), password change success, reset password, SSE pause (AC 8, 12)
+- [x] [Review][Patch] Local-mode fixture test: run the probe in local mode; fail when a fixture is missing [shell/local-mode-header.test.tsx]
+- [x] [Review][Patch] Story record AC 9 / AC 13 accuracy
+- [x] [Review][Defer] MCP panel snippet shows 127.0.0.1 in auth mode [features/settings/McpSettingsPanel.tsx] — deferred, pre-existing; public origin arrives with Epic 28 deploy
+- [x] [Review][Defer] Concurrent 403 csrf each reload the session [api/client.ts] — deferred, harmless
+- [x] [Review][Defer] withAuthHeaders drops a Headers-object init [api/client.ts] — deferred, latent (no caller passes one)
+
 ## Dev Notes
 
 ### Guardrails
@@ -212,15 +246,28 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Ultimate context engine analysis completed: comprehensive developer guide created (2026-12-25).
 - **AC 1 local mode unchanged:** the header and menu fixtures (T1, commit 8527612) still match. The session probe treats a 404, a non-auth body or an unreachable server as local mode. Every role check returns true outside auth mode.
 - **AC 2–4 screens:** `/login` (server messages, 429 wait, password cleared on failure, `next=` sanitised by `safeNext`), `/setup` (repeat must match; 409 → login), `/account/password` (forced and normal; the forced form offers Log out). `<AuthGate>` wraps the shell.
-- **AC 5 account menu:** initials and `aria-label="Account: <name>, <role>"`; an Account group (Personal tokens, Change password, Log out, Log out everywhere with a confirmation dialog). Owners get Users and activity. Role filtering: viewers lose Inbox, Export, Storage maintenance, Settings, the inbox button and the upload chip; editors lose Storage maintenance and Settings. **Deviation:** the story says "Settings stays for everyone but its MCP panel is owner-only". Today the Settings page holds only the MCP panel (`GET /api/settings/mcp` needs the owner-only `settings` capability), so for non-owners it would be an empty page with a load error. Settings is therefore listed and routed for owners only; non-owners reach their own things (tokens, password) from the Account group. When a panel for everyone is added, switch the menu item back to `read`.
+- **AC 5 account menu:** initials and `aria-label="Account: <name>, <role>"`; an Account group (Personal tokens, Change password, Log out, Log out everywhere with a confirmation dialog). Owners get Users and activity. Role filtering: viewers lose Inbox, Export, Storage maintenance, Settings, the inbox button and the upload chip; editors lose Storage maintenance and Settings. **Deviation (reverted in review 2-1 — Settings is now for everyone with a "Your account" section; the MCP panel is owner-only):** the story says "Settings stays for everyone but its MCP panel is owner-only". Today the Settings page holds only the MCP panel (`GET /api/settings/mcp` needs the owner-only `settings` capability), so for non-owners it would be an empty page with a load error. Settings is therefore listed and routed for owners only; non-owners reach their own things (tokens, password) from the Account group. When a panel for everyone is added, switch the menu item back to `read`.
 - **AC 6 users:** add (temporary password shown once), role, disable/enable, reset password, unlock, delete; last-owner message; the Activity tab is the audit log with Load more.
 - **AC 7 tokens:** scopes limited by role, "never" only for owners, password asked again, the token shown once then cleared, MCP hint, revoke, and an owners' "All users" view.
 - **AC 8 client:** `X-CSRF-Token` on writes; a stale CSRF token refreshes the session and retries once; 401, 503 setup-required and 403 password-change-required route to the right screen. The live-update stream pauses while logged out.
-- **AC 9 role-aware controls (hidden with `<Can>`; the server still enforces):** review-queue bulk bar and A/R shortcuts, staged-write Approve / Edit then approve / Reject (viewers see an explanation), the person review tab's Accept/Reject, the person header's Edit profile, the gallery's Upload, To-dos Add, albums (New, Edit, New sub-album, Upload, Remove photos), photo details (tag person, add back, edit notes). Write-only routes show "no access" through `<RequireCap>`: settings, maintenance, person edit and edit-relationships, inbox, export.
+- **AC 9 role-aware controls (after review 1-1).** Hidden with `<Can cap>` / `useCan`, not disabled; the server still enforces. Write-only routes show "no access" through `<RequireCap>`: maintenance, person edit and edit-relationships, inbox, export. Controls by file (capability):
+  - review-queue/ReviewQueueView: bulk Approve/Reject (approve; Spot-check and Clear stay) and the A/R shortcuts; review-queue/StagedWriteDetailView: Approve, Edit then approve, Reject and the A/R/E shortcuts (approve)
+  - person/ReviewQueueTab Accept/Reject, person/PendingReviewChip Approve/Reject (shared by place, artifact, source and tags), person/StagedWritesBanner Accept/Reject, GalleryTab "Approve" alert, photos/PhotoDetailsPanel suggestion Accept/Reject (approve)
+  - person/EnrichedIdentityHeader: Edit profile, portrait upload; FactsTab Add fact; FactsPanel reasoning edit; EvidenceTab Add source, Extract facts, promote, delete backlink, delete evidence; NotesTab Add note; HeirloomsTab Add artifact, delete custody; FamilyTab Edit relationships, Add relative; PersonTagsEditor (static pill); GalleryTab Upload, caption editing, Link to a fact, Use as profile photo, Remove from person (write)
+  - place/PlaceView Edit (and the name-history editor behind it); artifact/ArtifactsListView New artifact; ArtifactView Edit metadata; AcquisitionRecordsList and CustodyChainTimeline Add, edit, delete (write)
+  - tree/TreeExplorer Update view, Save as new, remove view, notes read-only; attachments/TranscriptionPane Edit, Remove translation, + Translation; MediaViewerDialog Add transcription (write)
+  - photos/PhotoDetailsPanel Title, Date, Place (read-only text), Tag person, remove face, event link and remove, Add back, back text/translation and Save, Edit notes, Also add to album; PhotoViewerPage Tag people (T) and the T shortcut (write)
+  - todos/TodoList Add, status checkbox, resolution Save, Mark done / Won't fix / Reopen; quality/IssueTable Create to-dos, Make to-do; quality/PersonQualityCard Make to-do (write)
+  - albums/AlbumsPage New album, Edit, New sub-album, Upload, Remove from album, Make cover, drag-and-drop upload, drag-to-reorder, tile selection (write)
+  - smart-groups/SmartGroupView Edit, Delete; SaveSmartGroupButton "Save as Smart Group" (saved searches) (write)
+  - source/SourceView Annotate; backlinks/BacklinksPanel promote; disambiguation/DisambiguationView Mark as different / candidate same (write)
+  - shell: Inbox button, upload chip, menu items by role
+  - Left visible on purpose: read-only actions (open, filter, Open in tree, Spot-check, pager, Full size); editors reachable only through hidden entry points or `RequireCap` routes (PlaceNameHistoryEditor, inbox internals); unrendered editors (SourceMetadataEditor, AttachmentEditor, RegionList); the tree's local drag-to-arrange (not saved).
 - **AC 10 MCP panel:** in auth mode it explains personal tokens and links to `/settings/tokens`; generate/rotate/remove are hidden; snippets show `<your token>`.
 - **AC 11:** each new screen has an `<h1>`, labelled fields and `role="alert"` errors; dialogs are MUI (focus trap and return).
 - **AC 12 tests:** `src/auth/auth-ui.test.tsx` (23 tests: mode detection, client hooks, screens and gate, menus by role, logout redirect, users, tokens, role-aware approve controls), plus the local-mode fixture test and `no-direct-fetch`.
 - **AC 13 gates:** typecheck exit 0; no new lint errors (30 touched files compared with HEAD); full suite 3520 passed / 33 skipped; web build OK. Manual check on a throwaway auth-mode server (port 3998, scratch repo): setup (through the API, so the setup code stays out of the transcript) → gate to `/login?next=` → login → owner menu → add viewer (temporary password shown once) → log out → viewer login (Enter submits) → forced password change → viewer menu filtered → token created with read only, accepted by `/mcp` → Log out everywhere. Two checks fell back to unit tests because the browser script tool lost page access at the end: the inbox "no access" message and the token being cleared after Done.
+- **Review fixes (2026-12-25):** all 4 decisions and 22 patches applied (see Review Findings). Tests: `src/auth/auth-ui.test.tsx` (25), `src/auth/auth-ui-review.test.tsx` (19), `features/person/person-roles.test.tsx` (4), BulkActionBar viewer case; the local-mode fixture test now runs the real probe and fails on a missing fixture. Mutation-checked: logout failure, gate loading, secret dialog guard, detail shortcuts, probe retries, auth-route 401, safeNext (both guards), sweep (FactsTab). Gates: typecheck exit 0; no new lint errors (59 files); full suite 3544 passed / 33 skipped; web build OK. The role sweep was done by a sub-agent and checked here (typecheck, suite, lint, mutation).
 - Removed the server startup warning "web app login screens arrive with Story 27.7"; updated `docs/operating/auth-mode.md` and README.
 
 ### File List
@@ -262,4 +309,5 @@ Claude Opus 5.5 (claude-opus-5-5)
 ## Change Log
 
 - 2026-12-25: Story created (bmad-create-story). Status ready-for-dev.
+- 2026-12-25: Code review (3 layers): 4 decisions (owner: all recommendations), 22 patches applied, 3 deferred, 4 dismissed. Status done.
 - 2026-12-25: Implemented (bmad-dev-story): auth screens, gate, account menu, users and tokens pages, client CSRF/auth hooks, role-aware controls, MCP panel in auth mode, docs. Status review.

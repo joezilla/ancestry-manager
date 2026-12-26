@@ -13,6 +13,12 @@ import { rootlineTheme } from '../theme/rootlineTheme';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from '../features/tree/__fixtures__/sample-data';
 import { givenFirst } from './ShellSearch';
 import { sectionForPath } from './sections';
+import { useSession } from '../auth/session-store';
+
+// Story 27.7: the gate renders the shell once the session probe says local.
+beforeEach(() => {
+  useSession.setState({ mode: 'local' });
+});
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': '01HXSHELL0TEST000000000000' } });

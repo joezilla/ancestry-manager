@@ -25,6 +25,7 @@ import { queryBySlug } from '../../api/entities';
 import type { EntityRow } from '../person/types';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { useMarkDisambiguationRelation } from './use-mark-disambiguation-relation';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 5.3 — Disambiguation view.
@@ -200,24 +201,28 @@ function PersonRow({
                   variant="outlined"
                   sx={{ fontFamily: 'var(--font-mono)' }}
                 />
-                <IconButton
-                  size="small"
-                  onClick={() =>
-                    onMarkDifferent({ a: row, b: other, relation: 'different' })
-                  }
-                  aria-label={`mark ${other.id} as different from ${row.id}`}
-                  title="Mark as different people"
-                >
-                  <Icon name="block" />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  onClick={() => onOpenCandidateDialog(other)}
-                  aria-label={`mark ${other.id} as candidate same as ${row.id}`}
-                  title="Mark as candidate same person"
-                >
-                  <Icon name="link" />
-                </IconButton>
+                <Can cap="write">
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      onMarkDifferent({ a: row, b: other, relation: 'different' })
+                    }
+                    aria-label={`mark ${other.id} as different from ${row.id}`}
+                    title="Mark as different people"
+                  >
+                    <Icon name="block" />
+                  </IconButton>
+                </Can>
+                <Can cap="write">
+                  <IconButton
+                    size="small"
+                    onClick={() => onOpenCandidateDialog(other)}
+                    aria-label={`mark ${other.id} as candidate same as ${row.id}`}
+                    title="Mark as candidate same person"
+                  >
+                    <Icon name="link" />
+                  </IconButton>
+                </Can>
                 {pendingId && (
                   <PendingChipForRelation
                     requestId={pendingId}

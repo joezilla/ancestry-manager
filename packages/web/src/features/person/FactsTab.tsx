@@ -5,6 +5,7 @@ import { LifeArcV2 } from './LifeArcV2';
 import { TimelineV2 } from './TimelineV2';
 import { EvidencePeek } from './EvidencePeek';
 import type { PersonFrontmatter } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.2 — `<FactsTab>`.
@@ -95,25 +96,27 @@ export function FactsTab({ person, isLoading }: FactsTabProps) {
               </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Editing facts arrives in Story 12.5">
-            <span>
-              <Button
-                data-testid="facts-tab-add-button"
-                variant="contained"
-                color="primary"
-                disabled
-                startIcon={<Icon name="add" />}
-                sx={{
-                  backgroundColor: 'var(--primary-95)',
-                  color: 'var(--primary-30)',
-                  boxShadow: 'none',
-                  '&:hover': { backgroundColor: 'var(--primary-90)', boxShadow: 'none' },
-                }}
-              >
-                Add fact
-              </Button>
-            </span>
-          </Tooltip>
+          <Can cap="write">
+            <Tooltip title="Editing facts arrives in Story 12.5">
+              <span>
+                <Button
+                  data-testid="facts-tab-add-button"
+                  variant="contained"
+                  color="primary"
+                  disabled
+                  startIcon={<Icon name="add" />}
+                  sx={{
+                    backgroundColor: 'var(--primary-95)',
+                    color: 'var(--primary-30)',
+                    boxShadow: 'none',
+                    '&:hover': { backgroundColor: 'var(--primary-90)', boxShadow: 'none' },
+                  }}
+                >
+                  Add fact
+                </Button>
+              </span>
+            </Tooltip>
+          </Can>
         </Box>
       </Box>
 

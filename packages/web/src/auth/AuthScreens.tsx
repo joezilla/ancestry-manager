@@ -5,7 +5,7 @@
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { changePassword, login, logout, setupOwner, type PublicUser } from '../api/auth';
 import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
@@ -22,9 +22,14 @@ function toSessionUser(u: PublicUser) {
 /** The server's message, or a friendly one for throttling and network errors. */
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.problem.type === AUTH_ERROR_TYPES.rate_limited) return `${err.problem.detail}`;
     if (err.problem.status === 0) return 'Can’t reach the server. Check your connection and try again.';
-    return err.problem.detail;
+    if (err.problem.type === AUTH_ERROR_TYPES.rate_limited) {
+      // The wait comes from the Retry-After header (api/client.ts copies it).
+      const s = typeof err.problem.retry_after === 'number' ? err.problem.retry_after : null;
+      return s !== null ? `Too many attempts. Try again in ${s} s.` : 'Too many attempts. Wait a few minutes and try again.';
+    }
+    if (err.problem.detail?.trim()) return err.problem.detail;
+    if (err.problem.title?.trim()) return err.problem.title;
   }
   return 'Something went wrong. Try again.';
 }
@@ -63,7 +68,8 @@ export function LoginPage() {
 
   if (mode === 'local') return <Navigate to="/tree" replace />;
   if (mode === 'auth' && setupRequired) return <Navigate to="/setup" replace />;
-  if (mode === 'auth' && user && !user.must_change_password) return <Navigate to={next} replace />;
+  if (mode === 'auth' && user && user.must_change_password) return <Navigate to={`/account/password?next=${encodeURIComponent(next)}`} replace />;
+  if (mode === 'auth' && user) return <Navigate to={next} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -74,7 +80,7 @@ export function LoginPage() {
       setPassword('');
       qc.clear();
       signedIn(toSessionUser(data.user), data.csrf_token);
-      navigate(data.must_change_password ? '/account/password' : next, { replace: true });
+      navigate(data.must_change_password ? `/account/password?next=${encodeURIComponent(next)}` : next, { replace: true });
     } catch (err) {
       setPassword('');
       setError(errorMessage(err));
@@ -131,9 +137,12 @@ export function SetupPage() {
       navigate('/tree', { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.problem.status === 409) {
-        useSession.setState({ setupRequired: false });
-        navigate('/login', { replace: true });
-        return;
+        // "Already set up" or "username taken": ask the server which.
+        await useSession.getState().load();
+        if (!useSession.getState().setupRequired) {
+          navigate('/login', { replace: true });
+          return;
+        }
       }
       setError(errorMessage(err));
     } finally {
@@ -165,7 +174,12 @@ export function PasswordPage() {
   const user = useSession((s) => s.user);
   const signedIn = useSession((s) => s.signedIn);
   const signedOut = useSession((s) => s.signedOut);
+  const byUser = useSession((s) => s.loggedOutByUser);
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const qc = useQueryClient();
+  const goTo = safeNext(params.get('next'));
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -173,7 +187,7 @@ export function PasswordPage() {
   const [error, setError] = useState<string | null>(null);
 
   if (mode === 'local') return <Navigate to="/tree" replace />;
-  if (mode === 'auth' && !user) return <Navigate to="/login?next=%2Faccount%2Fpassword" replace />;
+  if (mode === 'auth' && !user) return <Navigate to={byUser ? '/login' : `/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   const forced = user?.must_change_password === true;
   const mismatch = repeat.length > 0 && repeat !== next;
 
@@ -188,7 +202,7 @@ export function PasswordPage() {
       setNext('');
       setRepeat('');
       signedIn(toSessionUser(data.user), data.csrf_token);
-      navigate('/tree', { replace: true });
+      navigate(goTo, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -211,15 +225,20 @@ export function PasswordPage() {
             {forced ? (
               <Button
                 onClick={async () => {
-                  await logout().catch(() => undefined);
-                  signedOut();
-                  navigate('/login', { replace: true });
+                  try {
+                    await logout();
+                  } catch (err) {
+                    setError(`Couldn’t log out: ${errorMessage(err)}`);
+                    return;
+                  }
+                  qc.clear();
+                  signedOut(true);
                 }}
               >
                 Log out
               </Button>
             ) : (
-              <Button onClick={() => navigate(-1)}>Cancel</Button>
+              <Button onClick={() => (location.key === 'default' ? navigate(goTo, { replace: true }) : navigate(-1))}>Cancel</Button>
             )}
             <Button type="submit" variant="contained" disabled={busy || !current || !next || next !== repeat}>
               {busy ? 'Saving…' : 'Save password'}

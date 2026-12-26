@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { listStagedWrites, type StagedWriteRowDto } from '../../api/entities';
 import { Icon } from '../../ui';
 import { formatRelativeTime } from '../../ui/format-relative-time';
+import { Can } from '../../auth/Can';
 
 export interface StagedWritesBannerProps {
   personId: string;
@@ -178,20 +179,24 @@ export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
                     </Button>
                   </span>
                 </Tooltip>
-                <Tooltip title="Approve/reject from the Review queue tab (Story 12.3)">
-                  <span>
-                    <Button size="small" variant="outlined" color="error" disabled>
-                      Reject
-                    </Button>
-                  </span>
-                </Tooltip>
-                <Tooltip title="Approve/reject from the Review queue tab (Story 12.3)">
-                  <span>
-                    <Button size="small" variant="contained" disabled>
-                      Accept
-                    </Button>
-                  </span>
-                </Tooltip>
+                <Can cap="approve">
+                  <Tooltip title="Approve/reject from the Review queue tab (Story 12.3)">
+                    <span>
+                      <Button size="small" variant="outlined" color="error" disabled>
+                        Reject
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Can>
+                <Can cap="approve">
+                  <Tooltip title="Approve/reject from the Review queue tab (Story 12.3)">
+                    <span>
+                      <Button size="small" variant="contained" disabled>
+                        Accept
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Can>
               </Box>
             </Card>
           ))}

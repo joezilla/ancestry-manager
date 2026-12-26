@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onUserReset } from '../../auth/session-store';
 
 /**
  * Story 8.2 P6 review patch — minimal global toast bus.
@@ -27,3 +28,6 @@ export const useToastStore = create<ToastState>((set) => ({
     set({ message: null });
   },
 }));
+
+// Story 27.7 review patch 7: don't carry a toast across users.
+onUserReset(() => useToastStore.getState().dismiss());

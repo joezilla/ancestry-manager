@@ -5,6 +5,7 @@ import { attachmentFileUrl } from '../../api/entities';
 import { AttachmentSlot } from './AttachmentSlot';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { TranscriptionPane } from './TranscriptionPane';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Story 21.5/21.6 — the media viewer shared by fact cards and the person
@@ -77,6 +78,7 @@ function Viewer({
   onToggleText,
 }: Omit<MediaViewerDialogProps, 'current'> & { current: string; showText: boolean; onToggleText: () => void }) {
   const detail = useAttachmentDetail(current);
+  const canWrite = useCan('write');
   // Story 26.4b review: an image that can't load falls back to the file row.
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const fm = detail.data?.data.frontmatter;
@@ -90,7 +92,7 @@ function Viewer({
         <Typography variant="h6" component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
-        {fm && (
+        {fm && (hasText || canWrite) && (
           <Button
             size="small"
             variant={showText ? 'contained' : 'text'}

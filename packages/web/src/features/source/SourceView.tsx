@@ -26,6 +26,7 @@ import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import type { Region, SourceFrontmatter } from '../person/types';
+import { Can } from '../../auth/Can';
 
 const REGION_SAVE_DEBOUNCE_MS = 1000;
 
@@ -447,22 +448,24 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
     <Box component="section" aria-label="Scans">
       {/* Toolbar: annotate, position + prev/next, full size. */}
       <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-        <Tooltip
-          title={annotateMode ? 'Click image to draw, drag to resize' : 'Enter annotate mode to draw regions'}
-          describeChild
-        >
-          <ToggleButton
-            value="annotate"
-            size="small"
-            selected={annotateMode}
-            onChange={handleAnnotateToggle}
-            aria-pressed={annotateMode}
-            aria-label={annotateMode ? 'exit annotate mode' : 'enter annotate mode'}
+        <Can cap="write">
+          <Tooltip
+            title={annotateMode ? 'Click image to draw, drag to resize' : 'Enter annotate mode to draw regions'}
+            describeChild
           >
-            <EditIcon fontSize="small" sx={{ mr: 0.5 }} />
-            {annotateMode ? 'Annotating' : 'Annotate'}
-          </ToggleButton>
-        </Tooltip>
+            <ToggleButton
+              value="annotate"
+              size="small"
+              selected={annotateMode}
+              onChange={handleAnnotateToggle}
+              aria-pressed={annotateMode}
+              aria-label={annotateMode ? 'exit annotate mode' : 'enter annotate mode'}
+            >
+              <EditIcon fontSize="small" sx={{ mr: 0.5 }} />
+              {annotateMode ? 'Annotating' : 'Annotate'}
+            </ToggleButton>
+          </Tooltip>
+        </Can>
         {scans.length > 1 && (
           <Stack direction="row" sx={{ alignItems: 'center' }} data-testid="scan-pager">
             <IconButton size="small" aria-label="Previous scan" onClick={() => step(-1)}>

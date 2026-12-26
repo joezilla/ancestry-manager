@@ -7,6 +7,7 @@ import {
   type StagedWriteScope,
 } from '../staging/use-staged-write-resolution';
 import { newRequestId } from '../../api';
+import { Can } from '../../auth/Can';
 
 export interface PendingReviewChipProps {
   /** The staged write's request_id (ULID minted server-side at staging time). */
@@ -150,28 +151,30 @@ export function PendingReviewChip({
           <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>
             {proposedReasoning}
           </Typography>
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-            <Button
-              size="small"
-              variant="contained"
-              color="success"
-              onClick={handleApprove}
-              disabled={isPending}
-              aria-label="approve staged write"
-            >
-              {approve.isPending ? 'Approving…' : 'Approve'}
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              color="error"
-              onClick={handleReject}
-              disabled={isPending}
-              aria-label="reject staged write"
-            >
-              {reject.isPending ? 'Rejecting…' : 'Reject'}
-            </Button>
-          </Stack>
+          <Can cap="approve">
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <Button
+                size="small"
+                variant="contained"
+                color="success"
+                onClick={handleApprove}
+                disabled={isPending}
+                aria-label="approve staged write"
+              >
+                {approve.isPending ? 'Approving…' : 'Approve'}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                color="error"
+                onClick={handleReject}
+                disabled={isPending}
+                aria-label="reject staged write"
+              >
+                {reject.isPending ? 'Rejecting…' : 'Reject'}
+              </Button>
+            </Stack>
+          </Can>
           {lastError && (
             <Box sx={{ mt: 1 }}>
               <ProblemDetailsDisplay error={lastError} />

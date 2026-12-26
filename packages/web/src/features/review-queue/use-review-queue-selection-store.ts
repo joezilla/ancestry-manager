@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onUserReset } from '../../auth/session-store';
 
 /**
  * Story 7.5 — ephemeral selection state for the review queue.
@@ -93,3 +94,6 @@ export function useSelectionContainsAll(visibleIds: readonly string[]): boolean 
     return true;
   });
 }
+
+// Story 27.7 review patch 7: the next user in this tab starts with no selection.
+onUserReset(() => useReviewQueueSelectionStore.getState().clear());

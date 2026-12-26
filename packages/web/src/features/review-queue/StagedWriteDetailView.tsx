@@ -99,6 +99,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
       if (isEditableTarget(e.target)) return;
       if (approveOpen || editApproveOpen || rejectOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!canApprove) return; // Story 27.7: no approve/reject/edit shortcuts without `approve`
       const key = e.key.toLowerCase();
       if (key === 'a') {
         e.preventDefault();
@@ -113,7 +114,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isValidId, detailQuery.data, approveOpen, editApproveOpen, rejectOpen]);
+  }, [isValidId, detailQuery.data, approveOpen, editApproveOpen, rejectOpen, canApprove]);
 
   const editable = useMemo(() => {
     const op = detailQuery.data?.data.operation;

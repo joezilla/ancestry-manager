@@ -8,6 +8,7 @@ import type { ApiResult } from '../../api';
 import { usePersonName } from '../source/use-person-name';
 import { ArtifactUploadModal } from './modals';
 import type { ArtifactFrontmatter, ArtifactResponse, CustodyChainEntry } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.3 — HeirloomsTab.
@@ -125,14 +126,16 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
             Heirlooms
           </SectionHeading>
         </Box>
-        <Button
-          variant="outlined"
-          startIcon={<Icon name="add" />}
-          onClick={() => setAddArtifactOpen(true)}
-          data-testid="heirlooms-add-artifact"
-        >
-          Add artifact
-        </Button>
+        <Can cap="write">
+          <Button
+            variant="outlined"
+            startIcon={<Icon name="add" />}
+            onClick={() => setAddArtifactOpen(true)}
+            data-testid="heirlooms-add-artifact"
+          >
+            Add artifact
+          </Button>
+        </Can>
       </Box>
 
       {archiveWindowFull && (
@@ -221,15 +224,17 @@ function ArtifactCard({ artifact, focalPersonId }: ArtifactCardProps) {
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <EntityLink id={artifact.id} displayName={artifact.display_name} />
-            <Tooltip title="Remove this person from the artifact's custody chain">
-              <IconButton
-                size="small"
-                onClick={() => setConfirming(true)}
-                aria-label={`Delete custody-chain entry for ${artifact.id}`}
-              >
-                <Icon name="delete" />
-              </IconButton>
-            </Tooltip>
+            <Can cap="write">
+              <Tooltip title="Remove this person from the artifact's custody chain">
+                <IconButton
+                  size="small"
+                  onClick={() => setConfirming(true)}
+                  aria-label={`Delete custody-chain entry for ${artifact.id}`}
+                >
+                  <Icon name="delete" />
+                </IconButton>
+              </Tooltip>
+            </Can>
           </Box>
           {summary && (
             <Typography variant="body2" sx={{ color: 'var(--fg-2)', mt: 0.5 }}>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { getAlbum, getPhoto, photoKeys, updatePhoto, type Region } from '../../api/photos';
+import { useCan } from '../../auth/use-can';
 import { PhotoStage, type Side } from './PhotoStage';
 import { PhotoDetailsPanel } from './PhotoDetailsPanel';
 
@@ -20,6 +21,7 @@ export function PhotoViewerPage() {
   const [side, setSide] = useState<Side>('front');
   const [sideBySide, setSideBySide] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const canWrite = useCan('write');
   const [highlight, setHighlight] = useState<string | null>(null);
   const q = useQuery({ queryKey: photoKeys.photo(photoId!), queryFn: ({ signal }) => getPhoto(photoId!, { signal }), enabled: !!photoId });
   const album = useQuery({ queryKey: photoKeys.album(albumId ?? ''), queryFn: ({ signal }) => getAlbum(albumId!, { signal }), enabled: !!albumId });
@@ -40,7 +42,7 @@ export function PhotoViewerPage() {
       const t = e.target instanceof Element ? e.target : null;
       if (t?.closest('input, textarea, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="dialog"], [role="presentation"]')) return;
       if (e.key === 'f' || e.key === 'F') setSide((s) => (s === 'front' ? 'back' : 'front'));
-      else if (e.key === 't' || e.key === 'T') {
+      else if ((e.key === 't' || e.key === 'T') && canWrite) {
         setTagging((x) => !x);
         setSide('front');
       }
@@ -50,7 +52,7 @@ export function PhotoViewerPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [prev, next, go, albumId, navigate]);
+  }, [prev, next, go, albumId, navigate, canWrite]);
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: photoKeys.photo(photoId!) });
@@ -86,7 +88,7 @@ export function PhotoViewerPage() {
           )}
           <Box sx={{ flex: 1 }} />
           <Stack direction="row" spacing={0.5}>
-            <ToolButton icon="face" label={tagging ? 'Done tagging (T)' : 'Tag people (T)'} active={tagging} onClick={() => (setTagging((x) => !x), setSide('front'))} testId="photo-tag-toggle" />
+            {canWrite && <ToolButton icon="face" label={tagging ? 'Done tagging (T)' : 'Tag people (T)'} active={tagging} onClick={() => (setTagging((x) => !x), setSide('front'))} testId="photo-tag-toggle" />}
             <ToolButton icon="flip" label={side === 'front' ? 'Show the back (F)' : 'Show the front (F)'} active={side === 'back'} onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))} testId="photo-flip-button" disabled={sideBySide} />
             {hasBack && <ToolButton icon="view_column_2" label="Front and back side by side" active={sideBySide} onClick={() => setSideBySide((x) => !x)} testId="photo-side-by-side-toggle" />}
             <ToolButton icon="chevron_left" label="Previous (←)" onClick={() => go(prev)} disabled={!prev} />
@@ -99,10 +101,10 @@ export function PhotoViewerPage() {
           ) : !d ? (
             <Skeleton variant="rectangular" width={560} height={420} sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
           ) : (
-            <PhotoStage photo={d.photo} side={side} sideBySide={sideBySide} tagging={tagging && side === 'front'} highlight={highlight} onHighlight={setHighlight} onTag={onTag} onEditFace={onEditFace} />
+            <PhotoStage photo={d.photo} side={side} sideBySide={sideBySide} tagging={canWrite && tagging && side === 'front'} highlight={highlight} onHighlight={setHighlight} onTag={onTag} onEditFace={onEditFace} />
           )}
         </Box>
-        {tagging && (
+        {canWrite && tagging && (
           <Typography variant="caption" sx={{ textAlign: 'center', color: '#bbb', pb: 2 }}>
             Drag a box around a face, then say who it is. Click a box to change or remove it.
           </Typography>

@@ -18,6 +18,7 @@ import { useSearchQuery } from '../search/use-search-query';
 import { useSmartGroupDetail } from './use-smart-group-detail';
 import { EditSmartGroupDialog } from './EditSmartGroupDialog';
 import { DeleteSmartGroupConfirm } from './DeleteSmartGroupConfirm';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 8.2 — `/smart-groups/:id` route content.
@@ -77,22 +78,24 @@ export function SmartGroupView() {
                 Last updated {detail.data.updated.slice(0, 19).replace('T', ' ')} UTC
               </Typography>
             </Box>
-            <Stack direction="row" spacing={1}>
-              <Tooltip title="Edit Smart Group">
-                <IconButton onClick={() => setEditOpen(true)} aria-label="edit smart group">
-                  <EditIcon />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Delete Smart Group">
-                <IconButton
-                  onClick={() => setDeleteOpen(true)}
-                  aria-label="delete smart group"
-                  color="error"
-                >
-                  <DeleteOutlineIcon />
-                </IconButton>
-              </Tooltip>
-            </Stack>
+            <Can cap="write">
+              <Stack direction="row" spacing={1}>
+                <Tooltip title="Edit Smart Group">
+                  <IconButton onClick={() => setEditOpen(true)} aria-label="edit smart group">
+                    <EditIcon />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Delete Smart Group">
+                  <IconButton
+                    onClick={() => setDeleteOpen(true)}
+                    aria-label="delete smart group"
+                    color="error"
+                  >
+                    <DeleteOutlineIcon />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            </Can>
           </Stack>
 
           <Typography variant="subtitle2" gutterBottom>

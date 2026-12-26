@@ -21,6 +21,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, ListSubheader, Menu, MenuItem, Snackbar } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logout, logoutAll } from '../api/auth';
+import { ApiError } from '../api/types';
 import { initials, useSession } from '../auth/session-store';
 import { canRole, type Capability } from '../auth/use-can';
 import { listStagedWrites } from '../api/entities';
@@ -63,7 +64,7 @@ export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; t
       { label: 'Storage maintenance', to: '/maintenance', icon: 'cleaning_services', cap: 'maintenance' },
     ],
   },
-  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings', cap: 'settings' }] },
+  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
 ];
 
 /**
@@ -97,7 +98,19 @@ export function RootlineShell() {
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
   const qc = useQueryClient();
   const doLogout = async (all: boolean) => {
-    await (all ? logoutAll() : logout()).catch(() => undefined);
+    // Review patch 1: if the server didn't end the session(s), say so and stay
+    // signed in, rather than pretending (the cookie would still work).
+    try {
+      await (all ? logoutAll() : logout());
+    } catch (err) {
+      // Already logged out on the server (401): that is the goal reached.
+      const gone = err instanceof ApiError && err.problem.status === 401;
+      if (!gone) {
+      const detail = err instanceof ApiError && err.problem.status === 0 ? 'the server can’t be reached' : 'the server refused';
+      useToastStore.getState().push(`Couldn’t log out${all ? ' everywhere' : ''}: ${detail}. Try again.`);
+      return;
+      }
+    }
     qc.clear();
     useSession.getState().signedOut(true); // the gate then sends the browser to /login
   };

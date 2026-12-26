@@ -6,6 +6,7 @@ import { Icon, SuretyBadge, SectionHeading } from '../../ui';
 import { FamilyCard } from './FamilyCard';
 import { AddRelativeModal } from './modals';
 import type { PersonFrontmatter, Surety } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.3 — FamilyTab.
@@ -185,14 +186,16 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
           >
             Open in tree
           </Button>
-          <Button
-            variant="outlined"
-            startIcon={<Icon name="edit" />}
-            onClick={() => navigate(`/people/${person.id}/edit-relationships`)}
-            data-testid="family-tab-edit-relationships"
-          >
-            Edit relationships
-          </Button>
+          <Can cap="write">
+            <Button
+              variant="outlined"
+              startIcon={<Icon name="edit" />}
+              onClick={() => navigate(`/people/${person.id}/edit-relationships`)}
+              data-testid="family-tab-edit-relationships"
+            >
+              Edit relationships
+            </Button>
+          </Can>
         </Box>
       </Box>
 
@@ -230,18 +233,20 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
                 ))}
               </Box>
             )}
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<Icon name="add" />}
-              onClick={() => {
-                setAddRelativeKind(section.defaultKind);
-                setAddRelativeLockedTo(section.lockedTo);
-              }}
-              data-testid={`family-section-${section.key}-add`}
-            >
-              {section.addLabel}
-            </Button>
+            <Can cap="write">
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<Icon name="add" />}
+                onClick={() => {
+                  setAddRelativeKind(section.defaultKind);
+                  setAddRelativeLockedTo(section.lockedTo);
+                }}
+                data-testid={`family-section-${section.key}-add`}
+              >
+                {section.addLabel}
+              </Button>
+            </Can>
           </Box>
         );
       })}

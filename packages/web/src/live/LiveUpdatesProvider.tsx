@@ -59,9 +59,12 @@ export function LiveUpdatesProvider({
   const windows = useRef({ coalesce: 250, max: 1000 });
   windows.current = { coalesce: windowMs(coalesceMs, 250), max: windowMs(maxFlushIntervalMs, 1000) };
 
-  // Story 27.7: in auth mode, no stream while logged out (avoids a reconnect
-  // storm of 401s); it opens again after login. Local mode: unchanged.
-  const canStream = useSession((s) => !(s.mode === 'auth' && (s.user === null || s.loggedOut)));
+  // Story 27.7: stream only once the mode is known — always in local mode;
+  // in auth mode only for a signed-in user who isn't held on the password
+  // screen (the stream would get 401/403 and reconnect forever).
+  const canStream = useSession(
+    (s) => s.mode === 'local' || (s.mode === 'auth' && s.user !== null && !s.loggedOut && !s.user.must_change_password),
+  );
   useEffect(() => {
     if (!canStream) return;
     // Monotonic clock: a wall-clock jump must not stall live updates.

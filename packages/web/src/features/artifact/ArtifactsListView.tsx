@@ -21,6 +21,7 @@ import { getArtifactsList } from '../../api/entities';
 import type { EntityRow } from '../person/types';
 import { ARTIFACT_QUERY_KEYS } from './artifact-query-keys';
 import { CreateArtifactDialog } from './CreateArtifactDialog';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 4.1 — Artifacts list page.
@@ -61,14 +62,16 @@ export function ArtifactsListView() {
         <Typography variant="h4" component="h2" sx={{ flexGrow: 1 }}>
           Artifacts
         </Typography>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => setDialogOpen(true)}
-          aria-label="add new artifact"
-        >
-          New artifact
-        </Button>
+        <Can cap="write">
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setDialogOpen(true)}
+            aria-label="add new artifact"
+          >
+            New artifact
+          </Button>
+        </Can>
       </Stack>
 
       {query.isLoading ? (
@@ -96,14 +99,16 @@ export function ArtifactsListView() {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             Family heirlooms, photographs, documents, medals — anything physical worth tracking.
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => setDialogOpen(true)}
-            aria-label="add first artifact"
-          >
-            Add the first artifact
-          </Button>
+          <Can cap="write">
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setDialogOpen(true)}
+              aria-label="add first artifact"
+            >
+              Add the first artifact
+            </Button>
+          </Can>
         </Box>
       ) : (
         <>

@@ -39,6 +39,7 @@ import { edges as buildEdges, layout, sides as handleSides, V4, type Positions }
 import { Handle, PersonAvatar, prefersReducedMotion, QuickView, TreeSearch, useAnimatedPositions, type Side } from './parts';
 import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
+import { useCan } from '../../auth/use-can';
 
 const ago = (iso: string) => {
   try {
@@ -79,6 +80,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const onTreeRoute = /^\/tree(\/|$)/.test(location.pathname);
   const loc = useMemo(() => parseTreeLocation(location.pathname, location.search), [location.pathname, location.search]);
   const saved = useSavedViews();
+  const canWrite = useCan('write');
   const [activeId, setActiveId] = useState<string | null>(null);
   const active: SavedView | null = saved.views.find((s) => s.id === activeId) ?? null;
   const [view, setView] = useState<View | null>(null);
@@ -538,21 +540,23 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
         </div>
         {!embedded && <TreeSearch people={searchable} onPick={jumpTo} />}
         <div className="x4-top-r">
-          {active && dirty && (
+          {canWrite && active && dirty && (
             <Button variant="tonal" size="sm" icon="save" onClick={updateActive} disabled={saved.update.isPending}>
               Update view
             </Button>
           )}
-          <Button variant="filled" size="sm" icon="bookmark_add" onClick={() => setNaming('')} disabled={!view}>
-            Save as new
-          </Button>
+          {canWrite && (
+            <Button variant="filled" size="sm" icon="bookmark_add" onClick={() => setNaming('')} disabled={!view}>
+              Save as new
+            </Button>
+          )}
         </div>
       </header>
 
       <div className="x4-body">
         <aside className="x4-side" aria-label="Saved views">
           <div className="overline x4-side-h">Saved views</div>
-          {naming !== null && (
+          {canWrite && naming !== null && (
             <form
               className="x4-name"
               onSubmit={(e) => {
@@ -588,9 +592,11 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                       </span>
                     )}
                   </button>
-                  <button type="button" className="x4-view-x" title={`Remove "${s.name}"`} aria-label={`Remove "${s.name}"`} onClick={() => removeView(s.id)}>
-                    <span className="material-symbols-rounded">close</span>
-                  </button>
+                  {canWrite && (
+                    <button type="button" className="x4-view-x" title={`Remove "${s.name}"`} aria-label={`Remove "${s.name}"`} onClick={() => removeView(s.id)}>
+                      <span className="material-symbols-rounded">close</span>
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -604,6 +610,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
               id="x4-notes"
               value={view?.notes ?? ''}
               disabled={!view}
+              readOnly={!canWrite}
               placeholder="What are you trying to find out?"
               onChange={(e) => {
                 const t = e.target.value;

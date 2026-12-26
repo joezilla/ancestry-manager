@@ -5,6 +5,12 @@ import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { buildRouteTree } from './router';
 import { rootlineTheme as theme } from './theme/rootlineTheme';
+import { useSession } from './auth/session-store';
+
+// Story 27.7: the gate renders the shell once the session probe says local.
+beforeEach(() => {
+  useSession.setState({ mode: 'local' });
+});
 
 function renderAt(path: string): void {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

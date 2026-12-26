@@ -239,25 +239,27 @@ export function EnrichedIdentityHeader({
         >
           {initials(display_name)}
         </Avatar>
-        <Tooltip title="Upload portrait photo" placement="bottom">
-          <IconButton
-            onClick={() => setPhotoOpen(true)}
-            data-testid="identity-header-photo-trigger"
-            aria-label="Upload portrait photo"
-            sx={{
-              position: 'absolute',
-              bottom: 4,
-              right: 4,
-              backgroundColor: 'var(--neutral-100)',
-              boxShadow: 'var(--elev-2)',
-              width: 36,
-              height: 36,
-              '&:hover': { backgroundColor: 'var(--neutral-94)' },
-            }}
-          >
-            <Icon name="photo_camera" />
-          </IconButton>
-        </Tooltip>
+        <Can cap="write">
+          <Tooltip title="Upload portrait photo" placement="bottom">
+            <IconButton
+              onClick={() => setPhotoOpen(true)}
+              data-testid="identity-header-photo-trigger"
+              aria-label="Upload portrait photo"
+              sx={{
+                position: 'absolute',
+                bottom: 4,
+                right: 4,
+                backgroundColor: 'var(--neutral-100)',
+                boxShadow: 'var(--elev-2)',
+                width: 36,
+                height: 36,
+                '&:hover': { backgroundColor: 'var(--neutral-94)' },
+              }}
+            >
+              <Icon name="photo_camera" />
+            </IconButton>
+          </Tooltip>
+        </Can>
       </Box>
 
       <Box sx={{ flex: 1, minWidth: 0 }}>

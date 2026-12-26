@@ -208,7 +208,7 @@ export function ReviewQueueView() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectionCount, total]);
+  }, [selectionCount, total, canApprove]);
 
   // Story 7.5 review-fix (P-WEB-14): clear selection when filter changes so
   // the "N selected" caption is always truthful w.r.t. the visible filter.
@@ -341,14 +341,13 @@ export function ReviewQueueView() {
       )}
 
       {/* AC3 — bulk action bar (renders null when 0 selected) */}
-      {canApprove ? (
-        <BulkActionBar
-          onApprove={() => setBulkApproveOpen(true)}
-          onReject={() => setBulkRejectOpen(true)}
-          onSpotCheck={() => setSpotCheckOpen(true)}
-          onClear={clearSelection}
-        />
-      ) : null}
+      <BulkActionBar
+        onApprove={() => setBulkApproveOpen(true)}
+        onReject={() => setBulkRejectOpen(true)}
+        onSpotCheck={() => setSpotCheckOpen(true)}
+        onClear={clearSelection}
+        canDecide={canApprove}
+      />
 
       {/* AC4 — bulk approve dialog */}
       <BulkApproveDialog

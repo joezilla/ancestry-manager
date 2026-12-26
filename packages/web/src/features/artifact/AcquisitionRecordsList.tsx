@@ -26,6 +26,7 @@ import type {
   DateValue,
 } from '../person/types';
 import { AcquisitionRecordEditor } from './AcquisitionRecordEditor';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 4.3 — read-side list for `acquisition_records[]`. Sorts by `date`
@@ -118,14 +119,16 @@ export function AcquisitionRecordsList({
             No acquisition records yet. Add one to capture how this artifact came into
             the family&apos;s hands.
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={openAdd}
-            disabled={disabled}
-          >
-            Add acquisition record
-          </Button>
+          <Can cap="write">
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={openAdd}
+              disabled={disabled}
+            >
+              Add acquisition record
+            </Button>
+          </Can>
         </Box>
         <AcquisitionRecordEditor
           open={adding}
@@ -185,22 +188,26 @@ export function AcquisitionRecordsList({
                   <ProvenanceBadge by={r.created_by} />
                 </Box>
               </Tooltip>
-              <IconButton
-                size="small"
-                aria-label={`edit acquisition record ${r.id}`}
-                onClick={() => openEdit(r)}
-                disabled={disabled}
-              >
-                <EditIcon fontSize="small" />
-              </IconButton>
-              <IconButton
-                size="small"
-                aria-label={`remove acquisition record ${r.id}`}
-                onClick={() => setPendingDeleteId(r.id)}
-                disabled={disabled}
-              >
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+              <Can cap="write">
+                <IconButton
+                  size="small"
+                  aria-label={`edit acquisition record ${r.id}`}
+                  onClick={() => openEdit(r)}
+                  disabled={disabled}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </Can>
+              <Can cap="write">
+                <IconButton
+                  size="small"
+                  aria-label={`remove acquisition record ${r.id}`}
+                  onClick={() => setPendingDeleteId(r.id)}
+                  disabled={disabled}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Can>
             </Stack>
             <Typography variant="body2" color="text.secondary">
               {r.date ? formatPreciseDate(r.date as DateValue) : '(no date recorded)'}
@@ -225,13 +232,15 @@ export function AcquisitionRecordsList({
       </Stack>
 
       <Box sx={{ mt: 2 }}>
-        <Button
-          startIcon={<AddIcon />}
-          onClick={() => setAdding(true)}
-          disabled={disabled}
-        >
-          Add acquisition record
-        </Button>
+        <Can cap="write">
+          <Button
+            startIcon={<AddIcon />}
+            onClick={() => setAdding(true)}
+            disabled={disabled}
+          >
+            Add acquisition record
+          </Button>
+        </Can>
       </Box>
 
       <AcquisitionRecordEditor

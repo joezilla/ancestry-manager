@@ -5,6 +5,7 @@ import { Icon, Markdown, MARKDOWN_HINT } from '../../ui';
 import { apiGet, apiPost } from '../../api/client';
 import { HUMAN_UI_PROVENANCE_HEADERS } from '../../api/entities';
 import { newRequestId } from '../../api/types';
+import { useCan } from '../../auth/use-can';
 
 /**
  * A document's text, beside the document: the transcription (as written,
@@ -61,7 +62,8 @@ export function TranscriptionPane({
   translations?: TranslationRef[];
 }) {
   const [tab, setTab] = useState<string>('transcription');
-  const current = tab === 'transcription' || tab === ADD || translations.some((t) => t.language === tab) ? tab : 'transcription';
+  const canWrite = useCan('write');
+  const current = tab === 'transcription' || (tab === ADD && canWrite) || translations.some((t) => t.language === tab) ? tab : 'transcription';
   return (
     <Box data-testid="transcription-pane" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
       <Tabs
@@ -101,7 +103,9 @@ export function TranscriptionPane({
             }
           />
         ))}
-        <Tab value={ADD} data-testid="text-tab-add" icon={<Icon name="add" style={{ fontSize: 16 }} />} iconPosition="start" label="Translation" />
+        {canWrite && (
+          <Tab value={ADD} data-testid="text-tab-add" icon={<Icon name="add" style={{ fontSize: 16 }} />} iconPosition="start" label="Translation" />
+        )}
       </Tabs>
 
       {current === 'transcription' ? (
@@ -173,6 +177,7 @@ function TextEditor({
   attachmentId: string;
 }) {
   const qc = useQueryClient();
+  const canWrite = useCan('write');
   const has = initialText.trim().length > 0;
   const [editing, setEditing] = useState(!has);
   const [draft, setDraft] = useState(initialText);
@@ -213,7 +218,7 @@ function TextEditor({
           {error}
         </Alert>
       )}
-      {editing ? (
+      {editing && canWrite ? (
         <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0 }}>
           {isNew && (
             <TextField
@@ -269,14 +274,16 @@ function TextEditor({
       ) : (
         <>
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 0.5 }}>
-            {onRemove && (
+            {onRemove && canWrite && (
               <Button size="small" color="inherit" startIcon={<Icon name="delete" />} onClick={() => void run(onRemove)} disabled={busy} sx={{ color: 'var(--fg-3)' }} data-testid="translation-remove">
                 Remove
               </Button>
             )}
-            <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setEditing(true)} data-testid={kind === 'transcription' ? 'transcription-edit' : 'translation-edit'}>
-              Edit
-            </Button>
+            {canWrite && (
+              <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setEditing(true)} data-testid={kind === 'transcription' ? 'transcription-edit' : 'translation-edit'}>
+                Edit
+              </Button>
+            )}
           </Box>
           <Box sx={{ overflowY: 'auto', maxHeight: '68vh', pr: 1 }} data-testid={kind === 'transcription' ? 'transcription-text' : 'translation-text'}>
             <Markdown>{initialText}</Markdown>

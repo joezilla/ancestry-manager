@@ -27,6 +27,7 @@ import type {
   DateValue,
 } from '../person/types';
 import { CustodyChainEditor } from './CustodyChainEditor';
+import { Can } from '../../auth/Can';
 
 /**
  * Thumbnail rendered for a `photos[]` Source ID. Looks up the Source's
@@ -222,14 +223,16 @@ export function CustodyChainTimeline({
             No custody chain recorded yet. Use &quot;Add custody link&quot; to record who made,
             owned, inherited, or currently holds this artifact.
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={openAdd}
-            disabled={disabled}
-          >
-            Add custody link
-          </Button>
+          <Can cap="write">
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={openAdd}
+              disabled={disabled}
+            >
+              Add custody link
+            </Button>
+          </Can>
         </Box>
         <CustodyChainEditor
           open={adding}
@@ -290,22 +293,26 @@ export function CustodyChainTimeline({
                   <ProvenanceBadge by={e.created_by} />
                 </Box>
               </Tooltip>
-              <IconButton
-                size="small"
-                aria-label={`edit custody-chain entry ${e.id}`}
-                onClick={() => openEdit(e)}
-                disabled={disabled}
-              >
-                <EditIcon fontSize="small" />
-              </IconButton>
-              <IconButton
-                size="small"
-                aria-label={`remove custody-chain entry ${e.id}`}
-                onClick={() => setPendingDeleteId(e.id)}
-                disabled={disabled}
-              >
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+              <Can cap="write">
+                <IconButton
+                  size="small"
+                  aria-label={`edit custody-chain entry ${e.id}`}
+                  onClick={() => openEdit(e)}
+                  disabled={disabled}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </Can>
+              <Can cap="write">
+                <IconButton
+                  size="small"
+                  aria-label={`remove custody-chain entry ${e.id}`}
+                  onClick={() => setPendingDeleteId(e.id)}
+                  disabled={disabled}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Can>
             </Stack>
             <Typography variant="body2" color="text.secondary">
               {e.from ? formatPreciseDate(e.from as DateValue) : '(no start date)'}
@@ -389,13 +396,15 @@ export function CustodyChainTimeline({
       </Stack>
 
       <Box sx={{ mt: 2 }}>
-        <Button
-          startIcon={<AddIcon />}
-          onClick={() => setAdding(true)}
-          disabled={disabled}
-        >
-          Add custody link
-        </Button>
+        <Can cap="write">
+          <Button
+            startIcon={<AddIcon />}
+            onClick={() => setAdding(true)}
+            disabled={disabled}
+          >
+            Add custody link
+          </Button>
+        </Can>
       </Box>
 
       <CustodyChainEditor

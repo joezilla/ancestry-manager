@@ -21,6 +21,7 @@ import { usePersonName } from '../source/use-person-name';
 import { SourceUploadModal } from './modals';
 import type { Backlink } from '../backlinks/types';
 import type { SourceResponse } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.3 — EvidenceTab.
@@ -116,15 +117,17 @@ export function EvidenceTab({
             Evidence
           </SectionHeading>
         </Box>
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<Icon name="add" />}
-          onClick={() => setAddSourceOpen(true)}
-          data-testid="evidence-add-source"
-        >
-          Add source
-        </Button>
+        <Can cap="write">
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<Icon name="add" />}
+            onClick={() => setAddSourceOpen(true)}
+            data-testid="evidence-add-source"
+          >
+            Add source
+          </Button>
+        </Can>
       </Box>
 
       <SourceUploadModal
@@ -171,19 +174,21 @@ export function EvidenceTab({
           <Typography variant="body2" sx={{ mt: 0.5, color: 'var(--fg-2)' }}>
             These sources share tags with this person but no Evidence row cites them yet.
           </Typography>
-          <Tooltip title="Extracting facts from sources arrives in Story 12.7 (modals)">
-            <span>
-              <Button
-                size="small"
-                variant="outlined"
-                disabled
-                startIcon={<Icon name="auto_awesome" />}
-                sx={{ mt: 1 }}
-              >
-                Extract facts
-              </Button>
-            </span>
-          </Tooltip>
+          <Can cap="write">
+            <Tooltip title="Extracting facts from sources arrives in Story 12.7 (modals)">
+              <span>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled
+                  startIcon={<Icon name="auto_awesome" />}
+                  sx={{ mt: 1 }}
+                >
+                  Extract facts
+                </Button>
+              </span>
+            </Tooltip>
+          </Can>
         </Card>
       )}
 
@@ -216,15 +221,17 @@ export function EvidenceTab({
                     (tag match)
                   </Typography>
                   {isSourceRow && !stagedReq && (
-                    <Tooltip title="Promote tag-match to an explicit Evidence claim">
-                      <IconButton
-                        size="small"
-                        onClick={() => setOpenFor(bl)}
-                        aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
-                      >
-                        <AddLinkIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
+                    <Can cap="write">
+                      <Tooltip title="Promote tag-match to an explicit Evidence claim">
+                        <IconButton
+                          size="small"
+                          onClick={() => setOpenFor(bl)}
+                          aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
+                        >
+                          <AddLinkIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </Can>
                   )}
                   {stagedReq && (
                     <PendingReviewChip
@@ -299,17 +306,19 @@ function SourceCard({ sourceId, source, personId }: SourceCardProps) {
         <Typography variant="h6" component="h3" sx={{ m: 0, minWidth: 0 }}>
           <EntityLink id={sourceId} displayName={title} />
         </Typography>
-        <Tooltip title="Source-evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
-          <span>
-            <IconButton
-              size="small"
-              disabled
-              aria-label={`Delete source backlink: ${sourceId}`}
-            >
-              <Icon name="delete" />
-            </IconButton>
-          </span>
-        </Tooltip>
+        <Can cap="write">
+          <Tooltip title="Source-evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
+            <span>
+              <IconButton
+                size="small"
+                disabled
+                aria-label={`Delete source backlink: ${sourceId}`}
+              >
+                <Icon name="delete" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Can>
       </Box>
 
       {evidenceRows.length === 0 ? (
@@ -359,13 +368,15 @@ function EvidenceRow({ evidenceId, statement, subjectRefs }: EvidenceRowProps) {
           </Typography>
         )}
       </Box>
-      <Tooltip title="Evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
-        <span>
-          <IconButton size="small" disabled aria-label={`Delete evidence row: ${evidenceId}`}>
-            <Icon name="delete" />
-          </IconButton>
-        </span>
-      </Tooltip>
+      <Can cap="write">
+        <Tooltip title="Evidence deletion arrives in a future story (requires update_source_metadata to whitelist `evidence`)">
+          <span>
+            <IconButton size="small" disabled aria-label={`Delete evidence row: ${evidenceId}`}>
+              <Icon name="delete" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Can>
     </Box>
   );
 }

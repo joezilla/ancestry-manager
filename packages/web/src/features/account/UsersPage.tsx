@@ -25,14 +25,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createUser, deleteUser, listAudit, listUsers, resetPassword, unlockUser, updateUser, type AuditRow, type PublicUser, type Role } from '../../api/auth';
+import { Link as RouterLink } from 'react-router';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createUser, deleteUser, listAudit, listTokens, listUsers, resetPassword, unlockUser, updateUser, type AuditRow, type PublicUser, type Role } from '../../api/auth';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
 import { ApiError } from '../../api/types';
 import { useCan } from '../../auth/use-can';
 import { NoAccess } from '../../auth/NoAccess';
 import { useSession } from '../../auth/session-store';
-import { OneTimeSecret } from './OneTimeSecret';
+import { OneTimeSecret, secretDialogClose } from './OneTimeSecret';
 
 const USERS_KEY = ['auth', 'users'] as const;
 const ROLES: Role[] = ['owner', 'editor', 'viewer'];
@@ -45,10 +46,13 @@ const ROLE_HELP: Record<Role, string> = {
 function message(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.problem.type === AUTH_ERROR_TYPES.last_owner) return 'There must always be at least one active owner.';
-    return err.problem.detail;
+    if (err.problem.type === AUTH_ERROR_TYPES.forbidden) return 'You don’t have access to this. Ask an owner if you need it.';
+    if (err.problem.detail?.trim()) return err.problem.detail;
   }
   return 'Something went wrong. Try again.';
 }
+
+const AUDIT_KEY = ['auth', 'audit'] as const;
 
 const ACTION_WORDS: Record<string, string> = {
   'login.ok': 'logged in',
@@ -106,7 +110,14 @@ export function UsersTable() {
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<{ title: string; value: string; note: string } | null>(null);
   const [pending, setPending] = useState<Pending>(null);
-  const refresh = () => qc.invalidateQueries({ queryKey: USERS_KEY });
+  // Keep the last target for the dialog's closing transition (no "undefined").
+  const [shown, setShown] = useState<NonNullable<Pending> | null>(null);
+  const ask = (p: NonNullable<Pending>) => {
+    setShown(p);
+    setPending(p);
+  };
+  // Review patch 17: the activity log reflects the owner's own actions too.
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: USERS_KEY }), qc.invalidateQueries({ queryKey: AUDIT_KEY })]);
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -117,7 +128,7 @@ export function UsersTable() {
     }
   };
 
-  if (q.isError) return <Alert severity="error">{message(q.error)}</Alert>;
+  if (q.isError) return q.error instanceof ApiError && q.error.problem.type === AUTH_ERROR_TYPES.forbidden ? <NoAccess what="user management" /> : <Alert severity="error">{message(q.error)}</Alert>;
   return (
     <Stack spacing={2}>
       {error ? <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert> : null}
@@ -144,6 +155,9 @@ export function UsersTable() {
                 <Typography variant="caption" color="text.secondary">{u.username}{u.id === me?.id ? ' (you)' : ''}</Typography>
               </TableCell>
               <TableCell>
+                {u.id === me?.id ? (
+                  <Typography variant="body2">{u.role}</Typography>
+                ) : (
                 <TextField
                   select
                   size="small"
@@ -155,6 +169,7 @@ export function UsersTable() {
                     <MenuItem key={r} value={r}>{r}</MenuItem>
                   ))}
                 </TextField>
+                )}
               </TableCell>
               <TableCell>
                 <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
@@ -165,14 +180,21 @@ export function UsersTable() {
               </TableCell>
               <TableCell>{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never'}</TableCell>
               <TableCell align="right">
+                {u.id === me?.id ? (
+                  // Review 3-1: no role change, disable, reset or delete on your own row.
+                  <Button size="small" component={RouterLink} to="/account/password">
+                    Change password
+                  </Button>
+                ) : (
                 <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   {u.locked ? <Button size="small" onClick={() => void run(() => unlockUser(u.id))}>Unlock</Button> : null}
                   <Button size="small" onClick={() => void run(() => updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' }))}>
                     {u.status === 'active' ? 'Disable' : 'Enable'}
                   </Button>
-                  <Button size="small" onClick={() => setPending({ kind: 'reset', user: u })}>Reset password</Button>
-                  <Button size="small" color="error" onClick={() => setPending({ kind: 'delete', user: u })}>Delete</Button>
+                  <Button size="small" onClick={() => ask({ kind: 'reset', user: u })}>Reset password</Button>
+                  <Button size="small" color="error" onClick={() => ask({ kind: 'delete', user: u })}>Delete</Button>
                 </Stack>
+                )}
               </TableCell>
             </TableRow>
           ))}
@@ -190,10 +212,10 @@ export function UsersTable() {
       />
 
       <Dialog open={pending !== null} onClose={() => setPending(null)} aria-labelledby="confirm-user-title">
-        <DialogTitle id="confirm-user-title">{pending?.kind === 'delete' ? `Delete ${pending.user.username}?` : `Reset ${pending?.user.username}’s password?`}</DialogTitle>
+        <DialogTitle id="confirm-user-title">{shown?.kind === 'delete' ? `Delete ${shown.user.username}?` : `Reset ${shown?.user.username ?? ''}’s password?`}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {pending?.kind === 'delete'
+            {shown?.kind === 'delete'
               ? 'Their account, logins and tokens are removed. Their past changes stay in history.'
               : 'They get a temporary password and must choose a new one. Their logins end and all their tokens are revoked.'}
           </DialogContentText>
@@ -201,7 +223,7 @@ export function UsersTable() {
         <DialogActions>
           <Button onClick={() => setPending(null)}>Cancel</Button>
           <Button
-            color={pending?.kind === 'delete' ? 'error' : 'primary'}
+            color={shown?.kind === 'delete' ? 'error' : 'primary'}
             variant="contained"
             onClick={async () => {
               const p = pending!;
@@ -213,12 +235,12 @@ export function UsersTable() {
               });
             }}
           >
-            {pending?.kind === 'delete' ? 'Delete' : 'Reset password'}
+            {shown?.kind === 'delete' ? 'Delete' : 'Reset password'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={secret !== null} onClose={() => setSecret(null)} aria-labelledby="secret-title" fullWidth maxWidth="sm">
+      <Dialog open={secret !== null} onClose={secretDialogClose(() => setSecret(null))} aria-labelledby="secret-title" fullWidth maxWidth="sm">
         <DialogTitle id="secret-title">{secret?.title}</DialogTitle>
         <DialogContent>{secret ? <OneTimeSecret label="Temporary password" value={secret.value} warning={secret.note} /> : null}</DialogContent>
         <DialogActions>
@@ -233,20 +255,45 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<Role>('viewer');
+  const [email, setEmail] = useState('');
+  const [commitEmail, setCommitEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const m = useMutation({
-    mutationFn: () => createUser({ username, display_name: displayName, role }),
-    onSuccess: ({ data }) => {
-      setUsername('');
-      setDisplayName('');
-      setRole('viewer');
-      setError(null);
+  const [busy, setBusy] = useState(false);
+  const clear = () => {
+    setUsername('');
+    setDisplayName('');
+    setRole('viewer');
+    setEmail('');
+    setCommitEmail('');
+    setError(null);
+  };
+  const close = () => {
+    clear();
+    onClose();
+  };
+  // Review patch 4: a direct call, not useMutation — the temporary password
+  // must not stay in the react-query mutation cache.
+  const add = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { data } = await createUser({
+        username,
+        display_name: displayName,
+        role,
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(commitEmail.trim() ? { commit_email: commitEmail.trim() } : {}),
+      });
+      clear();
       onCreated(data.user, data.temporary_password);
-    },
-    onError: (err) => setError(message(err)),
-  });
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Dialog open={open} onClose={onClose} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={close} aria-labelledby="add-user-title" fullWidth maxWidth="xs">
       <DialogTitle id="add-user-title">Add user</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -258,11 +305,13 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
               <MenuItem key={r} value={r}>{r}</MenuItem>
             ))}
           </TextField>
+          <TextField label="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} fullWidth />
+          <TextField label="Commit email (optional)" type="email" value={commitEmail} onChange={(e) => setCommitEmail(e.target.value)} helperText="Used as the author email of their changes; defaults from the username" fullWidth />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={!username || !displayName || m.isPending} onClick={() => m.mutate()}>
+        <Button onClick={close}>Cancel</Button>
+        <Button variant="contained" disabled={!username || !displayName || busy} onClick={() => void add()}>
           Add
         </Button>
       </DialogActions>
@@ -272,16 +321,28 @@ function AddUserDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
 
 export function ActivityLog() {
   const users = useQuery({ queryKey: USERS_KEY, queryFn: async () => (await listUsers()).data.users });
+  const tokens = useQuery({ queryKey: ['auth', 'tokens', 'all'], queryFn: async () => (await listTokens(true)).data.tokens });
   const names = new Map((users.data ?? []).map((u) => [u.id, u.username]));
+  const tokenNames = new Map((tokens.data ?? []).map((tk) => [tk.id, tk.name]));
   const who = (id: string | null) => (id === null ? 'someone' : id === 'cli' ? 'the command line' : id === 'system' ? 'the server' : (names.get(id) ?? 'a removed user'));
+  const target = (r: AuditRow) => {
+    if (!r.target) return '';
+    if (names.has(r.target)) return names.get(r.target)!;
+    if (tokenNames.has(r.target)) return `token “${tokenNames.get(r.target)}”`;
+    if (r.target.startsWith('TK')) return 'a revoked token';
+    return 'a removed user';
+  };
   const q = useInfiniteQuery({
-    queryKey: ['auth', 'audit'],
+    queryKey: AUDIT_KEY,
     initialPageParam: undefined as number | undefined,
     queryFn: async ({ pageParam }) => (await listAudit(pageParam, 50)).data.rows,
     getNextPageParam: (last: AuditRow[]) => (last.length === 50 ? last[last.length - 1]!.id : undefined),
   });
   const rows = (q.data?.pages ?? []).flat();
   if (q.isError) return <Alert severity="error">{message(q.error)}</Alert>;
+  if (users.isError) return <Alert severity="error">{message(users.error)}</Alert>;
+  // Names first, so no row is labelled "a removed user" while users load.
+  if (users.isPending || q.isPending || tokens.isPending) return <Typography variant="body2" color="text.secondary">Loading…</Typography>;
   return (
     <Stack spacing={1}>
       <Table size="small" aria-label="Activity">
@@ -290,6 +351,7 @@ export function ActivityLog() {
             <TableCell>When</TableCell>
             <TableCell>Who</TableCell>
             <TableCell>What</TableCell>
+            <TableCell>Target</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -297,10 +359,8 @@ export function ActivityLog() {
             <TableRow key={r.id}>
               <TableCell>{new Date(r.at).toLocaleString()}</TableCell>
               <TableCell>{who(r.actor)}</TableCell>
-              <TableCell>
-                {ACTION_WORDS[r.action] ?? r.action}
-                {r.target && r.target !== r.actor && names.has(r.target) ? ` (${names.get(r.target)})` : ''}
-              </TableCell>
+              <TableCell>{ACTION_WORDS[r.action] ?? r.action}</TableCell>
+              <TableCell>{r.target && r.target !== r.actor ? target(r) : ''}</TableCell>
             </TableRow>
           ))}
         </TableBody>

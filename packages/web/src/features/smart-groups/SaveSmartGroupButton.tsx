@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@mui/material';
 import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import { SaveSmartGroupDialog } from './SaveSmartGroupDialog';
+import { useCan } from '../../auth/use-can';
 
 interface Props {
   query: string;
@@ -17,6 +18,8 @@ export function SaveSmartGroupButton({ query }: Props) {
   const [open, setOpen] = useState(false);
   const trimmed = query.trim();
   const disabled = trimmed.length === 0;
+  const canWrite = useCan('write');
+  if (!canWrite) return null;
 
   return (
     <>

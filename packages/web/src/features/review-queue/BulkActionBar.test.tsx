@@ -37,6 +37,16 @@ describe('BulkActionBar (Story 7.5 AC3)', () => {
     expect(screen.queryByRole('button', { name: /spot-check/i })).toBeNull();
   });
 
+  it('Story 27.7: without approve (viewer) Approve/Reject are hidden; Clear and Spot-check stay', () => {
+    const h = withHandlers();
+    useReviewQueueSelectionStore.getState().setMany(Array.from({ length: 50 }, (_, i) => `id${i}`), true);
+    render(<BulkActionBar {...h} canDecide={false} />);
+    expect(screen.queryByRole('button', { name: /approve all/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reject all/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /spot-check/i })).toBeTruthy();
+  });
+
   it('shows Spot-check 30 at exactly 50 selected', () => {
     const h = withHandlers();
     const ids = Array.from({ length: 50 }, (_, i) => `id-${i}`);

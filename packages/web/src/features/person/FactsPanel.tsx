@@ -19,6 +19,7 @@ import { EvidenceClaim } from './EvidenceClaim';
 import { ReasoningEditor } from './ReasoningEditor';
 import { PendingReviewChip } from './PendingReviewChip';
 import type { Conclusion, DateValue } from './types';
+import { Can } from '../../auth/Can';
 
 function formatValue(value: Conclusion['value']): string {
   if (typeof value === 'string') return value;
@@ -210,21 +211,23 @@ export function FactsPanel({ conclusions, isLoading = false, personId }: FactsPa
                               </Typography>
                             )}
                             {personId && !isEditing && (
-                              <Tooltip
-                                title={c.reasoning ? 'Edit reasoning' : 'Add reasoning note'}
-                                describeChild
-                              >
-                                <IconButton
-                                  size="small"
-                                  aria-label={c.reasoning ? `edit reasoning for ${c.fact}` : `add reasoning for ${c.fact}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingId(c.id);
-                                  }}
+                              <Can cap="write">
+                                <Tooltip
+                                  title={c.reasoning ? 'Edit reasoning' : 'Add reasoning note'}
+                                  describeChild
                                 >
-                                  <EditIcon fontSize="inherit" />
-                                </IconButton>
-                              </Tooltip>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={c.reasoning ? `edit reasoning for ${c.fact}` : `add reasoning for ${c.fact}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingId(c.id);
+                                    }}
+                                  >
+                                    <EditIcon fontSize="inherit" />
+                                  </IconButton>
+                                </Tooltip>
+                              </Can>
                             )}
                           </Box>
                           {isEditing && personId && (

@@ -20,8 +20,10 @@ In auth mode the browser shows:
 
 - **Log in** (`/login`). After logging in you return to the page you were on. A temporary password leads to **Choose a new password** (`/account/password`) first.
 - **First-owner setup** (`/setup`), while no owner exists. Enter the code from the server's terminal.
-- **The account menu** (the initials button, top right): your name and role, *Personal tokens*, *Change password*, *Log out*, *Log out everywhere*. Owners also get *Users and activity*. Pages your role can't use are not listed. Viewers see no edit, approve or upload buttons, and write-only pages say "You don't have access".
-- **Users and activity** (`/settings/users`, owners): add users (the temporary password is shown once), change roles, disable or enable, reset passwords (which also revokes their tokens), unlock, delete, and the activity log.
+- **The account menu** (the initials button, top right): your name and role, *Personal tokens*, *Change password*, *Log out*, *Log out everywhere*. Owners also get *Users and activity*. Pages your role can't use are not listed. Viewers see no edit, approve or upload buttons, and write-only pages say "You don't have access". If the server doesn't confirm a log out, the app says so and keeps you signed in.
+- **Settings** (`/settings`), for everyone: *Your account* (tokens, password). The MCP panel is owner-only; in auth mode it points to personal tokens.
+- If the app can't reach the server when it starts, it says so and offers *Retry*; it never falls back to local mode by itself.
+- **Users and activity** (`/settings/users`, owners): add users (optional email and commit email; the temporary password is shown once and its dialog closes only with *Done*), change roles, disable or enable, reset passwords (which also revokes their tokens), unlock, delete, and the activity log (when, who, what, target). Your own row offers only *Change password*: another owner manages your account.
 - **Personal tokens** (`/settings/tokens`): create (your password is asked again; scopes limited to your role; "never expires" only for owners), copy once, revoke. Owners can see and revoke everyone's.
 
 In local mode none of this appears: the app looks exactly as before.

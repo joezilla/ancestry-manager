@@ -27,6 +27,7 @@ import {
   type TodoStatus,
 } from '../../api/todos';
 import { Can } from '../../auth/Can';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Story 22.1 — research to-dos: things missing, inconsistent or unresolved,
@@ -196,13 +197,15 @@ function TodoItem({
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, p: 1 }}>
-        <Checkbox
-          size="small"
-          checked={row.status === 'done'}
-          onChange={(e) => onStatus(e.target.checked ? 'done' : 'open')}
-          slotProps={{ input: { 'aria-label': closed ? `Reopen: ${row.title}` : `Mark done: ${row.title}` } }}
-          sx={{ mt: -0.5 }}
-        />
+        <Can cap="write">
+          <Checkbox
+            size="small"
+            checked={row.status === 'done'}
+            onChange={(e) => onStatus(e.target.checked ? 'done' : 'open')}
+            slotProps={{ input: { 'aria-label': closed ? `Reopen: ${row.title}` : `Mark done: ${row.title}` } }}
+            sx={{ mt: -0.5 }}
+          />
+        </Can>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <ButtonBase
             onClick={() => setOpen((o) => !o)}
@@ -261,6 +264,7 @@ function TodoDetails({
 }) {
   const q = useQuery({ queryKey: ['todos', 'doc', id], queryFn: ({ signal }) => getTodo(id, { signal }) });
   const [resolution, setResolution] = useState<string | null>(null);
+  const canWrite = useCan('write');
   const todo = q.data?.data.todo;
   if (!todo) return <Skeleton sx={{ mx: 6, mb: 1 }} />;
   const res = resolution ?? todo.resolution ?? '';
@@ -290,45 +294,60 @@ function TodoDetails({
           </Stack>
         </Box>
       )}
-      <TextField
-        size="small"
-        label={status === 'open' ? 'Resolution (when you close it)' : 'Resolution'}
-        value={res}
-        onChange={(e) => setResolution(e.target.value)}
-        multiline
-        maxRows={4}
-        slotProps={{ htmlInput: { maxLength: 2000 } }}
-      />
-      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-        {resolution !== null && resolution !== (todo.resolution ?? '') && (
-          <Button
+      {canWrite ? (
+        <>
+          <TextField
             size="small"
-            variant="outlined"
-            onClick={async () => {
-              await updateTodo(id, { resolution: resolution.trim() });
-              setResolution(null);
-              void q.refetch();
-              onChanged();
-            }}
-          >
-            Save resolution
-          </Button>
-        )}
-        {status === 'open' ? (
-          <>
-            <Button size="small" variant="contained" onClick={() => onStatus('done')}>
-              Mark done
-            </Button>
-            <Button size="small" color="inherit" onClick={() => onStatus('wontfix')} sx={{ color: 'var(--fg-2)' }}>
-              Won't fix
-            </Button>
-          </>
-        ) : (
-          <Button size="small" onClick={() => onStatus('open')}>
-            Reopen
-          </Button>
-        )}
-      </Stack>
+            label={status === 'open' ? 'Resolution (when you close it)' : 'Resolution'}
+            value={res}
+            onChange={(e) => setResolution(e.target.value)}
+            multiline
+            maxRows={4}
+            slotProps={{ htmlInput: { maxLength: 2000 } }}
+          />
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+            {resolution !== null && resolution !== (todo.resolution ?? '') && (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={async () => {
+                  await updateTodo(id, { resolution: resolution.trim() });
+                  setResolution(null);
+                  void q.refetch();
+                  onChanged();
+                }}
+              >
+                Save resolution
+              </Button>
+            )}
+            {status === 'open' ? (
+              <>
+                <Button size="small" variant="contained" onClick={() => onStatus('done')}>
+                  Mark done
+                </Button>
+                <Button size="small" color="inherit" onClick={() => onStatus('wontfix')} sx={{ color: 'var(--fg-2)' }}>
+                  Won't fix
+                </Button>
+              </>
+            ) : (
+              <Button size="small" onClick={() => onStatus('open')}>
+                Reopen
+              </Button>
+            )}
+          </Stack>
+        </>
+      ) : (
+        todo.resolution && (
+          <Box data-testid="todo-resolution-readonly">
+            <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
+              Resolution
+            </Typography>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+              {todo.resolution}
+            </Typography>
+          </Box>
+        )
+      )}
     </Stack>
   );
 }

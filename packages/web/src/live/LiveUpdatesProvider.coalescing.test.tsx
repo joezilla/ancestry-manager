@@ -1,10 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { LiveUpdatesProvider } from './LiveUpdatesProvider';
 import { collectInvalidations, invalidateForChange, mergeFilters } from './live-invalidation';
 import { PERSON_QUERY_KEYS } from '../features/person/person-query-keys';
 import type { ChangedEvent, StagedWriteEvent, StagedWritesStreamOptions } from '../api/sse';
+import { useSession } from '../auth/session-store';
+
+// Story 27.7: the stream starts once the mode is known (local here).
+beforeEach(() => {
+  useSession.setState({ mode: 'local' });
+});
 
 /**
  * Story 25.4 — coalescing live events in the web client: one invalidation per

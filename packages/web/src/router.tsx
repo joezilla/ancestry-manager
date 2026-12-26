@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AuthGate } from './auth/AuthGate';
-import { RequireCap } from './auth/RequireCap';
+import { AuthOnly, RequireCap } from './auth/RequireCap';
 import { LoginPage, PasswordPage, SetupPage } from './auth/AuthScreens';
 import { TokensPage } from './features/account/TokensPage';
 import { UsersPage } from './features/account/UsersPage';
@@ -60,9 +60,9 @@ const ROUTES: RouteObject[] = [
       { path: 'timeline', element: <LaterPage section="timeline" /> },
       { path: 'places', element: <LaterPage section="places" /> },
       { path: 'collaborators', element: <LaterPage section="collaborators" /> },
-      { path: 'settings', element: <RequireCap cap="settings" what="settings"><Settings /></RequireCap> },
-      { path: 'settings/users', element: <UsersPage /> }, // Story 27.7 (owner)
-      { path: 'settings/tokens', element: <TokensPage /> }, // Story 27.7
+      { path: 'settings', element: <Settings /> }, // Story 27.7: everyone; the MCP panel is owner-only
+      { path: 'settings/users', element: <AuthOnly what="Users and activity"><UsersPage /></AuthOnly> }, // Story 27.7 (owner)
+      { path: 'settings/tokens', element: <AuthOnly what="Personal tokens"><TokensPage /></AuthOnly> }, // Story 27.7
       { path: 'maintenance', element: <RequireCap cap="maintenance" what="storage maintenance"><Maintenance /></RequireCap> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },

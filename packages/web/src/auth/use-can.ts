@@ -1,4 +1,4 @@
-import { useSession } from './session-store';
+import { useSession, type Mode } from './session-store';
 import type { Role } from '../api/auth';
 
 /**
@@ -14,7 +14,7 @@ const ROLE_CAPS: Record<Role, ReadonlySet<Capability>> = {
   viewer: new Set(['read', 'review', 'self']),
 };
 
-export function canRole(role: Role | undefined, mode: 'unknown' | 'local' | 'auth', cap: Capability): boolean {
+export function canRole(role: Role | undefined, mode: Mode, cap: Capability): boolean {
   if (mode !== 'auth') return true;
   return role ? ROLE_CAPS[role].has(cap) : false;
 }

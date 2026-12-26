@@ -22,6 +22,7 @@ import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { AlbumDialog } from './AlbumDialog';
 import { useUploadQueue } from './use-upload-queue';
 import { Can } from '../../auth/Can';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Epic 24 — Albums: nested albums on the left; the open album on the right
@@ -180,6 +181,7 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
+  const canWrite = useCan('write');
   const refresh = () => qc.invalidateQueries({ queryKey: ['albums'] });
   const upload = useUploadQueue((f) => uploadPhoto(f, albumId), { onDone: () => void refresh() });
 
@@ -188,11 +190,12 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
   if (!d) return <Skeleton variant="rectangular" height={320} sx={{ borderRadius: 'var(--radius-lg)' }} />;
 
   const onFiles = (files: FileList | File[] | null) => {
+    if (!canWrite) return;
     const list = [...(files ?? [])].filter(isImage);
     if (list.length) upload.add(list);
   };
   const onDrop = (e: DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
+    if (!canWrite || !e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     setDropping(false);
     onFiles(e.dataTransfer.files);
@@ -201,7 +204,7 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
   return (
     <Box
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
+        if (canWrite && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           setDropping(true);
         }
@@ -350,9 +353,17 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [order, setOrder] = useState<string[] | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const canWrite = useCan('write');
   const photos = order ? order.map((id) => album.photos.find((p) => p.id === id)!).filter(Boolean) : album.photos;
 
   if (album.photos.length === 0) {
+    if (!canWrite) {
+      return (
+        <Typography variant="body2" sx={{ p: 6, textAlign: 'center', color: 'var(--fg-3)' }}>
+          No photos in this album yet.
+        </Typography>
+      );
+    }
     return (
       <ButtonBase onClick={onUpload} sx={{ width: '100%', display: 'block', p: 6, textAlign: 'center', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--neutral-80)', color: 'var(--fg-3)' }}>
         <Icon name="add_photo_alternate" style={{ fontSize: 44 }} />
@@ -374,7 +385,7 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
     }
   };
   const dropOn = async (targetId: string) => {
-    if (!dragId || dragId === targetId) return;
+    if (!canWrite || !dragId || dragId === targetId) return;
     const ids = photos.map((p) => p.id).filter((x) => x !== dragId);
     ids.splice(ids.indexOf(targetId), 0, dragId);
     setOrder(ids);
@@ -388,9 +399,11 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 36, mb: 1 }}>
         <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>
           Photos
-          <Typography component="span" variant="caption" sx={{ color: 'var(--fg-3)', ml: 1, fontWeight: 400 }}>
-            Drag to reorder
-          </Typography>
+          {canWrite && (
+            <Typography component="span" variant="caption" sx={{ color: 'var(--fg-3)', ml: 1, fontWeight: 400 }}>
+              Drag to reorder
+            </Typography>
+          )}
         </Typography>
         {selected.size > 0 && (
           <>
@@ -398,9 +411,11 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
               {selected.size} selected
             </Typography>
             {selected.size === 1 && (
-              <Button size="small" onClick={() => void act(() => updateAlbum({ album_id: albumId, cover_photo_id: [...selected][0]! }))}>
-                Make cover
-              </Button>
+              <Can cap="write">
+                <Button size="small" onClick={() => void act(() => updateAlbum({ album_id: albumId, cover_photo_id: [...selected][0]! }))}>
+                  Make cover
+                </Button>
+              </Can>
             )}
             <Can cap="write">
             <Button size="small" color="inherit" onClick={() => void act(() => updateAlbumItems({ album_id: albumId, remove: [...selected] }))} data-testid="photos-remove">
@@ -432,6 +447,7 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
             onDragStart={() => setDragId(p.id)}
             onDropOn={() => void dropOn(p.id)}
             dragging={dragId === p.id}
+            editable={canWrite}
           />
         ))}
       </Box>
@@ -448,6 +464,7 @@ function PhotoTile({
   onDragStart,
   onDropOn,
   dragging,
+  editable,
 }: {
   p: PhotoSummary;
   albumId: string;
@@ -457,18 +474,22 @@ function PhotoTile({
   onDragStart: () => void;
   onDropOn: () => void;
   dragging: boolean;
+  editable: boolean;
 }) {
   return (
     <Box
-      draggable
+      draggable={editable}
       onDragStart={(e) => {
+        if (!editable) return;
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', p.id);
         onDragStart();
       }}
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        if (editable) e.preventDefault();
+      }}
       onDrop={(e) => {
-        if (e.dataTransfer.types.includes('Files')) return;
+        if (!editable || e.dataTransfer.types.includes('Files')) return;
         e.preventDefault();
         e.stopPropagation();
         onDropOn();
@@ -496,14 +517,16 @@ function PhotoTile({
           )}
         </Box>
       </Link>
-      <Checkbox
-        className={`tile-check${selected ? ' on' : ''}`}
-        checked={selected}
-        onChange={onToggle}
-        size="small"
-        slotProps={{ input: { 'aria-label': `Select ${p.display_name}` } }}
-        sx={{ position: 'absolute', top: 4, left: 4, opacity: 0, p: 0.25, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.85)', '&:hover': { backgroundColor: '#fff' } }}
-      />
+      {editable && (
+        <Checkbox
+          className={`tile-check${selected ? ' on' : ''}`}
+          checked={selected}
+          onChange={onToggle}
+          size="small"
+          slotProps={{ input: { 'aria-label': `Select ${p.display_name}` } }}
+          sx={{ position: 'absolute', top: 4, left: 4, opacity: 0, p: 0.25, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.85)', '&:hover': { backgroundColor: '#fff' } }}
+        />
+      )}
       <Box sx={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 0.5 }}>
         {isCover && <Badge icon="star" title="Album cover" />}
         {p.has_back && <Badge icon="flip" title={p.has_back_text ? 'Back scanned and transcribed' : 'Back scanned, not transcribed'} dim={!p.has_back_text} />}

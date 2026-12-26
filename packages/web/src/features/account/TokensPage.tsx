@@ -34,7 +34,9 @@ import { createToken, listTokens, revokeToken, type Role, type Scope, type Token
 import { ApiError } from '../../api/types';
 import { useSession } from '../../auth/session-store';
 import { useCan } from '../../auth/use-can';
-import { OneTimeSecret } from './OneTimeSecret';
+import { OneTimeSecret, secretDialogClose } from './OneTimeSecret';
+import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
+import { NoAccess } from '../../auth/NoAccess';
 
 const SCOPE_LABEL: Record<Scope, string> = { read: 'Read', write: 'Write (propose and edit)', approve: 'Approve and reject' };
 
@@ -43,7 +45,9 @@ export function grantableScopes(role: Role | undefined): Scope[] {
   return role === 'owner' || role === 'editor' ? ['read', 'write', 'approve'] : ['read'];
 }
 
-const msg = (err: unknown) => (err instanceof ApiError ? err.problem.detail : 'Something went wrong. Try again.');
+const msg = (err: unknown) =>
+  err instanceof ApiError && err.problem.detail?.trim() ? err.problem.detail : 'Something went wrong. Try again.';
+const forbidden = (err: unknown) => err instanceof ApiError && err.problem.type === AUTH_ERROR_TYPES.forbidden;
 
 function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 'warning' } {
   if (t.revoked_at) return { label: 'revoked', color: 'default' };
@@ -61,6 +65,7 @@ export function TokensPage() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<TokenRecord | null>(null);
+  const [revokeShown, setRevokeShown] = useState<TokenRecord | null>(null); // survives the closing transition
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -78,13 +83,14 @@ export function TokensPage() {
         </Button>
         {isOwner ? <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label="All users" /> : null}
       </Stack>
-      {q.isError ? <Alert severity="error">{msg(q.error)}</Alert> : null}
+      {q.isError ? forbidden(q.error) ? <NoAccess /> : <Alert severity="error">{msg(q.error)}</Alert> : null}
       <Table size="small" aria-label="Tokens">
         <TableHead>
           <TableRow>
             <TableCell>Name</TableCell>
             {all ? <TableCell>User</TableCell> : null}
             <TableCell>Scopes</TableCell>
+            <TableCell>Created</TableCell>
             <TableCell>Last used</TableCell>
             <TableCell>Expires</TableCell>
             <TableCell>State</TableCell>
@@ -106,10 +112,14 @@ export function TokensPage() {
                   {t.effective_scopes.join(', ') || 'none'}
                   {narrowed ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>granted: {t.scopes.join(', ')}</Typography> : null}
                 </TableCell>
+                <TableCell>{new Date(t.created_at).toLocaleDateString()}</TableCell>
                 <TableCell>{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</TableCell>
                 <TableCell>{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : 'never'}</TableCell>
                 <TableCell><Chip size="small" label={st.label} color={st.color} /></TableCell>
-                <TableCell align="right">{st.label === 'active' ? <Button size="small" color="error" onClick={() => setRevoking(t)}>Revoke</Button> : null}</TableCell>
+                <TableCell align="right">{st.label === 'active' ? <Button size="small" color="error" onClick={() => {
+                  setRevokeShown(t);
+                  setRevoking(t);
+                }}>Revoke</Button> : null}</TableCell>
               </TableRow>
             );
           })}
@@ -127,7 +137,7 @@ export function TokensPage() {
         }}
       />
 
-      <Dialog open={created !== null} onClose={() => setCreated(null)} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
+      <Dialog open={created !== null} onClose={secretDialogClose(() => setCreated(null))} aria-labelledby="token-created-title" fullWidth maxWidth="sm">
         <DialogTitle id="token-created-title">Your new token</DialogTitle>
         <DialogContent>
           {created ? (
@@ -145,7 +155,7 @@ export function TokensPage() {
       </Dialog>
 
       <Dialog open={revoking !== null} onClose={() => setRevoking(null)} aria-labelledby="revoke-title">
-        <DialogTitle id="revoke-title">Revoke “{revoking?.name}”?</DialogTitle>
+        <DialogTitle id="revoke-title">Revoke “{revokeShown?.name ?? ''}”?</DialogTitle>
         <DialogContent>
           <DialogContentText>Anything using it stops working at once. This can’t be undone.</DialogContentText>
         </DialogContent>
@@ -206,6 +216,8 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
     <Dialog
       open={open}
       onClose={() => {
+        // Review patch 18: once sent, the token exists; it is shown, not lost.
+        if (busy) return;
         reset();
         onClose();
       }}
@@ -241,6 +253,7 @@ function CreateTokenDialog({ open, role, onClose, onCreated }: { open: boolean; 
       </DialogContent>
       <DialogActions>
         <Button
+          disabled={busy}
           onClick={() => {
             reset();
             onClose();

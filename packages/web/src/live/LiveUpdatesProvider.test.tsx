@@ -1,9 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { LiveUpdatesProvider, useLiveUpdates } from './LiveUpdatesProvider';
 import type { StagedWriteEvent, StagedWritesStreamOptions } from '../api/sse';
+import { useSession } from '../auth/session-store';
+
+// Story 27.7: the stream starts once the mode is known (local here).
+beforeEach(() => {
+  useSession.setState({ mode: 'local' });
+});
 
 const changed = (id: string): StagedWriteEvent => ({
   type: 'changed',

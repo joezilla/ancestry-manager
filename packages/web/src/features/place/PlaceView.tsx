@@ -28,6 +28,7 @@ import { EntityBodyContent } from '../entity-body';
 import { usePlaceDetail } from './use-place-detail';
 import { useUpdatePlaceMetadata } from './use-update-place-metadata';
 import { PlaceNameHistoryEditor } from './PlaceNameHistoryEditor';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Story 5.1 — Place detail page.
@@ -162,6 +163,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdatePlaceMetadata();
+  const canWrite = useCan('write');
 
   async function handleSave(patch: PlaceMetadataPatch): Promise<void> {
     if (isLocalSaving) return;
@@ -179,7 +181,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
     }
   }
 
-  if (isEditing) {
+  if (isEditing && canWrite) {
     return (
       <Box>
         <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', mb: 2 }}>
@@ -216,14 +218,16 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
             onResolved={() => setPendingRequestId(null)}
           />
         )}
-        <Button
-          size="small"
-          startIcon={<Icon name="edit" style={{ fontSize: '1rem' }} />}
-          onClick={() => setIsEditing(true)}
-          aria-label="edit place metadata"
-        >
-          Edit
-        </Button>
+        {canWrite && (
+          <Button
+            size="small"
+            startIcon={<Icon name="edit" style={{ fontSize: '1rem' }} />}
+            onClick={() => setIsEditing(true)}
+            aria-label="edit place metadata"
+          >
+            Edit
+          </Button>
+        )}
       </Stack>
 
       <Box sx={{ mb: 3 }}>

@@ -2,7 +2,7 @@ import { Alert, Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Toolt
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Icon, Markdown, PersonPicker, PlaceEditor } from '../../ui';
+import { EntityLink, Icon, Markdown, PersonPicker, PlaceEditor } from '../../ui';
 import { approveStagedWrite, getStagedWrite, listStagedWrites, rejectStagedWrite } from '../../api/entities';
 import {
   listAlbums,
@@ -15,6 +15,7 @@ import {
 } from '../../api/photos';
 import { faceName } from './PhotoStage';
 import { Can } from '../../auth/Can';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Epic 24 — everything about one photo: when and where, who is in it, the
@@ -90,6 +91,7 @@ export function PhotoDetailsPanel({
   onShowBack: () => void;
 }) {
   const qc = useQueryClient();
+  const canWrite = useCan('write');
   const p = detail.photo;
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -130,14 +132,24 @@ export function PhotoDetailsPanel({
           {error}
         </Alert>
       )}
-      <Stack spacing={1.5} sx={{ pb: 2 }}>
-        <SavingField label="Title" value={p.title ?? ''} maxLength={200} onSave={(v) => save({ title: v.trim() || null })} testId="photo-title" />
-        <SavingField label="Date" placeholder="12 May 1921, abt. 1925, summer 1938" value={p.date ?? ''} maxLength={100} onSave={(v) => save({ date: v.trim() || null })} testId="photo-date" />
-        <PlaceEditor
-          place={p.place_ref || p.place_text ? { ...(p.place_ref ? { place_ref: p.place_ref } : {}), ...(p.place_text ? { place_text: p.place_text } : {}) } : null}
-          onChange={(next) => void save({ place_ref: next.place_ref ?? null, place_text: next.place_text ?? null })}
-        />
-      </Stack>
+      {canWrite ? (
+        <Stack spacing={1.5} sx={{ pb: 2 }}>
+          <SavingField label="Title" value={p.title ?? ''} maxLength={200} onSave={(v) => save({ title: v.trim() || null })} testId="photo-title" />
+          <SavingField label="Date" placeholder="12 May 1921, abt. 1925, summer 1938" value={p.date ?? ''} maxLength={100} onSave={(v) => save({ date: v.trim() || null })} testId="photo-date" />
+          <PlaceEditor
+            place={p.place_ref || p.place_text ? { ...(p.place_ref ? { place_ref: p.place_ref } : {}), ...(p.place_text ? { place_text: p.place_text } : {}) } : null}
+            onChange={(next) => void save({ place_ref: next.place_ref ?? null, place_text: next.place_text ?? null })}
+          />
+        </Stack>
+      ) : (
+        <Stack spacing={0.5} sx={{ pb: 2 }} data-testid="photo-facts-readonly">
+          <Typography variant="subtitle1">{p.title || 'Untitled photo'}</Typography>
+          {p.date && <Typography variant="body2">{p.date}</Typography>}
+          {(p.place_ref || p.place_text) && (
+            <Typography variant="body2">{p.place_ref ? <EntityLink id={p.place_ref} displayName={p.place_text ?? null} /> : p.place_text}</Typography>
+          )}
+        </Stack>
+      )}
 
       <Proposals photoId={p.id} onDone={refresh} />
 
@@ -192,25 +204,27 @@ export function PhotoDetailsPanel({
                   {faceName(f)}
                 </Typography>
               )}
-              <Tooltip title="Remove">
-                <IconButton size="small" aria-label={`Remove ${faceName(f)}`} onClick={() => void save({ people_remove: [f.id] })}>
-                  <Icon name="close" style={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
+              {canWrite && (
+                <Tooltip title="Remove">
+                  <IconButton size="small" aria-label={`Remove ${faceName(f)}`} onClick={() => void save({ people_remove: [f.id] })}>
+                    <Icon name="close" style={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
             </Box>
           ))}
         </Stack>
       </Section>
 
       <Section title="Shows" testId="photo-events">
-        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', mb: options.length ? 1.5 : 0 }}>
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', mb: canWrite && options.length ? 1.5 : 0 }}>
           {p.events.map((e) => (
             <Chip
               key={e.ref}
               size="small"
               label={e.person_name ? `${e.label} · ${e.person_name}` : e.label}
               {...(e.person_id ? { component: Link, to: `/people/${e.person_id}?tab=facts`, clickable: true } : {})}
-              onDelete={() => void save({ events: p.events.filter((x) => x.ref !== e.ref).map((x) => x.ref) })}
+              {...(canWrite ? { onDelete: () => void save({ events: p.events.filter((x) => x.ref !== e.ref).map((x) => x.ref) }) } : {})}
             />
           ))}
           {p.events.length === 0 && (
@@ -219,7 +233,7 @@ export function PhotoDetailsPanel({
             </Typography>
           )}
         </Stack>
-        {options.length > 0 && (
+        {canWrite && options.length > 0 && (
           <TextField
             select
             size="small"
@@ -278,43 +292,62 @@ export function PhotoDetailsPanel({
             }
           }}
         />
-        <Stack spacing={1.5}>
-          <TextField
-            size="small"
-            label="What it says"
-            placeholder="Transcribe the handwriting as written"
-            value={back.text}
-            onChange={(e) => setBack({ ...back, text: e.target.value })}
-            multiline
-            minRows={2}
-            slotProps={{ htmlInput: { 'data-testid': 'photo-back-text', maxLength: 10000 } }}
-          />
-          <Stack direction="row" spacing={1}>
-            <TextField size="small" label="Language" placeholder="de" value={back.language} onChange={(e) => setBack({ ...back, language: e.target.value })} sx={{ width: 110 }} />
-            <TextField size="small" label="Translation" value={back.translation} onChange={(e) => setBack({ ...back, translation: e.target.value })} multiline sx={{ flex: 1 }} />
+        {canWrite && (
+          <Stack spacing={1.5}>
+            <TextField
+              size="small"
+              label="What it says"
+              placeholder="Transcribe the handwriting as written"
+              value={back.text}
+              onChange={(e) => setBack({ ...back, text: e.target.value })}
+              multiline
+              minRows={2}
+              slotProps={{ htmlInput: { 'data-testid': 'photo-back-text', maxLength: 10000 } }}
+            />
+            <Stack direction="row" spacing={1}>
+              <TextField size="small" label="Language" placeholder="de" value={back.language} onChange={(e) => setBack({ ...back, language: e.target.value })} sx={{ width: 110 }} />
+              <TextField size="small" label="Translation" value={back.translation} onChange={(e) => setBack({ ...back, translation: e.target.value })} multiline sx={{ flex: 1 }} />
+            </Stack>
+            {backChanged && (
+              <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+                <Button size="small" onClick={() => setBack({ text: p.back_text?.text ?? '', language: p.back_text?.language ?? '', translation: p.back_text?.translation ?? '' })}>
+                  Undo
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  data-testid="photo-back-save"
+                  onClick={() =>
+                    void save({
+                      back_text: back.text.trim()
+                        ? { text: back.text, ...(back.language.trim() ? { language: back.language.trim() } : {}), ...(back.translation.trim() ? { translation: back.translation } : {}) }
+                        : null,
+                    })
+                  }
+                >
+                  Save
+                </Button>
+              </Box>
+            )}
           </Stack>
-          {backChanged && (
-            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
-              <Button size="small" onClick={() => setBack({ text: p.back_text?.text ?? '', language: p.back_text?.language ?? '', translation: p.back_text?.translation ?? '' })}>
-                Undo
-              </Button>
-              <Button
-                size="small"
-                variant="contained"
-                data-testid="photo-back-save"
-                onClick={() =>
-                  void save({
-                    back_text: back.text.trim()
-                      ? { text: back.text, ...(back.language.trim() ? { language: back.language.trim() } : {}), ...(back.translation.trim() ? { translation: back.translation } : {}) }
-                      : null,
-                  })
-                }
-              >
-                Save
-              </Button>
-            </Box>
-          )}
-        </Stack>
+        )}
+        {!canWrite && p.back_text?.text && (
+          <Stack spacing={0.5} data-testid="photo-back-readonly">
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+              {p.back_text.text}
+              {p.back_text.language && (
+                <Typography component="span" variant="caption" sx={{ color: 'var(--fg-3)', ml: 1 }}>
+                  {p.back_text.language}
+                </Typography>
+              )}
+            </Typography>
+            {p.back_text.translation && (
+              <Typography variant="body2" sx={{ color: 'var(--fg-2)', whiteSpace: 'pre-wrap' }}>
+                {p.back_text.translation}
+              </Typography>
+            )}
+          </Stack>
+        )}
       </Section>
 
       <Section
@@ -357,7 +390,7 @@ export function PhotoDetailsPanel({
             <Chip key={a.album_id} size="small" label={a.title} component={Link} to={`/albums/${a.album_id}`} clickable />
           ))}
         </Stack>
-        {(albums.data?.data.albums ?? []).some((a) => !inAlbums.has(a.album_id)) && (
+        {canWrite && (albums.data?.data.albums ?? []).some((a) => !inAlbums.has(a.album_id)) && (
           <TextField
             select
             size="small"
@@ -433,14 +466,16 @@ function Proposals({ photoId, onDone }: { photoId: string; onDone: () => Promise
                   {t}
                 </Typography>
               ))}
-              <Stack direction="row" spacing={1} sx={{ mt: 0.75 }}>
-                <Button size="small" variant="contained" disabled={busy} onClick={() => void decide(r.request_id, true)}>
-                  Accept
-                </Button>
-                <Button size="small" disabled={busy} onClick={() => void decide(r.request_id, false)}>
-                  Reject
-                </Button>
-              </Stack>
+              <Can cap="approve">
+                <Stack direction="row" spacing={1} sx={{ mt: 0.75 }}>
+                  <Button size="small" variant="contained" disabled={busy} onClick={() => void decide(r.request_id, true)}>
+                    Accept
+                  </Button>
+                  <Button size="small" disabled={busy} onClick={() => void decide(r.request_id, false)}>
+                    Reject
+                  </Button>
+                </Stack>
+              </Can>
             </Box>
           );
         })}

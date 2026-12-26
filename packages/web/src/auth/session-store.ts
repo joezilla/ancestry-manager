@@ -7,7 +7,27 @@ import { setAuthHooks } from '../api/auth-hooks';
  * `GET /api/auth/session` (404 → local mode, where nothing about the app
  * changes). The CSRF token lives here, in memory only.
  */
-export type Mode = 'unknown' | 'local' | 'auth';
+export type Mode = 'unknown' | 'local' | 'auth' | 'unreachable';
+
+/** Waits between session-probe attempts (review 4-1). Tests shorten them. */
+let probeDelaysMs = [500, 1500, 3000];
+export function setProbeDelaysForTests(ms: number[]): void {
+  probeDelaysMs = ms;
+}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Per-user client state (selections, toasts) registers a reset here, so the
+ * next user in the same tab starts clean (review patch 7).
+ */
+const userResets = new Set<() => void>();
+export function onUserReset(fn: () => void): () => void {
+  userResets.add(fn);
+  return () => userResets.delete(fn);
+}
+function resetUserState(): void {
+  for (const fn of userResets) fn();
+}
 
 export interface SessionState {
   mode: Mode;
@@ -32,14 +52,22 @@ export const useSession = create<SessionState>((set, get) => ({
   loggedOut: false,
   loggedOutByUser: false,
   async load() {
-    try {
-      get().apply(await fetchSession());
-    } catch {
-      // Server unreachable: behave as before (local), never block the app.
-      if (get().mode === 'unknown') set({ mode: 'local' });
+    // Review 4-1: local mode only on a 404 or a non-auth body (fetchSession);
+    // a network error or 5xx is retried, then shown as "can't reach the
+    // server" — never silently treated as local mode.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        get().apply(await fetchSession());
+        return;
+      } catch {
+        if (attempt >= probeDelaysMs.length) break;
+        await sleep(probeDelaysMs[attempt]!);
+      }
     }
+    if (get().mode === 'unknown' || get().mode === 'unreachable') set({ mode: 'unreachable' });
   },
   apply(info) {
+    if ((get().user?.id ?? null) !== (info.user?.id ?? null)) resetUserState();
     set({
       mode: info.mode,
       user: info.user,
@@ -49,9 +77,11 @@ export const useSession = create<SessionState>((set, get) => ({
     });
   },
   signedIn(user, csrfToken) {
+    if (get().user?.id !== user.id) resetUserState();
     set({ mode: 'auth', user, csrfToken, setupRequired: false, loggedOut: false, loggedOutByUser: false });
   },
   signedOut(byUser = false) {
+    resetUserState();
     set({ user: null, csrfToken: null, loggedOut: true, loggedOutByUser: byUser });
   },
 }));

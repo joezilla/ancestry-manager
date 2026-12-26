@@ -36,6 +36,7 @@ import { GalleryUploadModal } from './GalleryUploadModal';
 import { invalidatePersonQueries, PERSON_QUERY_KEYS } from './person-query-keys';
 import type { Conclusion, PersonFrontmatter } from './types';
 import { Can } from '../../auth/Can';
+import { useCan } from '../../auth/use-can';
 
 /**
  * Story 21.6 — the person's Gallery (Ancestry-style): their own media and
@@ -181,9 +182,11 @@ export function GalleryTab({ person, isLoading }: { person: PersonFrontmatter | 
               <Button size="small" component={RouterLink} to="/review-queue">
                 Review queue
               </Button>
-              <Button size="small" variant="contained" onClick={approveAll} disabled={approving}>
-                {approving ? 'Approving…' : 'Approve'}
-              </Button>
+              <Can cap="approve">
+                <Button size="small" variant="contained" onClick={approveAll} disabled={approving}>
+                  {approving ? 'Approving…' : 'Approve'}
+                </Button>
+              </Can>
             </Stack>
           }
         >
@@ -422,6 +425,7 @@ function ItemPanel({
   const [caption, setCaption] = useState(item.caption ?? '');
   const [factId, setFactId] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const canWrite = useCan('write');
   const linkable = facts.filter((c) => !(c.attachment_ids ?? []).includes(item.attachment_id));
   const details = [
     KIND_LABEL[(item.kind in KIND_LABEL ? item.kind : 'bin') as AttachmentKind],
@@ -465,7 +469,13 @@ function ItemPanel({
         </Box>
       )}
 
-      {item.on_person && (
+      {item.on_person && !canWrite && item.caption && (
+        <Typography variant="body2" data-testid="gallery-caption-readonly">
+          {item.caption}
+        </Typography>
+      )}
+
+      {item.on_person && canWrite && (
         <Stack spacing={1}>
           <TextField
             size="small"
@@ -491,7 +501,7 @@ function ItemPanel({
         </Stack>
       )}
 
-      {linkable.length > 0 && (
+      {canWrite && linkable.length > 0 && (
         <Stack spacing={1}>
           <TextField select size="small" label="Link to a fact" value={factId} onChange={(e) => setFactId(e.target.value)}>
             {linkable.map((c) => (
@@ -522,7 +532,7 @@ function ItemPanel({
         </Stack>
       )}
 
-      {item.on_person && item.kind === 'img' && !item.is_portrait && (item.storage === 'blob' || !item.local_path ? (
+      {item.on_person && canWrite && item.kind === 'img' && !item.is_portrait && (item.storage === 'blob' || !item.local_path ? (
         // Story 26.4b — a blob image becomes the profile photo by role (it has no
         // file under attachments/img/ for the filename-based portrait). The
         // server demotes any other portrait entry and clears an older filename
@@ -546,7 +556,7 @@ function ItemPanel({
         </Button>
       ))}
 
-      {item.on_person &&
+      {item.on_person && canWrite &&
         (confirmRemove ? (
           <Alert
             severity="warning"

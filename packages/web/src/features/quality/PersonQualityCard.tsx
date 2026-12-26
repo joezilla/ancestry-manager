@@ -8,6 +8,7 @@ import { createTodosFromIssues, type Area, type PersonIssue, type PersonTab, typ
 import { RAG_BG, RAG_COLOR, RAG_LABEL } from './RagDot';
 import { usePersonQuality } from './use-person-quality';
 import { lineageLabel } from './IssueTable';
+import { Can } from '../../auth/Can';
 
 /**
  * Epic 23 — "Record quality" on a person's Overview: the red/amber/green
@@ -134,9 +135,11 @@ export function PersonQualityCard({ personId, onJumpToTab }: { personId: string;
                         <Icon name="task_alt" style={{ fontSize: 16 }} /> To-do open
                       </Typography>
                     ) : (
-                      <Button size="small" onClick={() => void makeTodo(check)} disabled={busy !== null} sx={{ minWidth: 0 }}>
-                        Make to-do
-                      </Button>
+                      <Can cap="write">
+                        <Button size="small" onClick={() => void makeTodo(check)} disabled={busy !== null} sx={{ minWidth: 0 }}>
+                          Make to-do
+                        </Button>
+                      </Can>
                     )}
                   </Stack>
                 </Box>

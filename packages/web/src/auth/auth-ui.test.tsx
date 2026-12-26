@@ -14,7 +14,7 @@ import { rootlineTheme } from '../theme/rootlineTheme';
 import { apiGet, apiPost } from '../api/client';
 import { fetchSession, type SessionUser } from '../api/auth';
 import { setAuthHooks } from '../api/auth-hooks';
-import { installAuthHooks, initials, useSession } from './session-store';
+import { installAuthHooks, initials, setProbeDelaysForTests, useSession } from './session-store';
 import { safeNext } from './safe-next';
 import { canRole } from './use-can';
 import { UsersTable } from '../features/account/UsersPage';
@@ -48,6 +48,7 @@ beforeEach(() => {
   fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({})));
   vi.stubGlobal('fetch', fetchMock);
   installAuthHooks();
+  setProbeDelaysForTests([0, 0, 0]);
   useSession.setState({ mode: 'unknown', user: null, csrfToken: null, setupRequired: false, loggedOut: false, loggedOutByUser: false });
 });
 afterEach(() => {
@@ -90,16 +91,37 @@ describe('mode detection and helpers', () => {
     expect(await fetchSession()).toEqual({ mode: 'auth', setup_required: false, user: OWNER, csrf_token: 'c1' });
   });
 
-  it('an unreachable server means local (never blocks the app)', async () => {
-    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')));
+  it('a network error or 5xx is retried, then shown as unreachable — never treated as local; Retry recovers', async () => {
+    setProbeDelaysForTests([0, 0, 0]);
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
     await useSession.getState().load();
-    expect(useSession.getState().mode).toBe('local');
+    expect(fetchMock).toHaveBeenCalledTimes(4); // first try + 3 retries
+    expect(useSession.getState().mode).toBe('unreachable');
+    fetchMock.mockReset();
+    fetchMock.mockImplementationOnce(() => Promise.resolve(problem(500, 'internal', 'boom'))).mockImplementation(() => Promise.resolve(json({ mode: 'auth', setup_required: false, user: OWNER, csrf_token: 'c' })));
+    useSession.setState({ mode: 'unknown' });
+    await useSession.getState().load();
+    expect(useSession.getState().mode).toBe('auth'); // a 5xx is retried, not read as local
+  });
+
+  it('the gate shows a neutral loading state while the mode is unknown, and Retry when unreachable', async () => {
+    setProbeDelaysForTests([0, 0, 0]);
+    useSession.setState({ mode: 'unknown' });
+    renderRoutes('/people');
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(document.querySelector('header.sh-top')).toBeNull(); // no shell, no owner controls flash
+    act(() => useSession.setState({ mode: 'unreachable' }));
+    expect(await screen.findByRole('heading', { name: 'Can’t reach the server' })).toBeTruthy();
+    fetchMock.mockImplementation(() => Promise.resolve(json({})));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(useSession.getState().mode).toBe('local'));
   });
 
   it('safeNext accepts only app paths', () => {
     expect(safeNext('/people/P-1?x=1')).toBe('/people/P-1?x=1');
-    for (const bad of ['//evil.test', 'https://evil.test', '/\\evil', '/javascript:alert(1)', null, '', 'people', '/login', '/setup'])
-      expect(safeNext(bad as string | null)).toBe('/tree');
+    for (const bad of ['//evil.test', 'https://evil.test', '/\\evil', '/javascript:alert(1)', null, '', 'people', '/login', '/setup', '/\t/evil.test', '/\n/evil.test', '/%0a', '/login?x=1'])
+      expect(safeNext(bad as string | null)).toBe(bad === '/%0a' ? '/%0a' : '/tree');
+    expect(safeNext('/people/P-1?tab=facts#notes')).toBe('/people/P-1?tab=facts#notes');
   });
 
   it('initials and role capabilities', () => {
@@ -192,11 +214,12 @@ describe('screens and gate', () => {
     fireEvent.change(screen.getByLabelText(/Username/), { target: { value: 'olive' } });
     fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'whatever whatever' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('try again in 600 s');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 600 s.'); // from Retry-After
     fetchMock.mockImplementationOnce(() => Promise.resolve(json({ user: { ...VIEWER, must_change_password: true }, csrf_token: 'c', must_change_password: true })));
     fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'temporary pass 12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/account/password'));
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/tree')}`);
     expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeTruthy();
   });
 
@@ -241,7 +264,8 @@ describe('account menu and role-filtered pages', () => {
 
   it('viewer: no inbox, export, maintenance, settings or users; no upload chip or inbox button', async () => {
     const items = (await openMenu(VIEWER)).join('|');
-    for (const t of ['Inbox', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).not.toContain(t);
+    for (const t of ['Inbox', 'Export GEDCOM', 'Storage maintenance', 'Users and activity']) expect(items).not.toContain(t);
+    expect(items).toContain('Settings'); // review 2-1: Settings is for everyone (its MCP panel is owner-only)
     expect(items).toContain('Review queue');
     expect(items).toContain('Personal tokens');
     expect(screen.queryByRole('button', { name: 'Inbox' })).toBeNull();
@@ -275,15 +299,24 @@ describe('account menu and role-filtered pages', () => {
 describe('users and tokens screens', () => {
   it('add user shows the temporary password once; last-owner refusal is explained', async () => {
     setSession({ user: OWNER, csrfToken: 'c' });
-    const users = [{ id: 'U-OWNER', username: 'olive', display_name: 'Olive Owner', email: null, commit_email: 'o@x', role: 'owner', status: 'active', must_change_password: false, locked: false, last_login_at: null, created_at: '', updated_at: '' }];
+    const base = { email: null, commit_email: 'o@x', role: 'owner', status: 'active', must_change_password: false, locked: false, last_login_at: null, created_at: '', updated_at: '' };
+    const users = [
+      { ...base, id: 'U-OWNER', username: 'olive', display_name: 'Olive Owner' },
+      { ...base, id: 'U-OTHER', username: 'otto', display_name: 'Otto Other' },
+    ];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url === '/api/users' && (!init?.method || init.method === 'GET')) return Promise.resolve(json({ users }));
       if (url === '/api/users' && init?.method === 'POST') return Promise.resolve(json({ user: { ...users[0], id: 'U-NEW', username: 'newbie', display_name: 'New Bie', role: 'viewer' }, temporary_password: 'TempPass23456789' }, 201));
-      if (url.startsWith('/api/users/U-OWNER') && init?.method === 'PATCH') return Promise.resolve(problem(409, 'last-owner', 'there must always be at least one active owner'));
+      if (url.startsWith('/api/users/U-OTHER') && init?.method === 'PATCH') return Promise.resolve(problem(409, 'last-owner', 'there must always be at least one active owner'));
       return Promise.resolve(json({}));
     });
     render(<Wrap><UsersTable /></Wrap>);
     expect(await screen.findByText('Olive Owner')).toBeTruthy();
+    // Review 3-1: your own row offers only "Change password"; the other row has the actions.
+    const mine = screen.getByText('Olive Owner').closest('tr')!;
+    expect(within(mine).queryByRole('button', { name: 'Disable' })).toBeNull();
+    expect(within(mine).queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(within(mine).getByRole('link', { name: 'Change password' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
     const dlg = await screen.findByRole('dialog', { name: 'Add user' });
     fireEvent.change(within(dlg).getByLabelText(/Username/), { target: { value: 'newbie' } });
@@ -293,7 +326,8 @@ describe('users and tokens screens', () => {
     expect((within(secret).getByLabelText('Temporary password') as HTMLInputElement).value).toBe('TempPass23456789');
     fireEvent.click(within(secret).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByDisplayValue('TempPass23456789')).toBeNull());
-    fireEvent.click(await screen.findByRole('button', { name: 'Disable' })); // after the dialog's close transition
+    const other = screen.getByText('Otto Other').closest('tr')!;
+    fireEvent.click(await within(other).findByRole('button', { name: 'Disable' })); // after the dialog's close transition
     expect(await screen.findByRole('alert')).toHaveTextContent('There must always be at least one active owner.');
   });
 

@@ -637,3 +637,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 27-4-per-user-mcp-tokens (2026-12-25)
 
 - A long-running request (bulk approve of hundreds of items, a long MCP tool call) keeps the token scopes it started with if the token is revoked or its user demoted mid-request. The per-request snapshot is the documented model; re-checking between chunks is a later hardening.
+
+## Deferred from: code review of 27-7-auth-and-admin-ui.md (2026-12-25)
+
+- MCP settings panel snippet still builds http://127.0.0.1:<port>/mcp in auth mode; behind a proxy the public origin is wrong. Pre-existing; fix with the Epic 28 deployment (ANCESTRY_PUBLIC_ORIGIN).
+- Concurrent requests that each get 403 csrf each call refreshSession (separate load()); harmless, could share one in-flight reload.
+- withAuthHeaders spreads init.headers as a record; a Headers object or tuple array would be dropped. No caller passes one today.

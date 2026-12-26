@@ -2,6 +2,13 @@ import { useState } from 'react';
 import { Alert, AlertTitle, Collapse, IconButton, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { ApiError } from '../api';
+import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
+import { NoAccess } from '../auth/NoAccess';
+
+/** Story 27.7 — the server refused for the signed-in role. */
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ApiError && error.problem.type === AUTH_ERROR_TYPES.forbidden;
+}
 
 const DETAIL_MAX_LENGTH = 1000;
 
@@ -94,6 +101,8 @@ export function ProblemDetailsDisplay({ error, severity }: ProblemDetailsDisplay
   // callers can pass `query.error` (which is `null` while idle) without
   // wrapping in a conditional.
   if (error == null) return null;
+  // Story 27.7 (AC 8): a 403 forbidden is a role limit, not a fault.
+  if (isForbidden(error)) return <NoAccess />;
   const normalized = normalizeError(error);
   const resolvedSeverity = severity ?? severityForStatus(normalized.status);
   const detail = truncate(normalized.detail, DETAIL_MAX_LENGTH);

@@ -7,6 +7,7 @@ import { listCategories } from '../../api/categories';
 import { newRequestId } from '../../api/types';
 import { PendingReviewChip } from './PendingReviewChip';
 import { invalidatePersonQueries } from './person-query-keys';
+import { useCan } from '../../auth/use-can';
 
 /** Server limits (validateTagsArray): ≤200 tags, each 1–200 chars, no control chars. */
 const TAG_MAX_LENGTH = 200;
@@ -22,6 +23,7 @@ const hasControlChars = (s: string) => [...s].some((c) => c.charCodeAt(0) < 0x20
  */
 export function PersonTagsEditor({ personId, tags }: { personId: string; tags: readonly string[] }) {
   const queryClient = useQueryClient();
+  const canWrite = useCan('write');
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState<string[]>([]);
   const [input, setInput] = useState('');
@@ -86,6 +88,22 @@ export function PersonTagsEditor({ personId, tags }: { personId: string; tags: r
   };
 
   const label = tags.length === 0 ? 'Add tags' : `${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}`;
+
+  // Story 27.7 — viewers see the tags, not the editor.
+  if (!canWrite) {
+    if (tags.length === 0) return null;
+    return (
+      <Box
+        component="span"
+        data-testid="tag-count-pill"
+        title={tags.join(', ')}
+        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1.5, py: 0.5, borderRadius: 999, backgroundColor: 'var(--success-container)', color: 'var(--primary-30)', fontSize: 'var(--text-label)', fontFamily: 'var(--font-sans)' }}
+      >
+        <Icon name="label" />
+        {label}
+      </Box>
+    );
+  }
 
   return (
     <>

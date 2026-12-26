@@ -21,6 +21,8 @@ export interface BulkActionBarProps {
   readonly onReject: () => void;
   readonly onSpotCheck: () => void;
   readonly onClear: () => void;
+  /** Story 27.7 — false for roles without `approve`: Approve/Reject are hidden; Spot-check and Clear stay. */
+  readonly canDecide?: boolean;
 }
 
 const SPOT_CHECK_MIN_COUNT = 50;
@@ -29,6 +31,7 @@ export function BulkActionBar({
   onApprove,
   onReject,
   onSpotCheck,
+  canDecide = true,
   onClear,
 }: BulkActionBarProps) {
   const count = useReviewQueueSelectionStore((s) => s.selectedIds.size);
@@ -65,6 +68,8 @@ export function BulkActionBar({
           Clear
         </Button>
         <Box sx={{ flex: 1 }} />
+        {canDecide ? (
+        <>
         {atCap ? (
           <Tooltip title={capTooltip}>
             <span tabIndex={0}>
@@ -117,6 +122,8 @@ export function BulkActionBar({
             Reject all… ({count})
           </Button>
         )}
+        </>
+        ) : null}
         {count >= SPOT_CHECK_MIN_COUNT && (
           <Button
             variant="outlined"

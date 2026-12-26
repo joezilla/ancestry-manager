@@ -16,6 +16,7 @@ import { createNote } from '../../api/entities';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import { newRequestId } from '../../api/types';
 import type { PersonFrontmatter } from './types';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 12.3 — NotesTab.
@@ -121,14 +122,16 @@ export function NotesTab({ person, body, isLoading }: NotesTabProps) {
       <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: 2 }}>
         <SectionHeading flush>Notes</SectionHeading>
         {!adding && (
-          <Button
-            variant="outlined"
-            startIcon={<Icon name="add" />}
-            onClick={() => setAdding(true)}
-            data-testid="notes-tab-add-button"
-          >
-            Add note
-          </Button>
+          <Can cap="write">
+            <Button
+              variant="outlined"
+              startIcon={<Icon name="add" />}
+              onClick={() => setAdding(true)}
+              data-testid="notes-tab-add-button"
+            >
+              Add note
+            </Button>
+          </Can>
         )}
       </Box>
 

@@ -6,6 +6,7 @@ import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { slugifyDisplayName } from '../disambiguation/slug-shim';
 import { createTodosFromIssues, getQualityIssues, type IssueRow, type Lineage } from '../../api/quality';
 import { RagDot } from './RagDot';
+import { Can } from '../../auth/Can';
 
 /**
  * Epic 23 — the people one check affects, your line first. Each name opens
@@ -121,16 +122,18 @@ export function IssueTable({ check, homeId, onBack }: { check: string; homeId: s
             </Typography>
           )}
         </Stack>
-        <Button
-          variant="contained"
-          size="small"
-          disabled={selected.size === 0 || busy}
-          startIcon={<Icon name="add_task" />}
-          onClick={() => void makeTodos([...selected])}
-          data-testid="issue-make-todos"
-        >
-          {selected.size ? `Create ${selected.size} to-do${selected.size === 1 ? '' : 's'}` : 'Create to-dos'}
-        </Button>
+        <Can cap="write">
+          <Button
+            variant="contained"
+            size="small"
+            disabled={selected.size === 0 || busy}
+            startIcon={<Icon name="add_task" />}
+            onClick={() => void makeTodos([...selected])}
+            data-testid="issue-make-todos"
+          >
+            {selected.size ? `Create ${selected.size} to-do${selected.size === 1 ? '' : 's'}` : 'Create to-dos'}
+          </Button>
+        </Can>
       </Box>
 
       {notice && (
@@ -300,9 +303,11 @@ function IssueRowView({
             <Icon name="task_alt" style={{ fontSize: 16 }} /> To-do open
           </Typography>
         ) : (
-          <Button size="small" onClick={onMake} disabled={busy} sx={{ minWidth: 0, px: 1 }}>
-            Make to-do
-          </Button>
+          <Can cap="write">
+            <Button size="small" onClick={onMake} disabled={busy} sx={{ minWidth: 0, px: 1 }}>
+              Make to-do
+            </Button>
+          </Can>
         )}
       </Box>
     </Box>

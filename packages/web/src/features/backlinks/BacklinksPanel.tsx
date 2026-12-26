@@ -10,6 +10,7 @@ import type { Backlink } from './types';
 // (Person → backlinks, never backlinks → Person except for these two).
 import { PromoteToEvidenceDialog } from '../person/PromoteToEvidenceDialog';
 import { PendingReviewChip } from '../person/PendingReviewChip';
+import { Can } from '../../auth/Can';
 
 /** Tag matches shown before "Show all". */
 const TAGGED_PREVIEW = 6;
@@ -104,16 +105,18 @@ export function BacklinksPanel({
           <EntityLink id={bl.source_id} displayName={bl.display_name} />
         </Typography>
         {bl.link_kind === 'tag_match' && canPromote && isSourceRow && !stagedReq && (
-          <Tooltip title="Promote tag-match to an explicit Evidence claim">
-            <IconButton
-              size="small"
-              onClick={() => setOpenFor(bl)}
-              aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
-              sx={{ mt: '-4px' }}
-            >
-              <AddLinkIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          <Can cap="write">
+            <Tooltip title="Promote tag-match to an explicit Evidence claim">
+              <IconButton
+                size="small"
+                onClick={() => setOpenFor(bl)}
+                aria-label={`Promote tag-match to Evidence: ${bl.source_id}`}
+                sx={{ mt: '-4px' }}
+              >
+                <AddLinkIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Can>
         )}
         {/* Story 8.4 review patch P5: only on Person targets (matches canPromote). */}
         {bl.link_kind === 'tag_match' && stagedReq && targetId && targetType === 'person' && (

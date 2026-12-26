@@ -27,6 +27,7 @@ import { useUpdateArtifactMetadata } from './use-update-artifact-metadata';
 import { ArtifactMetadataEditor } from './ArtifactMetadataEditor';
 import { CustodyChainTimeline } from './CustodyChainTimeline';
 import { AcquisitionRecordsList } from './AcquisitionRecordsList';
+import { Can } from '../../auth/Can';
 
 /**
  * Story 4.1 — Artifact detail view.
@@ -142,14 +143,16 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
             onResolved={() => setPendingRequestId(null)}
           />
         )}
-        <Button
-          size="small"
-          startIcon={<EditIcon fontSize="small" />}
-          onClick={() => setIsEditing(true)}
-          aria-label="edit artifact metadata"
-        >
-          Edit metadata
-        </Button>
+        <Can cap="write">
+          <Button
+            size="small"
+            startIcon={<EditIcon fontSize="small" />}
+            onClick={() => setIsEditing(true)}
+            aria-label="edit artifact metadata"
+          >
+            Edit metadata
+          </Button>
+        </Can>
       </Stack>
       <Typography
         component="code"

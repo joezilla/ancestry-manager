@@ -132,7 +132,10 @@ async function handleResponse<T>(
       });
     }
     if (isProblemDetails(body)) {
-      throw new ApiError({ problem: body, request_id: echoed });
+      // Story 27.7 review: carry Retry-After (seconds) for throttling messages.
+      const ra = Number(response.headers.get('retry-after'));
+      const problem = response.status === 429 && Number.isFinite(ra) && ra > 0 ? { ...body, retry_after: ra } : body;
+      throw new ApiError({ problem, request_id: echoed });
     }
     throw new ApiError({
       problem: synthesizeProblem(
@@ -208,6 +211,8 @@ function withAuthHeaders(init: RequestInit): RequestInit {
   return out;
 }
 
+const AUTH_SELF_REPORTING = new Set(['/api/auth/login', '/api/auth/setup', '/api/auth/session']);
+
 function reportAuthError(err: unknown): void {
   if (!(err instanceof ApiError)) return;
   const t = err.problem.type;
@@ -229,8 +234,10 @@ async function executeFetch<T>(
       await authHooks().refreshSession();
       return executeFetch<T>(path, init, requestId, true);
     }
-    // The login/setup/session calls report their own outcome to the screen.
-    if (!path.startsWith('/api/auth/')) reportAuthError(err);
+    // Login, setup and the session probe report their own outcome to the
+    // screen; every other call (password change, logout_all, …) updates the
+    // session state, so an expired session leads to the login screen.
+    if (!AUTH_SELF_REPORTING.has(path)) reportAuthError(err);
     throw err;
   }
 }
