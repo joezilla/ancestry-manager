@@ -59,6 +59,13 @@ describe('app-written settings', () => {
     await expect(readAppSettings(dir)).rejects.toThrow(/push_interval_minutes/);
   });
 
+  it('refuses relative paths and serializes concurrent saves', async () => {
+    await expect(writeAppSettings(dir, { data_repo_root: 'data' })).rejects.toThrow(/absolute/);
+    await expect(writeAppSettings(dir, { blob_store: { driver: 'local', dir: 'blobs' } })).rejects.toThrow(/absolute/);
+    await Promise.all([writeAppSettings(dir, { git_identity_name: 'A' }), writeAppSettings(dir, { git_identity_email: 'a@example.invalid' }), writeAppSettings(dir, { push_interval_minutes: 5 })]);
+    expect(await readAppSettings(dir)).toEqual({ git_identity_name: 'A', git_identity_email: 'a@example.invalid', push_interval_minutes: 5 });
+  });
+
   it('warns about and ignores unknown keys', async () => {
     await writeFile(path.join(dir, 'server-settings.json'), '{"version":1,"surprise":true,"git_identity_name":"S"}', 'utf8');
     const warnings: string[] = [];
@@ -70,6 +77,6 @@ describe('app-written settings', () => {
     await chmod(dir, 0o500);
     const err = await writeAppSettings(dir, { git_identity_name: 'x' }).catch((e: unknown) => e as AppSettingsError);
     expect(err).toBeInstanceOf(AppSettingsError);
-    expect((err as AppSettingsError).code).toBe('read-only');
+    expect((err as AppSettingsError).code).toBe('config-read-only');
   });
 });

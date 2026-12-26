@@ -229,5 +229,5 @@ export async function openConfiguredBlobStore(args: {
  */
 export async function loadBlobStoreConfigFromSettings(env: Record<string, string | undefined> = process.env, fallbackDir: string = process.cwd()): Promise<BlobStoreConfig | null> {
   const snap = await loadSettingsSnapshot(env, fallbackDir);
-  return loadBlobStoreConfig(env, snap.tomlText, blobStoreAppLayer(snap));
+  return loadBlobStoreConfig(env, snap.tomlText, blobStoreAppLayer(snap, env));
 }

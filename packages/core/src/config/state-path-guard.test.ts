@@ -16,6 +16,9 @@ const ALLOW = new Set([
   'scripts/perf/baseline.ts',
 ]);
 
+// Files that may name the legacy constant: the resolver and the re-export kept for an older test.
+const LEGACY_NAME_ALLOW = new Set(['packages/core/src/config/paths.ts', 'packages/server/src/settings/mcp-http-settings.ts']);
+
 async function sources(dir: string, out: string[] = []): Promise<string[]> {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name === 'dist' || e.name.startsWith('.')) continue;
@@ -39,6 +42,8 @@ describe('state folder paths come from stateDir()', () => {
           const t = line.trim();
           if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
           if (line.includes('.ancestry-manager-state')) offenders.push(`${rel}:${i + 1}`);
+          // 28.2 review: the legacy name constant must not be used to build paths elsewhere either.
+          if (/\b(LEGACY_STATE_DIR_NAME|STATE_DIR_NAME)\b/.test(line) && !LEGACY_NAME_ALLOW.has(rel)) offenders.push(`${rel}:${i + 1} (legacy name)`);
         });
       }
     }

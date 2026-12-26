@@ -12,14 +12,14 @@ import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 import { resolveDataRepoRoot } from '../shared.js';
 
-const USAGE = 'usage: pnpm state:move --to <absolute dir> [--data-repo <path>]';
+const USAGE = 'usage: pnpm state:move --to <absolute dir> [--repo <path>]';
 
 export async function main(argv: readonly string[]): Promise<void> {
   try {
-    const { values } = parseFlags(argv, { values: ['to', 'data-repo'] });
+    const { values } = parseFlags(argv, { values: ['to', 'repo', 'data-repo'] });
     if (!values.to) throw new UsageError('--to is required');
-    const repoArg = values['data-repo'] ?? (await resolveDataRepoRoot([]));
-    if (!repoArg) throw new UsageError('the data repo is not configured; pass --data-repo <path>');
+    const repoArg = values.repo ?? values['data-repo'] ?? (await resolveDataRepoRoot([]));
+    if (!repoArg) throw new UsageError('the data repo is not configured; pass --repo <path>');
     const repo = path.resolve(expandHome(repoArg));
     const to = expandHome(values.to);
     let result;
@@ -30,7 +30,8 @@ export async function main(argv: readonly string[]): Promise<void> {
       throw err;
     }
     say(`copied ${result.databases} database(s) and ${result.files} other file(s) (${(result.bytes / 1e6).toFixed(1)} MB) to ${result.to}`, 'state');
-    say(`the old folder is kept at ${result.movedAside}; delete it once the app runs from the new place`, 'state');
+    if (result.movedAside) say(`the old folder is kept at ${result.movedAside}; delete it once the app runs from the new place`, 'state');
+    if (result.warning) say(result.warning, 'state');
     process.stdout.write(`export ANCESTRY_STATE_DIR=${JSON.stringify(result.to)}\n`);
   } catch (err) {
     fail(err, USAGE, 'state');

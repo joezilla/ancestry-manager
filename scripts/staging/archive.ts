@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { archiveDecidedStagingFiles, stateDir } from '@ancestry-manager/core';
+import { archiveDecidedStagingFiles, serverLockPath } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 
@@ -25,7 +25,7 @@ const USAGE = 'usage: staging:archive --repo <data repo> [--dry-run]';
 export async function runningServerPid(repo: string): Promise<number | null> {
   let raw: string;
   try {
-    raw = (await readFile(path.join(stateDir(repo), 'server.lock'), 'utf8')).trim();
+    raw = (await readFile(serverLockPath(repo), 'utf8')).trim();
   } catch {
     return null;
   }

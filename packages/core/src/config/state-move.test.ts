@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -62,5 +62,18 @@ describe('moveStateDir', () => {
     await expect(moveStateDir({ dataRepoRoot: repo, to, env: {} })).rejects.toBeInstanceOf(StateMoveError);
     await expect(moveStateDir({ dataRepoRoot: repo, to: 'rel', env: {} })).rejects.toThrow(/absolute/);
     await expect(moveStateDir({ dataRepoRoot: repo, to: path.join(repo, 'state'), env: {} })).rejects.toThrow(/would be committed/);
+  });
+
+  it('refuses a target inside the current folder (would copy into itself)', async () => {
+    await expect(moveStateDir({ dataRepoRoot: repo, to: path.join(legacy, 'new'), env: {} })).rejects.toThrow(/must not be inside/);
+  });
+
+  it('on a failed copy, removes what it created and leaves the old folder alone', async () => {
+    await symlink(path.join(base, 'nowhere'), path.join(legacy, 'zz-link'));
+    const to = path.join(base, 'state');
+    await expect(moveStateDir({ dataRepoRoot: repo, to, env: {} })).rejects.toThrow(/symbolic link/);
+    await expect(stat(to)).rejects.toThrow();
+    expect(await readdir(legacy)).toContain('auth.db');
+    await expect(stat(path.join(legacy, 'server.lock'))).rejects.toThrow(); // lock released
   });
 });

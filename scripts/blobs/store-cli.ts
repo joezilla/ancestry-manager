@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfigFromSettings, noUpstreamMessage, stateDir, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -33,7 +33,7 @@ export async function openStoreForRepo(repoFlag: string | undefined): Promise<{ 
   return { repo, configured };
 }
 
-const lockPath = (repo: string): string => path.join(stateDir(repo), 'server.lock');
+const lockPath = (repo: string): string => serverLockPath(repo);
 
 /** True when an app server holds the repo's PID lock (and that process is alive). */
 export async function serverRunning(repo: string): Promise<boolean> {

@@ -49,7 +49,8 @@ Anything else (a non-git folder with files, a git repo whose top level is elsewh
 | `/config/ssh/known_hosts` | Pinned host keys (§6) | 0644 | `server/git-sync/deploy-key.ts` | yes |
 | `/state/index.db` (+`-wal`, `-shm`) | Derived index | 0644 (today) | `core/index-db/database.ts` | optional (rebuildable) |
 | `/state/auth.db` (+WAL) | Users, sessions, tokens, audit | 0600 | `core/auth/store.ts` | **yes** |
-| `/state/server.lock` | One process per state folder | 0644 | `server/context.ts` | no |
+| `/data/.ancestry-manager-state/server.lock` | One process per **data repo**: always in the repo's own ignored folder, whatever `ANCESTRY_STATE_DIR` says, so a server and a CLI with different environments still see each other (28.2 review) | 0644 | `core/config/paths.ts` `serverLockPath` | no |
+| `/state/state-owner.json` | The data repo this state folder belongs to; another repo is refused (28.2 review) | 0644 | `core/config/paths.ts` | yes |
 | `/state/mcp-http.json` | 11.4 Settings-screen token | 0600 | `server/settings/mcp-http-settings.ts` | yes |
 | `/state/blob-outbox/` | **Uploads not yet in the remote store** | as today | `core/blobs` | **yes** |
 | `/state/blob-cache/` | Read-through cache | as today | `core/blobs` | no |
@@ -111,6 +112,10 @@ Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets
 | Perf mode | `ANCESTRY_PERF`, `ANCESTRY_PERF_*` | – | – | env only | off | no | L |
 | Time zone | `TZ` | – | – | env only | container default (Unraid passes it) | no | S |
 
+**Blob store as a unit (28.2 review).** The app-written blob store (`server-settings.json` `blob_store` + `secrets.json`) is used as a whole or not at all: once the environment or the toml sets **any** blob-store connection setting (driver, dir, endpoint, bucket, region, keys), the app's values are ignored and every blob field shows as locked. Saved credentials are never sent to an endpoint configured elsewhere.
+
+**Relative paths.** Paths in the app-written files must be absolute. A relative `data_repo_root` in the toml resolves against `ANCESTRY_CONFIG_DIR` when that is set, otherwise against the start folder (as before).
+
 **New env vars** in this epic: `ANCESTRY_SERVER_MODE`, `ANCESTRY_CONFIG_DIR`, `ANCESTRY_STATE_DIR`, `ANCESTRY_GIT_NAME`, `ANCESTRY_GIT_EMAIL`, `ANCESTRY_PUSH_INTERVAL_MINUTES`. **New file keys:** `push_interval_minutes`.
 
 **Locked fields.** `GET /api/server/setup` reports each wizard field as `{ source: 'env' | 'toml' | 'app' | 'default', locked: boolean, value? , set? }`:
@@ -140,13 +145,15 @@ Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets
 
 ## 5. Folder resolution (28.2)
 
-- **`configDir()`** = `ANCESTRY_CONFIG_DIR` (must be absolute) or `process.cwd()`. The three files are looked up in it. All `process.cwd()` reads of `.ancestry-manager.toml` (`server/context.ts`, `server/index.ts`, `scripts/shared.ts`) go through `readSettings()`.
+- **`configDir()`** = `ANCESTRY_CONFIG_DIR` (must be absolute) or `process.cwd()`. The three files are looked up in it. All reads of `.ancestry-manager.toml` go through `readConfigToml()` / `loadSettingsSnapshot()` (core `config/settings.ts`). A missing toml is fine; an unreadable one (e.g. EACCES on a mounted `/config`) stops the start.
 - **`stateDir(repoRoot)`** = `ANCESTRY_STATE_DIR` or `<repoRoot>/.ancestry-manager-state`. When the variable is set:
   - it must be absolute;
   - it must not equal the repo root or contain it;
   - if inside the repo, only under `<repo>/.ancestry-manager-state` (so it stays ignored);
   - it is created with `mkdir -p`, and the `.gitignore` is written as today.
-- **`pnpm state:move --to <abs dir> [--repo <path>]`:**
+- **The state folder records its owner** (`state-owner.json`) on first use, and refuses another data repo. Symlinks are resolved before the rules are checked.
+- **Backup import** verifies a restore with a scratch index in the restored repo's **own** state folder, never in `ANCESTRY_STATE_DIR` (which may be a live server's).
+- **`pnpm state:move --to <abs dir> [--repo <path>]`** (holds the repo's server lock for the whole move; refuses a target inside the current folder or containing it; on failure removes what it created):
   1. Refuse if `server.lock` is held, or if the target exists and isn't empty.
   2. Copy every file. For SQLite files use `VACUUM INTO`, or the backup API, so the WAL is folded in.
   3. Verify byte counts for plain files and `PRAGMA integrity_check` for databases.

@@ -1,6 +1,6 @@
 # Story 28.2: Config and state outside the checkout
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story (overnight run on the owner's instruction). Epic 28, after ADR-P5 (Accepted). Contract: docs/design/server-deployment-spec.md §2–§5. -->
 
@@ -86,6 +86,41 @@ so that a container can mount `/config`, `/state` and `/data` separately, the ch
 - `docs/design/server-deployment-spec.md` §2–§5; `architecture.md` ADR-P5
 - The code list: see the 28.1 story "Every user of the state folder", plus `core/src/attachments/content.ts:52–54`, `core/src/attachments/audit.ts:380`, `core/src/migrations/blob-migration.ts:70,151`, `server/src/attachments/render-pdf-thumbnail.ts:120`
 
+### Review Findings
+
+Code review 2026-12-25 (three layers: Blind Hunter, Edge Case Hunter, Acceptance Auditor). Recommendations were accepted on the owner's standing instruction for the overnight run.
+
+**Decisions (recommended option taken):**
+- [x] [Review][Decision] Where the single-writer lock lives. Chosen: always in the repo's own folder (`serverLockPath`), whatever `ANCESTRY_STATE_DIR` says. A server and a CLI with different environments must still see each other. The ADR's "server.lock in /state" is corrected in spec §2.
+- [x] [Review][Decision] A global `ANCESTRY_STATE_DIR` touching another repo. Chosen: the state folder records its owner (`state-owner.json`) on first use and refuses another repo.
+- [x] [Review][Decision] Mixing the app-written blob store with env or toml values. Chosen: the app layer is used as a unit, and is off as soon as env or toml sets any blob-store setting (all blob fields locked).
+- [x] [Review][Decision] A corrupt `server-settings.json` / `secrets.json` stops the start (kept: fail loudly rather than guess). An empty `ANCESTRY_DATA_REPO_ROOT` now counts as unset (intended, documented).
+
+**Patches applied:**
+- [x] [Review][Patch] `state:move` into a folder inside the current one recursed into itself. Refused now, both directions, compared by realpath [state-move.ts]
+- [x] [Review][Patch] `state:move` held no lock. It holds the repo's server lock for the whole move [state-move.ts]
+- [x] [Review][Patch] `state:move` left a half-filled target on failure. What it created is removed, and the lock is released [state-move.ts]
+- [x] [Review][Patch] `state:move` rename failure after a full copy (mount point). Reported as a warning with guidance; no raw error [state-move.ts, scripts/state/move.ts]
+- [x] [Review][Patch] SQLite files are found by header, not by the `.db` name. Files are copied into a 0600 file before getting their real mode [state-move.ts]
+- [x] [Review][Patch] `isInsideOrEqual` treated a child named `..state` as outside. Fixed with segment-wise matching [paths.ts]
+- [x] [Review][Patch] The path rules ignored symlinks and case. `realpathDeepSync`, plus case folding on macOS and Windows [paths.ts]
+- [x] [Review][Patch] `readConfigToml` swallowed EACCES/EISDIR, so `[auth]` failed open. Only ENOENT means "no toml" now [settings.ts]
+- [x] [Review][Patch] Relative paths: the app files require absolute paths; a relative toml `data_repo_root` resolves against `ANCESTRY_CONFIG_DIR` when set [app-settings.ts, settings.ts]
+- [x] [Review][Patch] Concurrent settings saves could drop a change. Writes are serialized per file [app-settings.ts]
+- [x] [Review][Patch] The perf sandbox now clears `ANCESTRY_CONFIG_DIR`, and `perf:prepare` builds the sandbox index in the sandbox's own folder [perf/baseline.ts, perf/prepare.ts]
+- [x] [Review][Patch] The push interval parser silently defaulted on bad values. Strict now: digits only, quoted or bare, with an optional comment; a present but bad value throws [settings.ts]
+- [x] [Review][Patch] `describeWizardFields` hid a broken `[blob_store]`. The blob fields are locked and carry `error` [settings.ts]
+- [x] [Review][Patch] `Resolved<T>` gained `locked`; whitespace-only env values count as unset [settings.ts]
+- [x] [Review][Patch] The read-only error code is `config-read-only` (spec §4); `state:move` takes `--repo` (`--data-repo` still accepted) [app-settings.ts, scripts/state/move.ts]
+- [x] [Review][Patch] The blob migration no longer creates the repo's state folder when the state lives elsewhere [blob-migration.ts]
+- [x] [Review][Patch] The grep guard also flags the `LEGACY_STATE_DIR_NAME` / `STATE_DIR_NAME` constants outside the allowlist [state-path-guard.test.ts]
+- [x] [Review][Patch] Tests added: blob cache/outbox and thumbnails under `ANCESTRY_STATE_DIR`; lock seen across environments; symlink refusal; owner stamp; nested and failed move; strict interval; unreadable toml; relative toml path; serialized saves [tests]
+
+**Deferred:**
+- [x] [Review][Defer] Rewrites drop unknown keys in the app files (a newer version's keys). An unknown `version` is refused anyway; revisit if the files gain a version 2.
+- [x] [Review][Defer] `state:move` doesn't preserve file ownership (run it as the user the server runs as; documented in 28.7's runbook).
+- [x] [Review][Defer] AC 4 named `resolveSetting()` / `resolveSettings()`; the API is the per-setting resolvers plus `describeWizardFields` (AC wording amended here).
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -154,3 +189,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-25: Story created (ready-for-dev).
 - 2026-12-25: Implemented; status review.
+- 2026-12-25: Code review: 4 decisions (recommended), 18 patches, 3 deferred; status done.

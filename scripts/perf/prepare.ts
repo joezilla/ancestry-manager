@@ -20,7 +20,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { IndexDatabase, indexDatabasePath, rebuild as rebuildStaging, rebuildIndex } from '@ancestry-manager/core';
+import { IndexDatabase, rebuild as rebuildStaging, rebuildIndex, repoStateDir } from '@ancestry-manager/core';
 import {
   SANDBOX_MARKER,
   SafetyError,
@@ -79,7 +79,8 @@ async function buildSandbox(from: string, to: string, skipAttachments: boolean):
   await appendFile(path.join(to, '.git', 'info', 'exclude'), `\n${SANDBOX_MARKER}\n.ancestry-manager-state/\n`);
 
   say('building the SQLite index (entities)…');
-  const index = await IndexDatabase.open(indexDatabasePath(to));
+  // Story 28.2 review: the sandbox's own state folder, never ANCESTRY_STATE_DIR (the live one).
+  const index = await IndexDatabase.open(path.join(repoStateDir(to), 'index.db'));
   let t = performance.now();
   const built = await rebuildIndex(index, to);
   const indexMs = performance.now() - t;

@@ -61,7 +61,7 @@ To move the state out of the data repo (for example before running the app in Do
 
 ```bash
 # Stop the server first.
-pnpm state:move --to /absolute/path/to/state        # prints: export ANCESTRY_STATE_DIR="…"
+pnpm state:move --to /absolute/path/to/state        # [--repo <path>]; prints: export ANCESTRY_STATE_DIR="…"
 export ANCESTRY_STATE_DIR=/absolute/path/to/state   # set it wherever you start the server
 ```
 

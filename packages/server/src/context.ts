@@ -17,6 +17,8 @@ import {
   resolveGitIdentity,
   blobStoreAppLayer,
   stateDir,
+  serverLockPath,
+  STATE_DIR_GITIGNORE,
   openConfiguredBlobStore,
   indexDatabasePath,
   type KindRule,
@@ -395,9 +397,14 @@ export async function buildServerContext(
  * Exported for direct testing.
  */
 export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
-  const lockDir = stateDir(dataRepoRoot);
+  // Story 28.2 review: one lock per repo, always in the repo's own (ignored) state
+  // folder, so a server and a CLI with different ANCESTRY_STATE_DIR still see each other.
+  const lockPath = serverLockPath(dataRepoRoot);
+  const lockDir = path.dirname(lockPath);
   await mkdir(lockDir, { recursive: true });
-  const lockPath = path.join(lockDir, 'server.lock');
+  await writeFile(path.join(lockDir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
   const myPid = process.pid;
 
   while (true) {

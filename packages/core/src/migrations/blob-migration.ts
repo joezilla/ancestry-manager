@@ -59,7 +59,7 @@ import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { mapLimit } from '../util/map-limit.js';
-import { LEGACY_STATE_DIR_NAME, stateDir } from '../config/paths.js';
+import { repoStateDir, stateDir } from '../config/paths.js';
 
 /** Kinds whose binaries go to the store and leave git (all but text). */
 export const BINARY_KINDS = ATTACHMENT_KINDS.filter((k) => k !== 'text');
@@ -150,7 +150,9 @@ async function trackedFiles(root: string, prefix: string): Promise<string[]> {
  */
 async function ensureStateDirIgnored(root: string): Promise<void> {
   // The repo's own ignored state folder (whether or not ANCESTRY_STATE_DIR moves the state elsewhere).
-  const dir = path.join(root, LEGACY_STATE_DIR_NAME);
+  // 28.2 review: with the state elsewhere and no folder here, there is nothing to ignore.
+  const dir = repoStateDir(root);
+  if (stateDir(root) !== dir && !(await stat(dir).then(() => true, () => false))) return;
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'EEXIST') throw err;

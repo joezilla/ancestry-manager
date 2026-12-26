@@ -39,7 +39,7 @@ export interface AppSecrets {
 export class AppSettingsError extends Error {
   constructor(
     message: string,
-    readonly code: 'invalid' | 'read-only' = 'invalid',
+    readonly code: 'invalid' | 'config-read-only' = 'invalid',
   ) {
     super(message);
     this.name = 'AppSettingsError';
@@ -89,6 +89,8 @@ function cleanSettings(raw: Record<string, unknown>, file: string, warn?: Settin
     if (!isStr(v)) bad(key);
     out[key] = v as string;
   }
+  // 28.2 review: paths the app writes are absolute (no dependence on the start folder).
+  if (out.data_repo_root !== undefined && !path.isAbsolute(out.data_repo_root)) throw new AppSettingsError(`${file}: "data_repo_root" must be an absolute path`);
   const interval = raw.push_interval_minutes;
   if (interval !== undefined && interval !== null) {
     if (typeof interval !== 'number' || !Number.isInteger(interval) || interval < 1 || interval > 1440) bad('push_interval_minutes');
@@ -107,6 +109,7 @@ function cleanSettings(raw: Record<string, unknown>, file: string, warn?: Settin
       if (!isStr(v)) bad(`blob_store.${key}`);
       clean[key] = v as string;
     }
+    if (clean.dir !== undefined && !path.isAbsolute(clean.dir)) throw new AppSettingsError(`${file}: "blob_store.dir" must be an absolute path`);
     out.blob_store = clean;
   }
   return out;
@@ -173,15 +176,28 @@ export async function writeFileAtomic0600(file: string, data: string): Promise<v
 function writeError(err: unknown, file: string): AppSettingsError {
   const code = (err as NodeJS.ErrnoException).code;
   if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM') {
-    return new AppSettingsError(`${path.basename(file)} cannot be written: the config folder is read-only`, 'read-only');
+    return new AppSettingsError(`${path.basename(file)} cannot be written: the config folder is read-only`, 'config-read-only');
   }
   return new AppSettingsError(`${path.basename(file)} could not be written (${code ?? 'error'})`);
 }
 
 type Patch<T> = { [K in keyof T]?: T[K] | null };
 
+/** 28.2 review: one write at a time per file, so two saves can't drop each other's changes. */
+const queues = new Map<string, Promise<unknown>>();
+function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = queues.get(key) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  queues.set(key, next.catch(() => undefined));
+  return next;
+}
+
 /** Merge `patch` into `server-settings.json` (shallow; `blob_store` is replaced whole; `null` removes a key). */
 export async function writeAppSettings(dir: string, patch: Patch<AppSettings>): Promise<AppSettings> {
+  return serialized(path.join(path.resolve(dir), APP_SETTINGS_FILE), () => writeAppSettingsNow(dir, patch));
+}
+
+async function writeAppSettingsNow(dir: string, patch: Patch<AppSettings>): Promise<AppSettings> {
   const current = await readAppSettings(dir);
   const next: Record<string, unknown> = { ...current };
   for (const [k, v] of Object.entries(patch)) {
@@ -195,6 +211,10 @@ export async function writeAppSettings(dir: string, patch: Patch<AppSettings>): 
 
 /** Merge `patch` into `secrets.json` (`null` removes a key). */
 export async function writeSecrets(dir: string, patch: Patch<AppSecrets>): Promise<void> {
+  return serialized(path.join(path.resolve(dir), SECRETS_FILE), () => writeSecretsNow(dir, patch));
+}
+
+async function writeSecretsNow(dir: string, patch: Patch<AppSecrets>): Promise<void> {
   const current = await readSecrets(dir);
   const next: Record<string, unknown> = { ...current };
   for (const [k, v] of Object.entries(patch)) {
