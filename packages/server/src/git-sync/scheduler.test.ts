@@ -84,9 +84,22 @@ describe('GitSyncScheduler', () => {
     s.stop();
   });
 
-  it('a commit triggers a debounced run; a saved conflict survives a restart', async () => {
-    const { onCommitted } = await import('@ancestry-manager/core');
-    expect(onCommitted).toBeTypeOf('function');
+  it('a commit triggers a debounced run; a pull notification does not', async () => {
+    const { notifyCommitted } = await import('@ancestry-manager/core');
+    const sync = vi.fn(async () => ok());
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.start();
+    const info = (operation: string) => ({ changes: [], stagedWrites: [], operation, requestId: 'r', provenance: { kind: 'human' } as never });
+    notifyCommitted(repo, info('git-sync'));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(sync).not.toHaveBeenCalled();
+    notifyCommitted(repo, info('approve'));
+    notifyCommitted(repo, info('approve'));
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    s.stop();
+  });
+
+  it('a saved conflict survives a restart', async () => {
     const sync = vi.fn(async () => ok({ outcome: 'conflict' }));
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.runNow();
@@ -103,9 +116,38 @@ describe('GitSyncScheduler', () => {
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never });
     await s.finalPush({ signal: new AbortController().signal, queueIdle: false });
     expect(sync).not.toHaveBeenCalled();
+    const aborted = new AbortController();
+    aborted.abort();
+    await s.finalPush({ signal: aborted.signal, queueIdle: true });
+    expect(sync).not.toHaveBeenCalled();
     await s.finalPush({ signal: new AbortController().signal, queueIdle: true });
     expect(sync).toHaveBeenCalledTimes(1);
-    expect(sync.mock.calls[0]?.[0]).toMatchObject({ networkTimeoutMs: 8000 });
+    expect(sync.mock.calls[0]?.[0]).toMatchObject({ networkTimeoutMs: 8000, pushOnly: true });
+    // After the final push no new run starts.
+    await s.runNow();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('final push: skipped in an error state', async () => {
+    const sync = vi.fn(async () => ok({ outcome: 'offline' }));
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never });
+    await s.runNow();
+    await s.finalPush({ signal: new AbortController().signal, queueIdle: true });
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('a conflict clears pending timers, so nothing retries until resume', async () => {
+    let outcome: SyncResult['outcome'] = 'up-to-date';
+    const sync = vi.fn(async () => ok({ outcome }));
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 0.001, sshCommand: async () => null, logger, sync: sync as never });
+    await s.start();
+    await s.runNow(); // ok → schedules a run in 60 ms
+    outcome = 'conflict';
+    await s.runNow(); // conflict → timers cleared
+    const calls = sync.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 150));
+    expect(sync.mock.calls.length).toBe(calls);
+    s.stop();
   });
 });
 

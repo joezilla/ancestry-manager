@@ -51,7 +51,8 @@ async function isEmptyDir(dir: string): Promise<boolean> {
   try {
     // The repo's own state folder (it may hold the server lock) doesn't count.
     const own = path.basename(repoStateDir(dir));
-    return (await readdir(dir)).filter((n) => n !== own).length === 0;
+    // A leftover `.clone-*` from an interrupted clone doesn't count either (it is removed on the next clone).
+    return (await readdir(dir)).filter((n) => n !== own && !n.startsWith('.clone-')).length === 0;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
     throw err;
@@ -99,17 +100,38 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
     const url = validateRemoteUrl(opts.remoteUrl);
     if (!(await isEmptyDir(dir))) throw new PrepareRepoError(`${dir} is not empty; choose "use the existing folder" or empty it first`);
     await mkdir(dir, { recursive: true });
-    // Clone into a temp folder next to it, then move the contents in: /data may be a mount point.
+    for (const n of await readdir(dir)) if (n.startsWith('.clone-')) await rm(path.join(dir, n), { recursive: true, force: true });
+    // 28.5 review: clone the main branch (the server syncs main); refuse a remote without one.
+    let heads = '';
+    try {
+      heads = await git(dir, [...ssh, 'ls-remote', '--heads', url], { timeoutMs: opts.networkTimeoutMs ?? 60_000 });
+    } catch (err) {
+      throw new PrepareRepoError(`the clone failed: ${classifyGitNetworkError(err).error}`);
+    }
+    const hasBranch = new RegExp(`\\trefs/heads/${branch}$`, 'm').test(heads);
+    if (heads.trim() !== '' && !hasBranch) throw new PrepareRepoError(`the remote has no "${branch}" branch; the server keeps "${branch}" in sync (rename the default branch on GitHub first)`);
+    // Clone into a temp folder inside it, then move the contents in: /data may be a mount point.
     const tmp = path.join(dir, `.clone-${randomBytes(4).toString('hex')}`);
     opts.onProgress?.({ step: 'clone', message: 'Cloning' });
     try {
-      await cloneWithProgress([...ssh, 'clone', '--progress', '--no-tags', url, tmp], dir, opts.networkTimeoutMs ?? 30 * 60_000, opts.onProgress);
+      await cloneWithProgress([...ssh, 'clone', '--progress', '--no-tags', ...(hasBranch ? ['--branch', branch] : []), url, tmp], dir, opts.networkTimeoutMs ?? 30 * 60_000, opts.onProgress);
     } catch (err) {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
       const c = classifyGitNetworkError(err);
       throw new PrepareRepoError(`the clone failed: ${c.error}`);
     }
-    for (const name of await readdir(tmp)) await (await import('node:fs/promises')).rename(path.join(tmp, name), path.join(dir, name));
+    const { rename } = await import('node:fs/promises');
+    const moved: string[] = [];
+    try {
+      for (const name of await readdir(tmp)) {
+        await rename(path.join(tmp, name), path.join(dir, name));
+        moved.push(name);
+      }
+    } catch (err) {
+      for (const name of moved) await rm(path.join(dir, name), { recursive: true, force: true }).catch(() => undefined);
+      await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+      throw new PrepareRepoError(`the clone could not be moved into place (${(err as NodeJS.ErrnoException).code ?? 'error'})`);
+    }
     await rm(tmp, { recursive: true, force: true });
     // An empty remote clones with no branch: start main with a first commit.
     const head = await git(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '');
@@ -127,6 +149,13 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
     const remotes = (await git(dir, ['remote'])).split('\n').map((s) => s.trim());
     const remoteUrl = remotes.includes('origin') ? (await git(dir, ['remote', 'get-url', 'origin'])).trim() : null;
     if (!remoteUrl) throw new PrepareRepoError(`${dir} has no "origin" remote; add one (git remote add origin git@github.com:owner/repo.git)`);
+    try {
+      validateRemoteUrl(remoteUrl);
+    } catch {
+      throw new PrepareRepoError('the checkout\'s "origin" is not an SSH address; set it with: git remote set-url origin git@github.com:owner/repo.git');
+    }
+    const onBranch = (await git(dir, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim();
+    if (onBranch !== `refs/heads/${branch}`) throw new PrepareRepoError(`the checkout is not on the "${branch}" branch; check it out first`);
     if (ssh.length > 0) await git(dir, ['config', 'core.sshCommand', opts.sshCommand as string]);
     const head = await git(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '');
     return { mode: 'existing', head: head.trim() || null, remoteUrl };

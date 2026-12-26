@@ -653,3 +653,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - No integration test of the `index.ts` start-up order (server mode before the context is built; shutdown hooks before the index closes). Add one when 28.6 restructures start-up.
 - Secrets inside free text (an S3 `err.message`, URLs with query tokens) can't be redacted by key path; none are known to be logged today.
+
+## Deferred from: code review of 28-5-data-repo-in-container-with-scheduled-push (2026-12-26)
+
+- `-c core.sshCommand` loses to `GIT_SSH_COMMAND` / `GIT_SSH` in the server's environment (not set in the image). Strip them for sync commands if needed.
+- The setup API lets the owner probe or clone local paths (`file://`, absolute). Owner-only; revisit with remote access (Epic 30).

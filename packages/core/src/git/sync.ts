@@ -9,6 +9,8 @@ import { rebuildIndex } from '../index-db/rebuild.js';
 import { deleteEntity, upsertEntity } from '../index-db/upsert.js';
 import { rebuild as rebuildStaging } from '../staging/rebuild.js';
 import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { notifyCommitted, type CommittedEntityChange } from '../transaction/commit-listeners.js';
+import type { Provenance } from '../types/frontmatter.js';
 import { git } from './exec.js';
 
 /**
@@ -47,6 +49,8 @@ export interface SyncOptions {
   branch?: string;
   networkTimeoutMs?: number;
   lockTimeoutMs?: number;
+  /** Shutdown: push what we have, no fetch or merge. */
+  pushOnly?: boolean;
 }
 
 const DEFAULT_IDENTITY = { name: 'Ancestry Server', email: 'server@localhost' };
@@ -94,15 +98,25 @@ async function changedPaths(repo: string, from: string | null, to: string): Prom
  * merge): entity files are upserted or deleted by the counting rule; a change
  * under `staging/` rebuilds the staging rows; very large changes rebuild all.
  */
-export async function refreshIndexForPaths(index: IndexDatabase, dataRepoRoot: string, relPaths: readonly string[]): Promise<{ upserted: number; deleted: number; full: boolean; staging: boolean }> {
+export interface IndexRefreshResult {
+  upserted: number;
+  deleted: number;
+  full: boolean;
+  staging: boolean;
+  /** Files that could not be read or parsed (skipped; repo-relative paths only). */
+  skipped: string[];
+  changes: CommittedEntityChange[];
+}
+
+export async function refreshIndexForPaths(index: IndexDatabase, dataRepoRoot: string, relPaths: readonly string[]): Promise<IndexRefreshResult> {
   if (relPaths.length > 2000) {
     await rebuildIndex(index, dataRepoRoot);
     await rebuildStaging(index, dataRepoRoot);
-    return { upserted: 0, deleted: 0, full: true, staging: true };
+    return { upserted: 0, deleted: 0, full: true, staging: true, skipped: [], changes: [] };
   }
-  let upserted = 0;
-  let deleted = 0;
   let staging = false;
+  const gone: Array<{ posix: string; id: string; type: CommittedEntityChange['type'] }> = [];
+  const present: Array<{ posix: string; id: string; type: CommittedEntityChange['type']; raw: string }> = [];
   for (const rel of relPaths) {
     const posix = rel.split(path.sep).join('/');
     if (posix.startsWith('staging/')) {
@@ -111,25 +125,43 @@ export async function refreshIndexForPaths(index: IndexDatabase, dataRepoRoot: s
     }
     const m = isEntityRelPath(posix);
     if (!m || m.misplaced) continue;
-    const abs = path.join(dataRepoRoot, posix);
-    let raw: string | null = null;
     try {
-      raw = await readFile(abs, 'utf8');
+      present.push({ posix, id: m.id, type: m.type, raw: await readFile(path.join(dataRepoRoot, posix), 'utf8') });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      gone.push({ posix, id: m.id, type: m.type });
     }
-    if (raw === null) {
-      deleteEntity(index, m.id);
-      deleted += 1;
-      continue;
+  }
+  // 28.5 review: deletions first, and only when the index points at THIS path; a moved
+  // file (old path gone, new path present) must never lose its entity.
+  const changes: CommittedEntityChange[] = [];
+  const skipped: string[] = [];
+  let deleted = 0;
+  let upserted = 0;
+  const pathOf = index.db.prepare('SELECT file_path FROM entities WHERE id = ?');
+  for (const g of gone) {
+    const row = pathOf.get(g.id) as { file_path: string } | undefined;
+    if (!row || row.file_path.split(path.sep).join('/') !== g.posix) continue;
+    deleteEntity(index, g.id);
+    deleted += 1;
+    changes.push({ type: g.type, id: g.id, op: 'delete' });
+  }
+  for (const f of present) {
+    try {
+      const file = parseFrontmatter(f.raw);
+      if (file.frontmatter.type !== f.type) {
+        skipped.push(f.posix);
+        continue;
+      }
+      upsertEntity(index, { type: f.type, filePath: f.posix, file });
+      upserted += 1;
+      changes.push({ type: f.type, id: f.id, op: 'upsert' });
+    } catch {
+      skipped.push(f.posix); // a broken file from GitHub: keep going, report it
     }
-    const file = parseFrontmatter(raw);
-    if (file.frontmatter.type !== m.type) continue;
-    upsertEntity(index, { type: m.type, filePath: posix, file });
-    upserted += 1;
   }
   if (staging) await rebuildStaging(index, dataRepoRoot);
-  return { upserted, deleted, full: false, staging };
+  return { upserted, deleted, full: false, staging, skipped, changes };
 }
 
 const INDEX_HEAD_FILE = 'index-head';
@@ -159,23 +191,20 @@ export async function writeIndexHead(dataRepoRoot: string, sha: string): Promise
  * (no record, empty index) is rebuilt in full; a recorded HEAD that differs
  * refreshes only the changed paths; no record with a filled index records HEAD.
  */
-export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string): Promise<{ action: 'none' | 'recorded' | 'rebuilt' | 'refreshed'; paths?: number }> {
+export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
   const head = await revParse(dataRepoRoot, 'HEAD');
   if (!head) return { action: 'none' };
   const recorded = await readIndexHead(dataRepoRoot);
   if (recorded === head) return { action: 'none' };
-  if (recorded === null) {
-    const count = (index.db.prepare('SELECT COUNT(*) AS n FROM entities').get() as { n: number }).n;
-    if (count === 0) {
-      await rebuildIndex(index, dataRepoRoot);
-      await rebuildStaging(index, dataRepoRoot);
-      await writeIndexHead(dataRepoRoot, head);
-      return { action: 'rebuilt' };
-    }
+  // 28.5 review: with no record (first server start, or an index kept elsewhere) or a recorded
+  // commit that no longer exists (history rewrite), only a full rebuild is safe.
+  const known = recorded === null ? null : await revParse(dataRepoRoot, recorded);
+  if (known === null) {
+    await rebuildIndex(index, dataRepoRoot);
+    await rebuildStaging(index, dataRepoRoot);
     await writeIndexHead(dataRepoRoot, head);
-    return { action: 'recorded' };
+    return { action: 'rebuilt' };
   }
-  const known = await revParse(dataRepoRoot, recorded);
   const paths = await changedPaths(dataRepoRoot, known, head);
   await refreshIndexForPaths(index, dataRepoRoot, paths);
   await writeIndexHead(dataRepoRoot, head);
@@ -197,66 +226,112 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
   const identity = opts.identity ?? DEFAULT_IDENTITY;
   const remoteRef = `refs/remotes/${remote}/${branch}`;
   const base: SyncResult = { outcome: 'up-to-date', ahead: 0, behind: 0, pulled: 0, pushed: false };
+  const notify = (changes: CommittedEntityChange[]): void => {
+    if (changes.length === 0) return;
+    // The UI (live events) and the quality caches listen to committed writes.
+    notifyCommitted(repo, { changes, stagedWrites: [], operation: SYNC_OPERATION, requestId: `sync-${Date.now()}`, provenance: { kind: 'human' } as Provenance });
+  };
 
   const run = async (attempt: number): Promise<SyncResult> => {
     if (!(await hasRemote(repo, remote))) return { ...base, outcome: 'no-remote' };
-    try {
-      await git(repo, [...ssh, 'fetch', '--quiet', '--no-tags', remote, `+refs/heads/${branch}:${remoteRef}`], net);
-    } catch (err) {
-      // An empty remote has no branch to fetch: that is fine, we push it.
-      if (!/couldn't find remote ref/i.test(err instanceof Error ? err.message : '')) return { ...base, ...classifyGitNetworkError(err) };
-      await git(repo, ['update-ref', '-d', remoteRef]).catch(() => '');
-    }
-    const head = await revParse(repo, 'HEAD');
-    if (!head) return { ...base, outcome: 'blocked', error: 'the server copy has no commits yet' };
-    const theirs = await revParse(repo, remoteRef);
-    let pulled = 0;
-    let outcome: SyncOutcome = 'up-to-date';
-    let { ahead, behind } = theirs ? await aheadBehind(repo, 'HEAD', remoteRef) : { ahead: Number.POSITIVE_INFINITY, behind: 0 };
-
-    if (behind > 0) {
-      if (!(await treeIsClean(repo))) return { ...base, ahead, behind, outcome: 'blocked', error: 'the server copy has uncommitted changes; the app recovers them on its next start' };
-      if (ahead === 0) {
-        await git(repo, ['merge', '--ff-only', '--quiet', remoteRef]);
-        outcome = 'pulled';
-      } else {
-        try {
-          await git(repo, ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`, 'merge', '--no-ff', '--no-edit', '-m', 'Merge GitHub changes into the server copy\n\nAncestry-Sync: merge', remoteRef]);
-        } catch {
-          await git(repo, ['merge', '--abort']).catch(() => '');
-          return { ...base, ahead, behind, outcome: 'conflict', error: 'GitHub has changes that conflict with this server copy; nothing was lost, pushing is paused' };
-        }
-        outcome = 'merged';
-      }
-      pulled = behind;
-      const newHead = (await revParse(repo, 'HEAD')) as string;
-      await refreshIndexForPaths(opts.index, repo, await changedPaths(repo, head, newHead));
-      await writeIndexHead(repo, newHead);
-      ({ ahead, behind } = await aheadBehind(repo, 'HEAD', remoteRef));
-    }
-
-    if (ahead > 0) {
+    const before = await revParse(repo, remoteRef);
+    // Network outside the write lock (28.5 review): writes never wait on a slow fetch.
+    if (!opts.pushOnly) {
       try {
-        await git(repo, [...ssh, 'push', '--quiet', remote, `HEAD:refs/heads/${branch}`], net);
+        await git(repo, [...ssh, 'fetch', '--quiet', '--no-tags', remote, `+refs/heads/${branch}:${remoteRef}`], net);
       } catch (err) {
-        const text = err instanceof Error ? err.message : '';
-        if (/\[rejected\]|non-fast-forward|fetch first/i.test(text) && attempt === 0) return run(1);
-        // Anything pulled or merged is already in place locally; the push is what failed.
-        return { ...base, ahead: Number.isFinite(ahead) ? ahead : 0, behind, pulled, ...classifyGitNetworkError(err) };
+        // An empty remote has no branch to fetch: that is fine, we push it.
+        if (!/couldn't find remote ref/i.test(err instanceof Error ? err.message : '')) return { ...base, ...classifyGitNetworkError(err) };
+        await git(repo, ['update-ref', '-d', remoteRef]).catch(() => '');
       }
-      await git(repo, ['update-ref', remoteRef, 'HEAD']).catch(() => '');
-      return { ...base, ahead: 0, behind: 0, pulled, pushed: true, outcome: outcome === 'up-to-date' ? 'pushed' : outcome };
     }
-    const head2 = await revParse(repo, 'HEAD');
-    if (head2) await writeIndexHead(repo, head2).catch(() => undefined);
-    return { ...base, ahead: 0, behind: 0, pulled, outcome };
+
+    let locked: SyncResult & { push?: boolean };
+    try {
+      locked = await withRepoWriteLock(
+        repo,
+        'git-sync',
+        async () => {
+          const onBranch = (await git(repo, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim();
+          if (onBranch !== `refs/heads/${branch}`) return { ...base, outcome: 'blocked' as const, error: `the server copy is not on the ${branch} branch; check it out again, then resume` };
+          const head = await revParse(repo, 'HEAD');
+          if (!head) return { ...base, outcome: 'blocked' as const, error: 'the server copy has no commits yet' };
+          // An earlier pull whose index refresh failed is finished first.
+          if ((await readIndexHead(repo)) !== head) await catchUpIndex(opts.index, repo);
+          const theirs = await revParse(repo, remoteRef);
+          // 28.5 review: a rewritten remote history must never be merged back in (that would undo the rewrite).
+          if (before && theirs && before !== theirs && !(await isAncestor(repo, before, theirs))) {
+            return { ...base, outcome: 'blocked' as const, error: "GitHub's history was rewritten; re-clone the server copy (see the runbook) instead of merging" };
+          }
+          let pulled = 0;
+          let outcome: SyncOutcome = 'up-to-date';
+          let { ahead, behind } = theirs ? await aheadBehind(repo, 'HEAD', remoteRef) : { ahead: Number.POSITIVE_INFINITY, behind: 0 };
+          if (behind > 0 && !opts.pushOnly) {
+            if (!(await treeIsClean(repo))) return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'the server copy has uncommitted changes to tracked files; commit or discard them in the data folder, then resume' };
+            if (ahead === 0) {
+              try {
+                await git(repo, ['merge', '--ff-only', '--quiet', remoteRef]);
+              } catch {
+                return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not fast-forward (untracked files in the way?); tidy the data folder, then resume' };
+              }
+              outcome = 'pulled';
+            } else {
+              try {
+                await git(repo, ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`, 'merge', '--no-ff', '--no-edit', '-m', 'Merge GitHub changes into the server copy\n\nAncestry-Sync: merge', remoteRef]);
+              } catch (err) {
+                const conflicted = (await git(repo, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).trim() !== '' || /CONFLICT/.test(err instanceof Error ? err.message : '');
+                await git(repo, ['merge', '--abort']).catch(() => '');
+                return conflicted
+                  ? { ...base, ahead, behind, outcome: 'conflict' as const, error: 'GitHub has changes that conflict with this server copy; nothing was lost, pushing is paused' }
+                  : { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not merge (untracked files in the way?); tidy the data folder, then resume' };
+              }
+              outcome = 'merged';
+            }
+            pulled = behind;
+            const newHead = (await revParse(repo, 'HEAD')) as string;
+            const refreshed = await refreshIndexForPaths(opts.index, repo, await changedPaths(repo, head, newHead));
+            await writeIndexHead(repo, newHead);
+            notify(refreshed.changes);
+            ({ ahead, behind } = await aheadBehind(repo, 'HEAD', remoteRef));
+          }
+          const now = await revParse(repo, 'HEAD');
+          if (now) await writeIndexHead(repo, now).catch(() => undefined);
+          return { ...base, ahead: Number.isFinite(ahead) ? ahead : 0, behind, pulled, outcome, push: ahead > 0 };
+        },
+        { timeoutMs: opts.lockTimeoutMs ?? 30_000 },
+      );
+    } catch (err) {
+      if (isRepoBusyError(err)) return { ...base, outcome: 'busy', error: 'the archive was busy; trying again later' };
+      throw err;
+    }
+    if (!locked.push) {
+      const { push: _p, ...res } = locked;
+      return res;
+    }
+    // Push outside the lock too; a rejection (the remote moved meanwhile) retries once from the fetch.
+    try {
+      await git(repo, [...ssh, 'push', '--quiet', remote, `HEAD:refs/heads/${branch}`], net);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : '';
+      if (/\[rejected\]|Updates were rejected|non-fast-forward|fetch first|incorrect old value|cannot lock ref/i.test(text) && attempt === 0 && !opts.pushOnly) return run(1);
+      return { ...base, ahead: locked.ahead, behind: locked.behind, pulled: locked.pulled, ...classifyGitNetworkError(err) };
+    }
+    await git(repo, ['update-ref', remoteRef, 'HEAD']).catch(() => '');
+    return { ...base, ahead: 0, behind: 0, pulled: locked.pulled, pushed: true, outcome: locked.outcome === 'up-to-date' ? 'pushed' : locked.outcome };
   };
 
+  return run(0);
+}
+
+/** The `operation` of the commit notification a pull sends (the scheduler ignores its own). */
+export const SYNC_OPERATION = 'git-sync';
+
+async function isAncestor(repo: string, a: string, b: string): Promise<boolean> {
   try {
-    return await withRepoWriteLock(repo, 'git-sync', () => run(0), { timeoutMs: opts.lockTimeoutMs ?? 30_000 });
-  } catch (err) {
-    if (isRepoBusyError(err)) return { ...base, outcome: 'busy', error: 'the archive was busy; trying again later' };
-    throw err;
+    await git(repo, ['merge-base', '--is-ancestor', a, b]);
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -1,6 +1,6 @@
 # Story 28.5: Data repo in the container, with scheduled push
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-26 by bmad-create-story (overnight run). Epic 28. Contract: server-deployment-spec §6, §7 (sync routes); ADR-P5 decision 7. -->
 
@@ -78,6 +78,43 @@ so that GitHub always has a recent copy, the Mac can follow it, and a conflict n
 - **Server identity** for merge commits: `ctx.identity` (resolved by 28.2); without one, `Ancestry Server <server@localhost>`.
 - **GitHub host keys:** from https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints (ed25519, ecdsa, rsa). Pin the full public key lines from `api.github.com/meta` `ssh_keys`, and check them against the published fingerprints.
 
+### Review Findings
+
+Code review 2026-12-26 (Blind Hunter; a combined Edge Case and Acceptance pass). Recommendations were accepted on the owner's standing instruction.
+
+**Patches applied:**
+- [x] [Review][Patch] Sync pushed whatever HEAD was to `main`, even from another branch or a detached HEAD. Now `blocked` unless HEAD is `refs/heads/main`; `existing` mode refuses a checkout not on main, or with an origin that isn't SSH [sync.ts, prepare.ts]
+- [x] [Review][Patch] A conflict or blocked stop wasn't enforced: pending interval and debounce timers still fired. Timers are now cleared, and the callbacks skip while stopped for the owner [scheduler.ts]
+- [x] [Review][Patch] A moved entity file (delete plus add in path order, e.g. a flat → bucketed move) could drop its entity from the index. Deletions now run first, and only when the index points at that path [sync.ts]
+- [x] [Review][Patch] A rewritten remote history (e.g. 26.7 T11) would have been merged back and re-pushed. Detected (the previous tracking commit isn't an ancestor of the new one); returns `blocked` with "re-clone" guidance [sync.ts]
+- [x] [Review][Patch] A failed index refresh after a pull was hidden for good. Each run first catches up if `index-head` ≠ HEAD; a broken pulled file is skipped (listed) instead of failing the refresh; `index-head` is written on every success path, including push-only [sync.ts]
+- [x] [Review][Patch] `catchUpIndex` with no record, or with a recorded commit that no longer exists, now does a full rebuild instead of trusting the index [sync.ts]
+- [x] [Review][Patch] The write lock was held across network I/O. Fetch and push now run outside the lock; only classify, merge and index refresh are under it [sync.ts]
+- [x] [Review][Patch] A failed fast-forward, and non-conflict merge failures (untracked files in the way), are now `blocked` with a plain message instead of `offline` or "conflict". The scheduler no longer logs git's raw stderr [sync.ts, scheduler.ts]
+- [x] [Review][Patch] A pull now notifies committed-write listeners (live events to the UI, quality caches) with the changed entities. The scheduler ignores its own `git-sync` notification [sync.ts, scheduler.ts]
+- [x] [Review][Patch] Final push is now push-only (no fetch or merge), raced against the shutdown signal, tracked as the running run, and no new run starts afterwards [scheduler.ts]
+- [x] [Review][Patch] Host-key pinning: `-F /dev/null` and `GlobalKnownHostsFile=/dev/null`, so no user or system ssh config or host keys apply [deploy-key.ts]
+- [x] [Review][Patch] Keygen writes to a temp name and renames, so a failed rotate never leaves the server keyless and ssh-keygen never stops at "Overwrite (y/n)?" [deploy-key.ts]
+- [x] [Review][Patch] Clone uses `--branch main` and refuses a remote without `main`. A failed move into `/data` is cleaned up, and stale `.clone-*` folders are ignored and removed [prepare.ts]
+- [x] [Review][Patch] Scheduler:
+  - a commit during a run triggers another run afterwards;
+  - `busy` doesn't inflate the backoff;
+  - `no-remote` checks again at the next interval instead of stopping [scheduler.ts]
+- [x] [Review][Patch] Push rejected because the remote moved: the local-remote rejection text ("incorrect old value", "cannot lock ref") is recognised too [sync.ts]
+- [x] [Review][Patch] Tests that didn't test their claim now do:
+  - the retry runs through a real rejected push (a `pre-push` hook makes the Mac push first);
+  - debounce fires `notifyCommitted`, and a `git-sync` notification is ignored;
+  - final push skips on an aborted signal and in an error state, then refuses new runs;
+  - a conflict clears timers.
+  - New tests: moved file, rewritten remote, wrong branch, pull notification [tests]
+
+**Deferred:**
+- [x] [Review][Defer] `-c core.sshCommand` loses to `GIT_SSH_COMMAND` / `GIT_SSH` if set in the server's environment (not set in the image). Strip them for sync commands if that ever matters.
+- [x] [Review][Defer] The owner can probe or clone any local path (`file://`, absolute paths) through the setup API. Owner-only and useful for tests; revisit with remote access (Epic 30).
+
+**Dismissed:**
+- [x] [Review][Dismiss] `blocked` persisting across restarts: intended. The owner resolves it, then resumes; the message now says what to do.
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -132,3 +169,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-26: Story created (ready-for-dev).
 - 2026-12-26: Implemented; status review.
+- 2026-12-26: Code review: 16 patches, 2 deferred, 1 dismissed; status done.

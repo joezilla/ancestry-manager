@@ -107,13 +107,58 @@ describe('syncWithRemote', () => {
 
   it('retries once when the push is rejected because the remote moved meanwhile', async () => {
     await commitNote(server, 'PL-01HHHHHHHHHHHHHHHHHHHHHHHH', 'server');
-    // Simulate a race: the remote moves after our fetch. Easiest: push from the mac, then make the
-    // server's remote-tracking ref stale so the first push is rejected.
-    await commitNote(mac, 'PL-01JJJJJJJJJJJJJJJJJJJJJJJJ', 'mac');
-    await git(mac, ['push', '-q', 'origin', 'main']);
+    // A pre-push hook makes the Mac push first, once: the server's first push is then rejected.
+    const marker = path.join(base, 'raced');
+    const hook = path.join(server, '.git', 'hooks', 'pre-push');
+    await writeFile(hook, `#!/bin/sh\nif [ ! -f "${marker}" ]; then\n  touch "${marker}"\n  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_QUARANTINE_PATH\n  cd "${mac}" && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m race && git push -q origin main\nfi\nexit 0\n`, { mode: 0o755 });
     const r = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
-    expect(['merged']).toContain(r.outcome);
-    expect(r.pushed).toBe(true);
+    expect(r).toMatchObject({ outcome: 'merged', pushed: true });
+    expect(await git(remote, ['log', '--format=%s', 'main'])).toContain('race');
+  });
+
+  it('a moved entity file keeps its entity (deletes run first, by path)', async () => {
+    const id = 'PL-01NNNNNNNNNNNNNNNNNNNNNNNN';
+    await commitNote(mac, id, 'flat');
+    await git(mac, ['push', '-q', 'origin', 'main']);
+    await syncWithRemote({ dataRepoRoot: server, index });
+    await mkdir(path.join(mac, 'places', 'N'), { recursive: true });
+    await git(mac, ['mv', `places/${id}.md`, `places/N/${id}.md`]);
+    await git(mac, [...C, 'commit', '-q', '-m', 'bucket']);
+    await git(mac, ['push', '-q', 'origin', 'main']);
+    await syncWithRemote({ dataRepoRoot: server, index });
+    expect(index.db.prepare('SELECT file_path FROM entities WHERE id = ?').get(id)).toEqual({ file_path: `places/N/${id}.md` });
+  });
+
+  it('a rewritten remote history is never merged back in', async () => {
+    await commitNote(mac, 'PL-01PPPPPPPPPPPPPPPPPPPPPPPP', 'kept');
+    await git(mac, ['push', '-q', 'origin', 'main']);
+    await syncWithRemote({ dataRepoRoot: server, index });
+    // Rewrite: a brand new root commit force-pushed to main.
+    await git(mac, ['checkout', '-q', '--orphan', 'fresh']);
+    await git(mac, [...C, 'commit', '-q', '--allow-empty', '-m', 'rewritten']);
+    await git(mac, ['push', '-q', '-f', 'origin', 'fresh:main']);
+    const r = await syncWithRemote({ dataRepoRoot: server, index });
+    expect(r.outcome).toBe('blocked');
+    expect(r.error).toMatch(/rewritten/);
+    expect(await git(remote, ['log', '--format=%s', 'main'])).toBe('rewritten');
+  });
+
+  it('refuses to sync a checkout that is not on main', async () => {
+    await git(server, ['checkout', '-q', '-b', 'feature']);
+    const r = await syncWithRemote({ dataRepoRoot: server, index });
+    expect(r.outcome).toBe('blocked');
+    expect(r.error).toMatch(/not on the main branch/);
+  });
+
+  it('a pull notifies committed-write listeners (UI, caches) with the changed entities', async () => {
+    const { onCommitted } = await import('../transaction/commit-listeners.js');
+    const seen: string[] = [];
+    const off = onCommitted(server, (info) => seen.push(`${info.operation}:${info.changes.map((c) => c.id).join(',')}`));
+    await commitNote(mac, 'PL-01QQQQQQQQQQQQQQQQQQQQQQQQ', 'q');
+    await git(mac, ['push', '-q', 'origin', 'main']);
+    await syncWithRemote({ dataRepoRoot: server, index });
+    off();
+    expect(seen).toEqual(['git-sync:PL-01QQQQQQQQQQQQQQQQQQQQQQQQ']);
   });
 
   it('no origin remote → no-remote; unreachable remote → offline', async () => {

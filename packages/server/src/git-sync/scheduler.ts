@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { onCommitted, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
+import { SYNC_OPERATION, onCommitted, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
 
 /**
  * Story 28.5 — the server's push scheduler (ADR-P5 decision 7,
@@ -31,7 +31,8 @@ export interface SchedulerDeps {
   dataRepoRoot: string;
   index: IndexDatabase;
   intervalMinutes: number;
-  identity?: { name: string; email: string } | undefined;
+  /** The server's commit identity, read at each run (Settings → Server can change it). */
+  identity?: { name: string; email: string } | undefined | (() => { name: string; email: string } | undefined);
   /** Resolves the current `core.sshCommand` (the key may be created later). */
   sshCommand: () => Promise<string | null>;
   logger: { info(o: Record<string, unknown>, m?: string): void; warn(o: Record<string, unknown>, m?: string): void };
@@ -53,6 +54,8 @@ export class GitSyncScheduler {
   private authWarned = false;
   private stopped = true;
   private unsubscribe: (() => void) | null = null;
+  /** A commit landed during a run: run again when it ends (28.5 review). */
+  private dirty = false;
   private readonly now: () => Date;
   private readonly debounceMs: number;
 
@@ -63,6 +66,12 @@ export class GitSyncScheduler {
 
   private get file(): string {
     return path.join(stateDir(this.deps.dataRepoRoot), 'git-sync.json');
+  }
+
+  /** Settings → Server changed the interval: use it from the next run. */
+  setIntervalMinutes(minutes: number): void {
+    (this.deps as { intervalMinutes: number }).intervalMinutes = minutes;
+    if (this.status.state === 'ok' || this.status.state === 'idle') this.schedule(minutes * 60_000);
   }
 
   getStatus(): SyncStatus {
@@ -82,7 +91,9 @@ export class GitSyncScheduler {
       // no saved status yet
     }
     this.stopped = false;
-    this.unsubscribe = onCommitted(this.deps.dataRepoRoot, () => this.onCommit());
+    this.unsubscribe = onCommitted(this.deps.dataRepoRoot, (info) => {
+      if (info.operation !== SYNC_OPERATION) this.onCommit(); // a pull's own notification never schedules a sync
+    });
     if (this.status.state === 'conflict' || this.status.state === 'blocked') return; // waits for resume()
     this.schedule(5_000); // soon after start: catch up with GitHub
   }
@@ -97,12 +108,27 @@ export class GitSyncScheduler {
     this.unsubscribe = null;
   }
 
+  private stoppedForOwner(): boolean {
+    return this.status.state === 'conflict' || this.status.state === 'blocked';
+  }
+
+  private clearTimers(): void {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.debounce) clearTimeout(this.debounce);
+    this.timer = null;
+    this.debounce = null;
+  }
+
   private onCommit(): void {
-    if (this.stopped || this.status.state === 'conflict' || this.status.state === 'blocked') return;
+    if (this.stopped || this.stoppedForOwner()) return;
+    if (this.running) {
+      this.dirty = true;
+      return;
+    }
     if (this.debounce) clearTimeout(this.debounce);
     this.debounce = setTimeout(() => {
       this.debounce = null;
-      void this.runNow().catch(() => undefined);
+      if (!this.stoppedForOwner()) void this.runNow().catch(() => undefined);
     }, this.debounceMs);
     this.debounce.unref();
   }
@@ -113,7 +139,7 @@ export class GitSyncScheduler {
     this.status.next_run_at = new Date(this.now().getTime() + ms).toISOString();
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.runNow().catch(() => undefined);
+      if (!this.stoppedForOwner()) void this.runNow().catch(() => undefined);
     }, ms);
     this.timer.unref();
   }
@@ -121,11 +147,18 @@ export class GitSyncScheduler {
   /** Run once now (or join the run in progress). */
   runNow(): Promise<SyncStatus> {
     if (this.running) return this.running;
+    if (this.shuttingDown) return Promise.resolve(this.getStatus()); // no new runs once the final push started
     this.running = this.runOnce().finally(() => {
       this.running = null;
+      if (this.dirty && !this.stopped && !this.stoppedForOwner()) {
+        this.dirty = false;
+        this.onCommit();
+      }
     });
     return this.running;
   }
+
+  private shuttingDown = false;
 
   /** After the owner resolved a conflict (or a blocked tree): clear it and run. */
   async resume(): Promise<SyncStatus> {
@@ -144,13 +177,23 @@ export class GitSyncScheduler {
    * skipped when the queue didn't drain, when offline, or in conflict.
    */
   async finalPush(ctx: { signal: AbortSignal; queueIdle: boolean }): Promise<void> {
+    this.shuttingDown = true;
     this.stop();
     if (!ctx.queueIdle || ctx.signal.aborted) return;
     if (['offline', 'auth-failed', 'conflict', 'blocked', 'no-remote'].includes(this.status.state)) return;
-    await (this.running ?? this.runOnce({ networkTimeoutMs: 8_000, lockTimeoutMs: 1_000 }));
+    // Push only (no fetch, no merge), bounded; give up when the shutdown budget runs out (28.5 review).
+    const aborted = new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }));
+    const work = (async () => {
+      if (this.running) await this.running;
+      this.running = this.runOnce({ networkTimeoutMs: 8_000, lockTimeoutMs: 1_000, pushOnly: true }).finally(() => {
+        this.running = null;
+      });
+      await this.running;
+    })();
+    await Promise.race([work, aborted]);
   }
 
-  private async runOnce(overrides: { networkTimeoutMs?: number; lockTimeoutMs?: number } = {}): Promise<SyncStatus> {
+  private async runOnce(overrides: { networkTimeoutMs?: number; lockTimeoutMs?: number; pushOnly?: boolean } = {}): Promise<SyncStatus> {
     const prevState = this.status.state;
     this.status.state = 'running';
     this.status.last_attempt_at = this.now().toISOString();
@@ -159,13 +202,14 @@ export class GitSyncScheduler {
       result = await (this.deps.sync ?? syncWithRemote)({
         dataRepoRoot: this.deps.dataRepoRoot,
         index: this.deps.index,
-        identity: this.deps.identity,
+        identity: typeof this.deps.identity === 'function' ? this.deps.identity() : this.deps.identity,
         sshCommand: await this.deps.sshCommand(),
         ...overrides,
       });
     } catch (err) {
       result = { outcome: 'offline', ahead: 0, behind: 0, pulled: 0, pushed: false, error: 'the sync failed unexpectedly; see the server log' };
-      this.deps.logger.warn({ err: (err as Error).message }, 'git sync: unexpected error');
+      // Never log git's raw stderr (it can hold remote URLs); the name is enough to look further.
+      this.deps.logger.warn({ err: (err as Error).name }, 'git sync: unexpected error');
     }
     this.status.last_outcome = result.outcome;
     this.status.ahead = result.ahead;
@@ -191,11 +235,13 @@ export class GitSyncScheduler {
           this.deps.audit?.(`git.sync.${result.outcome}`, { ahead: result.ahead, behind: result.behind });
           this.deps.logger.warn({ outcome: result.outcome }, 'git sync stopped: waiting for the owner (Settings → Server → Resume)');
         }
+        this.clearTimers();
         this.status.next_run_at = null;
         break;
       case 'no-remote':
+        // Check again at the next interval: a remote may be added (Settings → Server or by hand).
         this.status.state = 'no-remote';
-        this.status.next_run_at = null;
+        this.schedule(this.deps.intervalMinutes * 60_000);
         break;
       default: {
         // offline, auth-failed, busy
@@ -205,7 +251,7 @@ export class GitSyncScheduler {
           this.deps.audit?.('git.sync.auth-failed', {});
         }
         const minutes = BACKOFF_MINUTES[Math.min(this.failures, BACKOFF_MINUTES.length - 1)] ?? 60;
-        this.failures += 1;
+        if (result.outcome !== 'busy') this.failures += 1; // a busy archive isn't a failure
         this.schedule(result.outcome === 'busy' ? 60_000 : minutes * 60_000);
         this.deps.logger.warn({ outcome: result.outcome, retry_in_minutes: result.outcome === 'busy' ? 1 : minutes }, 'git sync failed; will retry');
       }

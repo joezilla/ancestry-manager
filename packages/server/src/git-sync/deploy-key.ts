@@ -75,18 +75,24 @@ export async function ensureDeployKey(configDir: string, opts: { rotate?: boolea
     await ensureKnownHosts(configDir);
     return existing;
   }
-  if (opts.rotate) {
-    await rm(keyPath(configDir), { force: true });
-    await rm(`${keyPath(configDir)}.pub`, { force: true });
-  }
+  // 28.5 review: generate into a temp name first, so a failed keygen never leaves the server
+  // without a key, and ssh-keygen never stops to ask "Overwrite (y/n)?".
   const comment = opts.comment ?? `ancestry-manager@${os.hostname()}`;
+  const tmp = `${keyPath(configDir)}.new-${process.pid}`;
+  await rm(tmp, { force: true });
+  await rm(`${tmp}.pub`, { force: true });
   try {
-    await execFileAsync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', keyPath(configDir)], { timeout: 30_000 });
+    await execFileAsync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', tmp], { timeout: 30_000 });
   } catch (err) {
+    await rm(tmp, { force: true });
+    await rm(`${tmp}.pub`, { force: true });
     throw new DeployKeyError(`ssh-keygen failed (${(err as NodeJS.ErrnoException).code ?? 'error'}); is openssh-client installed?`);
   }
-  await chmod(keyPath(configDir), 0o600);
-  await chmod(`${keyPath(configDir)}.pub`, 0o644);
+  await chmod(tmp, 0o600);
+  await chmod(`${tmp}.pub`, 0o644);
+  const { rename } = await import('node:fs/promises');
+  await rename(tmp, keyPath(configDir));
+  await rename(`${tmp}.pub`, `${keyPath(configDir)}.pub`);
   await ensureKnownHosts(configDir);
   const info = await readDeployKey(configDir);
   if (!info) throw new DeployKeyError('the deploy key was not written');
@@ -103,6 +109,9 @@ export async function sshCommandFor(configDir: string): Promise<string | null> {
   const q = (p: string): string => `'${p.replace(/'/g, `'\\''`)}'`;
   return [
     'ssh',
+    // 28.5 review: no user or system ssh config, and only the pinned host keys.
+    '-F', '/dev/null',
+    '-o', 'GlobalKnownHostsFile=/dev/null',
     '-i', q(keyPath(configDir)),
     '-o', 'IdentitiesOnly=yes',
     '-o', `UserKnownHostsFile=${q(knownHostsPath(configDir))}`,
