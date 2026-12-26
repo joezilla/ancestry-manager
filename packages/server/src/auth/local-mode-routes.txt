@@ -28,6 +28,8 @@
 ├── /api/start_batch (POST)
 ├── /api/search (POST, GET, HEAD)
 ├── /api/serve_attachment/:id (GET, HEAD)
+├── /api/server/sync (GET, HEAD, POST)
+│   └── /resume (POST)
 ├── /api/smart_groups (POST, GET, HEAD)
 │   └── /:id (GET, HEAD, PATCH, DELETE)
 ├── /api/saved_views (GET, HEAD, POST)

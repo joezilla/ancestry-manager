@@ -21,6 +21,7 @@ import { tokenPrincipal } from './auth/tokens.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
+import { registerServerSyncRoutes } from './routes/server-sync.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
 
 /**
@@ -179,6 +180,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPerfRoutes(app, perf);
   // Story 26.4b — Storage maintenance screen (human-only; never MCP).
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
+  // Story 28.5 — scheduled sync status and controls (404 in local mode).
+  registerServerSyncRoutes(app, ctx);
 
   if (mcpSettings) {
     registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings, ...(auth ? { tokenAuth: (v: string) => tokenPrincipal(auth.store, v), onTokenRejected: (req, hint) => recordRejectedToken(auth, req, hint) } : {}) });

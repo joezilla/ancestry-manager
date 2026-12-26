@@ -19,7 +19,7 @@ From a checkout of this app repository:
 ```bash
 export ANCESTRY_APPDATA=/path/on/the/host/ancestry-manager   # holds config/, state/, data/
 mkdir -p "$ANCESTRY_APPDATA"/{config,state,data}
-sudo chown -R 99:100 "$ANCESTRY_APPDATA"                       # the container's user (Unraid: nobody:users)
+sudo chown -R 99:100 "$ANCESTRY_APPDATA"/{config,state,data}   # the container's user (Unraid: nobody:users); not the app checkout
 export APP_VERSION=$(git describe --tags --always)
 docker compose -f docker/docker-compose.yml up -d --build
 docker compose -f docker/docker-compose.yml logs -f            # look for "Auth setup: open /setup and enter code …"
@@ -39,6 +39,10 @@ Then open `http://<host>:3000/setup` and enter the code from the log.
 
 Optional app settings and secrets go in `docker/ancestry-manager.env` (copy `docker/ancestry-manager.env.example`). Anything set there overrides the first-run setup and appears locked in the browser. The full list is in spec §3.
 
+Requirements: Docker Compose **2.24 or newer** (the env file is optional, `required: false`). Don't set `PORT` or `HOST` in the env file: the compose file maps the container's fixed port 3000, and the health check calls it. Use `ANCESTRY_PORT` for the host port. The container is named `ancestry-manager`, so run one stack per host, and remove an Unraid template container of the same name first.
+
+If a folder isn't writable, the container stops with exit code 78 and a `chown` hint. With `restart: unless-stopped` it keeps retrying until you fix the folder (watch `docker logs`).
+
 ## What the container does
 
 - It runs in **server mode** (`ANCESTRY_SERVER_MODE=on`), which means:
@@ -50,6 +54,19 @@ Optional app settings and secrets go in `docker/ancestry-manager.env` (copy `doc
 - **Health:** `GET /api/health` answers 200 when the app is ready or waiting for setup. The image's `HEALTHCHECK` uses it.
 - **Stopping:** `docker compose stop` (or Unraid's stop) sends SIGTERM. The app finishes in-flight requests and queued writes and flushes uploads, all bounded, before it exits. The compose file allows 120 s.
 - **Plain http on the LAN** is accepted, and the app warns about it in the log. Remote access with TLS is Epic 30.
+
+## Keeping GitHub in sync
+
+In server mode the app keeps its checkout (`data/`) in step with the GitHub repository on its own (Story 28.5):
+
+- **When it runs:** every 15 minutes (`ANCESTRY_PUSH_INTERVAL_MINUTES`), a minute after the last change, and once shortly after start. It **fetches first**.
+  - If only GitHub moved (for example you pushed from your Mac), it fast-forwards and the search index follows.
+  - If both moved, it makes a **merge commit** (never a rebase) and pushes.
+- **On a conflict** (the same record changed on both sides), it pushes nothing and **keeps every commit locally**. You resolve it on your Mac or by hand in `data/`, then press **Resume** in Settings → Server. The API equivalent is `POST /api/server/sync/resume`. Status: `GET /api/server/sync` (owner only).
+- **Network or key problems** retry after 1, 2, 4 … up to 60 minutes.
+- **Credentials:** a deploy key the setup creates in `config/ssh/` (add it to the GitHub repository with write access). GitHub's host keys are pinned there too.
+- **At start**, the index catches up with any commits it hasn't seen. A fresh clone is indexed in full.
+- **Your Mac:** use the server (browser, and MCP at `http://<host>:3000/mcp` with a personal token). If you edit offline in local mode, pull before and push after. Editing the same record in both places causes a conflict that pauses the server's pushes until you resolve it.
 
 ## Updating and rolling back
 
@@ -70,13 +87,13 @@ The database migrations only go forward, so an older image must not open a `stat
 
 ## Running a maintenance command
 
-The CLIs are in the image:
+The CLIs are in the image. Run them through the entrypoint's `cli` mode, which sets up the same user entry and folders as the server (so git over ssh works):
 
 ```bash
-docker compose -f docker/docker-compose.yml exec ancestry-manager sh -c 'cd /app/scripts && npx tsx auth/list-users.ts'
+docker compose -f docker/docker-compose.yml exec ancestry-manager node /app/docker/entrypoint.mjs cli auth/list-users.ts
 ```
 
-Commands that need the server stopped (`blobs:gc --delete`, `index:rebuild`, `state:move`) refuse while it runs. For those, use `docker compose run --rm --entrypoint sh ancestry-manager` with the service stopped.
+Commands that need the server stopped (`blobs:gc --delete`, `index:rebuild`, `state:move`) refuse while it runs. Stop the service, then run `docker compose -f docker/docker-compose.yml run --rm ancestry-manager cli index/rebuild.ts --repo /data`.
 
 ## Smoke test
 

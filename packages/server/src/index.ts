@@ -155,6 +155,28 @@ async function main(): Promise<void> {
     }
     throw err;
   }
+  // Story 28.5 — server mode: bring the index in line with HEAD (a fresh clone is built in full)
+  // and set up the push scheduler (it starts once the server listens).
+  if (serverMode.enabled) {
+    const { catchUpIndex, configDir, loadSettingsSnapshot, resolvePushIntervalMinutes } = await import('@ancestry-manager/core');
+    const caught = await catchUpIndex(ctx.index, ctx.dataRepoRoot);
+    if (caught.action !== 'none') ctx.logger.info({ ...caught }, 'index caught up with the checkout');
+    const { GitSyncScheduler } = await import('./git-sync/scheduler.js');
+    const { sshCommandFor } = await import('./git-sync/deploy-key.js');
+    const cfgDir = configDir(process.env);
+    const interval = resolvePushIntervalMinutes(await loadSettingsSnapshot(process.env)).value ?? 15;
+    ctx.gitSync = new GitSyncScheduler({
+      dataRepoRoot: ctx.dataRepoRoot,
+      index: ctx.index,
+      intervalMinutes: interval,
+      identity: ctx.identity,
+      sshCommand: () => sshCommandFor(cfgDir),
+      logger: ctx.logger,
+      ...(authStartup ? { audit: (action: string, detail: Record<string, unknown>) => authStartup?.runtime.store.audit({ action, actor: 'system', detail }) } : {}),
+    });
+    const sync = ctx.gitSync;
+    ctx.shutdownHooks?.push({ name: 'final-push', run: (c) => sync.finalPush(c) });
+  }
   const registry = buildDefaultRegistry();
   const app = await buildApp({ ctx, registry, exposure, mcpSettings, ...(authStartup ? { auth: authStartup.runtime } : {}) });
   const mcp = await buildMcpServer({ ctx, registry });
@@ -172,6 +194,7 @@ async function main(): Promise<void> {
     throw err;
   }
   ctx.lifecycle = { status: 'ready' };
+  await ctx.gitSync?.start();
   if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'on' }, 'server mode');
   ctx.logger.info(
     { port: ctx.port, host: exposure.host, network_exposed: exposure.networkExposed },

@@ -186,7 +186,8 @@ Precedence: **env > `.ancestry-manager.toml` > `server-settings.json` / `secrets
                                    ↘ conflict (stopped)         ↘ offline (backoff) → idle
   ```
 
-  - **Triggers:** every `push_interval_minutes`; 60 s after the last commit made by the app (debounced, using the commit hook of the write path); `POST /api/server/sync` (now). A run never overlaps another.
+  - **Triggers:** every `push_interval_minutes`; 60 s after the last commit made by the app (debounced, `onCommitted`); 5 s after start (catch-up); `POST /api/server/sync` (now). A run never overlaps another.
+  - **Index catch-up at start** (`catchUpIndex`): the HEAD the index last matched is kept in `<state>/index-head`; a fresh clone (no record, empty index) is indexed in full, a different HEAD refreshes the changed paths.
   - **Everything runs under the per-repo write lock** (ADR-P3) with a 120 s budget. A lock wait over 30 s skips the run and counts as `busy`.
   - **fetch:** `git fetch origin main`.
   - **Classify `HEAD` vs `origin/main`:**

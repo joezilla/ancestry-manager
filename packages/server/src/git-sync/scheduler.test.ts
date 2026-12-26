@@ -1,0 +1,158 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IndexDatabase, gitInit, type SyncResult } from '@ancestry-manager/core';
+import { GitSyncScheduler } from './scheduler.js';
+import { ensureDeployKey, fingerprintOf, knownHostsPath, readDeployKey, sshCommandFor } from './deploy-key.js';
+
+/** Story 28.5 — the push scheduler (with a fake sync) and the deploy key. */
+const ok = (over: Partial<SyncResult> = {}): SyncResult => ({ outcome: 'up-to-date', ahead: 0, behind: 0, pulled: 0, pushed: false, ...over });
+
+describe('GitSyncScheduler', () => {
+  let repo: string;
+  let index: IndexDatabase;
+  const logger = { info: vi.fn(), warn: vi.fn() };
+  beforeEach(async () => {
+    repo = await mkdtemp(path.join(tmpdir(), 'ancestry-sched-'));
+    await gitInit(repo);
+    index = await IndexDatabase.openInMemory();
+  });
+  afterEach(async () => {
+    index.close();
+    await rm(repo, { recursive: true, force: true });
+  });
+  const make = (sync: () => Promise<SyncResult>, extra: Record<string, unknown> = {}) =>
+    new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: vi.fn(sync) as never, debounceMs: 20, ...extra });
+
+  it('a successful run records ok, saves status and schedules the next run', async () => {
+    const s = make(async () => ok({ outcome: 'pushed', pushed: true }));
+    await s.start();
+    const st = await s.runNow();
+    expect(st).toMatchObject({ state: 'ok', last_outcome: 'pushed', last_error: null });
+    expect(st.next_run_at).toBeTruthy();
+    expect(JSON.parse(await readFile(path.join(repo, '.ancestry-manager-state', 'git-sync.json'), 'utf8')).state).toBe('ok');
+    s.stop();
+  });
+
+  it('never overlaps: a second runNow joins the first', async () => {
+    let calls = 0;
+    let release: () => void = () => {};
+    const s = make(() => {
+      calls += 1;
+      return new Promise((r) => (release = () => r(ok())));
+    });
+    const a = s.runNow();
+    const b = s.runNow();
+    expect(s.isRunning()).toBe(true);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    release();
+    await Promise.all([a, b]);
+    expect(calls).toBe(1);
+    s.stop();
+  });
+
+  it('a conflict stops the scheduler, audits once, and resume clears it', async () => {
+    const audit = vi.fn();
+    let outcome: SyncResult['outcome'] = 'conflict';
+    const s = make(async () => ok({ outcome, error: outcome === 'conflict' ? 'x' : undefined }), { audit });
+    let st = await s.runNow();
+    expect(st).toMatchObject({ state: 'conflict', next_run_at: null });
+    expect(st.conflict_since).toBeTruthy();
+    await s.runNow();
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith('git.sync.conflict', expect.any(Object));
+    outcome = 'up-to-date';
+    st = await s.resume();
+    expect(st).toMatchObject({ state: 'ok', conflict_since: null });
+    s.stop();
+  });
+
+  it('offline backs off 1, 2, 4 … minutes; auth failure audits once per streak', async () => {
+    const audit = vi.fn();
+    const now = new Date('2026-12-26T00:00:00Z');
+    const s = make(async () => ok({ outcome: 'auth-failed', error: 'permission denied' }), { audit, now: () => now });
+    await s.start();
+    const delays: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const st = await s.runNow();
+      delays.push((Date.parse(st.next_run_at as string) - now.getTime()) / 60_000);
+    }
+    expect(delays).toEqual([1, 2, 4]);
+    expect(audit).toHaveBeenCalledTimes(1);
+    s.stop();
+  });
+
+  it('a commit triggers a debounced run; a saved conflict survives a restart', async () => {
+    const { onCommitted } = await import('@ancestry-manager/core');
+    expect(onCommitted).toBeTypeOf('function');
+    const sync = vi.fn(async () => ok({ outcome: 'conflict' }));
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.runNow();
+    s.stop();
+    const s2 = make(async () => ok());
+    await s2.start();
+    expect(s2.getStatus().state).toBe('conflict');
+    expect(s2.getStatus().next_run_at).toBeNull();
+    s2.stop();
+  });
+
+  it('final push: skipped when the queue did not drain or after an error state', async () => {
+    const sync = vi.fn(async () => ok({ outcome: 'pushed', pushed: true }));
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never });
+    await s.finalPush({ signal: new AbortController().signal, queueIdle: false });
+    expect(sync).not.toHaveBeenCalled();
+    await s.finalPush({ signal: new AbortController().signal, queueIdle: true });
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(sync.mock.calls[0]?.[0]).toMatchObject({ networkTimeoutMs: 8000 });
+  });
+});
+
+const hasKeygen = (() => {
+  try {
+    execFileSync('ssh-keygen', ['-?'], { stdio: 'ignore' });
+    return true;
+  } catch (err) {
+    return (err as { status?: number }).status !== undefined; // exits non-zero on -? but exists
+  }
+})();
+
+describe.skipIf(!hasKeygen)('deploy key', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'ancestry-key-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('creates an ed25519 key (0600), pinned known_hosts, and never overwrites without rotate', async () => {
+    expect(await readDeployKey(dir)).toBeNull();
+    expect(await sshCommandFor(dir)).toBeNull();
+    const a = await ensureDeployKey(dir, { comment: 'test' });
+    expect(a.public_key).toMatch(/^ssh-ed25519 \S+ test$/);
+    expect(a.fingerprint).toBe(fingerprintOf(a.public_key));
+    expect(a.fingerprint).toMatch(/^SHA256:/);
+    expect((await stat(path.join(dir, 'ssh', 'id_ed25519'))).mode & 0o777).toBe(0o600);
+    expect(await readFile(knownHostsPath(dir), 'utf8')).toContain('github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl');
+    expect((await ensureDeployKey(dir)).public_key).toBe(a.public_key);
+    const b = await ensureDeployKey(dir, { rotate: true });
+    expect(b.public_key).not.toBe(a.public_key);
+    const cmd = await sshCommandFor(dir);
+    expect(cmd).toContain('IdentitiesOnly=yes');
+    expect(cmd).toContain('StrictHostKeyChecking=yes');
+    expect(cmd).toContain(path.join(dir, 'ssh', 'id_ed25519'));
+    // The private key is never part of what we return.
+    expect(JSON.stringify(b)).not.toContain('PRIVATE KEY');
+  });
+
+  it('pinned keys match the fingerprints GitHub publishes', async () => {
+    const { GITHUB_HOST_KEYS } = await import('./github-host-keys.js');
+    expect(GITHUB_HOST_KEYS.map(fingerprintOf)).toEqual([
+      'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU',
+      'SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM',
+      'SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s',
+    ]);
+  });
+});

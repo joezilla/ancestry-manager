@@ -145,6 +145,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
   // settings
+  'GET /api/server/sync': 'settings',
+  'POST /api/server/sync': 'settings',
+  'POST /api/server/sync/resume': 'settings',
   'DELETE /api/settings/mcp/token': 'settings',
   'GET /api/settings/mcp': 'settings',
   'POST /api/settings/mcp/token': 'settings',

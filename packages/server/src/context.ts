@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { GitSyncScheduler } from './git-sync/scheduler.js';
 import pino from 'pino';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { unlinkSync } from 'node:fs';
@@ -86,6 +87,8 @@ export interface ServerContext {
   lifecycle?: { status: LifecycleStatus };
   /** Story 28.3 — run by the ordered shutdown (28.5 adds the final push). */
   shutdownHooks?: ShutdownHook[];
+  /** Story 28.5 — the push scheduler (server mode with an origin remote only). */
+  gitSync?: GitSyncScheduler;
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;
