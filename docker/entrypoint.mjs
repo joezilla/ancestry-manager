@@ -5,6 +5,7 @@
 import { accessSync, constants, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 
 const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
 const gid = typeof process.getgid === 'function' ? process.getgid() : -1;
@@ -34,7 +35,13 @@ for (const dir of [process.env.ANCESTRY_CONFIG_DIR || '/config', process.env.ANC
 }
 
 for (const dir of [process.env.HOME, process.env.TMPDIR]) {
-  if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!dir) continue;
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK);
+  } catch {
+    fail(`${dir} is not writable by uid ${uid} (gid ${gid}); it may belong to an earlier PUID. On the host: chown -R ${uid}:${gid} <the folder mounted at /state>`);
+  }
 }
 
 // OpenSSH (git over ssh, Story 28.5) refuses to run for a uid with no user entry
@@ -53,6 +60,15 @@ try {
   process.env.NSS_WRAPPER_PASSWD = passwd;
   process.env.NSS_WRAPPER_GROUP = group;
   process.env.LD_PRELOAD = 'libnss_wrapper.so';
+}
+
+// `cli <script.ts> [args…]`: run a maintenance CLI from /app/scripts with the same setup (Story 28.4 review).
+if (process.argv[2] === 'cli') {
+  const { spawnSync } = await import('node:child_process');
+  const script = process.argv[3];
+  if (!script) fail('usage: entrypoint.mjs cli <script.ts relative to /app/scripts> [args…]');
+  const r = spawnSync('/app/scripts/node_modules/.bin/tsx', [script, ...process.argv.slice(4)], { cwd: '/app/scripts', stdio: 'inherit', env: process.env });
+  process.exit(r.status ?? 1);
 }
 
 process.stderr.write(`[entrypoint] ancestry-manager ${process.env.ANCESTRY_APP_VERSION || ''} starting as uid ${uid}\n`);

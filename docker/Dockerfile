@@ -47,8 +47,7 @@ ENV NODE_ENV=production \
     HOME=/state/home \
     TMPDIR=/state/tmp \
     GIT_CONFIG_GLOBAL=/state/home/.gitconfig \
-    STATIC_SPA_REQUIRED=1 \
-    COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+    STATIC_SPA_REQUIRED=1
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
   CMD ["node", "/app/docker/healthcheck.mjs"]

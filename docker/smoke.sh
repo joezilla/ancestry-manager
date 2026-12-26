@@ -9,7 +9,9 @@ NAME="ancestry-manager-smoke-$$"
 PORT="${SMOKE_PORT:-3997}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ancestry-smoke.XXXXXX")"
 mkdir -p "$TMP/config" "$TMP/state" "$TMP/data"
-RUN_AS="$(id -u):$(id -g)"
+# As root (e.g. on Unraid), test the production uid; otherwise your own.
+RUN_AS="${SMOKE_USER:-$( [ "$(id -u)" = 0 ] && echo 99:100 || echo "$(id -u):$(id -g)")}"
+RUN_UID="${RUN_AS%%:*}"
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   rm -rf "$TMP"
@@ -17,6 +19,9 @@ cleanup() {
 trap cleanup EXIT
 say() { printf '[smoke] %s\n' "$*"; }
 fail() { printf '[smoke] FAIL: %s\n' "$*" >&2; docker logs "$NAME" 2>&1 | tail -40 >&2 || true; exit 1; }
+
+# A uid-only RUN_AS on a root host needs the temp folders owned by it.
+[ "$(id -u)" = 0 ] && chown -R "$RUN_AS" "$TMP"/config "$TMP"/state "$TMP"/data
 
 if [[ "${1:-}" != "--no-build" ]]; then
   say "building $IMAGE"
@@ -49,10 +54,11 @@ body=$(wait_healthy)
 say "healthy in $(( $(date +%s) - start )) s: $body"
 echo "$body" | grep -q '"server_mode":true' || fail "server_mode is not true"
 uid=$(docker exec "$NAME" sh -c 'awk "/^Uid:/{print \$2}" /proc/1/status')
-[[ "$uid" == "$(id -u)" ]] || fail "process runs as uid $uid, expected $(id -u)"
-docker exec "$NAME" sh -c 'LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD=/state/tmp/passwd NSS_WRAPPER_GROUP=/state/tmp/group ssh -V' >/dev/null 2>&1 \
-  || fail "ssh can't run as uid $(id -u) (no user entry): git over ssh would fail"
-docker logs "$NAME" 2>&1 | grep -q "Auth setup: open /setup" || fail "no auth setup code in the log (auth should be on in server mode)"
+[[ "$uid" == "$RUN_UID" ]] || fail "process runs as uid $uid, expected $RUN_UID"
+docker exec "$NAME" sh -c 'if [ -f /state/tmp/passwd ]; then export LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD=/state/tmp/passwd NSS_WRAPPER_GROUP=/state/tmp/group; fi; ssh -V' >/dev/null 2>&1 \
+  || fail "ssh can't run as uid $RUN_UID (no user entry): git over ssh would fail"
+logs=$(docker logs "$NAME" 2>&1)
+grep -q "Auth setup: open /setup" <<<"$logs" || fail "no auth setup code in the log (auth should be on in server mode)"
 [[ -f "$TMP/state/auth.db" && -f "$TMP/state/index.db" ]] || fail "state was not written to /state"
 [[ -f "$TMP/data/.ancestry-manager-state/server.lock" ]] || fail "no per-repo server lock in /data"
 

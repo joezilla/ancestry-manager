@@ -1,6 +1,6 @@
 # Story 28.4: Production image and compose file (supersedes 11.3)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story (overnight run). Epic 28, after 28.2/28.3. Contract: server-deployment-spec §9; ADR-P5 decisions 3, 8, 9, 10. Supersedes Story 11.3. -->
 
@@ -67,6 +67,28 @@ so that the app runs without a Node setup and keeps nothing inside the container
 - **The server lock** lives in `/data/.ancestry-manager-state/server.lock` (28.2 review), so `/data` must be writable.
 - **Don't run the smoke test against the owner's data:** temp folders only.
 
+### Review Findings
+
+Code review 2026-12-26: one combined pass (blind, edge cases, acceptance). No blockers. Recommendations were accepted on the owner's standing instruction.
+
+- [x] [Review][Patch] The docs ran `chown 99:100` on all of `ANCESTRY_APPDATA`, which would include the app checkout (git "dubious ownership"). Now only `config`, `state` and `data` [running-with-docker.md]
+- [x] [Review][Patch] The smoke test ran as the caller's uid. As root (Unraid) it now tests 99:100 and owns the temp folders accordingly; the ssh check works with or without nss_wrapper; `docker logs | grep` no longer risks a pipefail [smoke.sh]
+- [x] [Review][Patch] The entrypoint now checks `HOME` and `TMPDIR` too, with a chown hint (an old PUID's folders) instead of a stack trace [entrypoint.mjs]
+- [x] [Review][Patch] CLIs run through `docker compose exec` bypassed the entrypoint, so they had no user entry and git over ssh failed. New `entrypoint.mjs cli <script.ts>` mode with the same setup; docs updated [entrypoint.mjs, running-with-docker.md]
+- [x] [Review][Patch] `.dockerignore` also excludes `*.db*`, `id_*`, `*.pem`, `*.key`, `ssh/` [.dockerignore]
+- [x] [Review][Patch] Docs now state:
+  - Compose 2.24 or newer (optional env file);
+  - one stack per host (`container_name`);
+  - don't set `PORT` or `HOST` in the env file;
+  - exit 78 retries under `unless-stopped`.
+  - The unused corepack env was dropped from the final stage.
+- [x] [Review][Patch] When the uid already has a user entry (e.g. 1000 = node), OpenSSH would use that entry's home for `known_hosts`. 28.5 passes `UserKnownHostsFile` and the key explicitly, so nothing lands outside the volumes.
+- [x] [Review][Decision] AC 7 as written ("empty `/data` exits not-configured") doesn't match the code: the image sets `ANCESTRY_DATA_REPO_ROOT=/data`, and an empty `/data` is initialised as a repo and boots healthy. Chosen: keep the boot (harmless) and let 28.6 introduce `setup-required` for a `/data` that is not a data repo yet; the smoke test switches with 28.6.
+- [x] [Review][Defer] An amd64 build and a real `chown 99:100` host folder are covered by the 28.7 acceptance run on the Unraid box.
+- [x] [Review][Dismiss] start-period 180 s vs the spec's 120 s, and one `--prod` reinstall instead of a separate prod-deps stage: both fine; spec §9 synced.
+
+Re-run after the fixes: `docker/smoke.sh` OK (build, no state in the image, healthy, uid, ssh, recreate, graceful stop).
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -124,3 +146,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-25: Story created (ready-for-dev).
 - 2026-12-26: Implemented; smoke test passes; status review.
+- 2026-12-26: Code review: 7 patches, 1 decision, 1 deferred, 1 dismissed; status done.

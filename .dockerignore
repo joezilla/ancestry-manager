@@ -21,3 +21,11 @@ docker/ancestry-manager.env
 nohup.out
 restart.txt
 *.log
+# Stray local databases, keys and certificates never enter the image (28.4 review).
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/id_*
+**/*.pem
+**/*.key
+**/ssh/
