@@ -72,6 +72,9 @@ const DIRTY_LIST_MAX = 20;
 const SPACE_FACTOR = 1.1;
 
 export function appVersion(): string {
+  // Story 28.4: the Docker image records its build version (git describe) here.
+  const fromImage = process.env.ANCESTRY_APP_VERSION?.trim();
+  if (fromImage) return fromImage;
   try {
     const require = createRequire(import.meta.url);
     return (require('../../package.json') as { version: string }).version;

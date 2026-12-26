@@ -648,3 +648,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - App-written settings files drop unknown keys on rewrite (a newer version's keys); an unknown `version` is refused anyway. Revisit with a version 2.
 - `pnpm state:move` copies files as the user running it (ownership not preserved). Run it as the server's user; the 28.7 runbook says so.
+
+## Deferred from: code review of 28-3-api-in-server-mode (2026-12-25)
+
+- No integration test of the `index.ts` start-up order (server mode before the context is built; shutdown hooks before the index closes). Add one when 28.6 restructures start-up.
+- Secrets inside free text (an S3 `err.message`, URLs with query tokens) can't be redacted by key path; none are known to be logged today.

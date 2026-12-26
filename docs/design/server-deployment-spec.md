@@ -241,7 +241,7 @@ Rules:
   - server mode logs JSON lines (pino) to **stderr**, as in local mode; Docker captures it. *(Changed in 28.3 from "stdout": stdout stays reserved for MCP stdio frames, even with `MCP_TRANSPORT=both`.)*
   - a startup summary logs each setting's **source** (`env`, `toml`, `app`, `default`), never a secret value;
   - secrets are redacted by path (§4).
-- **Shutdown:** the existing ordered sequence in `server/index.ts`. Server mode adds the final push (§6) after the write queue drains and before the index closes. Compose `stop_grace_period: 60s`.
+- **Shutdown:** the existing ordered sequence in `server/index.ts`. Server mode adds the final push (§6) after the write queue drains and before the index closes. Compose `stop_grace_period: 120s`: the bounded steps add up to about 87 s (HTTP 30 s, MCP 5 s, write queue 30 s, uploads 12 s, all shutdown hooks together 10 s). Hooks get `{ signal, queueIdle }`; the final push is skipped when the queue did not drain (28.3 review).
 - **Warnings at start (server mode):**
   - plain http on a non-loopback bind (existing);
   - `/state` or `/data` on an Unraid user share: `/proc/self/mountinfo` shows the mount's filesystem type as `fuse.shfs` (28.7).
@@ -269,7 +269,7 @@ services:
     user: "${PUID:-99}:${PGID:-100}"
     init: false            # tini is the entrypoint
     restart: unless-stopped
-    stop_grace_period: 60s
+    stop_grace_period: 120s
     ports: ["${ANCESTRY_PORT:-3000}:3000"]
     env_file: [ancestry-manager.env]   # secrets, optional overrides
     environment: { TZ: "${TZ:-UTC}" }

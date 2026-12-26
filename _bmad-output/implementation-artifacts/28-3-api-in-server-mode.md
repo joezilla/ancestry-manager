@@ -1,6 +1,6 @@
 # Story 28.3: API in server mode
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-25 by bmad-create-story (overnight run). Epic 28, after 28.2. Contract: server-deployment-spec §1, §3, §8; ADR-P5 decisions 2, 10. -->
 
@@ -50,6 +50,28 @@ so that it starts cleanly, reports its state, logs usefully and never loses a qu
 - The health route is public and in `SETUP_PHASE` (27.2). Keep it that way.
 - No new dependency.
 
+### Review Findings
+
+Code review 2026-12-25 (Blind Hunter; a combined Edge Case and Acceptance pass). Recommendations were accepted on the owner's standing instruction.
+
+- [x] [Review][Patch] Server mode refused only "off" and "false"; `0`, `no` and other spellings slipped through. It now refuses anything but an explicit on, **and** checks after `resolveAuthMode` (`assertServerModeAuth`). The "server mode" log line moved after that check [server-mode.ts, index.ts]
+- [x] [Review][Patch] Fastify's own logger (`request.log`) had no redaction. Added in `app.ts`, with a test through the real app logger (mutation-checked) [app.ts, server-mode.test.ts]
+- [x] [Review][Patch] Redaction list widened: more secret key names (session token, access/refresh token, client secret, API key, password variants, setup code, authorization, cookie), three levels deep, plus `set-cookie` [context.ts]
+- [x] [Review][Patch] Shutdown hooks:
+  - one shared 10 s budget; the running hook gets an `AbortSignal`, and the rest are skipped;
+  - hooks get `queueIdle` (the final push is skipped when the queue didn't drain);
+  - a second SIGTERM no longer starts a second shutdown [shutdown-hooks.ts, index.ts, context.ts]
+- [x] [Review][Patch] The bounded shutdown steps add up to about 87 s, more than the 60 s grace. Compose `stop_grace_period` is now 120 s; ADR-P5 decision 10 and spec §8/§9 were updated [docker-compose.yml, docs]
+- [x] [Review][Patch] The state folder was validated only as a side effect of the settings log line. It is validated explicitly now, and the summary is guarded [context.ts]
+- [x] [Review][Patch] `ctx.lifecycle` was never set. It is set to `ready` after listen; `starting` and `setup-required` come with 28.6's early listen [index.ts]
+- [x] [Review][Patch] Configuration errors (`ServerModeError`, `StatePathError`, settings and auth errors) print one plain line instead of a stack trace [index.ts]
+- [x] [Review][Patch] Tests that didn't test what they claimed were fixed: the "explicit on" test, a log test through the real logger, and the test count in the notes [server-mode.test.ts]
+- [x] [Review][Defer] No integration test of `index.ts` ordering (server mode before the context, hooks before the index close). `main()` isn't factored for it; 28.6 restructures start-up and adds one.
+- [x] [Review][Defer] Secrets inside free text (an `err.message` from S3, URLs with query tokens) can't be redacted by key; no such logging is known today.
+- [x] [Review][Dismiss] An invalid `ANCESTRY_SERVER_MODE` value stops a local start: intended, since a typo must not silently mean local mode.
+
+Also fixed while testing 28.4 (container smoke test): a lock file holding **our own pid** that this process doesn't hold is a leftover from a killed earlier container (containers start numbering processes at 1). It is taken over instead of refusing to start [context.ts, context.lockfile.test.ts].
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -75,8 +97,8 @@ Claude Opus 5.5 (claude-opus-5-5)
   - a startup line `settings` with each setting's source and the config and state folders, never values.
   - Logs stay on stderr; spec §8 and §1 were updated (deviation recorded there).
 - `runShutdownHooks()` (`shutdown-hooks.ts`): in order, 10 s bound per hook, failures logged. It is wired after the write queue drains, before fsmonitor stop and the index close.
-- AC 5 (network bind with auth off refuses) is covered by the existing `transport/http-exposure.test.ts`, which is unchanged and passing.
-- Tests: `server-mode.test.ts` (9) and `routes/health.test.ts` (+2).
+- AC 5: `transport/http-exposure.test.ts` covers `assertNetworkBindHasToken` only. The server-mode guarantee is enforced by the post-condition `assertServerModeAuth` (unit-tested). The `index.ts` gate itself has no integration test (deferred).
+- Tests: `server-mode.test.ts` (8 at first, 10 after review) and `routes/health.test.ts` (+2).
 
 ### File List
 
@@ -91,3 +113,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-25: Story created (ready-for-dev).
 - 2026-12-25: Implemented; status review.
+- 2026-12-25: Code review: 9 patches, 2 deferred, 1 dismissed; status done.

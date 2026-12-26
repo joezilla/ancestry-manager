@@ -47,6 +47,15 @@ describe('acquireServerLock (single-writer enforcement)', () => {
     expect(existsSync(lockPath)).toBe(false);
   });
 
+  it('a lock holding our own pid is a leftover from a killed run (container restart) and is taken over', async () => {
+    const lockPath = path.join(dataRepoRoot, '.ancestry-manager-state', 'server.lock');
+    await mkdir(path.dirname(lockPath), { recursive: true });
+    await writeFile(lockPath, String(process.pid));
+    const release = await acquireServerLock(dataRepoRoot);
+    expect(Number.parseInt(await readFile(lockPath, 'utf8'), 10)).toBe(process.pid);
+    release();
+  });
+
   it('release is idempotent — calling twice is safe', async () => {
     const release = await acquireServerLock(dataRepoRoot);
     release();

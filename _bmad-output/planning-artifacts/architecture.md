@@ -1471,7 +1471,7 @@ Each has a recommendation. The owner's answers are recorded here before the stat
 10. **Health, shutdown, backup, upgrade.**
     - **Health:** `/api/health` stays the single public health route and gains `status: starting | setup-required | ready`. The Docker `HEALTHCHECK` passes for `setup-required` and `ready`. There is no separate `/healthz`.
     - **Push status** is never in the public health body.
-    - **Shutdown:** the existing ordered shutdown is the contract. Compose sets `stop_grace_period: 60s` (30 s HTTP drain plus flush and write queue). Server mode adds a final push attempt bounded at 10 s, skipped when offline.
+    - **Shutdown:** the existing ordered shutdown is the contract. Compose sets `stop_grace_period: 120s` (the bounded steps add up to about 87 s; 28.3 review). Server mode adds a final push attempt bounded at 10 s, skipped when offline.
     - **Backup:**
       - GitHub holds the data and R2 holds the binaries.
       - `/config` and `/state` must be backed up: `auth.db`, plus **`blob-outbox/`, which holds uploads not yet in R2**. The index can be rebuilt.
@@ -1535,7 +1535,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 | 7 | When both sides moved | Merge commit (never rebase); a conflict stops pushing, keeps committing, shows a banner and records an audit event |
 | 8 | Credentials | ed25519 deploy key generated in the wizard; pinned GitHub host keys |
 | 9 | Health | Extend `/api/health` with `status`; no `/healthz` |
-| 10 | Stop time | `stop_grace_period: 60s`; a final push bounded at 10 s |
+| 10 | Stop time | `stop_grace_period: 120s` (raised from 60 s in the 28.3 review: the bounded shutdown steps add up to about 87 s); a final push bounded at 10 s |
 | 11 | Backup | Appdata Backup plugin (stops containers) or the documented stop-copy-start script; back up `/state` before every upgrade |
 | 12 | Where `/data` lives | On the pool next to `/state` (not the array) |
 | 13 | Time zone | From the container's `TZ` (not a wizard field) |

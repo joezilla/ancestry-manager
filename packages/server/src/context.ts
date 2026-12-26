@@ -40,17 +40,31 @@ import {
 export type LifecycleStatus = 'starting' | 'setup-required' | 'ready';
 
 /** Story 28.3 — a named step run at shutdown after the write queue drains, before the index closes. */
+export interface ShutdownHookContext {
+  /** Aborted when the shutdown time budget runs out; hooks must stop then. */
+  signal: AbortSignal;
+  /** False when the write queue did not go idle in time (a final push should be skipped). */
+  queueIdle: boolean;
+}
+
 export interface ShutdownHook {
   name: string;
-  run: () => Promise<void>;
+  run: (ctx: ShutdownHookContext) => Promise<void>;
 }
 
 /** Story 28.3 — pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
+const SECRET_KEYS = [
+  's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'sessionToken',
+  'password', 'currentPassword', 'newPassword', 'current_password', 'new_password', 'password_hash',
+  'token', 'access_token', 'refresh_token', 'token_hash', 'secret', 'client_secret', 'apiKey', 'api_key',
+  'authorization', 'cookie', 'setup_code', 'setupCode',
+];
 export const LOG_REDACT_PATHS = [
-  's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'password', 'token', 'secret',
-  '*.s3_access_key_id', '*.s3_secret_access_key', '*.accessKeyId', '*.secretAccessKey', '*.password', '*.token', '*.secret',
-  '*.*.s3_access_key_id', '*.*.s3_secret_access_key', '*.*.accessKeyId', '*.*.secretAccessKey', '*.*.password', '*.*.token',
-  'req.headers.authorization', 'req.headers.cookie', 'headers.authorization', 'headers.cookie',
+  ...SECRET_KEYS,
+  ...SECRET_KEYS.map((k) => `*.${k}`),
+  ...SECRET_KEYS.map((k) => `*.*.${k}`),
+  ...SECRET_KEYS.map((k) => `*.*.*.${k}`),
+  'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'headers["set-cookie"]',
 ];
 
 /** Story 28.3 — the source of each setting for the startup summary. */
@@ -222,8 +236,14 @@ export async function buildServerContext(
   // message instead. In-memory test mode bypasses (each test has its
   // own context). Returns a release function the caller wires into the
   // shutdown path.
+  // Story 28.3 review: validate the state folder on purpose (not as a side effect of a log line).
+  stateDir(dataRepoRoot);
   // Story 28.3 — where each setting came from (never a value of a secret).
-  logger.info({ settings: settingsSources(settings, dataRepoRoot, options.dataRepoRoot !== undefined) }, 'settings');
+  try {
+    logger.info({ settings: settingsSources(settings, dataRepoRoot, options.dataRepoRoot !== undefined) }, 'settings');
+  } catch (err) {
+    logger.warn({ err: (err as Error).message }, 'settings summary unavailable');
+  }
 
   let releaseLock: () => void = () => {};
   if (!options.useInMemoryIndex) {
@@ -396,6 +416,9 @@ export async function buildServerContext(
  *
  * Exported for direct testing.
  */
+/** Lock files this process holds (so our own pid in a lock can be told apart from a leftover). */
+const heldLocks = new Set<string>();
+
 export async function acquireServerLock(dataRepoRoot: string): Promise<() => void> {
   // Story 28.2 review: one lock per repo, always in the repo's own (ignored) state
   // folder, so a server and a CLI with different ANCESTRY_STATE_DIR still see each other.
@@ -410,6 +433,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
   while (true) {
     try {
       await writeFile(lockPath, String(myPid), { flag: 'wx' });
+      heldLocks.add(lockPath);
       break;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
@@ -434,6 +458,16 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
       }
       // Check if the recorded PID is alive.
       let alive = false;
+      // Story 28.4: our own pid in a lock this process doesn't hold is a leftover from a killed
+      // earlier run that had the same pid (containers number processes from 1 on every start).
+      if (existingPid === myPid && !heldLocks.has(lockPath)) {
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // ignore — retry the wx-create
+        }
+        continue;
+      }
       try {
         process.kill(existingPid, 0);
         alive = true;
@@ -466,6 +500,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
   const release = (): void => {
     if (released) return;
     released = true;
+    heldLocks.delete(lockPath);
     try {
       unlinkSync(lockPath);
     } catch {

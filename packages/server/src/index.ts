@@ -22,7 +22,7 @@ import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { readConfigToml } from '@ancestry-manager/core';
-import { resolveServerMode } from './server-mode.js';
+import { assertServerModeAuth, resolveServerMode } from './server-mode.js';
 import { runShutdownHooks } from './shutdown-hooks.js';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
 import { wireLegacyTokenImport } from './auth/tokens.js';
@@ -76,7 +76,6 @@ async function main(): Promise<void> {
   const ctx = await buildServerContext();
   ctx.serverMode = serverMode.enabled;
   ctx.shutdownHooks ??= [];
-  if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'required' }, 'server mode');
   // Story 25.3 — git speed settings, per command (the data repo's config is
   // never changed). ANCESTRY_GIT_FSMONITOR=1|0 overrides the default.
   const gitPerf = resolveGitPerformance(process.env.ANCESTRY_GIT_FSMONITOR, process.platform);
@@ -115,6 +114,8 @@ async function main(): Promise<void> {
     // Story 27.2 — ANCESTRY_AUTH / [auth] (auth/mode.ts).
     const tomlText = await readConfigToml(process.env);
     authMode = resolveAuthMode(serverMode.authEnv, tomlText);
+    // Story 28.3 review: the guarantee holds whatever the strings were.
+    assertServerModeAuth(serverMode, authMode);
     assertNoSharedMcpTokenInAuthMode(authMode, process.env);
     // Settings screen (stored in .ancestry-manager-state/, never committed).
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
@@ -170,6 +171,8 @@ async function main(): Promise<void> {
     ctx.index.close();
     throw err;
   }
+  ctx.lifecycle = { status: 'ready' };
+  if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'on' }, 'server mode');
   ctx.logger.info(
     { port: ctx.port, host: exposure.host, network_exposed: exposure.networkExposed },
     `http server listening on ${exposure.host}`,
@@ -193,7 +196,14 @@ async function main(): Promise<void> {
     );
   }
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    // Story 28.3 review: a second signal must not start a second, concurrent shutdown.
+    if (shuttingDown) {
+      ctx.logger.info({ signal }, 'already shutting down');
+      return;
+    }
+    shuttingDown = true;
     ctx.logger.info({ signal }, 'shutting down');
     // Story 25.2 review: bounded wait helper for each shutdown step.
     const within = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> =>
@@ -254,7 +264,8 @@ async function main(): Promise<void> {
       // Story 25.2: nothing new can arrive now — wait for queued writes
       // (e.g. background extraction) to finish before closing the index.
       const { whenRepoIdle } = await import('@ancestry-manager/core');
-      if ((await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) === 'timeout') {
+      const queueIdle = (await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) !== 'timeout';
+      if (!queueIdle) {
         ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
       }
       // Story 26.3 — tree data is flushed; now let blob uploads settle (bounded) and save the cache index.
@@ -263,7 +274,7 @@ async function main(): Promise<void> {
         ctx.logger.warn({ signal }, 'shutdown: blob uploads still running after 12 s; they resume on next start');
       }
       // Story 28.3 — hooks after the queue is idle and before the index closes (28.5: final push).
-      await runShutdownHooks(ctx.shutdownHooks ?? [], ctx.logger);
+      await runShutdownHooks(ctx.shutdownHooks ?? [], ctx.logger, { queueIdle });
       if (gitPerf.fsmonitor) {
         // Don't leave the built-in fsmonitor daemon running against the repo.
         const { git } = await import('@ancestry-manager/core');
@@ -293,7 +304,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // last-ditch path. This is the ONE permitted `console.*` call in the
     // server — bootstrap failure before logger init.
     // eslint-disable-next-line no-console
-    console.error('bootstrap failed:', err);
+    // Story 28.3 review: a configuration error is one plain line, not a stack trace.
+    const known = err instanceof Error && ['ServerModeError', 'StatePathError', 'ConfigPathError', 'SettingsError', 'AppSettingsError', 'AuthModeError', 'HttpExposureError', 'BlobConfigError'].includes(err.name);
+    console.error('bootstrap failed:', known ? (err as Error).message : err);
     process.exit(1);
   });
 }
