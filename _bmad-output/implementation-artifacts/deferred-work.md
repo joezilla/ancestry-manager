@@ -640,6 +640,6 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 ## Deferred from: code review of 27-7-auth-and-admin-ui.md (2026-12-25)
 
-- MCP settings panel snippet still builds http://127.0.0.1:<port>/mcp in auth mode; behind a proxy the public origin is wrong. Pre-existing; fix with the Epic 28 deployment (ANCESTRY_PUBLIC_ORIGIN).
+- MCP settings panel snippet still builds http://127.0.0.1:<port>/mcp in auth mode; behind a proxy the public origin is wrong. Pre-existing; on the LAN fix with Story 28.6 (Settings → Server shows the LAN address); behind a proxy with Epic 30 (ANCESTRY_PUBLIC_ORIGIN). (Re-targeted by SCP 2026-12-25.)
 - Concurrent requests that each get 403 csrf each call refreshSession (separate load()); harmless, could share one in-flight reload.
 - withAuthHeaders spreads init.headers as a record; a Headers object or tuple array would be dropped. No caller passes one today.

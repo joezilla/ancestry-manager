@@ -1533,6 +1533,8 @@ So that I can run the app on a NAS or always-on server without Node setup.
 **And** `MCP_TRANSPORT=streamable-http` env var is set in the compose file
 **And** `docker compose up` brings up a working instance in under 30 seconds
 
+*Superseded by Story 28.4 (SCP 2026-12-25): Debian-slim instead of Alpine; network bind with auth on instead of 127.0.0.1 only; three volumes (`/config`, `/state`, `/data`).*
+
 ### Story 11.4: Implement Streamable HTTP MCP Transport for Docker Mode
 
 As an AI peer,
@@ -1565,6 +1567,8 @@ So that "pull image + docker compose up" is a one-command path to a running inst
 **And** the image is signed (or has a published SBOM) for supply-chain trust (best-effort, not blocking)
 **And** `docs/operating/` contains: `running-natively.md`, `running-with-docker.md`, `backup-restore-procedure.md`, `email-to-inbox-setup.md`, `connecting-claude-desktop.md`
 **And** the public README links to all operating procedures
+
+*Split by SCP 2026-12-25: the GHCR image publishing moves to Epic 30; `running-with-docker.md` is written by Story 28.7; the remaining docs stay here.*
 
 ---
 
@@ -2246,7 +2250,7 @@ Stories after 25.1 were renumbered; none had been started.
 > **Epic 25 closed 2026-12-23** by the owner. 25.1–25.4 done; 25.5 and 25.6 deferred (see `implementation-artifacts/deferred-work.md`). Outcome: two concurrent agents went from MCP timeouts (64 s with a hung call) to 8.8 s with 0 conflicts; a 200-item bulk approval went from 11.0 s to ~3.5 s.
 
 - A worker-thread pool with its own better-sqlite3 read connections (WAL) for tree, search and stats.
-- **Deferred:** the 25.1 data doesn't justify it on the owner's machine. Decide after re-running `perf:baseline` on the Docker/VPS target (Epic 28).
+- **Deferred:** the 25.1 data doesn't justify it on the owner's machine. Decide after re-running `perf:baseline` on the Unraid server (Story 28.7).
 
 ## v1.5 Platform — Epics 26–29
 
@@ -2363,7 +2367,7 @@ As the owner, I want `staging/` to hold only open proposals, so that it stays sm
 
 ## Epic 27: Identity & Access (v1.5 phase B; 27.6 and 27.8 in phase C)
 
-A friends-and-family app: everyone with an account sees everything, and roles decide who can change what (owner, editor, viewer). AI agents act through personal tokens within their user's role. Anonymous share links are the one place living people are hidden, because links can be forwarded. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 → 27.7; 27.5 and 27.6 together after ADR-P5 (Epic 28); 27.8 optional, last. *Changed from the SCP by ADR-P4 (with the owner's correction of 2026-12-25):* viewers see everything, living people included; the living filter applies only to share links; visibility classes stay unenforced and there is no visibility migration; tokens can never manage users, tokens or share links. 27.5 moves to phase C with 27.6.
+A friends-and-family app: everyone with an account sees everything, and roles decide who can change what (owner, editor, viewer). AI agents act through personal tokens within their user's role. Anonymous share links are the one place living people are hidden, because links can be forwarded. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 → 27.7; 27.5 and 27.6 together after remote access (Epic 30; SCP 2026-12-25); 27.8 optional, last. *Changed from the SCP by ADR-P4 (with the owner's correction of 2026-12-25):* viewers see everything, living people included; the living filter applies only to share links; visibility classes stay unenforced and there is no visibility migration; tokens can never manage users, tokens or share links. 27.5 moves to phase C with 27.6.
 
 ### Story 27.1: Identity and access ADR and spec
 ADR-P4 in `architecture.md`; the implementation spec; this story breakdown; the identity items in the PRD (FR65, NFR16, FR71–FR74, NFR32, NFR33) and the UX spec. Story file: `implementation-artifacts/27-1-auth-adr.md`.
@@ -2417,7 +2421,7 @@ As the owner, I want living people hidden from anyone opening a share link, so t
 - Logged-in reads are unchanged (regression: a viewer sees living people in full).
 - The quality screen lists "no birth year, no death fact" people (presumed living under D1) and "burial without death", with a bulk "mark deceased" (`living: false`) action that goes through staging.
 
-### Story 27.6: Share links (spec §8) *(phase C, after ADR-P5)*
+### Story 27.6: Share links (spec §8) *(after remote access, Epic 30)*
 As the owner, I want to send a relative a link to one person, a branch or a saved view, so that they can browse it without an account, and I can revoke it at any time.
 
 **Acceptance Criteria:**
@@ -2445,5 +2449,86 @@ As a user of a remote MCP client, I want to sign in through the browser instead 
 - `/mcp` publishes protected resource metadata (RFC 9728) and accepts tokens issued by the app's own authorization endpoint (login plus consent, PKCE, resource indicator per RFC 8707).
 - Issued tokens are rows in `tokens` with `source = 'oauth'`, the same scopes and role cap, and are revocable on the tokens screen.
 
-- **Epic 28: Hosted Split Deployment** — Vercel static front-end + API container, under $10/month (amends Epic 11-3).
+## Epic 28: Self-hosted Docker Deployment — Unraid first (v1.5 phase C)
+
+Run the app as one Docker container on the owner's Unraid server, on the home network, with the data repo on GitHub and binaries in R2. Nothing lives inside the container: settings and secrets, state, and the git checkout are three mounted volumes. A first-run wizard takes a fresh install to a working instance from the browser. The Unraid copy becomes the primary writer; the Mac uses it over the LAN, and local mode stays available offline. Contract: ADR-P5 (Story 28.1). Replaces SCP 2026-12-22 §4.4 (SCP 2026-12-25). Supersedes Story 11.3. **Order:** 28.1 → 28.2 → 28.3 → 28.4 → 28.5 → 28.6 → 28.7. Remote access and cloud hosting are Epic 30 (deferred).
+
+### Story 28.1: Deployment ADR (ADR-P5) — Unraid, home network, three volumes
+ADR-P5 in `architecture.md`: topology (one container, one port, LAN only, auth on); the three volumes and what lives in each; precedence (environment > `/config` file > defaults); server mode vs local mode; the writer rule (Unraid primary, fetch-before-push, stop on conflict); how the image is built (on Unraid from a git checkout; GHCR deferred); what Epic 30 adds later. Updates the deployment section and the Vercel lines of ADR-P4, and the PRD items in SCP 2026-12-25 §4.4. Story file: `implementation-artifacts/28-1-deployment-adr.md`.
+
+### Story 28.2: Config and state outside the checkout
+As the owner, I want settings and app state kept apart from the git checkout, so that a container can mount each one separately and the checkout holds only the archive.
+
+**Acceptance Criteria:**
+- `ANCESTRY_CONFIG_DIR` sets where `.ancestry-manager.toml` (and the other settings files) are read and written; default: today's start folder.
+- `ANCESTRY_STATE_DIR` sets where `auth.db`, the index, `mcp-http.json`, `server.lock`, the blob cache and the outbox live; default: `<data repo>/.ancestry-manager-state` (today).
+- With neither variable set, behaviour, paths and every existing test are unchanged (regression).
+- A one-shot `pnpm state:move --to <dir>` moves an existing state folder safely. It refuses while the server runs (lock), copies, verifies and only then removes the old folder.
+- Index rebuild, `backup:export`/`import` and blob GC honour the new location (tests).
+- No secret is ever written to the data repo. A test checks the repo tree after setup.
+
+### Story 28.3: API in server mode
+As the owner, I want the server to behave well as a long-running container, so that it starts cleanly, reports its health, logs usefully and never loses a queued write on shutdown.
+
+**Acceptance Criteria:**
+- Every setting can come from environment variables; a startup summary logs where each setting came from (env, file, default) and never logs a secret value.
+- JSON logs to stdout in server mode; the current pretty logs stay in local dev.
+- `GET /healthz`: 200 once ready, 503 while starting or rebuilding the index; no auth needed; no data in the body.
+- SIGTERM: stop accepting new writes, drain the per-repo write queue and outbox, flush the index, then exit 0. Tested with a queued write in flight.
+- `ANCESTRY_TRUST_PROXY` unchanged (CIDR list, never `true`); documented for a reverse proxy later (Epic 30).
+- With a network bind and no https: the existing warning stays; startup refuses a network bind with auth off (unchanged rule, regression test).
+
+### Story 28.4: Production image and compose file (supersedes 11.3)
+As the owner, I want a Docker image and compose file I can build and run on Unraid, so that the app runs without a Node setup and keeps nothing inside the container.
+
+**Acceptance Criteria:**
+- `docker/Dockerfile`: multi-stage; final stage Node 24 on Debian-slim (better-sqlite3 is native); includes git and openssh-client; no dev dependencies; non-root user, UID and GID configurable (default 99:100 for Unraid's `nobody:users`); `HEALTHCHECK` on `/healthz`.
+- `docker/docker-compose.yml`: one service; volumes `/config`, `/state`, `/data` (plus an optional `/blobs` for the local blob driver); an `env_file` for secrets; `stop_grace_period: 60s`; `restart: unless-stopped`; port mapping from a variable.
+- The image contains no config, no secrets and no data: `docker run --rm <image> find / -name '.ancestry-manager*'` finds nothing outside the mounts (test script).
+- Recreating the container (down, then up) keeps users, sessions, settings and the index (test script).
+- `docker compose up` on an already configured volume set reaches healthy within 60 s on the owner's archive (index rebuild included).
+- Build instructions for building on Unraid from a git checkout of the app (D5).
+
+### Story 28.5: Data repo in the container, with scheduled push
+As the owner, I want the server to keep its checkout in sync with GitHub on its own, so that GitHub always has a recent copy and the Mac can follow it.
+
+**Acceptance Criteria:**
+- The deploy key lives in `/config` (mode 0600); git uses it through `GIT_SSH_COMMAND`, with `known_hosts` pinned for github.com.
+- First start: clone into `/data` if it is empty; reuse an existing checkout if it is a valid data repo (same remote); refuse anything else with a clear message.
+- Scheduled push in server mode (interval set in config; default 15 min; also after a batch is approved). Before each push: fetch; fast-forward or rebase if GitHub moved; on a conflict, stop pushing, keep committing locally, raise an owner banner and an audit event.
+- Push status (last push, ahead/behind, last error) is visible to the owner in Settings and in `/healthz` detail for the owner only.
+- Local mode: push stays manual (FR56 unchanged); no scheduler runs.
+- Tested against a temp bare repo for: empty start, reuse, conflict, and network down (retries with backoff).
+
+### Story 28.6: First-run setup wizard
+As the owner installing a new instance, I want the app to walk me through the basics in the browser, so that a fresh container becomes a working, configured app without editing files.
+
+**Acceptance Criteria:**
+- **Not-configured mode:** with no data repo configured, the server starts and serves only the setup screens and `/healthz` (503 `setup-required` elsewhere). Once setup finishes it switches to full mode in place, without a restart.
+- Steps:
+  1. setup code from the log (existing);
+  2. owner account (existing);
+  3. data repo: clone from GitHub (the app generates an ed25519 deploy key, shows the public key to paste into GitHub, then tests read and write access), use an existing checkout in `/data`, or start an empty repo;
+  4. binaries: R2/S3 (endpoint, bucket, keys; tested by writing, reading and deleting a test object), a local folder, or none;
+  5. basics: commit name and email, push interval, time zone;
+  6. finish: clone and index build with visible progress, then the normal app.
+- Secrets are written only to `/config` (mode 0600) and are never sent back to the browser; the page shows "set" with a Replace action.
+- A field set by an environment variable shows as locked ("set by the environment") and can't be changed in the wizard.
+- No step accepts a secret before the owner has signed in.
+- After setup, steps 3–5 are available under Settings → Server (owner only) for rotating keys and changing the schedule.
+- Keyboard and screen-reader pass; component tests for each step; an end-to-end test from an empty volume set to a working app (temp repo, MinIO or the local driver).
+
+### Story 28.7: Running it on Unraid — install, backup, update, runbook
+As the owner, I want a tested way to install, back up, update and roll back the app on Unraid, so that the server is dependable and I know what to do when something goes wrong.
+
+**Acceptance Criteria:**
+- `docs/operating/running-with-docker.md` and `docs/operating/unraid.md`: Compose Manager setup, appdata on the cache pool (not `/mnt/user`), user 99:100, ports, first-run wizard.
+- The app warns at start if `/state` resolves to an Unraid `/mnt/user` path.
+- Backup: `/config` and `/state` (`auth.db`) through the Appdata Backup plugin or a documented script; GitHub holds the data, R2 the binaries; restore tested from scratch.
+- Update and rollback: rebuild with a git tag; images tagged by version; rollback = previous tag; index rebuilds on schema change.
+- Switching the Mac to "use the server" (browser and MCP over HTTP with a personal token); taking a local-mode copy offline and back (pull first, push through the server).
+- The 26.7 re-clone step for the Unraid copy.
+- Acceptance run on the real Unraid box with the owner: install from scratch, the wizard, the first family viewer signed in on the LAN, a push to GitHub, a container recreate, a rollback. `perf:baseline` is run on the box (closes the deferred item from Epic 25).
+
 - **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
+- **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), GHCR image builds (from 11.5), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it.
