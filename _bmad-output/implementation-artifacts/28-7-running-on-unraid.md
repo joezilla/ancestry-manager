@@ -43,6 +43,26 @@ so that the server is dependable and I know what to do when something goes wrong
 - On a root shell, `docker/smoke.sh` runs the container as 99:100 and gives the temp folders to that user (28.4 review).
 - The FUSE warning only reads mountinfo (no write); off Linux it does nothing.
 
+### Review Findings
+
+Code review 2026-12-26 (one combined pass). Recommendations were accepted on the owner's standing instruction.
+
+- [x] [Review][Patch] A restore left the index empty: the backup kept `state/index-head` while dropping `index.db`, so `catchUpIndex` believed the index was current. `index-head` is now left out too (a missing record plus an empty index means a full rebuild) [backup-appdata.sh]
+- [x] [Review][Patch] Moving to the new repository after 26.7: GitHub refuses a deploy key already used on another repo. The runbook now says to delete it from the old repo first, or rotate it [unraid.md §8, migration-26-7.md]
+- [x] [Review][Patch] The docs claimed the sync "stops on its own" after the rewrite. It doesn't: the rewrite goes to a **new** repo and the old one is unchanged. Moving the server by hand before anyone edits again is now explicit [migration-26-7.md, unraid.md §8]
+- [x] [Review][Patch] The troubleshooting row for "history was rewritten" lacked removing `setup_completed_at`; it now points to §8 [unraid.md]
+- [x] [Review][Patch] Restore and maintenance commands used `docker compose` without the compose folder or `ANCESTRY_APPDATA`. They now use `docker stop` / `start` / `exec` on the container name [unraid.md]
+- [x] [Review][Patch] Backup script:
+  - `umask 077` (the archive is never readable by others, not even briefly);
+  - a pipefail-safe running check;
+  - `keep` at least 1;
+  - a partial archive is removed on failure;
+  - INT/TERM handled (the container is restarted either way) [backup-appdata.sh]
+- [x] [Review][Patch] Cloning by hand: use the SSH address, since the server pushes with its deploy key [unraid.md §8]
+- [x] [Review][Patch] Mount check: a later mount over the same point wins (`>=`) [mount-check.ts]
+- [x] [Review][Patch] Docs say "In sync with GitHub", matching the UI.
+- [x] [Review][Defer] `path.resolve` in the mount check doesn't follow a symlinked `ANCESTRY_STATE_DIR`; the image uses plain paths.
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -70,3 +90,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 ## Change Log
 
 - 2026-12-26: Story created and implemented (overnight run); the acceptance run (AC 7) waits for the owner; status review.
+- 2026-12-26: Code review: 9 patches, 1 deferred. The story stays review until the owner's acceptance run on the Unraid box.

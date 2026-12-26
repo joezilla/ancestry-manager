@@ -38,7 +38,8 @@ export function mountFor(entries: readonly MountEntry[], p: string): MountEntry 
   for (const e of entries) {
     const mp = e.mountPoint;
     const inside = abs === mp || abs.startsWith(mp.endsWith('/') ? mp : `${mp}/`) || mp === '/';
-    if (inside && (!best || mp.length > best.mountPoint.length)) best = e;
+    // `>=`: a later mount over the same point wins (mountinfo lists them in order).
+    if (inside && (!best || mp.length >= best.mountPoint.length)) best = e;
   }
   return best;
 }

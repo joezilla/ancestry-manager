@@ -162,4 +162,9 @@ Nothing below touches `$DATA`. The rewrite happens in a mirror copy, and the res
 
 ## The home server (Epic 28)
 
-If a server-mode container (Unraid) holds a clone of the data repo, it must move to the new repository too. After a rewrite its sync stops on its own ("GitHub's history was rewritten") and never merges the old history back in. The steps are in [`unraid.md` §8](unraid.md#8-history-rewrite-267-t11-checklist-for-the-server): let it push, stop it, rewrite on the Mac, re-clone the new repository into `data/`, add the deploy key to the new repository, start.
+If a server-mode container (Unraid) holds a clone of the data repo, it must be moved to the new repository **by hand**. The rewrite pushes to a new repository and leaves the old one alone, so the server would otherwise keep syncing with the old one. (Its sync only stops on its own when the repository it syncs with is rewritten in place.) The steps are in [`unraid.md` §8](unraid.md#8-history-rewrite-267-t11-checklist-for-the-server):
+1. Let it push, then stop it.
+2. Rewrite on the Mac.
+3. Re-clone the new repository into `data/`.
+4. Move the deploy key: delete it from the old repository first, since GitHub refuses a key used elsewhere.
+5. Start.

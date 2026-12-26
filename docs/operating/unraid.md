@@ -98,11 +98,11 @@ The script stops the container (it finishes queued writes first), archives `conf
 **Restore:**
 
 ```bash
-docker compose -f docker/docker-compose.yml stop
+docker stop -t 120 ancestry-manager
 cd /mnt/cache/appdata/ancestry-manager && mv state state.broken && mv config config.broken
 tar -xzf /mnt/user/backups/ancestry-manager/ancestry-manager-appdata-<time>.tar.gz
 chown -R 99:100 config state
-docker compose -f docker/docker-compose.yml start    # the index rebuilds from data/ on start
+docker start ancestry-manager    # no index in the archive: it is rebuilt in full from data/ on start
 ```
 
 ## 6. Update and roll back
@@ -129,12 +129,14 @@ APP_VERSION=$(git describe --tags --always) ANCESTRY_APPDATA=/mnt/cache/appdata/
 | Log warns "on a FUSE user share" | Move `state/` and `data/` to the pool path (section 1) |
 | Banner "Pushing to GitHub is paused" | *Settings → Server* shows why. A conflict needs resolving on the Mac (pull, fix, push), then **Resume**. "Not on the main branch" or uncommitted changes in `data/` need tidying in the data folder, then **Resume**. |
 | Sync says "GitHub refused the deploy key" | Re-add the key shown in *Settings → Server* on GitHub, with write access |
-| Sync says "GitHub's history was rewritten" | After 26.7 T11: stop the container, move `data/` aside, start, and point the setup at the new repo. Or `git clone` the new repo into `data/` yourself, then start. |
-| A maintenance command | `docker compose exec ancestry-manager node /app/docker/entrypoint.mjs cli <script.ts> [args]` (for example `auth/list-users.ts`) |
+| Sync says "GitHub's history was rewritten" | The repository the server syncs with was rewritten in place. Follow §8: stop, move `data/` aside, then clone the right repository into `data/` (or remove `setup_completed_at` from `config/server-settings.json` so the setup appears again), start. |
+| A maintenance command | `docker exec ancestry-manager node /app/docker/entrypoint.mjs cli <script.ts> [args]`, e.g. `auth/list-users.ts` (runs as the container's user, with the same setup as the server) |
 
 ## 8. History rewrite (26.7 T11) checklist for the server
 
-1. Let the server push everything (*Settings → Server* shows "In sync").
+The rewrite goes to a **new** GitHub repository, and the old one is left as it was. The server keeps syncing with the old one until you move it. **Do this before anyone edits on the server again.**
+
+1. Let the server push everything (*Settings → Server* shows "In sync with GitHub").
 2. Stop the container.
 3. Do the rewrite on the Mac, as in [`migration-26-7.md`](migration-26-7.md), and push to the **new** repository.
 4. On Unraid:
@@ -142,10 +144,10 @@ APP_VERSION=$(git describe --tags --always) ANCESTRY_APPDATA=/mnt/cache/appdata/
    ```bash
    mv /mnt/cache/appdata/ancestry-manager/data /mnt/cache/appdata/ancestry-manager/data.before-rewrite
    mkdir /mnt/cache/appdata/ancestry-manager/data && chown 99:100 /mnt/cache/appdata/ancestry-manager/data
-   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/ancestry-manager/data   # or let the server do it, see below
+   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/ancestry-manager/data   # the SSH address (the server pushes with its deploy key); or let the server clone, see below
    chown -R 99:100 /mnt/cache/appdata/ancestry-manager/data
    ```
 
    To let the server clone instead: remove `setup_completed_at` from `config/server-settings.json` before starting. The setup then appears again; choose *Clone* with the new address. The deploy key and users stay.
-5. Add the server's deploy key to the new repository, start, and check that *Settings → Server* reaches "In sync".
+5. Move the deploy key: GitHub refuses a deploy key that is already on another repository ("Key is already in use"). Delete it from the old repository's *Deploy keys* first, then add it to the new one (with write access). Or press *Replace the key* in *Settings → Server* and add the new key. Start, and check that *Settings → Server* reaches "In sync with GitHub".
 6. Delete `data.before-rewrite` once you're satisfied.
