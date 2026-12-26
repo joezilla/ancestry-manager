@@ -72,3 +72,6 @@ data/
 # include git_identity. Re-create from docs/operating/path-b-operating-kit/
 # README's example when needed.
 .ancestry-manager.toml
+
+# Story 28.4 — container secrets (copy of docker/ancestry-manager.env.example)
+docker/ancestry-manager.env

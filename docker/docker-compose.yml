@@ -1,0 +1,36 @@
+# Story 28.4 — ancestry-manager on a home server (ADR-P5, server-deployment-spec §9).
+#
+#   ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager docker compose -f docker/docker-compose.yml up -d --build
+#
+# Everything the app keeps lives in three host folders under ANCESTRY_APPDATA
+# (config, state, data), owned by PUID:PGID (Unraid: 99:100). The image holds
+# only code, so the container can be deleted and recreated at any time.
+# Optional settings and secrets go in docker/ancestry-manager.env (see the
+# .example next to this file); the first-run setup in the browser covers the rest.
+name: ancestry-manager
+services:
+  ancestry-manager:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        APP_VERSION: "${APP_VERSION:-local}"
+    image: "ancestry-manager:${APP_VERSION:-local}"
+    container_name: ancestry-manager
+    user: "${PUID:-99}:${PGID:-100}"
+    restart: unless-stopped
+    # The server drains on SIGTERM: up to 30 s HTTP, 5 s MCP, 30 s write queue, 12 s uploads,
+    # 10 s shutdown hooks (final push). 120 s leaves room for all of it.
+    stop_grace_period: 120s
+    ports:
+      - "${ANCESTRY_PORT:-3000}:3000"
+    env_file:
+      - path: ancestry-manager.env
+        required: false
+    environment:
+      TZ: "${TZ:-UTC}"
+    volumes:
+      - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA to the host folder that holds config, state and data}/config:/config"
+      - "${ANCESTRY_APPDATA}/state:/state"
+      - "${ANCESTRY_APPDATA}/data:/data"
+    mem_limit: 1g

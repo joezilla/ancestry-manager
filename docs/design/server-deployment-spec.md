@@ -251,7 +251,7 @@ Rules:
 `docker/Dockerfile`:
 - **Stage `build`:** `node:24-trixie-slim`, corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build`.
 - **Stage `prod-deps`:** `pnpm deploy --prod` (or `pnpm install --prod` into a clean folder) for the server package.
-- **Final stage:** `node:24-trixie-slim` plus `git`, `openssh-client`, `tini`, `ca-certificates` (curl, or a Node health script).
+- **Final stage:** `node:24-trixie-slim` plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper`. The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
   - Copy the built `dist/` folders, the web `dist/` and the production `node_modules`.
   - `ENV NODE_ENV=production ANCESTRY_SERVER_MODE=on ANCESTRY_CONFIG_DIR=/config ANCESTRY_STATE_DIR=/state ANCESTRY_DATA_REPO_ROOT=/data HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`.
   - `ENTRYPOINT ["tini","--","node","/app/docker/entrypoint.mjs"]`. The entrypoint creates `HOME` and `TMPDIR`, checks the volumes are writable (with a clear message naming the uid), then starts the server.
@@ -271,7 +271,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 120s
     ports: ["${ANCESTRY_PORT:-3000}:3000"]
-    env_file: [ancestry-manager.env]   # secrets, optional overrides
+    env_file: [{ path: ancestry-manager.env, required: false }]   # secrets, optional overrides
     environment: { TZ: "${TZ:-UTC}" }
     volumes:
       - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA}/config:/config"

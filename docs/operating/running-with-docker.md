@@ -1,0 +1,91 @@
+# Running ancestry-manager with Docker
+
+This runs the app as one container on an always-on machine on your home network: an Unraid box, a NAS, or a small server. The design is ADR-P5 in `architecture.md`, and the details are in `docs/design/server-deployment-spec.md`. For Unraid-specific steps, see `docs/operating/unraid.md`.
+
+**The image holds only the app's code.** Everything it keeps lives in three folders on the host:
+
+| Host folder (under `ANCESTRY_APPDATA`) | In the container | Holds |
+|---|---|---|
+| `config/` | `/config` | Settings written by the first-run setup (`server-settings.json`), secrets (`secrets.json`, mode 0600), the GitHub deploy key (`ssh/`), and optionally your hand-edited `.ancestry-manager.toml` |
+| `state/` | `/state` | The user database (`auth.db`), the search index, the blob cache and **upload queue**, MCP settings |
+| `data/` | `/data` | The data repo: the git checkout of your archive |
+
+You can delete and recreate the container at any time; nothing is lost. Back up `config/` and `state/`. GitHub holds `data/`, and R2 holds the binaries.
+
+## Build and start
+
+From a checkout of this app repository:
+
+```bash
+export ANCESTRY_APPDATA=/path/on/the/host/ancestry-manager   # holds config/, state/, data/
+mkdir -p "$ANCESTRY_APPDATA"/{config,state,data}
+sudo chown -R 99:100 "$ANCESTRY_APPDATA"                       # the container's user (Unraid: nobody:users)
+export APP_VERSION=$(git describe --tags --always)
+docker compose -f docker/docker-compose.yml up -d --build
+docker compose -f docker/docker-compose.yml logs -f            # look for "Auth setup: open /setup and enter code …"
+```
+
+Then open `http://<host>:3000/setup` and enter the code from the log.
+
+### Settings you can pass
+
+| Variable (compose or shell) | Default | Meaning |
+|---|---|---|
+| `ANCESTRY_APPDATA` | (required) | Host folder holding `config/`, `state/`, `data/` |
+| `ANCESTRY_PORT` | 3000 | Host port |
+| `PUID` / `PGID` | 99 / 100 | The uid and gid the app runs as; they must own the three folders |
+| `TZ` | UTC | Time zone |
+| `APP_VERSION` | `local` | Image tag and the version the app reports |
+
+Optional app settings and secrets go in `docker/ancestry-manager.env` (copy `docker/ancestry-manager.env.example`). Anything set there overrides the first-run setup and appears locked in the browser. The full list is in spec §3.
+
+## What the container does
+
+- It runs in **server mode** (`ANCESTRY_SERVER_MODE=on`), which means:
+  - sign-in is always on;
+  - the app listens on the home network;
+  - MCP is served over HTTP at `/mcp` (personal tokens);
+  - logs are JSON lines on stderr (`docker logs`).
+- **It runs as a non-root user** (`user:` in the compose file). If a folder isn't writable, it stops with a message naming the uid and the `chown` to run.
+- **Health:** `GET /api/health` answers 200 when the app is ready or waiting for setup. The image's `HEALTHCHECK` uses it.
+- **Stopping:** `docker compose stop` (or Unraid's stop) sends SIGTERM. The app finishes in-flight requests and queued writes and flushes uploads, all bounded, before it exits. The compose file allows 120 s.
+- **Plain http on the LAN** is accepted, and the app warns about it in the log. Remote access with TLS is Epic 30.
+
+## Updating and rolling back
+
+```bash
+git pull                                        # in the app checkout
+docker compose -f docker/docker-compose.yml stop
+cp -a "$ANCESTRY_APPDATA/state" "$ANCESTRY_APPDATA/state.backup-$(date +%F)"   # migrations are forward-only
+export APP_VERSION=$(git describe --tags --always)
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+**To roll back:**
+1. `git checkout <previous tag>` in the app checkout.
+2. Stop the container and restore the `state/` backup taken before the update.
+3. `docker compose up -d --build`.
+
+The database migrations only go forward, so an older image must not open a `state/` folder that a newer one has upgraded.
+
+## Running a maintenance command
+
+The CLIs are in the image:
+
+```bash
+docker compose -f docker/docker-compose.yml exec ancestry-manager sh -c 'cd /app/scripts && npx tsx auth/list-users.ts'
+```
+
+Commands that need the server stopped (`blobs:gc --delete`, `index:rebuild`, `state:move`) refuse while it runs. For those, use `docker compose run --rm --entrypoint sh ancestry-manager` with the service stopped.
+
+## Smoke test
+
+`docker/smoke.sh` does the following, using temp folders only:
+1. builds the image;
+2. checks that it contains no settings, state, databases or keys;
+3. runs it as your uid and waits for it to be healthy in server mode;
+4. checks that the state landed in `/state` and the lock in `/data`;
+5. recreates the container;
+6. checks a graceful stop exits 0.
+
+`docker/smoke.sh --no-build` reuses the last build.

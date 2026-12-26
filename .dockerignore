@@ -1,0 +1,23 @@
+# Story 28.4 — keep secrets, data and build output out of the build context.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+.git
+.github
+.vscode
+.idea
+_bmad
+_bmad-output
+.claude
+**/.ancestry-manager.toml
+**/.ancestry-manager-state
+**/server-settings.json
+**/secrets.json
+**/.env
+**/.env.*
+!docker/ancestry-manager.env.example
+docker/ancestry-manager.env
+nohup.out
+restart.txt
+*.log
