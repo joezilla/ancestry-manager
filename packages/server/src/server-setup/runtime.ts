@@ -35,6 +35,8 @@ export interface ServerSetupState {
   error?: string;
   /** The repo choice from step 3 (kept in memory until finish). */
   repo?: { mode: 'clone' | 'existing' | 'empty'; remote_url?: string };
+  /** The repo step of finish succeeded (a retry doesn't repeat it). */
+  repoDone?: boolean;
 }
 
 /** True when `dir` is a git work tree with at least one commit. */

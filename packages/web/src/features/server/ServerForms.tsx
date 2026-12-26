@@ -344,7 +344,7 @@ export function SyncPanel(props: { sync: SyncStatus | null; onChanged: () => voi
   );
 }
 
-export function Section(props: { title: string; children: ReactNode; intro?: string }) {
+export function Section(props: { title: string; children: ReactNode; intro?: string | undefined }) {
   return (
     <Card variant="outlined">
       <CardContent>

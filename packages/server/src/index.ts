@@ -178,6 +178,11 @@ async function main(): Promise<void> {
       ctx.lifecycle = { status: 'setup-required' };
       ctx.logger.info({ server_setup: 'required' }, 'server setup: open the app in a browser, sign in as the owner and finish the setup');
     } else {
+      if (!snapshot.app.setup_completed_at) {
+        // A checkout set up by hand (or a setup that stopped after the repo step): record it, best effort.
+        const { configDir, writeAppSettings } = await import('@ancestry-manager/core');
+        await writeAppSettings(configDir(process.env), { setup_completed_at: new Date().toISOString() }).catch(() => undefined);
+      }
       await runtime.prepareServerSync(ctx, snapshot);
     }
   }

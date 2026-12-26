@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Box, Button, CircularProgress, FormControlLabel, LinearProgress, Radio, RadioGroup, Stack, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '../../auth/AuthScreens';
 import { useSession } from '../../auth/session-store';
@@ -19,7 +19,6 @@ export function ServerSetupPage() {
   const mode = useSession((s) => s.mode);
   const user = useSession((s) => s.user);
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const [step, setStep] = useState(2);
   const q = useQuery({
     queryKey: SERVER_SETUP_KEY,
@@ -42,8 +41,8 @@ export function ServerSetupPage() {
             variant="contained"
             onClick={() => {
               qc.clear();
-              navigate('/tree', { replace: true });
-              window.location.reload();
+              // A full load, so every part of the app starts from the configured server.
+              window.location.assign('/tree');
             }}
           >
             Open the archive
@@ -55,7 +54,7 @@ export function ServerSetupPage() {
   if (state.phase === 'finishing') return <Shell step={5}><Finishing state={state} /></Shell>;
   return (
     <Shell step={step}>
-      {state.phase === 'failed' && state.error ? <Alert severity="error" sx={{ mb: 2 }} role="alert">The setup didn’t finish: {state.error}. Fix it and try again; nothing is half-configured.</Alert> : null}
+      {state.phase === 'failed' && state.error ? <Alert severity="error" sx={{ mb: 2 }} role="alert">The setup didn’t finish: {state.error}. Fix it and press Finish again; steps that already worked are not repeated.</Alert> : null}
       {step === 2 ? <RepoStep state={state} onChanged={refresh} onNext={() => setStep(3)} /> : null}
       {step === 3 ? <BlobStoreForm state={state} onSaved={() => { refresh(); setStep(4); }} submitLabel="Save and continue" extraActions={<Button onClick={() => setStep(2)}>Back</Button>} /> : null}
       {step === 4 ? (
@@ -159,7 +158,7 @@ function RepoStep(props: { state: ServerSetupState; onChanged: () => void; onNex
       </RadioGroup>
       {mode === 'clone' ? (
         <Stack spacing={2}>
-          <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="git@github.com:you/your-archive.git" helperText="The server signs in with a deploy key, so use the SSH address, not https" fullWidth />
+          <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => { setRemote(e.target.value); setTest(null); }} placeholder="git@github.com:you/your-archive.git" helperText="The server signs in with a deploy key, so use the SSH address, not https" fullWidth />
           <DeployKeyBox state={props.state} onChanged={props.onChanged} />
           <Box>
             <Button variant="outlined" disabled={busy || !remote || !props.state.deploy_key} onClick={() => void runTest()}>

@@ -1,4 +1,5 @@
 import { attachLiveEvents } from './live-events.js';
+import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
@@ -222,7 +223,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
 /** Story 28.6 — what answers while the server setup is unfinished. */
 export function setupAllowed(method: string, url: string): boolean {
-  const p = url.split('?')[0] ?? '';
+  // 28.6 review: match what the router will match: percent-decoded, dot segments resolved.
+  let p = url.split('?')[0] ?? '';
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    return false;
+  }
+  p = path.posix.normalize(p).toLowerCase();
   if (p === '/api/health') return method === 'GET' || method === 'HEAD';
   if (p.startsWith('/api/auth/') || p === '/api/auth') return true;
   if (p.startsWith('/api/server/')) return true;

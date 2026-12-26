@@ -77,6 +77,12 @@ describe('setup gate', () => {
     expect(setupAllowed('GET', '/api/people')).toBe(false);
     expect(setupAllowed('POST', '/mcp')).toBe(false);
     expect(setupAllowed('POST', '/somewhere')).toBe(false);
+    // 28.6 review: encoded or dotted paths are matched the way the router will see them.
+    expect(setupAllowed('GET', '/%61pi/people')).toBe(false);
+    expect(setupAllowed('GET', '/x/../api/people')).toBe(false);
+    expect(setupAllowed('GET', '/API/people')).toBe(false);
+    expect(setupAllowed('POST', '/%6dcp')).toBe(false);
+    expect(setupAllowed('GET', '/%zz')).toBe(false);
   });
 
   it('answers 503 server-setup-required elsewhere while setting up, and health says so', async () => {
@@ -181,5 +187,66 @@ describe('setup API', () => {
     await app.inject({ method: 'POST', url: '/api/server/finish' });
     await waitPhase(app, 'ready');
     expect(ctx.index.db.prepare('SELECT id FROM entities WHERE id = ?').get(id)).toBeTruthy();
+  });
+
+  it('two finish requests: one runs, the other is refused', async () => {
+    const { app } = await makeApp();
+    await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { repo: { mode: 'empty' }, basics: { git_identity_name: 'S', git_identity_email: 's@example.invalid' } } });
+    const [a, b] = await Promise.all([app.inject({ method: 'POST', url: '/api/server/finish' }), app.inject({ method: 'POST', url: '/api/server/finish' })]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([202, 409]);
+    await waitPhase(app, 'ready');
+    expect((await git(data, ['rev-list', '--count', 'HEAD'])).trim()).toBe('1');
+  });
+
+  it('a failure after the repo step: the retry skips the repo step and finishes (empty archive)', async () => {
+    const { app, ctx } = await makeApp();
+    await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { repo: { mode: 'empty' }, basics: { git_identity_name: 'S', git_identity_email: 's@example.invalid' } } });
+    // A broken blob store written behind the API's back (the API refuses it): the blobs step fails.
+    const { writeAppSettings } = await import('@ancestry-manager/core');
+    await writeAppSettings(config, { blob_store: { driver: 'local', dir: path.join(data, 'blobs') } });
+    await app.inject({ method: 'POST', url: '/api/server/finish' });
+    await waitPhase(app, 'failed');
+    const failed = (await app.inject({ method: 'GET', url: '/api/server/setup' })).json();
+    expect(failed.error).toMatch(/inside|outside|repo/i);
+    expect(ctx.lifecycle?.status).toBe('setup-required');
+    // The choice can't silently change now.
+    expect((await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { repo: { mode: 'clone', remote_url: path.join(base, 'x.git') } } })).statusCode).toBe(409);
+    await writeAppSettings(config, { blob_store: null });
+    await app.inject({ method: 'POST', url: '/api/server/finish' });
+    await waitPhase(app, 'ready');
+    expect((await git(data, ['rev-list', '--count', 'HEAD'])).trim()).toBe('1');
+  });
+
+  it('refuses a local blob folder inside the data, config or state folder', async () => {
+    const { app } = await makeApp();
+    for (const dir of [path.join(data, 'blobs'), config, 'relative/blobs']) {
+      const r = await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { blob_store: { driver: 'local', dir } } });
+      expect(r.statusCode).toBe(422);
+    }
+  });
+
+  it('saved keys are not sent to another endpoint by the connection test', async () => {
+    const { app } = await makeApp();
+    await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { blob_store: { driver: 's3', s3_endpoint: 'https://r2.example', s3_bucket: 'b', s3_access_key_id: 'AKIAEXAMPLE', s3_secret_access_key: SECRET } } });
+    const r = await app.inject({ method: 'POST', url: '/api/server/test/blobs', payload: { driver: 's3', s3_endpoint: 'http://127.0.0.1:9', s3_bucket: 'b' } });
+    expect(r.json().ok).toBe(false);
+    expect(r.json().error).toMatch(/ACCESS_KEY|secret|key/i); // incomplete: no keys were borrowed
+  });
+
+  it('connecting a remote later refuses a repository that already has history', async () => {
+    const { app } = await makeApp();
+    await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { repo: { mode: 'empty' }, basics: { git_identity_name: 'S', git_identity_email: 's@example.invalid' } } });
+    await app.inject({ method: 'POST', url: '/api/server/finish' });
+    await waitPhase(app, 'ready');
+    const remote = path.join(base, 'busy.git');
+    const seed = path.join(base, 'seed2');
+    await git(base, ['init', '-q', '--bare', '-b', 'main', remote]);
+    await git(base, ['clone', '-q', remote, seed]);
+    await git(seed, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'other history']);
+    await git(seed, ['push', '-q', 'origin', 'main']);
+    const r = await app.inject({ method: 'PUT', url: '/api/server/settings', payload: { remote_url: remote } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().detail).toMatch(/remote-not-empty/);
+    expect(await git(data, ['remote'])).toBe('');
   });
 });

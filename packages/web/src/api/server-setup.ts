@@ -56,6 +56,8 @@ export interface ServerSetupState {
   progress?: SetupProgress;
   error?: string;
   lan_urls: string[];
+  /** True when the addresses are the container's own (no ANCESTRY_PUBLIC_ORIGIN). */
+  lan_urls_are_container?: boolean;
   sync: SyncStatus | null;
 }
 

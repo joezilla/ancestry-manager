@@ -41,7 +41,7 @@ export function ServerSettingsPage() {
         <BasicsForm key={String(state.fields.git_identity_name?.value)} state={state} onSaved={refresh} />
       </Section>
       {state.lan_urls.length > 0 ? (
-        <Section title="Addresses on this network">
+        <Section title={state.lan_urls_are_container ? 'Container addresses' : 'Address'} intro={state.lan_urls_are_container ? 'These are the container’s own addresses. From other machines use the server’s address, e.g. http://<unraid-ip>:3000 (MCP: …/mcp). Set ANCESTRY_PUBLIC_ORIGIN to show it here.' : undefined}>
           {state.lan_urls.map((u) => (
             <Typography key={u} variant="body2">
               {u} (MCP: {u}/mcp)
@@ -77,7 +77,7 @@ function ConnectRemote(props: { onDone: () => void; hasKey: boolean }) {
   return (
     <Stack spacing={1.5} sx={{ mt: 2 }}>
       <Typography variant="body2">Connect this archive to a GitHub repository (create the deploy key below first and add it with write access).</Typography>
-      <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="git@github.com:you/your-archive.git" fullWidth />
+      <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => { setRemote(e.target.value); setTest(null); }} placeholder="git@github.com:you/your-archive.git" helperText="An empty repository: this archive’s history becomes its history" fullWidth />
       {test ? <Alert severity={test.read && test.write ? 'success' : 'error'}>Read {test.read ? '✓' : '✗'} · Write {test.write ? '✓' : '✗'}{test.error ? ` — ${test.error}` : ''}</Alert> : null}
       {error ? <Alert severity="error" role="alert">{error}</Alert> : null}
       <Box sx={{ display: 'flex', gap: 1 }}>

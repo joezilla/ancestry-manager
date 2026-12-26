@@ -47,6 +47,25 @@ export function validateRemoteUrl(url: string): string {
   throw new PrepareRepoError('that does not look like a git remote address (git@github.com:owner/repo.git)');
 }
 
+/**
+ * 28.6 review: a `.git` without any commit (a setup interrupted after `git init`) and a stale
+ * `.clone-*` folder are leftovers, not data: remove them so the folder counts as empty again.
+ */
+async function dropLeftovers(dir: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) if (n.startsWith('.clone-')) await rm(path.join(dir, n), { recursive: true, force: true });
+  if (names.includes('.git')) {
+    const others = names.filter((n) => n !== '.git' && n !== path.basename(repoStateDir(dir)) && !n.startsWith('.clone-'));
+    const hasCommit = await git(dir, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).then(() => true, () => false);
+    if (!hasCommit && others.length === 0) await rm(path.join(dir, '.git'), { recursive: true, force: true });
+  }
+}
+
 async function isEmptyDir(dir: string): Promise<boolean> {
   try {
     // The repo's own state folder (it may hold the server lock) doesn't count.
@@ -98,6 +117,7 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
   if (opts.mode === 'clone') {
     if (!opts.remoteUrl) throw new PrepareRepoError('a remote address is needed to clone');
     const url = validateRemoteUrl(opts.remoteUrl);
+    await dropLeftovers(dir);
     if (!(await isEmptyDir(dir))) throw new PrepareRepoError(`${dir} is not empty; choose "use the existing folder" or empty it first`);
     await mkdir(dir, { recursive: true });
     for (const n of await readdir(dir)) if (n.startsWith('.clone-')) await rm(path.join(dir, n), { recursive: true, force: true });
@@ -123,7 +143,9 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
     const { rename } = await import('node:fs/promises');
     const moved: string[] = [];
     try {
-      for (const name of await readdir(tmp)) {
+      // `.git` last: until it is in place the folder doesn't count as a checkout (a crash mid-move is retried).
+      const names = (await readdir(tmp)).sort((a, b) => (a === '.git' ? 1 : b === '.git' ? -1 : 0));
+      for (const name of names) {
         await rename(path.join(tmp, name), path.join(dir, name));
         moved.push(name);
       }
@@ -162,6 +184,7 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
   }
 
   // empty
+  await dropLeftovers(dir);
   if (!(await isEmptyDir(dir))) throw new PrepareRepoError(`${dir} is not empty`);
   await mkdir(dir, { recursive: true });
   opts.onProgress?.({ step: 'init', message: 'Creating an empty archive' });

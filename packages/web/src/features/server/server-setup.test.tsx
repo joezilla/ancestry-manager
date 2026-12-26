@@ -138,6 +138,39 @@ describe('first-run server setup', () => {
     expect(await screen.findByText('Receiving objects (25%)')).toBeTruthy();
   });
 
+  it('when ready, offers to open the archive with a full page load', async () => {
+    routes['GET /api/server/setup'] = () => json(setupState({ configured: true, phase: 'ready' }));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    renderAt('/setup/server');
+    expect(await screen.findByText('Your archive is ready.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the archive' }));
+    expect(assign).toHaveBeenCalledWith('/tree');
+  });
+
+  it('basics: prefilled name, both fields required, then on to Finish', async () => {
+    const state = setupState();
+    state.repo.choice = { mode: 'empty' };
+    routes['GET /api/server/setup'] = () => json(state);
+    const saved: unknown[] = [];
+    routes['PUT /api/server/settings'] = (init) => {
+      saved.push(JSON.parse(String(init?.body ?? '{}')));
+      return json({ ok: true });
+    };
+    renderAt('/setup/server');
+    fireEvent.click(await screen.findByRole('radio', { name: /Start an empty archive/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save and continue' })); // binaries: none
+    const name = await screen.findByLabelText(/Commit name/);
+    expect(name).toHaveValue('Olive Owner');
+    const next = screen.getByRole('button', { name: 'Save and continue' });
+    expect(next).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Commit email/), { target: { value: 'server@example.invalid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    expect(await screen.findByText('Ready to finish:')).toBeTruthy();
+    expect(saved).toContainEqual({ basics: { git_identity_name: 'Olive Owner', git_identity_email: 'server@example.invalid', push_interval_minutes: 15 } });
+  });
+
   it('a failed finish says what went wrong and stays in the wizard', async () => {
     routes['GET /api/server/setup'] = () => json(setupState({ phase: 'failed', error: 'the clone failed: permission denied' }));
     renderAt('/setup/server');

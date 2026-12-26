@@ -1,6 +1,6 @@
 # Story 28.6: First-run setup wizard (and Settings → Server)
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-26 by bmad-create-story (overnight run). Epic 28. Contract: server-deployment-spec §1, §3, §7; UX "v1.5 server setup"; ADR-P5 decision 6. -->
 
@@ -67,6 +67,48 @@ so that a fresh container becomes a working, configured archive without editing 
 - An identity change applies to the scheduler at its next run (a getter).
 - MUI 9: use `sx` instead of system props on Stack and Typography (see 27.7).
 
+### Review Findings
+
+Code review 2026-12-26 (Blind Hunter; a combined Edge Case and Acceptance pass). Recommendations were accepted on the owner's standing instruction.
+
+**Patches applied:**
+- [x] [Review][Patch] Two finish requests could both start, cloning twice. The phase is claimed before any await; a validation failure restores it [server-setup.ts]
+- [x] [Review][Patch] A retry after a later step failed re-ran the repo step, which broke empty archives ("no origin remote"). `repoDone` is recorded and the repo step is skipped on retry; changing the repo choice after it is refused with guidance [server-setup.ts, runtime.ts]
+- [x] [Review][Patch] Settings saved during finish replaced the state object, wedging the setup. The state is changed in place, and a blob-store change isn't applied mid-finish [server-setup.ts]
+- [x] [Review][Patch] The server could be marked ready while the last step had failed. The scheduler now starts before ready; `setup_completed_at` is best effort (a read-only `/config` no longer fails finish, since the commits mark the server as configured) and is also recorded at boot when missing [server-setup.ts, index.ts]
+- [x] [Review][Patch] Failure messages:
+  - `BlobConfigError` messages are shown;
+  - other failures name the step;
+  - the log carries the message (the logger is redacted);
+  - the wizard no longer claims "nothing is half-configured" [server-setup.ts, ServerSetupPage.tsx]
+- [x] [Review][Patch] The gate matched the raw URL, so `/%61pi/...` slipped through. It now decodes, normalises dot segments and lowercases before matching; undecodable paths are refused [app.ts]
+- [x] [Review][Patch] Blob-store settings were written before validation. They are now validated first, including the saved keys and opening a local store. A local folder must be absolute and outside the data, config and state folders (in both the test and the save) [server-setup.ts]
+- [x] [Review][Patch] The connection test reused saved keys for any endpoint. It now reuses them only for the saved endpoint and bucket [server-setup.ts]
+- [x] [Review][Patch] Connecting a remote later accepted a repository with history (unrelated histories). It now requires read and write access and an empty repository; a half-added remote is removed again [server-setup.ts, ServerSettingsPage.tsx]
+- [x] [Review][Patch] Leftovers are cleaned up: a `.git` without commits or a stale `.clone-*` no longer blocks setup, and `.git` is moved into place last after a clone [prepare.ts]
+- [x] [Review][Patch] After finish, the layout marker is refreshed and pending text extractions in the cloned archive are queued [server-setup.ts]
+- [x] [Review][Patch] UI:
+  - "Open the archive" does a full load of `/tree` (`location.assign`; `navigate` plus `reload` could reload the wizard);
+  - editing the remote resets the access test;
+  - container addresses are labelled as such, and `ANCESTRY_PUBLIC_ORIGIN` is preferred [ServerSetupPage.tsx, ServerSettingsPage.tsx]
+- [x] [Review][Patch] Tests:
+  - encoded and dotted gate paths;
+  - concurrent finish;
+  - retry after a post-repo failure (empty archive) plus the changed-choice refusal;
+  - local folder rules;
+  - saved keys not reused;
+  - non-empty remote refused;
+  - web: ready screen plus full load, the basics step.
+  - Setup tests now: server 13, web 9.
+
+**Dismissed:**
+- [x] [Review][Dismiss] "The wizard is stuck when one blob field comes from the environment": every blob field is locked together (`blobStoreSetOutsideApp`), so the form shows locked and "Save and continue" skips the save. Covered by the 28.2 settings test.
+- [x] [Review][Dismiss] "A clone into a non-empty `/data` (the lock folder) fails": the clone goes into a temp folder that is moved in, and the repo's state folder doesn't count. The clone route test runs with the lock present.
+- [x] [Review][Dismiss] "Identity is not applied after a restart": `buildServerContext` reads identity and the blob store from the app-written settings (28.2).
+
+**Deferred:**
+- [x] [Review][Defer] No server test builds the app with auth on to prove the auth-hook-then-gate order end to end. It is confirmed by reading (the auth hook is registered first) and by the container smoke test, where the auth setup runs through the gate.
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -105,7 +147,7 @@ Claude Opus 5.5 (claude-opus-5-5)
   - `ServerSetupPage` (`/setup/server`): Stepper, steps 3–6, progress while finishing, failure message, a waiting screen for non-owners.
   - `ServerSettingsPage` (`/settings/server`): sync panel, data repo plus "connect to GitHub", deploy key, binaries, basics, LAN addresses.
   - `AuthGate`'s `ServerSetupGuard` routes a signed-in user to the wizard while health says setup-required. The Settings page has a "Server" button for the owner in server mode. The shell shows a `SyncBanner` while pushing is paused (owner, auth mode only).
-  - The MCP panel shows the browser's own origin on a network bind (27.7 deferred item closed).
+  - The MCP panel shows the browser's own origin on a network bind instead of `127.0.0.1` (27.7 deferred item closed). That is the address the browser used, which is the one to share; Settings → Server lists the container's addresses, or `ANCESTRY_PUBLIC_ORIGIN` when set.
 - **Tests:**
   - server `routes/server-setup.test.ts` (8): gate, permissions and local 404, secrets never returned, locked fields, blob test (local driver), missing steps, finish (empty) in place plus connect-a-remote-later plus first push, finish (clone) failure then retry plus indexing;
   - web `features/server/server-setup.test.tsx` (7): routing to the wizard, the viewer waiting screen, the deploy key plus access test gating Continue, saved secret plus Replace, progress, failure, Settings → Server sync panel plus Resume plus banner.
@@ -116,7 +158,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - packages/server/src/server-setup/runtime.ts (new)
 - packages/server/src/routes/server-setup.ts, server-setup.test.ts (new)
-- packages/server/src/app.ts, context.ts, index.ts, problem-details.ts, auth/permissions.ts, auth/local-mode-routes.txt, auth/attribution.test.ts, git-sync/scheduler.ts (identity getter, setIntervalMinutes)
+- packages/server/src/app.ts, context.ts, index.ts, problem-details.ts, auth/permissions.ts, auth/local-mode-routes.txt, auth/attribution.test.ts (the scheduler's identity getter and `setIntervalMinutes` landed earlier, with the 28.5 review commit)
 - packages/web/src/api/server-setup.ts (new), packages/web/src/api/health.ts
 - packages/web/src/features/server/ServerForms.tsx, ServerSetupPage.tsx, ServerSettingsPage.tsx, SyncBanner.tsx, server-setup.test.tsx (new)
 - packages/web/src/auth/AuthGate.tsx, router.tsx, routes/settings.tsx, shell/RootlineShell.tsx, features/settings/McpSettingsPanel.tsx
@@ -126,3 +168,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-26: Story created (ready-for-dev).
 - 2026-12-26: Implemented; smoke and browser check pass; status review.
+- 2026-12-26: Code review: 13 patches, 3 dismissed, 1 deferred; smoke re-run OK; status done.
