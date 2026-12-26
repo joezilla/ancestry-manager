@@ -1,6 +1,8 @@
 import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { Navigate, useLocation } from 'react-router';
 import { RootlineShell } from '../shell/RootlineShell';
+import { useQuery } from '@tanstack/react-query';
+import { getHealth } from '../api/health';
 import { useSession } from './session-store';
 
 /**
@@ -33,7 +35,22 @@ export function AuthGate() {
     const here = location.pathname + location.search + location.hash;
     if (!user || loggedOut) return <Navigate to={byUser ? '/login' : `/login?next=${encodeURIComponent(here)}`} replace />;
     if (user.must_change_password) return <Navigate to={`/account/password?next=${encodeURIComponent(here)}`} replace />;
+    return <ServerSetupGuard />;
   }
+  return <RootlineShell />;
+}
+
+/** Story 28.6 — in server mode, until the owner finishes the server setup, the app is the setup wizard. */
+function ServerSetupGuard() {
+  const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 30_000 });
+  if (health.isPending) {
+    return (
+      <Box role="status" aria-label="Loading" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
+  if (health.data?.status === 'setup-required') return <Navigate to="/setup/server" replace />;
   return <RootlineShell />;
 }
 

@@ -45,6 +45,8 @@ export const ERROR_TYPES = {
   rate_limited: 'https://ancestry-manager.dev/errors/rate-limited',
   /** Story 27.2 — auth mode is on and no owner exists yet: open /setup. */
   setup_required: 'https://ancestry-manager.dev/errors/setup-required',
+  /** Story 28.6 — server mode: the owner hasn't finished the first-run server setup yet. */
+  server_setup_required: 'https://ancestry-manager.dev/errors/server-setup-required',
 } as const;
 
 /** Story 26.4 — 500: the attachment's record exists, but its blob is not in the store. */

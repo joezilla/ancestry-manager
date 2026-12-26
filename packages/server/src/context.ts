@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import type { GitSyncScheduler } from './git-sync/scheduler.js';
+import type { ServerSetupState } from './server-setup/runtime.js';
 import pino from 'pino';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { unlinkSync } from 'node:fs';
@@ -89,6 +90,10 @@ export interface ServerContext {
   shutdownHooks?: ShutdownHook[];
   /** Story 28.5 — the push scheduler (server mode with an origin remote only). */
   gitSync?: GitSyncScheduler;
+  /** Story 28.6 — first-run setup state (server mode only). */
+  serverSetup?: ServerSetupState;
+  /** Story 28.6 — record an audit event (auth mode), e.g. git.sync.conflict, server.setup.finished. */
+  audit?: (action: string, detail: Record<string, unknown>) => void;
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;

@@ -22,7 +22,9 @@ import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
+import { registerServerSetupRoutes } from './routes/server-setup.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
+import { sendProblem } from './plugins/error-handler.js';
 
 /**
  * Story 13.3 — multipart plugin-level upload cap.
@@ -165,6 +167,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   }
 
+  // Story 28.6 — until the first-run server setup finishes, only health, sign-in, the setup API
+  // and the web app answer; everything else is 503 server-setup-required (ADR-P5 decision 6).
+  app.addHook('onRequest', async (request, reply) => {
+    if (ctx.lifecycle?.status !== 'setup-required') return;
+    if (setupAllowed(request.method, request.url)) return;
+    sendProblem(
+      reply,
+      problem({ type: ERROR_TYPES.server_setup_required, title: 'Server setup required', status: 503, detail: 'Finish setting up the server first (open the app in a browser and sign in as the owner).', requestId: request.requestId }),
+    );
+    return reply;
+  });
+
   await registerAllRoutes(app, ctx, registry);
 
   // Story 25.1 — perf mode (ANCESTRY_PERF=1): aggregate core's timing events,
@@ -182,6 +196,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
   // Story 28.5 — scheduled sync status and controls (404 in local mode).
   registerServerSyncRoutes(app, ctx);
+  // Story 28.6 — first-run server setup and Settings → Server (404 in local mode).
+  registerServerSetupRoutes(app, ctx);
 
   if (mcpSettings) {
     registerMcpHttpRoute(app, { ctx, registry, settings: mcpSettings, ...(auth ? { tokenAuth: (v: string) => tokenPrincipal(auth.store, v), onTokenRejected: (req, hint) => recordRejectedToken(auth, req, hint) } : {}) });
@@ -202,4 +218,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   return app;
+}
+
+/** Story 28.6 — what answers while the server setup is unfinished. */
+export function setupAllowed(method: string, url: string): boolean {
+  const p = url.split('?')[0] ?? '';
+  if (p === '/api/health') return method === 'GET' || method === 'HEAD';
+  if (p.startsWith('/api/auth/') || p === '/api/auth') return true;
+  if (p.startsWith('/api/server/')) return true;
+  if (p === '/mcp' || p.startsWith('/mcp/')) return false;
+  if (p === '/api' || p.startsWith('/api/')) return false;
+  return method === 'GET' || method === 'HEAD'; // the web app shell and its assets
 }

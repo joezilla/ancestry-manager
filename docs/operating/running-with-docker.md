@@ -27,6 +27,25 @@ docker compose -f docker/docker-compose.yml logs -f            # look for "Auth 
 
 Then open `http://<host>:3000/setup` and enter the code from the log.
 
+### First-run setup
+
+A fresh install opens a short setup in the browser (Story 28.6). Until you finish it, the app answers only health, sign-in and the setup itself.
+
+1. **Setup code**, from the log.
+2. **Owner account**: your login.
+3. **Data repo:**
+   - **Clone from GitHub** (enter the SSH address, `git@github.com:you/repo.git`). Press **Create deploy key**, add the shown key to the repository on GitHub (*Settings → Deploy keys*, tick *Allow write access*), then **Test access**.
+   - Or **start an empty archive**.
+4. **Binaries:** Cloudflare R2 (endpoint, bucket and keys, then **Test connection**), a folder on the server, or none for now. Keys are stored in `config/secrets.json` and never shown again.
+5. **Basics:** the server's commit name and email, and how often to push.
+6. **Finish:** the app clones, builds the index and starts syncing, with progress shown, then opens normally. No restart is needed.
+
+Anything you set in `docker/ancestry-manager.env` appears locked in the setup ("Set by the environment").
+
+If you mount a `data/` folder that already holds a checkout with commits, the setup is skipped. Use **Settings → Server** for the deploy key, binaries and basics.
+
+**Settings → Server** (owner only) shows the GitHub sync state with **Sync now** and **Resume**, plus the deploy key, binaries and basics. Changes apply at once. If pushing is paused by a conflict, a banner says so on every page.
+
 ### Settings you can pass
 
 | Variable (compose or shell) | Default | Meaning |

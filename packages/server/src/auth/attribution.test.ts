@@ -288,7 +288,8 @@ describe('AC 7 checklist: writes use the acting identity', () => {
   it('no server source reads ctx.identity directly outside the documented exceptions', async () => {
     const { readdir } = await import('node:fs/promises');
     const root = path.resolve(import.meta.dirname, '..');
-    const allowed = new Set(['auth/acting.ts', 'operations/flush-batch.ts', 'index.ts', 'context.ts']);
+    // Story 28.6: the server's own identity (sync merges, the setup's first commit) is not a user action.
+    const allowed = new Set(['auth/acting.ts', 'operations/flush-batch.ts', 'index.ts', 'context.ts', 'server-setup/runtime.ts', 'routes/server-setup.ts']);
     const offenders: string[] = [];
     const walk = async (dir: string): Promise<void> => {
       for (const e of await readdir(dir, { withFileTypes: true })) {

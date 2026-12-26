@@ -155,27 +155,22 @@ async function main(): Promise<void> {
     }
     throw err;
   }
-  // Story 28.5 — server mode: bring the index in line with HEAD (a fresh clone is built in full)
-  // and set up the push scheduler (it starts once the server listens).
+  // Story 28.5/28.6 — server mode: either the first-run setup (nothing configured yet) or
+  // index catch-up plus the push scheduler (it starts once the server listens).
   if (serverMode.enabled) {
-    const { catchUpIndex, configDir, loadSettingsSnapshot, resolvePushIntervalMinutes } = await import('@ancestry-manager/core');
-    const caught = await catchUpIndex(ctx.index, ctx.dataRepoRoot);
-    if (caught.action !== 'none') ctx.logger.info({ ...caught }, 'index caught up with the checkout');
-    const { GitSyncScheduler } = await import('./git-sync/scheduler.js');
-    const { sshCommandFor } = await import('./git-sync/deploy-key.js');
-    const cfgDir = configDir(process.env);
-    const interval = resolvePushIntervalMinutes(await loadSettingsSnapshot(process.env)).value ?? 15;
-    ctx.gitSync = new GitSyncScheduler({
-      dataRepoRoot: ctx.dataRepoRoot,
-      index: ctx.index,
-      intervalMinutes: interval,
-      identity: ctx.identity,
-      sshCommand: () => sshCommandFor(cfgDir),
-      logger: ctx.logger,
-      ...(authStartup ? { audit: (action: string, detail: Record<string, unknown>) => authStartup?.runtime.store.audit({ action, actor: 'system', detail }) } : {}),
-    });
-    const sync = ctx.gitSync;
-    ctx.shutdownHooks?.push({ name: 'final-push', run: (c) => sync.finalPush(c) });
+    const runtime = await import('./server-setup/runtime.js');
+    if (authStartup) {
+      const store = authStartup.runtime.store;
+      ctx.audit = (action, detail) => store.audit({ action, actor: 'system', detail });
+    }
+    const snapshot = await runtime.reloadSettings();
+    if (await runtime.setupNeeded(snapshot, ctx.dataRepoRoot)) {
+      ctx.serverSetup = { phase: 'needs-config' };
+      ctx.lifecycle = { status: 'setup-required' };
+      ctx.logger.info({ server_setup: 'required' }, 'server setup: open the app in a browser, sign in as the owner and finish the setup');
+    } else {
+      await runtime.prepareServerSync(ctx, snapshot);
+    }
   }
   const registry = buildDefaultRegistry();
   const app = await buildApp({ ctx, registry, exposure, mcpSettings, ...(authStartup ? { auth: authStartup.runtime } : {}) });
@@ -193,7 +188,7 @@ async function main(): Promise<void> {
     ctx.index.close();
     throw err;
   }
-  ctx.lifecycle = { status: 'ready' };
+  if (ctx.lifecycle?.status !== 'setup-required') ctx.lifecycle = { status: 'ready' };
   await ctx.gitSync?.start();
   if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'on' }, 'server mode');
   ctx.logger.info(

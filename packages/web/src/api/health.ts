@@ -17,6 +17,10 @@ export interface OutboxStatus {
 export interface HealthResponse {
   ok: true;
   version: string;
+  /** Story 28.3 — starting | setup-required | ready (absent on older servers = ready). */
+  status?: 'starting' | 'setup-required' | 'ready';
+  /** Story 28.3 — true in server mode (the Docker container). */
+  server_mode?: boolean;
   blob_store: {
     configured: boolean;
     driver?: 'local' | 's3';

@@ -31,6 +31,7 @@ import { TreeExplorer } from '../features/tree/TreeExplorer';
 import { IconButton } from '../ui-kit/primitives';
 import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
+import { SyncBanner } from '../features/server/SyncBanner';
 
 /**
  * Every page, grouped, in the user menu: the one place nothing can get lost.
@@ -324,6 +325,7 @@ export function RootlineShell() {
               </nav>
             )}
             <ErrorBoundary resetKey={location.pathname}>
+              <SyncBanner />
               <Outlet />
               <LiveChangeNotice />
             </ErrorBoundary>

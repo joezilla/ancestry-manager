@@ -31,6 +31,8 @@ import CategoriesBrowseRoute from './routes/categories-browse';
 import NotFound from './routes/not-found';
 import Settings from './routes/settings';
 import Maintenance from './routes/maintenance';
+import { ServerSetupPage } from './features/server/ServerSetupPage';
+import { ServerSettingsPage } from './features/server/ServerSettingsPage';
 
 /**
  * Single source of truth for the SPA's route tree.
@@ -45,6 +47,7 @@ const ROUTES: RouteObject[] = [
   // mode they redirect to the tree.
   { path: 'login', element: <LoginPage /> },
   { path: 'setup', element: <SetupPage /> },
+  { path: 'setup/server', element: <ServerSetupPage /> }, // Story 28.6 (owner, server mode)
   { path: 'account/password', element: <PasswordPage /> },
   {
     // The app shell (docs/design/rootline-app/APP_SHELL.md): one header with
@@ -63,6 +66,7 @@ const ROUTES: RouteObject[] = [
       { path: 'settings', element: <Settings /> }, // Story 27.7: everyone; the MCP panel is owner-only
       { path: 'settings/users', element: <AuthOnly what="Users and activity"><UsersPage /></AuthOnly> }, // Story 27.7 (owner)
       { path: 'settings/tokens', element: <AuthOnly what="Personal tokens"><TokensPage /></AuthOnly> }, // Story 27.7
+      { path: 'settings/server', element: <AuthOnly what="Server settings"><RequireCap cap="settings" what="server settings"><ServerSettingsPage /></RequireCap></AuthOnly> }, // Story 28.6 (owner, server mode)
       { path: 'maintenance', element: <RequireCap cap="maintenance" what="storage maintenance"><Maintenance /></RequireCap> },
       { path: 'people', element: <PeopleList /> },
       { path: 'people/:id', element: <PeopleDetail /> },

@@ -62,10 +62,36 @@ grep -q "Auth setup: open /setup" <<<"$logs" || fail "no auth setup code in the 
 [[ -f "$TMP/state/auth.db" && -f "$TMP/state/index.db" ]] || fail "state was not written to /state"
 [[ -f "$TMP/data/.ancestry-manager-state/server.lock" ]] || fail "no per-repo server lock in /data"
 
+say "first-run setup through the API: owner, empty archive, basics, finish"
+echo "$body" | grep -q '"status":"setup-required"' || fail "a fresh install should report setup-required"
+code=$(grep -o 'enter code [A-Z0-9-]*' <<<"$logs" | awk '{print $3}' | tail -1)
+[[ -n "$code" ]] || fail "no setup code in the log"
+JAR="$TMP/cookies"
+PW="smoke-$(openssl rand -hex 12 2>/dev/null || date +%s%N)"
+B="http://127.0.0.1:$PORT"
+csrf=$(curl -fsS -c "$JAR" -H 'content-type: application/json' -H "Origin: $B" \
+  -d "{\"code\":\"$code\",\"username\":\"owner\",\"display_name\":\"Smoke Owner\",\"password\":\"$PW\"}" "$B/api/auth/setup" \
+  | sed -E 's/.*"csrf_token":"([^"]+)".*/\1/')
+[[ -n "$csrf" ]] || fail "owner setup failed"
+api() { curl -fsS -b "$JAR" -c "$JAR" -H 'content-type: application/json' -H "Origin: $B" -H "X-CSRF-Token: $csrf" "$@"; }
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$B/api/people")" == "503" ]] || fail "the app answered before the server setup finished"
+api -X PUT -d '{"repo":{"mode":"empty"},"basics":{"git_identity_name":"Smoke Server","git_identity_email":"smoke@example.invalid"}}' "$B/api/server/settings" >/dev/null || fail "saving the setup failed"
+api -X POST -d '{}' "$B/api/server/finish" >/dev/null || fail "finish was refused"
+for _ in $(seq 1 60); do
+  phase=$(api "$B/api/server/setup" | sed -E 's/.*"phase":"([a-z-]+)".*/\1/')
+  [[ "$phase" == "ready" || "$phase" == "failed" ]] && break
+  sleep 1
+done
+[[ "$phase" == "ready" ]] || fail "setup did not finish (phase $phase)"
+curl -fsS "$B/api/health" | grep -q '"status":"ready"' || fail "health is not ready after setup"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$B/api/people")" != "503" ]] || fail "the app still answers setup-required after setup"
+[[ -d "$TMP/data/.git" && -f "$TMP/config/server-settings.json" ]] || fail "setup did not write the repo and the settings to the volumes"
+say "setup finished in place (no restart)"
+
 say "recreate the container: state survives"
 docker rm -f "$NAME" >/dev/null
 run
-wait_healthy >/dev/null
+wait_healthy | grep -q '"status":"ready"' || fail "after a recreate the server should be ready, not back in setup"
 [[ -f "$TMP/state/auth.db" ]] || fail "auth.db lost on recreate"
 docker stop -t 60 "$NAME" >/dev/null
 code=$(docker inspect -f '{{.State.ExitCode}}' "$NAME")

@@ -108,7 +108,8 @@ export function McpSettingsPanel() {
     return <Alert severity="error">Couldn&apos;t load the MCP settings. Is the server running?</Alert>;
   }
   const s = q.data;
-  const url = `http://${s.http.network_exposed ? '<this-machine>' : '127.0.0.1'}:${s.http.port}${s.http.path}`;
+  // Story 28.6: on a network bind (server mode), the address this browser used is the one to share.
+  const url = s.http.network_exposed ? `${window.location.origin}${s.http.path}` : `http://127.0.0.1:${s.http.port}${s.http.path}`;
   const tokenForSnippet = freshToken ?? (s.token.configured || s.auth_mode ? '<your token>' : null);
   const envToken = s.token.source === 'environment';
 
