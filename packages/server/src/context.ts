@@ -11,6 +11,8 @@ import {
   IndexDatabase,
   loadBlobStoreConfig,
   loadSettingsSnapshot,
+  describeWizardFields,
+  type SettingsSnapshot,
   resolveDataRepoRoot,
   resolveGitIdentity,
   blobStoreAppLayer,
@@ -33,7 +35,41 @@ import {
  * for commits the server originates (i.e., all of them). If absent, commits
  * defer to the data repo's local `git config`.
  */
+export type LifecycleStatus = 'starting' | 'setup-required' | 'ready';
+
+/** Story 28.3 — a named step run at shutdown after the write queue drains, before the index closes. */
+export interface ShutdownHook {
+  name: string;
+  run: () => Promise<void>;
+}
+
+/** Story 28.3 — pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
+export const LOG_REDACT_PATHS = [
+  's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'password', 'token', 'secret',
+  '*.s3_access_key_id', '*.s3_secret_access_key', '*.accessKeyId', '*.secretAccessKey', '*.password', '*.token', '*.secret',
+  '*.*.s3_access_key_id', '*.*.s3_secret_access_key', '*.*.accessKeyId', '*.*.secretAccessKey', '*.*.password', '*.*.token',
+  'req.headers.authorization', 'req.headers.cookie', 'headers.authorization', 'headers.cookie',
+];
+
+/** Story 28.3 — the source of each setting for the startup summary. */
+export function settingsSources(settings: SettingsSnapshot, dataRepoRoot: string, fromOptions = false): Record<string, string> {
+  const fields = describeWizardFields(settings);
+  const out: Record<string, string> = {
+    config_dir: settings.configDir,
+    state_dir: stateDir(dataRepoRoot),
+    data_repo_root: fromOptions ? 'options' : fields.data_repo_root.source,
+  };
+  for (const [k, v] of Object.entries(fields)) if (k !== 'data_repo_root') out[k] = v.source;
+  return out;
+}
+
 export interface ServerContext {
+  /** Story 28.3 — server mode (ADR-P5); false or absent in local mode. */
+  serverMode?: boolean;
+  /** Story 28.3 — what /api/health reports; absent means ready. */
+  lifecycle?: { status: LifecycleStatus };
+  /** Story 28.3 — run by the ordered shutdown (28.5 adds the final push). */
+  shutdownHooks?: ShutdownHook[];
   dataRepoRoot: string;
   index: IndexDatabase;
   validator: SchemaValidator;
@@ -172,6 +208,8 @@ export async function buildServerContext(
     pino(
       {
         level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
+        // Story 28.3 — secrets never reach the log, whatever object carries them.
+        redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' },
       },
       process.stderr,
     );
@@ -182,6 +220,9 @@ export async function buildServerContext(
   // message instead. In-memory test mode bypasses (each test has its
   // own context). Returns a release function the caller wires into the
   // shutdown path.
+  // Story 28.3 — where each setting came from (never a value of a secret).
+  logger.info({ settings: settingsSources(settings, dataRepoRoot, options.dataRepoRoot !== undefined) }, 'settings');
+
   let releaseLock: () => void = () => {};
   if (!options.useInMemoryIndex) {
     releaseLock = await acquireServerLock(dataRepoRoot);

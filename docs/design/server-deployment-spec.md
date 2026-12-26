@@ -15,7 +15,7 @@ Terms:
 | Auth | as configured (default off) | **on** (implied; an explicit `ANCESTRY_AUTH=off` refuses to start) | on |
 | Data repo | required (throws at start, as today) | required | none yet |
 | State folder | `ANCESTRY_STATE_DIR`, else `<repo>/.ancestry-manager-state` | `ANCESTRY_STATE_DIR` (**required**, the image sets `/state`) | same |
-| Logs | pretty in dev, JSON otherwise (as today) | JSON to stdout | JSON to stdout |
+| Logs | JSON on stderr (as today) | JSON on stderr | JSON on stderr |
 | Push | manual (FR56) | scheduler (§6) | none |
 | Wizard / Settings → Server | never | Settings → Server | wizard |
 
@@ -231,7 +231,7 @@ Rules:
   - Docker `HEALTHCHECK`: `curl -fsS http://127.0.0.1:${PORT}/api/health` (a 200 in `setup-required` or `ready`). In `starting`, health answers 503 until ready, with `start_period` covering the index rebuild.
   - Push status is **not** in the public health body.
 - **Logs:**
-  - server mode logs JSON lines to stdout (pino without the pretty transport);
+  - server mode logs JSON lines (pino) to **stderr**, as in local mode; Docker captures it. *(Changed in 28.3 from "stdout": stdout stays reserved for MCP stdio frames, even with `MCP_TRANSPORT=both`.)*
   - a startup summary logs each setting's **source** (`env`, `toml`, `app`, `default`), never a secret value;
   - secrets are redacted by path (§4).
 - **Shutdown:** the existing ordered sequence in `server/index.ts`. Server mode adds the final push (§6) after the write queue drains and before the index closes. Compose `stop_grace_period: 60s`.

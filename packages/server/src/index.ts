@@ -22,6 +22,8 @@ import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { readConfigToml } from '@ancestry-manager/core';
+import { resolveServerMode } from './server-mode.js';
+import { runShutdownHooks } from './shutdown-hooks.js';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
 import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
@@ -69,7 +71,12 @@ export type { ProblemDetails } from './problem-details.js';
 export { ERROR_TYPES, problem } from './problem-details.js';
 
 async function main(): Promise<void> {
+  // Story 28.3 — server mode is checked before anything opens or writes state.
+  const serverMode = resolveServerMode(process.env, await readConfigToml(process.env));
   const ctx = await buildServerContext();
+  ctx.serverMode = serverMode.enabled;
+  ctx.shutdownHooks ??= [];
+  if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'required' }, 'server mode');
   // Story 25.3 — git speed settings, per command (the data repo's config is
   // never changed). ANCESTRY_GIT_FSMONITOR=1|0 overrides the default.
   const gitPerf = resolveGitPerformance(process.env.ANCESTRY_GIT_FSMONITOR, process.platform);
@@ -107,7 +114,7 @@ async function main(): Promise<void> {
     exposure = resolveHttpExposure(process.env);
     // Story 27.2 — ANCESTRY_AUTH / [auth] (auth/mode.ts).
     const tomlText = await readConfigToml(process.env);
-    authMode = resolveAuthMode(process.env, tomlText);
+    authMode = resolveAuthMode(serverMode.authEnv, tomlText);
     assertNoSharedMcpTokenInAuthMode(authMode, process.env);
     // Settings screen (stored in .ancestry-manager-state/, never committed).
     mcpSettings = await McpHttpSettings.load({ dataRepoRoot: ctx.dataRepoRoot, exposure, port: ctx.port, now: ctx.now });
@@ -255,6 +262,8 @@ async function main(): Promise<void> {
       if (ctx.blobCache && (await within(Promise.all([blobStop, ctx.blobCache.close()]), 12_000)) === 'timeout') {
         ctx.logger.warn({ signal }, 'shutdown: blob uploads still running after 12 s; they resume on next start');
       }
+      // Story 28.3 — hooks after the queue is idle and before the index closes (28.5: final push).
+      await runShutdownHooks(ctx.shutdownHooks ?? [], ctx.logger);
       if (gitPerf.fsmonitor) {
         // Don't leave the built-in fsmonitor daemon running against the repo.
         const { git } = await import('@ancestry-manager/core');

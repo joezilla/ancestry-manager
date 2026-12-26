@@ -10,6 +10,10 @@ import type { ServerContext } from '../context.js';
 export interface HealthResponse {
   ok: true;
   version: string;
+  /** Story 28.3 — starting (503), setup-required or ready (ADR-P5 decision 10). */
+  status: 'starting' | 'setup-required' | 'ready';
+  /** Story 28.3 — true in server mode (the Docker container). */
+  server_mode: boolean;
   blob_store: {
     configured: boolean;
     driver?: 'local' | 's3';
@@ -20,9 +24,13 @@ export interface HealthResponse {
 }
 
 export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): void {
-  app.get('/api/health', async (): Promise<HealthResponse> => {
+  app.get('/api/health', async (_req, reply): Promise<HealthResponse> => {
+    const status = ctx.lifecycle?.status ?? 'ready';
+    const base = { ok: true as const, version: appVersion(), status, server_mode: ctx.serverMode === true };
+    // Story 28.3: not ready yet → 503, so the container healthcheck waits.
+    if (status === 'starting') reply.code(503);
     const store = ctx.blobStore;
-    if (!store) return { ok: true, version: appVersion(), blob_store: { configured: false } };
+    if (!store) return { ...base, blob_store: { configured: false } };
     const driver = store.driver === 'cached' ? ctx.blobCache?.remoteDriver : store.driver;
     let outbox: OutboxStatus | undefined;
     let outboxError: string | undefined;
@@ -36,8 +44,7 @@ export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): v
       }
     }
     return {
-      ok: true,
-      version: appVersion(),
+      ...base,
       blob_store: {
         configured: true,
         ...(driver === 'local' || driver === 's3' ? { driver } : {}),

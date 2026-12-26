@@ -138,6 +138,27 @@ describe('GET /api/health (Story 26.3)', () => {
   });
 });
 
+describe('GET /api/health status (Story 28.3)', () => {
+  it('local mode: ready, server_mode false', async () => {
+    const app = await makeApp();
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'ready', server_mode: false });
+  });
+  it('server mode: reports setup-required with 200 and starting with 503', async () => {
+    const lifecycle: { status: 'starting' | 'setup-required' | 'ready' } = { status: 'setup-required' };
+    const app = await makeApp({ serverMode: true, lifecycle } as Partial<ServerContext>);
+    let res = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'setup-required', server_mode: true });
+    lifecycle.status = 'starting';
+    res = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ ok: true, status: 'starting' });
+    expect(JSON.stringify(res.json())).not.toMatch(/push|sync|ahead|behind/);
+  });
+});
+
 describe('GET /api/blob_queue (Story 26.4b)', () => {
   it('no store: configured false, nothing queued; local driver (no outbox): configured, nothing queued', async () => {
     expect((await (await makeApp()).inject({ method: 'GET', url: '/api/blob_queue' })).json()).toEqual({ configured: false, queued: [] });
