@@ -186,7 +186,7 @@ describe('screens and gate', () => {
     const { router } = renderRoutes('/people?x=1');
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/people?x=1')}`);
-    expect(screen.getByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Log in' }, { timeout: 10_000 })).toBeTruthy();
   });
 
   it('login: wrong password shows the server message; success returns to next', async () => {
@@ -220,7 +220,8 @@ describe('screens and gate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/account/password'));
     expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/tree')}`);
-    expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeTruthy();
+    // The password page is lazy-loaded: the URL changes before it renders (slow on CI runners).
+    expect(await screen.findByRole('heading', { name: 'Choose a new password' }, { timeout: 10_000 })).toBeTruthy();
   });
 
   it('setup: the repeat must match; 409 sends you to login', async () => {
