@@ -14,7 +14,7 @@ Token-efficient companion to the product brief. Captures all material that doesn
 
 ## Project & User Context
 
-- **Project type:** Personal-use software, single-user MVP, eventually open-source. Not commercial. Initial user: Mark Reppot (`(email withheld)`). Sole developer is the user.
+- **Project type:** Personal-use software, single-user MVP, eventually open-source. Not commercial. Initial user: Mark Reppot. Sole developer is the user.
 - **Cadence:** Steady, ~8–12 hrs/week of evenings/weekends. Realistic full-MVP timeline 12–18 months.
 - **Why now:** Mark's family research is scattered across Ancestry.com (canonical tree), self-hosted MediaWiki (per-person narrative), FamilySearch (research), trip scans (incl. German Kurrent), and family-held physical artifacts. No tool consolidates this. He wants to *own* the data for decades and use AI as a research collaborator, not a feature crutch.
 - **Domain depth:** German-heritage family with old letters in Kurrent / Sütterlin script. Tools that assume printed Latin script are insufficient.
