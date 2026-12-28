@@ -2529,7 +2529,20 @@ As the owner, I want a tested way to install, back up, update and roll back the 
 - Update and rollback: rebuild with a git tag; images tagged by version; rollback = previous tag; index rebuilds on schema change.
 - Switching the Mac to "use the server" (browser and MCP over HTTP with a personal token); taking a local-mode copy offline and back (pull first, push through the server).
 - The 26.7 re-clone step for the Unraid copy.
-- Acceptance run on the real Unraid box with the owner: install from scratch, the wizard, the first family viewer signed in on the LAN, a push to GitHub, a container recreate, a rollback. `perf:baseline` is run on the box (closes the deferred item from Epic 25).
+- Acceptance run on the real Unraid box with the owner: install from scratch, the wizard, the first family viewer signed in on the LAN, a push to GitHub, a container recreate, a rollback. `perf:baseline` is run on the box (closes the deferred item from Epic 25). *(From 2026-12-28 the install uses Story 28.8's template and GHCR image instead of a compose build on the box.)*
+
+### Story 28.8: Public repository, CI/CD image pipeline, Unraid template
+*Added 2026-12-28 at the owner's request: updates on Unraid should come through its own Docker update button, not a manual pull and build. Brings forward the GHCR part of Epic 30 (and of 11.5).*
+
+As the owner, I want every passing change published as an image that Unraid can update to with one click, so that running the server doesn't need manual builds.
+
+**Acceptance Criteria:**
+- The repository is public, with a history free of family data: the early `data/` folder, screenshots of the real tree, real names and record ids in fixtures and notes, personal emails (authors mapped to the GitHub noreply address). The cleaned history goes to a fresh repository; the old one is kept private as `ancestry-manager-archive`.
+- GitHub Actions: tests (build, typecheck, lint, vitest) on every push and pull request; on `dev`/`main`, an amd64 image is built, smoke-tested with `docker/smoke.sh`, then pushed to `ghcr.io/joezilla/ancestry-manager` as `:dev` / `:latest` plus `:sha-<commit>` (and `:x.y.z` for `v*` tags), with build provenance.
+- An Unraid Docker template (`docker/unraid/ancestry-manager.xml`) with the three paths, port, user 99:100, the 120 s stop timeout, and every optional setting as a blank advanced variable (blank = unset).
+- One env file holds every setting for compose users (`docker/stack.env.example`).
+- Docs: `ci-cd.md` (pipeline, tags, red builds); `unraid.md` (template install, update badge, `:dev` builds, rollback to a `sha-` tag); ADR-P5 and the deployment spec amended.
+- Acceptance with the owner: install from the template, a merged change shows as *update ready* on Unraid and updates without data loss, a rollback to a `sha-` tag.
 
 - **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
-- **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), GHCR image builds (from 11.5), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it.
+- **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it. *(GHCR image builds moved to Story 28.8 on 2026-12-28.)*

@@ -297,16 +297,10 @@ services:
 - **Paths:**
   - `ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager` (or the pool's name), with the appdata share on the pool, Exclusive Access on and the mover off;
   - folders `config`, `state`, `data`, owned by `99:100`.
-- **Compose Manager Plus:** a stack whose compose file points at the app checkout (`/mnt/cache/appdata/ancestry-manager/app/docker/docker-compose.yml`), with the env file next to it.
-- **Update:**
-  1. `git -C app pull`;
-  2. back up `state/` (stop, copy, start);
-  3. `APP_VERSION=$(git -C app describe --tags --always) docker compose build`;
-  4. `docker compose up -d`.
-- **Roll back:** previous tag plus the `state/` backup.
-- **Backup:** Appdata Backup plugin (it stops containers), or the stop-copy-start script for `config/` and `state/`.
-- **The Mac:** browser to `http://<unraid>:<port>`; MCP client with a personal token at `http://<unraid>:<port>/mcp`; offline local mode with pull before and push after.
-- **26.7 T11:** stop the container, re-point `origin`, re-clone into a fresh `data/` (or `git fetch` + reset as the runbook says), start.
+- **Install (Story 28.8):** the Unraid Docker template `docker/unraid/ancestry-manager.xml`: repository `ghcr.io/joezilla/ancestry-manager:latest`, port 3000, the three paths, `TZ`, extra parameters `--user 99:100 --stop-timeout 120 --memory 1g`, and every optional setting as a blank advanced variable (blank = unset; secrets masked).
+- **Update:** CI publishes `:latest` on every passing push to `main` (`docs/operating/ci-cd.md`). Unraid shows *update ready*; back up `state/`, then click **Update**.
+- **Rollback:** stop, restore the `state/` backup, set the tag to the previous `sha-<commit>`, apply.
+- *(Until 2026-12-28 this section described Compose Manager Plus with an image built on the box from a checkout; that path still works, see `running-with-docker.md`.)*
 
 ## 11. Test plan per story
 

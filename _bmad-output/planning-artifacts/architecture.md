@@ -791,7 +791,7 @@ NFR16 holds: a network bind serves the web app and REST API only with auth on (A
 
 **Phase placement.** Docker server mode is a **v1.5 deliverable** (Epic 28). It was originally planned for v1.0 (Story 11.3, now superseded by 28.4).
 
-**Image registry.** Built on the owner's server from a git checkout in v1.5. GHCR publishing moves to Epic 30.
+**Image registry.** *(Amended 2026-12-28, Story 28.8.)* GitHub Actions builds and smoke-tests the image and publishes it to GHCR (`ghcr.io/joezilla/ancestry-manager`; `:latest` from `main`, `:dev` from `dev`, `:sha-<commit>`), public along with the repository. Unraid installs it from a Docker template and updates with its own Update button. *(Until 2026-12-28: built on the owner's server from a git checkout; GHCR was deferred to Epic 30.)*
 
 **Affects:** FR65, FR66, NFR15, NFR16, NFR23.
 
@@ -1461,7 +1461,7 @@ Each has a recommendation. The owner's answers are recorded here before the stat
      - It runs with compose **`user: "99:100"`**, with no root at start and no privilege drop.
      - The image needs no writable path outside the volumes: `HOME=/state/home`, `TMPDIR=/state/tmp` and `GIT_CONFIG_GLOBAL=/state/home/.gitconfig` are created at start if missing.
      - The image contains no config, secrets or data. A test checks this.
-   - **Building:** on Unraid from a git checkout of the app: `docker compose build`, tagged `ancestry-manager:<git describe>` and `:local`. GHCR comes later (Epic 30).
+   - **Building:** *(amended 2026-12-28, Story 28.8)* by GitHub Actions on every passing push to `dev` or `main`, smoke-tested, then published to GHCR as `:latest` / `:dev` / `:sha-<commit>` (version from `git describe`). Building locally with `docker compose build` still works for the Mac and development. *(Was: built on Unraid from a git checkout; GHCR later.)*
    - **Memory:** 512 MB minimum, 1 GB recommended (index rebuild, thumbnails, git).
 9. **Network on the LAN.**
    - `HOST=0.0.0.0` inside the container, with the published port set from a compose variable (default 3000) and `MCP_TRANSPORT=streamable-http`.
@@ -1483,10 +1483,10 @@ Each has a recommendation. The owner's answers are recorded here before the stat
     - **Paths:** appdata on a pool path (`/mnt/cache/appdata/ancestry-manager/{config,state,data}` or the pool's name), with the share's Exclusive Access on and the mover off.
     - **Never switch an existing `/state` between `/mnt/user` and a pool path.**
     - **Warning:** in server mode the app warns at start when `/state` or `/data` resolves under `/mnt/user` (it reads `/proc/self/mountinfo` for a `shfs`/FUSE mount).
-    - **Compose:** set up through Compose Manager Plus, with secrets in an env file next to the compose file, never in it.
+    - **Install:** *(amended 2026-12-28, Story 28.8)* an Unraid Docker template (`docker/unraid/ancestry-manager.xml`) pulling the GHCR image, so Unraid's update badge and Update button work; settings left blank go through the first-run setup. Compose stays supported for other hosts, with all settings in one env file. *(Was: Compose Manager Plus with an env file next to the compose file.)*
 12. **Later (Epic 30), not blocked by this design.**
     - Remote access, by Tailscale Serve or a reverse proxy with TLS, setting `ANCESTRY_PUBLIC_ORIGIN` and `ANCESTRY_TRUST_PROXY` (CIDR).
-    - GHCR images, cloud hosting and NFR31.
+    - Cloud hosting and NFR31 (GHCR images were brought forward into Story 28.8).
     - Share links (27.5, 27.6) and MCP OAuth (27.8) follow.
     - The 2026-12-22 Vercel analysis is kept as Epic 30 background. Any cloud setup must keep one origin.
 
@@ -1497,13 +1497,13 @@ Each has a recommendation. The owner's answers are recorded here before the stat
   - it needs two deploys;
   - the repo size made it wait for 26.7.
   - Kept as background for Epic 30.
-- **Unraid XML template instead of Compose.** Rejected: it ties the setup to Unraid, while a Compose file carries over to any host.
+- **Unraid XML template instead of Compose.** First rejected (it ties the setup to Unraid); **adopted 2026-12-28 (Story 28.8)** together with CI-published images, because only a template gets Unraid's native update flow. The Compose file stays for other hosts.
 - **linuxserver-style image (s6, PUID/PGID, starts as root).** Rejected: compose `user:` gives a non-root process with no root phase and less code. PUID/PGID can be added later if a host needs it.
 - **Docker named volumes instead of bind mounts.** Rejected: the owner wants the files visible in appdata for backups and inspection.
 - **State folder kept inside the checkout.** Rejected: it mixes app state with the GitHub working tree, and the wizard needs `auth.db` before any repo exists.
 - **The app rewrites `.ancestry-manager.toml`.** Rejected: it needs a TOML writer, loses comments and hand edits, and mixes secrets into a hand-edited file.
 - **Two containers (app + Caddy) on the LAN.** Rejected: there's nothing for Caddy to do without TLS or a domain. It returns with Epic 30's reverse proxy.
-- **Build on the Mac and push to a registry.** Deferred: the image is built for amd64 on the Mac (arm64), and it needs a registry and a token. GHCR comes with Epic 30.
+- **Build on the Mac and push to a registry.** Rejected: the Mac is arm64 and the box amd64. **Superseded 2026-12-28 (Story 28.8):** GitHub Actions builds amd64 images and publishes them to GHCR with the workflow's own token.
 - **Mac primary, server as a pull-only mirror.** Rejected: family edits on the server would have nowhere to go, and the Mac would have to be always on.
 - **Rebase on sync.** Rejected: it rewrites SHAs that the index and the staging decision history reference. Merge commits keep them.
 - **HTTPS + personal access token.** Rejected: too broad (every repo of the account). A deploy key is scoped to one repo.

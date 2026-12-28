@@ -12,7 +12,23 @@ This runs the app as one container on an always-on machine on your home network:
 
 You can delete and recreate the container at any time; nothing is lost. Back up `config/` and `state/`. GitHub holds `data/`, and R2 holds the binaries.
 
-## Build and start
+## Use the published image (recommended)
+
+CI publishes `ghcr.io/joezilla/ancestry-manager` on every passing push: `:latest` from `main`, `:dev` from `dev`, and `:sha-<commit>` for each build ([`ci-cd.md`](ci-cd.md)). The image is public, so no login is needed. It's built for linux/amd64 only; on an Apple Silicon Mac, build locally instead (next section).
+
+```bash
+mkdir -p /srv/ancestry-manager/{config,state,data} && sudo chown -R 99:100 /srv/ancestry-manager
+docker run -d --name ancestry-manager --user 99:100 --stop-timeout 120 --memory 1g --restart unless-stopped \
+  -p 3000:3000 -e TZ=America/New_York \
+  -v /srv/ancestry-manager/config:/config -v /srv/ancestry-manager/state:/state -v /srv/ancestry-manager/data:/data \
+  ghcr.io/joezilla/ancestry-manager:latest
+```
+
+Or keep using compose with `ANCESTRY_IMAGE=ghcr.io/joezilla/ancestry-manager:latest` in `docker/.env`, then `docker compose -f docker/docker-compose.yml up -d --pull always --no-build`.
+
+To update: pull the new image and recreate the container. Back up `state/` first, because database upgrades only go forward.
+
+## Build and start from a checkout
 
 From a checkout of this app repository:
 

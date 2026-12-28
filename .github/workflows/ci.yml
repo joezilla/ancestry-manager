@@ -1,0 +1,117 @@
+# Story 28.8 — test every push and pull request; publish the server image from dev and main.
+#
+#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest)
+#   push to dev                     →  image ghcr.io/<owner>/ancestry-manager:dev, :sha-<short>
+#   push to main                    →  image …:latest, :main, :sha-<short>
+#   push of a tag v1.2.3            →  image …:1.2.3
+#
+# The image job smoke-tests the built image (first-run setup, recreate, graceful stop)
+# before it pushes anything. Unraid pulls :latest (docs/operating/unraid.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Git identity for tests that create temp repos
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: npx vitest --run --maxWorkers=4
+
+  image:
+    name: Image
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/ancestry-manager
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs the tags and history
+      - name: Version
+        id: version
+        run: echo "app_version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch
+            type=sha,prefix=sha-,enable=${{ startsWith(github.ref, 'refs/heads/') }}
+            type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=ancestry-manager
+            org.opencontainers.image.version=${{ steps.version.outputs.app_version }}
+      - name: Build (for the smoke test)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          build-args: APP_VERSION=${{ steps.version.outputs.app_version }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: ancestry-manager:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: SMOKE_IMAGE=ancestry-manager:ci docker/smoke.sh --no-build
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          build-args: APP_VERSION=${{ steps.version.outputs.app_version }}
+          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          push: true
+          cache-from: type=gha
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

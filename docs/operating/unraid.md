@@ -3,10 +3,12 @@
 This is the runbook for the home server (Epic 28, ADR-P5). The general Docker guide is [`running-with-docker.md`](running-with-docker.md). This page adds the Unraid-specific choices and the routine tasks.
 
 What runs where:
-- **Unraid:** one container, `ancestry-manager`, built from this repository and reachable on your home network.
-- **GitHub:** the data repo. The server pushes to it and pulls from it on its own.
+- **Unraid:** one container, `ancestry-manager`, using the published image `ghcr.io/joezilla/ancestry-manager:latest`, reachable on your home network.
+- **GitHub:** the app's code; GitHub Actions tests every change and publishes the image ([`ci-cd.md`](ci-cd.md)). Also your data repo, which the server pushes to and pulls from on its own.
 - **Cloudflare R2:** the binaries.
 - **Your Mac:** uses the server through the browser and MCP.
+
+Nothing is built on Unraid. New versions arrive as image updates, and you install them with Unraid's normal **Update** button.
 
 ## 1. Folders: on a pool, never `/mnt/user`
 
@@ -14,8 +16,7 @@ What runs where:
 |---|---|---|
 | `/mnt/cache/appdata/ancestry-manager/config` | `/config` | settings, `secrets.json`, deploy key |
 | `/mnt/cache/appdata/ancestry-manager/state` | `/state` | users (`auth.db`), index, upload queue |
-| `/mnt/cache/appdata/ancestry-manager/data` | `/data` | the git checkout |
-| `/mnt/cache/appdata/ancestry-manager/app` | (not mounted) | this repository, to build the image |
+| `/mnt/cache/appdata/ancestry-manager/data` | `/data` | the git checkout of your data repo |
 
 - **Use the pool path** (`/mnt/cache/...`, or your pool's name), **not** `/mnt/user/appdata/...`. SQLite databases reached through Unraid's user-share layer (FUSE, `shfs`) are reported to get corrupted, especially while the mover or a backup runs. The app warns at start if `/state` or `/data` is on a FUSE share.
 - **Set the `appdata` share to stay on the pool:** *Shares → appdata → Primary storage: cache, Secondary storage: none* (no mover), with **Exclusive access** on if your Unraid version offers it.
@@ -26,33 +27,29 @@ Create the folders once (Unraid terminal):
 ```bash
 mkdir -p /mnt/cache/appdata/ancestry-manager/{config,state,data}
 chown -R 99:100 /mnt/cache/appdata/ancestry-manager/{config,state,data}   # nobody:users, the container's user
-git clone https://github.com/<you>/ancestry_manager.git /mnt/cache/appdata/ancestry-manager/app   # the app, not your data
 ```
 
-## 2. Install with Compose Manager Plus
+## 2. Install from the template
 
-1. **Install the plugin.** In *Apps* (Community Applications), install **Compose Manager Plus**. The older *Docker Compose Manager* plugin is deprecated.
-2. **Create the stack.** *Docker → Compose → Add New Stack*, named `ancestry-manager`, then set its compose file path to `/mnt/cache/appdata/ancestry-manager/app/docker/docker-compose.yml`. The plugin supports an external compose path per stack.
-3. **Environment.** In the stack's env settings (or a `.env` next to the compose file), set:
+1. **Add the template.** *Docker → Add Container*. In the *Template* field, choose the ancestry-manager template if it's already listed. If it isn't, save it to the flash drive first (Unraid terminal), then reload the page and choose `my-ancestry-manager`:
 
-   ```
-   ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager
-   ANCESTRY_PORT=3000
-   TZ=Europe/Berlin            # your time zone
-   APP_VERSION=v1.5.0          # what `git describe` says; used as the image tag
+   ```bash
+   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-ancestry-manager.xml \
+     https://raw.githubusercontent.com/joezilla/ancestry-manager/main/docker/unraid/ancestry-manager.xml
    ```
 
-   The full list of settings, with comments, is in `app/docker/stack.env.example`; paste what you need into the same ENV file. Anything set there is locked in the browser.
-4. **Start.** *Compose Up* builds the image on Unraid and starts it. The first build takes a few minutes.
-5. **Logs.** In *Docker → ancestry-manager → Logs*, look for `Auth setup: open /setup and enter code XXXX-XXXX`.
+2. **Check the form.** The template fills in everything:
+   - repository `ghcr.io/joezilla/ancestry-manager:latest`;
+   - port 3000;
+   - the three folders above;
+   - your time zone;
+   - extra parameters `--user 99:100 --stop-timeout 120 --memory 1g`. Keep the 120 s: the server finishes queued writes and pushes to GitHub when it stops.
 
-From the terminal instead:
+   *Show more settings* lists every optional setting, all blank. Leave them blank: the first-run setup in the browser asks for what's needed, and stores R2 keys in `config/secrets.json` (readable only by the container). Anything you do fill in is locked in the browser. The full list with explanations is in `docker/stack.env.example`.
+3. **Apply.** Unraid pulls the image and starts the container.
+4. **Logs.** In *Docker → ancestry-manager → Logs*, look for `Auth setup: open /setup and enter code XXXX-XXXX`.
 
-```bash
-cd /mnt/cache/appdata/ancestry-manager/app
-ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager APP_VERSION=$(git describe --tags --always) \
-  docker compose -f docker/docker-compose.yml up -d --build
-```
+The image is public, so Unraid needs no registry login.
 
 ## 3. First-run setup (in the browser)
 
@@ -105,21 +102,21 @@ chown -R 99:100 config state
 docker start ancestry-manager    # no index in the archive: it is rebuilt in full from data/ on start
 ```
 
-## 6. Update and roll back
+## 6. Update, try a dev build, roll back
 
-```bash
-cd /mnt/cache/appdata/ancestry-manager/app
-git fetch --tags && git checkout <new tag or main>
-ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager ./docker/backup-appdata.sh   # migrations only go forward: back up first
-APP_VERSION=$(git describe --tags --always) ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager \
-  docker compose -f docker/docker-compose.yml up -d --build
-```
+**Updates.** Every change merged to `main` that passes CI becomes a new `:latest` image. Unraid's *Docker* tab marks the container **update ready** (*Check for updates* forces a check). To install it:
+1. Back up first. Database upgrades only go forward, so a backup is what makes a rollback possible: run the backup script (§5) or let the Appdata Backup plugin run.
+2. Click the container's icon → **Update**. Unraid pulls the new image and recreates the container with the same settings. The new version's start-up can take a minute while the index catches up.
+
+**Try a dev build first (optional).** Edit the container, change the repository tag from `:latest` to `:dev`, and apply. Change it back to `:latest` when you're done. Every image is also tagged with its commit (`sha-abc1234`); [`ci-cd.md`](ci-cd.md) lists the tags.
 
 **To roll back:**
-1. `git checkout <previous tag>`.
-2. Stop the container.
-3. Restore the `state/` backup taken before the update, since a newer version may have upgraded `auth.db` and the index.
-4. `up -d --build`.
+1. Stop the container.
+2. Restore the `state/` backup taken before the update (§5, *Restore*), since a newer version may have upgraded `auth.db` and the index.
+3. Edit the container and set the tag to the previous version, e.g. `ghcr.io/joezilla/ancestry-manager:sha-abc1234`. The version the app showed before is in its `/api/health`, and every published tag is listed on the package page on GitHub.
+4. Apply. Set the tag back to `:latest` once a fixed version is out.
+
+**Alternatives (not recommended).** Compose Manager and building the image on the box from a checkout still work; see [`running-with-docker.md`](running-with-docker.md). You lose Unraid's update badge, and every update is a manual pull or build.
 
 ## 7. When something is wrong
 

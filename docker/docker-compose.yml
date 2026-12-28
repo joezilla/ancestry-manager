@@ -16,7 +16,9 @@ services:
       dockerfile: docker/Dockerfile
       args:
         APP_VERSION: "${APP_VERSION:-local}"
-    image: "ancestry-manager:${APP_VERSION:-local}"
+    # Builds locally by default. To run the published image instead, set
+    # ANCESTRY_IMAGE=ghcr.io/joezilla/ancestry-manager:latest and use `up -d --pull always --no-build`.
+    image: "${ANCESTRY_IMAGE:-ancestry-manager:${APP_VERSION:-local}}"
     container_name: ancestry-manager
     user: "${PUID:-99}:${PGID:-100}"
     restart: unless-stopped

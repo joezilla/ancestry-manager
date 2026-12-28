@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<!--
+  Story 28.8 — Unraid Docker template for ancestry-manager.
+  Docker → Add Container → Template: paste the raw URL of this file, or copy it to
+  /boot/config/plugins/dockerMan/templates-user/my-ancestry-manager.xml
+  Guide: docs/operating/unraid.md. Every setting left blank is entered in the browser
+  during the first-run setup (an empty value counts as unset).
+-->
+<Container version="2">
+  <Name>ancestry-manager</Name>
+  <Repository>ghcr.io/joezilla/ancestry-manager:latest</Repository>
+  <Registry>https://github.com/joezilla/ancestry-manager/pkgs/container/ancestry-manager</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/joezilla/ancestry-manager/issues</Support>
+  <Project>https://github.com/joezilla/ancestry-manager</Project>
+  <Overview>Family archive with a web app and MCP access for AI peers. Your data stays in a GitHub repository (synced automatically) and binaries in Cloudflare R2; the container keeps nothing inside it. First run: open the web UI and follow the setup.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:3000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/docker/unraid/ancestry-manager.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/design/assets/logo-mark.svg</Icon>
+  <ExtraParams>--user 99:100 --stop-timeout 120 --memory 1g</ExtraParams>
+  <PostArgs/>
+  <Shell>sh</Shell>
+
+  <Config Name="Web UI port" Target="3000" Default="3000" Mode="tcp" Description="Port for the web app and MCP (http://IP:port/mcp)." Type="Port" Display="always" Required="true" Mask="false">3000</Config>
+
+  <Config Name="Config folder" Target="/config" Default="/mnt/cache/appdata/ancestry-manager/config" Mode="rw" Description="Settings, secrets and the GitHub deploy key. Use the pool path (/mnt/cache/...), not /mnt/user. Must belong to 99:100." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/ancestry-manager/config</Config>
+  <Config Name="State folder" Target="/state" Default="/mnt/cache/appdata/ancestry-manager/state" Mode="rw" Description="Users, search index and the upload queue (SQLite). Use the pool path, not /mnt/user. Must belong to 99:100." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/ancestry-manager/state</Config>
+  <Config Name="Data folder" Target="/data" Default="/mnt/cache/appdata/ancestry-manager/data" Mode="rw" Description="The git checkout of your data repository (cloned during setup). Use the pool path, not /mnt/user. Must belong to 99:100." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/ancestry-manager/data</Config>
+
+  <Config Name="Time zone" Target="TZ" Default="America/New_York" Mode="" Description="Time zone for logs and commit times, e.g. America/New_York." Type="Variable" Display="always" Required="false" Mask="false">America/New_York</Config>
+
+  <Config Name="Push interval (minutes)" Target="ANCESTRY_PUSH_INTERVAL_MINUTES" Default="" Mode="" Description="How often to sync with GitHub, 1-1440. Blank: set in the browser (default 15)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Commit name" Target="ANCESTRY_GIT_NAME" Default="" Mode="" Description="Name on the server's commits. Blank: set in the browser." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Commit email" Target="ANCESTRY_GIT_EMAIL" Default="" Mode="" Description="Email on the server's commits. Blank: set in the browser." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+
+  <Config Name="Binary store driver" Target="ANCESTRY_BLOB_DRIVER" Default="" Mode="" Description="s3 (Cloudflare R2) or local. All or nothing: once any binary-store field here is set, the browser's binary settings are ignored. Blank: set in the browser." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="S3 endpoint" Target="ANCESTRY_S3_ENDPOINT" Default="" Mode="" Description="R2: https://ACCOUNT-ID.r2.cloudflarestorage.com" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="S3 bucket" Target="ANCESTRY_S3_BUCKET" Default="" Mode="" Description="Bucket name." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="S3 region" Target="ANCESTRY_S3_REGION" Default="" Mode="" Description="auto for R2 (the default)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="S3 access key id" Target="ANCESTRY_S3_ACCESS_KEY_ID" Default="" Mode="" Description="Secret. Prefer entering it in the browser (stored in config/secrets.json)." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="S3 secret access key" Target="ANCESTRY_S3_SECRET_ACCESS_KEY" Default="" Mode="" Description="Secret. Prefer entering it in the browser (stored in config/secrets.json)." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Local binary folder" Target="ANCESTRY_BLOB_DIR" Default="" Mode="" Description="Only with driver local: absolute folder inside the container on a mounted volume, e.g. /state/blobs." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+
+  <Config Name="Binary cache folder" Target="ANCESTRY_BLOB_CACHE_DIR" Default="" Mode="" Description="Absolute path in the container. Default /state/blob-cache." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Binary cache size (bytes)" Target="ANCESTRY_BLOB_CACHE_MAX_BYTES" Default="" Mode="" Description="Default 10737418240 (10 GiB)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Direct downloads from R2" Target="ANCESTRY_BLOB_REDIRECT" Default="" Mode="" Description="on (default): browsers download from R2 through short-lived links. off: the server streams files." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Download link lifetime (s)" Target="ANCESTRY_SIGNED_URL_SECONDS" Default="" Mode="" Description="Default 900." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Media link lifetime (s)" Target="ANCESTRY_SIGNED_URL_MEDIA_SECONDS" Default="" Mode="" Description="Default 21600." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+
+  <Config Name="Sign-out after idle (days)" Target="ANCESTRY_SESSION_IDLE_DAYS" Default="" Mode="" Description="Default 7." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Longest sign-in (days)" Target="ANCESTRY_SESSION_MAX_DAYS" Default="" Mode="" Description="Default 30; not shorter than the idle days." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Public origin" Target="ANCESTRY_PUBLIC_ORIGIN" Default="" Mode="" Description="Only behind a reverse proxy: the https address people use, e.g. https://tree.example.com." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Trusted proxy" Target="ANCESTRY_TRUST_PROXY" Default="" Mode="" Description="Only behind a reverse proxy: its IP or CIDR range(s), comma-separated." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+
+  <Config Name="Log level" Target="LOG_LEVEL" Default="" Mode="" Description="info (default) or debug." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+</Container>

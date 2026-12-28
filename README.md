@@ -1,5 +1,7 @@
 # ancestry_manager
 
+[![CI](https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml)
+
 A personal-first ancestry and artifact archive that you own. Your family tree, sources, documents and photos live as plain-text files in your own git repository. Your attachments (scans, photos, PDFs, audio) live in your own blob store (Cloudflare R2, any S3 bucket, or a local folder). A web app lets you browse and edit everything. An **MCP server** lets an AI peer, such as Claude, research alongside you: it reads the tree, proposes changes, and cites its sources the same way you do.
 
 > **Status:** v1.5 (platform) in development on the `dev` branch; `main` is fast-forwarded after each finished story.
@@ -19,7 +21,7 @@ A personal-first ancestry and artifact archive that you own. Your family tree, s
 | Repository | What it holds |
 |---|---|
 | this repo (`ancestry-manager`) | the application code; never holds user data |
-| your data repo (for example `jto-ancestry-tree-data`) | your entity files, in their own private git repository |
+| your data repo (for example `my-family-tree-data`) | your entity files, in their own private git repository |
 | your blob store (R2 bucket, S3 bucket or folder) | the attachment binaries, keyed by SHA-256 |
 
 Layout of a data repo:
@@ -88,6 +90,14 @@ In the app, open **Settings** (avatar, top right): turn on **MCP over HTTP**, ge
 - **Review queue**: approve or reject what an AI peer proposed, one at a time or a whole batch.
 - **Quality**: worklists of unsourced facts, conflicts, duplicates and missing records.
 - **Search** across people, sources and transcribed text; **Smart groups** and categories.
+
+## Running it as a server (Docker)
+
+Every push to `main` that passes CI publishes the server image `ghcr.io/joezilla/ancestry-manager:latest` (linux/amd64). It holds only code: settings, state and your data repo checkout are three mounted folders, and a first-run setup in the browser asks for the rest (owner account, data repo with a generated deploy key, R2, basics).
+
+- **Unraid:** install from the template `docker/unraid/ancestry-manager.xml`, then update with Unraid's Update button. See [`docs/operating/unraid.md`](docs/operating/unraid.md).
+- **Any Docker host:** [`docs/operating/running-with-docker.md`](docs/operating/running-with-docker.md); all settings are listed in `docker/stack.env.example`.
+- **Pipeline and image tags:** [`docs/operating/ci-cd.md`](docs/operating/ci-cd.md).
 
 ## Command-line tools
 
