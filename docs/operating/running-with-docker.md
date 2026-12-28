@@ -40,7 +40,7 @@ A fresh install opens a short setup in the browser (Story 28.6). Until you finis
 5. **Basics:** the server's commit name and email, and how often to push.
 6. **Finish:** the app clones, builds the index and starts syncing, with progress shown, then opens normally. No restart is needed.
 
-Anything you set in `docker/ancestry-manager.env` appears locked in the setup ("Set by the environment").
+Anything you set in the env file (`docker/.env`) appears locked in the setup ("Set by the environment").
 
 If you mount a `data/` folder that already holds a checkout with commits, the setup is skipped. Use **Settings → Server** for the deploy key, binaries and basics.
 
@@ -56,9 +56,9 @@ If you mount a `data/` folder that already holds a checkout with commits, the se
 | `TZ` | UTC | Time zone |
 | `APP_VERSION` | `local` | Image tag and the version the app reports |
 
-Optional app settings and secrets go in `docker/ancestry-manager.env` (copy `docker/ancestry-manager.env.example`). Anything set there overrides the first-run setup and appears locked in the browser. The full list is in spec §3.
+All settings, the ones above and the optional app settings and secrets, go in one env file: copy `docker/stack.env.example` to `docker/.env` (git ignores it). The compose file passes each app setting into the container. A value left empty counts as unset, so the first-run setup handles it. Anything you do set overrides the setup and appears locked in the browser. The full list is in spec §3.
 
-Requirements: Docker Compose **2.24 or newer** (the env file is optional, `required: false`). Don't set `PORT` or `HOST` in the env file: the compose file maps the container's fixed port 3000, and the health check calls it. Use `ANCESTRY_PORT` for the host port. The container is named `ancestry-manager`, so run one stack per host, and remove an Unraid template container of the same name first.
+Requirements: Docker Compose **2.24 or newer**. Don't set `PORT` or `HOST`: the compose file maps the container's fixed port 3000, and the health check calls it. Use `ANCESTRY_PORT` for the host port. The container is named `ancestry-manager`, so run one stack per host, and remove an Unraid template container of the same name first.
 
 If a folder isn't writable, the container stops with exit code 78 and a `chown` hint. With `restart: unless-stopped` it keeps retrying until you fix the folder (watch `docker logs`).
 

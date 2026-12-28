@@ -272,8 +272,9 @@ services:
     restart: unless-stopped
     stop_grace_period: 120s
     ports: ["${ANCESTRY_PORT:-3000}:3000"]
-    env_file: [{ path: ancestry-manager.env, required: false }]   # secrets, optional overrides
-    environment: { TZ: "${TZ:-UTC}" }
+    environment:           # every app setting passed through from the env file; empty = unset
+      TZ: "${TZ:-UTC}"
+      ANCESTRY_S3_BUCKET: "${ANCESTRY_S3_BUCKET:-}"   # … one line per setting in docker/stack.env.example
     volumes:
       - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA}/config:/config"
       - "${ANCESTRY_APPDATA}/state:/state"
@@ -281,7 +282,7 @@ services:
     mem_limit: 1g
 ```
 
-- `docker/ancestry-manager.env.example` lists the optional variables, with secrets commented out.
+- `docker/stack.env.example` lists every setting (compose and app) with comments; it is the template for `docker/.env` or the Unraid stack's ENV file. (Until 2026-12-28 app settings lived in a separate `docker/ancestry-manager.env`.)
 - `docker/smoke.sh` (the 28.4 test):
   1. build;
   2. run against temp volumes;

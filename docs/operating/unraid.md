@@ -42,7 +42,7 @@ git clone https://github.com/<you>/ancestry_manager.git /mnt/cache/appdata/ances
    APP_VERSION=v1.5.0          # what `git describe` says; used as the image tag
    ```
 
-   Optional app settings and secrets go in `app/docker/ancestry-manager.env` (copy the `.example`). Anything set there is locked in the browser.
+   The full list of settings, with comments, is in `app/docker/stack.env.example`; paste what you need into the same ENV file. Anything set there is locked in the browser.
 4. **Start.** *Compose Up* builds the image on Unraid and starts it. The first build takes a few minutes.
 5. **Logs.** In *Docker → ancestry-manager → Logs*, look for `Auth setup: open /setup and enter code XXXX-XXXX`.
 

@@ -231,7 +231,7 @@ export async function buildServerContext(
     options.logger ??
     pino(
       {
-        level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
+        level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
         // Story 28.3 — secrets never reach the log, whatever object carries them.
         redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' },
       },

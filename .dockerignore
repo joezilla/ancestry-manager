@@ -16,7 +16,6 @@ _bmad-output
 **/secrets.json
 **/.env
 **/.env.*
-!docker/ancestry-manager.env.example
 docker/ancestry-manager.env
 nohup.out
 restart.txt
