@@ -111,6 +111,5 @@ export function useListKeyboard({
     // `items` is referenced via `.length` only — depend on the length, not
     // the array identity, so callers that recreate the array every render
     // don't churn the listener.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.length, selectedIndex, onSelect, onApprove, onReject, onTag, onToggleExpand, enabled]);
 }

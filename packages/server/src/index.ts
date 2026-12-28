@@ -335,7 +335,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // Pino may not be initialized yet, so use console.error here as the
     // last-ditch path. This is the ONE permitted `console.*` call in the
     // server — bootstrap failure before logger init.
-    // eslint-disable-next-line no-console
+     
     // Story 28.3 review: a configuration error is one plain line, not a stack trace.
     const known = err instanceof Error && ['ServerModeError', 'StatePathError', 'ConfigPathError', 'SettingsError', 'AppSettingsError', 'AuthModeError', 'HttpExposureError', 'BlobConfigError'].includes(err.name);
     console.error('bootstrap failed:', known ? (err as Error).message : err);

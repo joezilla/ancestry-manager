@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Story 28.4 — build the image and prove the container keeps nothing inside it.
 # Uses three temp folders (never your real data). Usage: docker/smoke.sh [--no-build]
+# SMOKE_IMAGE picks the image (default ancestry-manager:smoke); CI passes the image it just built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE="ancestry-manager:smoke"
+IMAGE="${SMOKE_IMAGE:-ancestry-manager:smoke}"
 NAME="ancestry-manager-smoke-$$"
 PORT="${SMOKE_PORT:-3997}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ancestry-smoke.XXXXXX")"

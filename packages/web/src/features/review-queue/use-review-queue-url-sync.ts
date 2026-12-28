@@ -84,7 +84,6 @@ export function useReviewQueueUrlSync(
     // We intentionally exclude `setPage` and `page` from deps to avoid
     // re-running when page itself changes — only filter changes should
     // trigger this effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
 
   // Direction 2: store + page → URL. Don't fire until Direction 1 has
@@ -101,6 +100,5 @@ export function useReviewQueueUrlSync(
     setSearchParams(next, { replace: true });
     // We don't depend on `searchParams` here: only store/page changes
     // should trigger Direction 2.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, page]);
 }

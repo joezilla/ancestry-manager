@@ -24,7 +24,7 @@ export interface SmartGroupSummary {
   updated: string;
 }
 
-export interface SmartGroupDetail extends SmartGroupSummary {}
+export type SmartGroupDetail = SmartGroupSummary;
 
 export interface CreateSmartGroupArgs {
   name: string;

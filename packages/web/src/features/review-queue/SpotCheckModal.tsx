@@ -21,7 +21,7 @@ import {
   type StagedWriteRowDto,
 } from '../../api/entities';
 import { EntityLink, ProblemDetailsDisplay, useListKeyboard } from '../../ui';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 import type { ReviewQueueFilter } from './use-review-queue-filter-store';
 
 const SAMPLE_SIZE = 30;
@@ -123,7 +123,6 @@ export function SpotCheckModal({
   const sampleRows = useMemo(() => {
     if (!open || allRowsRef.current.length === 0) return [];
     return shuffleFn(allRowsRef.current).slice(0, SAMPLE_SIZE);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, snapshotVersion]);
 
   const [selectedIndex, setSelectedIndex] = useState(0);

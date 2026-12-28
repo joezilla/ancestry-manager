@@ -112,7 +112,7 @@ export const createEvidenceOperation: OperationDefinition<
         `create_evidence: statement exceeds maximum length of ${STATEMENT_MAX_LENGTH} characters (got ${v.statement.length})`,
       );
     }
-    let subject_refs: string[] = [];
+    const subject_refs: string[] = [];
     if (v.subject_refs !== undefined) {
       if (!Array.isArray(v.subject_refs)) {
         return validationProblem(requestId, 'create_evidence: subject_refs must be an array');

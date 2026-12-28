@@ -28,7 +28,6 @@ import type { ServerContext } from '../context.js';
  */
 
 const TEST_IDENTITY = { name: 'Test User', email: 'test@example.com' };
-const VALID_SG_ID = 'SG-01HX5K3J9P0E2VKQ8M2NWNZA0X';
 const UNKNOWN_SG_ID = 'SG-99HX5K3J9P0E2VKQ8M2NWNZA0X';
 
 async function makeApp(): Promise<{

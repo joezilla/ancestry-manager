@@ -35,7 +35,9 @@ afterEach(async () => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  await rm(base, { recursive: true, force: true });
+  // Work started by finish (index catch-up, state files) can still be writing for a moment;
+  // retry on ENOTEMPTY instead of failing the test (seen once under full-suite load).
+  await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 async function makeApp(opts: { serverMode?: boolean; setup?: boolean } = {}) {

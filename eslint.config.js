@@ -26,7 +26,25 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
-      '@typescript-eslint/consistent-type-imports': 'error',
+      // `typeof import('x')` stays allowed: vi.importActual<typeof import('x')>() and lazy types need it.
+      '@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
+    },
+  },
+  {
+    // Input validation deliberately rejects control characters (\x00–\x1f) with a regex.
+    files: ['packages/server/src/operations/**', 'packages/server/src/routes/**'],
+    rules: { 'no-control-regex': 'off' },
+  },
+  {
+    // Test doubles for async iterables are often generators that throw before yielding.
+    files: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: { 'require-yield': 'off' },
+  },
+  {
+    // Plain Node scripts run inside the container (Story 28.4).
+    files: ['docker/**/*.mjs'],
+    languageOptions: {
+      globals: { process: 'readonly', console: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', URL: 'readonly' },
     },
   },
 );

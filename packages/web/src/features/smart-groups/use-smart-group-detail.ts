@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getSmartGroup, type SmartGroupDetail } from '../../api/smart-groups';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 
 const STALE_TIME_MS = 30_000;
 

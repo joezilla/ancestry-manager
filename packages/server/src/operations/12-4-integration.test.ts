@@ -10,7 +10,6 @@ import {
   StagedWritesEventHub,
   gitInit,
   initializeDataRepo,
-  newRequestId,
   scanEntityFiles,
 } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';

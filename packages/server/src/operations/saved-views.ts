@@ -35,9 +35,7 @@ export const SAVED_VIEW_VISIBLE_MAX = 5000;
 export const SAVED_VIEW_ID_PATTERN = /^TV-[0-9A-HJKMNP-TV-Z]{26}$/;
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 // Rejecting control characters is the point of these two patterns.
-// eslint-disable-next-line no-control-regex
 const NAME_CONTROL_CHARS = /[\x00-\x1f]/;
-// eslint-disable-next-line no-control-regex
 const NOTES_CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
 
 export interface ViewState {

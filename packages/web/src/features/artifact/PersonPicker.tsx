@@ -76,7 +76,7 @@ export function PersonPicker({
     if (!selected && value === null) {
       setInputValue('');
     }
-  }, [selected, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, value]);
 
   return (
     <Autocomplete

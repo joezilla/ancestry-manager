@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 import {
   bulkApproveStagedWrites,
   type BulkApproveStagedWritesResponse,

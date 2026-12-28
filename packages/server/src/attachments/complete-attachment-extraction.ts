@@ -20,7 +20,8 @@
 import { createHash } from 'node:crypto';
 import { readEntity, withTransaction } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { ExtractError, type PdfExtractResult } from './extract-pdf-text.js';
+import type { ExtractError} from './extract-pdf-text.js';
+import { type PdfExtractResult } from './extract-pdf-text.js';
 import { actingIdentityOpt } from '../auth/acting.js';
 
 export interface CompleteAttachmentExtractionInput {

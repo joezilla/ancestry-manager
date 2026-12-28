@@ -4,7 +4,8 @@ import {
   type UpdatePlaceMetadataArgs,
   type StagedWriteResponse,
 } from '../../api/entities';
-import { ApiError, type ApiResult, type RequestId } from '../../api';
+import type { ApiError} from '../../api';
+import { type ApiResult, type RequestId } from '../../api';
 import { invalidatePlaceQueries } from './place-query-keys';
 
 /**

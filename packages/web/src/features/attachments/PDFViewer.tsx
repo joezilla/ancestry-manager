@@ -151,7 +151,6 @@ export function PDFViewer({
     // the deep-linked page number, not a stale "1".
     setJumpInput(String(clamped));
     setJumpError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stableFile, initialNumPages]);
 
   // Story 14.1 AC #5: fit-width recomputes on viewport resize.

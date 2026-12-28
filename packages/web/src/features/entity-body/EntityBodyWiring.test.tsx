@@ -103,7 +103,7 @@ function renderWith(children: ReactNode, initialPath = '/') {
 }
 
 function mockFetch(fm: { type: 'source' | 'artifact' | 'place'; entity: unknown; body: string }) {
-  let fetchSpy = vi.fn();
+  const fetchSpy = vi.fn();
   fetchSpy.mockImplementation((url: string) => {
     if (url.startsWith('/api/get_entity')) {
       return Promise.resolve(jsonResponse({ frontmatter: fm.entity, body: fm.body }));

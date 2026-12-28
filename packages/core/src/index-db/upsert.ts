@@ -107,7 +107,7 @@ function replaceAttachmentRefs(
       const badRef = typeof (r as { attachment_id?: unknown }).attachment_id === 'string'
         ? ((r as { attachment_id?: string }).attachment_id ?? '<missing>')
         : '<missing-or-non-string>';
-      // eslint-disable-next-line no-console
+       
       console.warn(
         `upsertEntity: skipping malformed attachment ref on ${entityId} (attachment_id='${badRef}' does not match AT-<ULID> shape)`,
       );

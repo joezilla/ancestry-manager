@@ -3,7 +3,7 @@ import {
   queryEntitiesByCategory,
   type EntityQueryResponse,
 } from '../../api/categories';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 
 const STALE_TIME_MS = 30_000;
 const BROWSE_LIMIT = 200;

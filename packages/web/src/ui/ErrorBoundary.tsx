@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     if (import.meta.env.DEV) {
       // Dev-only — privacy floor prohibits telemetry in production.
-      // eslint-disable-next-line no-console
+       
       console.error('ErrorBoundary caught:', error, errorInfo);
     }
   }

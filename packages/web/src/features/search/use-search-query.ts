@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { searchEntities, type SearchHitsResponse } from '../../api/search';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 
 const SEARCH_LIMIT = 50;
 const STALE_TIME_MS = 30_000;

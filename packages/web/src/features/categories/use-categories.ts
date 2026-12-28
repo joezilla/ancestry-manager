@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { listCategories, type CategoriesResponse } from '../../api/categories';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 
 const STALE_TIME_MS = 30_000;
 

@@ -12,7 +12,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router';
 import { ulid } from 'ulid';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 import {
   rejectStagedWrite,
   type StagedWriteDetailDto,

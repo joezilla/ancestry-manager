@@ -43,7 +43,7 @@ function uploadResponse(imagePath: string) {
   );
 }
 
-function stagedResponse() {
+function _stagedResponse() {
   return new Response(
     JSON.stringify({ request_id: '01HXSTUB000000000000000000', status: 'staged' }),
     {

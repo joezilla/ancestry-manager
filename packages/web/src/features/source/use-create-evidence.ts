@@ -4,7 +4,8 @@ import {
   type CreateEvidenceArgs,
   type StagedWriteResponse,
 } from '../../api/entities';
-import { ApiError, type ApiResult, type RequestId } from '../../api';
+import type { ApiError} from '../../api';
+import { type ApiResult, type RequestId } from '../../api';
 import { SOURCE_QUERY_KEYS } from './source-query-keys';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 

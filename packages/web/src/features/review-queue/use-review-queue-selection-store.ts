@@ -39,7 +39,7 @@ export const useReviewQueueSelectionStore = create<ReviewQueueSelectionStore>((s
         // Story 7.5 review-fix (P-WEB-2): cap selection at MAX_SELECTION to
         // match the server's BULK_MAX_ITEMS ceiling. Refuse to add when at cap.
         if (next.size >= MAX_SELECTION) {
-          // eslint-disable-next-line no-console
+           
           console.warn(
             `[review-queue] selection at MAX_SELECTION (${MAX_SELECTION}); refusing to add id ${id}`,
           );

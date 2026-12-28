@@ -270,7 +270,6 @@ export function useLineagePath(focalId: string | undefined): UseLineagePathResul
       }
       return changed ? Array.from(next) : prev;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingKey]);
 
   if (!anchor) return { label: null, isLoading: false };

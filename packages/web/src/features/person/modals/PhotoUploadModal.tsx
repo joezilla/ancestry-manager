@@ -345,7 +345,6 @@ export function PhotoUploadModal({
           >
             <Box sx={{ position: 'relative' }}>
               {dataUrl && (
-                // eslint-disable-next-line jsx-a11y/img-redundant-alt
                 <Box
                   component="img"
                   src={dataUrl}

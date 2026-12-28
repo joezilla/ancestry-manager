@@ -9,7 +9,7 @@ import {
   type UpdateSmartGroupArgs,
   type UpdateSmartGroupResponse,
 } from '../../api/smart-groups';
-import { ApiError } from '../../api';
+import type { ApiError } from '../../api';
 
 /**
  * Story 8.2 — TanStack mutations for create/update/delete Smart Group.

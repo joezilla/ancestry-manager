@@ -4,7 +4,8 @@ import {
   type MarkDisambiguationRelationArgs,
   type StagedWriteResponse,
 } from '../../api/entities';
-import { ApiError, type ApiResult, type RequestId } from '../../api';
+import type { ApiError} from '../../api';
+import { type ApiResult, type RequestId } from '../../api';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 
 /**

@@ -799,7 +799,7 @@ export const updatePersonRelationsOperation: OperationDefinition<
         relations?: Array<Record<string, unknown>>;
         [k: string]: unknown;
       };
-      let otherRelations = [...(otherFm.relations ?? [])];
+      const otherRelations = [...(otherFm.relations ?? [])];
       let anyApplied = false;
       for (const action of actions) {
         if (action.kind === 'add') {

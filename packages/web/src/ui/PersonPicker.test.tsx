@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@mui/material/styles';
 import { rootlineTheme } from '../theme/rootlineTheme';
@@ -28,7 +28,7 @@ describe('PersonPicker (Story 12.6 AC4)', () => {
     vi.restoreAllMocks();
   });
 
-  function searchResponse(hits: Array<{ id: string; displayName: string; type?: string }>) {
+  function _searchResponse(hits: Array<{ id: string; displayName: string; type?: string }>) {
     return new Response(
       JSON.stringify({
         hits: hits.map((h) => ({
