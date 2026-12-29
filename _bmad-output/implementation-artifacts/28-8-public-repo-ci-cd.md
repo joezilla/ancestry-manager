@@ -1,6 +1,6 @@
 # Story 28.8: Public repository, CI/CD image pipeline, Unraid template
 
-Status: in-progress
+Status: review
 
 <!-- Created 2026-12-28 from the owner-approved plan (owner: "set up proper CI/CD … use Unraid's docker upgrade mechanisms to pull the latest"; "I don't mind making the repo public"). Brings forward the GHCR part of Epic 30 / 11.5. Contract: ADR-P5 (amended), server-deployment-spec §9–10, docs/operating/ci-cd.md. -->
 
@@ -77,14 +77,16 @@ so that running the server doesn't need manual builds.
 - [x] T5. CI workflow (AC 2); `smoke.sh` honours `SMOKE_IMAGE`.
 - [x] T6. Unraid template (AC 3); `xmllint` passes.
 - [x] T7. Docs and planning (AC 5).
-- [ ] T8. Publish:
-  1. rename the old repository;
-  2. create the new one and push;
-  3. make it public;
-  4. set the GHCR package to public;
-  5. move the local checkouts.
-  - **Needs the owner's go.**
-- [ ] T9. First CI runs green on `dev` and `main`, and the images can be pulled anonymously.
+- [x] T8. Published 2026-12-28 on the owner's go:
+  - the old repository is now `ancestry-manager-archive`, still private;
+  - the fresh `joezilla/ancestry-manager` is public, with the cleaned `main` and `dev`;
+  - the rewrite was redone at publish time and rescanned with ripgrep: all zero;
+  - the local checkouts were reset onto the new history (trees identical), with an `archive` remote added;
+  - the GHCR package came out public by default, so no manual step was needed.
+- [x] T9. CI is green on `dev` and `main` (`d7e88db`).
+  - The first Linux run caught one timing race: two auth tests checked a lazy-loaded page right after the redirect. Fixed.
+  - Tags `latest`, `main`, `dev` and `sha-d7e88db` can all be pulled anonymously (amd64, OCI `source` label set).
+  - Actions had to be enabled on the new repository by the owner before pushes triggered runs.
 - [ ] T10. Acceptance on Unraid with the owner (AC 6).
 
 ## Dev Notes
@@ -97,4 +99,4 @@ so that running the server doesn't need manual builds.
 
 ## Change Log
 
-- 2026-12-28: Story created and implemented up to publishing (T1–T7); publishing waits for the owner's go.
+- 2026-12-28: Story created and implemented (T1–T7); published, CI green, images on GHCR (T8–T9). Status review until the Unraid acceptance (T10).
