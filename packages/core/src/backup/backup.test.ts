@@ -585,7 +585,8 @@ describe('export modes: data-only and full with blobs (Story 26.7 T10a)', () => 
       expect(bytes.length).toBe(ref.size);
     }
     // The records hold no store location: nothing to rewrite on a new system.
-    const records = await git(target, ['grep', '-l', '-i', '-E', 'r2\\.|s3|bucket|https?://', '--', 'attachment-records']).catch(() => '');
+    // (Only real store addresses: a bare "s3" also matches random ULIDs and hashes.)
+    const records = await git(target, ['grep', '-l', '-i', '-E', 'r2\\.cloudflarestorage|s3://|amazonaws|bucket|https?://', '--', 'attachment-records']).catch(() => '');
     expect(records).toBe('');
   });
 
