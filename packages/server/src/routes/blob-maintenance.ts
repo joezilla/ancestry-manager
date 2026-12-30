@@ -48,22 +48,28 @@ const FORWARDING_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 
 /** How long a delete waits for in-flight uploads before answering busy (it holds nothing meanwhile). */
 export const GC_GATE_WAIT_MS = 30_000;
 
-export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerContext, opts: { allowedHosts?: readonly string[] | undefined } = {}): void {
+export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerContext, opts: { allowedHosts?: readonly string[] | undefined; authMode?: boolean } = {}): void {
   const allowedHosts = [...(opts.allowedHosts ?? DEFAULT_ALLOWED_HOSTS)];
 
   const guard = (request: FastifyRequest, reply: FastifyReply, needsJson: boolean): boolean => {
     const forbid = (why: string) => {
-      sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `blob maintenance: only from this machine (${why})`, requestId: request.requestId }));
+      sendProblem(reply, problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `blob maintenance: refused (${why})`, requestId: request.requestId }));
       return false;
     };
-    if (!isLoopbackIp(request.ip) || !hostAllowed(request.headers.host, allowedHosts)) return forbid('not addressed to this machine');
-    // Review fix: a reverse proxy on this machine (tailscale serve, cloudflared,
-    // Caddy) makes remote clients look local — refuse anything forwarded.
-    if (FORWARDING_HEADERS.some((h) => request.headers[h] !== undefined)) return forbid('forwarded through a proxy');
+    // Auth mode (the Docker server, opened by its LAN address): the screen is for
+    // the signed-in owner on any machine. Sign-in, the permission table and the
+    // same-origin/CSRF checks for writes (auth/plugin.ts) stand in for "only
+    // from this machine", which can't hold behind Docker's port mapping.
+    if (!opts.authMode) {
+      if (!isLoopbackIp(request.ip) || !hostAllowed(request.headers.host, allowedHosts)) return forbid('not addressed to this machine');
+      // Review fix: a reverse proxy on this machine (tailscale serve, cloudflared,
+      // Caddy) makes remote clients look local — refuse anything forwarded.
+      if (FORWARDING_HEADERS.some((h) => request.headers[h] !== undefined)) return forbid('forwarded through a proxy');
+    }
     // Review fix: a page on another site can't drive these routes from a local browser.
     if (request.headers['sec-fetch-site'] === 'cross-site') return forbid('sent from another site');
     const origin = request.headers.origin;
-    if (origin !== undefined) {
+    if (origin !== undefined && !opts.authMode) {
       let originHost = '';
       try {
         originHost = new URL(origin).host;

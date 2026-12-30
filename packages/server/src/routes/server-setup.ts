@@ -90,7 +90,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
     const body = (request.body ?? {}) as Body;
     const rotate = body.rotate === true;
     const existing = await readDeployKey(cfg());
-    if (existing && !rotate) return fail(request, reply, 409, 'key-exists: a deploy key exists; pass { "rotate": true } to replace it (then update it on GitHub)', ERROR_TYPES.conflict);
+    if (existing && !rotate) return fail(request, reply, 409, 'key-exists: an SSH key exists; pass { "rotate": true } to replace it (then update it on GitHub)', ERROR_TYPES.conflict);
     try {
       const key = await ensureDeployKey(cfg(), { rotate });
       ctx.audit?.('server.deploy-key.created', { rotated: rotate, fingerprint: key.fingerprint });

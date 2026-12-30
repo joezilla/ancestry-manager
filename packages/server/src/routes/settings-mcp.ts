@@ -14,6 +14,9 @@
  *     or `text/plain` "simple request" can't flip the switch (JSON forces a
  *     CORS preflight, which this server never approves).
  * On a network bind these routes are local-only anyway (app.ts guard).
+ * In auth mode (the Docker server, opened by its LAN address) the Host check is
+ * skipped: the routes need a signed-in owner, and writes need the same-origin
+ * proof and CSRF token (auth/plugin.ts), which a rebinding page can't produce.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
@@ -31,7 +34,7 @@ export function registerSettingsMcpRoutes(app: FastifyInstance, settings: McpHtt
     return true;
   };
   const guard = (request: FastifyRequest, reply: FastifyReply, needsJson: boolean): boolean => {
-    if (!settings.hostIsLocal(request.headers.host)) {
+    if (!opts.authMode && !settings.hostIsLocal(request.headers.host)) {
       sendProblem(
         reply,
         problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: 'settings: request not addressed to this machine', requestId: request.requestId }),

@@ -11,6 +11,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { listStagedWrites } from '../../api/entities';
+import { copyText } from '../../ui';
 
 /**
  * Story 7.5 — `<BatchHeader>` (AC15).
@@ -95,9 +96,7 @@ export function BatchHeader({ batchId }: BatchHeaderProps) {
   const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   const copyToClipboard = () => {
-    if (typeof navigator !== 'undefined' && 'clipboard' in navigator) {
-      void navigator.clipboard?.writeText(batchId);
-    }
+    void copyText(batchId);
   };
 
   return (

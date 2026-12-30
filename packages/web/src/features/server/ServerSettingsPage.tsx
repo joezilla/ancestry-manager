@@ -31,7 +31,7 @@ export function ServerSettingsPage() {
         <Typography variant="body2">GitHub remote: {state.repo.remote_url ?? 'none'}</Typography>
         {state.repo.remote_url === null ? <ConnectRemote onDone={refresh} hasKey={state.deploy_key !== null} /> : null}
       </Section>
-      <Section title="Deploy key" intro="The key the server uses to push to GitHub. Only the public half is ever shown.">
+      <Section title="SSH key for GitHub" intro="The key the server uses to pull from and push to GitHub. Only the public half is ever shown.">
         <DeployKeyBox state={state} onChanged={refresh} allowRotate />
       </Section>
       <Section title="Binaries">
@@ -76,7 +76,7 @@ function ConnectRemote(props: { onDone: () => void; hasKey: boolean }) {
   };
   return (
     <Stack spacing={1.5} sx={{ mt: 2 }}>
-      <Typography variant="body2">Connect this archive to a GitHub repository (create the deploy key below first and add it with write access).</Typography>
+      <Typography variant="body2">Connect this archive to a GitHub repository (create the SSH key below first and register it on GitHub with write access).</Typography>
       <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => { setRemote(e.target.value); setTest(null); }} placeholder="git@github.com:you/your-archive.git" helperText="An empty repository: this archive’s history becomes its history" fullWidth />
       {test ? <Alert severity={test.read && test.write ? 'success' : 'error'}>Read {test.read ? '✓' : '✗'} · Write {test.write ? '✓' : '✗'}{test.error ? ` — ${test.error}` : ''}</Alert> : null}
       {error ? <Alert severity="error" role="alert">{error}</Alert> : null}

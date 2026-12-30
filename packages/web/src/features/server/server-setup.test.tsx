@@ -106,8 +106,8 @@ describe('first-run server setup', () => {
     renderAt('/setup/server');
     fireEvent.change(await screen.findByLabelText(/GitHub repository/), { target: { value: 'git@github.com:me/tree.git' } });
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Create deploy key' }));
-    expect(await screen.findByLabelText('Deploy key (public)')).toHaveTextContent('ssh-ed25519 AAAAEXAMPLE');
+    fireEvent.click(screen.getByRole('button', { name: 'Create SSH key' }));
+    expect(await screen.findByLabelText('SSH public key')).toHaveTextContent('ssh-ed25519 AAAAEXAMPLE');
     expect(screen.getByText(/Allow write access/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Test access' }));
     expect(await screen.findByText(/can read but not write/)).toBeTruthy();

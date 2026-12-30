@@ -6,7 +6,7 @@ This runs the app as one container on an always-on machine on your home network:
 
 | Host folder (under `ANCESTRY_APPDATA`) | In the container | Holds |
 |---|---|---|
-| `config/` | `/config` | Settings written by the first-run setup (`server-settings.json`), secrets (`secrets.json`, mode 0600), the GitHub deploy key (`ssh/`), and optionally your hand-edited `.ancestry-manager.toml` |
+| `config/` | `/config` | Settings written by the first-run setup (`server-settings.json`), secrets (`secrets.json`, mode 0600), the server's SSH key for GitHub (`ssh/`), and optionally your hand-edited `.ancestry-manager.toml` |
 | `state/` | `/state` | The user database (`auth.db`), the search index, the blob cache and **upload queue**, MCP settings |
 | `data/` | `/data` | The data repo: the git checkout of your archive |
 
@@ -50,7 +50,7 @@ A fresh install opens a short setup in the browser (Story 28.6). Until you finis
 1. **Setup code**, from the log.
 2. **Owner account**: your login.
 3. **Data repo:**
-   - **Clone from GitHub** (enter the SSH address, `git@github.com:you/repo.git`). Press **Create deploy key**, add the shown key to the repository on GitHub (*Settings → Deploy keys*, tick *Allow write access*), then **Test access**.
+   - **Clone from GitHub** (enter the SSH address, `git@github.com:you/repo.git`). Press **Create SSH key** and register the shown public key on GitHub with write access, then **Test access**. Either on the repository only (recommended: the repository's own *Settings* tab → *Deploy keys*, under Security → *Add deploy key*, tick *Allow write access*), or on your account (*your picture → Settings → SSH and GPG keys → New SSH key*, which reaches every repository you can).
    - Or **start an empty archive**.
 4. **Binaries:** Cloudflare R2 (endpoint, bucket and keys, then **Test connection**), a folder on the server, or none for now. Keys are stored in `config/secrets.json` and never shown again.
 5. **Basics:** the server's commit name and email, and how often to push.
@@ -58,9 +58,9 @@ A fresh install opens a short setup in the browser (Story 28.6). Until you finis
 
 Anything you set in the env file (`docker/.env`) appears locked in the setup ("Set by the environment").
 
-If you mount a `data/` folder that already holds a checkout with commits, the setup is skipped. Use **Settings → Server** for the deploy key, binaries and basics.
+If you mount a `data/` folder that already holds a checkout with commits, the setup is skipped. Use **Settings → Server** for the SSH key, binaries and basics.
 
-**Settings → Server** (owner only) shows the GitHub sync state with **Sync now** and **Resume**, plus the deploy key, binaries and basics. Changes apply at once. If pushing is paused by a conflict, a banner says so on every page.
+**Settings → Server** (owner only) shows the GitHub sync state with **Sync now** and **Resume**, plus the SSH key, binaries and basics. Changes apply at once. If pushing is paused by a conflict, a banner says so on every page.
 
 ### Settings you can pass
 
@@ -99,7 +99,7 @@ In server mode the app keeps its checkout (`data/`) in step with the GitHub repo
   - If both moved, it makes a **merge commit** (never a rebase) and pushes.
 - **On a conflict** (the same record changed on both sides), it pushes nothing and **keeps every commit locally**. You resolve it on your Mac or by hand in `data/`, then press **Resume** in Settings → Server. The API equivalent is `POST /api/server/sync/resume`. Status: `GET /api/server/sync` (owner only).
 - **Network or key problems** retry after 1, 2, 4 … up to 60 minutes.
-- **Credentials:** a deploy key the setup creates in `config/ssh/` (add it to the GitHub repository with write access). GitHub's host keys are pinned there too.
+- **Credentials:** an SSH key the setup creates in `config/ssh/` (register it on GitHub with write access, on the repository or your account). GitHub's host keys are pinned there too.
 - **At start**, the index catches up with any commits it hasn't seen. A fresh clone is indexed in full.
 - **Your Mac:** use the server (browser, and MCP at `http://<host>:3000/mcp` with a personal token). If you edit offline in local mode, pull before and push after. Editing the same record in both places causes a conflict that pauses the server's pushes until you resolve it.
 

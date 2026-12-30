@@ -33,7 +33,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
-import { Icon, ProblemDetailsDisplay } from '../../ui';
+import { Icon, ProblemDetailsDisplay, copyText } from '../../ui';
 
 const KEY = ['settings', 'mcp'] as const;
 
@@ -64,7 +64,8 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
             aria-label={`Copy ${label}`}
             sx={{ position: 'absolute', top: 6, right: 6 }}
             onClick={() => {
-              void navigator.clipboard?.writeText(text).then(() => {
+              void copyText(text).then((ok) => {
+                if (!ok) return;
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               });

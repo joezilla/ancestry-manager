@@ -194,7 +194,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
   registerPerfRoutes(app, perf);
   // Story 26.4b — Storage maintenance screen (human-only; never MCP).
-  registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts });
+  registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts, authMode: auth !== undefined });
   // Story 28.5 — scheduled sync status and controls (404 in local mode).
   registerServerSyncRoutes(app, ctx);
   // Story 28.6 — first-run server setup and Settings → Server (404 in local mode).

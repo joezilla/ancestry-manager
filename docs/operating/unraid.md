@@ -14,7 +14,7 @@ Nothing is built on Unraid. New versions arrive as image updates, and you instal
 
 | Host folder | Mounted at | Notes |
 |---|---|---|
-| `/mnt/cache/appdata/ancestry-manager/config` | `/config` | settings, `secrets.json`, deploy key |
+| `/mnt/cache/appdata/ancestry-manager/config` | `/config` | settings, `secrets.json`, the SSH key for GitHub |
 | `/mnt/cache/appdata/ancestry-manager/state` | `/state` | users (`auth.db`), index, upload queue |
 | `/mnt/cache/appdata/ancestry-manager/data` | `/data` | the git checkout of your data repo |
 
@@ -57,7 +57,9 @@ Open `http://<unraid-ip>:3000/setup`:
 
 1. Enter the setup code from the log, then create the owner (you).
 2. **Data repo:** *Clone from GitHub*, with the SSH address of your data repo (`git@github.com:<you>/<data-repo>.git`).
-   - Press **Create deploy key**, copy the key, and add it on GitHub (*repo → Settings → Deploy keys → Add deploy key*, tick **Allow write access**).
+   - Press **Create SSH key**, copy the public key, and register it on GitHub with write access, in one of two places:
+     - **only this repository** (recommended): open the data repository on GitHub, its own *Settings* tab (not your account settings) → *Deploy keys* (under Security) → *Add deploy key*, and tick **Allow write access**;
+     - **your account**: *your picture → Settings → SSH and GPG keys → New SSH key*. The server can then reach every repository you can.
    - Then press **Test access**: both read and write need a ✓.
 3. **Binaries:** Cloudflare R2, with the endpoint `https://<account-id>.r2.cloudflarestorage.com`, the bucket and an access key with read/write on that bucket. Press **Test connection**.
 4. **Basics:** the server's commit name and email, and the push interval (default 15 minutes).
@@ -79,7 +81,7 @@ Open `http://<unraid-ip>:3000/setup`:
 
 ## 5. Backups
 
-GitHub holds the data, and R2 holds the binaries. Back up `config/` and `state/` yourself: they hold the users, the deploy key and the R2 keys, plus **uploads not yet sent to R2**.
+GitHub holds the data, and R2 holds the binaries. Back up `config/` and `state/` yourself: they hold the users, the SSH key and the R2 keys, plus **uploads not yet sent to R2**.
 
 **Option A, the script.** Nightly, with the **User Scripts** plugin:
 
@@ -125,7 +127,7 @@ docker start ancestry-manager    # no index in the archive: it is rebuilt in ful
 | The container keeps restarting, log says "… is not writable by uid 99" | `chown -R 99:100` the folder it names |
 | Log warns "on a FUSE user share" | Move `state/` and `data/` to the pool path (section 1) |
 | Banner "Pushing to GitHub is paused" | *Settings → Server* shows why. A conflict needs resolving on the Mac (pull, fix, push), then **Resume**. "Not on the main branch" or uncommitted changes in `data/` need tidying in the data folder, then **Resume**. |
-| Sync says "GitHub refused the deploy key" | Re-add the key shown in *Settings → Server* on GitHub, with write access |
+| Sync says "GitHub refused the server's SSH key" | Re-add the key shown in *Settings → Server* on GitHub, with write access |
 | Sync says "GitHub's history was rewritten" | The repository the server syncs with was rewritten in place. Follow §8: stop, move `data/` aside, then clone the right repository into `data/` (or remove `setup_completed_at` from `config/server-settings.json` so the setup appears again), start. |
 | A maintenance command | `docker exec ancestry-manager node /app/docker/entrypoint.mjs cli <script.ts> [args]`, e.g. `auth/list-users.ts` (runs as the container's user, with the same setup as the server) |
 
@@ -141,10 +143,10 @@ The rewrite goes to a **new** GitHub repository, and the old one is left as it w
    ```bash
    mv /mnt/cache/appdata/ancestry-manager/data /mnt/cache/appdata/ancestry-manager/data.before-rewrite
    mkdir /mnt/cache/appdata/ancestry-manager/data && chown 99:100 /mnt/cache/appdata/ancestry-manager/data
-   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/ancestry-manager/data   # the SSH address (the server pushes with its deploy key); or let the server clone, see below
+   git clone git@github.com:<you>/<new-repo>.git /mnt/cache/appdata/ancestry-manager/data   # the SSH address (the server pushes with its SSH key); or let the server clone, see below
    chown -R 99:100 /mnt/cache/appdata/ancestry-manager/data
    ```
 
-   To let the server clone instead: remove `setup_completed_at` from `config/server-settings.json` before starting. The setup then appears again; choose *Clone* with the new address. The deploy key and users stay.
-5. Move the deploy key: GitHub refuses a deploy key that is already on another repository ("Key is already in use"). Delete it from the old repository's *Deploy keys* first, then add it to the new one (with write access). Or press *Replace the key* in *Settings → Server* and add the new key. Start, and check that *Settings → Server* reaches "In sync with GitHub".
+   To let the server clone instead: remove `setup_completed_at` from `config/server-settings.json` before starting. The setup then appears again; choose *Clone* with the new address. The SSH key and users stay.
+5. Move the SSH key (only if you registered it on the old repository rather than your account): GitHub refuses a key that is already registered elsewhere ("Key is already in use"). Delete it from the old repository's *Deploy keys* first, then add it to the new one (with write access). Or press *Replace the key* in *Settings → Server* and add the new key. Start, and check that *Settings → Server* reaches "In sync with GitHub".
 6. Delete `data.before-rewrite` once you're satisfied.

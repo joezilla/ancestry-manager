@@ -40,3 +40,4 @@ export {
   type RelationQualifiersValue,
 } from './QualifierEditor';
 export { Markdown, MARKDOWN_HINT, remarkCitations, type MarkdownProps } from './Markdown';
+export { copyText } from './copy-text';

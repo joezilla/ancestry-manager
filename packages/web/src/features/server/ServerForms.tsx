@@ -20,6 +20,7 @@ import {
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { errorMessage } from '../../auth/AuthScreens';
+import { copyText } from '../../ui';
 import {
   createDeployKey,
   resumeSync,
@@ -219,7 +220,7 @@ export function BasicsForm(props: { state: ServerSetupState; defaults?: { name?:
   );
 }
 
-/** The deploy key: create, show (public half only), copy, rotate. */
+/** The server's SSH key for GitHub (a deploy key or an account key): create, show (public half only), copy, rotate. */
 export function DeployKeyBox(props: { state: ServerSetupState; onChanged: () => void; allowRotate?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,26 +240,32 @@ export function DeployKeyBox(props: { state: ServerSetupState; onChanged: () => 
   };
   const copy = async () => {
     if (!key) return;
-    try {
-      await navigator.clipboard.writeText(key.public_key);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
+    setCopied(await copyText(key.public_key));
   };
   return (
     <Stack spacing={1.5}>
       {key ? (
         <>
-          <Typography variant="body2">
-            Add this key to the repository on GitHub → <b>Settings → Deploy keys → Add deploy key</b>, and tick <b>Allow write access</b>.
+          <Typography variant="body2" component="div">
+            Register this SSH public key on GitHub, with permission to push. Either:
+            <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+              <li>
+                <b>Only this repository</b> (recommended): open the repository on GitHub, then its own <b>Settings</b> tab →{' '}
+                <b>Deploy keys</b> (under Security) → <b>Add deploy key</b>. Paste the key and tick <b>Allow write access</b>.
+              </li>
+              <li>
+                <b>Your whole account</b>: your picture → <b>Settings → SSH and GPG keys → New SSH key</b>. The server can then
+                reach every repository your account can.
+              </li>
+            </Box>
+            A key can be registered in only one of these places.
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-            <Box component="pre" sx={{ m: 0, p: 1.5, flex: 1, bgcolor: 'action.hover', borderRadius: 1, fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }} aria-label="Deploy key (public)">
+            <Box component="pre" sx={{ m: 0, p: 1.5, flex: 1, bgcolor: 'action.hover', borderRadius: 1, fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }} aria-label="SSH public key">
               {key.public_key}
             </Box>
             <Tooltip title={copied ? 'Copied' : 'Copy'}>
-              <IconButton aria-label="Copy the deploy key" onClick={() => void copy()}>
+              <IconButton aria-label="Copy the SSH key" onClick={() => void copy()}>
                 <ContentCopyIcon fontSize="small" />
               </IconButton>
             </Tooltip>
@@ -277,7 +284,7 @@ export function DeployKeyBox(props: { state: ServerSetupState; onChanged: () => 
       ) : (
         <Box>
           <Button variant="outlined" disabled={busy} onClick={() => void make(false)}>
-            Create deploy key
+            Create SSH key
           </Button>
         </Box>
       )}
@@ -291,7 +298,7 @@ const SYNC_TEXT: Record<SyncStatus['state'], string> = {
   running: 'Syncing now…',
   ok: 'In sync with GitHub',
   offline: 'GitHub can’t be reached; retrying',
-  'auth-failed': 'GitHub refused the deploy key',
+  'auth-failed': 'GitHub refused the server\'s SSH key',
   conflict: 'Paused: GitHub has changes that conflict with this server',
   blocked: 'Paused: the server copy needs attention',
   'no-remote': 'No GitHub remote configured',

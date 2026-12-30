@@ -158,7 +158,7 @@ function RepoStep(props: { state: ServerSetupState; onChanged: () => void; onNex
       </RadioGroup>
       {mode === 'clone' ? (
         <Stack spacing={2}>
-          <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => { setRemote(e.target.value); setTest(null); }} placeholder="git@github.com:you/your-archive.git" helperText="The server signs in with a deploy key, so use the SSH address, not https" fullWidth />
+          <TextField label="GitHub repository (SSH address)" value={remote} onChange={(e) => { setRemote(e.target.value); setTest(null); }} placeholder="git@github.com:you/your-archive.git" helperText="The server signs in with an SSH key, so use the SSH address, not https" fullWidth />
           <DeployKeyBox state={props.state} onChanged={props.onChanged} />
           <Box>
             <Button variant="outlined" disabled={busy || !remote || !props.state.deploy_key} onClick={() => void runTest()}>

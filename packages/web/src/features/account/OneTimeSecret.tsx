@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Alert, IconButton, InputAdornment, Stack, TextField, Tooltip } from '@mui/material';
-import { Icon } from '../../ui';
+import { Icon, copyText } from '../../ui';
 
 /**
  * Story 27.7 — a secret shown once (temporary password, new token), with Copy.
@@ -11,11 +11,9 @@ export function OneTimeSecret({ label, value, warning }: { label: string; value:
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const input = useRef<HTMLInputElement>(null);
   const doCopy = async () => {
-    try {
-      if (!navigator.clipboard) throw new Error('no clipboard');
-      await navigator.clipboard.writeText(value);
+    if (await copyText(value)) {
       setCopy('copied');
-    } catch {
+    } else {
       setCopy('failed');
       input.current?.focus();
       input.current?.select();

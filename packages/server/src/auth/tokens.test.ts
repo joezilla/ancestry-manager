@@ -349,6 +349,28 @@ describe('personal tokens', () => {
     expect((await h.app.inject({ method: 'DELETE', url: '/api/settings/mcp/token', headers: noBody })).statusCode).toBe(409);
     expect((await h.app.inject({ method: 'GET', url: '/api/settings/mcp', headers: s })).json()).toMatchObject({ auth_mode: true });
   });
+
+  it('owner-only screens answer when the server is opened by its LAN address (Docker on Unraid)', async () => {
+    h = await harness();
+    const lan = { host: '192.168.1.20:3000' };
+    const olive = await h.login('olive');
+    const owner = { ...lan, cookie: `${SESSION_COOKIE}=${olive.cookie}` };
+    const mcp = await h.app.inject({ method: 'GET', url: '/api/settings/mcp', headers: owner });
+    expect(mcp.statusCode, mcp.body).toBe(200);
+    expect(mcp.json()).toMatchObject({ auth_mode: true });
+    // Storage maintenance: no host refusal (this harness has no blob store, hence 404)
+    const audit = await h.app.inject({ method: 'GET', url: '/api/blobs/audit', headers: { ...owner, 'x-forwarded-for': '192.168.1.5' } });
+    expect(audit.statusCode, audit.body).toBe(404);
+    expect(audit.body).toContain('no blob store');
+    // still owner-only
+    const vera = await h.login('vera');
+    const viewer = { ...lan, cookie: `${SESSION_COOKIE}=${vera.cookie}` };
+    expect((await h.app.inject({ method: 'GET', url: '/api/settings/mcp', headers: viewer })).statusCode).toBe(403);
+    expect((await h.app.inject({ method: 'GET', url: '/api/blobs/audit', headers: viewer })).statusCode).toBe(403);
+    expect((await h.app.inject({ method: 'GET', url: '/api/settings/mcp', headers: lan })).statusCode).toBe(401);
+    // a cross-site page still can't drive the maintenance routes
+    expect((await h.app.inject({ method: 'GET', url: '/api/blobs/audit', headers: { ...owner, 'sec-fetch-site': 'cross-site' } })).statusCode).toBe(403);
+  });
 });
 
 describe('startup and helpers', () => {
