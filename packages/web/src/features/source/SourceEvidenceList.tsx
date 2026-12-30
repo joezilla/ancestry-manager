@@ -1,5 +1,5 @@
 import { Box, Stack, Typography } from '@mui/material';
-import { SectionHeading } from '../../ui';
+import { SectionHeading, IdCopy } from '../../ui';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { EntityLink } from '../../ui';
@@ -87,12 +87,9 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
                     </>
                   )}
                 </Typography>
-                <Typography
-                  component="code"
-                  sx={{ ml: 'auto', color: 'var(--fg-3)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label)' }}
-                >
-                  {ev.id}
-                </Typography>
+                <Box sx={{ ml: 'auto' }}>
+                  <IdCopy id={ev.id} />
+                </Box>
               </Box>
             </Box>
           );
@@ -105,7 +102,7 @@ export function SourceEvidenceList({ evidence }: { evidence: readonly Evidence[]
 /** A subject of the claim; people show their name once it loads. */
 function SubjectLink({ id }: { id: string }) {
   const name = usePersonName(id.startsWith('P-') ? id : undefined);
-  return <EntityLink id={id} {...(name ? { displayName: name } : {})} />;
+  return <EntityLink id={id} displayName={name ?? null} />;
 }
 
 function suretyLabel(surety: string): string {

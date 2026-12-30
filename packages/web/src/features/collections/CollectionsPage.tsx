@@ -22,7 +22,7 @@ import {
 } from '@mui/material';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams} from 'react-router';
 import { ConfirmDeleteDialog, EntityLink, Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
 import {
   ROLE_LABEL,
@@ -42,6 +42,7 @@ import {
 import { CollectionDialog } from './CollectionDialog';
 import { AddSourcesDialog } from './AddSourcesDialog';
 import { Can } from '../../auth/Can';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /**
  * Collections: titled sets of sources (e.g. a family's letters), nested. The
@@ -119,51 +120,120 @@ export function CollectionsPage() {
   );
 }
 
+/**
+ * The collection tree in the left column. Rootline 2.0: same look as the album
+ * tree (AlbumTree) so Sources → Collections and Albums read as one design:
+ * "All collections", nested rows with expand/collapse, folder icons, counts,
+ * and "New collection" at the bottom.
+ */
 function CollectionTree({ list, selected, onNew }: { list: CollectionNode[]; selected: string | null; onNew: () => void }) {
   const kids = useMemo(() => childrenOf(list), [list]);
-  const row = (c: CollectionNode, depth: number): React.ReactNode => (
-    <Box key={c.id}>
+  // Parents of the selected collection stay open.
+  const ancestors = useMemo(() => {
+    const parent = new Map(list.map((c) => [c.id, c.parent_id]));
+    const out = new Set<string>();
+    let cur = selected ? parent.get(selected) : null;
+    for (let g = 0; cur && g < 100; g++) {
+      out.add(cur);
+      cur = parent.get(cur) ?? null;
+    }
+    return out;
+  }, [list, selected]);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const renderLevel = (parent: string | null, depth: number): React.ReactNode =>
+    (kids.get(parent) ?? []).map((c) => {
+      const hasKids = (kids.get(c.id) ?? []).length > 0;
+      const isOpen = open.has(c.id) || ancestors.has(c.id);
+      const isSel = c.id === selected;
+      return (
+        <Box key={c.id} role="treeitem" aria-expanded={hasKids ? isOpen : undefined} aria-selected={isSel}>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.5,
+              pl: 0.5 + depth * 1.75,
+              pr: 1,
+              height: 34,
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: isSel ? 'var(--primary-95)' : 'transparent',
+              '&:hover': { backgroundColor: isSel ? 'var(--primary-95)' : 'var(--neutral-96)' },
+            }}
+          >
+            {hasKids ? (
+              <IconButton
+                size="small"
+                aria-label={isOpen ? `Collapse ${c.title}` : `Expand ${c.title}`}
+                onClick={() =>
+                  setOpen((s) => {
+                    const n = new Set(s);
+                    if (n.has(c.id)) n.delete(c.id);
+                    else n.add(c.id);
+                    return n;
+                  })
+                }
+                sx={{ p: 0.25 }}
+              >
+                <Icon name={isOpen ? 'expand_more' : 'chevron_right'} style={{ fontSize: 18 }} />
+              </IconButton>
+            ) : (
+              <Box sx={{ width: 26 }} />
+            )}
+            <ButtonBase
+              component={Link}
+              to={`/collections/${c.id}`}
+              aria-current={isSel ? 'page' : undefined}
+              sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1, height: '100%', borderRadius: 1 }}
+            >
+              <Icon name={isSel ? 'folder_open' : 'folder'} style={{ fontSize: 18, color: isSel ? 'var(--primary-40)' : 'var(--fg-3)' }} />
+              <Typography variant="body2" noWrap sx={{ flex: 1, textAlign: 'left', fontWeight: isSel ? 600 : 400, color: isSel ? 'var(--primary-30)' : 'var(--fg-1)' }}>
+                {c.title}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'var(--fg-3)' }}>
+                {c.source_count || ''}
+              </Typography>
+            </ButtonBase>
+          </Box>
+          {hasKids && isOpen && <Box role="group">{renderLevel(c.id, depth + 1)}</Box>}
+        </Box>
+      );
+    });
+
+  return (
+    <Box component="nav" aria-label="Collections" sx={{ position: { md: 'sticky' }, top: 16 }}>
       <ButtonBase
         component={Link}
-        to={`/collections/${c.id}`}
-        aria-current={c.id === selected ? 'page' : undefined}
+        to="/collections"
+        aria-current={selected === null ? 'page' : undefined}
         sx={{
-          display: 'flex',
-          justifyContent: 'space-between',
           width: '100%',
-          pl: 1 + depth * 2,
-          pr: 1,
-          py: 0.75,
-          borderRadius: 'var(--radius-sm)',
-          backgroundColor: c.id === selected ? 'var(--primary-95)' : 'transparent',
-          '&:hover': { backgroundColor: 'var(--neutral-96)' },
+          justifyContent: 'flex-start',
+          gap: 1,
+          px: 1,
+          height: 36,
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: selected === null ? 'var(--primary-95)' : 'transparent',
         }}
       >
-        <Typography variant="body2" noWrap sx={{ fontWeight: c.id === selected ? 600 : 400 }}>
-          {c.title}
-        </Typography>
-        <Typography variant="caption" sx={{ color: 'var(--fg-3)', ml: 1 }}>
-          {c.source_count}
+        <Icon name="collections_bookmark" style={{ fontSize: 18, color: 'var(--fg-2)' }} />
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          All collections
         </Typography>
       </ButtonBase>
-      {(kids.get(c.id) ?? []).map((k) => row(k, depth + 1))}
-    </Box>
-  );
-  return (
-    <Box component="nav" aria-label="Collections">
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-        <ButtonBase component={Link} to="/collections" sx={{ px: 1, py: 0.5, borderRadius: 'var(--radius-sm)' }}>
-          <Typography variant="overline">All collections</Typography>
-        </ButtonBase>
-        <Can cap="write">
-          <Tooltip title="New collection">
-            <IconButton size="small" onClick={onNew} aria-label="New collection">
-              <Icon name="add" />
-            </IconButton>
-          </Tooltip>
-        </Can>
+      <Box role="tree" aria-label="Collection tree" sx={{ mt: 0.5 }}>
+        {renderLevel(null, 0)}
       </Box>
-      {(kids.get(null) ?? []).map((c) => row(c, 0))}
+      <Can cap="write">
+        <ButtonBase
+          onClick={onNew}
+          data-testid="collection-new"
+          sx={{ mt: 1, width: '100%', justifyContent: 'flex-start', gap: 1, px: 1, height: 34, borderRadius: 'var(--radius-md)', color: 'var(--primary-40)' }}
+        >
+          <Icon name="add" style={{ fontSize: 18 }} />
+          <Typography variant="body2">New collection</Typography>
+        </ButtonBase>
+      </Can>
     </Box>
   );
 }
@@ -172,7 +242,7 @@ function AllCollections({ list, loading, onNew }: { list: CollectionNode[]; load
   const top = childrenOf(list).get(null) ?? [];
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, mb: 3, flexWrap: 'wrap' }}>
         <Box>
           <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-headline)', lineHeight: 1.15 }}>
             Collections
@@ -245,7 +315,7 @@ function PeopleCell({ people }: { people: CollectionSource['people'] }) {
 
 function CollectionView({ collectionId, all, onNewSub }: { collectionId: string; all: CollectionNode[]; onNewSub: () => void }) {
   const qc = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const { params, set: setUrl } = useUrlParams();
   const filter: CollectionFilter = {
     ...(params.get('person') ? { person_id: params.get('person')! } : {}),
     ...(params.get('role') ? { role: params.get('role') as SourceRole } : {}),
@@ -261,13 +331,8 @@ function CollectionView({ collectionId, all, onNewSub }: { collectionId: string;
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['collections'] });
-  const setParam = (k: string, v: string | null) => {
-    const n = new URLSearchParams(params);
-    if (v) n.set(k, v);
-    else n.delete(k);
-    if (k === 'person' && !v) n.delete('role');
-    setParams(n, { replace: true });
-  };
+  // Filters refine the same collection: replace (docs/ui/ui-rules.md §2.4).
+  const setParam = (k: string, v: string | null) => setUrl({ [k]: v, ...(k === 'person' && !v ? { role: null } : {}) }, 'replace');
 
   if (q.isLoading) return <Skeleton variant="rectangular" height={320} />;
   if (q.isError || !q.data) return <ProblemDetailsDisplay error={q.error} />;
@@ -298,8 +363,9 @@ function CollectionView({ collectionId, all, onNewSub }: { collectionId: string;
           ))}
         </Breadcrumbs>
       )}
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2 }}>
-        <Box sx={{ minWidth: 0 }}>
+      {/* Rootline 2.0: same heading layout as an album (title first, actions wrap below when narrow). */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 2 }}>
+        <Box sx={{ minWidth: 0, flex: '1 1 260px' }}>
           <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-headline)', lineHeight: 1.15 }}>
             {d.collection.title}
           </Typography>
@@ -309,14 +375,18 @@ function CollectionView({ collectionId, all, onNewSub }: { collectionId: string;
           </Typography>
         </Box>
         <Can cap="write">
-          <Stack direction="row" spacing={1}>
-            <Button variant="contained" startIcon={<Icon name="add" />} onClick={() => setAdding(true)}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            <Button size="small" variant="contained" startIcon={<Icon name="add" />} onClick={() => setAdding(true)}>
               Add sources
             </Button>
-            <Button onClick={onNewSub}>New sub-collection</Button>
-            <Button onClick={() => setEditing(true)}>Edit</Button>
-            <Button color="inherit" onClick={() => setDeleting(true)} data-testid="collection-delete">
+            <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+            <Button size="small" color="inherit" startIcon={<Icon name="delete" />} onClick={() => setDeleting(true)} data-testid="collection-delete">
               Delete
+            </Button>
+            <Button size="small" startIcon={<Icon name="create_new_folder" />} onClick={onNewSub}>
+              Sub-collection
             </Button>
           </Stack>
         </Can>
@@ -338,7 +408,7 @@ function CollectionView({ collectionId, all, onNewSub }: { collectionId: string;
         </Box>
       )}
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2, alignItems: { sm: 'center' } }} role="group" aria-label="Filters">
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ mb: 2, alignItems: { sm: 'center' }, flexWrap: 'wrap' }} role="group" aria-label="Filters">
         <TextField select size="small" label="Person" value={filter.person_id ?? ''} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} onChange={(e) => setParam('person', e.target.value || null)} sx={{ minWidth: 220 }}>
           <MenuItem value="">Everyone</MenuItem>
           {d.filters.people.map((p) => (

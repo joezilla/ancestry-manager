@@ -9,9 +9,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ProblemDetailsDisplay, Icon } from '../../ui';
 import { useAttachmentDetail } from './use-attachment-detail';
 import { useTranscriptText } from './use-transcript-text';
 
@@ -208,7 +206,7 @@ export function TranscriptViewer({ attachment_id, linesPerPage = LINES_PER_PAGE 
                 aria-label="previous page"
                 data-testid="transcript-viewer-prev"
               >
-                <ChevronLeftIcon fontSize="small" />
+                <Icon name="chevron_left" style={{ fontSize: 20 }} />
               </IconButton>
             </span>
           </Tooltip>
@@ -249,7 +247,7 @@ export function TranscriptViewer({ attachment_id, linesPerPage = LINES_PER_PAGE 
                 aria-label="next page"
                 data-testid="transcript-viewer-next"
               >
-                <ChevronRightIcon fontSize="small" />
+                <Icon name="chevron_right" style={{ fontSize: 20 }} />
               </IconButton>
             </span>
           </Tooltip>

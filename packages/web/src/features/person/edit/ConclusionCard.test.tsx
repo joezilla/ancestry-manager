@@ -26,11 +26,12 @@ function basicProps(overrides: Partial<React.ComponentProps<typeof ConclusionCar
 }
 
 describe('ConclusionCard (Story 12.5)', () => {
-  it('renders the label + truncated conclusion id + body children', () => {
+  it('renders the label + the fact\'s ID behind the copy control + body children', () => {
     renderWith(<ConclusionCard {...basicProps()} />);
     expect(screen.getByText('BORN')).toBeInTheDocument();
-    // The card renders `${conclusionId.slice(0, 16)}…` — first 16 chars + ellipsis.
-    expect(screen.getByText(/CO-01HX5K3J9P0E2/)).toBeInTheDocument();
+    // Rootline 2.0 (docs/ui/ui-rules.md §3): the ID is behind the tag icon, not printed.
+    expect(screen.getByRole('button', { name: /^Copy ID CO-01HX5K3J9P0E2/ })).toBeInTheDocument();
+    expect(screen.queryByText(/CO-01HX5K3J9P0E2/)).toBeNull();
     expect(screen.getByText('body content')).toBeInTheDocument();
   });
 

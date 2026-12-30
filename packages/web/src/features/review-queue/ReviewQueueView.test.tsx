@@ -93,11 +93,11 @@ describe('ReviewQueueView (Story 7.3)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Review queue' })).toBeTruthy();
     expect(screen.getByRole('region', { name: /review queue filters/i })).toBeTruthy();
     // Wait for the row to render.
-    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
     // Story 7.3 review patch P13: scope the 'proposed' assertion to the
     // data row — the filter bar chip also reads "proposed", so an
     // unscoped getAllByText is over-permissive.
-    const row = screen.getByText('create_source').closest('tr');
+    const row = screen.getByText('New source').closest('tr');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText('proposed')).toBeTruthy();
   });

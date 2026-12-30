@@ -701,161 +701,24 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(fts).toHaveLength(0);
   });
 
-  // ── Story 6.4: tag-match backlinks ──
+  // ── Backlinks: direct links only (Rootline 2.0 removed tag matches) ──
 
-  it('Story 6.4: getBacklinks surfaces a tag_match row when two entities share a tag', () => {
+  it('Rootline 2.0: sharing a tag does not make a backlink, either way', () => {
     const person = personFile('Otto', ['place:cologne']);
     const source: EntityFile = {
       frontmatter: {
-        ...newFrontmatterBase({
-          id: newSourceId(),
-          type: 'source',
-          schemaVersion: 1,
-          now: NOW,
-          by: { kind: 'human' },
-        }),
+        ...newFrontmatterBase({ id: newSourceId(), type: 'source', schemaVersion: 1, now: NOW, by: { kind: 'human' } }),
         tags: ['place:cologne'],
       },
       body: '',
     };
     upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
     upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
-
-    const rows = getBacklinks(idx, person.frontmatter.id);
-    const tagMatch = rows.find((r) => r.linkKind === 'tag_match');
-    expect(tagMatch).toBeDefined();
-    expect(tagMatch?.sourceId).toBe(source.frontmatter.id);
-
-    // Symmetric: querying the source returns the person as a tag-match too.
-    const reverse = getBacklinks(idx, source.frontmatter.id);
-    expect(reverse.find((r) => r.linkKind === 'tag_match')?.sourceId).toBe(
-      person.frontmatter.id,
-    );
+    expect(getBacklinks(idx, person.frontmatter.id)).toEqual([]);
+    expect(getBacklinks(idx, source.frontmatter.id)).toEqual([]);
+    expect(getBacklinksWithDisplayNames(idx, person.frontmatter.id)).toEqual([]);
   });
 
-  it('Story 6.4: explicit backlinks suppress tag_match for the same (source, target) pair', () => {
-    // Source S explicitly references Person P AND they share a tag. Only the
-    // explicit row should surface — never a duplicate tag_match.
-    const personId = newPersonId();
-    const personFm = newFrontmatterBase({
-      id: personId,
-      type: 'person',
-      schemaVersion: 1,
-      now: NOW,
-      by: { kind: 'human' },
-    });
-    const person: EntityFile = {
-      frontmatter: { ...personFm, display_name: 'Otto', tags: ['place:cologne'] },
-      body: '',
-    };
-    const source: EntityFile = {
-      frontmatter: {
-        ...newFrontmatterBase({
-          id: newSourceId(),
-          type: 'source',
-          schemaVersion: 1,
-          now: NOW,
-          by: { kind: 'human' },
-        }),
-        tags: ['place:cologne'],
-      },
-      body: `Documenting [[person:${personId}]] — both tagged place:cologne.`,
-    };
-    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
-    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
-
-    const rows = getBacklinks(idx, personId);
-    const fromSource = rows.filter((r) => r.sourceId === source.frontmatter.id);
-    expect(fromSource).toHaveLength(1);
-    expect(fromSource[0].linkKind).toBe('explicit');
-  });
-
-  it('Story 6.4: tag_match never includes the entity itself', () => {
-    // An entity sharing a tag with itself trivially exists in entity_tags.
-    // The self-skip clause must keep it out of the backlinks for itself.
-    const person = personFile('Otto', ['family:reppot']);
-    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
-    const rows = getBacklinks(idx, person.frontmatter.id);
-    expect(rows.find((r) => r.sourceId === person.frontmatter.id)).toBeUndefined();
-  });
-
-  it('Story 6.4: category-prefixed tags are excluded from tag_match', () => {
-    // Two Persons sharing only a `category:` tag should NOT tag-match —
-    // categories are cross-cutting (FR35) and would produce excessive noise.
-    const personA = personFile('Anna', ['category:research-trip-2026']);
-    const personB = personFile('Otto', ['category:research-trip-2026']);
-    upsertEntity(idx, { type: 'person', filePath: 'a.md', file: personA });
-    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personB });
-
-    const rows = getBacklinks(idx, personA.frontmatter.id);
-    expect(rows.find((r) => r.linkKind === 'tag_match')).toBeUndefined();
-
-    // Adding a non-category tag should then surface a tag-match.
-    const personC = personFile('Carl', [
-      'category:research-trip-2026',
-      'place:cologne',
-    ]);
-    const personD = personFile('Dora', ['place:cologne']);
-    upsertEntity(idx, { type: 'person', filePath: 'c.md', file: personC });
-    upsertEntity(idx, { type: 'person', filePath: 'd.md', file: personD });
-    const cdRows = getBacklinks(idx, personC.frontmatter.id);
-    expect(cdRows.find((r) => r.sourceId === personD.frontmatter.id)?.linkKind).toBe(
-      'tag_match',
-    );
-  });
-
-  it('Story 6.4: tag updates immediately change tag_match output (no stale rows)', () => {
-    // Two persons sharing tag X. Remove the tag from one — tag_match must
-    // vanish on the next read. Guards against the precompute-stale-rows
-    // class of bug; the query-time implementation makes this property free.
-    const personA = personFile('Anna', ['place:berlin']);
-    const personB = personFile('Bob', ['place:berlin']);
-    upsertEntity(idx, { type: 'person', filePath: 'a.md', file: personA });
-    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personB });
-
-    let rows = getBacklinks(idx, personA.frontmatter.id);
-    expect(rows.find((r) => r.sourceId === personB.frontmatter.id)).toBeDefined();
-
-    // Rewrite B without the shared tag.
-    const personBUpdated: EntityFile = {
-      frontmatter: { ...personB.frontmatter, tags: [] },
-      body: personB.body,
-    };
-    upsertEntity(idx, { type: 'person', filePath: 'b.md', file: personBUpdated });
-    rows = getBacklinks(idx, personA.frontmatter.id);
-    expect(rows.find((r) => r.sourceId === personB.frontmatter.id)).toBeUndefined();
-  });
-
-  it('Story 6.4: getBacklinksWithDisplayNames returns source_tags + matched_tags on tag_match rows', () => {
-    const person = personFile('Otto', ['place:cologne', 'event:1900-census']);
-    const source: EntityFile = {
-      frontmatter: {
-        ...newFrontmatterBase({
-          id: newSourceId(),
-          type: 'source',
-          schemaVersion: 1,
-          now: NOW,
-          by: { kind: 'human' },
-        }),
-        display_name: 'Family Bible',
-        tags: ['place:cologne', 'event:1900-census', 'trip-2026'],
-      },
-      body: '',
-    };
-    upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
-    upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
-
-    const rows = getBacklinksWithDisplayNames(idx, person.frontmatter.id);
-    const row = rows.find((r) => r.linkKind === 'tag_match' && r.sourceId === source.frontmatter.id);
-    expect(row).toBeDefined();
-    expect(row?.displayName).toBe('Family Bible');
-    // source_tags: the source's full tag set, sorted.
-    expect(row?.sourceTags).toEqual(['event:1900-census', 'place:cologne', 'trip-2026']);
-    // matched_tags: the intersection, categories already filtered. The two
-    // shared non-category tags must appear; `trip-2026` is not on the
-    // person; categories never appear.
-    expect(row?.matchedTags?.sort()).toEqual(['event:1900-census', 'place:cologne']);
-  });
 
   it('Story 6.4: getBacklinksWithDisplayNames returns empty source_tags/matched_tags on explicit rows', () => {
     const personA = personFile('Otto');
@@ -871,7 +734,7 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(rows[0].matchedTags).toEqual([]);
   });
 
-  it('Story 6.4 review P1: evidence.subject_refs are indexed as explicit backlinks and suppress tag_match', () => {
+  it('Story 6.4 review P1: evidence.subject_refs are indexed as explicit backlinks', () => {
     // Repro the broken promote-approve flow: Person + Source share a tag,
     // tag_match surfaces; then Evidence is added linking the Source to the
     // Person (in frontmatter.evidence[]); after re-upsert the tag_match
@@ -909,11 +772,11 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     upsertEntity(idx, { type: 'person', filePath: 'p.md', file: person });
     upsertEntity(idx, { type: 'source', filePath: 's.md', file: source });
 
-    // Before Evidence: tag_match only.
+    // Before Evidence: no link (a shared tag alone links nothing since Rootline 2.0).
     let rows = getBacklinks(idx, personId);
     const fromSourceBefore = rows.filter((r) => r.sourceId === sourceId);
-    expect(fromSourceBefore).toHaveLength(1);
-    expect(fromSourceBefore[0].linkKind).toBe('tag_match');
+    // Rootline 2.0: a shared tag alone links nothing.
+    expect(fromSourceBefore).toHaveLength(0);
 
     // Stage an Evidence by mutating the frontmatter (simulating the
     // approval of a `create_evidence` promote-to-Evidence write).
@@ -944,73 +807,6 @@ Mentions [[person:${otherPersonId}]] and cites [[source:${sourceId}#EV-01HX5K3J9
     expect(fromSourceAfter[0].linkKind).toBe('explicit');
   });
 
-  it('Story 6.4: rebuildIndex agreement — incremental writes and rebuild produce the same tag_match graph', async () => {
-    // Bulk-insert 20 entities with overlapping tag sets, snapshot the
-    // tag_match graph, drop everything, rebuild from canonical files, then
-    // snapshot again. The two graphs must be identical.
-    const dataRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-tagmatch-rebuild-'));
-    try {
-      await initializeDataRepo(dataRoot);
-      const ids: string[] = [];
-      const tagPalette = ['place:cologne', 'event:1900-census', 'event:1880-census', 'trip-2026'];
-
-      for (let i = 0; i < 20; i += 1) {
-        const id = newPersonId();
-        ids.push(id);
-        // Each entity picks a deterministic subset of the tag palette.
-        const tags = tagPalette.filter((_, j) => (i + j) % 3 === 0);
-        const file: EntityFile = {
-          frontmatter: {
-            ...newFrontmatterBase({
-              id,
-              type: 'person',
-              schemaVersion: 1,
-              now: NOW,
-              by: { kind: 'human' },
-            }),
-            display_name: `Person ${i}`,
-            tags,
-          },
-          body: '',
-        };
-        // Write to canonical store and upsert into the (incremental) index.
-        // writeEntityFile returns an absolute path; index rows store the
-        // path relative to the data-repo root.
-        const absPath = await writeEntityFile(dataRoot, 'person', id, file);
-        const relPath = path.relative(dataRoot, absPath);
-        upsertEntity(idx, { type: 'person', filePath: relPath, file });
-      }
-
-      // Snapshot the incremental tag_match graph.
-      function snapshot(): Map<string, string[]> {
-        const m = new Map<string, string[]>();
-        for (const id of ids) {
-          const rows = getBacklinks(idx, id)
-            .filter((r) => r.linkKind === 'tag_match')
-            .map((r) => r.sourceId)
-            .sort();
-          m.set(id, rows);
-        }
-        return m;
-      }
-      const beforeRebuild = snapshot();
-
-      // Clear the index and rebuild from canonical files.
-      idx.db.exec('DELETE FROM entities');
-      idx.db.exec('DELETE FROM entity_tags');
-      idx.db.exec('DELETE FROM entity_backlinks');
-      idx.db.exec('DELETE FROM entity_fts');
-      await rebuildIndex(idx, dataRoot);
-      const afterRebuild = snapshot();
-
-      // Equality across all 20 keys.
-      for (const id of ids) {
-        expect(afterRebuild.get(id)).toEqual(beforeRebuild.get(id));
-      }
-    } finally {
-      await rm(dataRoot, { recursive: true, force: true });
-    }
-  });
 });
 
 describe('FTS5 full-text search', () => {

@@ -29,3 +29,74 @@
 /* Keep the header on one line: the tree switcher never wraps and search keeps a usable width. */
 .sh-tree-l { white-space: nowrap; }
 .sh-search { min-width: 200px; }
+
+/* =========================================================
+   Rootline 2.0, Story 32.2 — header that never overflows, branch switcher,
+   menu drawer below md. Breakpoints from docs/ui/ui-rules.md §4.2.
+   ========================================================= */
+.sh-top { min-width: 0; }
+.sh-tabs { min-width: 0; }
+.sh-wide { display: contents; }
+.sh-menu-btn, .sh-search-btn, .sh-search-close { display: none; }
+.sh-menu-btn { position: relative; }
+.sh-menu-btn.is-off-main::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--secondary-60); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; }
+
+/* Branch switcher (replaces the "Family research" stub). Amber off main. */
+.sh-branch { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 var(--space-2) 0 10px; flex-shrink: 0;
+  border: 1px solid var(--border-2); border-radius: var(--radius-full); background: transparent; color: var(--fg-2);
+  font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.sh-branch:hover { background: var(--surface-variant); color: var(--fg-1); }
+.sh-branch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sh-branch .material-symbols-rounded { font-size: 18px; }
+.sh-branch.is-off-main { border-color: var(--secondary-60); background: var(--secondary-90); color: var(--fg-1); }
+.sh-branch-meta { margin-left: var(--space-4); font-size: 12px; color: var(--fg-3); }
+.sh-branch-drawer { width: 100%; height: 48px; gap: var(--space-2); padding: 0 var(--space-3); border-radius: var(--radius-md); font-size: 14px; }
+.sh-branch-drawer .sh-branch-l { flex: 1; text-align: left; font-weight: 400; }
+
+/* Menu drawer (below md). */
+.sh-drawer { overscroll-behavior: contain; width: min(312px, 86vw); background: var(--surface) !important; color: var(--fg-1); font-family: var(--font-sans);
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0; padding-bottom: env(safe-area-inset-bottom); }
+.sh-drawer-nav { display: flex; flex-direction: column; min-height: 100%; }
+.sh-drawer-top { display: flex; align-items: center; gap: var(--space-2); height: 56px; padding: 0 var(--space-2) 0 var(--space-4); border-bottom: 1px solid var(--border-1); }
+.sh-drawer-brand { flex: 1; font-family: var(--font-display); font-size: 22px; }
+.sh-drawer-branch { padding: var(--space-3) var(--space-3) var(--space-1); }
+.sh-drawer-list { list-style: none; margin: 0; padding: var(--space-1) var(--space-3); }
+.sh-drawer-sub { list-style: none; margin: 0; padding: 0; }
+.sh-drawer-extra { border-top: 1px solid var(--border-1); padding-top: var(--space-2); margin-top: var(--space-1); }
+.sh-drawer-item, .sh-drawer-subitem { display: flex; align-items: center; gap: var(--space-4); min-height: 48px; padding: 0 var(--space-4);
+  border-radius: var(--radius-full); color: var(--fg-1); font-size: 15px; text-decoration: none; }
+.sh-drawer-subitem { min-height: 44px; padding-left: 52px; font-size: 14px; color: var(--fg-2); }
+.sh-drawer-item:hover, .sh-drawer-subitem:hover { background: var(--surface-variant); text-decoration: none; }
+.sh-drawer-item:focus-visible, .sh-drawer-subitem:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sh-drawer-item .material-symbols-rounded { font-size: 22px; color: var(--fg-2); }
+.sh-drawer-item.is-on { background: var(--primary-90); font-weight: 600; }
+.sh-drawer-item .is-filled { color: var(--accent); font-variation-settings: 'FILL' 1; }
+.sh-drawer-subitem.is-on { color: var(--accent); font-weight: 600; }
+.sh-drawer-meta { font-size: 13px; color: var(--fg-3); }
+.sh-drawer-foot { margin: auto 0 0; padding: var(--space-3) var(--space-5) var(--space-5); font-size: 12px; color: var(--fg-3); border-top: 1px solid var(--border-1); }
+
+@media (max-width: 1180px) {
+  .sh-brand-l { display: none; }
+  .sh-search { min-width: 160px; }
+}
+@media (max-width: 899.98px) {
+  .sh-top { gap: var(--space-1); padding: 0 var(--space-2); }
+  .sh-menu-btn { display: inline-flex; }
+  .sh-wide, .sh-tabs { display: none; }
+  .sh-search-btn { display: inline-flex; margin-left: auto; }
+  .sh-search { display: none; }
+  .sh-search.is-expanded { display: flex; position: absolute; top: 11px; left: var(--space-2); right: var(--space-2); z-index: 3;
+    min-width: 0; max-width: none; margin: 0; }
+  .sh-search.is-expanded .sh-search-close { display: inline-flex; }
+  .sh-search kbd { display: none; }
+}
+
+/* Rootline 2.0, Story 32.5 — pages on phones (docs/ui/ui-rules.md §4). */
+.sh-page.has-subnav { --sh-sticky-top: 41px; }
+@media (max-width: 599.98px) {
+  .sh-page { padding: var(--space-4); }
+  .sh-page.has-subnav { padding-top: 0; }
+  .sh-subnav { margin: 0 calc(-1 * var(--space-4)) var(--space-3); padding: 0 var(--space-2); overflow-x: auto; }
+  .sh-subtab { flex-shrink: 0; }
+}

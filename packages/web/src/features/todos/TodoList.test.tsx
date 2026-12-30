@@ -47,11 +47,11 @@ const row = (over: Partial<TodoRow>): TodoRow => ({
   ...over,
 });
 
-function renderList(subject?: string) {
+function renderList(subject?: string, url = '/') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <TodoList {...(subject ? { subject } : {})} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -78,6 +78,14 @@ describe('TodoList', () => {
     expect(api.listTodos).toHaveBeenCalledWith(
       expect.objectContaining({ subject: 'P-01KX0000000000000000000002', status: ['open'] }),
       expect.anything(),
+    );
+  });
+
+  // Rootline 2.0, Story 32.3: the filters live in the URL, so a reload or a link keeps them.
+  it('reads its filters from the URL', async () => {
+    renderList(undefined, '/todos?todo_view=closed&todo_kind=missing');
+    await waitFor(() =>
+      expect(api.listTodos).toHaveBeenCalledWith(expect.objectContaining({ status: ['done', 'wontfix'], kind: ['missing'] }), expect.anything()),
     );
   });
 

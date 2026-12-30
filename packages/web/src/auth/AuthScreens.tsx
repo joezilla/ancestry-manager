@@ -5,13 +5,14 @@
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate} from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { changePassword, login, logout, setupOwner, type PublicUser } from '../api/auth';
 import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
 import { ApiError } from '../api/types';
 import { safeNext } from './safe-next';
 import { useSession } from './session-store';
+import { useUrlParams } from '../ui/useUrlState';
 
 const POLICY = 'At least 12 characters; not your username; not a common password.';
 
@@ -57,7 +58,7 @@ export function LoginPage() {
   const user = useSession((s) => s.user);
   const setupRequired = useSession((s) => s.setupRequired);
   const signedIn = useSession((s) => s.signedIn);
-  const [params] = useSearchParams();
+  const { params } = useUrlParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [username, setUsername] = useState('');
@@ -177,7 +178,7 @@ export function PasswordPage() {
   const byUser = useSession((s) => s.loggedOutByUser);
   const navigate = useNavigate();
   const location = useLocation();
-  const [params] = useSearchParams();
+  const { params } = useUrlParams();
   const qc = useQueryClient();
   const goTo = safeNext(params.get('next'));
   const [current, setCurrent] = useState('');

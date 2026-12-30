@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate} from 'react-router';
 import { Chip, InputAdornment, TextField } from '@mui/material';
-import SearchIcon from '@mui/icons-material/Search';
 import { useSearchKeyboard } from './use-search-keyboard';
+import { useUrlParams } from '../../ui/useUrlState';
+import { Icon } from '../../ui';
 
 const DEBOUNCE_MS = 200;
 
@@ -23,7 +24,7 @@ function isMacPlatform(): boolean {
  * keyboard-shortcut hint, not a clickable control.
  */
 export function GlobalSearchBar() {
-  const [searchParams] = useSearchParams();
+  const { params: searchParams } = useUrlParams();
   const { pathname } = useLocation();
   // Seed the input from `?q=` so landing on /search?q=john (or back/forward
   // navigation between /search?q=… URLs) shows the query in the bar instead
@@ -88,7 +89,7 @@ export function GlobalSearchBar() {
         input: {
           startAdornment: (
             <InputAdornment position="start">
-              <SearchIcon fontSize="small" />
+              <Icon name="search" style={{ fontSize: 20 }} />
             </InputAdornment>
           ),
           endAdornment: !isFocused ? (

@@ -10,10 +10,10 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useSearchParams } from 'react-router';
 import { useEffect } from 'react';
 import { usePeopleList } from './use-people-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
+import { useUrlParams } from '../../ui/useUrlState';
 
 const PAGE_SIZE = 50;
 
@@ -31,7 +31,7 @@ function parsePageParam(raw: string | null): number | null {
 }
 
 export function PeopleListView() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { params: searchParams, set: setUrl } = useUrlParams();
   const parsedPage = parsePageParam(searchParams.get('page'));
   const page = parsedPage ?? 1;
   const { query, totalPages } = usePeopleList({ page, pageSize: PAGE_SIZE });
@@ -47,34 +47,19 @@ export function PeopleListView() {
   const hasPageParam = searchParams.has('page');
   useEffect(() => {
     if (parsedPage === null && hasPageParam) {
-      setSearchParams(
-        (prev) => {
-          prev.set('page', '1');
-          return prev;
-        },
-        { replace: true },
-      );
+      setUrl({ page: '1' }, 'replace');
       return;
     }
     if (query.isSuccess && page > totalPages) {
-      setSearchParams(
-        (prev) => {
-          prev.set('page', String(totalPages));
-          return prev;
-        },
-        { replace: true },
-      );
+      setUrl({ page: String(totalPages) }, 'replace');
     }
-  }, [parsedPage, hasPageParam, page, query.isSuccess, totalPages, setSearchParams]);
+  }, [parsedPage, hasPageParam, page, query.isSuccess, totalPages, setUrl]);
 
   const handlePageChange = (_: unknown, value: number) => {
     // Functional form preserves sibling query params (sort, filters, etc.)
     // that future stories will introduce. Replacing the whole search-params
     // object would silently drop them.
-    setSearchParams((prev) => {
-      prev.set('page', String(value));
-      return prev;
-    });
+    setUrl({ page: String(value) }, 'push');
   };
 
   return (

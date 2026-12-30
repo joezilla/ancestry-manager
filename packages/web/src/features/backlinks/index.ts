@@ -6,9 +6,8 @@
  * Lives outside `features/person/` because backlinks are an archive-wide
  * concept, not Person-specific.
  *
- * Person-only Story 6.4 collaborators (`PromoteToEvidenceDialog`,
- * `PendingReviewChip`) remain in `features/person/`; the panel imports them
- * upward and gates rendering on `targetType === 'person'`.
+ * Rootline 2.0: direct links only; tag matches (and the promote-to-Evidence
+ * flow built on them) were removed.
  */
 
 export { BacklinksPanel } from './BacklinksPanel';

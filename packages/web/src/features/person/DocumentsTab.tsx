@@ -1,7 +1,6 @@
 import { Box, Chip, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { EntityLink, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, ProblemDetailsDisplay, useUrlState } from '../../ui';
 import { ROLE_LABEL, SOURCE_ROLES, getPersonDocuments, type SourceRole } from '../../api/collections';
 
 export const personDocumentsKey = (personId: string, role: SourceRole | null) => ['person-documents', personId, role ?? 'all'] as const;
@@ -12,7 +11,10 @@ export const personDocumentsKey = (personId: string, role: SourceRole | null) =>
  * Evidence tab: roles are not evidence.
  */
 export function DocumentsTab({ personId }: { personId: string }) {
-  const [role, setRole] = useState<SourceRole | null>(null);
+  // The role filter lives in the URL (?doc_role=…), so reload and Back keep it (docs/ui/ui-rules.md §2.1).
+  const [roleParam, setRoleParam] = useUrlState<SourceRole | 'all'>('doc_role', { defaultValue: 'all', values: ['all', ...SOURCE_ROLES], history: 'replace' });
+  const role = roleParam === 'all' ? null : roleParam;
+  const setRole = (r: SourceRole | null) => setRoleParam(r ?? 'all');
   const q = useQuery({ queryKey: personDocumentsKey(personId, role), queryFn: ({ signal }) => getPersonDocuments(personId, role ?? undefined, { signal }) });
   if (q.isLoading) return <Skeleton variant="rectangular" height={200} />;
   if (q.isError || !q.data) return <ProblemDetailsDisplay error={q.error} />;

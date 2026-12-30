@@ -10,8 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import EditIcon from '@mui/icons-material/Edit';
-import { useParams, useSearchParams } from 'react-router';
+import { useParams} from 'react-router';
 import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
 import { SourcePeoplePanel } from './SourcePeoplePanel';
@@ -22,12 +21,15 @@ import { mainDocumentId, mergeScanRegions, regionsForScan, useSourceScans } from
 import { ScanFilmstrip } from './ScanFilmstrip';
 import { BacklinksPanel } from '../backlinks';
 import { EntityBodyContent } from '../entity-body';
-import { AttachmentSlot, sortByRolePriority } from '../attachments';
+import { AttachmentSlot, sortByRolePriority, useAttachmentDetail } from '../attachments';
+import { TranscriptionPane } from '../attachments/TranscriptionPane';
+import { useCan } from '../../auth/use-can';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { ApiError, ERROR_TYPES, newRequestId, type RequestId } from '../../api';
-import { Icon, ProblemDetailsDisplay } from '../../ui';
+import { Icon, ProblemDetailsDisplay, IdCopy } from '../../ui';
 import type { Region, SourceFrontmatter } from '../person/types';
 import { Can } from '../../auth/Can';
+import { useUrlParams } from '../../ui/useUrlState';
 
 const REGION_SAVE_DEBOUNCE_MS = 1000;
 
@@ -46,7 +48,7 @@ export function SourceView() {
   // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
   // from the search results page. The matching AttachmentSlot below uses
   // the page hint to open its PDFViewer at that page.
-  const [searchParams, setParams] = useSearchParams();
+  const { params: searchParams, set: setUrl } = useUrlParams();
   const deepLinkAttachmentId = searchParams.get('attachment_id');
   const deepLinkPageRaw = searchParams.get('page');
   const deepLinkPage =
@@ -57,17 +59,10 @@ export function SourceView() {
   // Image attachments in the right column open in the main viewer.
   const showScan = useCallback(
     (attachmentId: string) => {
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.set('scan', attachmentId);
-          return next;
-        },
-        { replace: true, preventScrollReset: true },
-      );
+      setUrl({ scan: attachmentId }, 'replace');
       document.getElementById('source-main-image')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     },
-    [setParams],
+    [setUrl],
   );
 
   if (entityQuery.isError) {
@@ -219,19 +214,17 @@ function SourceHeading({ source }: HeadingProps) {
   return (
     <>
       {/* Page title in the display serif (design system: page titles). */}
-      <Typography
-        variant="h4"
-        component="h1"
-        sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: { xs: 'var(--text-headline)', md: 'var(--text-display-sm)' }, lineHeight: 1.1 }}
-      >
-        {title}
-      </Typography>
-      <Typography
-        component="code"
-        sx={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label)', color: 'var(--fg-3)', mt: 0.5 }}
-      >
-        {source.id}
-      </Typography>
+      {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the ID behind the tag icon next to the title. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        <Typography
+          variant="h4"
+          component="h1"
+          sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: { xs: 'var(--text-headline)', md: 'var(--text-display-sm)' }, lineHeight: 1.1 }}
+        >
+          {title}
+        </Typography>
+        <IdCopy id={source.id} size="medium" />
+      </Box>
     </>
   );
 }
@@ -323,20 +316,13 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
   const mainDoc = mainDocumentId(scanInfo);
   // The chosen scan lives in the URL (`?scan=AT-…`) so the attachment list on
   // the right can switch it, and a link can point at a specific scan.
-  const [scanParams, setScanParams] = useSearchParams();
+  const { params: scanParams, set: setScanUrl } = useUrlParams();
   // `?attachment_id=` (search deep links) also selects an image scan.
   const scanKey = scanParams.get('scan') ?? scanParams.get('attachment_id');
   const setScanKey = useCallback(
     (key: string) =>
-      setScanParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.set('scan', key);
-          return next;
-        },
-        { replace: true, preventScrollReset: true },
-      ),
-    [setScanParams],
+      setScanUrl({ scan: key }, 'replace'),
+    [setScanUrl],
   );
   const scan = scans.find((s) => s.key === scanKey) ?? scans.find((s) => s.isDefault) ?? scans[0];
 
@@ -459,6 +445,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
       return (
         <Box data-testid="source-main-document">
           <AttachmentSlot attachment_id={mainDoc} {...(deepLink && deepLink.attachmentId === mainDoc ? { initialPage: deepLink.page } : {})} />
+          <DocumentTranscription attachmentId={mainDoc} />
         </Box>
       );
     }
@@ -503,7 +490,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
               aria-pressed={annotateMode}
               aria-label={annotateMode ? 'exit annotate mode' : 'enter annotate mode'}
             >
-              <EditIcon fontSize="small" sx={{ mr: 0.5 }} />
+              <Icon name="edit" style={{ fontSize: 20, marginRight: 4 }} />
               {annotateMode ? 'Annotating' : 'Annotate'}
             </ToggleButton>
           </Tooltip>
@@ -612,6 +599,26 @@ function NotFoundSurface({ id }: { id: string | undefined }) {
       <Typography variant="body1" color="text.secondary">
         No Source entity exists for id {id ?? '(missing)'} in the archive.
       </Typography>
+    </Box>
+  );
+}
+
+/**
+ * The transcription (and translations) of the document shown in the main
+ * viewer, e.g. the typed text of a handwritten letter. Shown when there is
+ * one; people who can edit also see it empty, to add one.
+ */
+function DocumentTranscription({ attachmentId }: { attachmentId: string }) {
+  const detail = useAttachmentDetail(attachmentId);
+  const canWrite = useCan('write');
+  const fm = detail.data?.data.frontmatter;
+  const body = detail.data?.data.body ?? '';
+  if (!fm) return null;
+  const translations = fm.translations ?? [];
+  if (!body.trim() && translations.length === 0 && !canWrite) return null;
+  return (
+    <Box component="section" aria-label="Transcription" data-testid="source-transcription" sx={{ mt: 3 }}>
+      <TranscriptionPane attachmentId={attachmentId} text={body} language={fm.transcription_language ?? null} translations={translations} />
     </Box>
   );
 }

@@ -10,7 +10,7 @@
 //
 // Public surface is fleshed out across Stories 1.3 through 1.8.
 
-export const CORE_VERSION = '0.1.0' as const;
+export const CORE_VERSION = '2.0.0' as const;
 
 // === Story 25.1 — perf instrumentation (opt-in, ANCESTRY_PERF=1) ===
 export * from './perf/index.js';

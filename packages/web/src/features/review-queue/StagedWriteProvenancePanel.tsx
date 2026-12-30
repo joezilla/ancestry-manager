@@ -1,6 +1,6 @@
 import { Alert, Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
-import { EntityLink, ProvenanceBadge } from '../../ui';
+import { EntityLink, ProvenanceBadge, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteDetailDto } from '../../api/entities';
 
 /**
@@ -81,21 +81,18 @@ export function StagedWriteProvenancePanel({ detail }: StagedWriteProvenancePane
           component={RouterLink}
           to={`/review-queue?batch_id=${encodeURIComponent(detail.batch_id)}`}
           clickable
-          label={`batch: ${detail.batch_id}`}
+          label="Same batch"
+          icon={<span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: 16 }}>stacks</span>}
           size="small"
           variant="outlined"
-          sx={{ fontFamily: 'monospace', fontSize: 12 }}
           aria-label={`open review queue filtered to batch ${detail.batch_id}`}
         />
+        <IdCopy id={detail.batch_id} />
         <AccessibleTime iso={detail.proposed_at} />
-        <Chip
-          label={detail.operation}
-          size="small"
-          variant="outlined"
-          sx={{ fontFamily: 'monospace', fontSize: 12 }}
-        />
+        {/* The technical operation name stays here, in the provenance details (docs/ui/ui-rules.md §3.6). */}
+        <Chip label={detail.operation} size="small" variant="outlined" sx={{ fontFamily: 'monospace', fontSize: 12 }} title={operationLabel(detail.operation)} />
         {detail.target_entity !== null ? (
-          <EntityLink id={detail.target_entity} />
+          <EntityLink id={detail.target_entity} displayName={detail.target_name} showId />
         ) : (
           <Typography component="span" variant="caption" color="text.secondary">
             (new entity)

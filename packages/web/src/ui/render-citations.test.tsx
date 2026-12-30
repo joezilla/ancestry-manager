@@ -27,7 +27,8 @@ describe('renderCitations (Story 4.3)', () => {
     );
     const link = screen.getByRole('link');
     expect(link.getAttribute('href')).toBe('/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA0X');
-    expect(link.textContent).toBe('S-01HX5K3J9P0E2VKQ8M2NWNZA0X');
+    // Rootline 2.0 (docs/ui/ui-rules.md §3): no alias and no name known reads "Unknown source", never the ID.
+    expect(link.textContent).toBe('Unknown source');
   });
 
   it('rewrites a [[person:P-...]] token to a routable EntityLink', () => {

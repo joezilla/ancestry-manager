@@ -1,5 +1,8 @@
 import { Link, Tooltip, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
+import { IdCopy } from './IdCopy';
+import { unknownLabel } from './record-labels';
+import { useEntityName } from '../api/names';
 
 /**
  * Centralized prefix → detail-route map. Adding a new entity type means
@@ -49,8 +52,16 @@ function detectPrefix(entityId: string): PrefixInfo | null {
 
 export interface EntityLinkProps {
   id: string;
-  /** Visible text. Falls back to the stable id when null/undefined. */
-  displayName?: string | null;
+  /**
+   * Visible text: the record's name. Rootline 2.0 (docs/ui/ui-rules.md §3):
+   * when it isn't given, the name is looked up (batched with every other
+   * lookup on the page); when the record has none, the link reads "Unknown
+   * person" (by ID type), never the bare ID. Lint asks callers to pass it
+   * when they already have it.
+   */
+  displayName?: string | null | undefined;
+  /** Rootline 2.0: put the IdCopy tag icon after the name (where the record is a row's or card's subject). */
+  showId?: boolean;
   /**
    * When true (default), renders a "(event — no detail page)" qualifier next
    * to Event-prefixed IDs. Pass `false` to suppress (e.g., in tight tables
@@ -81,16 +92,18 @@ export interface EntityLinkProps {
  * Per project-context.md Top-10 Rule 3: display labels never primary; the
  * ULID is the stable reference but the user sees the displayName.
  */
-export function EntityLink({ id, displayName, showQualifier = true, anchor, tone = 'link' }: EntityLinkProps) {
+export function EntityLink({ id, displayName, showQualifier = true, anchor, tone = 'link', showId = false }: EntityLinkProps) {
   const info = detectPrefix(id);
-  // Story 2.4 patch P14: use `||` so empty-string display_name (a valid
-  // wire value the JOIN can return) falls back to the stable id. `??`
-  // only catches null/undefined.
-  const visible = displayName || id;
+  // Story 2.4 patch P14: `||` so an empty display_name counts as unknown.
+  // Rootline 2.0: unknown reads "Unknown person" (etc.), the ID stays in the
+  // tooltip and behind IdCopy (docs/ui/ui-rules.md §3.3).
+  const looked = useEntityName(id, !displayName);
+  const visible = displayName || looked.name || (looked.loading ? '…' : unknownLabel(id));
+  const copy = showId ? <IdCopy id={id} /> : null;
   const anchorSuffix = anchor ? `#${anchor}` : '';
 
   if (info?.route) {
-    return (
+    const link = (
       <Tooltip title={anchor ? `${id}#${anchor}` : id} describeChild placement="right">
         <Link
           component={RouterLink}
@@ -114,6 +127,14 @@ export function EntityLink({ id, displayName, showQualifier = true, anchor, tone
         </Link>
       </Tooltip>
     );
+    return copy ? (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+        {link}
+        {copy}
+      </span>
+    ) : (
+      link
+    );
   }
 
   const isEvent = info?.prefix === 'E';
@@ -124,6 +145,7 @@ export function EntityLink({ id, displayName, showQualifier = true, anchor, tone
           {visible}
         </Typography>
       </Tooltip>
+      {copy}
       {isEvent && showQualifier && (
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
           (event — no detail page)

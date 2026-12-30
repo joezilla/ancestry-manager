@@ -62,6 +62,7 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/get_backlinks': 'read',
   'GET /api/get_entity': 'read',
   'GET /api/person_documents/:id': 'read',
+  'POST /api/resolve_names': 'read',
   'GET /api/person_gallery': 'read',
   'GET /api/photos': 'read',
   'GET /api/photos/:id': 'read',

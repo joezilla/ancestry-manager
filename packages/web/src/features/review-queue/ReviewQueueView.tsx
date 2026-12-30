@@ -17,7 +17,6 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
 import {
   listStagedWrites,
   type BulkApproveStagedWritesResponse,
@@ -27,7 +26,7 @@ import {
   type ListStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ProblemDetailsDisplay, IdCopy } from '../../ui';
 import { ReviewQueueFilterBar } from './ReviewQueueFilterBar';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import { BulkActionBar } from './BulkActionBar';
@@ -44,6 +43,7 @@ import { useReviewQueueUrlSync } from './use-review-queue-url-sync';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 import { useStagedWritesStream } from './use-staged-writes-stream';
 import { useCan } from '../../auth/use-can';
+import { useUrlParams } from '../../ui/useUrlState';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -91,7 +91,7 @@ export function ReviewQueueView() {
   // the background. Selection state (Story 7.5) is unaffected.
   useStagedWritesStream();
 
-  const [searchParamsInitial] = useSearchParams();
+  const { params: searchParamsInitial } = useUrlParams();
   const [page, setPage] = useState(() => parsePageFromSearchParams(searchParamsInitial));
   useReviewQueueUrlSync(page, setPage);
   const filter = useReviewQueueFilterStore((s) => s.filter);
@@ -433,7 +433,7 @@ export function ReviewQueueView() {
           setDrawerFailedItems([]);
         }}
       >
-        <Box sx={{ width: 360, p: 2 }} role="presentation">
+        <Box sx={{ width: { xs: '100vw', sm: 360 }, maxWidth: '100vw', p: 2 }} role="presentation">
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <Typography variant="h6">Failures</Typography>
             <IconButton
@@ -453,12 +453,7 @@ export function ReviewQueueView() {
                   primary={item.title}
                   secondary={
                     <>
-                      <Box
-                        component="span"
-                        sx={{ fontFamily: 'monospace', fontSize: 11, display: 'block' }}
-                      >
-                        {item.staged_request_id}
-                      </Box>
+                      <IdCopy id={item.staged_request_id} />
                       <Box component="span" sx={{ fontSize: 12 }}>
                         {item.detail}
                       </Box>

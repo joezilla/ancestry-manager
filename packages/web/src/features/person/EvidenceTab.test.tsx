@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
@@ -101,89 +101,8 @@ describe('EvidenceTab', () => {
     });
     expect(screen.getByTestId(`source-card-${SOURCE_ID}`)).toBeInTheDocument();
     // Delete buttons render but are disabled (update_source_metadata whitelist gap).
-    expect(screen.getByLabelText(/Delete source backlink/i)).toBeDisabled();
+    // Rootline 2.0: no disabled "coming soon" delete buttons (docs/ui/ui-rules.md §1.5).
+    expect(screen.queryByLabelText(/Delete source backlink/i)).toBeNull();
   });
 
-  it('renders the "Sources that mention but aren\'t wired" callout for tag-only sources', () => {
-    const backlinks: Backlink[] = [
-      {
-        source_id: SOURCE_ID,
-        link_kind: 'tag_match',
-        display_name: 'Family Bible',
-        source_tags: ['place:cologne'],
-        matched_tags: ['place:cologne'],
-      },
-    ];
-    renderWith(
-      <EvidenceTab
-        personId={PERSON_ID}
-        backlinks={backlinks}
-        backlinksError={null}
-        personDisplayName="Otto"
-        isLoading={false}
-      />,
-    );
-    expect(screen.getByTestId('evidence-tab-mentions-callout')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Extract facts/i })).toBeDisabled();
-  });
-
-  // ── Story 6.4 migration ──────────────────────────────────────────────
-  // The two integration tests below moved here from PersonView.test.tsx
-  // per Story 12.3 AC11.
-
-  it('Story 6.4: tag_match backlink renders a Promote button; clicking opens the dialog with matched-tags caption', async () => {
-    const backlinks: Backlink[] = [
-      {
-        source_id: SOURCE_ID,
-        link_kind: 'tag_match',
-        display_name: 'Family Bible',
-        source_tags: ['place:cologne', 'event:1900-census'],
-        matched_tags: ['place:cologne'],
-      },
-    ];
-    renderWith(
-      <EvidenceTab
-        personId={PERSON_ID}
-        backlinks={backlinks}
-        backlinksError={null}
-        personDisplayName="Otto"
-        isLoading={false}
-      />,
-    );
-    expect(screen.getByText('Family Bible')).toBeInTheDocument();
-    expect(screen.getByText('(tag match)')).toBeInTheDocument();
-    const promote = screen.getByRole('button', { name: /Promote tag-match to Evidence/i });
-    expect(promote).toBeInTheDocument();
-    fireEvent.click(promote);
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/Matched on:/i)).toBeInTheDocument();
-    expect(screen.getAllByText('place:cologne').length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('Story 6.4: tag_match row with a non-Source source_id (Place) renders NO promote button', () => {
-    const PLACE_ID = 'PL-01HX6_4PLACECOLOGNE000000';
-    const backlinks: Backlink[] = [
-      {
-        source_id: PLACE_ID,
-        link_kind: 'tag_match',
-        display_name: 'Cologne, Germany',
-        source_tags: ['place:cologne'],
-        matched_tags: ['place:cologne'],
-      },
-    ];
-    renderWith(
-      <EvidenceTab
-        personId={PERSON_ID}
-        backlinks={backlinks}
-        backlinksError={null}
-        personDisplayName="Otto"
-        isLoading={false}
-      />,
-    );
-    expect(screen.getByText('Cologne, Germany')).toBeInTheDocument();
-    expect(screen.getByText('(tag match)')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Promote tag-match to Evidence/i }),
-    ).toBeNull();
-  });
 });

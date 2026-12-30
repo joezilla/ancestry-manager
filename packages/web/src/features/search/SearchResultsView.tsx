@@ -1,4 +1,3 @@
-import { useSearchParams } from 'react-router';
 import {
   Box,
   FormControlLabel,
@@ -13,6 +12,7 @@ import { SaveSmartGroupButton } from '../smart-groups';
 import { SearchResultItem } from './SearchResultItem';
 import { AttachmentSearchResultItem } from './AttachmentSearchResultItem';
 import { useSearchQuery } from './use-search-query';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /**
  * Story 8.1 — `/search` results page.
@@ -24,7 +24,7 @@ import { useSearchQuery } from './use-search-query';
  *      if zero hits.
  */
 export function SearchResultsView() {
-  const [params, setParams] = useSearchParams();
+  const { params, set: setUrl } = useUrlParams();
   const q = params.get('q') ?? '';
   const trimmed = q.trim();
   // Story 14.6 — `?include_attachments=true` opt-in toggle. Off by default
@@ -46,14 +46,9 @@ export function SearchResultsView() {
     _event: React.ChangeEvent<HTMLInputElement>,
     checked: boolean,
   ): void => {
-    // Review patch P15 — function-updater form avoids losing intermediate
-    // state if the user rapid-toggles before re-render.
-    setParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (checked) next.set('include_attachments', 'true');
-      else next.delete('include_attachments');
-      return next;
-    });
+    // Review patch P15 — the hook merges into the latest params, so rapid
+    // toggles don't lose state. A filter refines the same results: replace.
+    setUrl({ include_attachments: checked ? 'true' : null }, 'replace');
   };
 
   if (trimmed.length === 0) {

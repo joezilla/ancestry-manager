@@ -15,7 +15,9 @@ vi.mock('../../api/health', () => ({ getHealth: vi.fn() }));
 import * as api from '../../api/branches';
 import * as health from '../../api/health';
 import { BranchPanel } from './BranchPanel';
-import { BranchBadge, BranchBanner } from './BranchBanner';
+import { BranchBanner } from './BranchBanner';
+import { BranchSwitcher } from '../../shell/BranchSwitcher';
+import { useToastStore } from '../smart-groups';
 
 const mock = <T,>(f: unknown) => f as ReturnType<typeof vi.fn<(...a: unknown[]) => Promise<T>>>;
 const ok = <T,>(data: T) => ({ data, request_id: 'x' });
@@ -75,17 +77,11 @@ describe('Settings → Working branch', () => {
   });
 });
 
-describe('branch banner and badge', () => {
-  it('show only while not on main', async () => {
+describe('branch banner', () => {
+  it('shows only while not on main', async () => {
     mock(health.getHealth).mockResolvedValue(ok({ ok: true, version: 't', branch: 'dev', blob_store: { configured: false } }));
-    renderIt(
-      <>
-        <BranchBanner />
-        <BranchBadge />
-      </>,
-    );
+    renderIt(<BranchBanner />);
     expect(await screen.findByTestId('branch-banner')).toHaveTextContent('Working on branch dev');
-    expect(screen.getByTestId('branch-badge')).toHaveTextContent('dev');
   });
 
   it('nothing on main', async () => {
@@ -93,5 +89,54 @@ describe('branch banner and badge', () => {
     renderIt(<BranchBanner />);
     await waitFor(() => expect(health.getHealth).toHaveBeenCalled());
     expect(screen.queryByTestId('branch-banner')).toBeNull();
+  });
+});
+
+/** Rootline 2.0, Story 32.2 — the header's branch switcher (replaces the badge and the "Family research" stub). */
+describe('branch switcher', () => {
+  it('shows the branch in use, amber off main, and lists every branch with how far it moved', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(status('dev', 3)));
+    renderIt(<BranchSwitcher />);
+    const btn = await screen.findByTestId('branch-switcher');
+    expect(btn).toHaveTextContent('dev');
+    expect(btn.className).toContain('is-off-main');
+    expect(btn).toHaveAccessibleName(/changes here don’t affect main/);
+    fireEvent.click(btn);
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items.map((i) => i.textContent)).toEqual([expect.stringMatching(/main.*your research/), expect.stringMatching(/dev.*3 changes/)]);
+    expect(items[1]).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('neutral on main; picking a branch switches at once', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(status('main')));
+    renderIt(<BranchSwitcher />);
+    const btn = await screen.findByTestId('branch-switcher');
+    expect(btn.className).not.toContain('is-off-main');
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /dev/ }));
+    await waitFor(() => expect(api.switchBranch).toHaveBeenCalledWith('dev'));
+  });
+
+  it('a refused switch says why in a toast', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(status('main')));
+    mock(api.switchBranch).mockRejectedValueOnce(new Error('an AI batch is still open'));
+    renderIt(<BranchSwitcher />);
+    fireEvent.click(await screen.findByTestId('branch-switcher'));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /dev/ }));
+    await waitFor(() => expect(useToastStore.getState().message).toMatch(/Couldn’t switch to dev: an AI batch is still open/));
+  });
+
+  it('settings link for creating and discarding branches', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(status('dev', 1)));
+    renderIt(<BranchSwitcher />);
+    fireEvent.click(await screen.findByTestId('branch-switcher'));
+    expect(screen.getByRole('menuitem', { name: /New branch or discard changes/ })).toBeInTheDocument();
+  });
+
+  it('hidden on the Docker server or for non-owners (the route refuses)', async () => {
+    mock(api.getBranches).mockRejectedValue(new Error('409'));
+    renderIt(<BranchSwitcher />);
+    await waitFor(() => expect(api.getBranches).toHaveBeenCalled());
+    expect(screen.queryByTestId('branch-switcher')).toBeNull();
   });
 });

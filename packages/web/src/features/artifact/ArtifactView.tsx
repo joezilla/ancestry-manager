@@ -8,9 +8,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import EditIcon from '@mui/icons-material/Edit';
-import { useSearchParams } from 'react-router';
-import { EntityLink, EntityTagList, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, EntityTagList, ProblemDetailsDisplay, IdCopy, Icon } from '../../ui';
 import { newRequestId } from '../../api';
 import { getAttachmentUrl, type ArtifactMetadataPatch } from '../../api/entities';
 import { AttachmentSlot, sortByRolePriority } from '../attachments';
@@ -28,6 +26,7 @@ import { ArtifactMetadataEditor } from './ArtifactMetadataEditor';
 import { CustodyChainTimeline } from './CustodyChainTimeline';
 import { AcquisitionRecordsList } from './AcquisitionRecordsList';
 import { Can } from '../../auth/Can';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /**
  * Story 4.1 — Artifact detail view.
@@ -53,7 +52,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
   // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
   // (mirrors SourceView). Forwarded to the matching <AttachmentSlot> below
   // so its PDFViewer opens at the deep-linked page.
-  const [searchParams] = useSearchParams();
+  const { params: searchParams } = useUrlParams();
   const deepLinkAttachmentId = searchParams.get('attachment_id');
   const deepLinkPageRaw = searchParams.get('page');
   const deepLinkPage =
@@ -132,9 +131,12 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         spacing={1}
         sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}
       >
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-          {frontmatter.display_name}
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h4" component="h1">
+            {frontmatter.display_name}
+          </Typography>
+          <IdCopy id={frontmatter.id} size="medium" />
+        </Box>
         {pendingRequestId && (
           <PendingReviewChip
             requestId={pendingRequestId}
@@ -146,7 +148,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         <Can cap="write">
           <Button
             size="small"
-            startIcon={<EditIcon fontSize="small" />}
+            startIcon={<Icon name="edit" style={{ fontSize: 20 }} />}
             onClick={() => setIsEditing(true)}
             aria-label="edit artifact metadata"
           >
@@ -154,13 +156,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
           </Button>
         </Can>
       </Stack>
-      <Typography
-        component="code"
-        variant="caption"
-        sx={{ display: 'block', fontFamily: 'monospace', color: 'text.secondary', mb: 2 }}
-      >
-        {frontmatter.id}
-      </Typography>
+      <Box sx={{ mb: 2 }} />
 
       {frontmatter.artifact_type && (
         <Chip label={frontmatter.artifact_type} size="small" sx={{ mb: 2 }} />
@@ -188,7 +184,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
           Current custodian
         </Typography>
         {frontmatter.current_custodian_id ? (
-          <EntityLink id={frontmatter.current_custodian_id} />
+          <EntityLink id={frontmatter.current_custodian_id} displayName={null} showId />
         ) : (
           <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
             No custodian recorded.

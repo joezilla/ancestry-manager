@@ -15,8 +15,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import { EntityLink, ProblemDetailsDisplay } from '../../ui';
+import { EntityLink, ProblemDetailsDisplay, Icon } from '../../ui';
 import { getArtifactsList } from '../../api/entities';
 import type { EntityRow } from '../person/types';
 import { ARTIFACT_QUERY_KEYS } from './artifact-query-keys';
@@ -65,7 +64,7 @@ export function ArtifactsListView() {
         <Can cap="write">
           <Button
             variant="contained"
-            startIcon={<AddIcon />}
+            startIcon={<Icon name="add" />}
             onClick={() => setDialogOpen(true)}
             aria-label="add new artifact"
           >
@@ -102,7 +101,7 @@ export function ArtifactsListView() {
           <Can cap="write">
             <Button
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<Icon name="add" />}
               onClick={() => setDialogOpen(true)}
               aria-label="add first artifact"
             >
@@ -116,20 +115,19 @@ export function ArtifactsListView() {
             <Table aria-label="artifacts">
               <TableHead>
                 <TableRow>
-                  <TableCell>Accession ID</TableCell>
-                  <TableCell>Display name</TableCell>
-                  <TableCell>Type</TableCell>
-                  <TableCell>Updated</TableCell>
+                  <TableCell>Name</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Type</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Updated</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.id} hover>
-                    <TableCell sx={{ fontFamily: 'monospace' }}>
-                      <EntityLink id={r.id} displayName={r.id.slice(0, 14) + '…'} />
-                    </TableCell>
-                    <TableCell>{r.display_name ?? '(untitled)'}</TableCell>
+                    {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the name is the link; the ID sits behind the tag icon. */}
                     <TableCell>
+                      <EntityLink id={r.id} displayName={r.display_name || 'Untitled artifact'} showId />
+                    </TableCell>
+                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                       {r.tags && r.tags.length > 0 ? (
                         <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
                           {r.tags.slice(0, 3).map((t) => (
@@ -142,7 +140,7 @@ export function ArtifactsListView() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace' }}>
+                    <TableCell sx={{ fontFamily: 'monospace', display: { xs: 'none', sm: 'table-cell' } }}>
                       {r.updated.slice(0, 10)}
                     </TableCell>
                   </TableRow>

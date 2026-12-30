@@ -13,10 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import AddIcon from '@mui/icons-material/Add';
-import { EntityLink, ProvenanceBadge } from '../../ui';
+import { EntityLink, ProvenanceBadge, Icon } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { renderCitations } from '../../ui/render-citations';
 import type {
@@ -122,7 +119,7 @@ export function AcquisitionRecordsList({
           <Can cap="write">
             <Button
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<Icon name="add" />}
               onClick={openAdd}
               disabled={disabled}
             >
@@ -179,7 +176,7 @@ export function AcquisitionRecordsList({
                   <Typography variant="body2" color="text.secondary">
                     from
                   </Typography>
-                  <EntityLink id={r.from_person_id} />
+                  <EntityLink id={r.from_person_id} displayName={null} showId />
                 </>
               )}
               <Box sx={{ flexGrow: 1 }} />
@@ -195,7 +192,7 @@ export function AcquisitionRecordsList({
                   onClick={() => openEdit(r)}
                   disabled={disabled}
                 >
-                  <EditIcon fontSize="small" />
+                  <Icon name="edit" style={{ fontSize: 20 }} />
                 </IconButton>
               </Can>
               <Can cap="write">
@@ -205,7 +202,7 @@ export function AcquisitionRecordsList({
                   onClick={() => setPendingDeleteId(r.id)}
                   disabled={disabled}
                 >
-                  <DeleteIcon fontSize="small" />
+                  <Icon name="delete" style={{ fontSize: 20 }} />
                 </IconButton>
               </Can>
             </Stack>
@@ -234,7 +231,7 @@ export function AcquisitionRecordsList({
       <Box sx={{ mt: 2 }}>
         <Can cap="write">
           <Button
-            startIcon={<AddIcon />}
+            startIcon={<Icon name="add" />}
             onClick={() => setAdding(true)}
             disabled={disabled}
           >

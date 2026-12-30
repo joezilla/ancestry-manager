@@ -49,17 +49,21 @@ export function BulkActionBar({
       aria-label="bulk action bar"
       sx={{
         position: 'fixed',
-        bottom: 16,
-        left: '50%',
-        transform: 'translateX(-50%)',
         zIndex: 'snackbar',
         px: 2,
         py: 1.25,
-        minWidth: 360,
+        // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.6): full width at the bottom on phones, with safe-area padding.
+        bottom: { xs: 0, sm: 16 },
+        left: { xs: 0, sm: '50%' },
+        right: { xs: 0, sm: 'auto' },
+        transform: { xs: 'none', sm: 'translateX(-50%)' },
+        minWidth: { xs: 0, sm: 360 },
+        borderRadius: { xs: '16px 16px 0 0', sm: 1 },
+        pb: { xs: 'calc(10px + env(safe-area-inset-bottom))', sm: 1.25 },
       }}
     >
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        <Box sx={{ minWidth: 96 }}>
+      <Stack direction="row" spacing={{ xs: 1, sm: 2 }} sx={{ alignItems: 'center' }}>
+        <Box sx={{ minWidth: { xs: 0, sm: 96 } }}>
           <Typography variant="body2" component="span">
             <strong>{count}</strong> selected
           </Typography>

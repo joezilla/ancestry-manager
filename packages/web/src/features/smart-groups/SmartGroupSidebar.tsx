@@ -8,10 +8,9 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import BookmarkIcon from '@mui/icons-material/Bookmark';
-import FolderSpecialIcon from '@mui/icons-material/FolderSpecial';
 import { NavLink } from 'react-router';
 import { useSmartGroupList } from './use-smart-group-list';
+import { Icon } from '../../ui';
 
 const SIDEBAR_LIMIT = 50;
 
@@ -32,7 +31,7 @@ export function SmartGroupSidebar() {
           color="text.secondary"
           sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
         >
-          <FolderSpecialIcon fontSize="small" />
+          <Icon name="folder_special" style={{ fontSize: 20 }} />
           Saved Groups
         </Typography>
       </Box>
@@ -68,7 +67,7 @@ export function SmartGroupSidebar() {
               to={`/smart-groups/${sg.id}`}
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
-                <BookmarkIcon fontSize="small" />
+                <Icon name="bookmark" style={{ fontSize: 20 }} />
               </ListItemIcon>
               <ListItemText
                 primary={sg.name}

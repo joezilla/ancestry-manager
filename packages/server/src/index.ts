@@ -28,7 +28,7 @@ import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type 
 import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
 
-export const SERVER_VERSION = '0.1.0' as const;
+export const SERVER_VERSION = '2.0.0' as const;
 
 /**
  * Story 25.3 — decide git's speed settings. The built-in fsmonitor daemon

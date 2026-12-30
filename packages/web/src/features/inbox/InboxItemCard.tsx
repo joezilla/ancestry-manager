@@ -10,9 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import { EntityLink } from '../../ui';
+import { EntityLink, Icon } from '../../ui';
 import { PendingReviewChip } from '../person/PendingReviewChip';
 import { InboxBatchReview } from './InboxBatchReview';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
@@ -148,7 +146,7 @@ export function InboxItemCard({
             {/* D1: render an EntityLink to the future Source when we have
                 its id. Falls back to plain text if the server didn't supply
                 target_entity (shouldn't happen for create_source). */}
-            {item.sourceId && <EntityLink id={item.sourceId} />}
+            {item.sourceId && <EntityLink id={item.sourceId} displayName={null} showId />}
             {/* Story 26.4b — the blob flow's three writes are approved together. */}
             {item.requestIds && item.requestIds.length > 1 ? (
               <InboxBatchReview requestIds={item.requestIds} fileName={item.file.name} {...(onDismiss ? { onResolved: onDismiss } : {})} />
@@ -172,7 +170,7 @@ export function InboxItemCard({
         {item.status === 'failed' && (
           <Button
             size="small"
-            startIcon={<RefreshIcon fontSize="small" />}
+            startIcon={<Icon name="refresh" style={{ fontSize: 20 }} />}
             onClick={onRetry}
             aria-label={`retry upload of ${item.file.name}`}
           >
@@ -184,7 +182,7 @@ export function InboxItemCard({
           onClick={onDismiss}
           aria-label={`dismiss ${item.file.name}`}
         >
-          <CloseIcon fontSize="small" />
+          <Icon name="close" style={{ fontSize: 20 }} />
         </IconButton>
       </Stack>
       {/* P10 review patch: per-row LinearProgress for the `uploading` state.

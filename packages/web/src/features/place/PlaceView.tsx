@@ -8,13 +8,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import {
-  EntityLink,
-  EntityTagList,
-  Icon,
-  ProblemDetailsDisplay,
-  formatPreciseDate,
-} from '../../ui';
+import { EntityLink, EntityTagList, Icon, ProblemDetailsDisplay, formatPreciseDate, IdCopy } from '../../ui';
 import { newRequestId } from '../../api';
 import { type PlaceMetadataPatch } from '../../api/entities';
 import type {
@@ -142,7 +136,7 @@ function HierarchyList({ hierarchy }: { hierarchy: PlaceHierarchyEntry[] }) {
           }}
         >
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <EntityLink id={entry.parent_id} />
+            <EntityLink id={entry.parent_id} displayName={null} />
             <Typography
               variant="caption"
               color="text.secondary"
@@ -207,9 +201,11 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
   return (
     <Box>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
-        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)', flexGrow: 1 }}>
+        <Typography variant="h4" component="h1" sx={{ fontFamily: 'var(--font-display)' }}>
           {frontmatter.display_name}
         </Typography>
+        <IdCopy id={frontmatter.id} size="medium" />
+        <Box sx={{ flexGrow: 1 }} />
         {pendingRequestId && (
           <PendingReviewChip
             requestId={pendingRequestId}
@@ -230,14 +226,6 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
         )}
       </Stack>
 
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
-          ID
-        </Typography>
-        <Typography variant="body2" sx={{ fontFamily: 'var(--font-mono)' }}>
-          {frontmatter.id}
-        </Typography>
-      </Box>
 
       <Box sx={{ mb: 3 }}>
         <Typography variant="h6" component="h2" gutterBottom>

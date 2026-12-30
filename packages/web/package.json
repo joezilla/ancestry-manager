@@ -1,6 +1,6 @@
 {
   "name": "@ancestry-manager/web",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "React + Material UI single-page application for ancestry_manager. Calls the @ancestry-manager/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
   "license": "Apache-2.0",
@@ -13,13 +13,13 @@
     "test:watch": "vitest",
     "preview": "vite preview",
     "clean": "rm -rf dist .vite *.tsbuildinfo",
-    "dev:local": "vite build --watch"
+    "dev:local": "vite build --watch",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@annotorious/react": "^3.10.1",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@tanstack/react-query": "^5.108.9",
     "pdfjs-dist": "4.8.69",
@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@ancestry-manager/core": "workspace:*",
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.4",

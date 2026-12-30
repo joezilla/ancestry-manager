@@ -3,6 +3,7 @@ import { list, type StagedWriteStatus } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+import { nameOf } from '../names.js';
 import { parseFiniteIntInRange } from './numeric-input.js';
 
 const STATUSES: ReadonlyArray<StagedWriteStatus> = ['proposed', 'approved', 'rejected'];
@@ -110,7 +111,8 @@ export async function executeListStagedWrites(
     ...(limitResult !== undefined ? { limit: limitResult } : {}),
     ...(offsetResult !== undefined ? { offset: offsetResult } : {}),
   });
-  return { rows: result.rows, total: result.total };
+  // Story 32.4: each row names its target, so lists show names, not bare IDs.
+  return { rows: result.rows.map((r) => ({ ...r, target_name: nameOf(ctx, r.target_entity) })), total: result.total };
 }
 
 export function registerListStagedWritesRoute(app: FastifyInstance, ctx: ServerContext): void {

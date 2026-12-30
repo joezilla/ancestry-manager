@@ -13,12 +13,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useSearchParams } from 'react-router';
 import { useEffect } from 'react';
 import { useSourcesList } from './use-sources-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import type { EntityRow } from '../person/types';
+import { useUrlParams } from '../../ui/useUrlState';
 
 const PAGE_SIZE = 50;
 
@@ -37,7 +37,7 @@ function parsePageParam(raw: string | null): number | null {
  * created_desc — newest Sources surface first regardless of later edits.
  */
 export function SourcesListView() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { params: searchParams, set: setUrl } = useUrlParams();
   const parsedPage = parsePageParam(searchParams.get('page'));
   const page = parsedPage ?? 1;
   const { query, totalPages } = useSourcesList({ page, pageSize: PAGE_SIZE });
@@ -48,31 +48,16 @@ export function SourcesListView() {
   const hasPageParam = searchParams.has('page');
   useEffect(() => {
     if (parsedPage === null && hasPageParam) {
-      setSearchParams(
-        (prev) => {
-          prev.set('page', '1');
-          return prev;
-        },
-        { replace: true },
-      );
+      setUrl({ page: '1' }, 'replace');
       return;
     }
     if (query.isSuccess && page > totalPages) {
-      setSearchParams(
-        (prev) => {
-          prev.set('page', String(totalPages));
-          return prev;
-        },
-        { replace: true },
-      );
+      setUrl({ page: String(totalPages) }, 'replace');
     }
-  }, [parsedPage, hasPageParam, page, query.isSuccess, totalPages, setSearchParams]);
+  }, [parsedPage, hasPageParam, page, query.isSuccess, totalPages, setUrl]);
 
   const handlePageChange = (_: unknown, value: number) => {
-    setSearchParams((prev) => {
-      prev.set('page', String(value));
-      return prev;
-    });
+    setUrl({ page: String(value) }, 'push');
   };
 
   return (
@@ -90,10 +75,10 @@ export function SourcesListView() {
             <Table size="small" aria-label="sources list">
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: 120 }}>Type</TableCell>
+                  <TableCell sx={{ width: 120, display: { xs: 'none', sm: 'table-cell' } }}>Type</TableCell>
                   <TableCell>Title</TableCell>
-                  <TableCell sx={{ width: 160 }}>Date attached</TableCell>
-                  <TableCell>Tags</TableCell>
+                  <TableCell sx={{ width: 160, display: { xs: 'none', sm: 'table-cell' } }}>Date attached</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Tags</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -143,7 +128,8 @@ function SourceRow({ row }: SourceRowProps) {
   const tags = row.tags;
   return (
     <TableRow hover>
-      <TableCell>
+      {/* Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
+      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Chip
           label={row.source_type ?? 'source'}
           size="small"
@@ -152,16 +138,16 @@ function SourceRow({ row }: SourceRowProps) {
         />
       </TableCell>
       <TableCell>
-        <EntityLink id={row.id} displayName={titleText} />
+        <EntityLink id={row.id} displayName={titleText} showId />
       </TableCell>
-      <TableCell>
+      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Tooltip title={row.created} describeChild>
           <Typography variant="caption" color="text.secondary">
             {formatRelativeTime(row.created)}
           </Typography>
         </Tooltip>
       </TableCell>
-      <TableCell>
+      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         {tags.length === 0 ? (
           <Typography variant="caption" color="text.secondary">
             —
@@ -193,10 +179,10 @@ function SourcesListSkeleton() {
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell sx={{ width: 120 }}>Type</TableCell>
+            <TableCell sx={{ width: 120, display: { xs: 'none', sm: 'table-cell' } }}>Type</TableCell>
             <TableCell>Title</TableCell>
-            <TableCell sx={{ width: 160 }}>Date attached</TableCell>
-            <TableCell>Tags</TableCell>
+            <TableCell sx={{ width: 160, display: { xs: 'none', sm: 'table-cell' } }}>Date attached</TableCell>
+            <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Tags</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>

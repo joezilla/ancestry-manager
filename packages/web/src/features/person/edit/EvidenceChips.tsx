@@ -1,5 +1,6 @@
 import { Box, Tooltip, Typography } from '@mui/material';
-import { Icon } from '../../../ui';
+import { Icon, IdCopy, unknownLabel } from '../../../ui';
+import { useEntityName } from '../../../api/names';
 
 /**
  * Story 12.6 — `<EvidenceChips>`: read-only display of a relation's
@@ -39,37 +40,44 @@ export function EvidenceChips({ evidenceRefs }: EvidenceChipsProps) {
       data-testid="evidence-chips"
       sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}
     >
-      {evidenceRefs.map((ref) => {
-        // Split S-<ULID>#EV-<ULID> for compact display.
-        const [sourceId, evId] = ref.split('#');
-        const shortSource = sourceId?.slice(0, 6) ?? ref;
-        const shortEv = evId?.slice(0, 6) ?? '';
-        return (
-          <Tooltip title={ref} key={ref}>
-            <Box
-              data-testid="evidence-chip"
-              data-ref={ref}
-              sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.25,
-                px: 0.75,
-                py: 0.25,
-                borderRadius: 999,
-                backgroundColor: 'var(--neutral-94)',
-                fontSize: 'var(--text-label, 11px)',
-                color: 'var(--fg-2)',
-                fontFamily: 'var(--font-mono, monospace)',
-              }}
-            >
-              <Icon name="attachment" />
-              <Typography component="span" variant="caption" sx={{ fontFamily: 'inherit' }}>
-                {shortSource}…/{shortEv}…
-              </Typography>
-            </Box>
-          </Tooltip>
-        );
-      })}
+      {evidenceRefs.map((ref) => (
+        <EvidenceChip key={ref} evidenceRef={ref} />
+      ))}
+    </Box>
+  );
+}
+
+/** Rootline 2.0 (docs/ui/ui-rules.md §3): the cited source by name; the full reference in the tooltip and behind the tag icon. */
+function EvidenceChip({ evidenceRef }: { evidenceRef: string }) {
+  const sourceId = evidenceRef.split('#')[0] ?? evidenceRef;
+  const { name, loading } = useEntityName(sourceId);
+  const label = name ?? (loading ? '…' : unknownLabel(sourceId));
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center' }}>
+      <Tooltip title={evidenceRef}>
+        <Box
+          data-testid="evidence-chip"
+          data-ref={evidenceRef}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.25,
+            px: 0.75,
+            py: 0.25,
+            maxWidth: 260,
+            borderRadius: 999,
+            backgroundColor: 'var(--neutral-94)',
+            fontSize: 'var(--text-label, 11px)',
+            color: 'var(--fg-2)',
+          }}
+        >
+          <Icon name="attachment" />
+          <Typography component="span" variant="caption" noWrap>
+            {label}
+          </Typography>
+        </Box>
+      </Tooltip>
+      <IdCopy id={evidenceRef} />
     </Box>
   );
 }

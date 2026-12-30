@@ -45,12 +45,13 @@ CI (`.github/workflows/ci.yml`) runs install, build, typecheck, lint and tests o
 - **Writes** go through the operations registry: `parseArgs` → `validateAsync` → optional `existing` (answers `unchanged`/`exists`/`already_proposed` instead of staging a duplicate) → `buildPayload` → `apply` inside a transaction. Over MCP every write is staged; the web app sends `direct_execute: true` on routes registered with `allowDirect`. Every write carries provenance. Deleting records is web-only (no delete tools over MCP).
 - **Index**: derived tables are rebuilt from the files (`pnpm index:rebuild`); new tables go in `schema.sql` (`CREATE TABLE IF NOT EXISTS`), are filled by `upsert.ts` and cleared in `rebuild.ts`.
 - **Routes and MCP tools** must be listed in `src/auth/permissions.ts`; tests pin the full MCP tool list (`server.integration.test.ts`) and the local-mode route list (`auth/local-mode-routes.txt`).
+- **UI**: every screen follows `docs/ui/ui-rules.md` (one menu per destination; URL state through `useUrlState`, push vs replace; names first with the ID behind `IdCopy`; works from 360 px; tokens and Material Symbols only). Lint checks what it can (as errors); Playwright checks phone widths. BMAD story, dev and review runs load the file.
 - **Privacy**: the data repo holds real family data. Never print names, ids or file contents from it in logs, commits or tests; use invented names in fixtures.
 
 ## Branches
 
-- `main`: released; CI publishes `ghcr.io/joezilla/ancestry-manager:latest`.
-- `dev` (worktree `~/src/ancestry_manager-dev`): v1.5 platform work; publishes `:dev`. After work lands on `dev`, fast-forward `main` in `~/src/ancestry_manager`, then `pnpm install --frozen-lockfile`, rebuild core, and check `curl localhost:3000/api/health`.
+- `main`: released; CI publishes `ghcr.io/joezilla/ancestry-manager:latest`. Protected by a GitHub ruleset: changes land only through a pull request with the `Test` check green; direct pushes and force pushes are rejected.
+- `dev` (worktree `~/src/ancestry_manager-dev`): v1.5 platform work; publishes `:dev`. To release, open a PR from `dev` to `main` (`gh pr create --base main --head dev`) and merge it with **Create a merge commit** (not rebase or squash, which rewrite the SHAs and make `dev` diverge). Then in `~/src/ancestry_manager` run `git pull`, `pnpm install --frozen-lockfile`, rebuild core, and check `curl localhost:3000/api/health`.
 
 ## BMad planning workspace
 

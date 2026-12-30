@@ -20,7 +20,7 @@ import {
   type ListStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { EntityLink, ProblemDetailsDisplay, useListKeyboard } from '../../ui';
+import { EntityLink, ProblemDetailsDisplay, useListKeyboard, operationLabel } from '../../ui';
 import type { ApiError } from '../../api';
 import type { ReviewQueueFilter } from './use-review-queue-filter-store';
 
@@ -62,12 +62,6 @@ function relativeTime(isoString: string): string {
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86_400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86_400)}d ago`;
-}
-
-function previewPayload(row: StagedWriteRowDto): string {
-  // The list endpoint doesn't carry the payload; we render a small operation
-  // + target chip preview here. Full diff lives on the detail page.
-  return `${row.operation}${row.target_entity ? ` → ${row.target_entity}` : ''}`;
 }
 
 export function SpotCheckModal({
@@ -224,13 +218,10 @@ export function SpotCheckModal({
                 >
                   <Box sx={{ flex: 1 }}>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
-                      <Typography
-                        variant="body2"
-                        sx={{ fontFamily: 'monospace', fontSize: 12 }}
-                      >
-                        {row.operation}
+                      <Typography variant="body2" title={row.operation}>
+                        {operationLabel(row.operation)}
                       </Typography>
-                      {row.target_entity && <EntityLink id={row.target_entity} />}
+                      {row.target_entity && <EntityLink id={row.target_entity} displayName={row.target_name} showId />}
                       {row.surety && (
                         <Chip label={row.surety} size="small" variant="outlined" />
                       )}
@@ -243,12 +234,9 @@ export function SpotCheckModal({
                         aria-label={`proposed at ${row.proposed_at}`}
                         sx={{ fontSize: 11, color: 'text.secondary' }}
                       >
-                        {relativeTime(row.proposed_at)} · {row.batch_id}
+                        {relativeTime(row.proposed_at)}
                       </Box>
                     </Tooltip>
-                    <Typography variant="caption" color="text.secondary">
-                      {previewPayload(row)}
-                    </Typography>
                   </Box>
                   <IconButton
                     size="small"

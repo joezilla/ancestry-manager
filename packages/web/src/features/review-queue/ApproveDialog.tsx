@@ -164,7 +164,8 @@ export function ApproveDialog({
       if (!mountedRef.current) return;
       // Preserve the inbound filter URL (UX 9.7).
       const search = returnSearch ?? location.search ?? '';
-      navigate(`/review-queue${search}`, { replace: true });
+      // Push, so Back returns to the detail you just decided (docs/ui/ui-rules.md §2.5).
+      navigate(`/review-queue${search}`);
     },
   });
 

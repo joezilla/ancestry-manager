@@ -251,6 +251,41 @@ describe('TreeExplorer', () => {
     expect(await screen.findByText("Started from John O'Donovan")).toBeDefined();
   });
 
+  // Rootline 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3).
+  it('re-centring on someone else pushes: Back returns to the previous person', async () => {
+    const router = renderAt('/tree/p-mo');
+    await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
+    fireEvent.change(screen.getByLabelText('Find a person, place or year'), { target: { value: 'Skibbereen' } });
+    fireEvent.click(await screen.findByRole('option', { name: /John O'Donovan/ }));
+    await screen.findByRole('button', { name: /^John O'Donovan,.*center$/ });
+    expect(router.state.historyAction).toBe('PUSH');
+    act(() => void router.navigate(-1));
+    expect(router.state.location.pathname).toBe('/tree/p-mo');
+    expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
+  });
+
+  // Rootline 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
+  it('the Views button opens the saved-views sheet; Close and Escape shut it', async () => {
+    renderAt('/tree/p-mo');
+    await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
+    const shell = document.querySelector('.x4-shell')!;
+    expect(shell.className).not.toContain('is-sheet-open');
+    fireEvent.click(screen.getByRole('button', { name: 'Saved views and notes' }));
+    expect(shell.className).toContain('is-sheet-open');
+    fireEvent.click(screen.getByRole('button', { name: 'Close saved views' }));
+    expect(shell.className).not.toContain('is-sheet-open');
+    fireEvent.click(screen.getByRole('button', { name: 'Saved views and notes' }));
+    fireEvent.keyDown(shell, { key: 'Escape' });
+    expect(shell.className).not.toContain('is-sheet-open');
+  });
+
+  it('the legacy ?person= link is a redirect: it replaces', async () => {
+    const router = renderAt('/tree?person=p-mo');
+    await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-mo'));
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
   it('shows a start prompt when the archive has no people yet', async () => {
     savedViews = [];
     firstPerson = null;

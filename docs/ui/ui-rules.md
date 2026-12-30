@@ -55,6 +55,6 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 
 | Rule | Checked by |
 |---|---|
-| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material` | ESLint (`eslint.config.js`). Warnings until Story 32.6, errors after. |
-| No sideways overflow, every menu destination reachable, Back cases | Playwright viewport tests in CI (Story 32.6) |
+| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material` | ESLint (`eslint.config.js`), as errors |
+| No sideways overflow, every menu destination reachable, Back cases | Playwright viewport checks (`packages/web/e2e/`), in CI |
 | Everything else | `bmad-code-review` (this file is a persistent fact) and the `web-design-guidelines` skill on UI stories |

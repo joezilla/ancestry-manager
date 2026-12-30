@@ -11,11 +11,10 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Document, Page } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
+import { Icon } from '../../ui';
 
 type ZoomMode = 'fit-width' | '50' | '100';
 
@@ -302,7 +301,7 @@ export function PDFViewer({
               aria-label="previous page"
               data-testid="pdf-viewer-prev"
             >
-              <ChevronLeftIcon fontSize="small" />
+              <Icon name="chevron_left" style={{ fontSize: 20 }} />
             </IconButton>
           </span>
         </Tooltip>
@@ -346,7 +345,7 @@ export function PDFViewer({
               aria-label="next page"
               data-testid="pdf-viewer-next"
             >
-              <ChevronRightIcon fontSize="small" />
+              <Icon name="chevron_right" style={{ fontSize: 20 }} />
             </IconButton>
           </span>
         </Tooltip>

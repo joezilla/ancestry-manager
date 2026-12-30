@@ -1,6 +1,6 @@
 {
   "name": "@ancestry-manager/scripts",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "v0.1 acceptance-gate CLI tooling: Path A roundtrip, Path B verifier, acceptance-gate orchestrator (Story 1.10). Perf load test (Story 25.1). Full export and import (Story 26.8).",
   "license": "Apache-2.0",

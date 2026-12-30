@@ -10,7 +10,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useLocation } from 'react-router';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ProblemDetailsDisplay, IdCopy, operationLabel, unknownLabel } from '../../ui';
 import { ApiError } from '../../api';
 import type { RequestId } from '../../api';
 import { useStagedWriteDetail } from './use-staged-write-detail';
@@ -190,16 +190,14 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Staged write
-      </Typography>
-      <Typography
-        component="code"
-        variant="caption"
-        sx={{ display: 'block', fontFamily: 'monospace', color: 'text.secondary', mb: 2 }}
-      >
-        {detail.request_id}
-      </Typography>
+      {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change and its target by name; IDs behind the tag icons. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
+        <Typography variant="h4" component="h1" sx={{ m: 0 }}>
+          {operationLabel(detail.operation)}
+          {detail.target_entity ? `: ${detail.target_name || unknownLabel(detail.target_entity)}` : ''}
+        </Typography>
+        <IdCopy id={detail.request_id} size="medium" />
+      </Box>
 
       <Box sx={{ mb: 3 }}>
         <StagedWriteProvenancePanel detail={detail} />
@@ -210,6 +208,7 @@ export function StagedWriteDetailView({ id }: StagedWriteDetailViewProps) {
           operation={detail.operation}
           payload={detail.payload}
           targetEntity={detail.target_entity}
+          {...(detail.names ? { names: detail.names } : {})}
           body={detail.body}
         />
       </Box>

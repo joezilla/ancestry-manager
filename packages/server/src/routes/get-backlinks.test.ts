@@ -162,7 +162,7 @@ describe('GET /api/get_backlinks', () => {
 
   // ── Story 6.4: tag-match backlinks over HTTP ──
 
-  it('Story 6.4: surfaces a tag_match row with source_tags + matched_tags', async () => {
+  it('Rootline 2.0: records that only share tags are not backlinks', async () => {
     const personId = newPersonId();
     const sourceId = newSourceId();
     // Person tagged place:cologne; Source also tagged place:cologne plus extras.
@@ -208,23 +208,8 @@ describe('GET /api/get_backlinks', () => {
       url: `/api/get_backlinks?id=${personId}`,
     });
     expect(r.statusCode).toBe(200);
-    const body = r.json() as {
-      backlinks: Array<{
-        source_id: string;
-        link_kind: string;
-        display_name: string | null;
-        source_tags: string[];
-        matched_tags: string[];
-      }>;
-    };
-    const row = body.backlinks.find((b) => b.source_id === sourceId);
-    expect(row).toBeDefined();
-    expect(row?.link_kind).toBe('tag_match');
-    expect(row?.display_name).toBe('Family Bible');
-    expect(row?.source_tags).toEqual(['event:1900-census', 'place:cologne', 'trip-2026']);
-    expect(row?.matched_tags.sort()).toEqual(['event:1900-census', 'place:cologne']);
+    expect((r.json() as { backlinks: unknown[] }).backlinks).toEqual([]);
   });
-
   it('Story 6.4: explicit backlink suppresses tag_match for the same (source, target) pair', async () => {
     const personId = newPersonId();
     const sourceId = newSourceId();

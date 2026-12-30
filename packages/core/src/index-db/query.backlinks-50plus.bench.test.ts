@@ -78,7 +78,7 @@ describe('getBacklinksWithDisplayNames — 50+ backlinks budget (Story 8.4 AC #5
     idx.close();
   });
 
-  it('returns 100 rows (75 explicit + 25 tag-match) under 200ms p100 over 10 warm runs', () => {
+  it('returns the 75 direct links (25 tag-sharing sources add nothing since Rootline 2.0) under 200ms p100 over 10 warm runs', () => {
     // ── Seed target ──
     // Target Person carries one non-category tag so the 25 tag-match sources
     // can join. Plain tag, NOT `category:*` (excluded by the SQL).
@@ -114,7 +114,7 @@ describe('getBacklinksWithDisplayNames — 50+ backlinks budget (Story 8.4 AC #5
 
     // ── Warm up: cache the query plan ──
     const warmup = getBacklinksWithDisplayNames(idx, targetId);
-    expect(warmup.length).toBe(100);
+    expect(warmup.length).toBe(75);
 
     // ── Measure: 10 runs, record max ──
     const times: number[] = [];
@@ -132,11 +132,11 @@ describe('getBacklinksWithDisplayNames — 50+ backlinks budget (Story 8.4 AC #5
     expect(slowest).toBeLessThanOrEqual(200);
 
     // ── Result-shape invariants ──
-    expect(lastResult.length).toBe(100);
+    expect(lastResult.length).toBe(75);
     const explicitCount = lastResult.filter((r) => r.linkKind === 'explicit').length;
-    const tagMatchCount = lastResult.filter((r) => r.linkKind === 'tag_match').length;
+    const tagMatchCount = lastResult.filter((r) => (r.linkKind as string) === 'tag_match').length;
     expect(explicitCount).toBe(75);
-    expect(tagMatchCount).toBe(25);
+    expect(tagMatchCount).toBe(0); // Rootline 2.0: tag matches are no longer computed
 
     // Every row carries a `displayName` (none of the seeded sources had a
     // null name, and the JOIN to `entities` finds all rows).
