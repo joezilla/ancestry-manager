@@ -8,10 +8,9 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import LabelIcon from '@mui/icons-material/Label';
-import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import { NavLink } from 'react-router';
 import { useCategories } from './use-categories';
+import { Icon } from '../../ui';
 
 interface TopLevelCategory {
   /** The first `/`-segment after `category:`. */
@@ -67,7 +66,7 @@ export function CategorySidebar() {
           color="text.secondary"
           sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
         >
-          <LabelIcon fontSize="small" />
+          <Icon name="label" style={{ fontSize: 20 }} />
           Categories
         </Typography>
       </Box>
@@ -105,7 +104,7 @@ export function CategorySidebar() {
               to={`/categories/${encodeURIComponent(c.tag)}`}
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
-                <LocalOfferIcon fontSize="small" />
+                <Icon name="sell" style={{ fontSize: 20 }} />
               </ListItemIcon>
               <ListItemText
                 primary={`${c.label} (${c.count})`}

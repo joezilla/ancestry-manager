@@ -147,7 +147,8 @@ export function RejectDialog({
       }
       if (!mountedRef.current) return;
       const search = returnSearch ?? location.search ?? '';
-      navigate(`/review-queue${search}`, { replace: true });
+      // Push, so Back returns to the detail you just decided (docs/ui/ui-rules.md §2.5).
+      navigate(`/review-queue${search}`);
     },
   });
 

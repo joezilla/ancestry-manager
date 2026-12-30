@@ -1,6 +1,7 @@
 import { Alert, Box, Chip, Skeleton, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { EntityLink } from '../../ui';
+import { createContext, useContext } from 'react';
+import { EntityLink, IdCopy, operationLabel } from '../../ui';
 import { apiGet } from '../../api';
 import { isEntityId as isCanonicalEntityId } from './is-person-id';
 
@@ -25,6 +26,8 @@ export interface ProposedDiffProps {
   readonly operation: string;
   readonly payload: unknown;
   readonly targetEntity: string | null;
+  /** Story 32.4: names of the records the payload mentions, by ID (from get_staged_write). */
+  readonly names?: Record<string, string>;
   readonly body: string;
 }
 
@@ -85,6 +88,7 @@ function fetchEntityFrontmatter(id: string): Promise<EntityFrontmatter> {
  * monospace text. Sub-objects collapse to one-line JSON for v0.5 compactness.
  */
 function ValueCell({ value }: { value: unknown }) {
+  const names = useContext(DiffNames);
   if (value === undefined || value === null) {
     return (
       <Typography component="span" variant="body2" color="text.secondary">
@@ -93,7 +97,7 @@ function ValueCell({ value }: { value: unknown }) {
     );
   }
   if (isEntityId(value)) {
-    return <EntityLink id={value} />;
+    return <EntityLink id={value} displayName={names[value]} />;
   }
   if (Array.isArray(value)) {
     if (value.length === 0) {
@@ -107,7 +111,7 @@ function ValueCell({ value }: { value: unknown }) {
       return (
         <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
           {value.map((id) => (
-            <EntityLink key={id} id={id} />
+            <EntityLink key={id} id={id} displayName={names[id]} />
           ))}
         </Stack>
       );
@@ -309,6 +313,7 @@ function DeleteConclusionView({
   loading: boolean;
   body: string;
 }) {
+  const names = useContext(DiffNames);
   const conclusionId = String(payload.conclusion_id ?? '');
   const list = Array.isArray(frontmatter?.conclusions)
     ? (frontmatter.conclusions as Array<Record<string, unknown>>)
@@ -318,7 +323,7 @@ function DeleteConclusionView({
   return (
     <Box>
       <Typography variant="subtitle2" gutterBottom>
-        Removes a fact from <EntityLink id={targetEntity} />
+        Removes a fact from <EntityLink id={targetEntity} displayName={names[targetEntity]} />
       </Typography>
       {loading ? (
         <Skeleton variant="rectangular" height={48} />
@@ -337,7 +342,7 @@ function DeleteConclusionView({
         </Stack>
       ) : (
         <Alert severity="info">
-          Fact {conclusionId} is no longer on this person; approving will fail.
+          That fact is no longer on this person; approving will fail. <IdCopy id={conclusionId} />
         </Alert>
       )}
       {reason && (
@@ -350,7 +355,19 @@ function DeleteConclusionView({
   );
 }
 
-export function ProposedDiff({ operation, payload, targetEntity, body }: ProposedDiffProps) {
+/** Names for record IDs inside the diff (Rootline 2.0: names first, docs/ui/ui-rules.md §3). */
+const DiffNames = createContext<Record<string, string>>({});
+
+export function ProposedDiff(props: ProposedDiffProps) {
+  return (
+    <DiffNames.Provider value={props.names ?? {}}>
+      <ProposedDiffBody {...props} />
+    </DiffNames.Provider>
+  );
+}
+
+function ProposedDiffBody({ operation, payload, targetEntity, body }: ProposedDiffProps) {
+  const names = useContext(DiffNames);
   const isUpdateOp = operation.startsWith('update_');
   const isCreateOp = operation.startsWith('create_');
   const isDeleteConclusion = operation === 'delete_conclusion';
@@ -421,7 +438,7 @@ export function ProposedDiff({ operation, payload, targetEntity, body }: Propose
     return (
       <Box>
         <Typography variant="subtitle2" gutterBottom>
-          Proposed update to <EntityLink id={targetEntity} />
+          Proposed update to <EntityLink id={targetEntity} displayName={names[targetEntity]} />
         </Typography>
         {Object.entries(projected).map(([k, v]) => (
           <FieldDiffRow key={k} fieldName={k} current={currentFrontmatter[k]} proposed={v} />
@@ -451,7 +468,7 @@ export function ProposedDiff({ operation, payload, targetEntity, body }: Propose
   return (
     <Box>
       <Typography variant="subtitle2" gutterBottom>
-        Proposed change ({operation})
+        Proposed change: {operationLabel(operation)}
       </Typography>
       {Object.entries(payload).map(([k, v]) => (
         <CreateOpField key={k} fieldName={k} value={v} />

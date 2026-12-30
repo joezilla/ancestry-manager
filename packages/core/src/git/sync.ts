@@ -76,7 +76,7 @@ async function hasRemote(repo: string, remote: string): Promise<boolean> {
   return remotes.includes(remote);
 }
 
-async function revParse(repo: string, ref: string): Promise<string | null> {
+export async function revParse(repo: string, ref: string): Promise<string | null> {
   try {
     return (await git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).trim() || null;
   } catch {
@@ -88,7 +88,7 @@ async function treeIsClean(repo: string): Promise<boolean> {
   return (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).trim() === '';
 }
 
-async function changedPaths(repo: string, from: string | null, to: string): Promise<string[]> {
+export async function changedPaths(repo: string, from: string | null, to: string): Promise<string[]> {
   const args = from ? ['diff', '--name-only', '--no-renames', '-z', from, to] : ['ls-tree', '-r', '--name-only', '-z', to];
   return (await git(repo, args)).split('\0').filter(Boolean);
 }

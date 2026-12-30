@@ -28,7 +28,7 @@ import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type 
 import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
 
-export const SERVER_VERSION = '0.1.0' as const;
+export const SERVER_VERSION = '2.0.0' as const;
 
 /**
  * Story 25.3 — decide git's speed settings. The built-in fsmonitor daemon
@@ -184,6 +184,16 @@ async function main(): Promise<void> {
         await writeAppSettings(configDir(process.env), { setup_completed_at: new Date().toISOString() }).catch(() => undefined);
       }
       await runtime.prepareServerSync(ctx, snapshot);
+    }
+  } else {
+    // Story 31.2 — local mode: if the data repo's HEAD moved while the app was
+    // stopped (another branch checked out by hand), bring the index in line.
+    try {
+      const { catchUpLocalIndex } = await import('@ancestry-manager/core');
+      const caught = await catchUpLocalIndex(ctx.dataRepoRoot, ctx.index);
+      if (caught.action === 'refreshed') ctx.logger.info({ paths: caught.paths }, 'index: caught up with the checked-out branch');
+    } catch (err) {
+      ctx.logger.warn({ err: (err as Error).message }, 'index: could not check the checked-out commit; run pnpm index:rebuild if records look stale');
     }
   }
   const registry = buildDefaultRegistry();

@@ -93,17 +93,17 @@ function StoreMaintenance() {
                 <Stack spacing={0.5}>
                   {audit.data.missing_blobs.map((m) => (
                     <span key={`m-${m.attachment_id}`}>
-                      <EntityLink id={m.attachment_id} />: file missing from the store
+                      <EntityLink id={m.attachment_id} displayName={null} showId />: file missing from the store
                     </span>
                   ))}
                   {audit.data.size_mismatches.map((m) => (
                     <span key={`s-${m.attachment_id}`}>
-                      <EntityLink id={m.attachment_id} />: stored {formatBytes(m.stored_size)}, record says {formatBytes(m.record_size)}
+                      <EntityLink id={m.attachment_id} displayName={null} showId />: stored {formatBytes(m.stored_size)}, record says {formatBytes(m.record_size)}
                     </span>
                   ))}
                   {audit.data.invalid_records.map((r) => (
                     <span key={`i-${r.attachment_id}`}>
-                      <EntityLink id={r.attachment_id} />: {r.problem}
+                      <EntityLink id={r.attachment_id} displayName={null} showId />: {r.problem}
                     </span>
                   ))}
                 </Stack>
@@ -118,7 +118,7 @@ function StoreMaintenance() {
                       {g.attachment_ids.map((id, n) => (
                         <span key={id}>
                           {n > 0 ? ', ' : ''}
-                          <EntityLink id={id} />
+                          <EntityLink id={id} displayName={null} showId />
                         </span>
                       ))}
                     </li>

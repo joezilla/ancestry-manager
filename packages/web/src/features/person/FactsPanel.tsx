@@ -11,9 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import EditIcon from '@mui/icons-material/Edit';
-import { SuretyBadge } from '../../ui';
+import { SuretyBadge, Icon } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';
 import { EvidenceClaim } from './EvidenceClaim';
 import { ReasoningEditor } from './ReasoningEditor';
@@ -224,7 +222,7 @@ export function FactsPanel({ conclusions, isLoading = false, personId }: FactsPa
                                       setEditingId(c.id);
                                     }}
                                   >
-                                    <EditIcon fontSize="inherit" />
+                                    <Icon name="edit" style={{ fontSize: 'inherit' }} />
                                   </IconButton>
                                 </Tooltip>
                               </Can>
@@ -259,9 +257,7 @@ export function FactsPanel({ conclusions, isLoading = false, personId }: FactsPa
                         setExpandedId(isOpen ? null : c.id);
                       }}
                     >
-                      <ExpandMoreIcon
-                        sx={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: '0.2s' }}
-                      />
+                      <Icon name="expand_more" style={{ transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
                     </IconButton>
                   </ListItemButton>
                   <Collapse in={isOpen} unmountOnExit>

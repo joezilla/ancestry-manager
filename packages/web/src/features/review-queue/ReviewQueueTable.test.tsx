@@ -115,3 +115,36 @@ describe('ReviewQueueTable selection column (Story 7.5 AC1)', () => {
     expect(useReviewQueueSelectionStore.getState().selectedIds.has(id)).toBe(false);
   });
 });
+
+/** Rootline 2.0, Story 32.5 — below `sm` the table becomes a list of cards (docs/ui/ui-rules.md §4.4). */
+describe('ReviewQueueTable on phones', () => {
+  const realMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    useReviewQueueSelectionStore.getState().clear?.();
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width: 599.98px'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it('shows one card per proposal: the change in words, its target, a checkbox and the ID control; no table', () => {
+    const rows = [{ ...row(1), operation: 'update_person_metadata', target_entity: 'P-01HX5K3J9P0E2VKQ8M2NWNZA0X', target_name: 'Karl Brandt' }];
+    renderTable(rows);
+    expect(screen.queryByRole('table')).toBeNull();
+    const card = screen.getByTestId(`review-card-${rows[0]!.request_id}`);
+    expect(card).toHaveTextContent('Change person details');
+    expect(card).toHaveTextContent('Karl Brandt');
+    fireEvent.click(screen.getByRole('checkbox', { name: `select staged write ${rows[0]!.request_id}` }));
+    expect(useReviewQueueSelectionStore.getState().selectedIds.has(rows[0]!.request_id)).toBe(true);
+    expect(screen.getByRole('button', { name: `Copy ID ${rows[0]!.request_id}` })).toBeInTheDocument();
+  });
+});

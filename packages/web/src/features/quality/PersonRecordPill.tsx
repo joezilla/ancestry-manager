@@ -1,7 +1,8 @@
-import { useInRouterContext, useSearchParams } from 'react-router';
+import { useInRouterContext} from 'react-router';
 import { RagPill } from './RagDot';
 import { usePersonQuality } from './use-person-quality';
 import type { Rag } from '../../api/quality';
+import { useUrlParams } from '../../ui/useUrlState';
 
 const scrollToCard = () =>
   window.setTimeout(() => document.getElementById('record-quality')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -16,13 +17,10 @@ export function PersonRecordPill({ personId }: { personId: string }) {
 }
 
 function RoutedPill({ rag, score }: { rag: Rag; score: number }) {
-  const [params, setParams] = useSearchParams();
+  const { get, set } = useUrlParams();
   const open = () => {
-    if (params.get('tab')) {
-      const next = new URLSearchParams(params);
-      next.delete('tab');
-      setParams(next);
-    }
+    // Moving to another tab (Overview): push, so Back returns to the tab you were on.
+    if (get('tab')) set({ tab: null }, 'push');
     scrollToCard();
   };
   return <RagPill rag={rag} score={score} label="Record" onClick={open} testId="person-record-pill" />;

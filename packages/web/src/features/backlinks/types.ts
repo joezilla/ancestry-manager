@@ -15,6 +15,7 @@
 
 export interface Backlink {
   source_id: string;
+  /** Always 'explicit' since Rootline 2.0 (tag matches were removed). */
   link_kind: 'explicit' | 'tag_match';
   /**
    * Source entity's display_name when available. Null when the source has

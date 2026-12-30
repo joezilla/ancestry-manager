@@ -30,7 +30,9 @@ export function PhotoViewerPage() {
   const i = photoId ? ids.indexOf(photoId) : -1;
   const prev = i > 0 ? ids[i - 1] : undefined;
   const next = i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined;
-  const go = useCallback((id: string | undefined) => id && navigate(`/albums/${albumId}/photos/${id}`), [albumId, navigate]);
+  // Stepping through an album refines the same view: replace, so Back leaves the viewer
+  // instead of walking back through every photo (docs/ui/ui-rules.md §2.4).
+  const go = useCallback((id: string | undefined) => id && navigate(`/albums/${albumId}/photos/${id}`, { replace: true }), [albumId, navigate]);
   const hasBack = !!q.data?.data.photo.back;
 
   useEffect(() => {
@@ -70,7 +72,7 @@ export function PhotoViewerPage() {
 
   const d = q.data?.data;
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 400px' }, minHeight: 'calc(100vh - 60px)' }} data-testid="photo-viewer">
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 400px' }, minHeight: 'calc(100dvh - 60px)' }} data-testid="photo-viewer">
       <Box sx={{ backgroundColor: '#1d1c1a', color: '#eee', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
           <Button
@@ -110,7 +112,7 @@ export function PhotoViewerPage() {
           </Typography>
         )}
       </Box>
-      <Box sx={{ borderLeft: '1px solid var(--border-1)', backgroundColor: 'var(--neutral-99)', p: 3, overflowY: 'auto', maxHeight: { lg: 'calc(100vh - 60px)' } }}>
+      <Box sx={{ borderLeft: '1px solid var(--border-1)', backgroundColor: 'var(--neutral-99)', p: 3, overflowY: 'auto', maxHeight: { lg: 'calc(100dvh - 60px)' } }}>
         {d ? (
           <>
             <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2, mb: 2 }}>

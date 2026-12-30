@@ -98,7 +98,9 @@ export function TabBarV2({ active, onChange, counts }: TabBarV2Props) {
       data-testid="tab-bar-v2"
       sx={{
         position: 'sticky',
-        top: 64,
+        // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.6): the page scrolls inside the shell, so stick
+        // at its top (below the section sub-navigation when there is one), not 64px down.
+        top: 'var(--sh-sticky-top, 0px)',
         zIndex: theme.zIndex.appBar - 1,
         backgroundColor: 'var(--surface)',
         borderBottom: '1px solid var(--border-1)',
@@ -109,6 +111,9 @@ export function TabBarV2({ active, onChange, counts }: TabBarV2Props) {
         value={active}
         onChange={(_, v: PersonTabId) => onChange(v)}
         aria-label="Person sections"
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
         textColor="inherit"
         slotProps={{
           indicator: { sx: { backgroundColor: 'var(--primary-40)', height: 2 } },

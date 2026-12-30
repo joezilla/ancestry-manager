@@ -41,4 +41,7 @@ export {
 } from './QualifierEditor';
 export { Markdown, MARKDOWN_HINT, remarkCitations, type MarkdownProps } from './Markdown';
 export { copyText } from './copy-text';
+export { IdCopy } from './IdCopy';
+export { operationLabel, recordType, unknownLabel } from './record-labels';
+export { useUrlParams, useUrlState, patchParams, type HistoryMode, type UrlParams, type UrlValue } from './useUrlState';
 export { ConfirmDeleteDialog } from './ConfirmDeleteDialog';

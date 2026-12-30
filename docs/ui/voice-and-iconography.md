@@ -24,7 +24,7 @@ See also: `design/README.md` and `_bmad-output/planning-artifacts/ux-design-spec
 
 - A grep over `packages/web/src/` for `textTransform: '(uppercase|lowercase)'` should match zero non-comment lines.
 - A grep over `packages/web/src/` for `from '@mui/icons-material` should match zero non-comment lines.
-- These greps are run manually before committing. A future ESLint rule can automate; not in MVP.
+- The icon rule is an ESLint error (`no-restricted-imports` in `eslint.config.js`, Rootline 2.0). The text-transform grep is still run by hand. See `docs/ui/ui-rules.md` for the full rule set.
 
 ## Sources
 

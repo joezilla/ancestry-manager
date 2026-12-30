@@ -259,7 +259,10 @@ describe('account menu and role-filtered pages', () => {
 
   it('owner: account group, users page, everything else', async () => {
     const items = (await openMenu(OWNER)).join('|');
-    for (const t of ['Personal tokens', 'Change password', 'Log out', 'Log out everywhere', 'Inbox', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).toContain(t);
+    for (const t of ['Personal tokens', 'Change password', 'Log out', 'Log out everywhere', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'Users and activity']) expect(items).toContain(t);
+    // Rootline 2.0 (Story 32.2): Inbox has its header button, not a menu entry (one menu per destination).
+    expect(items).not.toContain('Inbox');
+    expect(screen.getByRole('button', { name: 'Inbox', hidden: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Account: Olive Owner/, hidden: true })).toHaveTextContent('OO'); // the open menu hides the header from a11y queries
   });
 
@@ -267,7 +270,7 @@ describe('account menu and role-filtered pages', () => {
     const items = (await openMenu(VIEWER)).join('|');
     for (const t of ['Inbox', 'Export GEDCOM', 'Storage maintenance', 'Users and activity']) expect(items).not.toContain(t);
     expect(items).toContain('Settings'); // review 2-1: Settings is for everyone (its MCP panel is owner-only)
-    expect(items).toContain('Review queue');
+    expect(screen.getByRole('button', { name: /^Review queue/, hidden: true })).toBeTruthy(); // the bell, for every role
     expect(items).toContain('Personal tokens');
     expect(screen.queryByRole('button', { name: 'Inbox' })).toBeNull();
   });

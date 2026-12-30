@@ -78,7 +78,7 @@ The single user action the product orbits is: **read or change a fact about a pe
 
 - **Primary platform:** desktop web app, served by Fastify on `localhost:3000`, opened in the user's existing browser. macOS Chrome / Safari / Firefox first-class; Linux Chromium close behind; Windows best-effort (per PRD).
 - **Secondary platforms (capture-only, not viewing):** iOS via Shortcut writing to a watched folder (FR28); email-to-inbox (FR28). These do not have UIs the user opens — they push to the canonical inbox.
-- **Not a platform:** mobile *viewing*. The Rootline mobile UI Kit is a future post-MVP companion; the v0.5/v1.0 surface is desktop-only. Tablet (iPad in landscape) is best-effort via responsive scaling, not a separate design.
+- **Phones and tablets (Rootline 2.0, 2026-12-30):** the same web app works on phones and tablets for browsing and editing, by responsive layout (§12.1), not a separate app. The Rootline mobile UI Kit (`design/ui_kits/mobile/`) is a reference for phone patterns. *(Until 2.0 this line said mobile viewing was not a platform.)*
 - **Not a platform:** native desktop wrapper. No Electron, no Tauri. The browser is the surface.
 
 ### 2.3 Effortless Interactions
@@ -1164,12 +1164,16 @@ Forbidden: confetti, bouncing checkmarks, toast spam, modal alerts for non-block
 
 ### 11.4 Navigation Patterns
 
-- **Top bar** is persistent. Logo (mark only at narrow widths) + breadcrumbs + global search (`cmd-k`) + Review Queue count badge + dashboard link + settings menu.
-- **Left rail** is persistent (collapsible to icons via top-bar toggle). Active section is filled-icon variant of Material Symbols Rounded.
-- **Breadcrumbs** on every detail route. Format: `Home › <Section> › <Entity display name>`.
-- **Back button.** Browser back returns to the previous route, with scroll position preserved.
-- **Tabs.** Used sparingly. Source detail uses tabs (Image / Metadata / Transcriptions / Backlinks). Person detail does *not* use tabs — everything is on one scrolling page (genealogists scan all-at-once, per the brief's "calm density" goal).
-- **Drawers** are *transient* — they slide in, are dismissed, and never serve as the canonical view for a primary entity.
+*Rewritten 2026-12-30 (Rootline 2.0, sprint-change-proposal-2026-12-30). The earlier left rail and breadcrumbs were never built; the shipped shell follows `docs/design/rootline-app/APP_SHELL.md`. Enforced digest: `docs/ui/ui-rules.md`.*
+
+- **One header, no app-wide sidebar.** A 60 px header: logo, branch switcher, section tabs (Tree, Sources, Albums, Quality; Places returns as a tab once its overview page exists — place detail pages stay reachable through links), search (`⌘K`), review bell with count, avatar menu. A screen may have its own left column and 52 px toolbar; the app does not.
+- **One menu per destination.** Every page is reachable from exactly one place: a section tab, a section's sub-navigation, a header action, or the avatar menu. The avatar menu holds what has no other home: account, data (export, storage maintenance), app (settings, users), dark mode, About. Nothing is listed twice.
+- **The header never overflows.** No header item may push another off screen or overlap it. Items that don't fit collapse, in this order: tab icons, the search box (becomes an icon that opens the `⌘K` dialog), then the tabs and actions (move into the menu drawer).
+- **Menu drawer below `md` (900 px).** A menu button at the left opens a drawer with the sections, each section's sub-navigation, and the header actions that no longer fit. The header keeps: menu button, logo mark, search icon, review bell, avatar.
+- **Branch switcher.** The slot after the logo shows the data repo branch in use and switches branches from a small menu (local mode). Creating and resetting branches stays in Settings. In server mode it is hidden. When the branch isn't `main`, the switcher is tinted amber; the banner on content pages stays.
+- **Back button.** Browser Back returns to the previous person, tab, view, collection or photo set, per §11.9. Scroll position is preserved where the browser does it.
+- **Tabs.** Section sub-navigation and the person page tabs are links (each tab has a URL). Tabs scroll sideways when they don't fit; they never wrap or clip.
+- **Drawers** are *transient*: they slide in, are dismissed, and never serve as the canonical view for a primary entity.
 
 ### 11.5 Empty States
 
@@ -1208,10 +1212,7 @@ Every empty state is a deliberate design artifact, never a default.
 
 #### URL query state
 
-- Review Queue filter state mirrors to URL (`?batch=…&surety=high`).
-- Inbox selection does not mirror to URL (transient).
-- People list filter mirrors to URL.
-- Detail pages do not encode UI state in URL.
+Superseded by §11.9 (2026-12-30).
 
 #### Toast etiquette
 
@@ -1224,41 +1225,71 @@ Every empty state is a deliberate design artifact, never a default.
 - No raw HTML allowed in markdown bodies (sanitized).
 - No image embeds in MVP markdown bodies (sources have their own attachment surface; embedding inline arrives post-MVP).
 
+### 11.8 Identifiers
+
+*Added 2026-12-30 (Rootline 2.0).* Every record has a stable ID (`P-01…`, `S-01…`, `AT-…`, staged request ids, batch ids). The owner uses IDs to point Claude at records over MCP, so they must always be at hand, but they are not names.
+
+- **Names first.** The visible label of a record is its name or title (`display_name`). An ID is never the main text of a link, row, heading, chip, dialog title or toast.
+- **Always reachable.** Wherever a record is the subject of a page, row or card, an `IdCopy` control sits next to the name: a small `tag` icon; hover/focus shows the ID in a tooltip; one click (or Enter) copies it and shows "Copied". On touch, tap copies. It is a 40 px target on phones.
+- **Never alone.** If no name is known (deleted record, index not caught up), show a type label (`Unknown person`, `Unknown source`, `Unknown attachment`) plus `IdCopy`. Don't print the bare ID instead.
+- **Resolve on the server where possible.** Lists and details that reference other records return their names (as todos already do with `subject_name`). The web app batches any remaining lookups (`resolve_names`) instead of one request per ID.
+- **Operations in plain words.** Staged-write operations show a label from one map (`update_person_metadata` → "Change person details", `create_source` → "New source"); the technical name is available in the detail view's provenance panel.
+- **Where the bare ID is fine:** inside `IdCopy`'s tooltip, the provenance panel's technical details, error details (`ProblemDetailsDisplay`), and pickers' secondary line next to a name.
+
+### 11.9 URL state
+
+*Added 2026-12-30 (Rootline 2.0).* The address bar is the user's memory: Back, reload, a bookmark or a link sent to Claude must bring back the same view.
+
+- **In the URL:** the page and the record (route params); the selected item when a page has a list-and-detail layout; tabs; views; filters and sorting; paging; the tree's focus person or saved view.
+- **Not in the URL:** dialogs, menus, hover and expansion state, multi-selection, unsaved form input, zoom level. Exception: a "dialog" that is really a page (staged-write detail) is a route.
+- **Push or replace.**
+  - **Push** (a new history entry) when the user moves to a *different thing*: another person, record, tab, view, collection, Quality view, or the tree re-centres on someone else.
+  - **Replace** for *refinements of the same thing*: typing in a filter or search box, correcting an invalid page number, redirects (`/` → `/tree`), and stepping through photos in the photo viewer (Back leaves the viewer rather than walking every photo).
+  - After an action that ends a page (approve/reject on a staged-write detail), navigate to the list with **push**, so Back returns to the detail.
+- **One way to do it.** Components read and write URL state only through `useUrlState` (typed parameter, default, `push | replace`), never `useSearchParams` directly. Defaults are omitted from the URL so links stay short.
+- **Section tabs** return to the last URL visited in that section (as today); that is a push.
+
 ---
 
 ## 12. Responsive Design & Accessibility
 
 ### 12.1 Responsive Strategy
 
-ancestry-manager is **desktop-first, browser-based**, run on `localhost` on the user's primary machine. Tablet (iPad-landscape) is best-effort. Mobile *viewing* is not supported in MVP. Mobile *capture* exists via iOS Shortcut / email-to-inbox — those are not "the web UI on mobile."
+*Rewritten 2026-12-30 (Rootline 2.0, decision D2): phones are supported for browsing **and** editing. This replaces "mobile viewing is not supported in MVP".* The app runs on the owner's Mac or home server and is opened from desktop browsers, tablets and phones on the LAN (current Safari on iOS, Chrome on Android). Email-to-inbox / iOS Shortcut capture stays as an extra path.
 
 #### Layout posture
 
-- **≥ 1280 px:** primary target. Full layout with topbar, left rail expanded (240 px), main content max 1080 px, optional right drawer.
-- **1024–1279 px:** primary target. Left rail collapsible to icons (56 px). Main content fluid.
-- **768–1023 px:** best-effort. Left rail collapsed by default; topbar shows mark only; main content fluid; drawers fill width.
-- **< 768 px:** best-effort. Tabbed bottom navigation; topbar shows mark only; tree canvas may not render usefully. PRD notes mobile is not a primary surface; this is graceful degradation, not a design target.
+- **≥ 1200 px (`lg`):** full layout: header with tabs and search box, screen-level left columns, two-pane review queue.
+- **900–1199 px (`md`):** tab icons hidden; search box narrows; screen left columns stay; review queue single pane with detail as its route.
+- **600–899 px (`sm`):** menu drawer replaces tabs and header actions; search becomes an icon; screen left columns become sheets or stack above content.
+- **360–599 px (`xs`):** as `sm`, plus tables become lists of rows, two-column cards stack, dialogs go full screen, fixed bottom bars span the width with safe-area padding.
+- **Every page works from 360 px wide** with no sideways scrolling of the page itself (wide content such as the tree canvas or a diff scrolls inside its own frame).
 
-#### Surface-specific responsive behavior
+#### Surface-specific behaviour
 
-- **Tree canvas (`/tree`).** Pan/zoom; minimum useful width ~ 720 px. Below that: a list-mode fallback (vertical pedigree list, similar to the Rootline mobile UI Kit's `MobileTree`).
-- **Inbox grid.** Responsive column count: 5 / 4 / 3 / 2 / 1 columns at 1440 / 1280 / 1024 / 768 / 480 px.
-- **Review Queue.** Two-pane layout at ≥ 1024 px; single-pane stack at < 1024 px with detail as a route (`/review-queue/:id`) rather than a side-pane.
-- **Person detail page.** Single-column scrolling; breakpoint shifts only the inner card grid (1-column at narrow widths).
+- **Tree (`/tree`).** The canvas stays (touch pan and pinch zoom). Below `md` the 280 px side column becomes a bottom sheet with a handle (peek / half / full); the quick view is full width. A vertical list fallback is used only if the canvas proves unusable at 360 px.
+- **Review queue.** Two panes at ≥ `lg`; below that the list and `/review-queue/:id` are separate routes. The bulk action bar spans the width at the bottom; the failure drawer is full width.
+- **Person page.** Single column; tabs scroll sideways; the tab bar sticks to the top of the scrolling page (offset 0, not the header height); the identity header stacks.
+- **Source, artifact, place pages.** Viewer above, details below (already the case below `md`); the PDF toolbar wraps.
+- **Lists (sources, artifacts, people, staged writes).** Tables at ≥ `sm`; below that each row becomes a two-line list item (name first, secondary facts second, `IdCopy` at the end).
+- **Albums, collections.** The tree of albums/collections becomes a sheet or a select above the grid below `md`.
+- **Photo viewer.** Height `100dvh` minus the header; info panel below the image under `lg`.
+- **Inbox.** Card grid columns step down to one.
+- **Touch.** Every interactive target is at least 40 × 40 px below `md`; hover-only affordances (tooltips, hover menus) always have a tap or focus equivalent.
 
 ### 12.2 Breakpoint Strategy
 
-MUI's default theme breakpoints, aligned with our targets:
+MUI's default theme breakpoints, unchanged:
 
-| Token | Width | Notes |
+| Token | Width | Use |
 |---|---|---|
-| `xs` | 0+ | Best-effort fallback layout. |
-| `sm` | 600+ | Tablet portrait; still best-effort. |
-| `md` | 900+ | Tablet landscape — useable but not primary target. |
-| `lg` | 1200+ | Primary target (smaller laptops). |
-| `xl` | 1536+ | Primary target (desktops + large laptops). |
+| `xs` | 0+ | Phones. Lists instead of tables, full-screen dialogs. |
+| `sm` | 600+ | Large phones / small tablets. Menu drawer still in use. |
+| `md` | 900+ | Tablets landscape, small laptops. Tabs back in the header; screen left columns inline. |
+| `lg` | 1200+ | Laptops. Full layout; two-pane review queue. |
+| `xl` | 1536+ | Desktops. More columns in grids only. |
 
-`useMediaQuery(theme.breakpoints.up('lg'))` is the gate for full-layout features (right drawer, two-pane Review Queue, expanded left rail by default).
+Use `theme.breakpoints` (in `sx` objects or `useMediaQuery(theme.breakpoints.down('md'))`); plain CSS files use the same pixel values (`599.98px`, `899.98px`, `1199.98px`). No other breakpoints.
 
 ### 12.3 Accessibility Strategy
 
@@ -1294,6 +1325,8 @@ MUI's default theme breakpoints, aligned with our targets:
 - **Manual keyboard walkthrough** on Inbox and Review Queue before each milestone (v0.5 and v1.0). Documented in `docs/operating/keyboard-walkthrough-checklist.md`.
 - **Cross-browser sanity** on latest stable Chrome, Firefox, Safari before v0.5 and v1.0 release.
 - **No automated a11y audit gate** in MVP (no CI per project-context.md). Add `axe-core` checks when CI lands post-MVP.
+- **Viewport checks (Rootline 2.0, D4).** Playwright opens every route at 390, 768 and 1280 px against a scratch data repo with invented names, in CI: the page never scrolls sideways (`scrollWidth ≤ innerWidth`), every menu destination is reachable (drawer below `md`), and Back returns to the previous state after a tab change, a tree move and a collection change.
+- **Phone walkthrough** on a real phone over the LAN before each release.
 
 ### 12.5 Implementation Guidelines
 
@@ -1301,7 +1334,7 @@ MUI's default theme breakpoints, aligned with our targets:
 - **`packages/web/src/components/`** — primitive custom components shared across features.
 - **`packages/web/src/features/<feature>/`** — feature-scoped components, hooks, types, and tests, organized per project-context.md.
 - **No global mega-store.** One Zustand store per cross-cutting client concern: `useReviewQueueFilterStore`, `useInboxSelectionStore`, `useThemeStore`, `useUnsavedChangesStore`.
-- **Page shells** are composed from a small set of layout components: `<TopBar>`, `<LeftRail>`, `<MainContent>`, `<RightDrawer>` (optional per page).
+- **Page shells** use the shipped shell (`shell/RootlineShell.tsx`: header, optional sub-navigation, screen). There is no app-wide left rail (see §11.4).
 - **Material Symbols Rounded** loaded once in `index.html`. Icon names are referenced as text content of `<span class="material-symbols-rounded">`; no component wrapper required (MUI doesn't ship with these — use the CDN font directly per Rootline).
 - **Fonts** loaded once in `index.html` per Rootline's CDN link. No FOUT mitigation needed in MVP (localhost-only).
 
@@ -1334,7 +1367,7 @@ The ancestry-manager UX is built on:
 - **Three signature custom components**: `<EvidenceCard>` (three-layer evidence display), `<ConflictPair>` (multi-statement preservation), and the Review Queue suite (`<ReviewQueueList>`, `<ProposedDiff>`, `<ApproveDialog>`, `<BulkActionBar>`).
 - **Five experience principles**: surface uncertainty, attribute AI peers visibly, capture before classify, treat the archive as a working document, one canonical action across surfaces.
 - **A keyboard-first posture on the workhorses** (Inbox, Review Queue) plus a `cmd-k` command palette globally. Accessibility-not-precluded for post-MVP share-link recipients.
-- **Desktop-first responsive strategy**. Mobile viewing is out of scope; mobile capture is via iOS Shortcut / email-to-inbox.
+- **Responsive from 360 px** (Rootline 2.0): phones and tablets are supported for browsing and editing (§12.1); iOS Shortcut / email-to-inbox capture stays as an extra path.
 
 This spec, with `prd.md` and `architecture.md`, is sufficient to implement Epics 2–11. Epic 1 has no UI by mandate.
 

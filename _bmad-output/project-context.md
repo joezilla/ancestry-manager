@@ -138,6 +138,7 @@ schema  ← core  ← server
 - **Use semantic HTML and MUI components for accessibility-not-precluded.** `<button>` not `<div onclick>`. `<nav>` for navigation. Headings in order. Even though WCAG is not an MVP target, don't bake in mouse-only interactions or non-keyboardable controls — share-link recipients (post-MVP) will need accessibility.
 - **Forms: React Hook Form + Zod.** Zod schemas derive from JSON Schema via `json-schema-to-zod`. Server-side validation always re-validates against the same JSON Schema.
 - **Region annotation: Annotorious only.** No custom Canvas. Use `@annotorious/react@^3.x`.
+- **UI rules (Rootline 2.0): `docs/ui/ui-rules.md` is binding for every screen.** In short: one menu per destination and no dead controls; everything worth coming back to lives in the URL, read and written only through `useUrlState` (push for a different thing, replace for refinements); a record's name is its label and the ID sits behind `IdCopy` (never a bare ID, `EntityLink` always gets `displayName`); every page works from 360 px with no sideways scroll, 40 px touch targets, MUI breakpoints only. Lint enforces the checkable parts.
 
 ### Testing Rules
 

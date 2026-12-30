@@ -62,6 +62,7 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/get_backlinks': 'read',
   'GET /api/get_entity': 'read',
   'GET /api/person_documents/:id': 'read',
+  'POST /api/resolve_names': 'read',
   'GET /api/person_gallery': 'read',
   'GET /api/photos': 'read',
   'GET /api/photos/:id': 'read',
@@ -156,6 +157,10 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
   // settings
+  // Story 31.2 — the working branch (local mode only).
+  'GET /api/branches': 'settings',
+  'POST /api/branches/switch': 'settings',
+  'POST /api/branches/reset': 'settings',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',

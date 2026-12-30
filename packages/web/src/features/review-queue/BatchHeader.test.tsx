@@ -206,7 +206,8 @@ describe('BatchHeader (Story 7.5 Task 15)', () => {
       </Wrapper>,
     );
     // Batch id chip still visible.
-    await waitFor(() => expect(screen.getByText(BATCH_ID)).toBeInTheDocument());
+    // Rootline 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
+    await waitFor(() => expect(screen.getByRole('button', { name: `Copy ID ${BATCH_ID}` })).toBeInTheDocument());
     await waitFor(() =>
       expect(
         screen.getByText(/batch metadata unavailable — batch may be outside the first 500/i),
@@ -244,7 +245,8 @@ describe('BatchHeader (Story 7.5 Task 15)', () => {
         <BatchHeader batchId={BATCH_ID} />
       </Wrapper>,
     );
-    await waitFor(() => expect(screen.getByText(BATCH_ID)).toBeInTheDocument());
+    // Rootline 2.0: the batch ID sits behind the tag icon (docs/ui/ui-rules.md §3).
+    await waitFor(() => expect(screen.getByRole('button', { name: `Copy ID ${BATCH_ID}` })).toBeInTheDocument());
 
     // Record how many list_batches calls happened so far.
     const beforeRerenderCalls = fetchSpy.mock.calls.filter(

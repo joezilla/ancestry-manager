@@ -473,7 +473,8 @@ Single-user, developer-controlled environment. We optimize for modern evergreen 
 
 - **Targeted (tested):** latest stable Chrome / Edge (Chromium), latest stable Firefox, latest stable Safari. The user runs on macOS primarily.
 - **Best-effort:** Chromium-based browsers within the last 2 stable releases.
-- **Not targeted:** Internet Explorer (any version), pre-Chromium Edge, Safari < 16, mobile browsers as a primary surface (mobile capture is email-to-inbox / iOS Shortcut, not the web UI).
+- **Not targeted:** Internet Explorer (any version), pre-Chromium Edge, Safari < 16.
+- **Phones (Rootline 2.0, 2026-12-30):** current Safari on iOS and Chrome on Android are supported for browsing and editing from 360px wide (docs/ui/ui-rules.md §Phones). Email-to-inbox / iOS Shortcut capture stays as an extra path.
 
 ### SPA vs MPA
 

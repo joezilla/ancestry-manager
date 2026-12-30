@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Icon, SuretyMeter, SectionHeading } from '../../ui';
+import { Icon, SuretyMeter, SectionHeading, IdCopy, operationLabel } from '../../ui';
 import {
   approveStagedWrite,
   getPersonById,
@@ -205,11 +205,12 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
             backgroundColor: 'var(--tertiary-90)',
             color: 'var(--tertiary-30)',
             fontSize: 'var(--text-label)',
-            fontFamily: 'var(--font-mono)',
           }}
+          title={row.operation}
         >
-          {row.operation}
+          {operationLabel(row.operation)}
         </Box>
+        <IdCopy id={row.request_id} />
         {isSurety(row.surety) && <SuretyMeter surety={row.surety} />}
         <Typography
           variant="caption"

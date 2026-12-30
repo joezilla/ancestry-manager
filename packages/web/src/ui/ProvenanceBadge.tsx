@@ -1,6 +1,5 @@
 import { Chip, Tooltip } from '@mui/material';
-import PersonIcon from '@mui/icons-material/Person';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import { Icon } from './Icon';
 
 /**
  * Mirrors `Provenance` from `packages/core/src/types/frontmatter.ts`. The
@@ -32,7 +31,7 @@ export function ProvenanceBadge({ by }: ProvenanceBadgeProps) {
   if (by.kind === 'human') {
     return (
       <Chip
-        icon={<PersonIcon />}
+        icon={<Icon name="person" />}
         label="Human"
         size="small"
         variant="outlined"
@@ -60,7 +59,7 @@ export function ProvenanceBadge({ by }: ProvenanceBadgeProps) {
   return (
     <Tooltip title={tooltip} describeChild placement="top">
       <Chip
-        icon={<AutoAwesomeIcon />}
+        icon={<Icon name="auto_awesome" />}
         label={by.model}
         size="small"
         variant="outlined"

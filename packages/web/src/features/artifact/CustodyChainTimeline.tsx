@@ -14,9 +14,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import AddIcon from '@mui/icons-material/Add';
 import { EntityLink, Icon, ProvenanceBadge } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { getAttachmentUrl, getSourceById } from '../../api/entities';
@@ -46,7 +43,7 @@ function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
     // No image yet — keep the link discoverable.
     return (
       <Box sx={{ display: 'inline-block', mr: 1 }}>
-        <EntityLink id={sourceId} />
+        <EntityLink id={sourceId} displayName={null} />
       </Box>
     );
   }
@@ -226,7 +223,7 @@ export function CustodyChainTimeline({
           <Can cap="write">
             <Button
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={<Icon name="add" />}
               onClick={openAdd}
               disabled={disabled}
             >
@@ -277,7 +274,7 @@ export function CustodyChainTimeline({
                 variant="outlined"
               />
               {e.person_id ? (
-                <EntityLink id={e.person_id} />
+                <EntityLink id={e.person_id} displayName={null} showId />
               ) : e.person_name_freeform ? (
                 <Typography variant="body2" sx={{ fontStyle: 'italic' }}>
                   {e.person_name_freeform}
@@ -300,7 +297,7 @@ export function CustodyChainTimeline({
                   onClick={() => openEdit(e)}
                   disabled={disabled}
                 >
-                  <EditIcon fontSize="small" />
+                  <Icon name="edit" style={{ fontSize: 20 }} />
                 </IconButton>
               </Can>
               <Can cap="write">
@@ -310,7 +307,7 @@ export function CustodyChainTimeline({
                   onClick={() => setPendingDeleteId(e.id)}
                   disabled={disabled}
                 >
-                  <DeleteIcon fontSize="small" />
+                  <Icon name="delete" style={{ fontSize: 20 }} />
                 </IconButton>
               </Can>
             </Stack>
@@ -398,7 +395,7 @@ export function CustodyChainTimeline({
       <Box sx={{ mt: 2 }}>
         <Can cap="write">
           <Button
-            startIcon={<AddIcon />}
+            startIcon={<Icon name="add" />}
             onClick={() => setAdding(true)}
             disabled={disabled}
           >

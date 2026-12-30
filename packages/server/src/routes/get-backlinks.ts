@@ -12,28 +12,18 @@ interface GetBacklinksInput {
 interface BacklinksResponse {
   backlinks: Array<{
     source_id: string;
-    link_kind: 'explicit' | 'tag_match';
+    /** Always 'explicit' since Rootline 2.0 (tag matches were removed: too broad to be useful). */
+    link_kind: 'explicit';
     /**
      * Source entity's display_name when available (JOIN'd at query time).
-     * Null when the source has no display_name OR no entities-table row
-     * (dangling backlink — defensive, theoretically impossible). Story 2.4
-     * added this so the SPA's `EntityLink` can render friendly names
-     * without N+1 fetches.
+     * Null when the source has no display_name OR no entities-table row.
+     * Story 2.4 added this so the SPA's `EntityLink` can render friendly
+     * names without N+1 fetches.
      */
     display_name: string | null;
-    /**
-     * Story 6.4: tag_match rows only — the source's full tag set (sorted),
-     * used by the SPA's Promote-to-Evidence dialog to render the source's
-     * canonical tags. Empty array on `'explicit'` rows.
-     */
+    /** Belonged to tag matches (removed in Rootline 2.0); always empty, kept for the response shape. */
     source_tags: string[];
-    /**
-     * Story 6.4: tag_match rows only — the intersection of the source's
-     * tags with the target entity's tags (categories excluded). Server-
-     * computed so the dialog renders honest "Matched on tag(s): …" copy
-     * even if the target's tag set has rotated between page load and
-     * dialog open. Empty array on `'explicit'` rows.
-     */
+    /** Belonged to tag matches (removed in Rootline 2.0); always empty, kept for the response shape. */
     matched_tags: string[];
   }>;
 }

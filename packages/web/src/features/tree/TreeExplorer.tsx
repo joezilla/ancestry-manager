@@ -19,6 +19,7 @@
 import '@rootline/tree-v4-css';
 import '../../ui-kit/kit.css';
 import './tree-v4-kit.css';
+import './tree-phone.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -87,6 +88,8 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const [pendingStart, setPendingStart] = useState<{ id: string; announce: boolean } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0, Story 32.5). */
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [naming, setNaming] = useState<string | null>(null); // string while naming a new view
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);
@@ -114,12 +117,19 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   // The URL key this screen last acted on (or wrote itself), so its own URL
   // updates and repeated renders don't re-trigger a jump.
   const handledKey = useRef<string | null>(null);
-  /** Mirror the tree's state into the address bar, only while Tree is the active screen. */
+  /**
+   * Mirror the tree's state into the address bar, only while Tree is the active screen.
+   * Rootline 2.0 (docs/ui/ui-rules.md §2.3): re-centring on someone else or opening a
+   * saved view pushes, so Back returns to the previous person. Redirects replace:
+   * the bare /tree (opening on the home person) and the legacy ?person= / ?view= links.
+   */
   const syncUrl = useCallback(
     (path: string) => {
       if (!/^\/tree(\/|$)/.test(window.location.pathname) && !onTreeRoute) return;
       handledKey.current = locKey(parseTreeLocation(path, ''));
-      if (location.pathname + location.search !== path) navigate(path, { replace: true });
+      if (location.pathname + location.search === path) return;
+      const redirect = /^\/tree\/?$/.test(location.pathname) || /[?&](person|view)=/.test(location.search);
+      navigate(path, { replace: redirect });
     },
     [navigate, location.pathname, location.search, onTreeRoute],
   );
@@ -130,6 +140,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
       setView(s.view);
       setSelected(s.view.center);
       setQuick(null);
+      setSheetOpen(false);
       setScrollKey((k) => k + 1);
       syncUrl(`/tree/views/${encodeURIComponent(s.id)}`);
     },
@@ -508,12 +519,13 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
 
   return (
     <div
-      className={'x4-shell' + (embedded ? ' is-embedded' : '')}
+      className={'x4-shell' + (embedded ? ' is-embedded' : '') + (sheetOpen ? ' is-sheet-open' : '')}
       ref={shellRef}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           setQuick(null);
           setNaming(null);
+          setSheetOpen(false);
         }
       }}
     >
@@ -540,6 +552,11 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
         </div>
         {!embedded && <TreeSearch people={searchable} onPick={jumpTo} />}
         <div className="x4-top-r">
+          <button type="button" className="ib ib-standard x4-phone-only" title="Saved views and notes" aria-label="Saved views and notes" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>
+            <span className="material-symbols-rounded" aria-hidden="true">
+              bookmarks
+            </span>
+          </button>
           {canWrite && active && dirty && (
             <Button variant="tonal" size="sm" icon="save" onClick={updateActive} disabled={saved.update.isPending}>
               Update view
@@ -554,7 +571,13 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
       </header>
 
       <div className="x4-body">
+        <div className="x4-sheet-scrim" aria-hidden="true" onClick={() => setSheetOpen(false)} />
         <aside className="x4-side" aria-label="Saved views">
+          <button type="button" className="ib ib-standard x4-phone-only x4-sheet-close" title="Close" aria-label="Close saved views" onClick={() => setSheetOpen(false)}>
+            <span className="material-symbols-rounded" aria-hidden="true">
+              close
+            </span>
+          </button>
           <div className="overline x4-side-h">Saved views</div>
           {canWrite && naming !== null && (
             <form

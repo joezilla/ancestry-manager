@@ -15,6 +15,7 @@ import {
   type ProblemDetails,
 } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+import { idsIn, nameOf, namesFor } from '../names.js';
 
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -47,9 +48,26 @@ export interface StagedWriteDetailDto {
   updated_by: { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   body: string;
   file_path: string;
+  /** Story 32.4: the target's name (null when it isn't in the archive, e.g. a record still to be created). */
+  target_name?: string | null;
+  /** Story 32.4: names of the records the target and payload mention, by ID. */
+  names?: Record<string, string>;
 }
 
 export async function executeGetStagedWrite(
+  ctx: ServerContext,
+  requestId: string,
+  input: GetStagedWriteInput,
+): Promise<StagedWriteDetailDto | ProblemDetails> {
+  const detail = await loadStagedWriteDetail(ctx, requestId, input);
+  if (isProblemDetails(detail)) return detail;
+  // Story 32.4: names for the target and every record the payload mentions.
+  const ids = idsIn(detail.payload);
+  if (detail.target_entity) ids.add(detail.target_entity);
+  return { ...detail, target_name: nameOf(ctx, detail.target_entity), names: namesFor(ctx, ids) };
+}
+
+async function loadStagedWriteDetail(
   ctx: ServerContext,
   requestId: string,
   input: GetStagedWriteInput,

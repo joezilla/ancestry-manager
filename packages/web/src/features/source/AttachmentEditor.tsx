@@ -14,7 +14,7 @@ import {
   type SelectChangeEvent,
 } from '@mui/material';
 import { ulid } from 'ulid';
-import { SuretyBadge } from '../../ui';
+import { SuretyBadge, IdCopy } from '../../ui';
 import type { Region, RegionAttachment } from '../person/types';
 
 /**
@@ -218,9 +218,7 @@ export function AttachmentEditor({ region, open, onClose, onSave }: AttachmentEd
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
       <DialogTitle>
         Edit region attachment
-        <Typography variant="caption" component="div" color="text.secondary" sx={{ fontFamily: 'var(--font-mono)' }}>
-          {region.id}
-        </Typography>
+        <IdCopy id={region.id} />
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>

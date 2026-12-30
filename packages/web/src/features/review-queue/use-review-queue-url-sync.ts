@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router';
 import {
   parsePageFromSearchParams,
   serializeFilterToSearchParams,
   useReviewQueueFilterStore,
   type ReviewQueueFilter,
 } from './use-review-queue-filter-store';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /**
  * Story 7.3 — bidirectional sync between the review-queue filter store
@@ -31,7 +31,7 @@ export function useReviewQueueUrlSync(
   page: number,
   setPage: (n: number) => void,
 ): void {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { params: searchParams, setAll } = useUrlParams();
   const filter = useReviewQueueFilterStore((s) => s.filter);
   const hydrateFromSearchParams = useReviewQueueFilterStore((s) => s.hydrateFromSearchParams);
 
@@ -97,7 +97,7 @@ export function useReviewQueueUrlSync(
       return;
     }
     lastUrlWroteRef.current = serialized;
-    setSearchParams(next, { replace: true });
+    setAll(next, 'replace');
     // We don't depend on `searchParams` here: only store/page changes
     // should trigger Direction 2.
   }, [filter, page]);

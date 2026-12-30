@@ -1,6 +1,5 @@
 import { Alert, Box, ButtonBase, Skeleton, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
 import { Icon, ProblemDetailsDisplay, SectionHeading } from '../../ui';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import { useHomePerson } from '../tree/use-tree-data';
@@ -9,6 +8,7 @@ import { RAG_BG, RAG_COLOR, RAG_LABEL } from './RagDot';
 import { IssueTable } from './IssueTable';
 import { PeopleScores } from './PeopleScores';
 import { StatsSection } from './StatsSection';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /**
  * Epic 23 — Tree quality: one score for the tree (weighted toward your own
@@ -34,7 +34,7 @@ export const qualityKeys = {
 type View = 'checks' | 'people' | 'stats';
 
 export function QualityPage() {
-  const [params, setParams] = useSearchParams();
+  const { params, set: setUrl } = useUrlParams();
   const view = (['checks', 'people', 'stats'].includes(params.get('view') ?? '') ? params.get('view') : 'checks') as View;
   const check = params.get('check');
   const area = AREA_ORDER.includes(params.get('area') as Area) ? (params.get('area') as Area) : null;
@@ -45,13 +45,13 @@ export function QualityPage() {
     enabled: !homeLoading,
   });
 
+  // Another view or an opened check is a different thing: push. Area and score
+  // filters refine the same view: replace (docs/ui/ui-rules.md §2.3–2.4).
   const set = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === null) next.delete(k);
-      else next.set(k, v);
-    }
-    setParams(next);
+    const movesView = 'view' in patch && (patch.view ?? 'checks') !== view;
+    const opensCheck = typeof patch.check === 'string' && patch.check !== check;
+    // Defaults stay out of the URL (the Checks view is the default).
+    setUrl({ ...patch, ...('view' in patch && patch.view === 'checks' ? { view: null } : {}) }, movesView || opensCheck ? 'push' : 'replace');
   };
 
   const s = q.data?.data;

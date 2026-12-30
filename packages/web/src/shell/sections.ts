@@ -1,6 +1,6 @@
 /**
- * The app shell's sections (APP_SHELL.md "Layout"): five tabs, each owning a
- * route prefix. Existing pages that predate the shell are filed under the tab
+ * The app shell's sections (APP_SHELL.md "Layout"): the tabs, each owning a
+ * route prefix (Rootline 2.0: Tree, Sources, Albums, Quality). Existing pages that predate the shell are filed under the tab
  * they belong to (PLAN.md §1), so the right tab is highlighted on them.
  */
 export type SectionId = 'tree' | 'sources' | 'albums' | 'timeline' | 'places' | 'quality' | 'collaborators';
@@ -18,20 +18,20 @@ export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/sources' },
   { id: 'albums', label: 'Albums', icon: 'photo_library', path: '/albums' },
   // Timeline is hidden for now (the placeholder page stays at /timeline).
-  { id: 'places', label: 'Places', icon: 'map', path: '/places' },
+  // Places is hidden until its overview page exists (owner, 2026-12-30): no tab
+  // for a page that isn't built (docs/ui/ui-rules.md §1.5). Place pages are Sources.
   { id: 'quality', label: 'Quality', icon: 'verified', path: '/quality' },
   // Collaborators is hidden for now (the placeholder page stays at /collaborators).
 ];
 
 const PREFIXES: Array<[RegExp, SectionId]> = [
   [/^\/(tree|people)(\/|$)/, 'tree'],
-  [/^\/(sources|artifacts|collections)(\/|$)/, 'sources'],
+  [/^\/(sources|artifacts|collections|places)(\/|$)/, 'sources'],
   [/^\/(albums|photos)(\/|$)/, 'albums'],
-  [/^\/places(\/|$)/, 'places'],
-  [/^\/quality(\/|$)/, 'quality'],
+  [/^\/(quality|todos)(\/|$)/, 'quality'],
 ];
 
-/** The tab a path belongs to, or null for pages outside the five sections (inbox, review queue, …). */
+/** The tab a path belongs to, or null for pages outside the sections (inbox, review queue, …). */
 export function sectionForPath(pathname: string): SectionId | null {
   for (const [re, id] of PREFIXES) if (re.test(pathname)) return id;
   return null;
@@ -69,9 +69,14 @@ export const SUBNAV: Partial<Record<SectionId, SubPage[]>> = {
     { label: 'Explorer', to: '/tree', match: /^\/tree(\/|$)/ },
     { label: 'People', to: '/people', match: /^\/people(\/|$)/ },
   ],
+  // Owner, 2026-12-30: Collections first.
   sources: [
-    { label: 'Sources', to: '/sources', match: /^\/sources(\/|$)/ },
     { label: 'Collections', to: '/collections', match: /^\/collections(\/|$)/ },
+    { label: 'Sources', to: '/sources', match: /^\/sources(\/|$)/ },
     { label: 'Artifacts', to: '/artifacts', match: /^\/artifacts(\/|$)/ },
+  ],
+  quality: [
+    { label: 'Quality', to: '/quality', match: /^\/quality(\/|$)/ },
+    { label: 'To-dos', to: '/todos', match: /^\/todos(\/|$)/ },
   ],
 };

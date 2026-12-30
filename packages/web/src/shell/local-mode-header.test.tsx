@@ -3,6 +3,10 @@
  * markup and the account menu's items are compared with fixtures taken from
  * the shell BEFORE the auth UI was added. Regenerate only on purpose:
  * UPDATE_LOCAL_HEADER_FIXTURE=1 pnpm exec vitest run <this file>.
+ *
+ * Regenerated on purpose for Rootline 2.0 Story 32.2 (2026-12-30): branch
+ * switcher instead of the tree stub, no Share button, menu button and the
+ * trimmed user menu (docs/ui/ui-rules.md §1).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -28,6 +28,7 @@ import {
 } from '../../api/todos';
 import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
+import { useUrlState } from '../../ui/useUrlState';
 
 /**
  * Story 22.1 — research to-dos: things missing, inconsistent or unresolved,
@@ -48,6 +49,8 @@ const KINDS = Object.keys(KIND_LABEL) as TodoKind[];
 const PRIORITIES: TodoPriority[] = ['high', 'normal', 'low'];
 
 type View = 'open' | 'closed' | 'all';
+const VIEWS: readonly View[] = ['open', 'closed', 'all'];
+const KIND_FILTERS: readonly (TodoKind | '')[] = ['', ...KINDS];
 const STATUSES: Record<View, TodoStatus[]> = { open: ['open'], closed: ['done', 'wontfix'], all: ['open', 'done', 'wontfix'] };
 
 export const todosKey = (subject: string | undefined, view: string, kind?: string) => ['todos', subject ?? 'all', view, kind ?? 'any'] as const;
@@ -68,8 +71,12 @@ function ago(ts: string | null): string {
 
 export function TodoList({ subject, heading = 'To-dos' }: { subject?: string; heading?: string }) {
   const qc = useQueryClient();
-  const [view, setView] = useState<View>('open');
-  const [kind, setKind] = useState<TodoKind | ''>('');
+  // Filters live in the URL (?todo_view=…&todo_kind=…), on the To-dos page and on a
+  // person's To-dos tab alike, so reload and Back keep them (docs/ui/ui-rules.md §2.1).
+  const [view, setViewParam] = useUrlState<View>('todo_view', { defaultValue: 'open', values: VIEWS, history: 'replace' });
+  const [kind, setKindParam] = useUrlState<TodoKind | ''>('todo_kind', { defaultValue: '', values: KIND_FILTERS, history: 'replace' });
+  const setView = (v: View) => setViewParam(v);
+  const setKind = (k: TodoKind | '') => setKindParam(k);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const q = useQuery({

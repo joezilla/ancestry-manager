@@ -17,10 +17,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { errorMessage } from '../../auth/AuthScreens';
-import { copyText } from '../../ui';
+import { copyText, Icon } from '../../ui';
 import {
   createDeployKey,
   resumeSync,
@@ -50,7 +48,7 @@ function LockAdornment({ field }: { field: FieldState | undefined }) {
   if (!field?.locked) return null;
   return (
     <InputAdornment position="end">
-      <LockOutlinedIcon fontSize="small" aria-label="locked" />
+      <Icon name="lock" aria-label="locked" style={{ fontSize: 20 }} />
     </InputAdornment>
   );
 }
@@ -138,7 +136,7 @@ export function BlobStoreForm(props: { state: ServerSetupState; onSaved: () => v
   return (
     <Stack spacing={2}>
       {f['blob_store.driver']?.error ? <Alert severity="error">The config file’s [blob_store] can’t be read: {f['blob_store.driver'].error}</Alert> : null}
-      {lockedAll ? <Alert severity="info" icon={<LockOutlinedIcon />}>{lockCaption(f['blob_store.driver']) ?? 'The blob store is set outside the app'}; it can’t be changed here.</Alert> : null}
+      {lockedAll ? <Alert severity="info" icon={<Icon name="lock" />}>{lockCaption(f['blob_store.driver']) ?? 'The blob store is set outside the app'}; it can’t be changed here.</Alert> : null}
       <FormControl disabled={lockedAll}>
         <FormLabel id="blob-driver">Where binaries (photos, documents) are stored</FormLabel>
         <RadioGroup aria-labelledby="blob-driver" value={driver} onChange={(e) => setDriver(e.target.value as BlobStoreInput['driver'])}>
@@ -266,7 +264,7 @@ export function DeployKeyBox(props: { state: ServerSetupState; onChanged: () => 
             </Box>
             <Tooltip title={copied ? 'Copied' : 'Copy'}>
               <IconButton aria-label="Copy the SSH key" onClick={() => void copy()}>
-                <ContentCopyIcon fontSize="small" />
+                <Icon name="content_copy" style={{ fontSize: 20 }} />
               </IconButton>
             </Tooltip>
           </Box>

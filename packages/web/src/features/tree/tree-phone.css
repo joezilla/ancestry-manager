@@ -1,0 +1,39 @@
+/* =========================================================
+   Rootline 2.0, Story 32.5 — the tree on narrow screens (below md,
+   docs/ui/ui-rules.md §4). The reference tree-v4.css stays as designed;
+   these rules come after it.
+   ========================================================= */
+.x4-phone-only { display: none !important; }
+.x4-sheet-scrim { display: none; }
+
+@media (max-width: 899.98px) {
+  .x4-phone-only { display: inline-flex !important; }
+  .x4-top { gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3); }
+  .x4-title { min-width: 0; flex: 1; }
+  .x4-title-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .x4-top-r { flex-shrink: 0; }
+
+  /* The canvas takes the whole width; the saved-views column becomes a bottom sheet. */
+  .x4-body { grid-template-columns: 1fr; }
+  .x4-side { display: none; }
+  .x4-shell.is-sheet-open .x4-side {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; max-height: 75dvh; overscroll-behavior: contain;
+    border-right: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--elev-5);
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+  }
+  .x4-shell.is-sheet-open .x4-sheet-scrim { display: block; position: fixed; inset: 0; z-index: 89; background: rgba(26, 26, 23, 0.42); }
+  .x4-sheet-close { align-self: flex-end; }
+
+  /* One finger pans the canvas (native scrolling); zoom stays on the buttons. */
+  .x4-main { touch-action: pan-x pan-y; }
+  .x4-tools { left: var(--space-3); bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); }
+  .x4-tools button { width: 40px; height: 40px; }
+  .x4-help { display: none; }
+
+  /* The quick view docks at the bottom, full width. */
+  .x4-quick {
+    position: fixed; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; z-index: 95;
+    max-height: 70dvh; overflow: auto; overscroll-behavior: contain; border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+  }
+}

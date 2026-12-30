@@ -28,7 +28,10 @@ The UX design specification (`_bmad-output/planning-artifacts/ux-design-specific
 | `<SourceMetadata>` (`packages/web/src/features/source/SourceMetadata.tsx`) | (sub-component of `<SourceView>`) | Story 3.1 sub-component. |
 | `<RegionAnnotator>` (`packages/web/src/features/source/RegionAnnotator.tsx`) | `<SourceImageViewer>` | Same intent. The shipped `<RegionAnnotator>` wraps Annotorious + a read-only SVG overlay; the UX spec's `<SourceImageViewer>` is the same primitive. |
 | `<RecentEdits>` (`packages/web/src/features/dashboard/RecentEdits.tsx`) | `<RecentEditsCard>` | Same. Story 2.7. |
-| `<AppShell>` (`packages/web/src/AppShell.tsx`) | (composition — UX spec proposes TopBar + LeftRail + MainContent + RightDrawer per §7.3) | Shipped as a single composition; matches the spec's intent. |
+| `<RootlineShell>` (`packages/web/src/shell/RootlineShell.tsx`) | (composition; UX spec §11.4 as rewritten for Rootline 2.0: one header, no app-wide left rail) | Replaced the old `<AppShell>` (Epic 18 shell, `docs/design/rootline-app/APP_SHELL.md`). |
+| `<IdCopy>` (`packages/web/src/ui/IdCopy.tsx`) | `IdCopy` (UX spec §11.8) | Epic 32, planned (Story 32.4). Tag icon that shows and copies a record's ID. |
+| `<BranchSwitcher>` (`packages/web/src/shell/BranchSwitcher.tsx`) | branch switcher (UX spec §11.4) | Epic 32, planned (Story 32.2). Replaces `<BranchBadge>` and the "Family research" stub. |
+| `useUrlState` (`packages/web/src/ui/useUrlState.ts`) | (UX spec §11.9) | Epic 32, planned (Story 32.3). The only way to read and write URL state. |
 
 ## Components from UX §10.2 not yet built
 

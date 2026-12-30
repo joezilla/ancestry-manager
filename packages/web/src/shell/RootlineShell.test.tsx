@@ -84,7 +84,8 @@ describe('sectionForPath', () => {
     ['/people/P-1', 'tree'],
     ['/sources/S-1', 'sources'],
     ['/artifacts', 'sources'],
-    ['/places/PL-1', 'places'],
+    ['/places/PL-1', 'sources'], // Places has no tab until its overview exists (Rootline 2.0)
+    ['/todos', 'quality'],
     ['/timeline', null], // hidden from the tab bar for now
     ['/collaborators', null], // hidden from the tab bar for now
     ['/inbox', null],
@@ -94,11 +95,13 @@ describe('sectionForPath', () => {
 });
 
 describe('RootlineShell', () => {
-  it('one header: logo, tree switcher, five tabs (Epic 23 Quality, Epic 24 Albums; Timeline and Collaborators hidden), search, actions', () => {
+  it('one header: menu button, logo, four tabs (Places, Timeline and Collaborators hidden), search, actions; no dead controls', () => {
     renderAt('/timeline');
     expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
-    expect(screen.getByTitle('Switch family tree (one tree for now)')).toBeDefined();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Albums', 'Places', 'Quality']);
+    expect(screen.getByRole('button', { name: 'Menu' })).toBeDefined(); // shown by CSS below md
+    expect(screen.queryByTitle('Switch family tree (one tree for now)')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Share/ })).toBeNull();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/^[a-z_]+/, ''))).toEqual(['Tree', 'Sources', 'Albums', 'Quality']);
     expect(search()).toBeDefined();
     expect(screen.getByRole('button', { name: /^Review queue/ })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Inbox' })).toBeDefined();
@@ -118,9 +121,9 @@ describe('RootlineShell', () => {
     const router = renderAt('/albums');
     tab('Albums').focus();
     fireEvent.keyDown(tab('Albums'), { key: 'ArrowRight' });
-    expect(router.state.location.pathname).toBe('/places');
-    await waitFor(() => expect(document.activeElement).toBe(tab('Places')));
-    fireEvent.keyDown(tab('Places'), { key: 'ArrowLeft' });
+    expect(router.state.location.pathname).toBe('/quality');
+    await waitFor(() => expect(document.activeElement).toBe(tab('Quality')));
+    fireEvent.keyDown(tab('Quality'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Albums'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Sources'), { key: 'ArrowLeft' });
     fireEvent.keyDown(tab('Tree'), { key: 'ArrowLeft' });
@@ -160,8 +163,8 @@ describe('RootlineShell', () => {
     await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     expect(screen.getByText('100%')).toBeDefined();
-    fireEvent.click(tab('Places'));
-    expect(screen.getByRole('heading', { level: 1, name: 'Places and migration' })).toBeDefined();
+    fireEvent.click(tab('Albums'));
+    expect(router.state.location.pathname).toBe('/albums');
     expect(screen.queryByRole('region', { name: 'Tree' })).toBeNull(); // hidden, not unmounted
     fireEvent.click(tab('Tree'));
     expect(router.state.location.pathname).toBe('/tree/p-mo');
@@ -193,16 +196,49 @@ describe('RootlineShell', () => {
     expect(router.state.location.pathname).toBe('/inbox');
   });
 
-  it('the user menu lists every page, grouped', () => {
+  it('the user menu holds only what has no other home: data tools, settings, dark mode, About (one menu per destination)', () => {
     const router = renderAt('/timeline');
     fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));
-    for (const h of ['Browse', 'Work', 'Data', 'App']) expect(screen.getByText(h)).toBeDefined();
+    for (const h of ['Data', 'App']) expect(screen.getByText(h)).toBeDefined();
+    for (const h of ['Browse', 'Work']) expect(screen.queryByText(h)).toBeNull();
     const items = screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/^[a-z_0-9]+/, ''));
-    expect(items).toEqual(['People', 'Sources', 'Artifacts', 'Saved searches', 'Categories', 'Search', 'Inbox', 'Review queue', 'To-dos', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'About Rootline']);
+    expect(items).toEqual(['Export GEDCOM', 'Storage maintenance', 'Settings', 'About Rootline']);
     // dark mode is a checkbox item, not a page
     expect(screen.getByRole('menuitemcheckbox', { name: /Dark mode/ }).getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(screen.getByRole('menuitem', { name: /Saved searches/ }));
-    expect(router.state.location.pathname).toBe('/smart-groups');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }));
+    expect(router.state.location.pathname).toBe('/settings');
+  });
+
+  it('Quality has its own pages: Quality | To-dos', () => {
+    const router = renderAt('/todos');
+    const nav = screen.getByRole('navigation', { name: 'Quality pages' });
+    expect(within(nav).getByRole('link', { name: 'To-dos' }).getAttribute('aria-current')).toBe('page');
+    expect(tab('Quality').getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(within(nav).getByRole('link', { name: 'Quality' }));
+    expect(router.state.location.pathname).toBe('/quality');
+  });
+
+  it('the menu drawer lists every section with its pages, navigates and closes', async () => {
+    const router = renderAt('/inbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const drawer = await screen.findByRole('navigation', { name: 'Menu' });
+    const sub = within(drawer).getByRole('list', { name: 'Sources pages' });
+    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['Collections', 'Sources', 'Artifacts']);
+    expect(within(drawer).getByRole('list', { name: 'Quality pages' })).toBeDefined();
+    expect(within(drawer).getByRole('link', { name: /Inbox/ }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(sub).getByRole('link', { name: 'Collections' }));
+    expect(router.state.location.pathname).toBe('/collections');
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull());
+  });
+
+  it('on phones the search box opens from an icon and closes again', async () => {
+    renderAt('/timeline');
+    const box = search().closest('.sh-search')!;
+    expect(box.className).not.toContain('is-expanded');
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(box.className).toContain('is-expanded');
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    expect(box.className).not.toContain('is-expanded');
   });
 
   it('section sub-navigation: Tree has Explorer | People, Sources has Sources | Artifacts', () => {
@@ -216,13 +252,13 @@ describe('RootlineShell', () => {
     expect(within(srcNav).getByRole('link', { name: 'Artifacts' }).getAttribute('aria-current')).toBe('page');
     expect(tab('Sources').getAttribute('aria-selected')).toBe('true');
     // sections with a single page have no sub-navigation
-    act(() => void router.navigate('/places'));
+    act(() => void router.navigate('/albums'));
     expect(screen.queryByRole('navigation', { name: /pages$/ })).toBeNull();
   });
 
   it('the Sources tab returns to the Sources page you were on (Artifacts)', () => {
     const router = renderAt('/artifacts');
-    fireEvent.click(tab('Places'));
+    fireEvent.click(tab('Albums'));
     fireEvent.click(tab('Sources'));
     expect(router.state.location.pathname).toBe('/artifacts');
   });

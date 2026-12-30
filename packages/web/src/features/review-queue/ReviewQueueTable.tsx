@@ -12,9 +12,10 @@ import {
   TableRow,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
-import { EntityLink } from '../../ui';
+import { EntityLink, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
@@ -36,12 +37,6 @@ const STATUS_COLOR: Record<StagedWriteRowDto['status'], 'default' | 'primary' | 
   approved: 'success',
   rejected: 'error',
 };
-
-function shortId(id: string): string {
-  // Render the last 6 characters of a 26-char ULID for compactness.
-  // The full id is still in the row's title attribute.
-  return id.length > 6 ? `…${id.slice(-6)}` : id;
-}
 
 function relativeTime(isoString: string): string {
   const t = new Date(isoString).getTime();
@@ -76,6 +71,87 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
     }
   }
 
+  // Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): below `sm` the table becomes a list of cards.
+  // Same value as theme.breakpoints.down('sm'); a plain query so it also works without a ThemeProvider.
+  const narrow = useMediaQuery('(max-width: 599.98px)');
+  if (narrow) {
+    return (
+      <Box component="ul" aria-label="review queue" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Box component="li" sx={{ display: 'flex', alignItems: 'center', px: 0.5 }}>
+          <Checkbox
+            size="small"
+            checked={allOnPageSelected}
+            indeterminate={someOnPageSelected}
+            onChange={onHeaderToggle}
+            slotProps={{ input: { 'aria-label': 'select all rows on this page' } }}
+          />
+          <Typography variant="body2" color="text.secondary">
+            {selectedOnPage ? `${selectedOnPage} selected` : 'Select all on this page'}
+          </Typography>
+        </Box>
+        {isLoading
+          ? Array.from({ length: 3 }).map((_, i) => (
+              <Box component="li" key={`skel-${i}`}>
+                <Skeleton variant="rounded" height={84} />
+              </Box>
+            ))
+          : rows.map((row) => {
+              const picked = selectedIds.has(row.request_id);
+              return (
+                <Box
+                  component="li"
+                  key={row.request_id}
+                  data-testid={`review-card-${row.request_id}`}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 0.5,
+                    p: 1,
+                    pr: 0.5,
+                    borderRadius: 3,
+                    bgcolor: 'var(--surface)',
+                    border: picked ? '2px solid var(--primary-40)' : '1px solid var(--border-1)',
+                  }}
+                >
+                  <Checkbox
+                    size="small"
+                    checked={picked}
+                    onChange={() => toggle(row.request_id)}
+                    slotProps={{ input: { 'aria-label': `select staged write ${row.request_id}` } }}
+                  />
+                  <Box sx={{ flex: 1, minWidth: 0, pt: 0.75 }}>
+                    <MuiLink
+                      component={RouterLink}
+                      to={`/review-queue/${row.request_id}`}
+                      underline="hover"
+                      sx={{ fontWeight: 600, fontSize: 15, color: 'var(--fg-1)', display: 'block' }}
+                      aria-label={`open staged write ${row.request_id} for review`}
+                    >
+                      {operationLabel(row.operation)}
+                    </MuiLink>
+                    <Box sx={{ fontSize: 14, mt: 0.25, overflowWrap: 'anywhere' }}>
+                      {row.target_entity ? (
+                        <EntityLink id={row.target_entity} displayName={row.target_name} />
+                      ) : (
+                        <Typography component="span" variant="body2" color="text.secondary">
+                          New record
+                        </Typography>
+                      )}
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap', fontSize: 13, color: 'var(--fg-3)' }}>
+                      <span>{relativeTime(row.proposed_at)}</span>
+                      {row.status !== 'proposed' && <Chip label={row.status} color={STATUS_COLOR[row.status]} size="small" variant="outlined" />}
+                      {row.surety && <Chip label={row.surety} size="small" variant="outlined" />}
+                    </Box>
+                  </Box>
+                  <IdCopy id={row.request_id} size="medium" />
+                </Box>
+              );
+            })}
+      </Box>
+    );
+  }
+
   return (
     <TableContainer component={Box}>
       <Table size="small" aria-label="review queue">
@@ -92,8 +168,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                 }}
               />
             </TableCell>
-            <TableCell>Request</TableCell>
-            <TableCell>Operation</TableCell>
+            <TableCell>Change</TableCell>
             <TableCell>Target</TableCell>
             <TableCell>AI peer</TableCell>
             <TableCell>Proposed</TableCell>
@@ -106,7 +181,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
           {isLoading
             ? Array.from({ length: 3 }).map((_, i) => (
                 <TableRow key={`skel-${i}`}>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={8}>
                     <Skeleton variant="text" width="80%" />
                   </TableCell>
                 </TableRow>
@@ -133,15 +208,16 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       }}
                     />
                   </TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }} title={row.request_id}>
-                    {shortId(row.request_id)}
-                  </TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                    {row.operation}
+                  {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the change in words, its ID behind the tag icon. */}
+                  <TableCell>
+                    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                      <span title={row.operation}>{operationLabel(row.operation)}</span>
+                      <IdCopy id={row.request_id} />
+                    </Box>
                   </TableCell>
                   <TableCell>
                     {row.target_entity ? (
-                      <EntityLink id={row.target_entity} />
+                      <EntityLink id={row.target_entity} displayName={row.target_name} showId />
                     ) : (
                       <Typography component="span" variant="caption" color="text.secondary">
                         (no target)

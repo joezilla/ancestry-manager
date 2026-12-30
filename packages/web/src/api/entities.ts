@@ -197,6 +197,8 @@ export interface StagedWriteRowDto {
   proposed_by_agent: string;
   proposed_at: string;
   target_entity: string | null;
+  /** Story 32.4: the target's name, when it is in the archive. */
+  target_name?: string | null;
   operation: string;
   file_path: string;
   surety: string | null;
@@ -227,6 +229,10 @@ export interface StagedWriteDetailDto {
   proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   proposed_at: string;
   target_entity: string | null;
+  /** Story 32.4: the target's name, when it is in the archive. */
+  target_name?: string | null;
+  /** Story 32.4: names of the records the target and payload mention, by ID. */
+  names?: Record<string, string>;
   operation: string;
   payload: unknown;
   human_decision: 'approve' | 'reject' | null;

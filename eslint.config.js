@@ -1,6 +1,26 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
+// docs/ui/ui-rules.md §3.4: a record's name is its label; the ID sits behind IdCopy.
+const UI_RULE_ENTITY_LINK = {
+  selector: "JSXOpeningElement[name.name='EntityLink']:not(:has(JSXAttribute[name.name='displayName']))",
+  message: 'EntityLink needs displayName: names first, never a bare ID (docs/ui/ui-rules.md §3.4).',
+};
+// docs/ui/ui-rules.md §2.6: URL state only through useUrlState (push vs replace in one place).
+const UI_RULE_SEARCH_PARAMS = {
+  selector: "ImportDeclaration[source.value='react-router'] > ImportSpecifier[imported.name='useSearchParams']",
+  message: 'Read and write URL state through useUrlState (packages/web/src/ui/useUrlState.ts), not useSearchParams (docs/ui/ui-rules.md §2.6).',
+};
+// docs/ui/ui-rules.md §5 / voice-and-iconography.md: Material Symbols through <Icon> only.
+const UI_RULE_ICONS = {
+  patterns: [
+    {
+      group: ['@mui/icons-material', '@mui/icons-material/*'],
+      message: 'Use <Icon name="…" /> (Material Symbols Rounded), not @mui/icons-material (docs/ui/ui-rules.md §5, docs/ui/voice-and-iconography.md).',
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -40,9 +60,28 @@ export default tseslint.config(
     files: ['**/*.test.ts', '**/*.test.tsx'],
     rules: { 'require-yield': 'off' },
   },
+  // Rootline 2.0, Story 32.1: the machine-checkable UI rules (docs/ui/ui-rules.md).
+  // Errors since Story 32.6, once all existing code passed.
+  {
+    files: ['packages/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_SEARCH_PARAMS],
+      'no-restricted-imports': ['error', UI_RULE_ICONS],
+    },
+  },
+  {
+    // The one place that reads and writes URL state.
+    files: ['packages/web/src/ui/useUrlState.ts'],
+    rules: { 'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK] },
+  },
+  {
+    // Fixtures render bare links and set URLs on purpose.
+    files: ['packages/web/src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': 'off' },
+  },
   {
     // Plain Node scripts run inside the container (Story 28.4).
-    files: ['docker/**/*.mjs', 'tools/**/*.mjs', 'packages/server/scripts/**/*.mjs'],
+    files: ['docker/**/*.mjs', 'tools/**/*.mjs', 'packages/server/scripts/**/*.mjs', 'packages/web/e2e/**/*.mjs'],
     languageOptions: {
       globals: { process: 'readonly', console: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', URL: 'readonly' },
     },
