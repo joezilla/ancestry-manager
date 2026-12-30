@@ -37,3 +37,23 @@
     padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   }
 }
+
+/* ---------------------------------------------------------
+   Pills that fold relatives away are hidden until hover in the reference
+   design. Touch screens have no hover: show every pill there. With a mouse,
+   the selected card shows its pills too.
+   --------------------------------------------------------- */
+@media (hover: none) {
+  .x4-h { opacity: 1; }
+}
+.x4-slot:has(> .x4-card.is-selected) .x4-h { opacity: 1; }
+
+/* The saved-views column can be hidden (wide screens; narrow screens use the sheet). */
+@media (min-width: 900px) {
+  .x4-shell.is-side-hidden .x4-body { grid-template-columns: 1fr; }
+  .x4-shell.is-side-hidden .x4-side { display: none; }
+  .x4-shell.is-side-hidden .x4-tools { left: var(--space-4); }
+}
+@media (max-width: 899.98px) {
+  .x4-wide-only { display: none !important; }
+}

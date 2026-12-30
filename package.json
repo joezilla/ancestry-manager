@@ -1,6 +1,6 @@
 {
   "name": "ancestry-manager",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "description": "Personal-first, AI-peer-augmented, MCP-server-exposed ancestry and artifact archive. Plain-text + git canonical store.",
   "license": "Apache-2.0",

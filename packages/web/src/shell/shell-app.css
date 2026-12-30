@@ -1,3 +1,7 @@
+/* iPad and phone browsers: 100vh is the height with their toolbars hidden, so the
+   bottom of the app (the tree's zoom tools) sat under Safari's bars. dvh follows
+   what is actually visible. */
+.sh-app { height: 100vh; height: 100dvh; }
 /* =========================================================
    App shell — app-only rules (not in the reference prototype, which only
    hosts the two kit screens). The existing MUI pages render in the shell

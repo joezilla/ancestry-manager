@@ -264,6 +264,21 @@ describe('TreeExplorer', () => {
     expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
   });
 
+  it('the saved-views column can be hidden and shown again, and the choice is remembered', async () => {
+    window.localStorage.removeItem('rootline.tree.savedViewsHidden');
+    renderAt('/tree');
+    await screen.findByRole('button', { name: /center$/ });
+    const shell = document.querySelector('.x4-shell')!;
+    expect(shell.className).not.toContain('is-side-hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide saved views' }));
+    expect(shell.className).toContain('is-side-hidden');
+    expect(screen.getByRole('button', { name: 'Show saved views' }).getAttribute('aria-expanded')).toBe('false');
+    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved views' }));
+    expect(shell.className).not.toContain('is-side-hidden');
+    expect(window.localStorage.getItem('rootline.tree.savedViewsHidden')).toBe('0');
+  });
+
   // Rootline 2.0, Story 32.5: on phones the saved-views column is a bottom sheet (CSS shows it below md).
   it('the Views button opens the saved-views sheet; Close and Escape shut it', async () => {
     renderAt('/tree/p-mo');
