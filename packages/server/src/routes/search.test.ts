@@ -17,6 +17,7 @@ import {
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
+import { escapeFts5Query } from './search.js';
 
 /**
  * Story 8.1 — `POST /api/search` + `GET /api/search` route tests.
@@ -581,5 +582,65 @@ describe('POST /api/search — Story 14.6 attachment hits', () => {
     expect(r.statusCode).toBe(200);
     const body = r.json() as { attachmentHits: unknown[] };
     expect(body.attachmentHits).toHaveLength(1);
+  });
+});
+
+describe('escapeFts5Query', () => {
+  it('keeps FTS5 syntax: phrases, AND/OR/NOT, prefix, grouping, NEAR', () => {
+    for (const q of ['john', '"john reppot"', 'john AND maria', 'john OR NOT maria', 'joh*', '(john OR maria) AND cologne', 'NEAR(john maria)', '"col"*']) {
+      expect(escapeFts5Query(q)).toBe(q);
+    }
+  });
+
+  it('quotes words holding characters FTS5 reads as syntax', () => {
+    expect(escapeFts5Query('S-01ARZ3NDEKTSV4RRFFQ69G5FAV')).toBe('"S-01ARZ3NDEKTSV4RRFFQ69G5FAV"');
+    expect(escapeFts5Query('Weber-Lindqvist')).toBe('"Weber-Lindqvist"');
+    expect(escapeFts5Query('1890-05-12')).toBe('"1890-05-12"');
+    expect(escapeFts5Query('letters in:Hamburg')).toBe('letters "in:Hamburg"');
+    expect(escapeFts5Query("O'Brien")).toBe('"O\'Brien"');
+    expect(escapeFts5Query('Weber-Lind*')).toBe('"Weber-Lind"*');
+    expect(escapeFts5Query('(Weber-Lindqvist OR john)')).toBe('("Weber-Lindqvist" OR john)');
+    expect(escapeFts5Query('Müller')).toBe('Müller');
+  });
+});
+
+describe('POST /api/search — ids and punctuation', () => {
+  let seeded: Seeded;
+  beforeEach(async () => {
+    seeded = await makeAppWithSeeds();
+  });
+  afterEach(async () => {
+    await seeded.cleanup();
+  });
+
+  const searchFor = (text: string) =>
+    seeded.app.inject({ method: 'POST', url: '/api/search', headers: { 'content-type': 'application/json' }, payload: { text } });
+
+  it('an exact id finds that record first (ids are not full-text indexed), then the records citing it', async () => {
+    // A record whose body cites John's id: found by the escaped phrase.
+    await writePersonFile(seeded.ctx.dataRepoRoot, 'Lindqvist, Edda', `Edda Lindqvist, niece of ${seeded.john}.`);
+    await rebuildIndex(seeded.ctx.index, seeded.ctx.dataRepoRoot);
+    const r = await searchFor(seeded.john);
+    expect(r.statusCode).toBe(200);
+    const hits = (r.json() as { hits: SearchHitWire[] }).hits;
+    expect(hits[0]!.id).toBe(seeded.john);
+    expect(hits.filter((h) => h.id === seeded.john)).toHaveLength(1);
+    expect(hits.some((h) => h.displayName === 'Lindqvist, Edda')).toBe(true);
+    // Lower-case input finds it too.
+    const lower = (await searchFor(seeded.john.toLowerCase())).json() as { hits: SearchHitWire[] };
+    expect(lower.hits[0]!.id).toBe(seeded.john);
+  });
+
+  it('an id that matches no record answers 200 with no hits, not 500', async () => {
+    const r = await searchFor('S-01ARZ3NDEKTSV4RRFFQ69G5FAV');
+    expect(r.statusCode).toBe(200);
+    expect((r.json() as { hits: SearchHitWire[] }).hits).toEqual([]);
+  });
+
+  it('hyphens, colons, dates and apostrophes answer 200', async () => {
+    for (const text of ['Weber-Lindqvist', 'letters in:Hamburg', '1890-05-12', "O'Brien", 'Reppot-Schmidt*']) {
+      const r = await searchFor(text);
+      expect(r.statusCode, text).toBe(200);
+    }
   });
 });

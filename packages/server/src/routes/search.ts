@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { findAttachmentParents, readEntity, search, searchAttachments } from '@ancestry-manager/core';
+import { findAttachmentParents, readEntity, search, searchAttachments, type SearchHit } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -80,13 +80,87 @@ export function parseSearchQuery(
     return { text: `"${escaped}"` };
   }
 
-  return { text: trimmed };
+  return { text: escapeFts5Query(trimmed) };
 }
 
+/** A word FTS5 takes as a plain term: letters, digits and underscores only. */
+const BARE_TERM = /^[\p{L}\p{N}_]+$/u;
+const FTS5_OPERATORS = new Set(['AND', 'OR', 'NOT']);
+
+/** `"…"` with internal quotes doubled: an FTS5 phrase that matches the text literally. */
+function fts5Phrase(text: string): string {
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Make free text safe for FTS5 while keeping its query syntax: quoted
+ * phrases, `AND`/`OR`/`NOT`, prefix `*`, grouping `()` and `NEAR(…)` pass
+ * through; any other word holding a character FTS5 reads as syntax (`-`,
+ * `:`, `.`, `/`, `'`, …) becomes a phrase. Without this an ID such as
+ * `S-01ARZ3NDEKTSV4RRFFQ69G5FAV`, a hyphenated name or a date failed with
+ * "no such column" (FTS5 reads `x-y` and `x:y` as column filters) and the
+ * search answered 500. Expects balanced quotes (parseSearchQuery handles an
+ * odd count first).
+ */
+export function escapeFts5Query(text: string): string {
+  const out: string[] = [];
+  for (const token of text.match(/"(?:[^"]|"")*"\*?|[^\s"]+/g) ?? []) {
+    if (token.startsWith('"')) {
+      out.push(token); // a quoted phrase (optionally a prefix phrase)
+      continue;
+    }
+    let rest = token;
+    let prefix = '';
+    if (rest.startsWith('NEAR(')) {
+      prefix = 'NEAR(';
+      rest = rest.slice(5);
+    }
+    const open = /^\(*/.exec(rest)![0];
+    rest = rest.slice(open.length);
+    const close = /\)*$/.exec(rest)![0];
+    rest = rest.slice(0, rest.length - close.length);
+    let star = '';
+    if (rest.endsWith('*')) {
+      star = '*';
+      rest = rest.replace(/\*+$/, '');
+    }
+    let core: string;
+    if (rest === '') core = '';
+    else if (FTS5_OPERATORS.has(rest) || BARE_TERM.test(rest)) core = rest;
+    else core = fts5Phrase(rest);
+    if (core === '') star = '';
+    out.push(`${prefix}${open}${core}${star}${close}`);
+  }
+  return out.join(' ');
+}
+
+/**
+ * A query FTS5 refused. Its messages: `fts5: syntax error near …`,
+ * `no such column: …` (a column filter on an unknown column) and
+ * `unknown special query: …`.
+ */
 function isFts5SyntaxError(err: unknown): boolean {
   if (err === null || typeof err !== 'object') return false;
   const message = (err as { message?: unknown }).message;
-  return typeof message === 'string' && message.startsWith('fts5: ');
+  return typeof message === 'string' && /^(fts5: |no such column: |unknown special query: )/.test(message);
+}
+
+/** `P-01ARZ3NDEKTSV4RRFFQ69G5FAV`: an entity id typed into search. */
+const ENTITY_ID_QUERY = /^[A-Za-z]{1,3}-[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
+
+/**
+ * The entity whose id is the whole query, as a search hit, or null. Ids are
+ * stored but not indexed for full-text search, so without this an id finds
+ * only the records that mention it, never the record itself.
+ */
+function exactIdHit(ctx: ServerContext, text: string): SearchHit | null {
+  if (!ENTITY_ID_QUERY.test(text)) return null;
+  const row = ctx.index.db
+    .prepare<[string], { id: string; type: SearchHit['type']; display_name: string | null }>(
+      'SELECT id, type, display_name FROM entities WHERE id = ?',
+    )
+    .get(text.toUpperCase());
+  return row ? { id: row.id, type: row.type, displayName: row.display_name, snippet: '', rank: Number.NEGATIVE_INFINITY } : null;
 }
 
 export async function executeSearch(
@@ -169,6 +243,13 @@ export async function executeSearch(
       );
     }
     throw err;
+  }
+
+  // An exact id comes first (and only once), ahead of the records citing it.
+  const idHit = exactIdHit(ctx, (input.text ?? '').trim());
+  if (idHit) {
+    const rest = (hits as SearchHit[]).filter((h) => h.id !== idHit.id);
+    hits = [{ ...idHit, rank: rest.length > 0 ? Math.min(...rest.map((h) => h.rank)) - 1 : 0 }, ...rest].slice(0, limit);
   }
 
   // Story 14.6 — enrich attachment hits with parents + Attachment metadata.
