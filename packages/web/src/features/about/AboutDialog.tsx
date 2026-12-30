@@ -56,6 +56,7 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
               <Row label="Built" value={formatStamp(server.build?.built_at)} />
               <Row label="Started" value={formatStamp(server.build?.started_at)} />
               <Row label="Mode" value={server.server_mode ? 'server (Docker)' : 'local'} />
+              <Row label="Branch" value={server.branch ?? 'unknown'} />
             </>
           ) : (
             <Row label="Status" value={health.isError ? 'not reachable' : 'loading…'} />

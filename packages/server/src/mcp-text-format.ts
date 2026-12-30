@@ -47,6 +47,9 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'To-dos: when you find something missing, inconsistent, duplicated or unsourced about a record, flag it with add_todo ' +
     '(check list_todos first to avoid duplicates) and close it with update_todo (status done + resolution) once fixed. ' +
     'To-dos are written directly, not staged.',
+  'Branches: the app works on one branch of the archive at a time, chosen by the researcher in Settings (main holds ' +
+    'the research; a branch such as dev keeps experiments apart and may be reset to main, discarding its changes). Your ' +
+    'writes land on that branch; /api/health reports it as branch.',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
     'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
     'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +

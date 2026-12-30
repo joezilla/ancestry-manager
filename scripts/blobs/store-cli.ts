@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -85,6 +85,9 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
  * (The check itself lives in core, shared with the web maintenance screen.)
  */
 export async function assertLevelWithUpstream(repo: string): Promise<void> {
+  // Story 31.2: another branch hides the records used only on main.
+  const offMain = await notOnMainReason(repo);
+  if (offMain) throw new UsageError(offMain);
   let status;
   try {
     status = await upstreamStatus(repo);

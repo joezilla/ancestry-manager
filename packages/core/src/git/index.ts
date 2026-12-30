@@ -18,3 +18,4 @@ export { upstreamStatus, upstreamName, aheadBehind, notLevelMessage, noUpstreamM
 export { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';
 export { syncWithRemote, SYNC_OPERATION, type IndexRefreshResult, refreshIndexForPaths, catchUpIndex, readIndexHead, writeIndexHead, clearIndexHead, classifyGitNetworkError, isGitWorkTree, type SyncOutcome, type SyncResult, type SyncOptions } from './sync.js';
 export { prepareDataRepo, testRemoteAccess, validateRemoteUrl, isEmptyFolder, PrepareRepoError, type PrepareRepoOptions, type PrepareProgress, type RemoteAccess } from './prepare.js';
+export { MAIN_BRANCH, BRANCH_OPERATION, BranchError, branchStatus, currentBranch, validBranchName, switchBranch, resetBranchToMain, catchUpLocalIndex, notOnMainReason, type BranchInfo, type BranchStatus } from './branches.js';

@@ -67,6 +67,25 @@ export ANCESTRY_STATE_DIR=/absolute/path/to/state   # set it wherever you start 
 
 The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.ancestry-manager-state.moved-<time>` and kept until you delete it. Nothing in local mode needs this: without the variable, everything stays where it was.
 
+## Working on a branch (try things without touching your research)
+
+*Settings → Working branch* picks which branch of the data repo the app reads and writes (Story 31.2). **main** holds your research. To try a new build or an AI import without risk, use another branch:
+
+1. Press **New branch from main** (e.g. `dev`). The app switches to it at once; a **branch badge** in the header and a banner on every page show it.
+2. Work as usual. Every change, your own or an agent's proposal, is committed to that branch; main stays as it was.
+3. Switch back to **main** from the same list any time: the app then shows main's records, and the branch keeps its changes for later.
+4. **Discard changes on this branch** resets the branch to match main. The old state is kept as a hidden git ref (`refs/discarded/<branch>/<time>`), so `git reset --hard <that ref>` can still bring it back.
+
+What is kept apart and what isn't:
+
+- **Apart:** every record, note, photo, album, collection and open proposal (all are files in the data repo).
+- **Shared:** files uploaded to the blob store (R2) stay there after a discard; the app's own state (users, tokens, MCP settings) and the search index, which is brought in line on every switch.
+- **Local only:** branches are never pushed to GitHub. The Docker server always works on main (its sync pushes main), so the option is hidden there.
+- **Blob clean-up** deletes only on main (on another branch, files used only on main would look unused).
+- Switching is refused while the data repo has uncommitted changes or an AI batch is still open; finish the batch first.
+
+If you check out another branch with `git` while the app is stopped, the app notices at start and brings its index in line.
+
 ## Sanity-check the install
 
 ```bash
