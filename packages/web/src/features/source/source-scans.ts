@@ -174,11 +174,13 @@ export function useSourceScans(source: SourceFrontmatter): {
 }
 
 /**
- * The document shown in the Source page's main viewer: with no scan image and
- * no external viewer page, the first PDF takes the place of "no image
- * attached" (and is not repeated in the attachment list).
+ * The document shown in the Source page's main viewer: with no scan image,
+ * the first PDF takes the place of "no image attached" (and is not repeated
+ * in the attachment list). A stored PDF wins over an external link: the link
+ * is often where the PDF was downloaded from (a wiki, an archive), and the
+ * local copy is the one to read and page through.
  */
-export function mainDocumentId(s: { scans: Scan[]; loading: boolean; externalPage?: string; documents: string[] }): string | null {
-  if (s.loading || s.scans.length > 0 || s.externalPage) return null;
+export function mainDocumentId(s: { scans: Scan[]; loading: boolean; documents: string[] }): string | null {
+  if (s.loading || s.scans.length > 0) return null;
   return s.documents[0] ?? null;
 }

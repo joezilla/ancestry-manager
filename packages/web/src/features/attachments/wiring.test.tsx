@@ -138,6 +138,78 @@ describe('Story 14.1 wiring smokes', () => {
     expect(screen.queryByText('(no image attached)')).toBeNull();
   });
 
+  it('a stored PDF wins over an external link (a .pdf on a wiki is not an image): main viewer + "Also on" link', async () => {
+    fetchSpy.mockImplementation((url: string) => {
+      if (url.includes('/api/get_entity?id=' + encodeURIComponent(SOURCE_ID))) {
+        return Promise.resolve(
+          jsonResponse({
+            frontmatter: {
+              id: SOURCE_ID,
+              type: 'source',
+              schema_version: 1,
+              title: 'Marriage cert',
+              visibility: 'private',
+              created: '2026-05-01T00:00:00.000Z',
+              updated: '2026-05-01T00:00:00.000Z',
+              created_by_kind: 'human',
+              created_by_agent: null,
+              attachments: [{ attachment_id: AT_ID, role: 'primary_scan' }],
+              external_image_url: 'https://wiki.example.org/images/letter-scan.pdf',
+            },
+            body: '',
+          }),
+        );
+      }
+      if (url.includes('/api/get_entity?id=' + encodeURIComponent(AT_ID))) {
+        return Promise.resolve(
+          jsonResponse({
+            frontmatter: {
+              id: AT_ID,
+              type: 'attachment',
+              schema_version: 1,
+              visibility: 'private',
+              created: '2026-05-01T00:00:00.000Z',
+              updated: '2026-05-01T00:00:00.000Z',
+              created_by_kind: 'human',
+              created_by_agent: null,
+              kind: 'doc',
+              mime: 'application/pdf',
+              local_path: 'attachments/doc/marriage.pdf',
+              sha256: 'a'.repeat(64),
+              size_bytes: 4096,
+              original_filename: 'marriage.pdf',
+            },
+            body: '',
+          }),
+        );
+      }
+      if (url.startsWith('/api/get_backlinks')) {
+        return Promise.resolve(jsonResponse({ backlinks: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    renderWith(
+      <Routes>
+        <Route path="/sources/:id" element={<SourceView />} />
+      </Routes>,
+      `/sources/${SOURCE_ID}`,
+    );
+
+    // PDFViewer renders inside an AttachmentSlot (kind=doc dispatch).
+    expect(await screen.findByTestId('pdf-viewer')).toBeInTheDocument();
+    // With no scan image, the PDF takes the main viewer (not "no image attached")
+    // and is not repeated in the side column.
+    expect(screen.getByTestId('source-main-document')).toContainElement(screen.getByTestId('pdf-viewer'));
+    expect(screen.getAllByTestId('pdf-viewer')).toHaveLength(1);
+    expect(screen.queryByText('(no image attached)')).toBeNull();
+    // Not the "the image is on …" panel; the link stays, small, under the PDF.
+    expect(screen.queryByTestId('source-external-image')).toBeNull();
+    const link = screen.getByTestId('source-external-link');
+    expect(link).toHaveTextContent('Also on wiki.example.org');
+    expect(link.getAttribute('href')).toBe('https://wiki.example.org/images/letter-scan.pdf');
+  });
+
   it('AC #9: SourceUploadModal renders <PDFViewer> client-side when user picks a PDF', async () => {
     fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse({})));
 

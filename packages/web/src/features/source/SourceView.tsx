@@ -400,6 +400,32 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
     if (scansLoading) {
       return <Skeleton variant="rectangular" height={360} sx={{ borderRadius: 'var(--radius-lg)' }} />;
     }
+    // A document without scan images (a letter as a PDF): page through it
+    // here. A stored copy wins over an external link, which then shows as a
+    // small "also on …" link under it.
+    if (mainDoc) {
+      const host = externalPage ? hostOf(externalPage) : null;
+      return (
+        <Box data-testid="source-main-document">
+          <AttachmentSlot attachment_id={mainDoc} {...(deepLink && deepLink.attachmentId === mainDoc ? { initialPage: deepLink.page } : {})} />
+          {externalPage ? (
+            <Button
+              data-testid="source-external-link"
+              size="small"
+              component="a"
+              href={externalPage}
+              target="_blank"
+              rel="noopener noreferrer"
+              endIcon={<Icon name="open_in_new" />}
+              sx={{ mt: 1 }}
+            >
+              Also on {host ?? 'an external site'}
+            </Button>
+          ) : null}
+          <DocumentTranscription attachmentId={mainDoc} />
+        </Box>
+      );
+    }
     // The image lives on an archive's own viewer (e.g. ArkivDigital): link to
     // it rather than trying to show a web page as an image.
     if (externalPage) {
@@ -437,15 +463,6 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
           >
             Open on {host ?? 'the external site'}
           </Button>
-        </Box>
-      );
-    }
-    // A document without scan images (a letter as a PDF): page through it here.
-    if (mainDoc) {
-      return (
-        <Box data-testid="source-main-document">
-          <AttachmentSlot attachment_id={mainDoc} {...(deepLink && deepLink.attachmentId === mainDoc ? { initialPage: deepLink.page } : {})} />
-          <DocumentTranscription attachmentId={mainDoc} />
         </Box>
       );
     }
