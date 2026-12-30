@@ -302,6 +302,21 @@ export async function apiGet<T>(
  * Lives in client.ts so the `no-direct-fetch` static-analysis gate
  * (`api/no-direct-fetch.test.ts`) allows it.
  */
+/**
+ * Story 32.7 — the content type a URL is served as (a HEAD request), or null
+ * when it can't be reached. Used to learn an unused stored file's type.
+ * Lives here for the no-direct-fetch gate.
+ */
+export async function apiHeadContentType(path: string): Promise<string | null> {
+  try {
+    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin' });
+    if (!res.ok) return null;
+    return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
   const requestId = opts?.request_id ?? newRequestId();
   const headers = mergeHeaders(

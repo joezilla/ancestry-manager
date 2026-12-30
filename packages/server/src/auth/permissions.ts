@@ -153,6 +153,8 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   // maintenance
   'GET /api/blobs/audit': 'maintenance',
   'GET /api/blobs/unreferenced': 'maintenance',
+  'GET /api/blobs/content/:sha256': 'maintenance',
+  'GET /api/blobs/verify/:sha256': 'maintenance',
   'GET /api/perf_stats': 'maintenance',
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
@@ -170,6 +172,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/server/sync': 'settings',
   'POST /api/server/sync': 'settings',
   'POST /api/server/sync/resume': 'settings',
+  // Story 32.8 — sync with GitHub from the app (local and server mode).
+  'GET /api/sync/status': 'settings',
+  'POST /api/sync': 'settings',
   'DELETE /api/settings/mcp/token': 'settings',
   'GET /api/settings/mcp': 'settings',
   'POST /api/settings/mcp/token': 'settings',

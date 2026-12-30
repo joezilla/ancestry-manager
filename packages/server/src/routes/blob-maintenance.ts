@@ -6,6 +6,11 @@
  *   GET  /api/blobs/audit                      -> auditBlobs (no verify: CLI only)
  *   GET  /api/blobs/unreferenced?grace_days=N  -> findUnreferencedBlobs
  *   POST /api/blobs/delete_unreferenced        { sha256s, confirmed: true } -> deleteUnreferencedBlobs
+ *   GET  /api/blobs/content/:sha256            -> one stored file's bytes (Story 32.7: view an unused file)
+ *   GET  /api/blobs/verify/:sha256             -> verifyStoredBlob (Story 32.7: check one file)
+ *
+ * Story 32.7 — the audit names the attachments it lists (`attachments`), and
+ * the unused-file list carries what history knows about each file (`last_known`).
  *
  * Guards (like the settings routes): the client must be this machine, the
  * Host header one of this machine's names (DNS rebinding), and the POST
@@ -25,15 +30,21 @@ import {
   UpstreamFetchError,
   aheadBehind,
   auditBlobs,
+  currentBranch,
   deleteUnreferencedBlobs,
   findUnreferencedBlobs,
+  kindForMime,
   noUpstreamMessage,
   notLevelMessage,
   notOnMainReason,
   upstreamName,
   upstreamStatus,
+  verifyStoredBlob,
   withRepoWriteLock,
 } from '@ancestry-manager/core';
+import { attachmentInfo, lastKnownInfo } from './blob-maintenance-names.js';
+import { detectMimeFromStream } from './upload-attachment-validate.js';
+import { RangeNotSatisfiableError, sendRanged, servedType } from '../attachments/serving-policy.js';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -96,7 +107,69 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
 
   app.get('/api/blobs/audit', async (request, reply) => {
     if (!guard(request, reply, false)) return;
-    return auditBlobs(actx());
+    const report = await auditBlobs(actx());
+    const ids = [
+      ...report.missing_blobs.map((m) => m.attachment_id),
+      ...report.size_mismatches.map((m) => m.attachment_id),
+      ...report.invalid_records.map((m) => m.attachment_id),
+      ...report.shared_blobs.flatMap((b) => b.attachment_ids),
+    ];
+    return { ...report, attachments: attachmentInfo(ctx.index, ids) };
+  });
+
+  const shaParam = (request: FastifyRequest, reply: FastifyReply): string | null => {
+    const sha = String((request.params as Record<string, unknown>)['sha256'] ?? '');
+    if (!SHA256.test(sha)) {
+      sendProblem(reply, validationProblem(request.requestId, 'blobs: the file is named by a lowercase sha256'));
+      return null;
+    }
+    return sha;
+  };
+
+  app.get('/api/blobs/verify/:sha256', async (request, reply) => {
+    if (!guard(request, reply, false)) return;
+    const sha = shaParam(request, reply);
+    if (!sha) return;
+    return verifyStoredBlob(ctx.blobStore!, sha);
+  });
+
+  // View one stored file (an unused one has no record, so no other route serves it).
+  // The type is sniffed from its first bytes; only the inline allow-list is shown inline.
+  app.get('/api/blobs/content/:sha256', async (request, reply) => {
+    if (!guard(request, reply, false)) return;
+    const sha = shaParam(request, reply);
+    if (!sha) return;
+    const store = ctx.blobStore!;
+    const stored = await store.stat(sha);
+    if (!stored) {
+      sendProblem(reply, problem({ type: ERROR_TYPES.not_found, title: 'Not stored', status: 404, detail: 'blobs/content: the store has no such file', requestId: request.requestId }));
+      return;
+    }
+    let mime: string | undefined;
+    const head = await store.get(sha, { start: 0, end: Math.min(stored.size, 4100) - 1 });
+    try {
+      const sniffed = await detectMimeFromStream(head);
+      mime = sniffed.detected?.mime;
+      sniffed.passthrough.destroy();
+    } finally {
+      head.destroy();
+    }
+    const type = servedType({ mime, kind: mime ? kindForMime(mime) : undefined });
+    return sendRanged(request, reply, {
+      size: stored.size,
+      etag: `"${sha}"`,
+      type,
+      cacheControl: 'private, no-store',
+      open: async (range) => {
+        try {
+          return await store.get(sha, range ?? undefined);
+        } catch (err) {
+          if (range && err instanceof RangeError) throw new RangeNotSatisfiableError(err.message);
+          throw err;
+        }
+      },
+      log: { route: 'blobs/content', size_bytes: stored.size },
+    });
   });
 
   app.get('/api/blobs/unreferenced', async (request, reply) => {
@@ -119,7 +192,22 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     } catch (err) {
       upstream = { name: null, remotes: true, problem: (err as Error).message };
     }
-    return { ...report, upstream };
+    // Story 32.7 — names, types and last use from the data repo's history.
+    let last_known: Awaited<ReturnType<typeof lastKnownInfo>> = {};
+    try {
+      last_known = await lastKnownInfo(ctx.dataRepoRoot, ctx.index, [...report.deletable, ...report.within_grace, ...report.age_unknown].map((b) => b.sha256));
+    } catch (err) {
+      request.log.warn({ request_id: request.requestId, err: (err as Error).message }, 'blobs/unreferenced: could not read the history for file names');
+    }
+    // Story 31.2/32.7 — off main, files used only on main look unused (and the delete is refused): say so up front.
+    let branch: string | null = null;
+    try {
+      const why = await notOnMainReason(ctx.dataRepoRoot);
+      if (why) branch = (await currentBranch(ctx.dataRepoRoot)) ?? 'another branch';
+    } catch {
+      // unknown: the delete re-checks
+    }
+    return { ...report, upstream, last_known, off_main_branch: branch };
   });
 
   app.post('/api/blobs/delete_unreferenced', async (request, reply) => {

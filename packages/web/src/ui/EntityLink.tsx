@@ -41,6 +41,12 @@ interface PrefixInfo {
   route: string | null;
 }
 
+/** Story 32.7 — the detail page of a record, or null when it has none (events, attachments). */
+export function entityHref(entityId: string): string | null {
+  const info = detectPrefix(entityId);
+  return info?.route ? `${info.route}/${entityId}` : null;
+}
+
 function detectPrefix(entityId: string): PrefixInfo | null {
   for (const prefix of PREFIX_ORDER) {
     if (entityId.startsWith(`${prefix}-`)) {

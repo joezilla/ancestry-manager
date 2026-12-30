@@ -313,6 +313,16 @@ function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
     const date = (fm as Record<string, unknown>)['date'];
     return typeof date === 'string' && date.trim() ? `Photo, ${date.trim()}` : 'Untitled photo';
   }
+  // Story 32.7 — an attachment is named by its original file name (else the
+  // file name of its git path), never left nameless.
+  if (type === 'attachment') {
+    const f = fm as Record<string, unknown>;
+    const orig = f['original_filename'];
+    if (typeof orig === 'string' && orig.trim()) return orig.trim();
+    const local = f['local_path'];
+    if (typeof local === 'string' && local.trim()) return local.trim().split('/').pop() ?? null;
+    return null;
+  }
   // Story 8.2 — Smart Groups carry `name` instead of `title`/`display_name`.
   // The fallthrough is gated on `type === 'smart_group'` (P8 review patch) so
   // a stray `name` field on a non-SG entity does NOT silently change its

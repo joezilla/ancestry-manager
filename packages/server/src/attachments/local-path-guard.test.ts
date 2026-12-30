@@ -32,6 +32,7 @@ const ALLOWED: Record<string, string> = {
   'server/src/photos/read.ts': 'display only: passes local_path to the web for git records',
   'server/src/routes/person-gallery.ts': 'display only: passes local_path to the web for git records',
   'server/src/routes/tree-neighborhood.ts': 'display only: portrait path for git records',
+  'core/src/index-db/upsert.ts': 'Story 32.7 display only: names a git attachment by the file name in local_path (no file access)',
 };
 
 const packagesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');

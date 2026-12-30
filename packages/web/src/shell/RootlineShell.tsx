@@ -40,6 +40,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logout, logoutAll } from '../api/auth';
 import { ApiError } from '../api/types';
 import { initials, useSession } from '../auth/session-store';
+import { useSyncCue } from './useSyncCue';
 import { canRole, type Capability } from '../auth/use-can';
 import { listStagedWrites } from '../api/entities';
 import { ErrorBoundary } from '../ui';
@@ -110,6 +111,8 @@ export function RootlineShell() {
   const sessionUser = useSession((s) => s.user);
   const account = mode === 'auth' ? sessionUser : null;
   const can = (cap?: Capability) => !cap || canRole(account?.role, mode, cap);
+  // Story 32.8 — local mode: a cue when GitHub has changes this copy hasn't got.
+  const behind = useSyncCue(mode !== 'auth' && can('settings'));
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const colorMode = useColorMode((s) => s.mode);
@@ -261,11 +264,11 @@ export function RootlineShell() {
           </span>
           <button
             type="button"
-            className="sh-user"
+            className={'sh-user' + (behind > 0 ? ' is-behind' : '')}
             aria-label={
-              account
+              (account
                 ? `Account: ${account.display_name}, ${account.role}`
-                : 'Account and more pages'
+                : 'Account and more pages') + (behind > 0 ? `; ${behind} new on GitHub` : '')
             }
             aria-haspopup="menu"
             aria-expanded={menuEl !== null}
@@ -356,6 +359,21 @@ export function RootlineShell() {
                   </MenuItem>
                 )),
               ])}
+            {behind > 0 ? (
+              <MenuItem
+                onClick={() => {
+                  setMenuEl(null);
+                  navigate('/settings#github-sync');
+                }}
+                data-testid="menu-github-behind"
+              >
+                <span className="material-symbols-rounded sh-menu-i" aria-hidden="true" style={{ color: 'var(--secondary-40)' }}>
+                  sync
+                </span>
+                Get latest from GitHub
+                <span className="sh-menu-count">{behind} new</span>
+              </MenuItem>
+            ) : null}
             <Divider />
             <MenuItem
               onClick={toggleColorMode}

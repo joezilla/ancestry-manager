@@ -42,6 +42,7 @@ export {
 // Story 26.4 — blob audit and garbage collection (absorbs 15-4 and 15-5).
 export {
   auditBlobs,
+  verifyStoredBlob,
   findUnreferencedBlobs,
   deleteUnreferencedBlobs,
   type AuditContext,
@@ -51,3 +52,5 @@ export {
   type DeleteUnreferencedResult,
 } from './audit.js';
 export { recordBlobUpload, recentBlobUploads, pruneBlobUploads } from './upload-ledger.js';
+// Story 32.7 — names and last use of unused stored files, from git history.
+export { describeBlobsFromHistory, type BlobLastKnown } from './blob-history.js';

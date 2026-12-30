@@ -272,37 +272,37 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
         'git-sync',
         async () => {
           const onBranch = (await git(repo, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim();
-          if (onBranch !== `refs/heads/${branch}`) return { ...base, outcome: 'blocked' as const, error: `the server copy is not on the ${branch} branch; check it out again, then resume` };
+          if (onBranch !== `refs/heads/${branch}`) return { ...base, outcome: 'blocked' as const, error: `this copy is not on the ${branch} branch; switch back to ${branch}, then sync again` };
           const head = await revParse(repo, 'HEAD');
-          if (!head) return { ...base, outcome: 'blocked' as const, error: 'the server copy has no commits yet' };
+          if (!head) return { ...base, outcome: 'blocked' as const, error: 'this copy has no commits yet' };
           // An earlier pull whose index refresh failed is finished first.
           if ((await readIndexHead(repo)) !== head) await catchUpIndex(opts.index, repo);
           const theirs = await revParse(repo, remoteRef);
           // 28.5 review: a rewritten remote history must never be merged back in (that would undo the rewrite).
           if (before && theirs && before !== theirs && !(await isAncestor(repo, before, theirs))) {
-            return { ...base, outcome: 'blocked' as const, error: "GitHub's history was rewritten; re-clone the server copy (see the runbook) instead of merging" };
+            return { ...base, outcome: 'blocked' as const, error: "GitHub's history was rewritten; re-clone this copy (see the runbook) instead of merging" };
           }
           let pulled = 0;
           let outcome: SyncOutcome = 'up-to-date';
           let { ahead, behind } = theirs ? await aheadBehind(repo, 'HEAD', remoteRef) : { ahead: Number.POSITIVE_INFINITY, behind: 0 };
           if (behind > 0 && !opts.pushOnly) {
-            if (!(await treeIsClean(repo))) return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'the server copy has uncommitted changes to tracked files; commit or discard them in the data folder, then resume' };
+            if (!(await treeIsClean(repo))) return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'this copy has uncommitted changes to tracked files; commit or discard them in the data folder, then sync again' };
             if (ahead === 0) {
               try {
                 await git(repo, ['merge', '--ff-only', '--quiet', remoteRef]);
               } catch {
-                return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not fast-forward (untracked files in the way?); tidy the data folder, then resume' };
+                return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not fast-forward (untracked files in the way?); tidy the data folder, then sync again' };
               }
               outcome = 'pulled';
             } else {
               try {
-                await git(repo, ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`, 'merge', '--no-ff', '--no-edit', '-m', 'Merge GitHub changes into the server copy\n\nAncestry-Sync: merge', remoteRef]);
+                await git(repo, ['-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`, 'merge', '--no-ff', '--no-edit', '-m', 'Merge GitHub changes into this copy\n\nAncestry-Sync: merge', remoteRef]);
               } catch (err) {
                 const conflicted = (await git(repo, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).trim() !== '' || /CONFLICT/.test(err instanceof Error ? err.message : '');
                 await git(repo, ['merge', '--abort']).catch(() => '');
                 return conflicted
-                  ? { ...base, ahead, behind, outcome: 'conflict' as const, error: 'GitHub has changes that conflict with this server copy; nothing was lost, pushing is paused' }
-                  : { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not merge (untracked files in the way?); tidy the data folder, then resume' };
+                  ? { ...base, ahead, behind, outcome: 'conflict' as const, error: 'GitHub has changes that conflict with this copy; nothing was lost, and nothing was pushed' }
+                  : { ...base, ahead, behind, outcome: 'blocked' as const, error: 'git could not merge (untracked files in the way?); tidy the data folder, then sync again' };
               }
               outcome = 'merged';
             }
