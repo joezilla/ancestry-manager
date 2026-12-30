@@ -1,6 +1,6 @@
 # Story 31.2: Working branch
 
-Status: review
+Status: done
 
 <!-- Owner request 2026-12-30; plan approved the same day. Branch feature/working-branch; nothing committed until the owner has tested locally. -->
 

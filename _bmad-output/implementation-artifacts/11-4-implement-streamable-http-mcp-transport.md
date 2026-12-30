@@ -1,6 +1,6 @@
 # Story 11.4: Implement Streamable HTTP MCP Transport
 
-Status: review
+Status: done
 
 ## Story
 

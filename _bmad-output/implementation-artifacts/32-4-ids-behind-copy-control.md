@@ -1,6 +1,6 @@
 # Story 32.4: IDs behind a copy control, names first
 
-Status: review
+Status: done
 
 <!-- Rootline 2.0, Epic 32. Branch v2. Rules: docs/ui/ui-rules.md §3; UX spec §11.8. Mockup: IdControl and ReviewQueue artboards (approved 2026-12-30). -->
 

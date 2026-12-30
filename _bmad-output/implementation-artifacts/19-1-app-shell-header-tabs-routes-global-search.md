@@ -1,6 +1,6 @@
 # Story 19.1: App Shell — Header, Section Tabs, Routes, Global Search
 
-Status: review
+Status: done
 
 ## Story
 

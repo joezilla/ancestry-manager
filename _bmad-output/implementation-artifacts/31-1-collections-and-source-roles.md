@@ -1,6 +1,6 @@
 # Story 31.1: Collections and person roles on sources
 
-Status: review
+Status: done
 
 <!-- Owner request 2026-12-29; design approved the same day with the recommended answers (document_date field, Documents tab, unique sibling titles). Branch feature/collections; nothing committed until the owner has tested locally. -->
 

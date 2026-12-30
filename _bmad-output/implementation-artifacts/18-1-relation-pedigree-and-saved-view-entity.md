@@ -1,6 +1,6 @@
 # Story 18.1: Relation Pedigree and the `saved_view` Entity
 
-Status: review
+Status: done
 
 ## Story
 

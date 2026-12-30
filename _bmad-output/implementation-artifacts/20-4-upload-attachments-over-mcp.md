@@ -1,6 +1,6 @@
 # Story 20.4: Upload Attachments over MCP
 
-Status: review
+Status: done
 
 ## Story
 

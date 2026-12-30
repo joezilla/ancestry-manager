@@ -1,8 +1,8 @@
 # Story 32.6: Phone checks, close-out, release 2.0.0
 
-Status: review
+Status: done
 
-<!-- Rootline 2.0, Epic 32. Branch v2. Release steps (merge, tag v2.0.0) wait for the owner's test. -->
+<!-- Rootline 2.0, Epic 32. Released 2026-12-30: PR #3 merged into dev (3e7ef74), main fast-forwarded, tag v2.0.0. -->
 
 ## Story
 
@@ -35,7 +35,7 @@ so that phones and the rules stay working without anyone remembering to check.
 - [x] T4. Guidelines review and fixes.
 - [x] T5. Version 2.0.0 and `CHANGELOG.md`.
 - [x] T6. Owner test-round fixes (2026-12-30): the person header at 600–1199px, the document transcription on the source page, the age font, tag matches removed (owner decision), collections column and heading styled like albums, Sources sub-navigation order Collections · Sources · Artifacts, collection filters wrapping.
-- [ ] T7. Owner tests, then commit, merge, tag, push, CI.
+- [x] T7. Owner tested; PR #3 (CI green) merged into dev; main fast-forwarded; tagged v2.0.0.
 
 ## Dev Agent Record
 
@@ -104,4 +104,5 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ## Change Log
 
+- 2026-12-30: Released as 2.0.0 (PR #3, tag v2.0.0); status done.
 - 2026-12-30: Story created and implemented; owner test-round fixes added; status review (release steps wait for the owner's test).

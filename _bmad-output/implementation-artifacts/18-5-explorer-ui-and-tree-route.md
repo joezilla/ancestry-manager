@@ -1,6 +1,6 @@
 # Story 18.5: Explorer UI and `/tree` Route
 
-Status: review
+Status: done
 
 ## Story
 

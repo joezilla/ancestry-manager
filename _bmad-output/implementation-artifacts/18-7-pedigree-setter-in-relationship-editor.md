@@ -1,6 +1,6 @@
 # Story 18.7: Pedigree Setter in the Relationship Editor
 
-Status: review
+Status: done
 
 ## Story
 

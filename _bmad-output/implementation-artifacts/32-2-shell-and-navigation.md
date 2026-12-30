@@ -1,6 +1,6 @@
 # Story 32.2: Shell and navigation
 
-Status: review
+Status: done
 
 <!-- Rootline 2.0, Epic 32. Branch v2. Mockups approved 2026-12-30: https://claude.ai/artifact/DsbTi4srUoXzCEg7xgxrbZ (Main, PhoneShell, PhoneDrawer). Rules: docs/ui/ui-rules.md §1, §4. -->
 

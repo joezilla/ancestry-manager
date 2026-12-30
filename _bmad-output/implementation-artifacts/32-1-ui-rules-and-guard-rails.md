@@ -1,6 +1,6 @@
 # Story 32.1: UI rules and guard rails
 
-Status: review
+Status: done
 
 <!-- Rootline 2.0, Epic 32. Branch v2 (from feature/working-branch at 83c5038). Owner rule: nothing pushed until the owner has tested locally. -->
 

@@ -1,6 +1,6 @@
 # Story 32.5: Phones, page by page
 
-Status: review
+Status: done
 
 <!-- Rootline 2.0, Epic 32. Branch v2. Rules: docs/ui/ui-rules.md §4; UX spec §12.1. Mockups: PhoneShell, ReviewPhone, TreePhone (approved 2026-12-30). -->
 

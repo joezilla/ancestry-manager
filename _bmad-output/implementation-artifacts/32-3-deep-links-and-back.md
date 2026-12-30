@@ -1,6 +1,6 @@
 # Story 32.3: Deep links and Back
 
-Status: review
+Status: done
 
 <!-- Rootline 2.0, Epic 32. Branch v2. Rules: docs/ui/ui-rules.md §2 (URL state); UX spec §11.9. -->
 
