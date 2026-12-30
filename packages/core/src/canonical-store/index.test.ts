@@ -58,9 +58,9 @@ describe('canonical-store paths', () => {
     expect(entityTypeFromPath('/somewhere/random.md')).toBeNull();
   });
 
-  it('ENTITY_DIRECTORIES covers all 11 entity types (22.1 todo, 24.1 album and photo)', () => {
+  it('ENTITY_DIRECTORIES covers all 12 entity types (22.1 todo, 24.1 album and photo, collection)', () => {
     expect(Object.keys(ENTITY_DIRECTORIES).sort()).toEqual(
-      ['artifact', 'attachment', 'event', 'person', 'place', 'saved_view', 'smart_group', 'source', 'todo', 'album', 'photo'].sort(),
+      ['artifact', 'attachment', 'event', 'person', 'place', 'saved_view', 'smart_group', 'source', 'todo', 'album', 'photo', 'collection'].sort(),
     );
   });
 });

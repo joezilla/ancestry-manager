@@ -26,6 +26,8 @@ export type TodoId = Brand<string, 'TodoId'>;
 export type AlbumId = Brand<string, 'AlbumId'>;
 /** Story 24.1: a photo — front, optional back, people, events, notes (`PH-<ULID>`). */
 export type PhotoId = Brand<string, 'PhotoId'>;
+/** A titled, nestable set of sources, e.g. a family's letters (`CL-<ULID>`). */
+export type CollectionId = Brand<string, 'CollectionId'>;
 
 /** ID of an embedded sub-entity (Evidence, Conclusion, Region, Note, custody-chain Relation, AcquisitionRecord). */
 export type EvidenceId = Brand<string, 'EvidenceId'>;
@@ -51,7 +53,8 @@ export type EntityType =
   | 'saved_view'
   | 'todo'
   | 'album'
-  | 'photo';
+  | 'photo'
+  | 'collection';
 
 /** Discriminated union of top-level entity IDs. */
 export type EntityId =
@@ -65,4 +68,5 @@ export type EntityId =
   | SavedViewId
   | TodoId
   | AlbumId
-  | PhotoId;
+  | PhotoId
+  | CollectionId;

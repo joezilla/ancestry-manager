@@ -17,6 +17,8 @@ export interface OutboxStatus {
 export interface HealthResponse {
   ok: true;
   version: string;
+  /** The server's build (absent on older servers). */
+  build?: { revision: string | null; built_at: string | null; started_at: string };
   /** Story 28.3 — starting | setup-required | ready (absent on older servers = ready). */
   status?: 'starting' | 'setup-required' | 'ready';
   /** Story 28.3 — true in server mode (the Docker container). */

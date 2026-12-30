@@ -18,7 +18,9 @@ import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, ListSubheader, Menu, MenuItem, Snackbar } from '@mui/material';
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, ListSubheader, Menu, MenuItem, Snackbar, Switch } from '@mui/material';
+import { AboutDialog } from '../features/about/AboutDialog';
+import { useColorMode } from '../theme/color-mode';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logout, logoutAll } from '../api/auth';
 import { ApiError } from '../api/types';
@@ -97,6 +99,9 @@ export function RootlineShell() {
   const account = mode === 'auth' ? sessionUser : null;
   const can = (cap?: Capability) => !cap || canRole(account?.role, mode, cap);
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const colorMode = useColorMode((s) => s.mode);
+  const toggleColorMode = useColorMode((s) => s.toggle);
   const qc = useQueryClient();
   const doLogout = async (all: boolean) => {
     // Review patch 1: if the server didn't end the session(s), say so and stay
@@ -278,7 +283,27 @@ export function RootlineShell() {
                 </MenuItem>
               )),
             ])}
+            <Divider />
+            <MenuItem onClick={toggleColorMode} role="menuitemcheckbox" aria-checked={colorMode === 'dark'}>
+              <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+                dark_mode
+              </span>
+              Dark mode
+              <Switch size="small" checked={colorMode === 'dark'} tabIndex={-1} sx={{ ml: 'auto' }} slotProps={{ input: { 'aria-hidden': true } }} />
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setMenuEl(null);
+                setAboutOpen(true);
+              }}
+            >
+              <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+                info
+              </span>
+              About Rootline
+            </MenuItem>
           </Menu>
+          <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
           <Dialog open={confirmLogoutAll} onClose={() => setConfirmLogoutAll(false)} aria-labelledby="logout-all-title">
             <DialogTitle id="logout-all-title">Log out everywhere?</DialogTitle>
             <DialogContent>

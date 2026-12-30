@@ -67,6 +67,7 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   todo: 'todo.schema.json',
   album: 'album.schema.json',
   photo: 'photo.schema.json',
+  collection: 'collection.schema.json',
 };
 
 /**

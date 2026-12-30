@@ -1,6 +1,7 @@
 import type { IndexDatabase } from './database.js';
 import type { EntityFile, FrontmatterBase, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
+import { clearCollectionRows, upsertCollectionRows, upsertSourceCollectionRows } from './collections.js';
 
 /**
  * Upsert an entity into the derived index. Called as part of the same
@@ -35,6 +36,9 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     // Story 24.1 — album tree/items and photo people/events tables.
     if (type === 'album') upsertAlbumRows(idx, fm);
     if (type === 'photo') upsertPhotoRows(idx, fm);
+    // Collections: collection membership; a source's people by role and its document date.
+    if (type === 'collection') upsertCollectionRows(idx, fm);
+    if (type === 'source') upsertSourceCollectionRows(idx, fm);
     // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
     replaceAttachmentRefs(idx, fm.id, fm);
   });
@@ -296,6 +300,7 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
     idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM todos WHERE id = ?').run(entityId);
     clearPhotoAlbumRows(idx, entityId);
+    clearCollectionRows(idx, entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }

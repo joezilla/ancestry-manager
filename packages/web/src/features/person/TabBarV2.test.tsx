@@ -24,13 +24,14 @@ function renderWith(props: Parameters<typeof TabBarV2>[0]) {
 }
 
 describe('TabBarV2', () => {
-  it('renders all 10 tabs in the documented order (21.6 Gallery, 22.1 To-dos)', () => {
+  it('renders all 11 tabs in the documented order (21.6 Gallery, 22.1 To-dos, Documents)', () => {
     renderWith({ active: 'overview', onChange: () => {}, counts: COUNTS });
     const expectedLabels = [
       'Overview',
       'Facts',
       'Family',
       'Evidence',
+      'Documents',
       'Gallery',
       'Heirlooms',
       'Notes',

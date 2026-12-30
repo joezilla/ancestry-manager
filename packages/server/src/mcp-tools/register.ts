@@ -1,5 +1,6 @@
 import { readTranslation } from '../operations/attachment-transcription.js';
 import { PHOTO_READ_TOOL_DEFS, PHOTO_READ_TOOL_NAMES, executePhotoReadTool } from '../photos/mcp.js';
+import { COLLECTION_READ_TOOL_DEFS, COLLECTION_READ_TOOL_NAMES, executeCollectionReadTool } from '../collections/mcp.js';
 import { QUALITY_TOOL_DEF, executeQualityTool } from '../quality/mcp.js';
 import { BLOB_TOOL_DEFS, executeBlobTool } from '../attachments/blob-mcp.js';
 import {
@@ -346,6 +347,7 @@ export function registerAllTools(
       QUALITY_TOOL_DEF,
       ...BLOB_TOOL_DEFS,
       ...PHOTO_READ_TOOL_DEFS,
+      ...COLLECTION_READ_TOOL_DEFS,
       {
         name: 'get_attachment_translation',
         description:
@@ -530,6 +532,8 @@ async function dispatchTool(
   if (name === 'audit_blobs' || name === 'find_unreferenced_attachments') return executeBlobTool(ctx, requestId, name, args);
   // Epic 24 — albums and photos (read-only; writes are registry operations).
   if (PHOTO_READ_TOOL_NAMES.has(name)) return executePhotoReadTool(ctx, name, requestId, args);
+  // Collections and people on sources (read-only; writes are registry operations).
+  if (COLLECTION_READ_TOOL_NAMES.has(name)) return executeCollectionReadTool(ctx, name, requestId, args);
   if (name === 'get_attachment_translation') {
     const t = await readTranslation(ctx, String(args.attachment_id ?? ''), String(args.language ?? ''));
     return t ?? validationProblem(requestId, `get_attachment_translation: no ${String(args.language)} translation of ${String(args.attachment_id)}`);

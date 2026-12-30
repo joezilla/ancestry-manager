@@ -32,6 +32,9 @@ export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent)
         break;
       case 'source':
         invalidateSourceQueries(qc, e.id);
+        inv(['collections']); // a document date or title shows in collections
+        inv(['source-people', e.id]);
+        inv(['person-documents']);
         inv(['source', 'detail', e.id]);
         inv(['person-gallery']); // "From sources" sections (Story 21.6)
         break;
@@ -54,6 +57,10 @@ export function invalidateForChange(qc: InvalidatingClient, event: ChangedEvent)
         break;
       case 'album':
         inv(['albums']);
+        break;
+      case 'collection':
+        inv(['collections']);
+        inv(['source-people']);
         break;
       case 'photo':
         inv(['photos']);

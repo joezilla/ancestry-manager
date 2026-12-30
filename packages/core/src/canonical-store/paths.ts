@@ -29,6 +29,8 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   /** Story 24.1: photo albums and photos. */
   album: 'albums',
   photo: 'photos',
+  /** Collections of sources. */
+  collection: 'collections',
 };
 
 const TYPE_BY_DIR = new Map(Object.entries(ENTITY_DIRECTORIES).map(([type, dir]) => [dir, type as EntityType]));

@@ -34,6 +34,14 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'names with people_add (person_id, or a label if unsure) and the date or place it gives. Link what a photo shows with ' +
     'events (a person\'s fact P-…#CO-…, see event_options in get_photo). New photos: upload_attachment + ' +
     'create_attachment, then create_photo with album_ids.',
+  'Collections: a collection (list_collections, get_collection) is a titled set of sources, e.g. a family\'s letters; ' +
+    'collections nest. get_collection lists the sources by document date and filters by person, role and year. ' +
+    'create_collection, update_collection and update_collection_items (add or remove sources and sub-collections) never ' +
+    'change a source itself. Record a document\'s date with update_source_metadata document_date (a DateValue), and ' +
+    'who wrote it, received it or is mentioned in it with update_source_people (roles writer, recipient, mentioned; ' +
+    'read with get_source_people); these roles are separate from evidence. All of them are safe to re-run: a call ' +
+    'that changes nothing answers unchanged, a duplicate create answers exists, and a repeat of a pending proposal ' +
+    'answers already_proposed.',
   'Quality: get_tree_quality shows how solid the tree is and what to fix first (your line weighted most); ' +
     'pass person_id for one person\'s checklist.',
   'To-dos: when you find something missing, inconsistent, duplicated or unsourced about a record, flag it with add_todo ' +

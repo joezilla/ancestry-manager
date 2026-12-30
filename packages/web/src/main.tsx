@@ -4,18 +4,21 @@
 // Resolved through the `@rootline/css` Vite alias to the canonical
 // `design/colors_and_type.css` file. Mirror alias in vitest.config.ts.
 import '@rootline/css';
+// Dark mode: the palette mirrored under html.dark (after the tokens, so it wins).
+import './theme/dark.css';
 
 // Story 14.1 — bootstrap the pdfjs-dist worker before any <PDFViewer> mounts.
 // Side-effect-only import; see features/attachments/pdf-worker.ts.
 import './features/attachments/pdf-worker';
 
-import { StrictMode } from 'react';
+import { StrictMode, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
-import { rootlineTheme } from './theme/rootlineTheme';
+import { buildRootlineTheme } from './theme/rootlineTheme';
+import { useColorMode, watchSystemColorScheme } from './theme/color-mode';
 import { queryClient } from './api';
 import { installAuthHooks, useSession } from './auth/session-store';
 
@@ -23,6 +26,14 @@ import { installAuthHooks, useSession } from './auth/session-store';
 // mode: nothing changes). Doesn't block the first render.
 installAuthHooks();
 void useSession.getState().load();
+watchSystemColorScheme();
+
+/** The MUI theme follows the colour mode (light, dark or the system's). */
+function ThemedApp({ children }: { children: React.ReactNode }) {
+  const mode = useColorMode((s) => s.mode);
+  const theme = useMemo(() => buildRootlineTheme(mode), [mode]);
+  return <ThemeProvider theme={theme}>{children}</ThemeProvider>;
+}
 
 const root = document.getElementById('root');
 if (!root) {
@@ -31,7 +42,7 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider theme={rootlineTheme}>
+    <ThemedApp>
       <CssBaseline />
       <QueryClientProvider client={queryClient}>
         {/* Story 21.3 — live updates from the server (MCP / API writes). */}
@@ -39,6 +50,6 @@ createRoot(root).render(
           <App />
         </LiveUpdatesProvider>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemedApp>
   </StrictMode>,
 );

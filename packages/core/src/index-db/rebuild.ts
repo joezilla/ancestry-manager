@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import type { EntityType } from '../types/id.js';
 import type { IndexDatabase } from './database.js';
 import { deleteEntity, upsertEntity } from './upsert.js';
+import { clearAllCollectionTables, markCollectionBackfillDone } from './collections.js';
 
 /**
  * Walk the canonical store and rebuild the index from scratch.
@@ -40,7 +41,10 @@ export async function rebuildIndex(
     idx.db.exec('DELETE FROM entity_attachment_refs');
     idx.db.exec('DELETE FROM todos');
     idx.db.exec('DELETE FROM album_items; DELETE FROM album_tree; DELETE FROM photos; DELETE FROM photo_people; DELETE FROM photo_events');
+    clearAllCollectionTables(idx);
     idx.db.exec('DELETE FROM entities');
+    // The rebuild fills the collection tables itself: the one-time backfill is not needed.
+    markCollectionBackfillDone(idx);
   });
 
   let indexed = 0;

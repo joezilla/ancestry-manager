@@ -95,6 +95,10 @@ export function registerWriteRoute(
           return;
         }
       }
+      if (op.existing) {
+        const found = await op.existing(parsed, ectx, { direct: true });
+        if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
+      }
       const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: actingHumanProvenance() };
       const result = await withTransaction(
         {

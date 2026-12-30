@@ -29,6 +29,7 @@ const EDITABLE_FIELDS = [
   'source_type',
   'author',
   'date_published',
+  'document_date',
   'repository',
   'tags',
   'external_image_url',
@@ -254,6 +255,20 @@ function validatePatch(
     }
     out.date_published = v;
   }
+  if ('document_date' in patch) {
+    // When the document itself was written (a letter's date); null clears it.
+    const v = patch.document_date;
+    if (v === null) {
+      out.document_date = null;
+    } else {
+      if (!isPlainObject(v)) {
+        return validationProblem(requestId, 'update_source_metadata: document_date must be an object (DateValue) or null');
+      }
+      const dvErr = validateDateValue(v, 'document_date');
+      if (dvErr) return validationProblem(requestId, `update_source_metadata: ${dvErr}`);
+      out.document_date = v;
+    }
+  }
   if (Object.keys(out).length === 0) {
     return validationProblem(
       requestId,
@@ -269,7 +284,7 @@ export const updateSourceMetadataOperation: OperationDefinition<
 > = {
   name: 'update_source_metadata',
   description:
-    'Update a Source\'s editable metadata fields (title, author, date_published, repository, tags, visibility, source_type, external_image_url, retained_without_transcription). Per FR60 the write is staged.',
+    'Update a Source\'s editable metadata fields (title, author, date_published, document_date, repository, tags, visibility, source_type, external_image_url, retained_without_transcription). document_date is when the document itself was written (a letter\'s date; collections sort by it), a DateValue such as {precision: "exact", value: "1923-04-12", surety: "high"}; null clears it. Per FR60 the write is staged.',
   argsSchema,
   parseArgs(input, requestId): UpdateSourceMetadataArgs | ProblemDetails {
     if (!isPlainObject(input)) {
@@ -312,6 +327,9 @@ export const updateSourceMetadataOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const source = await readEntity(ctx.dataRepoRoot, 'source', payload.source_id);
+    const merged: Record<string, unknown> = { ...source.frontmatter, ...(payload.frontmatter as Record<string, unknown>) };
+    // document_date: null clears it.
+    if (merged.document_date === null) delete merged.document_date;
     // Merge semantics (Story 3.4):
     //   - scalar fields and the DateValue object: REPLACE
     //   - tags array: REPLACE (form is authoritative — Open Question 3 of
@@ -320,8 +338,7 @@ export const updateSourceMetadataOperation: OperationDefinition<
     // an explicit deletion that union-merge would silently undo.
     tx.writeEntity('source', {
       frontmatter: {
-        ...source.frontmatter,
-        ...(payload.frontmatter as Record<string, unknown>),
+        ...(merged as typeof source.frontmatter),
         updated: ctx.now(),
         updated_by: actingHumanProvenance(),
       },

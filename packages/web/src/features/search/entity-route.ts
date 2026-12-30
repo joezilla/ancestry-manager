@@ -19,6 +19,7 @@ export function routeForEntity(id: string): string | null {
   if (id.startsWith('SG-')) return `/smart-groups/${id}`;
   if (id.startsWith('AR-')) return `/artifacts/${id}`;
   if (id.startsWith('AL-')) return `/albums/${id}`;
+  if (id.startsWith('CL-')) return `/collections/${id}`;
   if (id.startsWith('PH-')) return `/photos/${id}`;
   if (id.startsWith('P-')) return `/people/${id}`;
   if (id.startsWith('S-')) return `/sources/${id}`;

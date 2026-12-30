@@ -19,6 +19,11 @@ COPY packages/web/package.json packages/web/
 COPY scripts/package.json scripts/
 RUN pnpm install --frozen-lockfile
 COPY . .
+# Build info stamped into the web bundle and dist/build-info.json (tools/build-info.mjs):
+# no .git in the build context, so CI passes these in.
+ARG APP_VERSION=local
+ARG APP_REVISION=
+ARG APP_BUILD_TIME=
 RUN pnpm -r build
 # Drop dev dependencies (tsx stays: it is a runtime dependency of scripts, for CLIs in the container).
 RUN pnpm install --frozen-lockfile --prod \

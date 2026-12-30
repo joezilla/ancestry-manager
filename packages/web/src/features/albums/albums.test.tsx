@@ -41,6 +41,8 @@ vi.mock('../../api/photos', async (orig) => ({
   updatePhoto: vi.fn(() => Promise.resolve({ data: { status: 'applied', face_ids: ['FACE-1'] }, request_id: 'x' })),
   uploadPhoto: vi.fn(() => Promise.resolve('PH-UP')),
   uploadBack: vi.fn(() => Promise.resolve()),
+  deleteAlbum: vi.fn(() => Promise.resolve({ data: { deleted: 'AL-WED' }, request_id: 'x' })),
+  deletePhoto: vi.fn(() => Promise.resolve({ data: { deleted: 'PH-1' }, request_id: 'x' })),
 }));
 
 import * as api from '../../api/photos';
@@ -220,5 +222,33 @@ describe('PhotoViewerPage', () => {
     expect(proposals).toHaveTextContent('Back: “Hochzeit Otto u. Anna” (Wedding)');
     fireEvent.click(within(proposals).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(entities.approveStagedWrite).toHaveBeenCalledWith({ staged_request_id: 'R-1', human_reasoning: 'Accepted on the photo page' }));
+  });
+});
+
+describe('deleting photos and albums', () => {
+  it('deletes the selected photos after asking', async () => {
+    renderAt('/albums/AL-WED');
+    const grid = await screen.findByTestId('photo-grid');
+    fireEvent.click(within(grid).getAllByRole('checkbox')[0]!);
+    fireEvent.click(screen.getByTestId('photos-delete'));
+    expect(screen.getByText('Delete this photo?')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-delete'));
+    await waitFor(() => expect(api.deletePhoto).toHaveBeenCalledWith('PH-1'));
+  });
+
+  it('deletes an album, keeping its photos unless asked to delete them', async () => {
+    renderAt('/albums/AL-WED');
+    fireEvent.click(await screen.findByTestId('album-delete'));
+    expect(screen.getByText(/Its photos move to “Grandma Walsh’s albums”|Its photos move to/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-delete'));
+    await waitFor(() => expect(api.deleteAlbum).toHaveBeenCalledWith('AL-WED', 'keep'));
+  });
+
+  it('with the box ticked, the photos in no other album go too', async () => {
+    renderAt('/albums/AL-WED');
+    fireEvent.click(await screen.findByTestId('album-delete'));
+    fireEvent.click(screen.getByLabelText('Also delete the photos that are in no other album'));
+    fireEvent.click(screen.getByTestId('confirm-delete'));
+    await waitFor(() => expect(api.deleteAlbum).toHaveBeenCalledWith('AL-WED', 'delete'));
   });
 });

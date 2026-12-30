@@ -131,6 +131,11 @@ describe('Story 14.1 wiring smokes', () => {
 
     // PDFViewer renders inside an AttachmentSlot (kind=doc dispatch).
     expect(await screen.findByTestId('pdf-viewer')).toBeInTheDocument();
+    // With no scan image, the PDF takes the main viewer (not "no image attached")
+    // and is not repeated in the side column.
+    expect(screen.getByTestId('source-main-document')).toContainElement(screen.getByTestId('pdf-viewer'));
+    expect(screen.getAllByTestId('pdf-viewer')).toHaveLength(1);
+    expect(screen.queryByText('(no image attached)')).toBeNull();
   });
 
   it('AC #9: SourceUploadModal renders <PDFViewer> client-side when user picks a PDF', async () => {

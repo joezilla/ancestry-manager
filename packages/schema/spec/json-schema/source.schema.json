@@ -25,6 +25,24 @@
         "date_published": {
           "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json"
         },
+        "document_date": {
+          "$ref": "https://ancestry-manager.dev/schemas/v1/date-value.json",
+          "description": "When the document itself was written or issued (a letter's date), as opposed to date_published. Collections sort their sources by it."
+        },
+        "people": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "People and their role in this document: who wrote it, who received it, who is mentioned. Separate from evidence[] (claims observed in the document). Each person and role pair appears once; one person may hold several roles. No default on purpose: sources without people keep no `people` key, so existing files are not rewritten.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "person_id": { "type": "string", "pattern": "^P-[0-9A-HJKMNP-TV-Z]{26}$" },
+              "role": { "type": "string", "enum": ["writer", "recipient", "mentioned"] }
+            },
+            "required": ["person_id", "role"],
+            "additionalProperties": false
+          }
+        },
         "repository": {
           "type": "string",
           "description": "Where this Source physically or digitally lives. May be a Place ID, an institution name, or a URL."

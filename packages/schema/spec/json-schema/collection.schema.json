@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ancestry-manager.dev/schemas/v1/collection.json",
+  "title": "Collection",
+  "description": "A titled set of sources, e.g. a family's letters. Collections nest (parent_id). Membership lives only here: adding or removing a source never touches the source itself. A source may be in several collections. Pages list the sources by document date (Source.document_date, else date_published). The markdown body is the collection's description.",
+  "allOf": [
+    { "$ref": "https://ancestry-manager.dev/schemas/v1/frontmatter-base.json" },
+    {
+      "type": "object",
+      "properties": {
+        "type": { "const": "collection" },
+        "id": { "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parent_id": { "type": "string", "pattern": "^CL-[0-9A-HJKMNP-TV-Z]{26}$", "description": "The collection this one sits in; absent for a top-level collection." },
+        "sources": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 20000,
+          "items": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{26}$" },
+          "default": [],
+          "description": "The sources in this collection (a set; display order comes from each source's document date)."
+        }
+      },
+      "required": ["title"]
+    }
+  ]
+}

@@ -198,7 +198,9 @@ describe('RootlineShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));
     for (const h of ['Browse', 'Work', 'Data', 'App']) expect(screen.getByText(h)).toBeDefined();
     const items = screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/^[a-z_0-9]+/, ''));
-    expect(items).toEqual(['People', 'Sources', 'Artifacts', 'Saved searches', 'Categories', 'Search', 'Inbox', 'Review queue', 'To-dos', 'Export GEDCOM', 'Storage maintenance', 'Settings']);
+    expect(items).toEqual(['People', 'Sources', 'Artifacts', 'Saved searches', 'Categories', 'Search', 'Inbox', 'Review queue', 'To-dos', 'Export GEDCOM', 'Storage maintenance', 'Settings', 'About Rootline']);
+    // dark mode is a checkbox item, not a page
+    expect(screen.getByRole('menuitemcheckbox', { name: /Dark mode/ }).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('menuitem', { name: /Saved searches/ }));
     expect(router.state.location.pathname).toBe('/smart-groups');
   });

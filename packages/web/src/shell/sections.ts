@@ -25,7 +25,7 @@ export const SECTIONS: readonly Section[] = [
 
 const PREFIXES: Array<[RegExp, SectionId]> = [
   [/^\/(tree|people)(\/|$)/, 'tree'],
-  [/^\/(sources|artifacts)(\/|$)/, 'sources'],
+  [/^\/(sources|artifacts|collections)(\/|$)/, 'sources'],
   [/^\/(albums|photos)(\/|$)/, 'albums'],
   [/^\/places(\/|$)/, 'places'],
   [/^\/quality(\/|$)/, 'quality'],
@@ -71,6 +71,7 @@ export const SUBNAV: Partial<Record<SectionId, SubPage[]>> = {
   ],
   sources: [
     { label: 'Sources', to: '/sources', match: /^\/sources(\/|$)/ },
+    { label: 'Collections', to: '/collections', match: /^\/collections(\/|$)/ },
     { label: 'Artifacts', to: '/artifacts', match: /^\/artifacts(\/|$)/ },
   ],
 };

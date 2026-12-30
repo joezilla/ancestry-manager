@@ -20,6 +20,7 @@ import {
   blobStoreAppLayer,
   stateDir,
   serverLockPath,
+  backfillCollectionTables,
   serverLockContent,
   parseServerLock,
   lockHolderAlive,
@@ -265,6 +266,18 @@ export async function buildServerContext(
   const index = options.useInMemoryIndex
     ? await IndexDatabase.openInMemory()
     : await IndexDatabase.open(indexDatabasePath(dataRepoRoot));
+
+  // Collections: fill the new collection tables of an index built before they
+  // existed, once (a copy of index.db is kept next to it first). The data repo
+  // is only read.
+  if (!options.useInMemoryIndex) {
+    try {
+      const filled = await backfillCollectionTables(index, dataRepoRoot, { indexPath: indexDatabasePath(dataRepoRoot) });
+      if (filled.ran) logger.info({ sources: filled.sources, collections: filled.collections, backup: filled.backup }, 'index: filled the collection tables (one-time)');
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'index: could not fill the collection tables; run pnpm index:rebuild');
+    }
+  }
 
   const validator = new SchemaValidator();
   await validator.init();

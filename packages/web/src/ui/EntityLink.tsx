@@ -25,12 +25,13 @@ const ROUTE_FOR_PREFIX: Record<string, string> = {
   A: '/artifacts', // Legacy single-char artifact prefix; kept for back-compat.
   AL: '/albums', // Epic 24
   PH: '/photos', // Epic 24
+  CL: '/collections',
 };
 
 // Story 14.6 — `AR` listed BEFORE `A` so longest-prefix-first dispatch
 // routes the canonical artifact prefix correctly. PL/SG/AR all come
 // before their single-char namesakes (P/S/A).
-const PREFIX_ORDER = ['PL', 'SG', 'AR', 'AL', 'PH', 'P', 'S', 'A', 'E'] as const;
+const PREFIX_ORDER = ['PL', 'SG', 'AR', 'AL', 'PH', 'CL', 'P', 'S', 'A', 'E'] as const;
 
 interface PrefixInfo {
   prefix: string;

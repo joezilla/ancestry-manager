@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { appVersion, type OutboxStatus } from '@ancestry-manager/core';
+import type { OutboxStatus } from '@ancestry-manager/core';
+import { buildInfo } from '../build-info.js';
 import type { ServerContext } from '../context.js';
 
 /**
@@ -10,6 +11,8 @@ import type { ServerContext } from '../context.js';
 export interface HealthResponse {
   ok: true;
   version: string;
+  /** The server's build: commit, build time, and when this process started (About dialog). */
+  build: { revision: string | null; built_at: string | null; started_at: string };
   /** Story 28.3 — starting (503), setup-required or ready (ADR-P5 decision 10). */
   status: 'starting' | 'setup-required' | 'ready';
   /** Story 28.3 — true in server mode (the Docker container). */
@@ -26,7 +29,8 @@ export interface HealthResponse {
 export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.get('/api/health', async (_req, reply): Promise<HealthResponse> => {
     const status = ctx.lifecycle?.status ?? 'ready';
-    const base = { ok: true as const, version: appVersion(), status, server_mode: ctx.serverMode === true };
+    const b = buildInfo();
+    const base = { ok: true as const, version: b.version, build: { revision: b.revision, built_at: b.built_at, started_at: b.started_at }, status, server_mode: ctx.serverMode === true };
     // Story 28.3: not ready yet → 503, so the container healthcheck waits.
     if (status === 'starting') reply.code(503);
     const store = ctx.blobStore;

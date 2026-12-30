@@ -1,4 +1,4 @@
-import { apiGet, apiPost, type ApiResult } from './client';
+import { apiDelete, apiGet, apiPost, type ApiResult } from './client';
 import { HUMAN_UI_PROVENANCE_HEADERS, attachmentFileUrl, createAttachmentFieldsFromUpload, uploadAttachment, type UploadAttachmentResponse } from './entities';
 import { newRequestId } from './types';
 
@@ -211,3 +211,9 @@ export const photoKeys = {
   photo: (id: string) => ['photos', id] as const,
   find: (f: object) => ['photos', 'find', f] as const,
 };
+
+/** Delete a photo: it leaves every album; its image files stay. Your own action. */
+export const deletePhoto = (photoId: string) => apiDelete<{ deleted: string }>(`/api/photos/${encodeURIComponent(photoId)}`);
+/** Delete an album: sub-albums move up; photos move to the parent album, or with 'delete' the ones in no other album go too. */
+export const deleteAlbum = (albumId: string, photos: 'keep' | 'delete') =>
+  apiDelete<{ deleted: string; deleted_photos?: string[] }>(`/api/albums/${encodeURIComponent(albumId)}?photos=${photos}`);

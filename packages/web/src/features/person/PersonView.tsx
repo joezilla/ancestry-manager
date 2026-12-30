@@ -10,6 +10,8 @@ import { FactsTab } from './FactsTab';
 import { FamilyTab, FAMILY_KIND_WHITELIST } from './FamilyTab';
 import { EvidenceTab } from './EvidenceTab';
 import { HeirloomsTab } from './HeirloomsTab';
+import { DocumentsTab, personDocumentsKey } from './DocumentsTab';
+import { getPersonDocuments } from '../../api/collections';
 import { GalleryTab } from './GalleryTab';
 import { TodoList, todosKey } from '../todos/TodoList';
 import { listTodos } from '../../api/todos';
@@ -79,6 +81,13 @@ export function PersonView() {
     enabled: typeof id === 'string' && id.length > 0,
   });
 
+  // Documents tab badge (shares the tab's "all roles" cache).
+  const documentsQuery = useQuery({
+    queryKey: personDocumentsKey(id ?? '', null),
+    queryFn: ({ signal }) => getPersonDocuments(id!, undefined, { signal }),
+    enabled: typeof id === 'string' && id.length > 0,
+  });
+
   if (entityQuery.isError) {
     const err = entityQuery.error;
     const apiErr = err instanceof ApiError ? err : null;
@@ -122,6 +131,7 @@ export function PersonView() {
           facts: factsCount,
           family: familyCount,
           evidence: evidenceCount,
+          documents: documentsQuery.data?.data.total ?? 0,
           gallery: galleryCount(person),
           // Story 12.3: heirlooms count remains 0 in the tab badge — the
           // client-side reverse-walk happens inside <HeirloomsTab> only
@@ -207,6 +217,9 @@ function TabBody({
   if (tab === 'gallery') {
     return <GalleryTab person={person} isLoading={isLoading} />;
   }
+  if (tab === 'documents' && personId) {
+    return <DocumentsTab personId={personId} />;
+  }
   if (tab === 'heirlooms' && personId) {
     return <HeirloomsTab personId={personId} isLoading={isLoading} />;
   }
@@ -238,6 +251,10 @@ const PLACEHOLDER_COPY: Record<Exclude<PersonTabId, 'overview'>, { story: string
   todos: {
     story: 'Story 22.1',
     body: 'Things still missing or inconsistent about this person.',
+  },
+  documents: {
+    story: 'Collections',
+    body: 'Documents this person wrote, received or is mentioned in.',
   },
   gallery: {
     story: 'Story 21.6',

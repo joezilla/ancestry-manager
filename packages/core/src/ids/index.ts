@@ -51,6 +51,7 @@ import type {
   TodoId,
   AlbumId,
   PhotoId,
+  CollectionId,
 } from '../types/id.js';
 
 /**
@@ -81,6 +82,8 @@ export const ID_PREFIXES = {
   /** Story 24.1: photo album / photo. */
   album: 'AL',
   photo: 'PH',
+  /** Collections of sources (e.g. family letters). */
+  collection: 'CL',
   evidence: 'EV',
   conclusion: 'CO',
   region: 'REG',
@@ -170,6 +173,11 @@ export function newPhotoId(): PhotoId {
   return `${ID_PREFIXES.photo}-${ulid()}` as PhotoId;
 }
 
+/** A collection of sources (`CL-<ULID>`). */
+export function newCollectionId(): CollectionId {
+  return `${ID_PREFIXES.collection}-${ulid()}` as CollectionId;
+}
+
 /** Story 13.1: first-class file-attachment entity (`AT-<ULID>`). */
 export function newAttachmentId(): AttachmentId {
   return `${ID_PREFIXES.attachment}-${ulid()}` as AttachmentId;
@@ -203,6 +211,8 @@ export function newEntityId(type: EntityType): EntityId {
       return newAlbumId();
     case 'photo':
       return newPhotoId();
+    case 'collection':
+      return newCollectionId();
   }
 }
 
@@ -273,6 +283,8 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'album';
     case 'PH':
       return 'photo';
+    case 'CL':
+      return 'collection';
     default:
       return null;
   }

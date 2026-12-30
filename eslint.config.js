@@ -42,7 +42,7 @@ export default tseslint.config(
   },
   {
     // Plain Node scripts run inside the container (Story 28.4).
-    files: ['docker/**/*.mjs'],
+    files: ['docker/**/*.mjs', 'tools/**/*.mjs', 'packages/server/scripts/**/*.mjs'],
     languageOptions: {
       globals: { process: 'readonly', console: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', URL: 'readonly' },
     },

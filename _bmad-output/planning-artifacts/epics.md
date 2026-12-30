@@ -2546,3 +2546,14 @@ As the owner, I want every passing change published as an image that Unraid can 
 
 - **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
 - **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it. *(GHCR image builds moved to Story 28.8 on 2026-12-28.)*
+
+## Epic 31: Collections & People on Documents (owner request 2026-12-29)
+
+First use: about 430 family letters (1898–1982), each its own source with a PDF, the full German text (the attachment's transcription) and a letter date. Decisions (owner, 2026-12-29): a new `document_date` field on Source (not `date_published`); a Documents tab on the person page; collection titles unique among siblings (re-runs never duplicate). Visibility is stored, not enforced: new collections are private, no source's visibility changes.
+
+### Story 31.1: Collections and person roles on sources
+- **Collection** (`CL-`, `collections/`): title, description (body), `parent_id`, `sources[]` (a set). Membership lives only in the collection; a source is never changed by being added or removed.
+- **Source:** optional `document_date` (DateValue) and `people[] {person_id, role}` with roles writer, recipient, mentioned (several per role; one person may hold several). Separate from evidence; no backlinks.
+- **Index:** `collection_tree`, `collection_sources`, `source_people`, `source_dates` (sort key from `document_date`, else `date_published`); filled once on first start (index backed up first), and by every rebuild.
+- **Screens:** Sources → Collections (nested tree; collection page with sources by document date, undated last; filters by person, role, year; include sub-collections; add/remove sources); source page "People and collections" panel (document date, people by role, collections); person page Documents tab (role filter).
+- **MCP:** `list_collections`, `get_collection`, `get_source_people` (read); `create_collection`, `update_collection`, `update_collection_items`, `update_source_people` (write, staged, provenance, `_batch_id`); `update_source_metadata` gains `document_date`. Re-runs answer `unchanged`, `exists` or `already_proposed` instead of staging duplicates.

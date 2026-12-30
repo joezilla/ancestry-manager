@@ -18,6 +18,7 @@ import ReviewQueue from './routes/review-queue';
 import { TodosPage } from './features/todos/TodosPage';
 import { QualityPage } from './features/quality/QualityPage';
 import { AlbumsPage } from './features/albums/AlbumsPage';
+import { CollectionsPage } from './features/collections/CollectionsPage';
 import { PhotoViewerPage } from './features/photos/PhotoViewerPage';
 import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
@@ -87,6 +88,9 @@ const ROUTES: RouteObject[] = [
       { path: 'albums/:albumId', element: <AlbumsPage /> },
       { path: 'albums/:albumId/photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'photos/:photoId', element: <PhotoViewerPage /> },
+      // Collections of sources.
+      { path: 'collections', element: <CollectionsPage /> },
+      { path: 'collections/:collectionId', element: <CollectionsPage /> },
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <RequireCap cap="write" what="the inbox"><Inbox /></RequireCap> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },

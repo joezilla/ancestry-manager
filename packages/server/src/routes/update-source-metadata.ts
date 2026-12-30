@@ -17,5 +17,7 @@ export function registerUpdateSourceMetadataRoute(
   ctx: ServerContext,
   registry: OperationRegistry,
 ): void {
-  registerWriteRoute(app, ctx, registry, 'update_source_metadata');
+  // direct_execute from the web app (the document date on a source's People panel);
+  // without it the edit is staged as before.
+  registerWriteRoute(app, ctx, registry, 'update_source_metadata', { allowDirect: true });
 }

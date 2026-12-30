@@ -1,10 +1,12 @@
-import { Alert, Box, Breadcrumbs, Button, ButtonBase, Checkbox, LinearProgress, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Breadcrumbs, Button, ButtonBase, Checkbox, FormControlLabel, LinearProgress, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDeleteDialog, Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
 import {
   createAlbum,
+  deleteAlbum,
+  deletePhoto,
   getAlbum,
   imageRefUrl,
   listAlbums,
@@ -178,6 +180,9 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
   const qc = useQueryClient();
   const q = useQuery({ queryKey: photoKeys.album(albumId), queryFn: ({ signal }) => getAlbum(albumId, { signal }) });
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [alsoPhotos, setAlsoPhotos] = useState(false);
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
@@ -248,6 +253,11 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
           </Button>
           </Can>
           <Can cap="write">
+          <Button size="small" color="inherit" startIcon={<Icon name="delete" />} onClick={() => setDeleting(true)} data-testid="album-delete">
+            Delete
+          </Button>
+          </Can>
+          <Can cap="write">
           <Button size="small" startIcon={<Icon name="create_new_folder" />} onClick={onNewSub}>
             Sub-album
           </Button>
@@ -298,6 +308,33 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
 
       <PhotoGrid album={d} onError={setError} onRefresh={refresh} onUpload={() => fileInput.current?.click()} />
 
+      {deleting && (
+        <ConfirmDeleteDialog
+          title={`Delete “${d.album.title}”?`}
+          confirmLabel="Delete album"
+          onClose={() => setDeleting(false)}
+          onConfirm={async () => {
+            await deleteAlbum(albumId, alsoPhotos ? 'delete' : 'keep');
+            await refresh();
+            navigate(d.album.parent_id ? `/albums/${d.album.parent_id}` : '/albums');
+          }}
+        >
+          {d.children.length > 0 && <p>The albums inside it move up a level.</p>}
+          {d.photos.length > 0 && (
+            <>
+              <p>
+                {d.album.parent_id
+                  ? `Its photos move to “${d.breadcrumb[d.breadcrumb.length - 1]?.title ?? 'the album above'}”.`
+                  : 'Photos that are in no other album will no longer be in an album, but stay on the people’s pages and in search.'}
+              </p>
+              <FormControlLabel
+                control={<Checkbox checked={alsoPhotos} onChange={(e) => setAlsoPhotos(e.target.checked)} />}
+                label="Also delete the photos that are in no other album"
+              />
+            </>
+          )}
+        </ConfirmDeleteDialog>
+      )}
       {editing && (
         <AlbumDialog
           open
@@ -353,6 +390,7 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [order, setOrder] = useState<string[] | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const canWrite = useCan('write');
   const photos = order ? order.map((id) => album.photos.find((p) => p.id === id)!).filter(Boolean) : album.photos;
 
@@ -422,12 +460,31 @@ function PhotoGrid({ album, onError, onRefresh, onUpload }: { album: AlbumDetail
               Remove from album
             </Button>
             </Can>
+            <Can cap="write">
+            <Button size="small" color="error" onClick={() => setConfirmDelete(true)} data-testid="photos-delete">
+              Delete
+            </Button>
+            </Can>
             <Button size="small" onClick={() => setSelected(new Set())}>
               Clear
             </Button>
           </>
         )}
       </Box>
+      {confirmDelete && (
+        <ConfirmDeleteDialog
+          title={selected.size === 1 ? 'Delete this photo?' : `Delete ${selected.size} photos?`}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={async () => {
+            for (const id of selected) await deletePhoto(id);
+            setSelected(new Set());
+            await onRefresh();
+          }}
+        >
+          {selected.size === 1 ? 'The photo' : 'The photos'} leave every album they are in, with their people, dates and back
+          transcriptions. To only take {selected.size === 1 ? 'it' : 'them'} out of this album, use “Remove from album”.
+        </ConfirmDeleteDialog>
+      )}
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 1.5 }} data-testid="photo-grid">
         {photos.map((p) => (
           <PhotoTile

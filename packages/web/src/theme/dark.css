@@ -1,0 +1,92 @@
+/*
+ * Dark mode for the whole app: `html.dark` (set by color-mode.ts).
+ *
+ * design/colors_and_type.css defines the semantic tokens for `.dark`, but many
+ * screens use the palette steps directly (`--neutral-99` for a card,
+ * `--primary-95` for a selected row, `--primary-40` for link text). So the
+ * neutral scale is mirrored here (light steps become dark ones and back), the
+ * light tints become translucent washes, and the dark brand steps used for
+ * text become their lighter siblings. Semantic tokens are set to literal
+ * colours so they don't flip twice.
+ */
+html.dark {
+  color-scheme: dark;
+
+  --neutral-0: #ffffff;
+  --neutral-5: #fcfbf5;
+  --neutral-10: #f3f1ea;
+  --neutral-20: #e3e2db;
+  --neutral-30: #c5c5bd;
+  --neutral-40: #c5c5bd;
+  --neutral-50: #a6a69e;
+  --neutral-60: #898982;
+  --neutral-70: #6e6e67;
+  --neutral-80: #54544e;
+  --neutral-90: #3d3d38;
+  --neutral-94: #2b2b27;
+  --neutral-96: #0e0e0c;
+  --neutral-98: #1f1f1c;
+  --neutral-99: #1a1a17;
+  --neutral-100: #24241f;
+
+  /* The darkest brand steps are used for text on light tints (tree pills,
+     avatar initials, badges): in dark mode they become the lightest. */
+  --primary-10: #e3f1ea;
+  --primary-20: #cce6da;
+  --secondary-10: #fbf1e6;
+  --secondary-20: #f6e3cf;
+  --tertiary-10: #dfeaf3;
+  --tertiary-20: #bfd2e6;
+  --primary-30: #a0d0bb;
+  --primary-40: #74b89a;
+  --primary-50: #8cc4ab;
+  --primary-90: rgba(78, 160, 124, 0.24);
+  --primary-95: rgba(78, 160, 124, 0.16);
+  --primary-99: rgba(78, 160, 124, 0.08);
+  --secondary-30: #ecccab;
+  --secondary-40: #ddb380;
+  --secondary-90: rgba(200, 152, 88, 0.22);
+  --secondary-95: rgba(200, 152, 88, 0.14);
+  --tertiary-30: #bfd2e6;
+  --tertiary-40: #9bb8d5;
+  --tertiary-90: rgba(119, 157, 196, 0.2);
+
+  --success-container: rgba(47, 133, 96, 0.25);
+  --warning-container: rgba(200, 152, 88, 0.22);
+  --error: #f2b8b5;
+  --error-container: rgba(179, 38, 30, 0.3);
+  --info: #9bb8d5;
+  --info-container: rgba(61, 102, 145, 0.3);
+
+  --bg: #0e0e0c;
+  --surface: #1a1a17;
+  --surface-variant: #2b2b27;
+  --surface-raised: #24241f;
+  --surface-sunken: #0e0e0c;
+  --fg-1: #f3f1ea;
+  --fg-2: #c5c5bd;
+  --fg-3: #a6a69e;
+  --fg-4: #6e6e67;
+  --fg-on-primary: #1a1a17;
+  --fg-on-secondary: #1a1a17;
+  --border-1: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  --border-3: rgba(255, 255, 255, 0.22);
+  --accent: #74b89a;
+  --accent-hover: #a0d0bb;
+  --accent-press: #4ea07c;
+  --accent-bg: rgba(78, 160, 124, 0.12);
+  --ring: 0 0 0 3px rgba(116, 184, 154, 0.35);
+
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elev-2: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --elev-3: 0 2px 6px rgba(0, 0, 0, 0.5);
+  --elev-4: 0 4px 12px rgba(0, 0, 0, 0.55);
+  --elev-5: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+/* Text on a solid mid-tone fill keeps the dark shade it was drawn with. */
+html.dark .x4-av-center,
+html.dark .sh-badge {
+  color: #2a1a02;
+}

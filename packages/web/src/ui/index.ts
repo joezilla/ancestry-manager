@@ -41,3 +41,4 @@ export {
 } from './QualifierEditor';
 export { Markdown, MARKDOWN_HINT, remarkCitations, type MarkdownProps } from './Markdown';
 export { copyText } from './copy-text';
+export { ConfirmDeleteDialog } from './ConfirmDeleteDialog';

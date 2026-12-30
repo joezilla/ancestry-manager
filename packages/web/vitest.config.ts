@@ -4,6 +4,7 @@ import path from 'node:path';
 
 export default defineConfig({
   plugins: [react()],
+  define: { __BUILD_INFO__: JSON.stringify({ version: 'test', revision: 'abc1234', built_at: '2026-12-30T10:00:00.000Z' }) },
   resolve: {
     alias: [
       // Story 3.2: @annotorious/react statically imports its OpenSeadragon

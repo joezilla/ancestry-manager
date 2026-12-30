@@ -1,4 +1,4 @@
-import { createTheme } from '@mui/material/styles';
+import { createTheme, type Theme, type ThemeOptions } from '@mui/material/styles';
 
 /**
  * Story 3.5.2 — Rootline ↔ MUI theme bridge.
@@ -47,7 +47,45 @@ const WARNING = '#c89858';
 const INFO = '#3d6691';
 const SUCCESS = '#2f8560';
 
-export const rootlineTheme = createTheme({
+// Dark mode (design/colors_and_type.css `.dark`, extended in src/theme/dark.css).
+const DARK_BG = '#0e0e0c';
+const DARK_SURFACE = '#1a1a17';
+const DARK_FG_1 = '#f3f1ea';
+const DARK_FG_2 = '#c5c5bd';
+const DARK_FG_4 = '#6e6e67';
+const PRIMARY_70 = '#74b89a';
+const PRIMARY_80 = '#a0d0bb';
+
+export type ColorMode = 'light' | 'dark';
+
+/** The Rootline theme in light or dark. */
+export function buildRootlineTheme(mode: ColorMode): Theme {
+  const base = createTheme(LIGHT_OPTIONS);
+  if (mode === 'light') return base;
+  return createTheme({
+    ...LIGHT_OPTIONS,
+    palette: {
+      mode: 'dark',
+      primary: { main: PRIMARY_70, light: PRIMARY_80, dark: PRIMARY_60, contrastText: NEUTRAL_10 },
+      secondary: { main: SECONDARY_60, light: SECONDARY_80, dark: SECONDARY_40, contrastText: NEUTRAL_10 },
+      error: { main: '#f2b8b5', contrastText: NEUTRAL_10 },
+      warning: { main: WARNING, contrastText: NEUTRAL_10 },
+      info: { main: '#9bb8d5', contrastText: NEUTRAL_10 },
+      success: { main: PRIMARY_70, contrastText: NEUTRAL_10 },
+      background: { default: DARK_BG, paper: DARK_SURFACE },
+      text: { primary: DARK_FG_1, secondary: DARK_FG_2, disabled: DARK_FG_4 },
+      divider: 'rgba(255, 255, 255, 0.08)',
+    },
+    components: {
+      ...LIGHT_OPTIONS.components,
+      // MUI adds a white overlay to dark-mode paper; the surface tokens already differ.
+      MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' } } },
+      MuiTooltip: { styleOverrides: { tooltip: { backgroundColor: '#3d3d38', color: DARK_FG_1, fontSize: 'var(--text-label)' } } },
+    },
+  });
+}
+
+const LIGHT_OPTIONS: ThemeOptions = {
   palette: {
     mode: 'light',
     primary: {
@@ -190,4 +228,6 @@ export const rootlineTheme = createTheme({
       },
     },
   },
-});
+};
+
+export const rootlineTheme = buildRootlineTheme('light');

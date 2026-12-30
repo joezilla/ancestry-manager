@@ -28,4 +28,18 @@ nvm use || nvm install
 echo "run.sh: using node $(node -v)"
 
 export ANCESTRY_DATA_REPO_ROOT=~/src/jto-ancestry-tree-data
+
+# Local settings and secrets (the R2 blob store keys): .env next to this script,
+# or the file named by ANCESTRY_ENV_FILE (e.g. the main checkout's .env when
+# running from a worktree). Never committed (.gitignore).
+ENV_FILE="${ANCESTRY_ENV_FILE:-.env}"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+  echo "run.sh: loaded settings from $ENV_FILE"
+else
+  echo "run.sh: no $ENV_FILE; files in the blob store (R2) will not open" >&2
+fi
 pnpm build && pnpm dev

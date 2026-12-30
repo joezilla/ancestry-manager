@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { computeBuildInfo } from '../../tools/build-info.mjs';
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Version, commit and build time of this bundle, shown in the About dialog.
+  define: { __BUILD_INFO__: JSON.stringify(computeBuildInfo()) },
   resolve: {
     alias: [
       // Story 3.2 — @annotorious/react statically imports its OpenSeadragon

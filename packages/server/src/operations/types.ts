@@ -60,6 +60,17 @@ export interface OperationDefinition<TArgs, TPayload> {
     args: TArgs,
     ectx: OperationExecutionCtx,
   ) => Promise<ProblemDetails | null>;
+  /**
+   * Optional: make a re-run safe. Runs after validation and before anything
+   * is staged or applied. Return an outcome to answer with instead:
+   *   - `unchanged`: the change is already in place (nothing to do);
+   *   - `exists`: the thing a create would make already exists;
+   *   - `already_proposed`: an identical proposal is waiting for review.
+   * `direct` is true for the user's own edit from the web app: there a pending
+   * agent proposal must not block the edit, so return `already_proposed` only
+   * when `direct` is false.
+   */
+  existing?: (args: TArgs, ectx: OperationExecutionCtx, opts: { direct: boolean }) => Promise<ExistingOutcome | null>;
   /** Build the staging payload from typed args. Pure function (no I/O). */
   buildPayload: (args: TArgs, ectx: OperationExecutionCtx) => TPayload;
   /** Derive the target entity ID (or null) from typed args. */
@@ -76,6 +87,17 @@ export interface OperationDefinition<TArgs, TPayload> {
    * `apply` must still be correct without it (it may recompute).
    */
   prepareApply?: (payload: TPayload, ctx: ServerContext) => Promise<void>;
+}
+
+/** What `existing` answers instead of staging (see OperationDefinition.existing). */
+export interface ExistingOutcome {
+  status: 'unchanged' | 'exists' | 'already_proposed';
+  detail: string;
+  target_entity?: string | null;
+  /** The pending proposal, for `already_proposed`. */
+  request_id?: string;
+  /** Ids of what already exists, e.g. { collection_id }. */
+  ids?: Record<string, string>;
 }
 
 /**

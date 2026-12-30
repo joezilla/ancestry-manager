@@ -116,6 +116,9 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **To-do** | `TD-` | `todos/` | `todo.schema.json` | A research to-do about a record (usually a Person): something missing, inconsistent, duplicated, unsourced, or an open question, with status open/done/wontfix. Written directly, not staged — notes about the research, not claims (Story 22.1). |
 | **Album** | `AL-` | `albums/` | `album.schema.json` | A photo album; nests (parent_id) and holds photos in order; a photo can be in several (Story 24.1). |
 | **Photo** | `PH-` | `photos/` | `photo.schema.json` | A photograph: front and optional back image, date, place, people (with optional face boxes), events it shows, back transcription, notes (Story 24.1). |
+| **Collection** | `CL-` | `collections/` | `collection.schema.json` | A titled set of sources (e.g. a family's letters); nests (`parent_id`); `sources[]` is a set, and membership never changes the source. Pages list the sources by document date (Story 31.1). |
+
+**Document date and people on a source (Story 31.1).** A Source may carry `document_date` (a DateValue: when the document itself was written, such as a letter's date; distinct from `date_published`) and `people[]`, entries `{person_id, role}` with role `writer`, `recipient` or `mentioned` (several people per role; one person may hold several roles; each pair once). Roles are not Evidence and create no backlinks. Neither field has a default, so sources without them keep no such keys.
 
 **Document text.** A document's transcription (as written) is the Markdown body of its Attachment record (`transcription_language` optional). Its translations are separate Markdown files, one per language code, at `translations/AT-<ULID>/<language>.md` (BCP 47: `en`, `de`, `en-GB`), listed on the Attachment as `translations[]` (language, path, updated). Both are kept in git.
 
@@ -452,6 +455,7 @@ External implementations are welcome and encouraged. Compatible implementations 
 | `artifact.schema.json` | Artifact entity with custody chain. |
 | `event.schema.json` | Event entity. |
 | `attachment.schema.json` | Attachment entity (Story 13.1) — first-class file attachment with `kind`, `mime`, `sha256`, `size_bytes`, `storage` (v2) / `local_path` (v1 and `storage: git`) + kind-specific optional fields (`page_count`, `duration_seconds`, `width_px`, `height_px`, `extracted_text_sha256`). |
+| `collection.schema.json` | Collection entity (Story 31.1): title, `parent_id`, `sources[]`. |
 | `attachment-ref.schema.json` | Reference object stored in parent entities' `attachments[]` arrays (Story 13.1) — `{attachment_id, role?, caption?}` with role enum: `primary_scan \| supporting_scan \| transcript \| audio_clip \| video_clip \| gedcom_export \| portrait \| other`. |
 
 MCP tool input/output JSON Schemas are deferred to Stories 1.9 and 7.x (when the tool surface is implemented) and will live in `json-schema/mcp-tools/`.

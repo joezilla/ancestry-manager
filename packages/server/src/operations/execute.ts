@@ -62,7 +62,7 @@ export interface StageOperationOptions {
 
 export interface StageOperationSuccess {
   request_id: string;
-  status: 'staged';
+  status: 'staged' | 'unchanged' | 'exists' | 'already_proposed';
 }
 
 /**
@@ -140,6 +140,22 @@ export async function stageOperation(
         'validateAsync_unhandled_throw',
       );
       return internalProblem(requestId, `${op.name}: validation failed`);
+    }
+  }
+
+  // A re-run of a change that is already in place (or already waiting for
+  // review) answers so instead of staging a duplicate proposal.
+  if (op.existing) {
+    const found = await op.existing(parsed, ectx, { direct: false });
+    if (found) {
+      ctx.logger.info({ msg: 'stage_skipped', operation: op.name, request_id: requestId, outcome: found.status }, 'stage_skipped');
+      return {
+        request_id: found.request_id ?? requestId,
+        status: found.status,
+        detail: found.detail,
+        ...(found.target_entity ? { target_entity: found.target_entity } : {}),
+        ...(found.ids ?? {}),
+      } as StageOperationSuccess;
     }
   }
 

@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 52 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit)', async () => {
+  it('lists exactly the 59 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit, collections)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -119,6 +119,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'bulk_approve_staged_writes', // Story 20.3
         'bulk_reject_staged_writes', // Story 20.3
         'create_album', // Epic 24
+        'create_collection', // collections
         'create_artifact', // Story 4.1
         'create_attachment', // Story 13.4
         'create_conclusion', // Story 12.4
@@ -133,11 +134,14 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'find_photos', // Epic 24
         'find_unreferenced_attachments', // Story 26.4 — read-only
         'get_album', // Epic 24
+        'get_collection', // collections
         'get_attachment_translation',
         'get_entity',
         'get_photo', // Epic 24
+        'get_source_people', // people on sources
         'get_tree_quality', // Epic 23
         'list_albums', // Epic 24
+        'list_collections', // collections
         'list_batches', // Story 7.1 — read tool (no _provenance)
         'list_staged_writes',
         'list_todos', // Story 22.1
@@ -149,6 +153,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_album', // Epic 24
         'update_album_items', // Epic 24
         'update_artifact_metadata', // Story 4.1
+        'update_collection', // collections
+        'update_collection_items', // collections
         'update_attachment_transcription', // document transcriptions
         'update_attachment_translation',
         'update_conclusion', // Story 2.6
@@ -160,6 +166,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'update_place_metadata', // Story 5.1
         'update_source_metadata', // Story 3.4
         'update_source_attachments',
+        'update_source_people', // people on sources
         'update_source_regions', // Story 3.2
         'update_todo', // Story 22.1
         'upload_attachment', // Story 20.4 — binary upload, not staged
@@ -251,8 +258,8 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // create_attachment; Story 20.3 the two bulk tools; 20.4 upload_attachment;
     // 21.6 update_person_attachments; 21.7 delete_conclusion; 22.1 to-dos;
     // 23 get_tree_quality; 24 albums and photos; 26.4 audit_blobs and
-    // find_unreferenced_attachments).
-    expect(mcpTools.tools).toHaveLength(52);
+    // find_unreferenced_attachments; collections: 4 writes, 3 reads).
+    expect(mcpTools.tools).toHaveLength(59);
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

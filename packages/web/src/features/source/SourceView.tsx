@@ -14,10 +14,11 @@ import EditIcon from '@mui/icons-material/Edit';
 import { useParams, useSearchParams } from 'react-router';
 import { useSourceDetail } from './use-source-detail';
 import { SourceMetadata } from './SourceMetadata';
+import { SourcePeoplePanel } from './SourcePeoplePanel';
 import { SourceEvidenceList } from './SourceEvidenceList';
 import { RegionAnnotator } from './RegionAnnotator';
 import { useUpdateSourceRegions } from './use-update-source-regions';
-import { mergeScanRegions, regionsForScan, useSourceScans } from './source-scans';
+import { mainDocumentId, mergeScanRegions, regionsForScan, useSourceScans } from './source-scans';
 import { ScanFilmstrip } from './ScanFilmstrip';
 import { BacklinksPanel } from '../backlinks';
 import { EntityBodyContent } from '../entity-body';
@@ -116,7 +117,7 @@ export function SourceView() {
             </Box>
           ) : (
             <Box id="source-main-image" sx={{ scrollMarginTop: 80 }}>
-              <SourceImageWithAnnotation source={source!} />
+              <SourceImageWithAnnotation source={source!} {...(deepLinkPage !== null ? { deepLink: { attachmentId: deepLinkAttachmentId, page: deepLinkPage } } : {})} />
             </Box>
           )}
           {source && <SourceEvidenceList evidence={source.evidence ?? []} />}
@@ -136,6 +137,7 @@ export function SourceView() {
           ) : (
             <SourceMetadata frontmatter={source!} />
           )}
+          {source && <SourcePeoplePanel sourceId={source.id} />}
           {/* Story 14.1 — render each attachment (PDFs inline via PDFViewer,
               other kinds as icon+filename rows; Story 14.2 will expand). The
               legacy image_local_path/<img> rendering path above stays as the
@@ -143,18 +145,14 @@ export function SourceView() {
           {/* Story 14.2 AC #7: sort attachments[] by role priority so
               primary_scan renders first, then supporting_scan, transcript,
               audio_clip, video_clip, gedcom_export, portrait, other. */}
-          {source && sortByRolePriority(source.attachments ?? []).map((ref) => (
-            <AttachmentSlot
-              key={ref.attachment_id}
-              attachment_id={ref.attachment_id}
-              {...(ref.caption ? { caption: ref.caption } : {})}
+          {source && (
+            <SourceAttachmentList
+              source={source}
               onShowImage={showScan}
-              hideImage
-              {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null
-                ? { initialPage: deepLinkPage }
-                : {})}
+              deepLinkAttachmentId={deepLinkAttachmentId}
+              deepLinkPage={deepLinkPage}
             />
-          ))}
+          )}
           {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
               Type-guard body at the boundary so a malformed server response
               (non-string body) can't crash EntityBodyContent's .trim() call
@@ -180,6 +178,40 @@ export function SourceView() {
 
 interface HeadingProps {
   source: SourceFrontmatter;
+}
+
+/**
+ * The Source's attachments in the side column (PDFs, audio, files…). The
+ * document already shown in the main viewer (mainDocumentId) is left out.
+ */
+function SourceAttachmentList({
+  source,
+  onShowImage,
+  deepLinkAttachmentId,
+  deepLinkPage,
+}: {
+  source: SourceFrontmatter;
+  onShowImage: (attachmentId: string) => void;
+  deepLinkAttachmentId: string | null;
+  deepLinkPage: number | null;
+}) {
+  const main = mainDocumentId(useSourceScans(source));
+  return (
+    <>
+      {sortByRolePriority(source.attachments ?? [])
+        .filter((ref) => ref.attachment_id !== main)
+        .map((ref) => (
+          <AttachmentSlot
+            key={ref.attachment_id}
+            attachment_id={ref.attachment_id}
+            {...(ref.caption ? { caption: ref.caption } : {})}
+            onShowImage={onShowImage}
+            hideImage
+            {...(deepLinkAttachmentId === ref.attachment_id && deepLinkPage !== null ? { initialPage: deepLinkPage } : {})}
+          />
+        ))}
+    </>
+  );
 }
 
 function SourceHeading({ source }: HeadingProps) {
@@ -222,7 +254,7 @@ function SourceHeading({ source }: HeadingProps) {
  *   - When the save fires, the window is closed; the next onChange opens a
  *     fresh window with a new ULID.
  */
-function SourceImageWithAnnotation({ source }: HeadingProps) {
+function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLink?: { attachmentId: string | null; page: number } }) {
   const updateRegions = useUpdateSourceRegions();
 
   // Server-derived regions become the initial local state. We mutate `regions`
@@ -286,7 +318,9 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
   );
 
   // Story 20.5 — which scan is on screen; the annotator edits only its regions.
-  const { scans, loading: scansLoading, externalPage } = useSourceScans(source);
+  const scanInfo = useSourceScans(source);
+  const { scans, loading: scansLoading, externalPage } = scanInfo;
+  const mainDoc = mainDocumentId(scanInfo);
   // The chosen scan lives in the URL (`?scan=AT-…`) so the attachment list on
   // the right can switch it, and a link can point at a specific scan.
   const [scanParams, setScanParams] = useSearchParams();
@@ -417,6 +451,14 @@ function SourceImageWithAnnotation({ source }: HeadingProps) {
           >
             Open on {host ?? 'the external site'}
           </Button>
+        </Box>
+      );
+    }
+    // A document without scan images (a letter as a PDF): page through it here.
+    if (mainDoc) {
+      return (
+        <Box data-testid="source-main-document">
+          <AttachmentSlot attachment_id={mainDoc} {...(deepLink && deepLink.attachmentId === mainDoc ? { initialPage: deepLink.page } : {})} />
         </Box>
       );
     }

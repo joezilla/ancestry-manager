@@ -129,6 +129,8 @@ export function useSourceScans(source: SourceFrontmatter): {
   loading: boolean;
   /** An external link that is a web page (an archive's viewer), not an image. */
   externalPage?: string;
+  /** Document (PDF) attachments, in role order. */
+  documents: string[];
 } {
   const refs = sortByRolePriority(source.attachments ?? []);
   const results = useQueries({
@@ -140,9 +142,11 @@ export function useSourceScans(source: SourceFrontmatter): {
   });
 
   const images: ImageAttachmentInfo[] = [];
+  const documents: string[] = [];
   results.forEach((r, i) => {
     const fm = r.data?.data.frontmatter;
     const ref = refs[i]!;
+    if (fm && fm.kind === 'doc') documents.push(ref.attachment_id);
     if (fm && fm.kind === 'img') {
       images.push({
         id: ref.attachment_id,
@@ -166,5 +170,15 @@ export function useSourceScans(source: SourceFrontmatter): {
   const externalPage = externalUrl !== undefined && !externalIsScan ? externalUrl : undefined;
   const legacy = legacyUrl ? { imageUrl: legacyUrl, ...(localPath ? { localPath } : {}) } : null;
 
-  return { scans: buildScans(legacy, images), loading, ...(externalPage ? { externalPage } : {}) };
+  return { scans: buildScans(legacy, images), loading, documents, ...(externalPage ? { externalPage } : {}) };
+}
+
+/**
+ * The document shown in the Source page's main viewer: with no scan image and
+ * no external viewer page, the first PDF takes the place of "no image
+ * attached" (and is not repeated in the attachment list).
+ */
+export function mainDocumentId(s: { scans: Scan[]; loading: boolean; externalPage?: string; documents: string[] }): string | null {
+  if (s.loading || s.scans.length > 0 || s.externalPage) return null;
+  return s.documents[0] ?? null;
 }

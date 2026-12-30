@@ -218,3 +218,43 @@ CREATE TABLE IF NOT EXISTS photo_events (
   PRIMARY KEY (photo_id, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_photo_events_ref ON photo_events (ref);
+
+-- === Collections and people on sources (derived from collections/CL-*.md, sources/S-*.md) ===
+
+CREATE TABLE IF NOT EXISTS collection_tree (
+  collection_id TEXT PRIMARY KEY,
+  parent_id TEXT,
+  title TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_collection_tree_parent ON collection_tree (parent_id);
+
+CREATE TABLE IF NOT EXISTS collection_sources (
+  collection_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  PRIMARY KEY (collection_id, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_sources_source ON collection_sources (source_id);
+
+-- A source's people by role (Source.people[]); separate from evidence.
+CREATE TABLE IF NOT EXISTS source_people (
+  source_id TEXT NOT NULL,
+  person_id TEXT NOT NULL,
+  role TEXT NOT NULL,                     -- 'writer' | 'recipient' | 'mentioned'
+  PRIMARY KEY (source_id, person_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_source_people_person ON source_people (person_id, role);
+
+-- A source's document date (document_date, else date_published) as a sortable key.
+CREATE TABLE IF NOT EXISTS source_dates (
+  source_id TEXT PRIMARY KEY,
+  sort_key TEXT NOT NULL,                 -- 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' (sorts as text)
+  year INTEGER NOT NULL,
+  display TEXT NOT NULL                   -- e.g. '1923-04-12', 'circa 1920', 'between 1908 and 1910'
+);
+CREATE INDEX IF NOT EXISTS idx_source_dates_year ON source_dates (year);
+
+-- Small key/value table for one-time index jobs.
+CREATE TABLE IF NOT EXISTS index_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
