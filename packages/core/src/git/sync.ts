@@ -7,7 +7,8 @@ import { writeFileAtomic0600 } from '../config/app-settings.js';
 import { STATE_DIR_GITIGNORE, type IndexDatabase } from '../index-db/database.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { deleteEntity, upsertEntity } from '../index-db/upsert.js';
-import { rebuild as rebuildStaging } from '../staging/rebuild.js';
+import { rebuild as rebuildStaging, refreshStagedWritesForRange } from '../staging/rebuild.js';
+import type { CommitRange } from '../staging/history.js';
 import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { notifyCommitted, type CommittedEntityChange } from '../transaction/commit-listeners.js';
 import type { Provenance } from '../types/frontmatter.js';
@@ -108,10 +109,23 @@ export interface IndexRefreshResult {
   changes: CommittedEntityChange[];
 }
 
-export async function refreshIndexForPaths(index: IndexDatabase, dataRepoRoot: string, relPaths: readonly string[]): Promise<IndexRefreshResult> {
+/**
+ * `range` names the commits the paths came from (`from..to`). With it, the
+ * staged-write rows are refreshed for that range only; without it, a change
+ * under `staging/` rebuilds every staged-write row from all of git history,
+ * which on a real archive (tens of thousands of decided proposals) is slow
+ * and memory-hungry — the cause of the 2026-12-30 OOM crash loop.
+ */
+export async function refreshIndexForPaths(
+  index: IndexDatabase,
+  dataRepoRoot: string,
+  relPaths: readonly string[],
+  range?: CommitRange,
+): Promise<IndexRefreshResult> {
   if (relPaths.length > 2000) {
     await rebuildIndex(index, dataRepoRoot);
-    await rebuildStaging(index, dataRepoRoot);
+    if (range) await refreshStagedWritesForRange(index, dataRepoRoot, relPaths, range);
+    else await rebuildStaging(index, dataRepoRoot);
     return { upserted: 0, deleted: 0, full: true, staging: true, skipped: [], changes: [] };
   }
   let staging = false;
@@ -160,7 +174,12 @@ export async function refreshIndexForPaths(index: IndexDatabase, dataRepoRoot: s
       skipped.push(f.posix); // a broken file from GitHub: keep going, report it
     }
   }
-  if (staging) await rebuildStaging(index, dataRepoRoot);
+  if (range) {
+    // Always, even when the net diff shows nothing under staging/: proposals
+    // created and decided inside the range leave no trace in it.
+    const r = await refreshStagedWritesForRange(index, dataRepoRoot, relPaths, range);
+    staging = staging || r.upserted > 0 || r.deleted > 0;
+  } else if (staging) await rebuildStaging(index, dataRepoRoot);
   return { upserted, deleted, full: false, staging, skipped, changes };
 }
 
@@ -206,7 +225,7 @@ export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string): 
     return { action: 'rebuilt' };
   }
   const paths = await changedPaths(dataRepoRoot, known, head);
-  await refreshIndexForPaths(index, dataRepoRoot, paths);
+  await refreshIndexForPaths(index, dataRepoRoot, paths, { from: known, to: head });
   await writeIndexHead(dataRepoRoot, head);
   return { action: 'refreshed', paths: paths.length };
 }
@@ -289,7 +308,7 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
             }
             pulled = behind;
             const newHead = (await revParse(repo, 'HEAD')) as string;
-            const refreshed = await refreshIndexForPaths(opts.index, repo, await changedPaths(repo, head, newHead));
+            const refreshed = await refreshIndexForPaths(opts.index, repo, await changedPaths(repo, head, newHead), head ? { from: head, to: newHead } : undefined);
             await writeIndexHead(repo, newHead);
             notify(refreshed.changes);
             ({ ahead, behind } = await aheadBehind(repo, 'HEAD', remoteRef));

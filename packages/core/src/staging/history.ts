@@ -220,14 +220,24 @@ export async function catFileBatch(cwd: string, specs: readonly string[]): Promi
   return results;
 }
 
-/** Message and author date (ISO, UTC) of a raw commit object. */
-function parseCommitObject(raw: Buffer): { message: string; authorDate: string | null } {
+/**
+ * A deletion commit as the history walk needs it: its decision trailers,
+ * parsed once (a bulk decision names hundreds of request ids; parsing its
+ * message once per staging path was quadratic), and its author date.
+ */
+interface ParsedCommit {
+  trailers: Map<string, DecisionTrailer>;
+  authorDate: string | null;
+}
+
+/** Decision trailers and author date (ISO, UTC) of a raw commit object. */
+function parseCommitObject(raw: Buffer): ParsedCommit {
   const text = raw.toString('utf8');
   const split = text.indexOf('\n\n');
   const headers = split >= 0 ? text.slice(0, split) : text;
   const message = split >= 0 ? text.slice(split + 2) : '';
   const author = /^author .* (\d+) [+-]\d{4}$/m.exec(headers);
-  return { message, authorDate: author ? new Date(Number(author[1]) * 1000).toISOString() : null };
+  return { trailers: parseDecisionTrailers(message), authorDate: author ? new Date(Number(author[1]) * 1000).toISOString() : null };
 }
 
 export interface DecidedFromHistory {
@@ -241,7 +251,8 @@ export interface DecidedFromHistory {
   fallbackFrom?: string;
 }
 
-const NO_DECISION = 'deleted without a recorded decision';
+/** The `skipped` message for a path none of whose deletions recorded a decision. */
+export const NO_DECISION = 'deleted without a recorded decision';
 
 /**
  * Merge a pre-deletion staging file with its deletion commit's decision.
@@ -249,14 +260,14 @@ const NO_DECISION = 'deleted without a recorded decision';
  */
 function decide(
   raw: Buffer,
-  commit: { message: string; authorDate: string | null },
+  commit: ParsedCommit,
 ): { frontmatter: StagedWriteFrontmatter; body: string } | string {
   const parsed = parseStagingFile(raw.toString('utf8'));
   const shapeErr = validateStagedWriteFrontmatter(parsed.frontmatter);
   if (shapeErr) return shapeErr;
   const fm = parsed.frontmatter;
   if (fm.status === 'approved' || fm.status === 'rejected') return { frontmatter: fm, body: parsed.body };
-  const trailer = parseDecisionTrailers(commit.message).get(fm.request_id);
+  const trailer = commit.trailers.get(fm.request_id);
   if (!trailer) return NO_DECISION;
   return {
     frontmatter: {
@@ -298,8 +309,18 @@ async function assertFullHistory(cwd: string): Promise<void> {
   }
 }
 
-/** Every deletion of a staging .md path, newest first (topological order). */
-async function stagingDeletions(cwd: string, relPath?: string): Promise<Array<{ sha: string; path: string }>> {
+/** A commit range `from..to`: the commits reachable from `to` but not from `from`. */
+export interface CommitRange {
+  from: string;
+  to: string;
+}
+
+/**
+ * Every deletion of a staging .md path, newest first (topological order);
+ * with `range`, only deletions made by commits in that range.
+ */
+async function stagingDeletions(cwd: string, relPath?: string, range?: CommitRange): Promise<Array<{ sha: string; path: string }>> {
+  if (range && (range.from.startsWith('-') || range.to.startsWith('-'))) throw new Error('staging history: invalid commit range');
   const log = await git(cwd, [
     'log',
     '--full-history',
@@ -308,6 +329,7 @@ async function stagingDeletions(cwd: string, relPath?: string): Promise<Array<{ 
     '--no-renames',
     '--name-only',
     '--format=%x00%H',
+    ...(range ? [`${range.from}..${range.to}`] : []),
     '--',
     relPath ?? 'staging/',
   ]);
@@ -324,28 +346,46 @@ async function stagingDeletions(cwd: string, relPath?: string): Promise<Array<{ 
   return out;
 }
 
+/** Paths per round of the history walk: bounds the objects held in memory at once. */
+export const HISTORY_CHUNK_PATHS = 2000;
+
+export interface HistoryWalkOptions {
+  /** Only deletions made by commits in this range (an incremental index refresh). */
+  range?: CommitRange;
+  /** Paths per chunk (default HISTORY_CHUNK_PATHS); tests use small values. */
+  chunkSize?: number;
+}
+
 /**
- * Every decided proposal recoverable from history: one per staging path.
- * The newest deletion of a path is used; when it recorded no decision (a
- * revert of a revert, a manual `git rm`), the newest OLDER deletion that did
- * is used and reported in `warnings` (owner decision, 26.9 review). Paths
- * with no decision at all, unreadable files and deleted `.md` files outside
- * `staging/<batch>/<request_id>.md` are returned in `skipped`.
+ * Walk every decided proposal recoverable from history, one per staging
+ * path, handing each to `onDecided` as soon as it is read. The newest
+ * deletion of a path is used; when it recorded no decision (a revert of a
+ * revert, a manual `git rm`), the newest OLDER deletion that did is used and
+ * reported in `warnings` (owner decision, 26.9 review). Paths with no
+ * decision at all (message NO_DECISION), unreadable files and deleted `.md`
+ * files outside `staging/<batch>/<request_id>.md` are returned in `skipped`.
+ *
+ * Memory stays bounded however long the history grows: paths are read in
+ * chunks of `chunkSize`, each chunk with its own cat-file batches and commit
+ * cache, and nothing of a decided proposal is kept after `onDecided` returns
+ * (the 2026-12-30 OOM: holding ~39k decided proposals at once took a 1 GiB
+ * container over its limit).
+ *
  * Any git failure throws (never read as "no history"); a shallow clone is
  * refused.
  */
-export async function decidedFromHistory(dataRepoRoot: string): Promise<{
-  decided: DecidedFromHistory[];
-  skipped: Array<{ path: string; message: string }>;
-  warnings: Array<{ path: string; message: string }>;
-}> {
-  const empty = { decided: [], skipped: [], warnings: [] };
-  if (!(await repoHasCommits(dataRepoRoot))) return empty;
-  await assertFullHistory(dataRepoRoot);
+export async function forEachDecidedFromHistory(
+  dataRepoRoot: string,
+  onDecided: (d: DecidedFromHistory) => void,
+  opts: HistoryWalkOptions = {},
+): Promise<{ skipped: Array<{ path: string; message: string }>; warnings: Array<{ path: string; message: string }> }> {
   const skipped: Array<{ path: string; message: string }> = [];
+  const warnings: Array<{ path: string; message: string }> = [];
+  if (!(await repoHasCommits(dataRepoRoot))) return { skipped, warnings };
+  await assertFullHistory(dataRepoRoot);
   const byPath = new Map<string, string[]>(); // path → deletion shas, newest first
   const oddReported = new Set<string>();
-  for (const d of await stagingDeletions(dataRepoRoot)) {
+  for (const d of await stagingDeletions(dataRepoRoot, undefined, opts.range)) {
     if (!STAGING_PATH.test(d.path)) {
       if (!oddReported.has(d.path)) {
         oddReported.add(d.path);
@@ -357,9 +397,24 @@ export async function decidedFromHistory(dataRepoRoot: string): Promise<{
     if (list) list.push(d.sha);
     else byPath.set(d.path, [d.sha]);
   }
-  if (byPath.size === 0) return { decided: [], skipped, warnings: [] };
+  const allPaths = [...byPath.keys()];
+  const chunkSize = Math.max(1, opts.chunkSize ?? HISTORY_CHUNK_PATHS);
+  for (let c = 0; c < allPaths.length; c += chunkSize) {
+    await walkChunk(dataRepoRoot, allPaths.slice(c, c + chunkSize), byPath, onDecided, skipped, warnings);
+  }
+  return { skipped, warnings };
+}
 
-  const commits = new Map<string, { message: string; authorDate: string | null }>();
+/** One chunk of the history walk; the commit cache lives only as long as the chunk. */
+async function walkChunk(
+  dataRepoRoot: string,
+  paths: string[],
+  byPath: Map<string, string[]>,
+  onDecided: (d: DecidedFromHistory) => void,
+  skipped: Array<{ path: string; message: string }>,
+  warnings: Array<{ path: string; message: string }>,
+): Promise<void> {
+  const commits = new Map<string, ParsedCommit>();
   const loadCommits = async (shas: string[]): Promise<void> => {
     const need = [...new Set(shas)].filter((s) => !commits.has(s));
     const objs = await catFileBatch(dataRepoRoot, need);
@@ -369,11 +424,8 @@ export async function decidedFromHistory(dataRepoRoot: string): Promise<{
       commits.set(s, parseCommitObject(obj.content));
     });
   };
-
-  const decided: DecidedFromHistory[] = [];
-  const warnings: Array<{ path: string; message: string }> = [];
   // Round k tries the k-th newest deletion of every path still undecided.
-  let open = [...byPath.keys()];
+  let open = paths;
   const newestSha = (p: string): string => byPath.get(p)![0]!;
   for (let k = 0; open.length > 0; k++) {
     const round = open.filter((p) => byPath.get(p)!.length > k);
@@ -386,32 +438,49 @@ export async function decidedFromHistory(dataRepoRoot: string): Promise<{
     round.forEach((p, i) => {
       const sha = byPath.get(p)![k]!;
       const blob = blobs[i];
+      blobs[i] = null; // let each blob go as soon as it is read
       if (!blob || blob.type !== 'blob') {
         if (k === 0) skipped.push({ path: p, message: 'file missing in the parent of its deletion commit' });
         else next.push(p);
         return;
       }
+      let r: ReturnType<typeof decide>;
       try {
-        const r = decide(blob.content, commits.get(sha)!);
-        if (r === NO_DECISION) {
-          next.push(p);
-          return;
-        }
-        if (typeof r === 'string') {
-          skipped.push({ path: p, message: r });
-          return;
-        }
-        if (k === 0) decided.push({ ...r, path: p, commitSha: sha });
-        else {
-          decided.push({ ...r, path: p, commitSha: sha, fallbackFrom: newestSha(p) });
-          warnings.push({ path: p, message: `newest deletion ${newestSha(p).slice(0, 8)} recorded no decision; used the decision of ${sha.slice(0, 8)}` });
-        }
+        r = decide(blob.content, commits.get(sha)!);
       } catch (err) {
         skipped.push({ path: p, message: (err as Error).message });
+        return;
+      }
+      if (r === NO_DECISION) {
+        next.push(p);
+        return;
+      }
+      if (typeof r === 'string') {
+        skipped.push({ path: p, message: r });
+        return;
+      }
+      if (k === 0) onDecided({ ...r, path: p, commitSha: sha });
+      else {
+        onDecided({ ...r, path: p, commitSha: sha, fallbackFrom: newestSha(p) });
+        warnings.push({ path: p, message: `newest deletion ${newestSha(p).slice(0, 8)} recorded no decision; used the decision of ${sha.slice(0, 8)}` });
       }
     });
     open = next;
   }
+}
+
+/**
+ * Every decided proposal recoverable from history, collected in one array
+ * (see `forEachDecidedFromHistory`, which the rebuild uses so it never holds
+ * them all at once).
+ */
+export async function decidedFromHistory(dataRepoRoot: string, opts: HistoryWalkOptions = {}): Promise<{
+  decided: DecidedFromHistory[];
+  skipped: Array<{ path: string; message: string }>;
+  warnings: Array<{ path: string; message: string }>;
+}> {
+  const decided: DecidedFromHistory[] = [];
+  const { skipped, warnings } = await forEachDecidedFromHistory(dataRepoRoot, (d) => decided.push(d), opts);
   return { decided, skipped, warnings };
 }
 

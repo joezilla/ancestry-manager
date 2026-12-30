@@ -18,7 +18,7 @@ CI publishes `ghcr.io/joezilla/ancestry-manager` on every passing push: `:latest
 
 ```bash
 mkdir -p /srv/ancestry-manager/{config,state,data} && sudo chown -R 99:100 /srv/ancestry-manager
-docker run -d --name ancestry-manager --user 99:100 --stop-timeout 120 --memory 1g --restart unless-stopped \
+docker run -d --name ancestry-manager --user 99:100 --stop-timeout 120 --memory 2g --restart unless-stopped \
   -p 3000:3000 -e TZ=America/New_York \
   -v /srv/ancestry-manager/config:/config -v /srv/ancestry-manager/state:/state -v /srv/ancestry-manager/data:/data \
   ghcr.io/joezilla/ancestry-manager:latest

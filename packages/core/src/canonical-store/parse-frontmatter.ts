@@ -27,7 +27,11 @@ export function parseFrontmatter(raw: string): EntityFile {
     );
   }
 
-  const parsed = matter(raw);
+  // Options (even empty ones) turn off gray-matter's process-wide cache, which
+  // otherwise keeps every distinct file content ever parsed, with its parsed
+  // data, for the life of the process: an unbounded leak in a server that
+  // reads and writes thousands of files (the 2026-12-30 OOM crashes).
+  const parsed = matter(raw, {});
 
   if (Object.keys(parsed.data).length === 0) {
     throw new Error(
@@ -35,13 +39,11 @@ export function parseFrontmatter(raw: string): EntityFile {
     );
   }
 
-  // gray-matter returns the SAME `parsed.data` object reference for identical input
-  // strings (internal cache). Without this clone, in-place mutation by one caller
-  // (e.g. the data migration writing `frontmatter['id'] = ...`) leaks into every
-  // subsequent parse of the same content. Deep-clone so each call yields an
-  // independently mutable object.
+  // Uncached, each call parses afresh, so callers get an independently mutable
+  // object (in-place mutation by one caller, e.g. a data migration writing
+  // `frontmatter['id'] = ...`, never leaks into another parse).
   return {
-    frontmatter: structuredClone(parsed.data) as FrontmatterBase,
+    frontmatter: parsed.data as FrontmatterBase,
     body: parsed.content,
   };
 }

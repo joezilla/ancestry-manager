@@ -279,7 +279,7 @@ services:
       - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA}/config:/config"
       - "${ANCESTRY_APPDATA}/state:/state"
       - "${ANCESTRY_APPDATA}/data:/data"
-    mem_limit: 1g
+    mem_limit: 2g
 ```
 
 - `docker/stack.env.example` lists every setting (compose and app) with comments; it is the template for `docker/.env` or the Unraid stack's ENV file. (Until 2026-12-28 app settings lived in a separate `docker/ancestry-manager.env`.)
@@ -297,7 +297,7 @@ services:
 - **Paths:**
   - `ANCESTRY_APPDATA=/mnt/cache/appdata/ancestry-manager` (or the pool's name), with the appdata share on the pool, Exclusive Access on and the mover off;
   - folders `config`, `state`, `data`, owned by `99:100`.
-- **Install (Story 28.8):** the Unraid Docker template `docker/unraid/ancestry-manager.xml`: repository `ghcr.io/joezilla/ancestry-manager:latest`, port 3000, the three paths, `TZ`, extra parameters `--user 99:100 --stop-timeout 120 --memory 1g`, and every optional setting as a blank advanced variable (blank = unset; secrets masked).
+- **Install (Story 28.8):** the Unraid Docker template `docker/unraid/ancestry-manager.xml`: repository `ghcr.io/joezilla/ancestry-manager:latest`, port 3000, the three paths, `TZ`, extra parameters `--user 99:100 --stop-timeout 120 --memory 2g`, and every optional setting as a blank advanced variable (blank = unset; secrets masked).
 - **Update:** CI publishes `:latest` on every passing push to `main` (`docs/operating/ci-cd.md`). Unraid shows *update ready*; back up `state/`, then click **Update**.
 - **Rollback:** stop, restore the `state/` backup, set the tag to the previous `sha-<commit>`, apply.
 - *(Until 2026-12-28 this section described Compose Manager Plus with an image built on the box from a checkout; that path still works, see `running-with-docker.md`.)*

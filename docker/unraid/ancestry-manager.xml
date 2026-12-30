@@ -19,7 +19,7 @@
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/docker/unraid/ancestry-manager.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/joezilla/ancestry-manager/main/design/assets/logo-mark.svg</Icon>
-  <ExtraParams>--user 99:100 --stop-timeout 120 --memory 1g</ExtraParams>
+  <ExtraParams>--user 99:100 --stop-timeout 120 --memory 2g</ExtraParams>
   <PostArgs/>
   <Shell>sh</Shell>
 

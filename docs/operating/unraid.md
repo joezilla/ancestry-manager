@@ -43,7 +43,7 @@ chown -R 99:100 /mnt/cache/appdata/ancestry-manager/{config,state,data}   # nobo
    - port 3000;
    - the three folders above;
    - your time zone;
-   - extra parameters `--user 99:100 --stop-timeout 120 --memory 1g`. Keep the 120 s: the server finishes queued writes and pushes to GitHub when it stops.
+   - extra parameters `--user 99:100 --stop-timeout 120 --memory 2g`. Keep the 120 s: the server finishes queued writes and pushes to GitHub when it stops. The memory limit was 1g before 2026-12-31; a container created then keeps it: edit the container and change `--memory 1g` to `--memory 2g` (a limit that is too low shows as `Exited (137)` and `OOMKilled=true` in `docker inspect`).
 
    *Show more settings* lists every optional setting, all blank. Leave them blank: the first-run setup in the browser asks for what's needed, and stores R2 keys in `config/secrets.json` (readable only by the container). Anything you do fill in is locked in the browser. The full list with explanations is in `docker/stack.env.example`.
 3. **Apply.** Unraid pulls the image and starts the container.
