@@ -1,3 +1,4 @@
+import type { Statement } from 'better-sqlite3';
 import type { IndexDatabase } from './database.js';
 
 /**
@@ -28,9 +29,17 @@ export interface StagedWriteRow {
  * a SQLite transaction if multiple writes must share an atomic boundary
  * (withTransaction does this via tx.upsertStagedWrite).
  */
+/**
+ * The upsert statement, prepared once per database: a rebuild writes tens of
+ * thousands of rows, and a fresh native statement per row piled up native
+ * memory until GC got round to the wrappers.
+ */
+const upsertStatements = new WeakMap<object, Statement<unknown[]>>();
+
 export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): void {
-  idx.db
-    .prepare(
+  let stmt = upsertStatements.get(idx.db);
+  if (!stmt) {
+    stmt = idx.db.prepare<unknown[]>(
       `INSERT INTO staged_writes (
          request_id, batch_id, status, proposed_by_agent, proposed_at,
          target_entity, operation, file_path, surety
@@ -44,18 +53,20 @@ export function upsertStagedWriteRow(idx: IndexDatabase, row: StagedWriteRow): v
          operation = excluded.operation,
          file_path = excluded.file_path,
          surety = excluded.surety`,
-    )
-    .run(
-      row.request_id,
-      row.batch_id,
-      row.status,
-      row.proposed_by_agent,
-      row.proposed_at,
-      row.target_entity,
-      row.operation,
-      row.file_path,
-      row.surety,
     );
+    upsertStatements.set(idx.db, stmt);
+  }
+  stmt.run(
+    row.request_id,
+    row.batch_id,
+    row.status,
+    row.proposed_by_agent,
+    row.proposed_at,
+    row.target_entity,
+    row.operation,
+    row.file_path,
+    row.surety,
+  );
 }
 
 /** Delete a row by request_id. No-op if the row does not exist. */

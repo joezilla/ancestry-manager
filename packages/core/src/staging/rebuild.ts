@@ -10,7 +10,7 @@ import {
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import { proposedByAgentString } from './types.js';
 import { extractSuretyFromPayload } from './stage.js';
-import { decidedFromHistory } from './history.js';
+import { forEachDecidedFromHistory, NO_DECISION, readDecidedStagedWrite, STAGING_PATH, type CommitRange, type DecidedFromHistory } from './history.js';
 import { getStagedWriteRow } from '../index-db/staged-writes.js';
 import { git } from '../git/exec.js';
 
@@ -105,27 +105,16 @@ export async function rebuild(
   }
 
   // Story 26.9: decided proposals from history. Any git error throws, before
-  // SQLite is touched.
-  const history = await decidedFromHistory(dataRepoRoot);
+  // SQLite is touched. Streamed: only the small row is kept per proposal,
+  // never its payload (the 2026-12-30 OOM).
   const onDisk = new Set(rows.map((r) => r.request_id));
   let fromHistory = 0;
-  for (const d of history.decided) {
-    const fm = d.frontmatter;
-    if (onDisk.has(fm.request_id)) continue;
-    onDisk.add(fm.request_id);
+  const history = await forEachDecidedFromHistory(dataRepoRoot, (d) => {
+    if (onDisk.has(d.frontmatter.request_id)) return;
+    onDisk.add(d.frontmatter.request_id);
     fromHistory++;
-    rows.push({
-      request_id: fm.request_id,
-      batch_id: fm.batch_id,
-      status: fm.status,
-      proposed_by_agent: proposedByAgentString(fm.proposed_by),
-      proposed_at: fm.proposed_at,
-      target_entity: fm.target_entity ?? null,
-      operation: fm.operation,
-      file_path: d.path,
-      surety: extractSuretyFromPayload(fm.payload),
-    });
-  }
+    rows.push(decidedRow(d));
+  });
   for (const s of history.skipped) options.logger?.warn(s);
   for (const w of history.warnings) options.logger?.warn(w);
 
@@ -138,6 +127,142 @@ export async function rebuild(
   });
 
   return { count: rows.length, skipped, historySkipped: history.skipped, fromHistory, historyWarnings: history.warnings };
+}
+
+/** The index row of a decided proposal read from history. */
+function decidedRow(d: DecidedFromHistory): StagedWriteRow {
+  const fm = d.frontmatter;
+  return {
+    request_id: fm.request_id,
+    batch_id: fm.batch_id,
+    status: fm.status,
+    proposed_by_agent: proposedByAgentString(fm.proposed_by),
+    proposed_at: fm.proposed_at,
+    target_entity: fm.target_entity ?? null,
+    operation: fm.operation,
+    file_path: d.path,
+    surety: extractSuretyFromPayload(fm.payload),
+  };
+}
+
+export interface RangeRefreshResult {
+  /** Rows written (open from disk, decided from history). */
+  upserted: number;
+  /** Open rows dropped: their file is gone and no decision was recorded anywhere. */
+  deleted: number;
+  /** Paths that could not be read or gave no row (repo-relative). */
+  skipped: Array<{ path: string; message: string }>;
+}
+
+/**
+ * Bring the `staged_writes` rows in line with the commits in `range` (a pull,
+ * a merge, the startup catch-up) without a full rebuild, which re-reads every
+ * decided proposal in history (tens of thousands on a real archive).
+ *
+ * Touched paths are the staging files in `changedPaths` (the net diff) plus
+ * every staging file deleted by a commit in the range — the net diff misses
+ * proposals created and decided inside the range. For each touched path:
+ *   - a file on disk wins (an open proposal, or a reverted decision);
+ *   - else the newest decision recorded in the range; when no commit in the
+ *     range recorded one, the newest recorded anywhere in the path's history;
+ *   - else the path gives no row: an open row for it is dropped, as a full
+ *     rebuild would.
+ * Any git error throws before SQLite is touched.
+ */
+export async function refreshStagedWritesForRange(
+  index: IndexDatabase,
+  dataRepoRoot: string,
+  changedPaths: readonly string[],
+  range: CommitRange,
+): Promise<RangeRefreshResult> {
+  const skipped: Array<{ path: string; message: string }> = [];
+  const touched = new Set<string>();
+  for (const rel of changedPaths) {
+    const posix = rel.split(path.sep).join('/');
+    if (STAGING_PATH.test(posix)) touched.add(posix);
+  }
+  const decided = new Map<string, StagedWriteRow>();
+  const undecided = new Set<string>();
+  const history = await forEachDecidedFromHistory(
+    dataRepoRoot,
+    (d) => {
+      touched.add(d.path);
+      decided.set(d.path, decidedRow(d));
+    },
+    { range },
+  );
+  for (const s of history.skipped) {
+    if (!STAGING_PATH.test(s.path)) continue;
+    touched.add(s.path);
+    if (s.message === NO_DECISION) undecided.add(s.path);
+    else skipped.push(s);
+  }
+
+  const upserts: StagedWriteRow[] = [];
+  const drop: string[] = [];
+  for (const rel of touched) {
+    let raw: string | null = null;
+    try {
+      raw = await readFile(path.join(dataRepoRoot, rel), 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
+    if (raw !== null) {
+      try {
+        const fm = parseStagingFile(raw).frontmatter;
+        const shapeErr = validateStagedWriteFrontmatter(fm);
+        if (shapeErr) {
+          skipped.push({ path: rel, message: shapeErr });
+          continue;
+        }
+        upserts.push({
+          request_id: fm.request_id,
+          batch_id: fm.batch_id,
+          status: fm.status,
+          proposed_by_agent: proposedByAgentString(fm.proposed_by),
+          proposed_at: fm.proposed_at,
+          target_entity: fm.target_entity ?? null,
+          operation: fm.operation,
+          file_path: rel,
+          surety: extractSuretyFromPayload(fm.payload),
+        });
+      } catch (err) {
+        skipped.push({ path: rel, message: (err as Error).message });
+      }
+      continue;
+    }
+    const row = decided.get(rel);
+    if (row) {
+      upserts.push(row);
+      continue;
+    }
+    if (undecided.has(rel)) {
+      // No decision in the range (a revert of a revert across the range
+      // boundary): fall back to the path's whole history, like the rebuild.
+      const older = await readDecidedStagedWrite(dataRepoRoot, rel).catch((err: Error) => {
+        skipped.push({ path: rel, message: err.message });
+        return null;
+      });
+      if (older) {
+        upserts.push(decidedRow(older));
+        continue;
+      }
+    }
+    drop.push(path.basename(rel, '.md'));
+  }
+
+  let deleted = 0;
+  index.transaction(() => {
+    for (const row of upserts) upsertStagedWriteRow(index, row);
+    for (const id of drop) {
+      const existing = getStagedWriteRow(index, id);
+      if (existing !== undefined && existing.status === 'proposed') {
+        deleteStagedWriteRow(index, id);
+        deleted++;
+      }
+    }
+  });
+  return { upserted: upserts.length, deleted, skipped };
 }
 
 /**

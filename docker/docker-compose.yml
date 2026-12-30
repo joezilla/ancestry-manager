@@ -58,4 +58,4 @@ services:
       - "${ANCESTRY_APPDATA:?set ANCESTRY_APPDATA to the host folder that holds config, state and data}/config:/config"
       - "${ANCESTRY_APPDATA}/state:/state"
       - "${ANCESTRY_APPDATA}/data:/data"
-    mem_limit: 1g
+    mem_limit: 2g

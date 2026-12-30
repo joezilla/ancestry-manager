@@ -31,7 +31,7 @@ export {
   type RejectOptions,
   type RejectResult,
 } from './reject.js';
-export { rebuild, resyncStagedWriteRows, type RebuildOptions, type RebuildResult } from './rebuild.js';
+export { rebuild, resyncStagedWriteRows, refreshStagedWritesForRange, type RebuildOptions, type RebuildResult, type RangeRefreshResult } from './rebuild.js';
 export { list, type ListFilter, type ListResult } from './list.js';
 export {
   validateBatchId,
@@ -53,6 +53,7 @@ export { loadStagingFile, StagedWriteDecidedError } from './load-staging-file.js
 // Story 26.9 — decided proposals live in git history.
 export {
   decidedFromHistory,
+  forEachDecidedFromHistory,
   readDecidedStagedWrite,
   readStagedWriteAnyStatus,
   catFileBatch,
@@ -60,6 +61,8 @@ export {
   encodeTrailerJson,
   type DecidedFromHistory,
   type DecisionTrailer,
+  type CommitRange,
+  type HistoryWalkOptions,
 } from './history.js';
 export { commitUntrackedProposals, removeEmptyBatchFolders } from './decide-helpers.js';
 export {

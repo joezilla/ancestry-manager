@@ -45,7 +45,8 @@ export function parseStagingFile(raw: string): {
       'Staging file is missing YAML frontmatter delimiter "---" at the start of the file.',
     );
   }
-  const parsed = matter(raw);
+  // Options turn off gray-matter's unbounded process-wide cache (see parseFrontmatter).
+  const parsed = matter(raw, {});
   if (Object.keys(parsed.data).length === 0) {
     throw new Error(
       'Staging file has an empty YAML frontmatter block; request_id/batch_id/status are required.',
