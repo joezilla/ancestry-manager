@@ -50,13 +50,16 @@ describe('StagedWriteProvenancePanel', () => {
     // 1. ProvenanceBadge — model name visible.
     expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument();
     // 2. Batch chip — clickable RouterLink with the batch id.
-    expect(screen.getByText('batch: batch-test-2026')).toBeInTheDocument();
+    // Rootline 2.0: the batch chip reads "Same batch"; its ID sits behind the tag icon.
+    expect(screen.getByText('Same batch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy ID batch-test-2026' })).toBeInTheDocument();
     // 3. Time — accessible <time> element.
     expect(screen.getByLabelText(/proposed at 2026-05-13T12:00:00\.000Z/)).toBeInTheDocument();
     // 4. Operation chip.
     expect(screen.getByText('update_conclusion')).toBeInTheDocument();
     // 5. Target entity — EntityLink.
-    expect(screen.getByText(personId)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Unknown person|…/ })).toHaveAttribute('href', `/people/${personId}`);
+    expect(screen.getByRole('button', { name: `Copy ID ${personId}` })).toBeInTheDocument();
     // 6. Status chip.
     expect(screen.getByText('proposed')).toBeInTheDocument();
   });

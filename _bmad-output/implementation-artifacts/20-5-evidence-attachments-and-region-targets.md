@@ -1,6 +1,6 @@
 # Story 20.5: Evidence Attachments and Region Targets
 
-Status: review
+Status: done
 
 ## Story
 

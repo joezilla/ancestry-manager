@@ -215,10 +215,14 @@ export function EnrichedIdentityHeader({
       data-testid="enriched-identity-header"
       sx={{
         display: 'flex',
-        gap: 4,
+        // Rootline 2.0, Story 32.5: portrait above the name on phones; from sm the portrait
+        // and name share a row and the actions wrap onto their own line until lg.
+        flexDirection: { xs: 'column', sm: 'row' },
+        flexWrap: 'wrap',
+        gap: { xs: 2, sm: 3, md: 4 },
         alignItems: 'flex-start',
-        mb: 4,
-        py: 3,
+        mb: { xs: 2, sm: 4 },
+        py: { xs: 1, sm: 3 },
         px: 0,
       }}
     >
@@ -227,8 +231,8 @@ export function EnrichedIdentityHeader({
           {...(portraitUrl !== undefined ? { src: portraitUrl, alt: display_name } : {})}
           data-testid="identity-header-portrait"
           sx={{
-            width: 140,
-            height: 140,
+            width: { xs: 96, md: 140 },
+            height: { xs: 96, md: 140 },
             backgroundColor: 'var(--primary-95)',
             color: 'var(--primary-30)',
             fontSize: 56,
@@ -262,7 +266,7 @@ export function EnrichedIdentityHeader({
         </Can>
       </Box>
 
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: '1 1 0', minWidth: { xs: 0, sm: 260 }, width: { xs: '100%', sm: 'auto' } }}>
         {kickerLabel && (
           <Typography
             variant="overline"
@@ -278,7 +282,7 @@ export function EnrichedIdentityHeader({
           component="h1"
           sx={{
             fontFamily: 'var(--font-display)',
-            fontSize: 'var(--text-display-lg)',
+            fontSize: { xs: 'var(--text-display-sm)', md: 'var(--text-display-lg)' },
             lineHeight: 1.05,
             letterSpacing: '-0.02em',
             color: 'var(--fg-1)',
@@ -315,13 +319,6 @@ export function EnrichedIdentityHeader({
                 (née {maiden})
               </Typography>
             )}
-            <Tooltip title="Favorite (coming soon)" placement="bottom">
-              <span>
-                <IconButton aria-label="Favorite this person" disabled size="small">
-                  <Icon name="star" />
-                </IconButton>
-              </span>
-            </Tooltip>
           </Box>
 
         <Box
@@ -365,7 +362,7 @@ export function EnrichedIdentityHeader({
               </Typography>
               {diedPlaceId && <PlacePill placeId={diedPlaceId} year={diedYear ?? undefined} />}
               {age !== null && (
-                <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
+                <Typography component="span" sx={{ color: 'var(--fg-2)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body-sm)' }}>
                   · age {age}
                 </Typography>
               )}
@@ -379,7 +376,8 @@ export function EnrichedIdentityHeader({
               <Typography variant="overline" sx={{ color: 'var(--primary-40)' }} data-testid="vitals-living">
                 Living
               </Typography>
-              <Typography component="span" sx={{ color: 'var(--fg-2)' }}>
+              {/* Same type as the dates beside it (monospaced, small), as the design system sets dates and ages. */}
+              <Typography component="span" sx={{ color: 'var(--fg-2)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body-sm)' }}>
                 age {status.age}
               </Typography>
             </>
@@ -387,32 +385,13 @@ export function EnrichedIdentityHeader({
         </Box>
       </Box>
 
-      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexShrink: 0 }}>
+      {/* Rootline 2.0: the actions wrap on phones (docs/ui/ui-rules.md §4); the "coming soon"
+          Share, Print and More buttons are gone (no controls that do nothing, §1.5). */}
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', flexShrink: { xs: 1, lg: 0 }, width: { xs: '100%', lg: 'auto' } }}>
         {/* Tag pill: shows the count and opens the tag editor (was display-only). */}
         {/* Epic 23 — record quality light; opens the Overview card. */}
         <PersonRecordPill personId={person.id} />
         <PersonTagsEditor personId={person.id} tags={person.tags ?? []} />
-        <Tooltip title="Share (coming soon)" placement="bottom">
-          <span>
-            <IconButton aria-label="Share" disabled>
-              <Icon name="share" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="Print (coming soon)" placement="bottom">
-          <span>
-            <IconButton aria-label="Print" disabled>
-              <Icon name="print" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="More actions (coming soon)" placement="bottom">
-          <span>
-            <IconButton aria-label="More actions" disabled>
-              <Icon name="more_vert" />
-            </IconButton>
-          </span>
-        </Tooltip>
         <ViewInTreeButton personId={person.id} />
         <Can cap="write">
           <Button

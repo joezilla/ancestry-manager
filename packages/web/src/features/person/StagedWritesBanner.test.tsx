@@ -101,7 +101,7 @@ describe('StagedWritesBanner', () => {
     await waitFor(() => screen.getByTestId('staged-writes-banner'));
     fireEvent.click(screen.getByRole('button', { name: /expand staged writes/i }));
     await waitFor(() => {
-      expect(screen.getByText('update_conclusion')).toBeInTheDocument();
+      expect(screen.getByText('Change fact')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: /collapse staged writes/i }));
     await waitFor(() => {

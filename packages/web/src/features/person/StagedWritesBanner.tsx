@@ -2,7 +2,7 @@ import { Box, Button, Card, Collapse, IconButton, Tooltip, Typography } from '@m
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { listStagedWrites, type StagedWriteRowDto } from '../../api/entities';
-import { Icon } from '../../ui';
+import { Icon, IdCopy, operationLabel } from '../../ui';
 import { formatRelativeTime } from '../../ui/format-relative-time';
 import { Can } from '../../auth/Can';
 
@@ -144,16 +144,6 @@ export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
                 <Typography
                   component="span"
                   sx={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 'var(--text-label)',
-                    color: 'var(--fg-3)',
-                  }}
-                >
-                  {row.request_id.slice(0, 12)}…
-                </Typography>
-                <Typography
-                  component="span"
-                  sx={{
                     px: 0.75,
                     py: 0.25,
                     borderRadius: 999,
@@ -162,8 +152,9 @@ export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
                     color: 'var(--fg-2)',
                   }}
                 >
-                  {row.operation}
+                  {operationLabel(row.operation)}
                 </Typography>
+                <IdCopy id={row.request_id} />
                 <Typography
                   component="span"
                   sx={{ color: 'var(--fg-3)', fontSize: 'var(--text-body-sm)', flex: 1 }}

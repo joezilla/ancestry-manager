@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { IssuesResponse, PersonQuality, QualitySummary, RepoStats } from '../../api/quality';
 
 vi.mock('../tree/use-tree-data', () => ({ useHomePerson: () => ({ homeId: 'P-HOME', isLoading: false }) }));
@@ -49,7 +49,13 @@ const issues: IssuesResponse = {
 
 function Loc() {
   const l = useLocation();
-  return <div data-testid="loc">{l.pathname + l.search}</div>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <div data-testid="loc">{l.pathname + l.search}</div>
+      <button type="button" onClick={() => navigate(-1)}>test-back</button>
+    </>
+  );
 }
 function renderAt(url: string, ui = <QualityPage />) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -90,6 +96,17 @@ describe('QualityPage', () => {
     expect(screen.queryByTestId('check-unsourced-fact')).toBeNull();
     expect(screen.getByTestId('check-no-birth')).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('area=missing');
+  });
+
+  // Rootline 2.0, Story 32.3 (docs/ui/ui-rules.md §2.3–2.4): filters replace, views push.
+  it('Back after switching view returns to the filtered checks, not past them', async () => {
+    (api.getQualityPeople as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { total: 0, rows: [] }, request_id: 'x' });
+    renderAt('/quality');
+    fireEvent.click(await screen.findByTestId('area-missing')); // a filter: replaces /quality
+    fireEvent.click(await screen.findByTestId('rag-count-red')); // the People view: pushes
+    await screen.findByTestId('people-scores');
+    fireEvent.click(screen.getByText('test-back'));
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent(/^\/quality\?area=missing$/));
   });
 
   it('drill-down: people with deep links; selected rows become to-dos', async () => {

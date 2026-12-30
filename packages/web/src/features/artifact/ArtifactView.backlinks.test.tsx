@@ -108,7 +108,7 @@ describe('ArtifactView — Backlinks panel (Story 8.4)', () => {
     vi.restoreAllMocks();
   });
 
-  it('AC #1 + #9: renders 3 explicit + 2 tag-match rows from /api/get_backlinks', async () => {
+  it('AC #1 + #9: renders the 3 direct links from /api/get_backlinks (tag-match rows ignored)', async () => {
     fetchSpy.mockImplementation((url: string) => {
       if (url.startsWith('/api/get_entity')) {
         return Promise.resolve(jsonResponse({ frontmatter: frontmatter(), body: '' }));
@@ -134,18 +134,17 @@ describe('ArtifactView — Backlinks panel (Story 8.4)', () => {
     // Wait for the Backlinks heading to appear (panel rendered).
     expect(await screen.findByRole('heading', { level: 2, name: 'Backlinks' })).toBeInTheDocument();
 
-    // All 5 backlink display names visible.
+    // The 3 direct links are visible.
     await waitFor(() => {
       expect(screen.getByText('Otto Reppot')).toBeInTheDocument();
       expect(screen.getByText('Anna Reppot')).toBeInTheDocument();
       expect(screen.getByText('Letter, 1923')).toBeInTheDocument();
-      expect(screen.getByText('Tag-shared Source A')).toBeInTheDocument();
-      expect(screen.getByText('Tag-shared Source B')).toBeInTheDocument();
     });
 
-    // Tag-match rows are grouped under one caption (design polish).
-    expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(2);
-    expect(screen.getByText(/^Shares (the tag|a tag)/)).toBeInTheDocument();
+    // Rootline 2.0: records that only share a tag are not listed.
+    expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(0);
+    expect(screen.queryByText('Tag-shared Source A')).toBeNull();
+    expect(screen.queryByText(/^Shares (the tag|a tag)/)).toBeNull();
   });
 
   it('AC #6: promote-to-Evidence IconButton is absent on every tag-match row (Artifact target)', async () => {

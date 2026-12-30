@@ -9,10 +9,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
-import EditIcon from '@mui/icons-material/Edit';
 import { useNavigate, useParams } from 'react-router';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ProblemDetailsDisplay, Icon } from '../../ui';
 import { SearchResultItem } from '../search/SearchResultItem';
 import { useSearchQuery } from '../search/use-search-query';
 import { useSmartGroupDetail } from './use-smart-group-detail';
@@ -82,7 +80,7 @@ export function SmartGroupView() {
               <Stack direction="row" spacing={1}>
                 <Tooltip title="Edit Smart Group">
                   <IconButton onClick={() => setEditOpen(true)} aria-label="edit smart group">
-                    <EditIcon />
+                    <Icon name="edit" />
                   </IconButton>
                 </Tooltip>
                 <Tooltip title="Delete Smart Group">
@@ -91,7 +89,7 @@ export function SmartGroupView() {
                     aria-label="delete smart group"
                     color="error"
                   >
-                    <DeleteOutlineIcon />
+                    <Icon name="delete" />
                   </IconButton>
                 </Tooltip>
               </Stack>

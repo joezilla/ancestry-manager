@@ -105,7 +105,7 @@ describe('PlaceView — Backlinks panel (Story 8.4)', () => {
     vi.restoreAllMocks();
   });
 
-  it('AC #1 + #9: renders 3 explicit + 2 tag-match rows from /api/get_backlinks', async () => {
+  it('AC #1 + #9: renders the 3 direct links from /api/get_backlinks (tag-match rows ignored)', async () => {
     fetchSpy.mockImplementation((url: string) => {
       if (url.startsWith('/api/get_entity')) {
         return Promise.resolve(jsonResponse({ frontmatter: frontmatter(), body: '' }));
@@ -134,13 +134,12 @@ describe('PlaceView — Backlinks panel (Story 8.4)', () => {
       expect(screen.getByText('Otto Reppot')).toBeInTheDocument();
       expect(screen.getByText('Anna Reppot')).toBeInTheDocument();
       expect(screen.getByText('Cologne registry, 1857')).toBeInTheDocument();
-      expect(screen.getByText('Cologne-tagged Source A')).toBeInTheDocument();
-      expect(screen.getByText('Cologne-tagged Source B')).toBeInTheDocument();
     });
 
-    // Tag-match rows are grouped under one caption (design polish).
-    expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(2);
-    expect(screen.getByText(/^Shares (the tag|a tag)/)).toBeInTheDocument();
+    // Rootline 2.0: records that only share a tag are not listed.
+    expect(document.querySelectorAll('li[data-link-kind="tag_match"]')).toHaveLength(0);
+    expect(screen.queryByText('Cologne-tagged Source A')).toBeNull();
+    expect(screen.queryByText(/^Shares (the tag|a tag)/)).toBeNull();
   });
 
   it('AC #6: promote-to-Evidence IconButton is absent on every tag-match row (Place target)', async () => {

@@ -1,6 +1,6 @@
 # Story 18.4: Explorer Model, Layout and Lines (port)
 
-Status: review
+Status: done
 
 ## Story
 

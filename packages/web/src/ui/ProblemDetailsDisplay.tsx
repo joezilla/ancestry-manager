@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Alert, AlertTitle, Collapse, IconButton, Typography } from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { ApiError } from '../api';
 import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
 import { NoAccess } from '../auth/NoAccess';
+import { Icon } from './Icon';
 
 /** Story 27.7 — the server refused for the signed-in role. */
 export function isForbidden(error: unknown): boolean {
@@ -117,7 +117,7 @@ export function ProblemDetailsDisplay({ error, severity }: ProblemDetailsDisplay
           size="small"
           onClick={() => setOpen((v) => !v)}
         >
-          <ExpandMoreIcon sx={{ transform: open ? 'rotate(180deg)' : 'none' }} />
+          <Icon name="expand_more" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />
         </IconButton>
       }
     >

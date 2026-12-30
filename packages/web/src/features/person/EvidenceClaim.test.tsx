@@ -126,10 +126,9 @@ describe('EvidenceClaim', () => {
     };
     renderInRouter(<EvidenceClaim resolved={r} />);
     expect(screen.getByText(/could not load Source/i)).toBeInTheDocument();
-    // ID-as-label fallback link
-    expect(
-      screen.getByRole('link', { name: 'S-01HXSOURCEFAIL000000000000' }),
-    ).toBeInTheDocument();
+    // Rootline 2.0: the fallback link never shows the bare ID; the ID sits behind the tag icon.
+    expect(screen.getByRole('link', { name: 'Unknown source' })).toHaveAttribute('href', '/sources/S-01HXSOURCEFAIL000000000000');
+    expect(screen.getByRole('button', { name: 'Copy ID S-01HXSOURCEFAIL000000000000' })).toBeInTheDocument();
   });
 
   it('renders "Evidence ... not found in this Source" when the Source loads but EV-id is missing (AC7)', () => {

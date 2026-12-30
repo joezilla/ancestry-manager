@@ -1,5 +1,5 @@
 import { Box, Button, Stack, Typography } from '@mui/material';
-import { Icon } from '../../ui';
+import { Icon, IdCopy } from '../../ui';
 import type { Region } from '../person/types';
 
 /**
@@ -70,18 +70,11 @@ export function RegionList({ regions, onEdit }: RegionListProps) {
             >
               <Icon name={summary.iconName} aria-hidden />
               <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                <Typography
-                  variant="caption"
-                  component="div"
-                  color="text.secondary"
-                  sx={{ fontFamily: 'var(--font-mono)' }}
-                >
-                  {r.id.slice(0, 14)}…
-                </Typography>
                 <Typography variant="body2" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {summary.label}
                 </Typography>
               </Box>
+              <IdCopy id={r.id} />
               <Button
                 size="small"
                 onClick={() => onEdit(r)}

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button } from '@mui/material';
-import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import { SaveSmartGroupDialog } from './SaveSmartGroupDialog';
 import { useCan } from '../../auth/use-can';
+import { Icon } from '../../ui';
 
 interface Props {
   query: string;
@@ -26,7 +26,7 @@ export function SaveSmartGroupButton({ query }: Props) {
       <Button
         variant="outlined"
         size="small"
-        startIcon={<BookmarkAddIcon />}
+        startIcon={<Icon name="bookmark_add" />}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >

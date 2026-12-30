@@ -1,6 +1,6 @@
 # Story 20.2: DateValue Validation at the Boundary
 
-Status: review
+Status: done
 
 ## Story
 

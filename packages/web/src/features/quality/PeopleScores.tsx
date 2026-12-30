@@ -1,11 +1,12 @@
 import { Box, Button, Chip, Skeleton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link} from 'react-router';
 import { ProblemDetailsDisplay } from '../../ui';
 import { getQualityPeople, type Area, type Lineage, type Rag } from '../../api/quality';
 import { RAG_COLOR, RAG_LABEL, RagDot } from './RagDot';
 import { lineageLabel } from './IssueTable';
+import { useUrlParams } from '../../ui/useUrlState';
 
 /** Epic 23 — everyone's record quality, weakest first, to work down the list. */
 
@@ -19,7 +20,7 @@ const AREAS: Array<[Area, string]> = [
 const ragOf = (s: number): Rag => (s >= 85 ? 'green' : s >= 60 ? 'amber' : 'red');
 
 export function PeopleScores({ homeId }: { homeId: string | null }) {
-  const [params, setParams] = useSearchParams();
+  const { params, set } = useUrlParams();
   const rag = (['red', 'amber', 'green'] as Rag[]).filter((r) => (params.get('rag') ?? '').split(',').includes(r));
   const line = params.get('line') === '1';
   const [q, setQ] = useState('');
@@ -34,12 +35,8 @@ export function PeopleScores({ homeId }: { homeId: string | null }) {
       return loaded < last.data.total ? loaded : undefined;
     },
   });
-  const setParam = (k: string, v: string | null) => {
-    const n = new URLSearchParams(params);
-    if (v) n.set(k, v);
-    else n.delete(k);
-    setParams(n, { replace: true });
-  };
+  // Filters refine the same list: replace (docs/ui/ui-rules.md §2.4).
+  const setParam = (k: string, v: string | null) => set({ [k]: v }, 'replace');
   const toggleRag = (r: Rag) => {
     const next = rag.includes(r) ? rag.filter((x) => x !== r) : [...rag, r];
     setParam('rag', next.length ? next.join(',') : null);

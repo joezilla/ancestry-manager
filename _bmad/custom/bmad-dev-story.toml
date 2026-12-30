@@ -1,0 +1,7 @@
+# Team override (committed). Rootline 2.0, Story 32.1: every run loads the UI rules.
+# Arrays append to the skill defaults, so project-context.md stays loaded.
+
+[workflow]
+persistent_facts = [
+  "file:{project-root}/docs/ui/ui-rules.md",
+]

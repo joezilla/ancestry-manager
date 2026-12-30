@@ -1,6 +1,6 @@
 # Story 20.1: Safe Retries for MCP Writes
 
-Status: review
+Status: done
 
 ## Story
 

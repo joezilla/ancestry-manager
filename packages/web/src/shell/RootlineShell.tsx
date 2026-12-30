@@ -1,9 +1,11 @@
 /**
  * Rootline · App shell (docs/design/rootline-app/APP_SHELL.md, PLAN.md §1).
  *
- * One 60 px header for the whole app: logo, the current tree, the five
- * section tabs, global search, and share / notifications / user. No app-wide
- * sidebar: the left column belongs to each screen.
+ * One 60 px header for the whole app: logo, the branch switcher, the section
+ * tabs, global search, and inbox / review queue / user. No app-wide sidebar:
+ * the left column belongs to each screen. Below `md` the tabs and the actions
+ * that no longer fit move into a menu drawer (Rootline 2.0, Story 32.2;
+ * docs/ui/ui-rules.md §1). Every destination appears in exactly one place.
  *
  * Routing: real routes, not the spec's hash routes (the user's brief wins).
  * Tree is a persistent screen: mounted the first time /tree is visited and
@@ -18,7 +20,20 @@ import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, ListSubheader, Menu, MenuItem, Snackbar, Switch } from '@mui/material';
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Snackbar,
+  Switch,
+} from '@mui/material';
 import { AboutDialog } from '../features/about/AboutDialog';
 import { useColorMode } from '../theme/color-mode';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,38 +49,32 @@ import { IconButton } from '../ui-kit/primitives';
 import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 import { SyncBanner } from '../features/server/SyncBanner';
-import { BranchBadge, BranchBanner } from '../features/settings/BranchBanner';
+import { BranchBanner } from '../features/settings/BranchBanner';
+import { BranchSwitcher, useBranches } from './BranchSwitcher';
+import { NavDrawer } from './NavDrawer';
+import { MAIN_BRANCH } from '../api/branches';
 
 /**
- * Every page, grouped, in the user menu: the one place nothing can get lost.
- * (The most used ones also have faster routes: section sub-navigation, the
- * Inbox and Review queue buttons, and the search box's saved searches.)
+ * The user menu holds only what has no other home (docs/ui/ui-rules.md §1.3):
+ * the account, data tools and app settings. Everything else lives in exactly
+ * one other place: People in Tree's sub-navigation; Sources, Collections and
+ * Artifacts in Sources'; To-dos in Quality's; Inbox and the review queue in
+ * the header; saved searches, categories and full search in the search box.
  */
-export const MENU_GROUPS: Array<{ label: string; pages: Array<{ label: string; to: string; icon: string; cap?: Capability }> }> = [
-  {
-    label: 'Browse',
-    pages: [
-      { label: 'People', to: '/people', icon: 'groups' },
-      { label: 'Sources', to: '/sources', icon: 'collections_bookmark' },
-      { label: 'Artifacts', to: '/artifacts', icon: 'inventory_2' },
-      { label: 'Saved searches', to: '/smart-groups', icon: 'filter_alt' },
-      { label: 'Categories', to: '/categories', icon: 'sell' },
-      { label: 'Search', to: '/search', icon: 'manage_search' },
-    ],
-  },
-  {
-    label: 'Work',
-    pages: [
-      { label: 'Inbox', to: '/inbox', icon: 'inbox', cap: 'write' },
-      { label: 'Review queue', to: '/review-queue', icon: 'fact_check' },
-      { label: 'To-dos', to: '/todos', icon: 'checklist' },
-    ],
-  },
+export const MENU_GROUPS: Array<{
+  label: string;
+  pages: Array<{ label: string; to: string; icon: string; cap?: Capability }>;
+}> = [
   {
     label: 'Data',
     pages: [
       { label: 'Export GEDCOM', to: '/export', icon: 'download', cap: 'export' },
-      { label: 'Storage maintenance', to: '/maintenance', icon: 'cleaning_services', cap: 'maintenance' },
+      {
+        label: 'Storage maintenance',
+        to: '/maintenance',
+        icon: 'cleaning_services',
+        cap: 'maintenance',
+      },
     ],
   },
   { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
@@ -88,7 +97,9 @@ function useReviewCount(): number | null {
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
 
 /** Story 27.7 — auth mode only: the owner's extra page. */
-const OWNER_PAGES = [{ label: 'Users and activity', to: '/settings/users', icon: 'manage_accounts' }];
+const OWNER_PAGES = [
+  { label: 'Users and activity', to: '/settings/users', icon: 'manage_accounts' },
+];
 
 export function RootlineShell() {
   const location = useLocation();
@@ -113,9 +124,14 @@ export function RootlineShell() {
       // Already logged out on the server (401): that is the goal reached.
       const gone = err instanceof ApiError && err.problem.status === 401;
       if (!gone) {
-      const detail = err instanceof ApiError && err.problem.status === 0 ? 'the server can’t be reached' : 'the server refused';
-      useToastStore.getState().push(`Couldn’t log out${all ? ' everywhere' : ''}: ${detail}. Try again.`);
-      return;
+        const detail =
+          err instanceof ApiError && err.problem.status === 0
+            ? 'the server can’t be reached'
+            : 'the server refused';
+        useToastStore
+          .getState()
+          .push(`Couldn’t log out${all ? ' everywhere' : ''}: ${detail}. Try again.`);
+        return;
       }
     }
     qc.clear();
@@ -125,6 +141,9 @@ export function RootlineShell() {
   const onTree = isTreePath(location.pathname);
   const [treeVisited, setTreeVisited] = useState(onTree);
   const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const branches = useBranches();
+  const offMain = !!branches?.current && branches.current !== MAIN_BRANCH;
   const tabsRef = useRef<HTMLElement>(null);
   // Where each section was left, so its tab returns there (screens keep their place).
   const lastPath = useRef<Partial<Record<SectionId, string>>>({});
@@ -149,27 +168,51 @@ export function RootlineShell() {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!d) return;
     e.preventDefault();
-    const i = Math.max(0, SECTIONS.findIndex((s) => s.id === section));
+    const i = Math.max(
+      0,
+      SECTIONS.findIndex((s) => s.id === section),
+    );
     const next = SECTIONS[(i + d + SECTIONS.length) % SECTIONS.length]!;
     goTo(next.id);
-    setTimeout(() => tabsRef.current?.querySelector<HTMLElement>(`[data-s="${next.id}"]`)?.focus(), 0);
+    setTimeout(
+      () => tabsRef.current?.querySelector<HTMLElement>(`[data-s="${next.id}"]`)?.focus(),
+      0,
+    );
   };
 
   return (
     <div className="sh-app">
       <header className="sh-top">
-        <Link className="sh-brand" to="/tree" onClick={(e) => { e.preventDefault(); goTo('tree'); }}>
+        <span className={'sh-menu-btn' + (offMain ? ' is-off-main' : '')}>
+          <IconButton
+            icon="menu"
+            title={offMain ? `Menu (working on branch ${branches?.current})` : 'Menu'}
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen(true)}
+          />
+        </span>
+        <Link
+          className="sh-brand"
+          to="/tree"
+          aria-label="Rootline"
+          onClick={(e) => {
+            e.preventDefault();
+            goTo('tree');
+          }}
+        >
           <img src={logoUrl} alt="" width="26" height="26" />
-          <span>Rootline</span>
+          <span className="sh-brand-l">Rootline</span>
         </Link>
-        <button type="button" className="sh-tree" title="Switch family tree (one tree for now)">
-          <span className="sh-tree-l">Family research</span>
-          <span className="material-symbols-rounded" aria-hidden="true">
-            unfold_more
-          </span>
-        </button>
-        <BranchBadge />
-        <nav className="sh-tabs" role="tablist" aria-label="Sections" ref={tabsRef} onKeyDown={onTabsKey}>
+        <span className="sh-wide">
+          <BranchSwitcher />
+        </span>
+        <nav
+          className="sh-tabs"
+          role="tablist"
+          aria-label="Sections"
+          ref={tabsRef}
+          onKeyDown={onTabsKey}
+        >
           {SECTIONS.map((s, i) => {
             const on = s.id === section;
             // With no section selected (inbox, review queue…), the first tab takes focus.
@@ -199,8 +242,11 @@ export function RootlineShell() {
         <ShellSearch />
         <div className="sh-actions">
           {can('write') ? <UploadQueueChip /> : null}
-          <IconButton icon="ios_share" title="Share (not available yet)" />
-          {can('write') ? <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} /> : null}
+          {can('write') ? (
+            <span className="sh-wide">
+              <IconButton icon="inbox" title="Inbox" onClick={() => navigate('/inbox')} />
+            </span>
+          ) : null}
           <span className="sh-bell">
             <IconButton
               icon="notifications"
@@ -216,13 +262,21 @@ export function RootlineShell() {
           <button
             type="button"
             className="sh-user"
-            aria-label={account ? `Account: ${account.display_name}, ${account.role}` : 'Account and more pages'}
+            aria-label={
+              account
+                ? `Account: ${account.display_name}, ${account.role}`
+                : 'Account and more pages'
+            }
             aria-haspopup="menu"
             aria-expanded={menuEl !== null}
             onClick={(e) => setMenuEl(e.currentTarget)}
           >
             <span className="av av-sm av-amber" aria-hidden="true">
-              {account ? initials(account.display_name) : <span className="material-symbols-rounded">person</span>}
+              {account ? (
+                initials(account.display_name)
+              ) : (
+                <span className="material-symbols-rounded">person</span>
+              )}
             </span>
           </button>
           <Menu
@@ -238,10 +292,22 @@ export function RootlineShell() {
                     {account.display_name} · {account.role}
                   </ListSubheader>,
                   ...[
-                    { label: 'Personal tokens', icon: 'key', run: () => navigate('/settings/tokens') },
-                    { label: 'Change password', icon: 'password', run: () => navigate('/account/password') },
+                    {
+                      label: 'Personal tokens',
+                      icon: 'key',
+                      run: () => navigate('/settings/tokens'),
+                    },
+                    {
+                      label: 'Change password',
+                      icon: 'password',
+                      run: () => navigate('/account/password'),
+                    },
                     { label: 'Log out', icon: 'logout', run: () => void doLogout(false) },
-                    { label: 'Log out everywhere', icon: 'devices_off', run: () => setConfirmLogoutAll(true) },
+                    {
+                      label: 'Log out everywhere',
+                      icon: 'devices_off',
+                      run: () => setConfirmLogoutAll(true),
+                    },
                   ].map((a) => (
                     <MenuItem
                       key={a.label}
@@ -261,37 +327,52 @@ export function RootlineShell() {
               : null}
             {MENU_GROUPS.map((g) => ({
               ...g,
-              pages: [...g.pages.filter((p) => can(p.cap)), ...(account && g.label === 'App' && can('users') ? OWNER_PAGES : [])],
+              pages: [
+                ...g.pages.filter((p) => can(p.cap)),
+                ...(account && g.label === 'App' && can('users') ? OWNER_PAGES : []),
+              ],
             }))
               .filter((g) => g.pages.length > 0)
               .flatMap((g, gi) => [
-              ...(gi > 0 ? [<Divider key={`d-${g.label}`} />] : []),
-              <ListSubheader key={`h-${g.label}`} className="sh-menu-h">
-                {g.label}
-              </ListSubheader>,
-              ...g.pages.map((p) => (
-                <MenuItem
-                  key={p.to}
-                  selected={location.pathname === p.to || location.pathname.startsWith(p.to + '/')}
-                  onClick={() => {
-                    setMenuEl(null);
-                    navigate(p.to);
-                  }}
-                >
-                  <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-                    {p.icon}
-                  </span>
-                  {p.label}
-                </MenuItem>
-              )),
-            ])}
+                ...(gi > 0 ? [<Divider key={`d-${g.label}`} />] : []),
+                <ListSubheader key={`h-${g.label}`} className="sh-menu-h">
+                  {g.label}
+                </ListSubheader>,
+                ...g.pages.map((p) => (
+                  <MenuItem
+                    key={p.to}
+                    selected={
+                      location.pathname === p.to || location.pathname.startsWith(p.to + '/')
+                    }
+                    onClick={() => {
+                      setMenuEl(null);
+                      navigate(p.to);
+                    }}
+                  >
+                    <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+                      {p.icon}
+                    </span>
+                    {p.label}
+                  </MenuItem>
+                )),
+              ])}
             <Divider />
-            <MenuItem onClick={toggleColorMode} role="menuitemcheckbox" aria-checked={colorMode === 'dark'}>
+            <MenuItem
+              onClick={toggleColorMode}
+              role="menuitemcheckbox"
+              aria-checked={colorMode === 'dark'}
+            >
               <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
                 dark_mode
               </span>
               Dark mode
-              <Switch size="small" checked={colorMode === 'dark'} tabIndex={-1} sx={{ ml: 'auto' }} slotProps={{ input: { 'aria-hidden': true } }} />
+              <Switch
+                size="small"
+                checked={colorMode === 'dark'}
+                tabIndex={-1}
+                sx={{ ml: 'auto' }}
+                slotProps={{ input: { 'aria-hidden': true } }}
+              />
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -306,10 +387,16 @@ export function RootlineShell() {
             </MenuItem>
           </Menu>
           <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
-          <Dialog open={confirmLogoutAll} onClose={() => setConfirmLogoutAll(false)} aria-labelledby="logout-all-title">
+          <Dialog
+            open={confirmLogoutAll}
+            onClose={() => setConfirmLogoutAll(false)}
+            aria-labelledby="logout-all-title"
+          >
             <DialogTitle id="logout-all-title">Log out everywhere?</DialogTitle>
             <DialogContent>
-              <DialogContentText>This ends all your sessions, on every device. Your personal tokens keep working.</DialogContentText>
+              <DialogContentText>
+                This ends all your sessions, on every device. Your personal tokens keep working.
+              </DialogContentText>
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setConfirmLogoutAll(false)}>Cancel</Button>
@@ -326,6 +413,12 @@ export function RootlineShell() {
           </Dialog>
         </div>
       </header>
+      <NavDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        goTo={goTo}
+        extra={can('write') ? [{ label: 'Inbox', icon: 'inbox', to: '/inbox' }] : []}
+      />
       <div className="sh-body">
         {/* Tree stays mounted once visited, so switching tabs keeps your place. */}
         {treeVisited && (
@@ -338,12 +431,17 @@ export function RootlineShell() {
         {!onTree && (
           <section className={'sh-screen sh-page' + (subnav ? ' has-subnav' : '')}>
             {subnav && (
-              <nav className="sh-subnav" aria-label={`${SECTIONS.find((x) => x.id === section)!.label} pages`}>
+              <nav
+                className="sh-subnav"
+                aria-label={`${SECTIONS.find((x) => x.id === section)!.label} pages`}
+              >
                 {subnav.map((p) => (
                   <NavLink
                     key={p.to}
                     to={p.to}
-                    className={() => 'sh-subtab' + (p.match.test(location.pathname) ? ' is-on' : '')}
+                    className={() =>
+                      'sh-subtab' + (p.match.test(location.pathname) ? ' is-on' : '')
+                    }
                     aria-current={p.match.test(location.pathname) ? 'page' : undefined}
                   >
                     {p.label}

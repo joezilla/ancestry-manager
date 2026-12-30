@@ -1,6 +1,6 @@
 # Story 18.6: Saved-Views Panel and "New Since Saved"
 
-Status: review
+Status: done
 
 ## Story
 

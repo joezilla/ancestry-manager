@@ -9,9 +9,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import CloseIcon from '@mui/icons-material/Close';
 import type { InboxItem } from './use-inbox-upload-queue';
+import { Icon } from '../../ui';
 
 /**
  * Story 6.3 — toolbar that appears above the inbox queue when ≥1 row is
@@ -209,7 +208,7 @@ export function InboxBulkToolbar({ selectedItems, onApply, onClear }: InboxBulkT
             <Button
               size="small"
               variant="outlined"
-              startIcon={<AddIcon fontSize="small" />}
+              startIcon={<Icon name="add" style={{ fontSize: 20 }} />}
               onClick={commitTag}
               disabled={tagInput.trim().length === 0}
             >
@@ -235,7 +234,7 @@ export function InboxBulkToolbar({ selectedItems, onApply, onClear }: InboxBulkT
                 key={t}
                 label={t}
                 size="small"
-                icon={removals.has(t) ? <CloseIcon fontSize="small" /> : undefined}
+                icon={removals.has(t) ? <Icon name="close" style={{ fontSize: 20 }} /> : undefined}
                 variant={removals.has(t) ? 'filled' : 'outlined'}
                 color={removals.has(t) ? 'error' : 'default'}
                 onClick={() =>

@@ -27,36 +27,3 @@ export function BranchBanner() {
     </Alert>
   );
 }
-
-/** A small badge in the header (every screen, the tree included) while not on main. */
-export function BranchBadge() {
-  const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 60_000 });
-  const branch = health.data?.branch;
-  if (!branch || branch === MAIN_BRANCH) return null;
-  return (
-    <RouterLink
-      to="/settings"
-      data-testid="branch-badge"
-      title={`Working on branch ${branch}: changes here don’t affect main`}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
-        padding: '2px 10px',
-        borderRadius: 999,
-        fontSize: 12,
-        fontWeight: 600,
-        textDecoration: 'none',
-        color: 'var(--secondary-20)',
-        background: 'var(--secondary-90)',
-        border: '1px solid var(--secondary-60)',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      <span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: 16 }}>
-        call_split
-      </span>
-      {branch}
-    </RouterLink>
-  );
-}

@@ -38,11 +38,11 @@ export interface EvidenceClaimProps {
 }
 
 export function EvidenceClaim({ resolved }: EvidenceClaimProps) {
-  // Source fetch error — fall back to the ID-as-label EntityLink + caption.
+  // Source fetch error — the link looks the name up itself (never a bare ID), plus a caption.
   if (resolved.error !== null && resolved.source === null) {
     return (
       <Box sx={{ pl: 2, py: 0.5 }}>
-        <EntityLink id={resolved.sourceId || resolved.refId} />
+        <EntityLink id={resolved.sourceId || resolved.refId} displayName={null} showId />
         <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
           (could not load Source)
         </Typography>

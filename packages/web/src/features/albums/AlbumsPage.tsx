@@ -137,7 +137,7 @@ function AllAlbums({ albums, loading, onNew }: { albums: AlbumNode[]; loading: b
   const top = kids.get(null) ?? [];
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, mb: 3, flexWrap: 'wrap' }}>
         <Box>
           <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-headline)', lineHeight: 1.15 }}>
             Albums
@@ -246,7 +246,7 @@ function AlbumView({ albumId, onNewSub }: { albumId: string; onNewSub: () => voi
             {d.album.date_range ? ` · ${d.album.date_range}` : ''} · {d.photos.length} photo{d.photos.length === 1 ? '' : 's'}
           </Typography>
         </Box>
-        <Stack direction="row" spacing={1}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Can cap="write">
           <Button size="small" startIcon={<Icon name="edit" />} onClick={() => setEditing(true)}>
             Edit

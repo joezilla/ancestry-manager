@@ -2560,3 +2560,48 @@ First use: about 430 family letters (1898–1982), each its own source with a PD
 
 ### Story 31.2: Working branch (owner request 2026-12-30)
 Choose in Settings which branch of the data repo the app works on, so testing and experiments stay apart from the research on main. Decisions: discarding resets the branch to main (the branch stays; the old tip kept as `refs/discarded/<branch>/<time>`); branches stay local (pushing a branch is a later feature); no merge back (Epic 29). Local mode only (the Docker server stays on main). Switching refreshes the index for the files that differ and announces the change to open pages; refused with uncommitted changes or an open batch. A branch badge and banner show a non-main branch; `/api/health` and About report it. Blob clean-up deletes only on main. Local start catches the index up after a checkout by hand.
+
+---
+
+## Rootline 2.0
+
+## Epic 32: UI consistency: navigation, deep links, IDs, phones (owner request 2026-12-30)
+
+Rules: docs/ui/ui-rules.md. Proposal: sprint-change-proposal-2026-12-30.md. Mockups approved before 32.2–32.5.
+
+### Story 32.1: UI rules and guard rails
+ui-rules.md; BMAD persistent_facts overrides (ux-designer, create-story, dev-story, code-review)
+plus a code-review checklist line; project-context.md UI section; CLAUDE.md link; ESLint rules
+(EntityLink needs displayName; URL state only through useUrlState; no @mui/icons-material).
+They start as warnings.
+
+### Story 32.2: Shell and navigation
+"Family research" becomes BranchSwitcher (local mode; hidden or read-only `main` in server mode);
+BranchBadge removed. One menu per destination: avatar menu = account, data, app, dark mode,
+About. Below md: menu drawer with sections, sub-nav and actions; search becomes an icon that
+opens ⌘K. The header never overflows. Dead Share button removed. Places tab removed
+until its overview page exists (D7); /places/:id detail pages stay.
+
+### Story 32.3: Deep links and Back
+ui/useUrlState (typed param, default, push|replace). Push when moving to a different thing
+(tree focus, person tab, Quality view, collection); replace for refinements (filters as you
+type, page fix-up, zoom). Documents-tab and to-do filters in the URL. Photo prev/next replaces.
+Review dialogs keep the detail entry. Back tests for each case.
+
+### Story 32.4: IDs behind a copy control, names first
+Server: target_name on list/get_staged_write, a names map for IDs inside the payload,
+POST /api/resolve_names (at most 200 IDs, read permission). Web: IdCopy (tag icon, tooltip, copies with
+copyText); EntityLink shows a type label instead of a bare ID; useEntityNames batches lookups;
+the ~34 components found by the audit fixed; plain labels for operation names.
+
+### Story 32.5: Phones, page by page
+Tree (side column becomes a bottom sheet; touch pan/zoom; quick view full width), review queue
+(single pane below lg; bulk bar full width with safe area), person page (TabBarV2 sticky fix;
+tabs scroll), source/artifact/place, list tables become row lists below sm, albums,
+collections, photo viewer (100dvh), settings, inbox, search, Quality.
+
+### Story 32.6: Phone checks, close-out, release 2.0.0
+Playwright in packages/web/e2e against a scratch data repo (invented names) at 390/768/1280:
+no sideways overflow, every menu destination reachable, Back cases. CI job. Lint warnings become
+errors. web-design-guidelines audit. component-naming.md updated. Version 2.0.0,
+CHANGELOG, merge, tag v2.0.0 after the owner has tested.

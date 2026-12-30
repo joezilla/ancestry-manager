@@ -75,3 +75,8 @@ data/
 
 # Story 28.4 — container secrets (copy of docker/ancestry-manager.env.example)
 docker/ancestry-manager.env
+
+# Playwright (Rootline 2.0, Story 32.6)
+packages/web/e2e/.seed.json
+packages/web/test-results/
+packages/web/playwright-report/

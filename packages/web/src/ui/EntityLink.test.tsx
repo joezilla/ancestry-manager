@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EntityLink } from './EntityLink';
 
 function renderInRouter(children: ReactNode) {
@@ -27,26 +28,42 @@ describe('EntityLink', () => {
     expect(link.getAttribute('href')).toBe(expectedHref);
   });
 
-  it('falls back to the stable ID as visible text when displayName is null', () => {
+  // Rootline 2.0, Story 32.4 (docs/ui/ui-rules.md §3.3): never a bare ID as the label.
+  it('with no name known, reads "Unknown person" (the ID stays in the tooltip)', () => {
     renderInRouter(<EntityLink id="P-01HXPERSON00000000000000A" displayName={null} />);
-    expect(
-      screen.getByRole('link', { name: 'P-01HXPERSON00000000000000A' }),
-    ).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Unknown person' });
+    expect(link).toHaveAttribute('href', '/people/P-01HXPERSON00000000000000A');
+    expect(screen.queryByText('P-01HXPERSON00000000000000A')).toBeNull();
   });
 
-  it('falls back to the stable ID when displayName is an empty string (Story 2.4 patch P14)', () => {
-    renderInRouter(<EntityLink id="P-01HXPERSON00000000000000A" displayName="" />);
-    // Without the `||` fallback, the link would render with no visible text.
-    expect(
-      screen.getByRole('link', { name: 'P-01HXPERSON00000000000000A' }),
-    ).toBeInTheDocument();
+  it('an empty name counts as unknown (Story 2.4 patch P14)', () => {
+    renderInRouter(<EntityLink id="S-01HXSOURCE00000000000000A" displayName="" />);
+    expect(screen.getByRole('link', { name: 'Unknown source' })).toBeInTheDocument();
   });
 
-  it('falls back to the stable ID as visible text when displayName is undefined', () => {
-    renderInRouter(<EntityLink id="P-01HXPERSON00000000000000A" />);
-    expect(
-      screen.getByRole('link', { name: 'P-01HXPERSON00000000000000A' }),
-    ).toBeInTheDocument();
+  it('looks the name up when none is given (batched resolve_names), inside a query client', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ names: { 'P-01HXPERSON00000000000000A': 'Karl Brandt' } }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': '01HXTEST000000000000000000' } }),
+    );
+    globalThis.fetch = fetchMock;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <EntityLink id="P-01HXPERSON00000000000000A" />
+          <EntityLink id="P-01HXPERSON00000000000000A" displayName={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findAllByRole('link', { name: 'Karl Brandt' })).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/resolve_names');
+  });
+
+  it('showId puts the copy control after the name', () => {
+    renderInRouter(<EntityLink id="P-01HXPERSON00000000000000A" displayName="Karl Brandt" showId />);
+    expect(screen.getByRole('link', { name: 'Karl Brandt' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy ID P-01HXPERSON00000000000000A' })).toBeInTheDocument();
   });
 
   it('renders Event-prefixed IDs as plain text + "(event — no detail page)" caption', () => {

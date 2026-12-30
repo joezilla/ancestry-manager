@@ -1,6 +1,6 @@
 # Story 18.2: Tree Neighborhood Graph Endpoint
 
-Status: review
+Status: done
 
 ## Story
 

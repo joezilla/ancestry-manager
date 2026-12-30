@@ -2,7 +2,6 @@ import {
   Box,
   Card,
   Chip,
-  IconButton,
   LinearProgress,
   Stack,
   Tooltip,
@@ -11,7 +10,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { listStagedWrites } from '../../api/entities';
-import { copyText } from '../../ui';
+import { IdCopy } from '../../ui';
 
 /**
  * Story 7.5 — `<BatchHeader>` (AC15).
@@ -95,10 +94,6 @@ export function BatchHeader({ batchId }: BatchHeaderProps) {
   const completed = counts ? counts.approved + counts.rejected : 0;
   const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
 
-  const copyToClipboard = () => {
-    void copyText(batchId);
-  };
-
   return (
     <Card
       role="region"
@@ -113,20 +108,9 @@ export function BatchHeader({ batchId }: BatchHeaderProps) {
     >
       <Stack spacing={1.25}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Typography
-            variant="body2"
-            sx={{ fontFamily: 'monospace', fontSize: 13 }}
-            title={batchId}
-          >
-            {batchId}
-          </Typography>
-          <Tooltip title="Copy batch id">
-            <IconButton size="small" onClick={copyToClipboard} aria-label="copy batch id">
-              <Box component="span" sx={{ fontSize: 14 }}>
-                ⧉
-              </Box>
-            </IconButton>
-          </Tooltip>
+          {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the batch's ID behind the tag icon, not as the heading. */}
+          <Typography variant="subtitle2">AI batch</Typography>
+          <IdCopy id={batchId} />
         </Stack>
         {batchMissing ? (
           <Typography variant="caption" color="text.secondary">

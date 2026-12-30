@@ -1,6 +1,6 @@
 # Story 28.8 — test every push and pull request; publish the server image from dev and main.
 #
-#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest)
+#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright at phone/tablet/desktop width)
 #   push to dev                     →  image ghcr.io/<owner>/ancestry-manager:dev, :sha-<short>
 #   push to main                    →  image …:latest, :main, :sha-<short>
 #   push of a tag v1.2.3            →  image …:1.2.3
@@ -45,6 +45,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: npx vitest --run --maxWorkers=4
+      # Rootline 2.0 (Story 32.6): real-browser checks at phone, tablet and desktop width
+      # against a scratch archive with invented records (docs/ui/ui-rules.md §4.8).
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @ancestry-manager/web exec playwright install --with-deps chromium
+      - name: Phone, tablet and desktop checks
+        run: pnpm --filter @ancestry-manager/web e2e
 
   image:
     name: Image

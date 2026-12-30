@@ -21,7 +21,7 @@ export interface BuildMcpServerOptions {
 export async function buildMcpServer(options: BuildMcpServerOptions): Promise<Server> {
   const { ctx, registry } = options;
   const server = new Server(
-    { name: 'ancestry-manager', version: '0.1.0' },
+    { name: 'ancestry-manager', version: '2.0.0' },
     // `instructions` is the server's description for MCP clients (initialize result).
     { capabilities: { tools: {} }, instructions: MCP_SERVER_INSTRUCTIONS },
   );

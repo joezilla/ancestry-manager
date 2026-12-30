@@ -1,6 +1,6 @@
 import { Box, IconButton, TextField, Tooltip, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
-import { Icon, SuretyControl } from '../../../ui';
+import { Icon, SuretyControl, IdCopy } from '../../../ui';
 import type { Surety } from '../types';
 
 /**
@@ -88,16 +88,8 @@ export function ConclusionCard({
           borderBottom: '1px solid var(--border-1)',
         }}
       >
-        <Typography
-          variant="caption"
-          sx={{
-            fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)',
-            fontSize: 10,
-            color: 'var(--fg-3)',
-          }}
-        >
-          {conclusionId.slice(0, 16)}…
-        </Typography>
+        {/* Rootline 2.0 (docs/ui/ui-rules.md §3): the fact's ID behind the tag icon. */}
+        <IdCopy id={conclusionId} />
         <Typography
           variant="overline"
           sx={{

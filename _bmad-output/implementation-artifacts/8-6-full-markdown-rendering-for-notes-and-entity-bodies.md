@@ -1,6 +1,6 @@
 # Story 8.6: Full Markdown Rendering for Notes and Entity Bodies
 
-Status: review
+Status: done
 
 ## Story
 

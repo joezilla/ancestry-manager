@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Box, Button, Stack, Typography } from '@mui/material';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { ulid } from 'ulid';
 import { walkDataTransferItems } from './folder-walk';
 import { useInboxUploadQueue, type InboxItem } from './use-inbox-upload-queue';
@@ -10,6 +9,7 @@ import { InboxBulkToolbar } from './InboxBulkToolbar';
 import { updateStagedPayload } from '../../api/entities';
 import { newRequestId } from '../../api';
 import type { ProblemDetails } from '../../api/problem-details';
+import { Icon } from '../../ui';
 
 /**
  * Story 6.1 — Inbox drag-drop ingest surface.
@@ -219,7 +219,7 @@ export function InboxView() {
         <Button
           variant="outlined"
           size="small"
-          startIcon={<UploadFileIcon fontSize="small" />}
+          startIcon={<Icon name="upload_file" style={{ fontSize: 20 }} />}
           onClick={onChooseClick}
         >
           Choose files…

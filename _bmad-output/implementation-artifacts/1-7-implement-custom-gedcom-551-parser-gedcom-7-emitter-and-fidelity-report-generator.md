@@ -1,6 +1,6 @@
 # Story 1.7: Implement Custom GEDCOM 5.5.1 Parser, GEDCOM 7 Emitter, and Fidelity Report Generator
 
-Status: review
+Status: done
 
 ## Story
 

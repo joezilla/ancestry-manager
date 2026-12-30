@@ -74,7 +74,7 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
 
   it('"a" with 1 selected opens the BulkApproveDialog', async () => {
     renderView();
-    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
     // Click the row checkbox (wraps in act() and triggers re-render).
     fireEvent.click(
       screen.getByRole('checkbox', {
@@ -89,7 +89,7 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
 
   it('"a" with 0 selected does NOT open the BulkApproveDialog', async () => {
     renderView();
-    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
     fireEvent.keyDown(window, { key: 'a' });
     // No dialog with that title should appear.
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -97,7 +97,7 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
 
   it('"s" with any total > 0 opens SpotCheckModal regardless of selection', async () => {
     renderView();
-    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
     fireEvent.keyDown(window, { key: 's' });
     await waitFor(() =>
       expect(screen.getByRole('dialog', { name: /Spot-check sample/i })).toBeTruthy(),
@@ -106,7 +106,7 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
 
   it('shortcut is inert when focus is in a TEXTAREA', async () => {
     renderView();
-    await waitFor(() => expect(screen.getByText('create_source')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
     fireEvent.click(
       screen.getByRole('checkbox', {
         name: /select staged write 01HX73REQ00000000000000ROW1/,

@@ -1,6 +1,6 @@
 # Story 20.3: Bulk Approve and Reject over MCP
 
-Status: review
+Status: done
 
 ## Story
 

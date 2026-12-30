@@ -140,7 +140,8 @@ export function ReviewQueueFilterBar() {
           />
         ))}
       </Stack>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      {/* useFlexGap: wrapped rows line up (Stack's margin spacing offsets them on phones). */}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <TextField
           size="small"
           label="Batch ID"

@@ -111,7 +111,7 @@ describe('ProposedDiff', () => {
       { wrapper: makeWrapper() },
     );
     expect(
-      screen.getByText('Proposed change (mark_disambiguation_relation)'),
+      screen.getByText('Proposed change: Mark people as different'),
     ).toBeInTheDocument();
     expect(screen.getByText('different')).toBeInTheDocument();
   });
@@ -133,8 +133,9 @@ describe('ProposedDiff', () => {
   });
 
   it('detects entity-shaped values in payload fields and renders them as EntityLinks', () => {
-    const sourceId = 'S-01HXSOURCE00000000000000AB';
-    const personId = 'P-01HX0000000000000000000000';
+    // Valid Crockford IDs (the old fixtures contained O and U, so they never became links).
+    const sourceId = 'S-01HX5K3J9P0E2VKQ8M2NWNZA0Y';
+    const personId = 'P-01HX5K3J9P0E2VKQ8M2NWNZA0Z';
     render(
       <ProposedDiff
         operation="create_evidence"
@@ -144,16 +145,16 @@ describe('ProposedDiff', () => {
           subject_refs: [personId],
           statement: 'something',
         }}
+        names={{ [sourceId]: 'Letter from Karl to Elise, 1912' }}
         body=""
       />,
       { wrapper: makeWrapper() },
     );
-    // EntityLink renders as an anchor tag with href containing the id when
-    // a route exists for the type prefix (S-/P-/A-/PL-).
-    const sourceLink = screen.getByText(sourceId);
-    expect(sourceLink).toBeInTheDocument();
-    const personLink = screen.getByText(personId);
-    expect(personLink).toBeInTheDocument();
+    // Rootline 2.0 (docs/ui/ui-rules.md §3): IDs in the payload show as links by name
+    // (from get_staged_write's names); one without a known name reads "Unknown person".
+    expect(screen.getByRole('link', { name: 'Letter from Karl to Elise, 1912' })).toHaveAttribute('href', `/sources/${sourceId}`);
+    expect(screen.getByRole('link', { name: /Unknown person|…/ })).toHaveAttribute('href', `/people/${personId}`);
+    expect(screen.queryByText(sourceId)).toBeNull();
   });
 
   it('shows the fact a delete_conclusion removes, with its reason (Story 21.7)', async () => {
