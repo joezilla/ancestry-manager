@@ -19,6 +19,8 @@ export interface HealthResponse {
   version: string;
   /** The server's build (absent on older servers). */
   build?: { revision: string | null; built_at: string | null; started_at: string };
+  /** Story 31.2 — the data repo branch the app works on. */
+  branch?: string | null;
   /** Story 28.3 — starting | setup-required | ready (absent on older servers = ready). */
   status?: 'starting' | 'setup-required' | 'ready';
   /** Story 28.3 — true in server mode (the Docker container). */

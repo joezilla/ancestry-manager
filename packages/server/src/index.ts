@@ -185,6 +185,16 @@ async function main(): Promise<void> {
       }
       await runtime.prepareServerSync(ctx, snapshot);
     }
+  } else {
+    // Story 31.2 — local mode: if the data repo's HEAD moved while the app was
+    // stopped (another branch checked out by hand), bring the index in line.
+    try {
+      const { catchUpLocalIndex } = await import('@ancestry-manager/core');
+      const caught = await catchUpLocalIndex(ctx.dataRepoRoot, ctx.index);
+      if (caught.action === 'refreshed') ctx.logger.info({ paths: caught.paths }, 'index: caught up with the checked-out branch');
+    } catch (err) {
+      ctx.logger.warn({ err: (err as Error).message }, 'index: could not check the checked-out commit; run pnpm index:rebuild if records look stale');
+    }
   }
   const registry = buildDefaultRegistry();
   const app = await buildApp({ ctx, registry, exposure, mcpSettings, ...(authStartup ? { auth: authStartup.runtime } : {}) });

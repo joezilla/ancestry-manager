@@ -156,6 +156,10 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/blobs/delete_unreferenced': 'maintenance',
   'POST /api/perf_reset': 'maintenance',
   // settings
+  // Story 31.2 — the working branch (local mode only).
+  'GET /api/branches': 'settings',
+  'POST /api/branches/switch': 'settings',
+  'POST /api/branches/reset': 'settings',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',

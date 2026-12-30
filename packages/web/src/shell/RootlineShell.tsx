@@ -34,6 +34,7 @@ import { IconButton } from '../ui-kit/primitives';
 import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 import { SyncBanner } from '../features/server/SyncBanner';
+import { BranchBadge, BranchBanner } from '../features/settings/BranchBanner';
 
 /**
  * Every page, grouped, in the user menu: the one place nothing can get lost.
@@ -167,6 +168,7 @@ export function RootlineShell() {
             unfold_more
           </span>
         </button>
+        <BranchBadge />
         <nav className="sh-tabs" role="tablist" aria-label="Sections" ref={tabsRef} onKeyDown={onTabsKey}>
           {SECTIONS.map((s, i) => {
             const on = s.id === section;
@@ -350,6 +352,7 @@ export function RootlineShell() {
               </nav>
             )}
             <ErrorBoundary resetKey={location.pathname}>
+              <BranchBanner />
               <SyncBanner />
               <Outlet />
               <LiveChangeNotice />

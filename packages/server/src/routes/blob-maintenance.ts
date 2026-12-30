@@ -29,6 +29,7 @@ import {
   findUnreferencedBlobs,
   noUpstreamMessage,
   notLevelMessage,
+  notOnMainReason,
   upstreamName,
   upstreamStatus,
   withRepoWriteLock,
@@ -135,6 +136,9 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
 
     const refuse = (title: string, detail: string) =>
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title, status: 409, detail, requestId: request.requestId }));
+    // Story 31.2: only on main (another branch hides records used only on main).
+    const offMain = await notOnMainReason(ctx.dataRepoRoot);
+    if (offMain) return refuse('Not on the main branch', offMain);
     let upstream: string | null;
     try {
       const status = await upstreamStatus(ctx.dataRepoRoot);

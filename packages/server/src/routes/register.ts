@@ -9,6 +9,7 @@ import { registerQualityRoutes } from './quality.js';
 import { registerBlobQueueRoute, registerHealthRoute } from './health.js';
 import { registerAlbumPhotoRoutes } from './albums-photos.js';
 import { registerCollectionRoutes } from './collections.js';
+import { registerBranchRoutes } from './branches.js';
 import { registerAttachmentTranslationRoutes } from './attachment-translations.js';
 import { registerQueryRoute } from './query.js';
 import { registerSearchRoute } from './search.js';
@@ -74,6 +75,7 @@ export async function registerAllRoutes(
   registerQualityRoutes(app, ctx); // Epic 23
   registerAlbumPhotoRoutes(app, ctx); // Epic 24
   registerCollectionRoutes(app, ctx); // collections, people on sources
+  registerBranchRoutes(app, ctx); // Story 31.2 — the working branch
   registerAttachmentTranslationRoutes(app, ctx);
   registerQueryRoute(app, ctx);
   registerSearchRoute(app, ctx);
