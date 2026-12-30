@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { chmod, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { lockHolderAlive, parseServerLock, serverLockContent } from './server-lock.js';
 import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, stateDir } from './paths.js';
 
 /**
@@ -43,14 +44,8 @@ export async function liveLockPid(lockFile: string): Promise<number | null> {
   } catch {
     return null;
   }
-  const pid = Number.parseInt(raw, 10);
-  if (!Number.isFinite(pid) || pid <= 0) return null;
-  try {
-    process.kill(pid, 0);
-    return pid;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM' ? pid : null;
-  }
+  const holder = parseServerLock(raw);
+  return holder && lockHolderAlive(holder) ? holder.pid : null;
 }
 
 const SQLITE_SIDECAR = /-(wal|shm|journal)$/;
@@ -74,7 +69,7 @@ async function takeLock(lockFile: string): Promise<() => Promise<void>> {
   await mkdir(path.dirname(lockFile), { recursive: true });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await writeFile(lockFile, String(process.pid), { flag: 'wx' });
+      await writeFile(lockFile, serverLockContent(), { flag: 'wx' });
       return async () => {
         await unlink(lockFile).catch(() => undefined);
       };

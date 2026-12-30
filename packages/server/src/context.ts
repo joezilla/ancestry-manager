@@ -20,6 +20,10 @@ import {
   blobStoreAppLayer,
   stateDir,
   serverLockPath,
+  serverLockContent,
+  parseServerLock,
+  lockHolderAlive,
+  type ServerLockHolder,
   STATE_DIR_GITIGNORE,
   openConfiguredBlobStore,
   indexDatabasePath,
@@ -440,22 +444,20 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
 
   while (true) {
     try {
-      await writeFile(lockPath, String(myPid), { flag: 'wx' });
+      await writeFile(lockPath, serverLockContent(myPid), { flag: 'wx' });
       heldLocks.add(lockPath);
       break;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw err;
       // Lockfile exists — read it and decide.
-      let existingPid: number;
+      let holder: ServerLockHolder | null;
       try {
-        const raw = (await readFile(lockPath, 'utf8')).trim();
-        existingPid = Number.parseInt(raw, 10);
-        if (!Number.isFinite(existingPid) || existingPid <= 0) {
-          // Unparseable — treat as stale.
-          throw new Error('unparseable PID in server.lock');
-        }
+        holder = parseServerLock(await readFile(lockPath, 'utf8'));
       } catch {
+        holder = null;
+      }
+      if (holder === null) {
         // Unreadable or unparseable lockfile → treat as stale; unlink + retry.
         try {
           unlinkSync(lockPath);
@@ -464,8 +466,7 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
         }
         continue;
       }
-      // Check if the recorded PID is alive.
-      let alive = false;
+      const existingPid = holder.pid;
       // Story 28.4: our own pid in a lock this process doesn't hold is a leftover from a killed
       // earlier run that had the same pid (containers number processes from 1 on every start).
       if (existingPid === myPid && !heldLocks.has(lockPath)) {
@@ -476,15 +477,9 @@ export async function acquireServerLock(dataRepoRoot: string): Promise<() => voi
         }
         continue;
       }
-      try {
-        process.kill(existingPid, 0);
-        alive = true;
-      } catch (probeErr) {
-        // ESRCH → process is dead; EPERM → process exists (different
-        // owner). Treat EPERM as alive to be safe.
-        const probeCode = (probeErr as NodeJS.ErrnoException).code;
-        if (probeCode === 'EPERM') alive = true;
-      }
+      // Alive = the pid exists AND (where /proc records it) has the start time the lock
+      // recorded; a recycled pid in a recreated container doesn't count (core/config/server-lock.ts).
+      const alive = lockHolderAlive(holder);
       if (alive) {
         throw new Error(
           `ancestry-manager server is already running (pid ${existingPid}) against data_repo_root=${dataRepoRoot}. Stop the other process or point this one at a different data_repo_root.`,
