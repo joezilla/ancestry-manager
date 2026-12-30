@@ -209,6 +209,22 @@ describe('RootlineShell', () => {
     expect(router.state.location.pathname).toBe('/settings');
   });
 
+  it('Story 32.8: when GitHub has new changes, the avatar shows a dot and the menu offers to get them', async () => {
+    const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation()!;
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) =>
+      url.startsWith('/api/sync/status')
+        ? Promise.resolve(json({ mode: 'local', remote: 'origin/main', has_remote: true, branch: 'main', on_main: true, ahead: 0, behind: 3, checked_at: null, check_error: null, running: false, last_sync: null }))
+        : base(url, init),
+    );
+    const router = renderAt('/timeline');
+    const avatar = await screen.findByRole('button', { name: 'Account and more pages; 3 new on GitHub' });
+    expect(avatar.className).toContain('is-behind');
+    fireEvent.click(avatar);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Get latest from GitHub/ }));
+    expect(router.state.location.pathname).toBe('/settings');
+    expect(router.state.location.hash).toBe('#github-sync');
+  });
+
   it('Quality has its own pages: Quality | To-dos', () => {
     const router = renderAt('/todos');
     const nav = screen.getByRole('navigation', { name: 'Quality pages' });

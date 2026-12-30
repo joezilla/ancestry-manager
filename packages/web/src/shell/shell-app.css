@@ -8,6 +8,10 @@
 .sh-user { display: inline-flex; padding: 0; margin-left: var(--space-1); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .sh-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sh-user .material-symbols-rounded { font-size: 18px; }
+/* Story 32.8 — GitHub has changes this copy hasn't got yet. */
+.sh-user { position: relative; }
+.sh-user.is-behind::after { content: ""; position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--secondary-60); box-shadow: 0 0 0 2px var(--surface); }
 .sh-menu-i { font-size: 20px; margin-right: var(--space-3); color: var(--fg-2); }
 
 /* Section sub-navigation: the pages inside a tab (Tree: Explorer | People; Sources: Sources | Artifacts). */
@@ -100,3 +104,5 @@
   .sh-subnav { margin: 0 calc(-1 * var(--space-4)) var(--space-3); padding: 0 var(--space-2); overflow-x: auto; }
   .sh-subtab { flex-shrink: 0; }
 }
+
+.sh-menu-count { margin-left: auto; padding-left: var(--space-3); color: var(--fg-3); font-size: 12px; }

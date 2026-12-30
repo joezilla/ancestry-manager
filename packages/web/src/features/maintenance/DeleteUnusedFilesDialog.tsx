@@ -15,6 +15,7 @@ export function DeleteUnusedFilesDialog({
   pending,
   error,
   upstreamNote,
+  labelOf,
   onCancel,
   onConfirm,
 }: {
@@ -25,6 +26,8 @@ export function DeleteUnusedFilesDialog({
   error: unknown;
   /** What the delete is checked against (or that there is no upstream). */
   upstreamNote?: string | undefined;
+  /** Story 32.7 — how to name a file in the list (default: its fingerprint). */
+  labelOf?: ((f: UnreferencedBlob) => string) | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -47,10 +50,10 @@ export function DeleteUnusedFilesDialog({
         <DialogContentText>
           These files are in the blob store, but no record, open proposal or pending upload uses them, and none was used in the last grace period. Each is checked again just before it is deleted; anything that gained a use is kept. A report of the clean-up is committed to the data repo&rsquo;s git history.
         </DialogContentText>
-        <Box component="ul" sx={{ maxHeight: 240, overflow: 'auto', pl: 2, my: 2, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-label, 0.8rem)' }} data-testid="delete-unused-list">
+        <Box component="ul" sx={{ maxHeight: 240, overflow: 'auto', pl: 2, my: 2, fontFamily: labelOf ? undefined : 'var(--font-mono)', fontSize: 'var(--text-label, 0.8rem)' }} data-testid="delete-unused-list">
           {files.map((f) => (
             <li key={f.sha256}>
-              {f.sha256.slice(0, 12)}… · {formatBytes(f.size)}
+              {labelOf ? labelOf(f) : `${f.sha256.slice(0, 12)}…`} · {formatBytes(f.size)}
               {f.age_days !== undefined ? ` · stored ${f.age_days} days ago` : ''}
             </li>
           ))}

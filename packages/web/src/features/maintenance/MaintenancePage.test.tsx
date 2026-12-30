@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { MaintenancePage } from './MaintenancePage';
 
-/** Story 26.4b — the Storage maintenance screen. */
+/** Stories 26.4b and 32.7 — the Storage maintenance screen. */
 
 const A = 'a'.repeat(64);
 const B = 'b'.repeat(64);
@@ -15,27 +15,47 @@ const json = (body: unknown, status = 200) =>
   });
 
 const health = (configured: boolean) => ({ ok: true, version: 'x', blob_store: configured ? { configured: true, driver: 'local' } : { configured: false } });
-const audit = {
+const AT = 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0X';
+const AT2 = 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0Y';
+const SRC = 'S-01HX5K3J9P0E2VKQ8M2NWNZA0Z';
+const C = 'c'.repeat(64);
+const healthyAudit = {
   missing_blobs: [],
   unreferenced_blobs: [{ sha256: A, size: 2048 }],
   size_mismatches: [],
   shared_blobs: [],
   invalid_records: [],
   totals: { records: 3, blob_records: 2, stored_blobs: 3, stored_bytes: 4096, staged_references: 0, queued: 0 },
+  attachments: {},
+};
+const brokenAudit = {
+  ...healthyAudit,
+  missing_blobs: [{ attachment_id: AT, sha256: C }],
+  size_mismatches: [{ attachment_id: AT2, sha256: B, record_size: 2048, stored_size: 1024 }],
+  attachments: {
+    [AT]: { name: 'brief-1912.pdf', used_by: [{ id: SRC, type: 'source', display_name: 'Letter from Karl to Hedda, 1912', role: 'primary_scan' }] },
+    [AT2]: { name: 'taufregister.jpg', used_by: [] },
+  },
+};
+const lastKnown = {
+  [A]: { attachment_id: AT, original_filename: 'scan-0042-retake.jpg', mime: 'image/jpeg', kind: 'img', unused_since: '2026-12-02T10:00:00Z', last_used_by: { id: SRC, type: 'source', display_name: 'Postcard from Köln, 1915', deleted: false } },
 };
 const unreferenced = (deletable: unknown[]) => ({
   deletable,
   within_grace: [{ sha256: B, size: 10, age_days: 30, recently_used: true }],
   age_unknown: [],
   grace_days: 7,
+  last_known: lastKnown,
 });
 
-function server(opts: { configured?: boolean; deleteResponse?: Response } = {}) {
+function server(opts: { configured?: boolean; deleteResponse?: Response; audit?: unknown; upstream?: unknown; extra?: (url: string, init?: RequestInit) => Response | undefined } = {}) {
   let deleted = false;
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    const extra = opts.extra?.(url, init);
+    if (extra) return Promise.resolve(extra);
     if (url.includes('/api/health')) return Promise.resolve(json(health(opts.configured ?? true)));
-    if (url.includes('/api/blobs/audit')) return Promise.resolve(json(audit));
-    if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json({ ...unreferenced(deleted ? [] : [{ sha256: A, size: 2048, age_days: 30 }]), upstream: { name: null, remotes: false } }));
+    if (url.includes('/api/blobs/audit')) return Promise.resolve(json(opts.audit ?? healthyAudit));
+    if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json({ ...unreferenced(deleted ? [] : [{ sha256: A, size: 2048, age_days: 30 }]), upstream: opts.upstream ?? { name: null, remotes: false } }));
     if (url.includes('/api/blobs/delete_unreferenced')) {
       expect(init?.method).toBe('POST');
       deleted = true;
@@ -58,7 +78,13 @@ const renderPage = () =>
     </QueryClientProvider>,
   );
 
-describe('MaintenancePage (Story 26.4b)', () => {
+async function openDeleteDialog() {
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select scan-0042-retake.jpg' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1 selected…' }));
+  return screen.findByRole('dialog');
+}
+
+describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
   it('no store: an explanation only, and no maintenance requests', async () => {
     const fetchMock = server({ configured: false });
     renderPage();
@@ -66,22 +92,97 @@ describe('MaintenancePage (Story 26.4b)', () => {
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/blobs/'))).toBe(false);
   });
 
-  it('shows the audit and the unused files', async () => {
+  it('all good: the status says so, and unused files are listed by name with their last use', async () => {
     server();
     renderPage();
-    expect(await screen.findByTestId('maintenance-audit')).toHaveTextContent('3 records (2 in the store)');
-    expect(screen.getByText(/Every record.s file is in the store/)).toBeInTheDocument();
+    const status = await screen.findByTestId('maintenance-status');
+    expect(status).toHaveAttribute('data-state', 'ok');
+    expect(status).toHaveTextContent('All 2 files are stored and intact');
+    expect(status).toHaveTextContent('You can free 2.0 KB');
+    expect(screen.queryByTestId('maintenance-attention')).not.toBeInTheDocument();
     const unused = await screen.findByTestId('maintenance-unused');
-    expect(unused).toHaveTextContent('1 can be deleted (2.0 KB)');
-    expect(within(unused).getByRole('table', { name: 'Too recent (kept)' })).toHaveTextContent('used or uploaded recently');
+    expect(unused).toHaveTextContent('1 unused file · 2.0 KB');
+    const rows = within(unused).getAllByTestId('maintenance-unused-row');
+    expect(rows[0]).toHaveTextContent('scan-0042-retake.jpg');
+    expect(within(rows[0]!).getByRole('link', { name: 'Postcard from Köln, 1915' })).toHaveAttribute('href', `/sources/${SRC}`);
+    // A recently used file: listed, but it can't be ticked.
+    expect(rows[1]).toHaveTextContent('File · name not known');
+    expect(rows[1]).toHaveTextContent('Recent, kept');
+    expect(within(rows[1]!).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(unused).not.toHaveTextContent(A.slice(0, 12));
   });
 
-  it('Delete is enabled only after ticking the checkbox; success shows the result and refetches', async () => {
+  it('behind GitHub: says to sync first, keeps Delete off, and the button syncs', async () => {
+    let synced = false;
+    const status = (behind: number) => ({ mode: 'local', remote: 'origin/main', has_remote: true, branch: 'main', on_main: true, ahead: 0, behind, checked_at: '2026-12-30T19:00:00Z', check_error: null, running: false, last_sync: null });
+    server({
+      extra: (url, init) => {
+        if (url.includes('/api/sync/status')) return json(status(synced ? 0 : 422));
+        if (url.endsWith('/api/sync') && init?.method === 'POST') {
+          synced = true;
+          return json({ ...status(0), last_sync: { at: '2026-12-30T19:01:00Z', outcome: 'pulled', pulled: 422, pushed: false } });
+        }
+        return undefined;
+      },
+    });
+    renderPage();
+    const notice = await screen.findByTestId('maintenance-sync');
+    expect(notice).toHaveTextContent('422 new changes there');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select scan-0042-retake.jpg' }));
+    expect(screen.getByRole('button', { name: 'Delete 1 selected…' })).toBeDisabled();
+    fireEvent.click(within(notice).getByRole('button', { name: 'Sync with GitHub' }));
+    expect(await screen.findByTestId('maintenance-sync-result')).toHaveTextContent('Got 422 changes from GitHub.');
+    await waitFor(() => expect(screen.getByTestId('maintenance-sync')).toHaveTextContent('Up to date with GitHub'));
+  });
+
+  it('off main: says why nothing can be deleted, and offers no ticking', async () => {
+    server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), off_main_branch: 'test' }) : undefined) });
+    renderPage();
+    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('working branch “test”');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Reattach…' }).length).toBeGreaterThan(0);
+  });
+
+  it('problems: one card each, by file name and record name, with its fix', async () => {
+    server({ audit: brokenAudit });
+    renderPage();
+    const status = await screen.findByTestId('maintenance-status');
+    expect(status).toHaveAttribute('data-state', 'attention');
+    expect(status).toHaveTextContent('2 files need attention');
+    const cards = await screen.findAllByTestId('maintenance-problem');
+    expect(cards[0]).toHaveTextContent('brief-1912.pdf');
+    expect(cards[0]).toHaveTextContent('Missing from the store');
+    expect(within(cards[0]!).getByRole('link', { name: 'Letter from Karl to Hedda, 1912' })).toBeInTheDocument();
+    expect(within(cards[0]!).getByRole('button', { name: 'Upload the file again' })).toBeInTheDocument();
+    expect(within(cards[0]!).getByRole('link', { name: 'Open the source' })).toHaveAttribute('href', `/sources/${SRC}`);
+    expect(cards[1]).toHaveTextContent('taufregister.jpg');
+    expect(cards[1]).toHaveTextContent('Not attached to any record.');
+    expect(within(cards[1]!).getByRole('button', { name: 'Check the stored copy' })).toBeInTheDocument();
+  });
+
+  it('checking a mismatched file says what was found', async () => {
+    server({ audit: brokenAudit, extra: (url) => (url.includes('/api/blobs/verify/') ? json({ sha256: B, ok: true, size: 1024 }) : undefined) });
+    renderPage();
+    const cards = await screen.findAllByTestId('maintenance-problem');
+    fireEvent.click(within(cards[1]!).getByRole('button', { name: 'Check the stored copy' }));
+    expect(await within(cards[1]!).findByTestId('maintenance-problem-note')).toHaveTextContent('The stored copy is intact');
+  });
+
+  it('re-uploading a different file fixes nothing and says so', async () => {
+    server({ audit: brokenAudit, extra: (url) => (url.includes('/api/upload_attachment') ? json({ attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA10', sha256: 'd'.repeat(64), kind: 'doc', mime: 'application/pdf', size_bytes: 5, storage: 'blob' }) : undefined) });
+    renderPage();
+    const cards = await screen.findAllByTestId('maintenance-problem');
+    const input = within(cards[0]!).getByTestId('maintenance-reupload-input');
+    fireEvent.change(input, { target: { files: [new File(['other'], 'other.pdf', { type: 'application/pdf' })] } });
+    expect(await within(cards[0]!).findByTestId('maintenance-problem-note')).toHaveTextContent('That is a different file');
+  });
+
+  it('only ticked files are deleted; the confirm needs the checkbox; success shows the result and refetches', async () => {
     const fetchMock = server();
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByTestId('delete-unused-list')).toHaveTextContent(`${A.slice(0, 12)}…`);
+    expect(await screen.findByRole('button', { name: 'Delete selected…' })).toBeDisabled();
+    const dialog = await openDeleteDialog();
+    expect(within(dialog).getByTestId('delete-unused-list')).toHaveTextContent('scan-0042-retake.jpg');
     const confirm = within(dialog).getByRole('button', { name: 'Delete 1 file' });
     expect(confirm).toBeDisabled();
     fireEvent.click(within(dialog).getByLabelText(/permanently deleted/));
@@ -90,7 +191,7 @@ describe('MaintenancePage (Story 26.4b)', () => {
     expect(await screen.findByTestId('maintenance-delete-result')).toHaveTextContent('Deleted 1 file, freeing 2.0 KB');
     const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/api/blobs/delete_unreferenced'))!;
     expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ sha256s: [A], confirmed: true });
-    await waitFor(() => expect(screen.getByTestId('maintenance-unused')).toHaveTextContent('0 can be deleted'));
+    await waitFor(() => expect(screen.getByTestId('maintenance-unused')).toHaveTextContent('Nothing to delete yet · 1 unused file is kept for now'));
   });
 
   it('a refused delete (not level with upstream) shows the problem in the dialog', async () => {
@@ -101,35 +202,50 @@ describe('MaintenancePage (Story 26.4b)', () => {
       ),
     });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openDeleteDialog();
     fireEvent.click(within(dialog).getByLabelText(/permanently deleted/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 file' }));
     expect((await within(dialog).findAllByText(/This copy is not up to date/)).length).toBeGreaterThan(0);
   });
 
-  it('Story 26.4b review: after a delete the dialog opens again unticked, and says which copy it checks', async () => {
-    let round = 0;
-    const fetchMock = vi.fn((url: string) => {
-      if (url.includes('/api/health')) return Promise.resolve(json(health(true)));
-      if (url.includes('/api/blobs/audit')) return Promise.resolve(json(audit));
-      if (url.includes('/api/blobs/unreferenced')) return Promise.resolve(json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), upstream: { name: 'origin/main', remotes: true } }));
-      round += 1;
-      return Promise.resolve(json({ deleted: [], skipped: [{ sha256: A, reason: 'referenced' }], reclaimed_bytes: 0, upstream: 'origin/main' }));
-    });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  it('Story 26.4b review: the dialog says which copy it checks, and opens again unticked', async () => {
+    server({ upstream: { name: 'origin/main', remotes: true }, deleteResponse: json({ deleted: [], skipped: [{ sha256: A, reason: 'referenced' }], reclaimed_bytes: 0, upstream: 'origin/main' }) });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
-    let dialog = await screen.findByRole('dialog');
+    const dialog = await openDeleteDialog();
     expect(within(dialog).getByTestId('delete-unused-upstream')).toHaveTextContent('checked against origin/main');
     fireEvent.click(within(dialog).getByLabelText(/permanently deleted/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 file' }));
     await screen.findByTestId('maintenance-delete-result');
-    expect(round).toBe(1);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1 unused file…' }));
-    dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/permanently deleted/)).not.toBeChecked();
-    expect(within(dialog).getByRole('button', { name: 'Delete 1 file' })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('reattach: pick a record and attach the stored file to it (a new attachment record, then the link)', async () => {
+    const posted: Array<[string, unknown]> = [];
+    server({
+      extra: (url, init) => {
+        if (url.includes('/api/search')) return json({ hits: [{ id: SRC, type: 'source', displayName: 'Postcard from Köln, 1915', snippet: '', rank: 0 }, { id: 'PH-01HX5K3J9P0E2VKQ8M2NWNZA11', type: 'photo', displayName: 'Not offered', snippet: '', rank: 1 }] });
+        if (url.includes('/api/create_attachment') || url.includes('/api/attach_to_entity')) {
+          posted.push([url, JSON.parse(String(init?.body))]);
+          return json({ status: 'applied', request_id: '01J0000000000000000000000R' });
+        }
+        return undefined;
+      },
+    });
+    renderPage();
+    const rows = await screen.findAllByTestId('maintenance-unused-row');
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Reattach…' }));
+    const dialog = await screen.findByTestId('unused-file-dialog');
+    expect(within(dialog).getByRole('img', { name: 'Preview of scan-0042-retake.jpg' })).toHaveAttribute('src', `/api/blobs/content/${A}`);
+    fireEvent.change(within(dialog).getByLabelText('Attach to'), { target: { value: 'Köln' } });
+    const option = await within(dialog).findByRole('button', { name: /Postcard from Köln, 1915/ });
+    expect(within(dialog).queryByText('Not offered')).not.toBeInTheDocument();
+    fireEvent.click(option);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Attach to Postcard from Köln, 1915' }));
+    expect(await screen.findByTestId('maintenance-attached')).toHaveTextContent('Attached scan-0042-retake.jpg to Postcard from Köln, 1915');
+    expect(posted.map(([u]) => u.replace(/.*\/api\//, ''))).toEqual(['create_attachment', 'attach_to_entity']);
+    const create = posted[0]![1] as Record<string, unknown>;
+    expect(create).toMatchObject({ kind: 'img', mime: 'image/jpeg', storage: 'blob', sha256: A, size_bytes: 2048, original_filename: 'scan-0042-retake.jpg', direct_execute: true });
+    expect(posted[1]![1]).toMatchObject({ target_entity: SRC, attachment_id: create.attachment_id, role: 'supporting_scan', direct_execute: true });
   });
 });
 

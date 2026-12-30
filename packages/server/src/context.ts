@@ -21,6 +21,7 @@ import {
   stateDir,
   serverLockPath,
   backfillCollectionTables,
+  backfillAttachmentNames,
   serverLockContent,
   parseServerLock,
   lockHolderAlive,
@@ -276,6 +277,13 @@ export async function buildServerContext(
       if (filled.ran) logger.info({ sources: filled.sources, collections: filled.collections, backup: filled.backup }, 'index: filled the collection tables (one-time)');
     } catch (err) {
       logger.warn({ err: (err as Error).message }, 'index: could not fill the collection tables; run pnpm index:rebuild');
+    }
+    // Story 32.7 — attachments named by their file name (indexes built before had none).
+    try {
+      const named = await backfillAttachmentNames(index, dataRepoRoot);
+      if (named.ran) logger.info({ attachments: named.attachments }, 'index: named the attachments by file name (one-time)');
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'index: could not name the attachments; run pnpm index:rebuild');
     }
   }
 

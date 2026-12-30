@@ -2,6 +2,7 @@ import { Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
 import { McpSettingsPanel } from '../features/settings/McpSettingsPanel';
 import { BranchPanel } from '../features/settings/BranchPanel';
+import { GitHubSyncPanel } from '../features/settings/GitHubSyncPanel';
 import { useSession } from '../auth/session-store';
 import { useCan } from '../auth/use-can';
 import { useQuery } from '@tanstack/react-query';
@@ -54,6 +55,7 @@ export default function Settings() {
           </CardContent>
         </Card>
       ) : null}
+      {canMcp && !serverMode ? <GitHubSyncPanel /> : null}
       {canMcp ? <BranchPanel /> : null}
       {canMcp ? <McpSettingsPanel /> : null}
     </Stack>

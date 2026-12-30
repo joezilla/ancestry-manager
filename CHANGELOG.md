@@ -2,6 +2,20 @@
 
 What changed for the people using Rootline. Technical detail is in the stories under `_bmad-output/implementation-artifacts/` and in git history.
 
+## 2.0.1 (2026-12-30)
+
+### Storage maintenance, reworked
+- **Overview first.** The page opens with one answer: "All files are stored and intact", or how many need attention, with the key figures under it.
+- **Problems you can fix.** Each problem names the file and the records that use it, says what's wrong in plain words, and offers the fix: upload the file again, check the stored copy, or open the record.
+- **Look before you delete.** Every unused file shows its last name, what it was last attached to, and a preview. You can view it, download it, or reattach it to a person, source or artifact. Only the files you tick are deleted.
+- **Files uploaded more than once** are listed with the records involved.
+- **Attachments have names.** Lists show an attachment's file name instead of "Unknown attachment".
+
+### GitHub sync on your own computer
+- **Settings → GitHub sync** gets the changes made on your other copies (such as the server Claude works through) and sends this copy's, the same sync the server runs. A conflict stops it without losing anything.
+- When GitHub has new changes, the avatar shows a dot and its menu offers **Get latest from GitHub**.
+- Storage maintenance asks you to sync before deleting: until this copy is up to date, files used by records made elsewhere look unused, so Delete stays off.
+
 ## 2.0.0 (2026-12-30)
 
 Rootline 2.0 is a cleanup of the whole interface: tidier navigation, a Back button that does what you expect, names instead of IDs, and full support for phones. The rules behind it are written down in `docs/ui/ui-rules.md`, and the app now checks them automatically.

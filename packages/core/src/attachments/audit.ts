@@ -397,3 +397,33 @@ export async function deleteUnreferencedBlobs(
   }
   return result;
 }
+
+/**
+ * Story 32.7 — read one stored file back and hash it (the maintenance
+ * screen's "check this file"). Reads past a read cache like the full verify.
+ */
+export async function verifyStoredBlob(
+  store: BlobStore,
+  sha256: string,
+): Promise<{ sha256: string; ok: boolean; problem?: 'not_stored' | 'hash_mismatch' | 'unreadable'; size?: number; actual_sha256?: string; detail?: string }> {
+  const ref = await store.stat(sha256);
+  if (!ref) return { sha256, ok: false, problem: 'not_stored' };
+  const uncached = (store as Partial<{ getUncached: (sha: string) => Promise<NodeJS.ReadableStream> }>).getUncached;
+  const hash = createHash('sha256');
+  let size = 0;
+  try {
+    const stream = typeof uncached === 'function' ? await uncached.call(store, sha256) : await store.get(sha256);
+    try {
+      for await (const chunk of stream) {
+        hash.update(chunk as Buffer);
+        size += (chunk as Buffer).length;
+      }
+    } finally {
+      (stream as { destroy?: () => void }).destroy?.();
+    }
+  } catch (err) {
+    return { sha256, ok: false, problem: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+  }
+  const actual = hash.digest('hex');
+  return actual === sha256 ? { sha256, ok: true, size } : { sha256, ok: false, problem: 'hash_mismatch', size, actual_sha256: actual };
+}

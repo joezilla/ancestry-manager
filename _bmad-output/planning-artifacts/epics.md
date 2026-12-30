@@ -2605,3 +2605,22 @@ Playwright in packages/web/e2e against a scratch data repo (invented names) at 3
 no sideways overflow, every menu destination reachable, Back cases. CI job. Lint warnings become
 errors. web-design-guidelines audit. component-naming.md updated. Version 2.0.0,
 CHANGELOG, merge, tag v2.0.0 after the owner has tested.
+
+### Story 32.7: Storage maintenance, overview first (2.0.1)
+Prototype approved 2026-12-30 (mockup canvas, page "Storage maintenance"). Attachments are named
+by their file name in the index (one-time re-index of older indexes). The page leads with a status
+card (all good, or how many files need attention), then one card per problem (file and records by
+name; fixes: upload the file again, check the stored copy, open the record), then unused files, each
+viewable and reattachable to a person, source or artifact before anything is deleted (only ticked
+files are deleted; off main nothing can be), then files uploaded more than once. Unused files get
+their last file name, last use and last record from the data repo's history. No "keep one" for
+duplicates yet.
+
+### Story 32.8: Sync with GitHub from the app (local mode)
+Owner decision 2026-12-30: full sync (as the server does: fetch, fast-forward or merge commit,
+push; never a rebase; a conflict is aborted, nothing lost), reusing core `syncWithRemote` under the
+write lock with the index caught up. `GET /api/sync/status[?check=true]` and `POST /api/sync`
+(capability settings; server mode hands both to the scheduler). Settings → GitHub sync panel; a
+dot on the avatar and "Get latest from GitHub · N new" in its menu when GitHub is ahead (checked
+every five minutes while the app is open). Storage maintenance: "sync before deleting" notice with
+the button, and Delete stays off until this copy is level with GitHub.

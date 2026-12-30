@@ -23,6 +23,7 @@ import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
+import { registerDataSyncRoutes } from './routes/data-sync.js';
 import { registerServerSetupRoutes } from './routes/server-setup.js';
 import { problem, ERROR_TYPES } from './problem-details.js';
 import { sendProblem } from './plugins/error-handler.js';
@@ -197,6 +198,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerBlobMaintenanceRoutes(app, ctx, { allowedHosts: exposure?.allowedHosts, authMode: auth !== undefined });
   // Story 28.5 — scheduled sync status and controls (404 in local mode).
   registerServerSyncRoutes(app, ctx);
+  registerDataSyncRoutes(app, ctx);
   // Story 28.6 — first-run server setup and Settings → Server (404 in local mode).
   registerServerSetupRoutes(app, ctx);
 

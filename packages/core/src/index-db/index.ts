@@ -79,3 +79,6 @@ export {
   type CollectionSourcesFilter,
   type PersonDocumentRow,
 } from './collections.js';
+
+// Story 32.7 — attachments named by their file name (one-time re-index of older indexes).
+export { backfillAttachmentNames, markAttachmentNamesBackfillDone } from './attachment-names.js';
