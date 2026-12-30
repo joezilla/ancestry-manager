@@ -74,7 +74,7 @@ export interface EmitResult {
 }
 
 const AM_SOFTWARE_NAME = 'ancestry_manager';
-const AM_SOFTWARE_VERSION = '2.0.1';
+const AM_SOFTWARE_VERSION = '2.0.2';
 
 /** Map canonical Person.sex → GEDCOM 7 SEX value. */
 const SEX_REVERSE: Record<string, string> = {

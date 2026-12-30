@@ -2,6 +2,13 @@
 
 What changed for the people using Rootline. Technical detail is in the stories under `_bmad-output/implementation-artifacts/` and in git history.
 
+## 2.0.2 (2026-12-30)
+
+### Tree
+- **iPad and phones: the zoom, center and tidy buttons are back.** The app now fits the part of the screen the browser actually shows, so nothing sits under Safari's toolbars.
+- **Hide the saved-views column** with the new button at the left of the tree's top bar. The choice is remembered on each device.
+- **Hiding relatives works on touch screens.** The pills that fold away parents, children, siblings or partners already on screen used to appear only when the mouse hovered over a card. They now always show on touch screens, and with a mouse also on the selected card.
+
 ## 2.0.1 (2026-12-30)
 
 ### Storage maintenance, reworked

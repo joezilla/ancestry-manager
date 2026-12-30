@@ -1,6 +1,6 @@
 {
   "name": "@ancestry-manager/core",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "description": "Data-access library for ancestry_manager. Canonical-store I/O, schema validation, atomic git operations, derived index, staging area. Single point of read/write for the canonical store.",
   "license": "Apache-2.0",

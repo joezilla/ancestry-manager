@@ -75,6 +75,9 @@ export interface TreeExplorerProps {
   embedded?: boolean;
 }
 
+/** localStorage key: the saved-views column is hidden (wide screens). */
+const SIDE_HIDDEN_KEY = 'rootline.tree.savedViewsHidden';
+
 export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -90,6 +93,23 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const [quick, setQuick] = useState<{ id: string; x: number; y: number } | null>(null);
   /** Narrow screens: the saved-views column is a bottom sheet (Rootline 2.0, Story 32.5). */
   const [sheetOpen, setSheetOpen] = useState(false);
+  // The saved-views column on wide screens: hidden or shown, remembered on this device.
+  const [sideHidden, setSideHidden] = useState(() => {
+    try {
+      return window.localStorage.getItem(SIDE_HIDDEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSide = () =>
+    setSideHidden((h) => {
+      try {
+        window.localStorage.setItem(SIDE_HIDDEN_KEY, h ? '0' : '1');
+      } catch {
+        // private mode: just not remembered
+      }
+      return !h;
+    });
   const [naming, setNaming] = useState<string | null>(null); // string while naming a new view
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);
@@ -519,7 +539,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
 
   return (
     <div
-      className={'x4-shell' + (embedded ? ' is-embedded' : '') + (sheetOpen ? ' is-sheet-open' : '')}
+      className={'x4-shell' + (embedded ? ' is-embedded' : '') + (sheetOpen ? ' is-sheet-open' : '') + (sideHidden ? ' is-side-hidden' : '')}
       ref={shellRef}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -539,6 +559,19 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
             <span className="x4-divider" />
           </>
         )}
+        <button
+          type="button"
+          className="ib ib-standard x4-wide-only"
+          title={sideHidden ? 'Show saved views' : 'Hide saved views'}
+          aria-label={sideHidden ? 'Show saved views' : 'Hide saved views'}
+          aria-controls="x4-side"
+          aria-expanded={!sideHidden}
+          onClick={toggleSide}
+        >
+          <span className="material-symbols-rounded" aria-hidden="true">
+            {sideHidden ? 'left_panel_open' : 'left_panel_close'}
+          </span>
+        </button>
         <div className="x4-title">
           <span className="x4-title-l">{active ? 'Saved view' : 'Unsaved view'}</span>
           <span className="x4-title-n">
@@ -572,7 +605,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
 
       <div className="x4-body">
         <div className="x4-sheet-scrim" aria-hidden="true" onClick={() => setSheetOpen(false)} />
-        <aside className="x4-side" aria-label="Saved views">
+        <aside className="x4-side" id="x4-side" aria-label="Saved views">
           <button type="button" className="ib ib-standard x4-phone-only x4-sheet-close" title="Close" aria-label="Close saved views" onClick={() => setSheetOpen(false)}>
             <span className="material-symbols-rounded" aria-hidden="true">
               close
