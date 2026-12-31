@@ -57,3 +57,11 @@
 @media (max-width: 899.98px) {
   .x4-wide-only { display: none !important; }
 }
+
+/* Reveal pills sit on top of the card's frame: their tints are translucent
+   in dark mode, so lay them over a solid surface (no frame showing through). */
+.x4-h { background-color: var(--surface); }
+.x4-h.is-hidden { background: linear-gradient(var(--primary-90), var(--primary-90)), var(--surface); }
+.x4-h.is-candidate.is-hidden { background: linear-gradient(var(--secondary-95), var(--secondary-95)), var(--surface); }
+.x4-h.is-shown:hover { background: linear-gradient(var(--surface-variant), var(--surface-variant)), var(--surface); }
+.x4-slot:has(> .x4-card.is-selected) .x4-h { z-index: 3; }
