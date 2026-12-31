@@ -2718,3 +2718,57 @@ metadata card that opens the editor (inline on wide screens, full-screen on phon
 region list beside the scan whose rows open the attachment editor, and attachment-kind indicators on
 the region overlays (Material Symbols, not emoji). Retire the "Retained" filter chip from 3.4 AC9 if
 the All Sources filter covers it. Follows docs/ui/ui-rules.md.
+
+## Epic 33: Rootline Claude plugin: MCP wiring and research skills (owner request 2026-12-31)
+
+One install gives Claude a connection to the user's Rootline server and the know-how to research in it
+correctly. That know-how is currently spread across the MCP server's instructions
+(`packages/server/src/mcp-text-format.ts`), `docs/operating/mcp-over-http.md`, the Path B prompts and a
+personal person-review skill. The plugin lives in this repo (`plugins/rootline/`, with a marketplace file at
+`.claude-plugin/marketplace.json`) and is versioned with the app. It targets any Rootline user, through Claude
+Code first and then Claude Desktop and claude.ai.
+
+Decisions (owner, 2026-12-31): MCP over HTTP with a URL and bearer token the user supplies at install (the
+token stored as sensitive). Writes stay staged, and the agent approves or rejects only when the user asks it to
+in the session. A CI test keeps the skills in step with the server's tool list.
+
+Cross-cutting ACs, every story:
+- The root `README.md` section "Agentic research with Claude" stays current.
+- No real family data in skills, examples or fixtures (invented names only), and no personal paths or ids.
+- Skills treat the AI as a research peer (project-context). Each SKILL.md stays short, with details in
+  `references/`.
+- Every tool a skill names exists on the server (drift-guard test, 33.1).
+
+### Story 33.1: Plugin skeleton, MCP wiring, core research skill
+`plugins/rootline/.claude-plugin/plugin.json`, a root `.claude-plugin/marketplace.json`, and
+`plugins/rootline/.mcp.json` for HTTP `${url}/mcp` with `Authorization: Bearer ${token}` from plugin user
+config (check the userConfig syntax against the current Claude Code plugin docs). Skill
+`rootline-research` covers the method: evidence vs conclusion, conservative surety, no silent
+autocorrect, provenance, `_request_id` per logical write, batches, people approved before their
+relations, the idempotent answers `unchanged`/`exists`/`already_proposed`, a to-do instead of a guess,
+and approving only when asked. A drift-guard vitest pulls the tool names out of every skill and checks them
+against the server's tool list (the one `server.integration.test.ts` pins), and runs in CI. The plugin
+README covers install (`/plugin marketplace add joezilla/ancestry-manager`) and token setup (Settings → MCP over
+HTTP). The **root README** gets a setup item, "Agentic research with Claude": turn on MCP and generate a
+token, add the marketplace, install the plugin, enter the URL and token, try a first prompt ("what should
+I fix first?"). It links to `docs/operating/claude-plugin.md`.
+
+### Story 33.2: Records skills: documents, photos, collections
+`document-to-evidence`: upload → attachment → transcription and translation on the attachment → source →
+evidence → citation on the fact. `photos-and-collections`: photo backs (back_untranscribed, back_text,
+people_add, events), albums, collections, document_date, and the writer/recipient/mentioned roles. Draws on the Path B
+prompts and the server instructions.
+
+### Story 33.3: Tree-health skills: person review, maintenance, branches and review
+`person-review`, generalized from the owner's personal skill: no direct data-repo reads and no audit
+script; it uses `get_tree_quality` (person_id), `get_entity` and `list_todos`, with the same audit codes and
+core-record to-dos. `tree-maintenance` covers the quality worklist, duplicates and placeholders, delete
+only with the user's OK, and the route to a clean tree. `branches-and-review` covers knowing the branch
+(health), staged writes, batches and the review queue, approving or rejecting only on request, and keeping
+experiments on a branch.
+
+### Story 33.4: Claude Desktop and claude.ai packaging
+A script under `scripts/` zips each skill for upload. A new doc, `docs/operating/claude-plugin.md`, covers
+Claude Code install, the Claude Desktop config (local) and the claude.ai custom connector. The connector needs a
+reachable HTTPS URL, so it depends on Epic 30 remote access or a tunnel the user runs; the doc says so. The
+root README section gains the Desktop and claude.ai steps.
