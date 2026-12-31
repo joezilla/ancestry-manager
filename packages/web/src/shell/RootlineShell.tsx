@@ -96,6 +96,8 @@ function useReviewCount(): number | null {
 }
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
+/** Screens that lay out and scroll their own columns, edge to edge (the Albums panel). */
+const isFlushPath = (p: string) => /^\/(albums|collections)(\/[^/]+)?\/?$/.test(p);
 
 /** Story 27.7 — auth mode only: the owner's extra page. */
 const OWNER_PAGES = [
@@ -447,7 +449,7 @@ export function RootlineShell() {
           </section>
         )}
         {!onTree && (
-          <section className={'sh-screen sh-page' + (subnav ? ' has-subnav' : '')}>
+          <section className={'sh-screen sh-page' + (subnav ? ' has-subnav' : '') + (isFlushPath(location.pathname) ? ' is-flush' : '')}>
             {subnav && (
               <nav
                 className="sh-subnav"

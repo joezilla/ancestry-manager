@@ -92,6 +92,17 @@ describe('Epic 24 — albums and photos', () => {
     expect(p.albums).toEqual([{ album_id: weddingId, title: 'Wedding 1921' }]);
   });
 
+  it('the photo library: every photo with year, linked people and place, and each album in order', async () => {
+    const wedding = (await direct('create_album', { title: 'Wedding 1921' })).body.album_id as string;
+    const a = (await direct('create_photo', { front_attachment_id: front, album_ids: [wedding], date: 'abt 12 May 1921', people: [{ person_id: pid }, { label: 'best man?' }] })).body.photo_id as string;
+    const b = (await direct('create_photo', { front_attachment_id: back, album_ids: [wedding] })).body.photo_id as string;
+    const lib = (await get('/api/photos/library')) as { photos: Array<Record<string, unknown>>; album_items: Record<string, string[]> };
+    expect(lib.album_items[wedding]).toEqual([a, b]);
+    const pa = lib.photos.find((p) => p.id === a)!;
+    expect(pa).toMatchObject({ year: 1921, people: [{ person_id: pid, name: 'Walsh, Patrick' }], people_count: 2, place: null });
+    expect(lib.photos.find((p) => p.id === b)).toMatchObject({ year: null, people: [] });
+  });
+
   it('an album cannot move into its own sub-album', async () => {
     const a = (await direct('create_album', { title: 'A' })).body.album_id as string;
     const b = (await direct('create_album', { title: 'B', parent_id: a })).body.album_id as string;
