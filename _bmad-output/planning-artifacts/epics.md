@@ -2624,3 +2624,20 @@ write lock with the index caught up. `GET /api/sync/status[?check=true]` and `PO
 dot on the avatar and "Get latest from GitHub · N new" in its menu when GitHub is ahead (checked
 every five minutes while the app is open). Storage maintenance: "sync before deleting" notice with
 the button, and Delete stays off until this copy is level with GitHub.
+
+### Story 32.9: Albums redesign: side panel, filter, phones (2.1.0)
+From the mockup canvas (pages "Side panel" and "Phone"). `GET /api/photos/library` sends every photo
+with year, people and place plus each album's photo ids, so the page filters and counts without a
+request per filter. Hideable side panel (library, your albums, drill-in, drag to move); gallery of
+three-photo covers; justified photo wall; filter (period, people, place, needs work) in the URL;
+phones get the title sheet, chip strip and one floating add button. No sort (nothing to sort by yet).
+
+### Story 32.10: Sources redesign: collections boxes, reader, phones (2.1.0)
+From the mockup canvas (pages "Sources", "Phone" and the collections revision). The Sources tab opens
+Collections; sub-menu Collections, Artifacts, All Sources. `GET /api/collections/library` sends every
+collected source (date, people, scan, transcribed, excerpt) and each collection's own sources. Side
+panel as in Albums; one bordered box per top-level collection with sub-collections as tiles (by start
+year, range taken from the title; five and "Show N more" past six, three on phones); generated
+descriptions with short names (`ui/short-name.ts`); a collection lists its sources (and those inside
+it) by year; reader in place with Earlier / Later; filter (period, people, kind, files, needs work).
+The old role filter and "include sub-collections" switch are gone (sub-collections always count).

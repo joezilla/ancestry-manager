@@ -2,6 +2,53 @@
 
 Notes for operators running the server + SPA directly on a workstation (not via the Path B kit). For the v0.1 acceptance flow see [v0.1-acceptance-template.md](./v0.1-acceptance-template.md).
 
+## Quick start
+
+Needs **Node 24** (`nvm use`, see `.nvmrc`), **pnpm 9+** (`corepack enable pnpm`) and **git 2.40+**. Optional: `ffprobe` (from `ffmpeg`) for audio/video metadata.
+
+```sh
+pnpm install
+pnpm build
+```
+
+### Configure
+
+Settings come from environment variables, or from `.ancestry-manager.toml` in the app folder. The environment wins. Keep secrets in a gitignored `.env` file in the app folder, and load it into your shell before running anything:
+
+```sh
+set -a; . ./.env; set +a
+```
+
+| Setting | Meaning |
+|---|---|
+| `ANCESTRY_DATA_REPO_ROOT` | the data repo folder (or `data_repo_root = "…"` in the toml). Use a full path: a `~` inside the toml, or in quotes, is not expanded |
+| `ANCESTRY_BLOB_DRIVER` | `s3` or `local`; unset means no blob store |
+| `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`, `ANCESTRY_S3_REGION` | the S3/R2 bucket (region `auto` for R2) |
+| `ANCESTRY_BLOB_DIR` | the folder for the `local` driver (absolute path, outside the data repo) |
+| `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
+| `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
+| `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
+| `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the shared token for `/mcp` in local mode (in auth mode `/mcp` takes personal tokens, and `MCP_HTTP_TOKEN` is refused) |
+| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). In auth mode the web app shows login, first-owner setup, account, users and personal-token screens |
+| `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
+| `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
+| `LOG_LEVEL` | server log level (logs go to stderr) |
+
+Setting up R2, CORS for the PDF viewer, and every blob-store setting: [blob-store.md](blob-store.md).
+
+### Run the app
+
+```sh
+pnpm dev        # server with auto-reload + web app rebuilt on change; open http://localhost:3000
+pnpm start      # the built server (after pnpm build)
+```
+
+Only one server may run per data repo (it holds `.ancestry-manager-state/server.lock`). A fresh `git clone` of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start (`backup:import` builds it for you).
+
+### Connect an AI peer (MCP)
+
+In the app, open **Settings** (avatar, top right): turn on **MCP over HTTP**, generate a token, and copy the ready-made Claude Code or Claude Desktop config. Details and the environment variables: [mcp-over-http.md](mcp-over-http.md).
+
 ## Required
 
 - **Node 24 LTS** (pinned in `.nvmrc`; run `nvm use`)
