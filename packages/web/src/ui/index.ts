@@ -13,6 +13,7 @@ export { Icon, type IconProps } from './Icon';
 // Story 5.2 — DateValue formatter / input / validator.
 export { formatPreciseDate, formatAnyDate, type FormatOptions } from './format-precise-date';
 export { formatDateText, type DateTextOptions } from './format-date-text';
+export { shortName } from './short-name';
 export { DateInput, type DateInputProps } from './DateInput';
 export { validatePreciseDate } from './validate-precise-date';
 // Story 3.5.7 — shared list keyboard navigation hook.

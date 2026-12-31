@@ -174,3 +174,122 @@ export function getPersonDocuments(ctx: ServerContext, personId: string, f: { ro
     documents: res.rows.map((r: PersonDocumentRow) => ({ id: r.source_id, title: r.title, source_type: r.source_type, roles: r.roles, date: r.date_display })),
   };
 }
+
+/** Sources redesign — one source in the library: what the Sources page lists, filters and counts by. */
+export interface LibrarySource {
+  id: string;
+  title: string | null;
+  source_type: string | null;
+  /** The document date for display, or null when undated. */
+  date: string | null;
+  year: number | null;
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'; sorts as text. */
+  sort_key: string | null;
+  people: Array<{ person_id: string; role: SourceRole; name: string | null }>;
+  /** Has at least one attached file (a scan, a PDF). */
+  scan: boolean;
+  /** At least one attached file has a transcription. */
+  transcribed: boolean;
+  /** The start of the first transcription, as plain text (about 200 characters). */
+  excerpt: string | null;
+}
+
+export interface LibraryCollection extends CollectionSummary {
+  description: string;
+}
+
+/** Markdown to one line of plain text, cut at about `max` characters on a word. */
+export function plainExcerpt(md: string, max = 200): string | null {
+  const text = md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/[*_`~|]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return null;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:–-]+$/, '')}…`;
+}
+
+/**
+ * Every collection (with its description) and every source in one, plus each
+ * collection's own source ids. The Sources page lists, filters and counts on
+ * this (period, people, kind, files, needs work) without a request per filter.
+ */
+export async function sourceLibrary(ctx: ServerContext): Promise<{ collections: LibraryCollection[]; sources: LibrarySource[]; collection_items: Record<string, string[]> }> {
+  const db = ctx.index.db;
+  const collections = await Promise.all(
+    summaries(listCollectionTree(ctx.index)).map(async (c) => {
+      let description = '';
+      try {
+        description = (await readEntity(ctx.dataRepoRoot, 'collection', c.id)).body.trim();
+      } catch {
+        // index row without a file
+      }
+      return { ...c, description };
+    }),
+  );
+  const collection_items: Record<string, string[]> = {};
+  for (const r of db.prepare('SELECT collection_id, source_id FROM collection_sources ORDER BY collection_id, source_id').all() as Array<{ collection_id: string; source_id: string }>) {
+    (collection_items[r.collection_id] ??= []).push(r.source_id);
+  }
+  const rows = db
+    .prepare(
+      `SELECT e.id, e.display_name AS title, e.source_type, d.display AS date, d.year, d.sort_key
+       FROM entities e JOIN (SELECT DISTINCT source_id FROM collection_sources) m ON m.source_id = e.id
+       LEFT JOIN source_dates d ON d.source_id = e.id
+       WHERE e.type = 'source'
+       ORDER BY (d.sort_key IS NULL), d.sort_key, e.display_name COLLATE NOCASE, e.id`,
+    )
+    .all() as Array<{ id: string; title: string | null; source_type: string | null; date: string | null; year: number | null; sort_key: string | null }>;
+  const people = new Map<string, LibrarySource['people']>();
+  for (const p of db
+    .prepare(
+      `SELECT sp.source_id, sp.person_id, sp.role, pe.display_name AS name
+       FROM source_people sp JOIN (SELECT DISTINCT source_id FROM collection_sources) m ON m.source_id = sp.source_id
+       LEFT JOIN entities pe ON pe.id = sp.person_id
+       ORDER BY sp.source_id, CASE sp.role WHEN 'writer' THEN 0 WHEN 'recipient' THEN 1 ELSE 2 END, pe.display_name`,
+    )
+    .all() as Array<{ source_id: string; person_id: string; role: SourceRole; name: string | null }>) {
+    const list = people.get(p.source_id) ?? [];
+    list.push({ person_id: p.person_id, role: p.role, name: p.name });
+    people.set(p.source_id, list);
+  }
+  // Attached files and their transcriptions (an attachment's body is its transcription).
+  const files = new Map<string, { scan: boolean; text: string | null }>();
+  for (const a of db
+    .prepare(
+      `SELECT r.entity_id AS source_id, f.body
+       FROM entity_attachment_refs r JOIN (SELECT DISTINCT source_id FROM collection_sources) m ON m.source_id = r.entity_id
+       LEFT JOIN entity_fts f ON f.id = r.attachment_id
+       ORDER BY r.entity_id, CASE r.role WHEN 'primary_scan' THEN 0 ELSE 1 END, r.attachment_id`,
+    )
+    .all() as Array<{ source_id: string; body: string | null }>) {
+    const cur = files.get(a.source_id) ?? { scan: true, text: null };
+    if (!cur.text && a.body && a.body.trim()) cur.text = a.body;
+    files.set(a.source_id, cur);
+  }
+  return {
+    collections,
+    sources: rows.map((r) => {
+      const f = files.get(r.id);
+      return {
+        id: r.id,
+        title: r.title,
+        source_type: r.source_type,
+        date: r.date,
+        year: r.year,
+        sort_key: r.sort_key,
+        people: people.get(r.id) ?? [],
+        scan: !!f,
+        transcribed: !!f?.text,
+        excerpt: f?.text ? plainExcerpt(f.text) : null,
+      };
+    }),
+    collection_items,
+  };
+}

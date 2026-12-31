@@ -4,6 +4,7 @@
  * update_source_people), which the web app calls with direct_execute.
  *
  *   GET /api/collections                 every collection (flat; parent_id → tree)
+ *   GET /api/collections/library         every collection and every source in one, for the Sources page
  *   GET /api/collections/:id?person_id&role&year&include_subcollections&limit&offset
  *   GET /api/source_people/:id           a source's people by role, document date, collections
  *   GET /api/person_documents/:id?role   sources a person wrote, received or is mentioned in
@@ -24,12 +25,14 @@ import {
   getSourcePeople,
   listCollections,
   parseCollectionFilter,
+  sourceLibrary,
 } from '../collections/read.js';
 
 type Req = FastifyRequest<{ Params: { id: string }; Querystring: Record<string, string> }>;
 
 export function registerCollectionRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get('/api/collections', async () => listCollections(ctx));
+  app.get('/api/collections/library', async () => sourceLibrary(ctx));
 
   app.get('/api/collections/:id', async (request: Req, reply: FastifyReply) => {
     const { id } = request.params;

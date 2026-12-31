@@ -239,7 +239,7 @@ describe('RootlineShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const drawer = await screen.findByRole('navigation', { name: 'Menu' });
     const sub = within(drawer).getByRole('list', { name: 'Sources pages' });
-    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['Collections', 'Sources', 'Artifacts']);
+    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['Collections', 'Artifacts', 'All Sources']);
     expect(within(drawer).getByRole('list', { name: 'Quality pages' })).toBeDefined();
     expect(within(drawer).getByRole('link', { name: /Inbox/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(sub).getByRole('link', { name: 'Collections' }));

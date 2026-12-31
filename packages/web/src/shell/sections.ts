@@ -15,7 +15,7 @@ export interface Section {
 
 export const SECTIONS: readonly Section[] = [
   { id: 'tree', label: 'Tree', icon: 'account_tree', path: '/tree' },
-  { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/sources' },
+  { id: 'sources', label: 'Sources', icon: 'collections_bookmark', path: '/collections' },
   { id: 'albums', label: 'Albums', icon: 'photo_library', path: '/albums' },
   // Timeline is hidden for now (the placeholder page stays at /timeline).
   // Places is hidden until its overview page exists (owner, 2026-12-30): no tab
@@ -69,11 +69,11 @@ export const SUBNAV: Partial<Record<SectionId, SubPage[]>> = {
     { label: 'Explorer', to: '/tree', match: /^\/tree(\/|$)/ },
     { label: 'People', to: '/people', match: /^\/people(\/|$)/ },
   ],
-  // Owner, 2026-12-30: Collections first.
+  // Owner, 2026-12-31: the Sources tab opens Collections; All Sources comes after Artifacts.
   sources: [
     { label: 'Collections', to: '/collections', match: /^\/collections(\/|$)/ },
-    { label: 'Sources', to: '/sources', match: /^\/sources(\/|$)/ },
     { label: 'Artifacts', to: '/artifacts', match: /^\/artifacts(\/|$)/ },
+    { label: 'All Sources', to: '/sources', match: /^\/sources(\/|$)/ },
   ],
   quality: [
     { label: 'Quality', to: '/quality', match: /^\/quality(\/|$)/ },
