@@ -2739,6 +2739,19 @@ Cross-cutting ACs, every story:
   `references/`.
 - Every tool a skill names exists on the server (drift-guard test, 33.1).
 
+### Story 33.0: Rename the public surface to Rootline (before 33.1; owner 2026-12-31)
+Rename the GitHub repo `ancestry-manager` → `rootline` before the plugin (33) and the docs site (34) build the
+name into install commands and links. First check that the name is free (GitHub, domain, trademark in genealogy
+software). GitHub redirects git and web URLs; **GHCR does not**, so CI publishes the image under both
+`ghcr.io/joezilla/rootline` and the old name for a transition period (at least two releases), and release notes
+tell users to switch. The Unraid template becomes `docker/unraid/rootline.xml` with all six URLs updated
+(Repository, Registry, Support, Project, TemplateURL, Icon). The old XML stays as a pointer for the transition.
+Update `ci.yml`, `docker-compose.yml`, `stack.env.example`, `docs/operating/*`, README badges, CLAUDE.md (release
+flow), the MCP server name in `packages/server/src/mcp.ts` (`rootline`), and the git remotes on the owner's machines.
+Out of scope (keep as they are): the `ANCESTRY_*` env vars (a later story could add `ROOTLINE_*` aliases),
+`.ancestry-manager-state/`, the `@ancestry-manager/*` package scope, the `-archive` repo, the data repos. Never create
+a new repo under the old name (that breaks the redirect).
+
 ### Story 33.1: Plugin skeleton, MCP wiring, core research skill
 `plugins/rootline/.claude-plugin/plugin.json`, a root `.claude-plugin/marketplace.json`, and
 `plugins/rootline/.mcp.json` for HTTP `${url}/mcp` with `Authorization: Bearer ${token}` from plugin user
@@ -2772,3 +2785,48 @@ A script under `scripts/` zips each skill for upload. A new doc, `docs/operating
 Claude Code install, the Claude Desktop config (local) and the claude.ai custom connector. The connector needs a
 reachable HTTPS URL, so it depends on Epic 30 remote access or a tunnel the user runs; the doc says so. The
 root README section gains the Desktop and claude.ai steps.
+
+## Epic 34: Documentation website (planned 2026-12-31; 34.1–34.4 now, 34.5–34.6 after Epic 33)
+
+A public docs site on its own domain is the main home for Rootline's documentation, for search,
+credibility and a stable place for the app, the plugin (Epic 33) and agents to link to. The source is Markdown in
+this repo, built as a static site and deployed by CI. The app doesn't hold a copy; it links into the site by
+context. There are four entry points: **Use** (family historians), **Self-host** (operators), **AI & MCP**
+(integrators) and **Contribute**.
+
+Cross-cutting ACs, every story:
+- No real family data anywhere. Screenshots and examples come only from the demo archive (34.2).
+- Docs voice follows `docs/ui/voice-and-iconography.md`.
+- From 34.1 on, every epic's stories add or update their docs pages (add this rule to `_bmad-output/project-context.md`).
+
+### Story 34.1: Site skeleton and deploy
+Astro Starlight (static, built-in search, good for SEO) in its own package. Information architecture with the
+four sections, a landing page, a CI build on every PR and a deploy on release tags (GitHub Pages or Vercel),
+a custom domain (owner to choose and register; check the name isn't already used elsewhere), sitemap, OpenGraph,
+`llms.txt`, and the raw Markdown served so agents can read it. Move `docs/operating/*` and
+`docs/how-it-works.md` in, leaving redirect stubs. Internal specs and ADRs stay out, or go under Contribute.
+
+### Story 34.2: Demo archive
+A public demo data repo (or a fixture folder in this repo) with invented families covering every record
+type, photos and backs, collections, a branch and staged writes. A script seeds a local instance with it,
+and Playwright captures docs screenshots from it at desktop and phone widths. It also serves the e2e tests and
+a later hosted demo (Epic 30).
+
+### Story 34.3: Generated reference
+Scripts build the MCP tool pages from the operations registry (`packages/server/src/operations/`), the record-type
+pages from `packages/schema/spec/json-schema` and `SPEC.md`, and the HTTP API reference from an OpenAPI
+document (add `@fastify/swagger` and fill in the missing route schemas). CI fails when the generated pages are stale.
+
+### Story 34.4: In-app help links
+A map from route to docs URL, a "?" icon button in each page header (Material Symbols, `docs/ui/ui-rules.md`),
+Help in the user menu, and a docs base URL that can be configured.
+
+### Story 34.5: Write the guides (after Epic 33)
+Use: first steps, people, sources and evidence, photos, collections, tree, review queue, branches and merge
+(Epic 29). Self-host: Docker, Unraid, blob store/R2, backup and restore, auth and tokens, upgrades. AI &
+MCP: the Claude plugin (Epic 33), tokens, the research method. Contribute: architecture, how changes are
+made. Screenshots from 34.2 only.
+
+### Story 34.6: Launch
+Domain live, README trimmed to a pitch plus links, repo homepage and topics on GitHub, sitemap submitted
+to search consoles, CHANGELOG linked, announcement post.
