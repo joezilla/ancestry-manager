@@ -1,6 +1,8 @@
 # Story 3.4: Edit Source Metadata and "Retain Source Without Transcription" State
 
-Status: ready-for-dev
+Status: done
+
+<!-- Closed 2026-12-31 (gap check): built in 4fba9f6 (May 2026) but the task boxes were never ticked. The components and server op exist and are tested, but the source page does not render them: what is missing moved to Story 32.11. -->
 
 ## Story
 

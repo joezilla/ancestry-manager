@@ -2365,6 +2365,13 @@ As the owner, I want `staging/` to hold only open proposals, so that it stays sm
 - **Test:** delete the index, rebuild, and get identical staged-writes rows (open and decided).
 - Rebuild time on the real archive is measured. If it exceeds the PRD's index-rebuild budget, stop and take ADR-P2's fallback (per-batch archive files) to the owner.
 
+### Story 26.10: Data-repo history rewrite (split from 26.7 T11, 2026-12-31)
+Rewrite the data repo's history without the binaries into a new GitHub repo, following
+`docs/operating/migration-26-7.md` (spec §9): a `--with-blobs` export first, `git filter-repo` on a fresh
+mirror, `migrate:verify-rewrite` (all checks), then push to a new repo, and only then switch every clone:
+the Mac checkout, the Unraid box's `/data`, and the remote for GitHub sync (32.8). The old repo stays
+untouched as the fallback. Expected: `.git` about 2.8 GB → about 50 MB. A session with the owner at the keyboard.
+
 ## Epic 27: Identity & Access (v1.5 phase B; 27.6 and 27.8 in phase C)
 
 A friends-and-family app: everyone with an account sees everything, and roles decide who can change what (owner, editor, viewer). AI agents act through personal tokens within their user's role. Anonymous share links are the one place living people are hidden, because links can be forwarded. Local mode (the default) stays exactly as it is: no login, no extra clicks. Contract: ADR-P4 in `architecture.md` and `docs/design/identity-access-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P4 is Accepted (Story 27.1). **Order:** 27.2 → 27.3 → 27.4 → 27.7; 27.5 and 27.6 together after remote access (Epic 30; SCP 2026-12-25); 27.8 optional, last. *Changed from the SCP by ADR-P4 (with the owner's correction of 2026-12-25):* viewers see everything, living people included; the living filter applies only to share links; visibility classes stay unenforced and there is no visibility migration; tokens can never manage users, tokens or share links. 27.5 moves to phase C with 27.6.
@@ -2641,3 +2648,14 @@ year, range taken from the title; five and "Show N more" past six, three on phon
 descriptions with short names (`ui/short-name.ts`); a collection lists its sources (and those inside
 it) by year; reader in place with Earlier / Later; filter (period, people, kind, files, needs work).
 The old role filter and "include sub-collections" switch are gone (sub-collections always count).
+
+### Story 32.11: Source page editing (gap found 2026-12-31)
+Stories 3.3 and 3.4 built `SourceMetadataEditor`, `AttachmentEditor`, `RegionList`, `use-create-evidence`
+and the `update_source_metadata` operation (4fba9f6), all tested, but the source page never renders
+them: in the web app a source's title, author, repository, tags, surety and "retained without
+transcription" can't be edited (only document date and people, in the People and collections panel),
+and a drawn region can't get a transcription, claim or note. Put an edit control on the source page's
+metadata card that opens the editor (inline on wide screens, full-screen on phones; direct writes), a
+region list beside the scan whose rows open the attachment editor, and attachment-kind indicators on
+the region overlays (Material Symbols, not emoji). Retire the "Retained" filter chip from 3.4 AC9 if
+the All Sources filter covers it. Follows docs/ui/ui-rules.md.

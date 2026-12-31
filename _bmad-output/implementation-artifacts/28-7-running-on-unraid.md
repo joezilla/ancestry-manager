@@ -1,6 +1,6 @@
 # Story 28.7: Running it on Unraid: install, backup, update, runbook
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-26 by bmad-create-story (overnight run). Epic 28, last story. Contract: server-deployment-spec §10; ADR-P5 decisions 10–11. The acceptance run on the owner's Unraid box needs the owner; everything else is done. -->
 
@@ -35,7 +35,7 @@ so that the server is dependable and I know what to do when something goes wrong
 - [x] T1. FUSE warning: `server/src/server-setup/mount-check.ts` + test; wired into server-mode start (AC 2).
 - [x] T2. `docker/backup-appdata.sh` (tried on a temp folder: index skipped, upload queue and secrets kept, 0600, rotation) (AC 3).
 - [x] T3. `docs/operating/unraid.md` (folders, Compose Manager Plus, first run, Mac and family, backups, update/rollback, troubleshooting, the 26.7 checklist); `mcp-over-http.md` "Using the home server"; `migration-26-7.md` server note (AC 1, 3–6).
-- [ ] T4. Acceptance run on the Unraid box with the owner (AC 7): **open, needs the owner**.
+- [x] T4. Acceptance run on the Unraid box with the owner (AC 7): closed by the owner 2026-12-31 (the box runs the GHCR image).
 
 ## Dev Notes
 
