@@ -1547,7 +1547,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 
 #### ADR-P6: Git refs, branches and merge
 
-**Status:** Proposed (2026-12-31, Story 29.1). Moves to Accepted when the owner answers "Decisions for the owner (Story 29.1)" below. The implementation contract is `docs/design/git-refs-spec.md`. This ADR replaces the Epic 29 plan in SCP 2026-12-22 §4.5 where they differ. The differences are listed under Consequences.
+**Status:** Accepted (2026-12-31, approved by the owner with Story 29.1: all thirteen recommendations accepted; see the answers at the end). The implementation contract is `docs/design/git-refs-spec.md`. This ADR replaces the Epic 29 plan in SCP 2026-12-22 §4.5 where they differ. The differences are listed under Consequences.
 
 **Context.**
 - *Surveyed on dev at cf99d42, and the data repo by counts only, on 2026-12-31.*
@@ -1739,10 +1739,10 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
   - a two-parent commit on main cannot be reverted under ADR-P2;
   - per-entity decisions and reasoning would have nowhere to live except a free-text message.
 - **Rebasing branches onto main.** Rejected: rebases rewrite SHAs that the index, `processed_requests` and the decision lines reference (ADR-P5 decision 7).
-- **Staging on every branch (today's 31.2 behaviour, kept).** Rejected (recommendation; owner decision 4): a branch would be reviewed twice.
+- **Staging on every branch (today's 31.2 behaviour, kept).** Rejected (owner decision 4): a branch would be reviewed twice.
 - **Git notes or custom ref namespaces for metadata or discarded tips.** Rejected: NFR28, and bundles and clones drop them.
 - **A merge-audit table in SQLite.** Rejected: git is the audit trail (project-context §10); SQLite may only index what git holds.
-- **Pushing nothing but main (as today).** Rejected (recommendation; owner decision 9): an unpushed agent branch or snapshot dies with the disk.
+- **Pushing nothing but main (as today).** Rejected (owner decision 9): an unpushed agent branch or snapshot dies with the disk.
 
 **Consequences.**
 - **Core and server gain a branch context.**
@@ -1798,6 +1798,8 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 | 11 | Hypotheses and workspaces (1m) | A hypothesis is a `hypo/` branch; promote = merge, abandon = discard. Workspaces off by default; the owner turns them on per user |
 | 12 | Words (1n) | "branch", "snapshot", "Merge into main"; a family branch becomes "family line" |
 | 13 | Story order | 29.4 (branch model) → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 (push and GC) → 29.8 → 29.9 |
+
+**Owner's answers (2026-12-31):** all thirteen recommendations accepted as written.
 
 ### Decision Impact Analysis
 

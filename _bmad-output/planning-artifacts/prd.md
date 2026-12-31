@@ -5,7 +5,7 @@ completedAt: '2026-05-10'
 lastEdited: '2026-12-31'
 editHistory:
   - date: '2026-12-31'
-    changes: 'Git items of SCP 2026-12-22 §4.7, made with Story 29.1 (ADR-P6, Proposed): FR77 snapshots, FR78 branches and work on a branch (people and agents), FR79 merge per entity with recorded reasoning added (v1.5); NFR28 gains the reading of standard ref structures (only refs/heads/* and refs/tags/* persist); FR74 says family line instead of branch, so it never collides with a git branch. Still pending bmad-edit-prd: the v1.5 section, NFR19, NFR30.'
+    changes: 'Git items of SCP 2026-12-22 §4.7, made with Story 29.1 (ADR-P6, Accepted): FR77 snapshots, FR78 branches and work on a branch (people and agents), FR79 merge per entity with recorded reasoning added (v1.5); NFR28 gains the reading of standard ref structures (only refs/heads/* and refs/tags/* persist); FR74 says family line instead of branch, so it never collides with a git branch. Still pending bmad-edit-prd: the v1.5 section, NFR19, NFR30.'
   - date: '2026-12-25'
     changes: 'Deployment items of SCP 2026-12-25 (Epic 28 re-scoped to self-hosted Docker on Unraid, home network first), made with Story 28.1 (ADR-P5, Accepted): FR56 adds server-mode scheduled push; FR66 splits local mode (offline) from server mode (network for git and the blob store); FR80 self-hosted server deployment added (v1.5); FR81 first-run setup added (v1.5); NFR31 added, scoped to cloud hosting (Epic 30). FR77–FR79, NFR19 and NFR30 from SCP 2026-12-22 §4.7 stay pending for bmad-edit-prd.'
   - date: '2026-12-25'

@@ -1,6 +1,6 @@
 # Git refs, branches and merge spec (ADR-P6, Epic 29)
 
-Status: Proposed with ADR-P6 (2026-12-31, Story 29.1). It becomes the contract for Stories 29.2–29.10 once the owner accepts ADR-P6. Where it and the code disagree, fix one of them on purpose and note it here.
+Status: Accepted with ADR-P6 (2026-12-31, Story 29.1). This is the contract Stories 29.2–29.10 are built from. Where it and the code disagree, fix one of them on purpose and note it here.
 
 ## 1. Scope and terms
 

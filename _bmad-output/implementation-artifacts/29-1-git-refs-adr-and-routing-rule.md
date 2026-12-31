@@ -1,6 +1,6 @@
 # Story 29.1: Git refs ADR and routing rule
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29 (Git snapshots, branches and merge), first story. Source: SCP 2026-12-22 §4.5 (Epic 29), §4.7 (FR77–FR79), §4.8 (P6); SCP 2026-12-25 (no change to 29; snapshots and branches run on the Unraid copy). Gate: no other Epic 29 story starts before ADR-P6 is Accepted. Design story: Markdown only, no code. Modelled on 27.1 (ADR-P4) and 28.1 (ADR-P5). Code surveyed on dev at cf99d42. -->
 
@@ -103,7 +103,7 @@ so that Epic 29 builds on one model that fits what already exists (the 31.2 work
 - [x] **T8 Architecture, UX, PRD and operating-doc edits** (AC4–AC7).
 - [x] **T9 Self-check:** every AC item has an answer; grep the ADR and spec for (a)…(n); the Markdown renders (tables, Mermaid); no names, ids or secrets from the data repo; ref names pass `git check-ref-format`.
 - [x] **T10 Commit on `dev`**, status → review, present the owner decisions numbered with recommendations.
-- [ ] **T11 After the answers** (AC8, AC9): record them, Status → Accepted, project-context edits, story → done, sprint-status → done. Then, as in 28.1, offer the dev → main PR (main is PR-only; merge commit, never squash or rebase).
+- [x] **T11 After the answers** (AC8, AC9): record them, Status → Accepted, project-context edits, story → done, sprint-status → done. Then, as in 28.1, offer the dev → main PR (main is PR-only; merge commit, never squash or rebase).
 
 ## Dev Notes
 
@@ -186,7 +186,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - 2026-12-31 (dev): ADR-P6 written as **Proposed** with 14 decisions (a)–(n) and 13 owner decisions with recommendations; spec `docs/design/git-refs-spec.md` §1–§13; Epic 29 section rewritten (stories 29.2–29.9 re-scoped, new 29.10 push and GC, order 29.4 → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9); PRD FR77–FR79, NFR28 reading, FR74 "family line"; UX §11.10 and the switcher note; backup guide and running-natively notes.
 - Main choices (recommendations, awaiting the owner): main stays the checkout and other branches open as pooled worktrees with their own index (seeded from main's); the 31.2 switcher becomes "which branch this browser views" and works in server mode; staging stays main's inbox and a branch is reviewed as a whole (existing branch proposals stay decidable); only `refs/heads/*` and `refs/tags/*` persist (discarded and merged tips as tags); merge = field-level three-way, applied on main as one single-parent commit with per-entity decision lines (never a git merge commit on main); sync pushes branches (lease) and tags; blob GC keeps blobs of any ref.
 - Differs from SCP 2026-12-22 (listed in the ADR's Consequences): no worktree for main; unprefixed user branches kept; tips as tags; branches pushed; HTTP selects a branch by header; branch model before snapshots and diff.
-- T11 open: waits for the owner's answers.
+- T11 (2026-12-31): the owner accepted all thirteen recommendations. Recorded in the ADR ("Owner's answers"), Status Accepted in the ADR, spec and PRD changelog; project-context gains the refs and routing rules and its push lines now match server mode and 32.8.
 
 ### File List
 
@@ -196,9 +196,11 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `_bmad-output/planning-artifacts/prd.md` (FR74, FR77–FR79, NFR28, changelog)
 - `_bmad-output/planning-artifacts/ux-design-specification.md` (§11.10, switcher, share scope wording)
 - `docs/operating/backup-restore-procedure.md`, `docs/operating/running-natively.md` (notes)
+- `_bmad-output/project-context.md` (push, refs, routing rule; outbound-call and anti-pattern lines)
 - `_bmad-output/implementation-artifacts/29-1-git-refs-adr-and-routing-rule.md`, `sprint-status.yaml`
 
 ## Change Log
 
 - 2026-12-31: Story created (bmad-create-story).
 - 2026-12-31: ADR-P6 (Proposed), spec, Epic 29 section, PRD/UX/doc edits; status review, waiting for the owner's decisions.
+- 2026-12-31: Owner accepted all recommendations; ADR-P6 Accepted; story done.

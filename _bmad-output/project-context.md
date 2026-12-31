@@ -165,7 +165,9 @@ schema  ← core  ← server
 - **Solo developer cadence (~8–12 hrs/week).** No CI in MVP. Local `pnpm test` + `pnpm build` is the gate before commit. GitHub Actions added when there's a second contributor (post-MVP).
 - **Standard git only.** No `git-lfs`, no submodules, no signed-commits-as-required. Solo dev may opt in to commit signing locally; the repo never requires it.
 - **Two repos.** Public app code + private user data. The data repo's path is configured in `.ancestry-manager.toml`. Don't accidentally commit user data to the public repo.
-- **`git push` is user-initiated only.** Never automatic. The user pushes when they want to back up.
+- **Push:** local mode pushes when the user asks (Settings → GitHub sync, Story 32.8); server mode pushes on the scheduler (ADR-P5 decision 7). Never a rebase, never a force-push of main. From 29.10, sync also pushes the other branches (with a lease) and the `snap/`, `discarded/` and `merged/` tags (ADR-P6).
+- **Refs (ADR-P6):** everything the app keeps lives under `refs/heads/*` (`main`, `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, plain names) or `refs/tags/*` (`snap/…`, `discarded/…`, `merged/…`). No other persistent refs, no git notes. Main stays the checkout; other branches open as worktrees under `stateDir/worktrees/` through `openBranchContext`; handlers use the request's branch context, never `ctx.dataRepoRoot` directly for branch work.
+- **Routing rule (ADR-P6):** staging is main's inbox: MCP writes on main are staged. On a branch, writes apply at once with full provenance and the branch is reviewed as a whole; no new staged proposals off main. Bulk or coherent agent work (an import, a family line, more than about 20 writes) goes on an `ai/` branch. A merge into main is field-level and lands as one single-parent commit with per-entity decision lines; never a git merge commit on main.
 - **Pinned versions are pinned.** "Upgrading for fun" requires an ADR in `docs/adrs/`. Security patches and bugfix-only updates are fine without an ADR.
 - **Pre-commit hook (optional but recommended):** runs ESLint + Prettier on staged files via `lefthook` or `husky`.
 
@@ -243,7 +245,7 @@ Every MCP/HTTP write checks the `request_id` against the `processed_requests` ta
 
 ### 9. No Telemetry, Ever
 
-No outbound HTTP calls except user-initiated `git push`. **Sentry is forbidden.** "Anonymous error reporting" is forbidden. PostHog, Mixpanel, Datadog — all forbidden. The user reads logs in the terminal where they ran `pnpm start`.
+No outbound HTTP calls except git sync with the user's remote and the user's own blob store. **Sentry is forbidden.** "Anonymous error reporting" is forbidden. PostHog, Mixpanel, Datadog — all forbidden. The user reads logs in the terminal where they ran `pnpm start`.
 
 ### 10. Plain-Text + Git IS the Audit Trail
 
@@ -258,7 +260,7 @@ There is no separate audit log database. Don't be tempted to add one. Don't be t
 - **❌ Mocking git in tests.** Use real ephemeral git repos in tmpdirs.
 - **❌ Adding CORS middleware "just in case."** Single origin (localhost, or the server container on the LAN).
 - **❌ Serving share-link data through a normal route.** Share links use the share endpoints only, so the living filter can't be skipped.
-- **❌ Auto-pushing on commit.** Push is user-initiated.
+- **❌ Pushing on every commit, rebasing, or force-pushing main.** Push follows the sync rules above.
 - **❌ Per-file git commits during a multi-file operation.** Atomic at the logical-operation boundary.
 - **❌ Storing display labels in cross-references.** `[[person:Otto Reppot]]` is invalid. Use `[[person:P-01HX...]]`.
 - **❌ AI promoting its own Evidence to Conclusion.** Explicit human action required.
