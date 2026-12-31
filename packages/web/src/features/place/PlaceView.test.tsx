@@ -101,8 +101,8 @@ describe('PlaceView (Story 5.1)', () => {
     expect(screen.getByLabelText('language: de')).toBeInTheDocument();
     expect(screen.getByLabelText('language: ru')).toBeInTheDocument();
     // Temporal bounds rendered
-    expect(screen.getByText(/until 1946-04-09/i)).toBeInTheDocument();
-    expect(screen.getByText(/from 1946-04-09/i)).toBeInTheDocument();
+    expect(screen.getByText(/until 9 Apr 1946/i)).toBeInTheDocument();
+    expect(screen.getByText(/from 9 Apr 1946/i)).toBeInTheDocument();
   });
 
   it('renders the empty-state when names[] is empty', async () => {

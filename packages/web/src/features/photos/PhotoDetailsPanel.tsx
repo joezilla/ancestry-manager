@@ -2,7 +2,7 @@ import { Alert, Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Toolt
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { EntityLink, Icon, Markdown, PersonPicker, PlaceEditor } from '../../ui';
+import { EntityLink, Icon, Markdown, PersonPicker, PlaceEditor, formatDateText } from '../../ui';
 import { approveStagedWrite, getStagedWrite, listStagedWrites, rejectStagedWrite } from '../../api/entities';
 import {
   listAlbums,
@@ -144,7 +144,7 @@ export function PhotoDetailsPanel({
       ) : (
         <Stack spacing={0.5} sx={{ pb: 2 }} data-testid="photo-facts-readonly">
           <Typography variant="subtitle1">{p.title || 'Untitled photo'}</Typography>
-          {p.date && <Typography variant="body2">{p.date}</Typography>}
+          {p.date && <Typography variant="body2">{formatDateText(p.date)}</Typography>}
           {(p.place_ref || p.place_text) && (
             <Typography variant="body2">{p.place_ref ? <EntityLink id={p.place_ref} displayName={p.place_text ?? null} /> : p.place_text}</Typography>
           )}

@@ -142,8 +142,8 @@ describe('EnrichedIdentityHeader', () => {
     );
     expect(screen.getByText(/born/i)).toBeInTheDocument();
     expect(screen.getByText(/died/i)).toBeInTheDocument();
-    expect(screen.getByText('1894-03-14')).toBeInTheDocument();
-    expect(screen.getByText('1972-11-08')).toBeInTheDocument();
+    expect(screen.getByText('14 Mar 1894')).toBeInTheDocument();
+    expect(screen.getByText('8 Nov 1972')).toBeInTheDocument();
     expect(screen.getByText(/age 78/)).toBeInTheDocument();
   });
 

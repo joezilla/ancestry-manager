@@ -1,6 +1,6 @@
 import { Box, Chip, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { EntityLink, ProblemDetailsDisplay, useUrlState } from '../../ui';
+import { EntityLink, ProblemDetailsDisplay, formatDateText, useUrlState } from '../../ui';
 import { ROLE_LABEL, SOURCE_ROLES, getPersonDocuments, type SourceRole } from '../../api/collections';
 
 export const personDocumentsKey = (personId: string, role: SourceRole | null) => ['person-documents', personId, role ?? 'all'] as const;
@@ -45,7 +45,7 @@ export function DocumentsTab({ personId }: { personId: string }) {
           <TableBody>
             {d.documents.map((doc) => (
               <TableRow key={doc.id} hover>
-                <TableCell sx={{ whiteSpace: 'nowrap', color: doc.date ? undefined : 'var(--fg-3)' }}>{doc.date ?? 'Undated'}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap', color: doc.date ? undefined : 'var(--fg-3)' }}>{doc.date ? formatDateText(doc.date) : 'Undated'}</TableCell>
                 <TableCell>
                   <EntityLink id={doc.id} displayName={doc.title} />
                 </TableCell>

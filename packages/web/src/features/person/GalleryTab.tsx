@@ -13,7 +13,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router';
-import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading } from '../../ui';
+import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading, formatDateText } from '../../ui';
 import {
   attachPortraitToPerson,
   bulkApproveStagedWrites,
@@ -463,7 +463,7 @@ function ItemPanel({
               <Box component={RouterLink} to={`/people/${personId}?tab=facts`} sx={{ color: 'var(--accent)', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
                 {factLabel({ id: f.conclusion_id, fact: f.fact, value: f.title ? { title: f.title } : {}, surety: 'medium' })}
               </Box>
-              {f.date ? ` · ${f.date}` : ''}
+              {f.date ? ` · ${formatDateText(f.date)}` : ''}
             </Typography>
           ))}
         </Box>

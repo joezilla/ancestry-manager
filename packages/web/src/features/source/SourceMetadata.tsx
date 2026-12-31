@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { EntityLink, EntityTagList, SectionHeading } from '../../ui';
+import { EntityLink, EntityTagList, SectionHeading, formatPreciseDate } from '../../ui';
 import { usePersonName } from './use-person-name';
 import type { DateValue, SourceFrontmatter } from '../person/types';
 
@@ -23,23 +23,7 @@ import type { DateValue, SourceFrontmatter } from '../person/types';
 const AUTHOR_PERSON_REF = /^\s*\[\[person:(P-[0-9A-HJKMNP-TV-Z]{26})(?:\|([^\]]+))?\]\]\s*$/;
 
 function formatDateValue(dv: DateValue | undefined): string {
-  if (!dv) return '—';
-  switch (dv.precision) {
-    case 'exact':
-      return dv.value;
-    case 'circa':
-      // P11: `tolerance_years: 0` is a legitimate "exact year, expressed as
-      // circa" semantic — don't drop the suffix via a truthy-check.
-      return `circa ${dv.value}${
-        dv.tolerance_years !== undefined ? ` (±${dv.tolerance_years}y)` : ''
-      }`;
-    case 'before':
-      return `before ${dv.value}`;
-    case 'after':
-      return `after ${dv.value}`;
-    case 'between':
-      return `${dv.from}–${dv.to}`;
-  }
+  return dv ? formatPreciseDate(dv) || '—' : '—';
 }
 
 function fallback(value: string | undefined | null): string {
