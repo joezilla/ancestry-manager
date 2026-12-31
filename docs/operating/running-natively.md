@@ -116,6 +116,8 @@ The databases are copied with SQLite's `VACUUM INTO` and checked, other files by
 
 ## Working on a branch (try things without touching your research)
 
+*Epic 29 (ADR-P6, Story 29.4) changes this: branches open beside main instead of switching the checkout, work in server mode too, and discarded tips become tags. This section describes the app until then.*
+
 *Settings → Working branch* picks which branch of the data repo the app reads and writes (Story 31.2). **main** holds your research. To try a new build or an AI import without risk, use another branch:
 
 1. Press **New branch from main** (e.g. `dev`). The app switches to it at once; a **branch badge** in the header and a banner on every page show it.

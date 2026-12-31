@@ -2551,8 +2551,67 @@ As the owner, I want every passing change published as an image that Unraid can 
 - Docs: `ci-cd.md` (pipeline, tags, red builds); `unraid.md` (template install, update badge, `:dev` builds, rollback to a `sha-` tag); ADR-P5 and the deployment spec amended.
 - Acceptance with the owner: install from the template, a merged change shows as *update ready* on Unraid and updates without data loss, a rollback to a `sha-` tag.
 
-- **Epic 29: Git Snapshots, Branches & Merge** — tags, per-entity diff, branches, AI work on a branch, per-entity merge with recorded reasoning, one review surface, hypothesis trees, workspaces.
+- **Epic 29: Git Snapshots, Branches & Merge** — see the full section below (ADR-P6, Story 29.1).
 - **Epic 30: Remote access and cloud hosting** *(deferred; SCP 2026-12-25)* — reach the server from outside the home: remote access (Tailscale Serve, or a reverse proxy with TLS and `ANCESTRY_TRUST_PROXY`/`ANCESTRY_PUBLIC_ORIGIN`), optional cloud hosting (the 2026-12-22 Vercel/Hetzner/Fly/Railway comparison, with the 120 s rewrite limit and egress-IP findings of 2026-12-25), NFR31 monthly cost check, nightly export to a second provider. Share links (27.5, 27.6) and MCP OAuth (27.8) follow it. *(GHCR image builds moved to Story 28.8 on 2026-12-28.)*
+
+## Epic 29: Git Snapshots, Branches & Merge (v1.5 phases C–D)
+
+Snapshots of the research, branches that open beside main (for an agent's import, a hypothesis, a family member's workspace), a per-entity diff, and a merge into main that records each entity's decision and reasoning, reviewed in the same queue as proposals. Contract: ADR-P6 in `architecture.md` and `docs/design/git-refs-spec.md` (§ numbers below). **Gate:** no story here starts before ADR-P6 is Accepted (Story 29.1). **Order:** 29.1 → 29.4 → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9 (the branch model comes first, because snapshots and diffs read through it). *Changed from SCP 2026-12-22 by ADR-P6:* main stays the checkout and other branches open as worktrees; the 31.2 switcher is rebuilt on that model and works in server mode; staging stays main's inbox while a branch is reviewed as a whole; discarded and merged tips are tags; branches and snapshots are pushed; a merge is one single-parent commit on main. Overlaps Story 10.4 (merging two entities): both use §9.4's graph validation and the decision lines.
+
+### Story 29.1: Git refs ADR and routing rule
+ADR-P6, `docs/design/git-refs-spec.md`, this section, FR77–FR79 and NFR28's reading in the PRD, the UX and operating-doc notes. Owner decisions recorded in the ADR. Story file: `implementation-artifacts/29-1-git-refs-adr-and-routing-rule.md`.
+
+### Story 29.4: Branch model — worktrees, branch context, the switcher rebuilt (spec §3, §5, §12)
+As the owner, I want to open any branch beside main, so that people and agents can work on different branches at the same time, on the Mac and on the server.
+- Core: `openBranchContext` (worktree under `stateDir/worktrees/<key>`, index seeded from main's and caught up), the pool (8 open, 30 min idle, LRU, never closes a dirty worktree, an open batch or a merge), lock per worktree root.
+- Server: `resolveBranchContext` from `X-Rootline-Branch` / the MCP `branch` argument (default main); every route and tool uses the context; errors `branch_not_found`, `invalid_branch`, `branch_pool_full`, `read_only_ref`.
+- Start-up: HEAD off main → main if clean, else refuse; `refs/discarded/*` → `refs/tags/discarded/*`.
+- Live events carry `branch`; the web keys queries by branch; `branch` URL state through `useUrlState`, carried by internal links.
+- The 31.2 switcher sets the viewed branch (no HEAD move), in server mode too within permissions; `switch` route removed; `reset` becomes `discard` (tag the tip, delete the branch). `running-natively.md` "Working on a branch" rewritten; `docs/ui/ui-rules.md` §1.6 (switcher "local mode only") updated.
+
+### Story 29.3: Diff per entity (spec §8)
+As a reviewer, I want to see what changed in each person, source or record between any two points, so that I can judge a branch or a snapshot field by field.
+- Core `diffRefs` (summary from one `git diff --name-status`, pages parsed on demand; both layouts by id; arrays by id or as sets; body hunks; attachments by sha256; names).
+- `GET /api/diff`, `diff_entity`; `get_branch_changes` summary and pages.
+- Web `EntityDiff`, generalised from `ProposedDiff` and used by the staged-write detail too.
+
+### Story 29.2: Snapshots (spec §7)
+As the owner, I want to name the state of my research ("before the DNA results") and look at the tree as it was then, so that I can always see what I knew and when.
+- `create_snapshot`, `list_snapshots` (annotated `snap/` tags with reasoning and provenance; never moved; deleted by the owner only, web only).
+- Viewing a snapshot opens a read-only context; every write answers `read_only_ref`.
+- Compare an entity with a snapshot (29.3). A snapshots list screen (mockup first).
+
+### Story 29.5: AI works on a branch (spec §4, §6)
+As an agent working with the owner, I want to do a bulk import on my own branch and ask for review when done, so that the owner reviews one coherent piece of work instead of hundreds of proposals.
+- `open_branch` (agents only under `ai/<principal>/…`; the open commit with title and purpose), `request_branch_review`, `discard_branch`, `list_branches`.
+- Writes on a branch apply at once with full provenance; staging stays on main; existing branch proposals stay decidable and block a merge until decided.
+- `start_batch { branch }`; `processed_requests` gains `branch` (a reuse across branches is refused).
+- MCP instructions: when to open a branch.
+
+### Story 29.6: Merge per entity with recorded reasoning (spec §9)
+As the owner, I want to merge a branch into main entity by entity, with conflicts shown per field and my reasoning kept, so that nothing reaches main unreviewed and every decision stays in the history.
+- Three-way field merge (base, main, branch); conflicts need a resolution; approve or reject per entity or all.
+- Graph validation before the commit (ids exist, symmetric relations, at most two parents, no cycles, schema).
+- One single-parent commit on main with `merged_from`, `merge_base`, `merge_decisions_json`, `decided_by`; the tip kept as `merged/…`; the branch deleted unless kept.
+- Revert of the merge commit; "Undo this entity's merge"; `update_branch_from_main` (a two-parent commit on the branch only).
+
+### Story 29.7: One review surface (spec §11)
+As a reviewer, I want branches waiting for review in the same queue as proposals, so that I review everything in one place with the same keys and reasoning dialog.
+- Branch items after `request_branch_review`; summary by type; per-entity approve or reject with conflicts inline; approve-all with reasoning; j/k, a/r; agents may merge (`approve`).
+
+### Story 29.10: Push branches and snapshots; GC keeps their blobs (spec §10)
+As the owner, I want every branch and snapshot backed up to GitHub and their files kept in the blob store, so that losing a disk never loses an agent's work or a snapshot.
+- `syncWithRemote` pushes non-main branches with a lease, the `snap/`, `discarded/` and `merged/` tags, and deletes remote branches deleted here; a non-main failure never blocks main; server scheduler unchanged otherwise.
+- Blob GC keeps blobs referenced at the tip of any persistent ref.
+- Backup guide corrected (refs in an export).
+
+### Story 29.8: Hypothesis trees (spec §11)
+As a researcher, I want to try a hypothesis ("Johann's father is the Bremen Johann") on its own branch, compare a person side by side and then promote or abandon it with my reasoning, so that alternatives never pollute main.
+- `hypo/` branches; side-by-side compare of a person (29.3); promote = merge, abandon = discard with reasoning in the tag.
+
+### Story 29.9: Per-person workspaces (spec §11)
+As the owner, I want a family member's edits to go to their own branch by default, so that I review their work before it reaches main.
+- Per-user `default_branch` (off by default, owner-managed); `work/<user>/…` writable by that user and the owner only (`not_your_branch`); reviewed like any branch.
 
 ## Epic 31: Collections & People on Documents (owner request 2026-12-29)
 

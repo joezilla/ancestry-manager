@@ -1,0 +1,277 @@
+# Git refs, branches and merge spec (ADR-P6, Epic 29)
+
+Status: Proposed with ADR-P6 (2026-12-31, Story 29.1). It becomes the contract for Stories 29.2–29.10 once the owner accepts ADR-P6. Where it and the code disagree, fix one of them on purpose and note it here.
+
+## 1. Scope and terms
+
+In scope: snapshots, branches other than main, an agent's work on a branch, the per-entity diff, merging into main, one review surface for proposals and branches, hypotheses, workspaces, and the push, export and GC rules for refs. Out of scope: remote branches written by two copies at once, and merging between two non-main branches.
+
+Terms:
+- **main:** `refs/heads/main`, the research. The data repo checkout (`dataRepoRoot`) is always on it.
+- **branch:** any other `refs/heads/*` ref.
+- **snapshot:** an annotated tag `refs/tags/snap/<slug>`.
+- **branch context:** `{ ref, root, index, readOnly }`, which every request resolves (§3). For main it is `{ main, dataRepoRoot, ctx.index, false }`.
+- **worktree:** a git worktree of one branch or snapshot under `stateDir/worktrees/<key>/tree`.
+- **principal:** the acting user, or the token name for an agent (ADR-P4).
+- **merge base:** `git merge-base main <branch>`.
+
+## 2. Ref table
+
+| Ref | Purpose | Create | Move | Delete | Pushed (§10) | Export | Lifetime |
+|---|---|---|---|---|---|---|---|
+| `refs/heads/main` | research | — | every write | never | yes, as today | yes | permanent |
+| `refs/heads/ai/<principal>/<slug>` | an agent's branch | `open_branch` (`write`); an agent only under its own principal | writes, `update_branch_from_main` | discard or merge | yes, force-with-lease | yes | until merged or discarded |
+| `refs/heads/hypo/<slug>` | hypothesis (§11) | `write` | as above | discard, or merge with "keep open" off | yes | yes | until promoted or abandoned |
+| `refs/heads/work/<user>/<slug>` | workspace (§11) | that user, or the owner | that user only (owner may) | owner, or that user | yes | yes | while in use |
+| `refs/heads/<name>` | user-named branch (31.2) | `write` | writes | discard or merge | yes | yes | until merged or discarded |
+| `refs/tags/snap/<slug>` | snapshot | `create_snapshot` (`write`) | **never** | owner only | yes | yes | permanent |
+| `refs/tags/discarded/<branch>/<time>` | discarded tip | the app, on discard | never | owner only (Settings, later) | yes | yes | permanent |
+| `refs/tags/merged/<branch>/<time>` | merged tip | the app, on merge | never | owner only (later) | yes | yes | permanent |
+| `refs/ancestry-setup/probe-*` | 28.5 write test | setup check | — | same operation | pushed and deleted at once | no | seconds |
+
+Rules:
+- **Names:** `git check-ref-format --branch` plus `validBranchName` (`core/src/git/branches.ts:74`): at most 100 characters in total, no leading `-`, no whitespace.
+  - `<slug>` is lower case `[a-z0-9-]`, 1–60 characters, made from the title.
+  - `<principal>` is the token name or username, slugged the same way.
+  - `<time>` is ISO UTC with `:` and `.` replaced by `-` (as 31.2 does).
+- **Clashes:** git can't hold `a/b` and `a/b/c` at once. A new name that clashes with an existing ref answers `409 branch_exists`.
+- **Reserved:** `main`, and any name starting with `snap/`, `discarded/` or `merged/`, is refused as a branch name. Tags under `snap/` are created only through `create_snapshot`.
+- **Privacy:** ref names are free text. Logs carry the worktree `<key>`, never the name (NFR21).
+- **Migration (29.4):** at start, every `refs/discarded/<b>/<t>` is moved to `refs/tags/discarded/<b>/<t>` (a lightweight tag on the same commit), then the old ref is deleted. Logged as a count.
+
+## 3. Branch model
+
+- **The checkout:** `dataRepoRoot` stays on main.
+  - **Upgrade from 31.2:** at start, if HEAD is not `refs/heads/main`:
+    - a clean tree is checked out to main, and the log says the old branch can be opened from the switcher;
+    - otherwise the start refuses, with 31.2's "uncommitted changes" message;
+    - a detached HEAD is refused the same way.
+- **Opening a branch or snapshot** (`openBranchContext(ref)` in core):
+  1. `key` = the first 12 hex characters of sha256(ref name). Folder `stateDir/worktrees/<key>/`.
+  2. If the worktree folder is missing: `git worktree add <folder>/tree <branch>`, or `--detach <tag>` for a snapshot. `git worktree prune` runs first.
+  3. If `<folder>/index.db` is missing, seed it:
+     - `VACUUM INTO` from main's `index.db` while holding main's write lock for the copy only;
+     - write main's `index-head` as the worktree's `index-head`.
+  4. Catch up: `refreshIndexForPaths(changedPaths(index-head → worktree HEAD))` and `writeIndexHead`. More than 2,000 paths means a full rebuild, as today.
+  5. Register the context in the pool. Return it.
+- **Pool:** `max_open_branches` (setting, default 8, range 1–32) and `branch_idle_minutes` (default 30).
+  - **What it tracks:** open contexts, each with its last-use time, open batches and a running merge.
+  - **At the limit:** opening one more closes the least recently used idle context. If none is idle: `503 branch_pool_full`.
+  - **Closing:** `git worktree remove --force` after checking the worktree is clean. A dirty worktree is never removed; it is logged and kept. The index files stay.
+  - A snapshot context is closed first when space is needed.
+- **Write lock:** `withRepoWriteLock(root, …)` keyed by the worktree root, as now. A merge takes main's lock, then the branch's lock (fixed order). `update_branch_from_main` takes the branch's lock only, and reads main through git objects.
+- **Read-only contexts (snapshots):** every write answers `409 read_only_ref`.
+- **Server resolver:** `resolveBranchContext(request)` reads `X-Rootline-Branch` (HTTP) or the `branch` argument (MCP). Omitted or empty means main.
+  - **Errors:** an unknown ref answers `404 branch_not_found`; a name that fails the rules answers `400 invalid_branch`.
+  - **Permissions:** §6.
+  - Handlers use the returned context instead of `ctx.dataRepoRoot` and `ctx.index`.
+  - Background work (sync, GC, backfills, catch-up at start) names main's context explicitly.
+
+## 4. Routing rule
+
+| Caller | Context | Operation | Result |
+|---|---|---|---|
+| web (`direct_execute: true`) | main or a branch the user may write | any `allowDirect` write | applied at once |
+| MCP | main | any write tool | **staged**, as today |
+| MCP | a branch the principal may write | any write tool | **applied at once**; the response says `status: "applied"` and names the branch |
+| any | snapshot | any write | `409 read_only_ref` |
+| any | a branch | `approve_staged_write` / `reject_staged_write` for a proposal already on that branch (from 31.2) | allowed |
+| any | a branch | a new staged proposal | not possible: writes there apply |
+| any | a branch with pending proposals | `merge_branch` | `409 branch_has_pending_proposals` |
+
+- **Provenance** on applied branch writes is the same envelope as staged ones (`model`, `version`, `prompt_template_id`; fail closed).
+- `start_batch { branch? }`: a batch on a branch commits on flush (Story 7.2's buffer) and pins the context open until `end_batch`.
+- **`processed_requests`:** one table, in main's index, gains `branch TEXT NOT NULL DEFAULT 'main'`. A replay with the same `request_id` on another branch answers `409 request_id_reused`.
+- **MCP instructions** (`server/src/mcp-text-format.ts`) gain: "For bulk or coherent work (an import, a family line, more than about 20 writes), open a branch first (`open_branch`), pass `branch` on every call, and call `request_branch_review` when done."
+
+## 5. Index, live events and caches
+
+- Each context's `index.db` uses the same `schema.sql`. `batches` rows are per context.
+- **Live events:** every `notifyCommitted` event and SSE message gains `branch` (the ref's short name).
+  - The web keys its queries by branch and refetches only matching ones.
+  - A `branch-switch` event is retired; the web changes keys locally.
+- **Shared across contexts:** the blob cache, the outbox, thumbnails (content-addressed), auth, settings and share links.
+- **Per context:** the index, batches, staging rows (main, plus any existing branch proposals) and `index-head`.
+
+## 6. API and MCP
+
+All errors are Problem Details. Capabilities refer to `server/src/auth/permissions.ts`.
+
+| Operation (HTTP / MCP) | Arguments | Capability | Notes |
+|---|---|---|---|
+| `GET /api/branches` / `list_branches` | — | `read` | name, kind (`ai`, `hypo`, `work`, `plain`), title and purpose (§11), opened_by, ahead/behind main, review requested, open now |
+| `POST /api/branches` / `open_branch` | `title`, `purpose?`, `kind?`, `from?` (main or a snapshot) | `write` | creates the ref and the open commit (§11); agents get `ai/<principal>/<slug>` |
+| `POST /api/branches/:name/discard` / `discard_branch` | `reasoning` | `write` on your own branch, `approve` otherwise | tags the tip `discarded/…`, deletes the branch, closes the context |
+| `POST /api/branches/:name/review` / `request_branch_review` | `summary` | `write` | adds a `review_requested:` commit line (an empty commit) |
+| `GET /api/branches/:name/changes` / `get_branch_changes` | `types?`, `cursor?`, `limit?` (≤ 200) | `read` | §8 summary and page against the merge base |
+| `GET /api/diff` / `diff_entity` | `id`, `from`, `to` (refs or SHAs) | `read` | §8 for one entity |
+| `POST /api/branches/:name/merge` / `merge_branch` | `decisions[] { id, decision, reasoning?, resolutions? }` or `all: approve`, `reasoning`, `keep_branch?` | `approve` | §9 |
+| `POST /api/branches/:name/update` / `update_branch_from_main` | `resolutions?` | `write` | §9 |
+| `GET /api/snapshots` / `list_snapshots` | — | `read` | |
+| `POST /api/snapshots` / `create_snapshot` | `title`, `reasoning`, `at?` (ref, default main) | `write` | §7 |
+| `DELETE /api/snapshots/:slug` | — | `settings` (owner) | web only (no deletes over MCP) |
+
+- **Branch selection:** every existing route accepts `X-Rootline-Branch`, and every existing MCP tool gains an optional `branch` string.
+- **31.2's routes:** `POST /api/branches/switch` is removed. `POST /api/branches/reset` becomes `discard`.
+- **Writing to another user's `work/` branch:** `403 not_your_branch` unless owner.
+- **Test pins:** the MCP tool list (`server.integration.test.ts`) and `auth/local-mode-routes.txt` are updated in each story that adds an entry.
+
+## 7. Snapshots
+
+- **Creating:** `git tag -a snap/<slug> -F <msg> <commit>`.
+  - **Message:** the title line, a blank line, `reasoning: |` (indented), `provenance: …`, `created_by: <principal>`.
+  - **Tagger:** the acting user's identity (27.3).
+  - An existing slug answers `409 snapshot_exists`.
+- **Listing:** `git for-each-ref refs/tags/snap/ --format=…` with `taggerdate`, subject and commit.
+- **Viewing:** `X-Rootline-Branch: snap/<slug>` (or the MCP `branch`) opens a read-only context (§3).
+- **Comparing:** `diff_entity { id, from: snap/<slug>, to: main }`.
+
+## 8. Entity diff
+
+`diffRefs(repo, from, to, { types?, ids?, cursor?, limit })` in `core/src/git/diff.ts`:
+
+1. **Summary.** Run `git diff --name-status -z --no-renames <from> <to> -- <entity folders>`.
+   - Map each path to `{ type, id }` by folder and file name (`isEntityRelPath`), which works in both layouts. A delete and an add of the same id is `modified`, or `moved` if the content is equal.
+   - Return counts per type and change, plus the sorted id list. No parsing.
+2. **Page.** For the requested ids, read `<from>:<path>` and `<to>:<path>` with one `git cat-file --batch` process.
+   - Parse with the store's frontmatter parser.
+   - Diff the frontmatter as JSON pointers:
+     - objects: by key;
+     - arrays of objects with `id`: matched by `id`;
+     - other arrays: as the schema marks them (sets, e.g. `sources[]`) or by position.
+   - Diff the body as lines (unified hunks).
+3. **Attachments:** attachment records compare `sha256` and metadata; bytes are never read.
+4. **Names:** each change carries `name` (the display name at `to`, or at `from` if deleted). Referenced ids inside values get a `names` map (ui-rules §3.5).
+
+Output:
+
+```ts
+type EntityChange = {
+  id: string; type: string; name: string | null;
+  change: 'added' | 'deleted' | 'modified' | 'moved';
+  fields: { path: string; before: unknown; after: unknown }[];
+  body?: { hunks: string[] };
+};
+```
+
+- **Web:** `ProposedDiff` is generalised into `EntityDiff` (the same two-column field view), used by the staged-write detail, branch review and snapshot compare.
+- **Budget:** the summary for 2,000 changed entities in under 1 s; a page of 50 in under 500 ms on the owner's Mac.
+
+## 9. Merge
+
+`mergeBranch(main, branch, decisions)` in `core/src/git/merge.ts`:
+
+1. **Base:** `base = git merge-base main <branch>`. Changed ids come from `diffRefs(base, branch)`.
+2. **Three-way merge per entity** (base, main, branch):
+   - a field changed on one side only: take that side;
+   - equal on both: take it;
+   - different on both: a **conflict**, which needs `resolutions[path] ∈ { main, branch, value }`;
+   - body changed on both sides: a conflict as a whole (pick a side or give text);
+   - deleted on one side and changed on the other: a conflict;
+   - added on the branch: taken as is.
+3. **Decisions:** each changed entity is `approve` or `reject` (with `reasoning`); `all: approve` approves every entity without a conflict. Unresolved conflicts answer `409 merge_conflicts`, listing ids and paths.
+4. **Graph validation** of the merged result (core, on the would-be tree). It checks that:
+   - every referenced id exists on main or in the merge;
+   - relations are symmetric;
+   - nobody has more than 2 parents;
+   - there are no cycles in ancestry;
+   - every file passes schema validation.
+
+   A failure answers `422 merge_invalid`, listing the problems. Story 10.4 reuses this check.
+5. **Commit:** one `withTransaction` on main's context, under main's lock and then the branch's.
+   - **Content:** writes the approved, merged entities.
+   - **Message:**
+
+     ```
+     merge(<branch>): <title>
+
+     request_id: <ulid>
+     provenance: <principal's provenance>
+     merged_from: refs/heads/<branch>@<sha>
+     merge_base: <sha>
+     merge_decisions_json: [{"id":"P-…","decision":"approve","reasoning":"…","resolutions":{…}}, …]
+     decided_by: <user>
+     reasoning: |
+       <overall reasoning>
+     ```
+   - **Size:** decisions above 256 KB of JSON are written as `merge_decisions_json_parts: N` across several lines (as 26.9 does with large payloads).
+6. **After the commit:**
+   - create `refs/tags/merged/<branch>/<time>` at the branch tip;
+   - unless `keep_branch`, delete the branch and close its context;
+   - announce on main and on the branch.
+7. **Reverting:** `git revert <merge commit>` works (one parent). Undoing one entity is a direct write restoring `<merge_base>:<path>`, offered by 29.6 as "Undo this entity's merge".
+8. **`update_branch_from_main`:**
+   - runs the same three-way merge in the other direction (base, branch, main) for entities main changed;
+   - conflicts need `resolutions`;
+   - writes the result in the branch's worktree;
+   - commits with **two parents**, the branch tip and main (`git commit-tree -p <branch> -p <main>`, then `update-ref`), with `merged_from: refs/heads/main@<sha>`;
+   - the next merge base is therefore main's tip;
+   - only ever on a branch, never on main.
+
+## 10. Sync, push, export, blob GC
+
+- **`syncWithRemote` (29.10):** after main's existing fetch, merge and push, it pushes:
+  - `refs/heads/*` except main with `--force-with-lease=<ref>:<last pushed sha>`;
+  - `refs/tags/snap/*`, `refs/tags/discarded/*` and `refs/tags/merged/*` (new tags only).
+
+  Branches deleted locally since the last push are deleted on the remote. The last pushed SHAs are kept as `refs/remotes/origin/*` by git itself.
+  - **Fetch:** `+refs/heads/main:refs/remotes/origin/main` plus `refs/tags/snap/*`. Other remote branches are not fetched.
+  - **Failures:** a non-main push failure is reported in sync status (`refs_failed: n`) and backs off separately. It never blocks main's push.
+- **Server scheduler:** the same function; nothing else changes.
+- **Export (26.8):** bundles already carry `refs/heads/*` and `refs/tags/*`. The backup guide's "refs left out" line is corrected.
+- **Blob GC (29.10):** the "referenced" set is the union of `sha256` values of attachment records at the tip of every persistent ref in §2.
+  - It is read with `git ls-tree -r <ref> -- attachments-records-folder` plus one `cat-file --batch`.
+  - GC still deletes only on main's copy (`notOnMainReason` keeps its meaning: the data repo checkout must be on main, which §3 now guarantees).
+
+## 11. Review surface, hypotheses, workspaces (contract only)
+
+- **Open commit:** every `open_branch` makes an empty commit on the new branch:
+
+  ```
+  branch(open): <title>
+
+  branch_title: <title>
+  branch_kind: ai|hypo|work|plain
+  branch_purpose: |
+    <purpose>
+  opened_by: <principal>
+  provenance: …
+  ```
+
+  `list_branches` reads it with `git log --format=%B -1 <merge base>..<branch> --grep='^branch(open)'` (first match from the base).
+- **Review requested:** an empty commit `branch(review): <summary>` with `review_requested_by:`. The review queue (29.7) lists branches whose latest such commit is newer than their latest write.
+- **Review item:** the branch title, who opened it, counts by type (§8 summary), and per-entity approve or reject with conflicts inline. Approve-all is one keystroke with a reasoning dialog. j/k and a/r as for proposals. Agents may call `merge_branch`.
+- **Hypotheses:** `kind: hypo`.
+  - *Promote:* `merge_branch` with `keep_branch: false` and reasoning.
+  - *Abandon:* `discard_branch` with reasoning, which goes in the tag's message.
+  - *Compare a person:* `diff_entity { id, from: main, to: hypo/<slug> }` side by side.
+- **Workspaces:** a per-user setting `default_branch` (owner-managed, off by default). When set, that user's web writes go to `work/<user>/main` unless they pick another branch. The owner reviews it as any branch.
+
+## 12. Migration from 31.2 (29.4)
+
+| Today | After 29.4 |
+|---|---|
+| Switcher moves HEAD (local mode only) | Switcher sets the viewed branch (`branch` URL state and `X-Rootline-Branch`); server mode too |
+| Switch refused with uncommitted changes or an open batch | No guard; each branch has its own worktree |
+| `POST /api/branches/switch` | removed |
+| `POST /api/branches/reset` (reset to main) | `POST /api/branches/:name/discard` (tag the tip, delete the branch); "start over from main" = discard + open |
+| `refs/discarded/*` | `refs/tags/discarded/*` (moved at start) |
+| HEAD on another branch at start | checked out to main if clean; else refuse to start |
+| `branch-switch` live event (drop all queries) | events carry `branch`; queries keyed by branch |
+| `docs/operating/running-natively.md` "Working on a branch" | rewritten in 29.4 |
+
+## 13. Test plan per story
+
+All core tests use real ephemeral git repos (never mocks), with a worktree fixture helper.
+
+| Story | Tests |
+|---|---|
+| 29.4 Branch model | open, seed, catch up and close a context; pool limit, LRU and idle close; a dirty worktree is never removed; parallel writes on two branches (no lock wait); a merge-lock order test; resolver (header, argument, default main, 404 and 400); every existing route and tool accepts a branch (a table test over `permissions.ts`); start-up with HEAD off main (clean → main; dirty → refuse); `refs/discarded` migration; SSE `branch` field; web query keys per branch; Playwright Back for the `branch` param |
+| 29.3 Entity diff | both layouts (a flat-to-bucket move is `moved`); arrays by id and as sets; body hunks; attachment by sha256; 2,000-entity summary within budget; names map; `EntityDiff` component tests |
+| 29.2 Snapshots | annotated tag content; move refused; delete owner-only; read-only context refuses every write tool (table test); compare an entity with a snapshot |
+| 29.5 AI on a branch | `open_branch` names (`ai/<principal>/…`; an agent can't create elsewhere); writes apply with provenance; `start_batch { branch }`; `processed_requests` branch rule; MCP instructions text; pending-proposal guard on merge |
+| 29.6 Merge | each three-way case in §9.2; conflicts need resolutions; graph validation failures (third parent, cycle, missing id, asymmetric relation); one single-parent commit with the decision lines; `merged/` tag; revert of the merge commit; undo of one entity; `update_branch_from_main` makes a two-parent commit on the branch and the next merge base is main |
+| 29.7 Review surface | branches listed after `request_branch_review`; per-entity and approve-all; keyboard flow; agent approval via `merge_branch` |
+| 29.10 Push and GC | against a temp bare remote: branches pushed with lease; a discarded branch deleted remotely; tags pushed; a non-main push failure doesn't block main; GC keeps a blob referenced only on a branch or a tag |
+| 29.8 Hypotheses | open with `hypo`, promote, abandon (tag message holds the reasoning), side-by-side compare |
+| 29.9 Workspaces | `default_branch` routes a user's web writes; `not_your_branch`; owner review |

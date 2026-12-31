@@ -86,7 +86,7 @@ The PRD defines an unusually broad capability surface for what is, on the surfac
 - React + Material UI frontend, single-page application (FR64; brief explicit)
 - Plain-text markdown as canonical store (FR1)
 - YAML frontmatter for structured metadata (NFR29)
-- Git for versioning + audit trail (FR4, FR54, NFR11, NFR28 — *standard git only*, no custom extensions or transports)
+- Git for versioning + audit trail (FR4, FR54, NFR11, NFR28 — *standard git only*, no custom extensions or transports; only `refs/heads/*` and `refs/tags/*` persist, ADR-P6)
 - MCP server co-resident with web app, sharing data-access library (FR39)
 - localhost-only network binding in MVP (FR65, NFR16)
 - Offline-functional in MVP — only outbound call is user-initiated git push (FR66, NFR15, NFR18)
@@ -896,7 +896,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 ### v1.5 Platform decisions (ADR-P1…)
 
-*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock. ADR-P4 (identity and access) was added with Story 27.1 (contract: `docs/design/identity-access-spec.md`); ADR-P5 (self-hosted deployment, Unraid first) was added with Story 28.1 (contract: `docs/design/server-deployment-spec.md`, SCP 2026-12-25). ADR-P6 (git refs) is written with Epic 29.*
+*Added 2026-12-23 (Story 26.1) from the approved Sprint Change Proposal 2026-12-22 (§2, §4.2, §4.7) and the owner's storage decisions of 2026-12-23. The implementation contract is `docs/design/blob-storage-spec.md`. ADR-P3 (write serialization) is implemented as Epic 25's per-repo write lock. ADR-P4 (identity and access) was added with Story 27.1 (contract: `docs/design/identity-access-spec.md`); ADR-P5 (self-hosted deployment, Unraid first) was added with Story 28.1 (contract: `docs/design/server-deployment-spec.md`, SCP 2026-12-25). ADR-P6 (git refs, branches and merge) was added with Story 29.1 (contract: `docs/design/git-refs-spec.md`).*
 
 #### ADR-P1: Blob storage
 
@@ -1047,7 +1047,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 **Consequences.**
 - History has two layouts (flat before stage C, bucketed after).
-  - Readers of old commits must find either path: `gitLog` / `gitRevert`, Epic 29's diffs and snapshots.
+  - Readers of old commits must find either path: `gitLog` / `gitRevert`, Epic 29's diffs and snapshots (ADR-P6 decision 8 maps paths to ids by file name, so both layouts compare).
   - **Reverting a commit from before the reshard is refused** unless its paths are mapped (26.6 decides which).
 - External scripts that open `people/P-….md` directly must use the new paths. The SPEC documents the rule.
 - The index rebuild walks one more level.
@@ -1057,7 +1057,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
   - **Marker:** the layout is recorded in a tracked `.ancestry-layout.json` (absent = flat). 26.7's stage C writes it with the move; new repos start flat.
   - **Resolver:** one resolver in `canonical-store/paths.ts`. Reads find both layouts, the current one first; writes use the current layout and remove any other-layout copy in the same commit.
   - **Counting:** one counting rule (`isEntityRelPath` / `countEntityRelPaths`) for `rebuildIndex` and `countAtRev`. Each id counts once; misplaced files are reported, not counted.
-  - **Reverts:** reverting a pre-reshard commit that touches flat entity paths is **refused** (no path mapping); merge commits too.
+  - **Reverts:** reverting a pre-reshard commit that touches flat entity paths is **refused** (no path mapping); merge commits too. ADR-P6 keeps main free of merge commits (a branch merge is one single-parent commit), so branch merges stay revertible.
 - *As built in 26.9 (2026-12-24):*
   - **Decisions delete the staged file** in the decision commit, which carries machine-readable decision lines (`staged_decision`, `staged_request_id(s)`, `decided_at`, `edited_payload`). An unrecorded proposal is committed just before its decision.
   - **Rebuild** reads open proposals from `staging/` and decided ones from history (one `git log` + one `git cat-file --batch`).
@@ -1453,7 +1453,8 @@ Each has a recommendation. The owner's answers are recorded here before the stat
      - **Unsafe:** editing the same entity on both sides offline. That produces a conflict, which stops the server's push but loses nothing.
    - **Commit identity:** the acting user in auth mode (27.3). The server's own commits (scheduler merges, recovery) use the wizard's basics (`git_identity_name` / `git_identity_email`).
    - **Blob GC:** `blobs:gc --delete` runs on the server only, since it holds the upload ledger and is the primary copy. On the Mac it stays a read-only audit.
-   - **26.7 T11:** the Unraid clone is re-pointed at the new repo and re-cloned (runbook step).
+   - **26.7 T11** (now Story 26.10): the Unraid clone is re-pointed at the new repo and re-cloned (runbook step).
+   - **Branches and tags (ADR-P6 decision 10):** from Story 29.10 the scheduler also pushes every persistent branch (force-with-lease, never main) and the `snap/`, `discarded/` and `merged/` tags. Main's rules above are unchanged.
 8. **Image and runtime.**
    - **Base image:** `node:24-trixie-slim` (Debian 13; better-sqlite3 has glibc prebuilds). Multi-stage: build with pnpm, then a production install.
    - **Packages:** `git`, `openssh-client` and `tini` (as the entrypoint, for signals). ffprobe is optional and not included by default.
@@ -1541,6 +1542,262 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 | 13 | Time zone | From the container's `TZ` (not a wizard field) |
 | 14 | Blob GC | `blobs:gc --delete` on the server only |
 
+
+---
+
+#### ADR-P6: Git refs, branches and merge
+
+**Status:** Proposed (2026-12-31, Story 29.1). Moves to Accepted when the owner answers "Decisions for the owner (Story 29.1)" below. The implementation contract is `docs/design/git-refs-spec.md`. This ADR replaces the Epic 29 plan in SCP 2026-12-22 §4.5 where they differ. The differences are listed under Consequences.
+
+**Context.**
+- *Surveyed on dev at cf99d42, and the data repo by counts only, on 2026-12-31.*
+- **The plan predates what is now built.** SCP 2026-12-22 asked for ref names `snap/`, `ai/`, `hypo/` and `work/<user>/`, one worktree plus one index per branch, staging on main only, and per-entity merge with recorded reasoning. Since then:
+  - **31.2 shipped a working branch with a single checkout.** `core/src/git/branches.ts` switches the one working tree with `git checkout`, refreshes the one index from the changed paths (`realign`), and keeps a discarded tip as `refs/discarded/<name>/<time>`. It is local mode only: the routes answer 409 in server mode.
+  - **Staging works on whatever branch is checked out.** The switch is refused while an AI batch is open.
+  - **Server mode is multi-user** (ADR-P4) and is the primary writer (ADR-P5). A HEAD switch there would change the branch under every user and agent at once.
+  - **GitHub sync is main only:** it fetches `refs/heads/main --no-tags`, refuses off main and pushes main (`core/src/git/sync.ts`).
+- **One repo root, one index.** `ServerContext` holds one `dataRepoRoot` and one `IndexDatabase` (`server/src/context.ts:103–104`). `withTransaction` takes both. Every route and tool reaches them through `ctx`, in about 600 places. The write lock (ADR-P3) is keyed by the resolved repo path (`transaction/repo-write-lock.ts:138`).
+- **Measured (data repo, counts only):**
+  - 2 local branches, 1 tag, no `refs/discarded/*` yet;
+  - tracked files: 14,214, 28.6 MB;
+  - `index.db` 52 MB;
+  - `.git` 2.8 GB, since the history rewrite is still Story 26.10.
+- **Spike on a scratch clone:**
+  - `git worktree add` of a new branch took 1.1 s and 72 MB on disk; removing it took 0.7 s. Worktrees share the object store, so the 2.8 GB `.git` is not copied, and Epic 29 does not wait for 26.10.
+  - Two worktrees committed at the same moment without trouble.
+  - A branch already checked out in one worktree is refused in a second.
+  - `git merge-tree --write-tree` (git 2.98 on the Mac, 2.47 in the `node:24-trixie-slim` image) reports a **content conflict when two branches change neighbouring frontmatter fields** of one entity: `birth_date` on one side, `birth_place` on the other. A field-level merge has no conflict there.
+- **Refs outside heads and tags already exist:**
+  - `refs/discarded/*` (31.2);
+  - the 28.5 setup probe `refs/ancestry-setup/probe-*`, deleted at once.
+
+  NFR28 forbids "non-standard ref structures". The export bundle (26.8) carries only branches and tags, so a discarded tip is silently lost on restore.
+- **Merge commits:** ADR-P2's revert refuses merge commits. FR55 promises that any merge can be reverted with standard git.
+- **Diffs:** the only field-level diff is the web `ProposedDiff` (Story 7.4: current entity vs proposed payload). Git diffs in core are path lists.
+
+**Decision.**
+
+1. **Branch model: main stays the checkout; every other open branch is a worktree.**
+   - **main:** the data repo checkout (`dataRepoRoot`) stays on `main` permanently. Its index, write lock, staging and sync are as today.
+   - **Other branches, opened on demand:**
+     - Opening a branch, or a snapshot, adds a git worktree at `stateDir/worktrees/<key>/tree`, where `<key>` is a short hash of the ref name.
+     - Each worktree has its own `index.db` and `index-head` in `stateDir/worktrees/<key>/`.
+     - A new branch's index is seeded by copying main's `index.db` (SQLite `VACUUM INTO`, as 28.2 does) and catching up by path diff (`refreshIndexForPaths`). There is no full rebuild.
+   - **A pool keeps open worktrees in check:**
+     - at most `max_open_branches` (default 8);
+     - closed after 30 minutes without a request;
+     - when the pool is full, the least recently used idle one is closed;
+     - a worktree with an open batch or a running merge is never closed.
+
+     Closing removes the checkout (`git worktree remove`) but keeps the branch, its `index.db` and `index-head`, so reopening is a catch-up, not a rebuild.
+   - **Request context:** every request resolves a *branch context* `{ ref, root, index, readOnly }`. Code that today takes `ctx.dataRepoRoot` and `ctx.index` takes the branch context instead. For main it is exactly today's pair. This is the one big refactor; 29.4 does it.
+   - **The write lock stays keyed by the resolved root,** so it is per worktree: two agents on two branches write in parallel, and git's per-worktree `index.lock` and per-ref locks keep them apart. A merge into main takes main's lock, then the branch's lock, always in that order.
+   - **The 31.2 switcher is rebuilt on this model.** It no longer moves HEAD. It chooses which branch this browser views and writes to. Server mode gets branches too, within permissions (decision 6); the 409 goes.
+   - **Upgrade from 31.2:** at start, if the checkout's HEAD is not `main`:
+     - with a clean tree, the start checks out `main` and logs that the old branch can now be opened from the switcher;
+     - with uncommitted changes, it refuses to start, with the same message as 31.2's guard.
+2. **Ref namespaces: only `refs/heads/*` and `refs/tags/*` persist.**
+
+   | Ref | Purpose | Created by | Pushed | In export |
+   |---|---|---|---|---|
+   | `refs/heads/main` | the research | — | yes (as today) | yes |
+   | `refs/heads/ai/<principal>/<slug>` | an agent's working branch | an agent or a user (`write`) | yes (decision 9) | yes |
+   | `refs/heads/hypo/<slug>` | a hypothesis | a user (`write`) | yes | yes |
+   | `refs/heads/work/<user>/<slug>` | a user's own workspace (29.9) | that user | yes | yes |
+   | `refs/heads/<name>` (no prefix) | user-named branches, as in 31.2 | a user (`write`) | yes | yes |
+   | `refs/tags/snap/<slug>` | a snapshot: an annotated tag, never moved | `write`; deleted by the owner only | yes | yes |
+   | `refs/tags/discarded/<branch>/<time>` | a discarded branch tip (replaces `refs/discarded/*`) | the app, on discard | yes | yes |
+   | `refs/tags/merged/<branch>/<time>` | a merged branch tip, which keeps its commits reachable | the app, on merge | yes | yes |
+   | `refs/ancestry-setup/probe-*` | 28.5 write test | the setup check | pushed and deleted in one step | no |
+   | `refs/remotes/origin/*` | git's remote-tracking refs | git | — | no |
+
+   - Names pass `git check-ref-format --branch` and 31.2's `validBranchName` (at most 100 characters in total).
+   - `<principal>` is the token's name for agents (lower-cased, slugged) and the username for users.
+   - Ref names are not private data, but they are free text. Logs record ref keys, not names (NFR21).
+   - **One-time migration:** existing `refs/discarded/<b>/<t>` refs move to `refs/tags/discarded/<b>/<t>` at start. There are none in the data repo today.
+3. **NFR28 reading.** "Standard ref structures" means that everything the app keeps lives under `refs/heads/*` or `refs/tags/*`, so any git client, `git clone --mirror` or a bundle carries it. Prefixes inside those namespaces (`ai/`, `snap/` …) are ordinary names. A ref elsewhere is allowed only when it is created and deleted within one operation (the setup probe). No git notes, no `refs/replace`, no custom namespaces. The PRD's NFR28 gains that sentence.
+4. **Routing rule: staging is main's inbox; a branch is reviewed as a whole.**
+
+   | Caller | Target | Write |
+   |---|---|---|
+   | web user (`direct_execute`) | any branch they may write | applies at once (as today) |
+   | MCP agent | `main` (the default) | **staged**, as today; agents may approve (decision 12) |
+   | MCP agent | a branch it may write | **applies at once**, with full provenance; nothing is staged |
+   | anyone | a snapshot | refused, `read_only_ref` |
+
+   - **No new staging off main.** A proposal on a branch would be reviewed twice, once as a proposal and again in the branch review. Existing pending proposals on 31.2 branches stay readable and decidable on that branch. A branch with pending proposals cannot be merged until they are decided.
+   - **The default stays as it is:** an agent that names no branch works on main and stages. For bulk or coherent work (an import, a family line, a GEDCOM batch, more than about 20 writes), the MCP instructions tell the agent to open an `ai/` branch first (`open_branch`) and to ask for review when done (`request_branch_review`). This is guidance, not a gate: the review queue shows both kinds.
+   - `start_batch` takes an optional `branch`, so a batch's writes land there.
+   - `processed_requests` stays global, in main's index, with a `branch` column. A retry of a `request_id` on another branch is refused with 409, the same rule as different arguments.
+5. **Index, events and caches per branch.**
+   - Each worktree's `index.db` holds everything the main index holds for that branch, including its own `batches` rows.
+   - **Live events** (SSE) carry `branch`. The web refetches only for the branch it shows. A branch switch in the browser no longer drops every query; it changes the query keys.
+   - **Blob cache and thumbnails are shared.** They are content-addressed (ADR-P1).
+   - Settings, users, tokens and share links are app state, not branch state.
+6. **API and MCP surface.**
+   - **Naming the branch:** every MCP tool takes an optional `branch`. Every HTTP route takes the header `X-Rootline-Branch`; routes and bodies do not change. Omitted means `main`.
+   - **Reads** (`get_entity`, `query`, `search`, the tree, `get_tree_quality` …) run against the branch context; on a snapshot they are read-only.
+   - **The web** keeps the viewed branch in URL state (`branch`, omitted for main, via `useUrlState`). Internal links carry it, and the header and banner show it.
+   - **New operations,** each with its capability, listed in `permissions.ts`:
+     - `list_branches` (`read`)
+     - `open_branch` (`write`; an agent may only create `ai/<its principal>/…`)
+     - `discard_branch` (`write` on your own branch; `approve` for anyone else's; `main` never)
+     - `request_branch_review` (`write`)
+     - `get_branch_changes` (`read`)
+     - `diff_entity` (`read`)
+     - `merge_branch` (`approve`)
+     - `update_branch_from_main` (`write`)
+     - `create_snapshot` (`write`)
+     - `list_snapshots` (`read`)
+     - `delete_snapshot` (owner only: `settings`)
+   - **Writing to someone else's `work/<user>/…` branch** is refused unless the caller is the owner.
+   - Branch routes no longer answer 409 in server mode. The pinned MCP tool list and `local-mode-routes.txt` gain the new entries.
+7. **Snapshots (29.2).**
+   - **What a snapshot is:** an annotated tag `refs/tags/snap/<slug>` on a commit of main or of a branch. The tagger is the acting user. The message holds a title, a `reasoning:` block and `provenance:`, in the commit-message format.
+   - **Immutable:** a move is refused, and only the owner may delete one.
+   - **"The tree as of a snapshot"** opens the snapshot as a read-only branch context: a detached worktree from the same pool, with every read available.
+   - **Comparing an entity with a snapshot** is decision 8's diff.
+8. **Diff per entity (29.3).**
+   - **Function:** core `diffRefs(repo, from, to, { types?, ids?, cursor, limit })`.
+   - **Step 1, cheap:**
+     - `git diff --name-status -z --no-renames <from> <to>` gives the changed paths;
+     - paths map to ids by file name, which works for both ADR-P2 layouts, so a layout move is the same id on both sides;
+     - the result is a summary: counts per type and change, plus a page of ids.
+   - **Step 2, only for the requested page:**
+     - read both versions with one `git cat-file --batch`;
+     - parse them (`gray-matter`, the same parser as the store);
+     - diff the fields as JSON pointers. Arrays of objects with `id` are matched by id, other arrays as sets or by position, as the schema says. The body is diffed line by line.
+   - **Attachment records** compare `sha256`, never bytes.
+   - **Output shape,** shared by the server and the web: `EntityChange { id, type, name, change: added|deleted|modified, fields: [{ path, before, after }], body? }`. `ProposedDiff` is generalised into one `EntityDiff` component.
+   - **Scale:** a 2,000-entity branch costs one `git diff` for the summary. Pages are parsed on demand.
+9. **Merge per entity, applied on main (29.6). Never a git merge commit on main.**
+   - **Base:** `git merge-base main <branch>`.
+   - **For each entity the branch changed:**
+     - a three-way merge on parsed fields (base, main, branch);
+     - a field changed on one side only is taken;
+     - a field changed on both sides differently is a **conflict**, resolved by the reviewer per field. A body changed on both sides is a conflict as a whole.
+   - **The reviewer** approves or rejects per entity, or the whole branch, with reasoning. Agents may too (decision 12).
+   - **Graph validation runs before the commit.** It checks that:
+     - every referenced id exists;
+     - relations hold both ways;
+     - nobody has more than two parents;
+     - there are no ancestry cycles.
+
+     A failure refuses the merge and lists the entities.
+   - **The approved entities are written in one `withTransaction` commit on main** (atomic, NFR11). Its message is `merge(<branch>): <title>`, followed by lines in the 26.9 style:
+     - `merged_from: <ref>@<sha>`
+     - `merge_base: <sha>`
+     - `merge_decisions_json:` with each entity's id, `decision`, `reasoning` and the resolved fields
+     - `decided_by`
+
+     `git log` stays the audit trail. No SQLite table holds decisions.
+   - **Afterwards:** the branch tip is kept as `refs/tags/merged/<branch>/<time>`, which keeps every agent commit and its provenance reachable, and the branch is deleted. A hypothesis may be kept open instead (decision 13).
+   - **Revert:** the merge commit has one parent, so `git revert` works (FR55). ADR-P2's refusal of merge commits is untouched. Undoing a single entity's merge is a new direct write that restores its pre-merge version from `merge_base`.
+   - **Updating a branch from main** (`update_branch_from_main`) is the one place where a two-parent commit is made, on the branch and never on main:
+     - the content comes from the same field-level engine;
+     - the parents are the branch tip and main;
+     - so the next merge base is correct. No rebase anywhere (ADR-P5 decision 7).
+10. **Sync, push, export.**
+    - **What sync pushes:** main as today, plus every persistent branch and tag in the table:
+      - `refs/heads/*` other than main, pushed with `--force-with-lease`, because discard and delete move them backwards;
+      - `refs/tags/{snap,discarded,merged}/*`;
+      - a deleted branch is deleted on the remote too.
+    - **Main** is never force-pushed. Fetch stays main only, plus tags. The Unraid server is the primary writer, and a branch is written by the copy that holds it.
+    - **Server mode's scheduler** does the same. A push failure for a non-main ref is reported, but it does not stop main's push.
+    - **Export bundles** already carry heads and tags, so after decision 2 they carry everything. The backup guide is corrected.
+11. **Blob GC keeps blobs reachable from any persistent ref.**
+    - A blob is kept while any attachment record at the tip of any branch or tag refers to it. The upload ledger rules (ADR-P1) still apply.
+    - GC still runs on main's copy only.
+    - Cost: one `git ls-tree` plus `cat-file` of the attachment records per ref, about 2,400 records per ref.
+12. **One review surface (29.7).**
+    - **Listing:** the review queue lists open proposals (main) and **branches waiting for review**: a branch is listed once its author calls `request_branch_review`.
+    - **A branch item** opens its changes (decision 8), with approve or reject per entity or for the whole branch. It uses the same keys (j/k, a/r) and the same reasoning dialog.
+    - **Agents may approve:** `merge_branch` with the `approve` capability (owner decision of 2026-12-19, unchanged).
+13. **Hypotheses and workspaces (29.8, 29.9), as far as the ref model goes.**
+    - **Branch metadata:** every branch starts with an empty "open" commit carrying `branch_title:`, `branch_purpose:` and `opened_by:` lines. The purpose travels with the branch when it is pushed and exported. There are no metadata files and no git config.
+    - **A hypothesis** is a `hypo/` branch:
+      - *promote* = merge (decision 9) with reasoning;
+      - *abandon* = discard, keeping the tip as a `discarded/` tag, with reasoning in the tag message.
+    - **Workspaces:** in server mode, the owner can set a user to work in `work/<user>/main` by default; the default is off. The owner reviews the workspace like any branch.
+14. **Words.**
+    - **Git branches:**
+      - "branch" in the UI, as 31.2 already says;
+      - "main" for the research;
+      - "snapshot";
+      - "Merge into main";
+      - "Discard branch";
+      - "Update from main".
+    - **A family branch** (FR74, share links) becomes "family line" in the UI and the PRD, so the two never collide.
+    - **An agent's branch** is labelled by its principal ("Claude's branch: Smith import").
+
+**Alternatives considered.**
+- **Keep the single checkout and switch HEAD (31.2) for Epic 29.** Rejected: one branch at a time for everyone, branches unusable in server mode (the primary writer), and every switch drops every cached query.
+- **No checkouts: read and write branches straight from git objects** (`git show`, `hash-object`, `commit-tree`, `update-ref`). Rejected: every read and write path in core works on files. Rewriting the canonical store, index rebuild and transaction on objects is a larger change than a branch context, for 72 MB per open branch saved.
+- **One index for all branches, with a `branch` column.** Rejected: every table and query gains the column, FTS indexes duplicate per branch anyway, and a broken branch could corrupt main's index. Separate files are simple to drop and rebuild.
+- **Real `git merge` commits into main.** Rejected:
+  - line-based merges conflict on neighbouring fields (spike);
+  - a two-parent commit on main cannot be reverted under ADR-P2;
+  - per-entity decisions and reasoning would have nowhere to live except a free-text message.
+- **Rebasing branches onto main.** Rejected: rebases rewrite SHAs that the index, `processed_requests` and the decision lines reference (ADR-P5 decision 7).
+- **Staging on every branch (today's 31.2 behaviour, kept).** Rejected (recommendation; owner decision 4): a branch would be reviewed twice.
+- **Git notes or custom ref namespaces for metadata or discarded tips.** Rejected: NFR28, and bundles and clones drop them.
+- **A merge-audit table in SQLite.** Rejected: git is the audit trail (project-context §10); SQLite may only index what git holds.
+- **Pushing nothing but main (as today).** Rejected (recommendation; owner decision 9): an unpushed agent branch or snapshot dies with the disk.
+
+**Consequences.**
+- **Core and server gain a branch context.**
+  - The roughly 600 uses of `ctx.dataRepoRoot` and `ctx.index` go through one resolver (29.4).
+  - Every core read path already takes a root, so the change is mostly in the server.
+  - Background jobs (sync, GC, backfills, catch-up) keep using main's context explicitly.
+- **What 31.2 users notice:**
+  - the switcher looks the same but no longer moves HEAD;
+  - switching is instant and refuses nothing (no "uncommitted changes" or "open batch" guard), because each branch has its own checkout;
+  - "Discard" keeps the tip as a tag.
+- **Server mode gains branches.** The Docker server's switcher appears, within permissions. Story 31.2's "local only" line is retired.
+- **Cost per open branch:**
+  - about 72 MB of checkout and about 52 MB of index, measured;
+  - a first open is about 1 s plus a catch-up;
+  - with 8 open branches, about 1 GB on the Mac or the Unraid pool. Closed branches keep only their index.
+- **Pushes:** GitHub holds every branch and snapshot, which is a backup. Force-with-lease pushes on non-main branches mean the remote may lose an old branch tip, but its `discarded/` tag is pushed too.
+- **Merges:** a merge on main is always one commit with one parent, and a branch's individual commits stay reachable through `merged/` tags. The PRD's FR59 (merging two entities, Story 10.4) reuses decision 9's graph validation and decision lines.
+- **Words:** FR74's "branch of up to 10 generations" becomes "family line" (27.6 not yet built). Epic 30 and share links are otherwise unaffected: share links read main.
+- **Harder:**
+  - every new route has to say which branch context it uses;
+  - tests need a worktree fixture, still on real ephemeral repos, never mocked;
+  - GC and sync must enumerate refs.
+- **Differs from SCP 2026-12-22:**
+  - no worktree for main;
+  - user-named branches (no prefix) kept;
+  - discarded and merged tips are tags;
+  - branches are pushed;
+  - staging main-only, but existing branch proposals honoured;
+  - a branch is selected by a header, not a body argument, on HTTP;
+  - 29.4 builds the branch model before 29.2 and 29.3 (order below).
+
+**Affects:**
+- FR4, FR54, FR55, FR59 (shares the merge validation), FR74 (wording), FR76; FR77, FR78, FR79 (new); NFR11, NFR21, NFR28 (reading).
+- ADR-P2 (reverts: unchanged; diffs read both layouts by id), ADR-P3 (lock per worktree root), ADR-P4 (capabilities above), ADR-P5 decision 7 (sync pushes branches and tags; main unchanged).
+- Stories:
+  - 31.2 (rebuilt by 29.4), 32.8 (sync), 10.4;
+  - Epic 29 order: 29.4 → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9.
+
+#### Decisions for the owner (Story 29.1)
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 1 | Branch model (1a) | main stays the checkout; other branches open as worktrees under `stateDir`, pooled (8 open, 30 min idle close), with their own index seeded from main's |
+| 2 | The 31.2 switcher (1a) | Rebuilt: chooses the branch this browser views; no HEAD move; available in server mode too |
+| 3 | Ref names (1b) | `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, unprefixed user branches, `snap/` tags; discarded and merged tips as tags `discarded/…` and `merged/…` |
+| 4 | Routing (1d) | Staging on main only (an agent's default, unchanged); on a branch, writes apply at once and the branch is reviewed as a whole; existing branch proposals stay decidable |
+| 5 | NFR28 (1c) | Only `refs/heads/*` and `refs/tags/*` persist; anything else is created and deleted in one operation |
+| 6 | How a request names its branch (1f) | MCP: an optional `branch` argument on every tool. HTTP: an `X-Rootline-Branch` header. Web: `branch` in the URL. Omitted means main |
+| 7 | Who may do what (1f) | Create or write your own branch: `write`. Merge into main: `approve` (agents included). Discard someone else's branch: `approve`. Delete a snapshot: owner |
+| 8 | Merge mechanism (1i) | Field-level three-way merge, applied on main as one single-parent commit with `merged_from`, `merge_base` and per-entity decisions; branch tip kept as a `merged/` tag; never a git merge commit on main |
+| 9 | Push (1j) | Sync pushes every branch (force-with-lease, not main) and the `snap/`, `discarded/` and `merged/` tags; fetch stays main plus tags |
+| 10 | Blob GC (1k) | Keep any blob referenced at the tip of any branch or tag |
+| 11 | Hypotheses and workspaces (1m) | A hypothesis is a `hypo/` branch; promote = merge, abandon = discard. Workspaces off by default; the owner turns them on per user |
+| 12 | Words (1n) | "branch", "snapshot", "Merge into main"; a family branch becomes "family line" |
+| 13 | Story order | 29.4 (branch model) → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 (push and GC) → 29.8 → 29.9 |
 
 ### Decision Impact Analysis
 

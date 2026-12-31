@@ -1,6 +1,6 @@
 # Story 29.1: Git refs ADR and routing rule
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29 (Git snapshots, branches and merge), first story. Source: SCP 2026-12-22 §4.5 (Epic 29), §4.7 (FR77–FR79), §4.8 (P6); SCP 2026-12-25 (no change to 29; snapshots and branches run on the Unraid copy). Gate: no other Epic 29 story starts before ADR-P6 is Accepted. Design story: Markdown only, no code. Modelled on 27.1 (ADR-P4) and 28.1 (ADR-P5). Code surveyed on dev at cf99d42. -->
 
@@ -93,16 +93,16 @@ so that Epic 29 builds on one model that fits what already exists (the 31.2 work
 
 ## Tasks / Subtasks
 
-- [ ] **T1 Read the inputs** (AC1): SCP-22 §4.5/§4.7/§4.8; SCP-25 l.77; ADR-P1, P2, P4, P5 in full; `docs/design/*-spec.md` for the house style; Story 31.2 and `core/src/git/branches.ts`; this story's Context tables.
-- [ ] **T2 Confirm the code facts** (AC1): re-check every row of "Code facts" on the current dev HEAD (paths and line numbers drift), and the read path for a different root (does `openCanonicalStore`/`readEntity` take a root that a worktree could supply?). Note in the ADR's Context which core functions assume the main checkout (`stateDir`, `index-head`, `rebuildStaging`, blob GC).
-- [ ] **T3 Measure, counts only** (AC1e, AC10): in the real data repo, read-only: `git for-each-ref --format='%(refname)' | sed 's#/[^/]*$##' | sort | uniq -c` (namespaces and counts, no names); `du -sh --exclude=.git` equivalent for checkout size; time a `git worktree add --detach` + `rm` in a **scratch clone** (never the real repo) to cost a worktree; size of `index.db`.
-- [ ] **T4 Spike, scratch only** (AC1a, AC1i): in a temporary `git init` repo, try `git worktree add` on a branch while main is checked out, `git merge-base`, and a field-level three-way merge of two YAML frontmatter versions with gray-matter, to back the ADR with facts. Delete the scratch repo. No code is committed.
-- [ ] **T5 Write ADR-P6 (Status: Proposed)** (AC1), items (a)–(n), alternatives, consequences, Affects.
-- [ ] **T6 Write `docs/design/git-refs-spec.md`** (AC2), §1–§13.
-- [ ] **T7 Epic 29 section in `epics.md`** (AC3).
-- [ ] **T8 Architecture, UX, PRD and operating-doc edits** (AC4–AC7).
-- [ ] **T9 Self-check:** every AC item has an answer; grep the ADR and spec for (a)…(n); the Markdown renders (tables, Mermaid); no names, ids or secrets from the data repo; ref names pass `git check-ref-format`.
-- [ ] **T10 Commit on `dev`**, status → review, present the owner decisions numbered with recommendations.
+- [x] **T1 Read the inputs** (AC1): SCP-22 §4.5/§4.7/§4.8; SCP-25 l.77; ADR-P1, P2, P4, P5 in full; `docs/design/*-spec.md` for the house style; Story 31.2 and `core/src/git/branches.ts`; this story's Context tables.
+- [x] **T2 Confirm the code facts** (AC1): re-check every row of "Code facts" on the current dev HEAD (paths and line numbers drift), and the read path for a different root (does `openCanonicalStore`/`readEntity` take a root that a worktree could supply?). Note in the ADR's Context which core functions assume the main checkout (`stateDir`, `index-head`, `rebuildStaging`, blob GC).
+- [x] **T3 Measure, counts only** (AC1e, AC10): in the real data repo, read-only: `git for-each-ref --format='%(refname)' | sed 's#/[^/]*$##' | sort | uniq -c` (namespaces and counts, no names); `du -sh --exclude=.git` equivalent for checkout size; time a `git worktree add --detach` + `rm` in a **scratch clone** (never the real repo) to cost a worktree; size of `index.db`.
+- [x] **T4 Spike, scratch only** (AC1a, AC1i): in a temporary `git init` repo, try `git worktree add` on a branch while main is checked out, `git merge-base`, and a field-level three-way merge of two YAML frontmatter versions with gray-matter, to back the ADR with facts. Delete the scratch repo. No code is committed.
+- [x] **T5 Write ADR-P6 (Status: Proposed)** (AC1), items (a)–(n), alternatives, consequences, Affects.
+- [x] **T6 Write `docs/design/git-refs-spec.md`** (AC2), §1–§13.
+- [x] **T7 Epic 29 section in `epics.md`** (AC3).
+- [x] **T8 Architecture, UX, PRD and operating-doc edits** (AC4–AC7).
+- [x] **T9 Self-check:** every AC item has an answer; grep the ADR and spec for (a)…(n); the Markdown renders (tables, Mermaid); no names, ids or secrets from the data repo; ref names pass `git check-ref-format`.
+- [x] **T10 Commit on `dev`**, status → review, present the owner decisions numbered with recommendations.
 - [ ] **T11 After the answers** (AC8, AC9): record them, Status → Accepted, project-context edits, story → done, sprint-status → done. Then, as in 28.1, offer the dev → main PR (main is PR-only; merge commit, never squash or rebase).
 
 ## Dev Notes
@@ -172,14 +172,33 @@ so that Epic 29 builds on one model that fits what already exists (the 31.2 work
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
+
+- T3 (data repo, counts only): 2 local branches, 1 tag, 0 `refs/discarded/*`, 2 remote-tracking refs; 14,214 tracked files (28.6 MB); `index.db` 52 MB; `.git` 2.8 GB.
+- T4 (scratch clone and scratch repo, deleted): `git worktree add -b` 1.1 s, 72 MB; remove 0.7 s; parallel commits in two worktrees fine; a branch checked out in one worktree is refused in another; `git merge-tree --write-tree` conflicts on neighbouring frontmatter fields (`birth_date` vs `birth_place`). git 2.98 on the Mac; the image is `node:24-trixie-slim` (git 2.47, has `merge-tree --write-tree`).
+- T2: `ServerContext` holds one `dataRepoRoot` and `index` (`server/src/context.ts:103–104`); about 600 `ctx.dataRepoRoot`/`ctx.index` uses in `server/src`; `withRepoWriteLock` keyed by resolved root (`repo-write-lock.ts:138`), so a lock per worktree needs no change.
 
 ### Completion Notes List
 
 - 2026-12-31: Ultimate context engine analysis completed - comprehensive developer guide created.
+- 2026-12-31 (dev): ADR-P6 written as **Proposed** with 14 decisions (a)–(n) and 13 owner decisions with recommendations; spec `docs/design/git-refs-spec.md` §1–§13; Epic 29 section rewritten (stories 29.2–29.9 re-scoped, new 29.10 push and GC, order 29.4 → 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9); PRD FR77–FR79, NFR28 reading, FR74 "family line"; UX §11.10 and the switcher note; backup guide and running-natively notes.
+- Main choices (recommendations, awaiting the owner): main stays the checkout and other branches open as pooled worktrees with their own index (seeded from main's); the 31.2 switcher becomes "which branch this browser views" and works in server mode; staging stays main's inbox and a branch is reviewed as a whole (existing branch proposals stay decidable); only `refs/heads/*` and `refs/tags/*` persist (discarded and merged tips as tags); merge = field-level three-way, applied on main as one single-parent commit with per-entity decision lines (never a git merge commit on main); sync pushes branches (lease) and tags; blob GC keeps blobs of any ref.
+- Differs from SCP 2026-12-22 (listed in the ADR's Consequences): no worktree for main; unprefixed user branches kept; tips as tags; branches pushed; HTTP selects a branch by header; branch model before snapshots and diff.
+- T11 open: waits for the owner's answers.
 
 ### File List
+
+- `_bmad-output/planning-artifacts/architecture.md` (ADR-P6; v1.5 intro; ADR-P2 and ADR-P5 notes; NFR28 line)
+- `docs/design/git-refs-spec.md` (new)
+- `_bmad-output/planning-artifacts/epics.md` (Epic 29 section)
+- `_bmad-output/planning-artifacts/prd.md` (FR74, FR77–FR79, NFR28, changelog)
+- `_bmad-output/planning-artifacts/ux-design-specification.md` (§11.10, switcher, share scope wording)
+- `docs/operating/backup-restore-procedure.md`, `docs/operating/running-natively.md` (notes)
+- `_bmad-output/implementation-artifacts/29-1-git-refs-adr-and-routing-rule.md`, `sprint-status.yaml`
 
 ## Change Log
 
 - 2026-12-31: Story created (bmad-create-story).
+- 2026-12-31: ADR-P6 (Proposed), spec, Epic 29 section, PRD/UX/doc edits; status review, waiting for the owner's decisions.
