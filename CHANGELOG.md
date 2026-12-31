@@ -2,6 +2,26 @@
 
 What changed for the people using Rootline. Technical detail is in the stories under `_bmad-output/implementation-artifacts/` and in git history.
 
+## 2.1.0 (2026-12-31)
+
+### Albums, redesigned
+- **A side panel** with your library (all albums, all photos, photos that need a date) and your albums. Albums with albums inside open in the panel, with a way back. Drag an album onto another to move it. Hide the panel with the button beside the title.
+- **Album covers** show three photos; **photos** sit in a justified wall in their own shapes.
+- **Filter** any view by period (tap the decades or type the years), people, place, and what still needs work. The filter stays on as you move between albums and is part of the link.
+- **Phones:** the title opens your albums as a sheet, albums inside show as chips under the title, and New album / Add photos is one round button at the bottom right.
+
+### Sources, redesigned
+- **The Sources tab opens Collections.** The sub-menu is now Collections, Artifacts, All Sources.
+- **A side panel** like the albums one: all collections, all sources, sources that need a transcript or a date, and your collections.
+- **Every top-level collection is its own box**, with its dates, how many sources and sub-collections, and its sub-collections as tiles inside (in date order; past six, "Show more"). A collection without sub-collections shows its description right in the box.
+- **Descriptions write themselves** when a collection has none: "Letters and 23 postcards, mostly Maria Hoff and Karl Brandt."
+- **A collection lists its sources by year**, with a line of each transcription. Tap one to **read it in place**: its text, the people on it (link more), its files, and Earlier / Later through what is in view.
+- **Filter** by period, people, kind, files and what still needs work.
+- **Phones:** the same sheet, chips and round button as Albums; the reader has Earlier and Later at the bottom.
+
+### Dates
+- **One style for every date**, however it was written: "1891-12-10" reads "10 Dec 1891", "15 FEB 1981" reads "15 Feb 1981", "abt 1900" reads "circa 1900". Stored text is never changed.
+
 ## 2.0.2 (2026-12-30)
 
 ### Tree

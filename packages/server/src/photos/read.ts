@@ -256,3 +256,55 @@ export async function searchPhotos(ctx: ServerContext, filter: FindPhotosFilter)
   const { rows, total } = findPhotos(ctx.index, filter);
   return { total, rows: await summarise(ctx, rows) };
 }
+
+/** Albums redesign — one photo in the library: what the Albums page filters and lays out by. */
+export interface LibraryPhoto extends PhotoSummary {
+  /** First four-digit year in the photo's date, or null when it has none. */
+  year: number | null;
+  /** Tagged people that are linked to a person record. */
+  people: Array<{ person_id: string; name: string | null }>;
+  place: { place_ref: string; name: string | null } | null;
+}
+
+/** First plausible year (1000–2999) in a free-text date such as "abt 12 May 1921" or "1920s". */
+export function yearOf(date: string | null | undefined): number | null {
+  const m = date ? /(?:^|\D)(1\d{3}|2\d{3})(?!\d)/.exec(date) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Every photo with its year, people and place, plus each album's photo ids in
+ * album order. The Albums page filters and counts on this (period, people,
+ * place, needs work) without a request per filter.
+ */
+export async function photoLibrary(ctx: ServerContext): Promise<{ photos: LibraryPhoto[]; album_items: Record<string, string[]> }> {
+  const rows = ctx.index.db.prepare('SELECT * FROM photos ORDER BY COALESCE(date_text, \'\'), photo_id').all() as PhotoRow[];
+  const summaries = await summarise(ctx, rows);
+  const names = new Map<string, string | null>();
+  const name = (id: string) => {
+    if (!names.has(id)) names.set(id, nameOf(ctx, id));
+    return names.get(id)!;
+  };
+  const people = new Map<string, Array<{ person_id: string; name: string | null }>>();
+  const tagged = ctx.index.db.prepare('SELECT photo_id, person_id FROM photo_people WHERE person_id IS NOT NULL ORDER BY photo_id, face_id').all() as Array<{ photo_id: string; person_id: string }>;
+  for (const t of tagged) {
+    const list = people.get(t.photo_id) ?? [];
+    if (!list.some((p) => p.person_id === t.person_id)) list.push({ person_id: t.person_id, name: name(t.person_id) });
+    people.set(t.photo_id, list);
+  }
+  const album_items: Record<string, string[]> = {};
+  const items = ctx.index.db.prepare('SELECT album_id, photo_id FROM album_items ORDER BY album_id, position').all() as Array<{ album_id: string; photo_id: string }>;
+  for (const i of items) (album_items[i.album_id] ??= []).push(i.photo_id);
+  return {
+    photos: summaries.map((s, k) => {
+      const r = rows[k]!;
+      return {
+        ...s,
+        year: yearOf(r.date_text),
+        people: people.get(r.photo_id) ?? [],
+        place: r.place_ref ? { place_ref: r.place_ref, name: name(r.place_ref) } : null,
+      };
+    }),
+    album_items,
+  };
+}

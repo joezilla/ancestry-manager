@@ -8,9 +8,9 @@ describe('formatPreciseDate (Story 5.2)', () => {
     expect(formatPreciseDate(undefined)).toBe('');
   });
 
-  it('renders exact dates as the raw ISO string', () => {
+  it('renders exact dates as day, short month, year', () => {
     const dv: DateValue = { precision: 'exact', value: '1850-01-15', surety: 'high' };
-    expect(formatPreciseDate(dv)).toBe('1850-01-15');
+    expect(formatPreciseDate(dv)).toBe('15 Jan 1850');
   });
 
   it('renders circa with tolerance (long form)', () => {

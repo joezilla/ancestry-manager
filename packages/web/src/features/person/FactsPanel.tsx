@@ -11,31 +11,18 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { SuretyBadge, Icon } from '../../ui';
+import { SuretyBadge, Icon, formatAnyDate } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';
 import { EvidenceClaim } from './EvidenceClaim';
 import { ReasoningEditor } from './ReasoningEditor';
 import { PendingReviewChip } from './PendingReviewChip';
-import type { Conclusion, DateValue } from './types';
+import type { Conclusion } from './types';
 import { Can } from '../../auth/Can';
 
 function formatValue(value: Conclusion['value']): string {
   if (typeof value === 'string') return value;
-  if (value && typeof value === 'object' && 'precision' in value) {
-    const dv = value as DateValue;
-    switch (dv.precision) {
-      case 'exact':
-        return dv.value;
-      case 'circa':
-        return `circa ${dv.value}${dv.tolerance_years ? ` (±${dv.tolerance_years}y)` : ''}`;
-      case 'before':
-        return `before ${dv.value}`;
-      case 'after':
-        return `after ${dv.value}`;
-      case 'between':
-        return `${dv.from}–${dv.to}`;
-    }
-  }
+  const date = formatAnyDate(value);
+  if (date) return date;
   try {
     return JSON.stringify(value);
   } catch {

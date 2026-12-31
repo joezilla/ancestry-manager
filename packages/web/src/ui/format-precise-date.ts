@@ -1,4 +1,5 @@
 import type { DateValue } from '../features/person/types';
+import { formatDateText } from './format-date-text';
 
 /**
  * Story 5.2 — single canonical formatter for `DateValue` values.
@@ -25,9 +26,8 @@ import type { DateValue } from '../features/person/types';
  *   after   "aft. 1850"
  *   between "1855–1860"
  *
- * Locale-aware long-form rendering (e.g., "15 January 1850") is intentionally
- * NOT done here — that's a future polish that requires an explicit `Intl`
- * call. v0.5 keeps the date string in its source form.
+ * 2.0.3: every date inside is shown through `formatDateText`, so ISO values
+ * and GEDCOM import text read the same ('10 Dec 1891', '15 Feb 1981').
  */
 
 export interface FormatOptions {
@@ -35,25 +35,36 @@ export interface FormatOptions {
   readonly compact?: boolean;
 }
 
+/** Any date a record may hold: a DateValue, the GEDCOM `{date: '…'}` shape, or plain text. */
+export function formatAnyDate(value: unknown, opts: FormatOptions = {}): string {
+  if (typeof value === 'string') return formatDateText(value, opts);
+  if (!value || typeof value !== 'object') return '';
+  const v = value as Record<string, unknown>;
+  if (typeof v['precision'] === 'string') return formatPreciseDate(value as DateValue, opts);
+  if (typeof v['date'] === 'string') return formatDateText(v['date'], opts);
+  return '';
+}
+
 export function formatPreciseDate(dv: DateValue | null | undefined, opts: FormatOptions = {}): string {
   if (!dv) return '';
   const compact = opts.compact ?? false;
+  const f = (t: string) => formatDateText(t, { compact });
   switch (dv.precision) {
     case 'exact':
-      return dv.value;
+      return f(dv.value);
     case 'circa': {
       const prefix = compact ? 'c.' : 'circa';
       // Story 3.1 review P11 lesson: `tolerance_years: 0` is a legitimate
       // "exact year, expressed as circa" semantic. Don't drop the suffix
       // via a truthy-check; explicit `!== undefined`.
       const suffix = dv.tolerance_years !== undefined ? ` (±${dv.tolerance_years}y)` : '';
-      return `${prefix} ${dv.value}${suffix}`;
+      return `${prefix} ${f(dv.value)}${suffix}`;
     }
     case 'before':
-      return `${compact ? 'bef.' : 'before'} ${dv.value}`;
+      return `${compact ? 'bef.' : 'before'} ${f(dv.value)}`;
     case 'after':
-      return `${compact ? 'aft.' : 'after'} ${dv.value}`;
+      return `${compact ? 'aft.' : 'after'} ${f(dv.value)}`;
     case 'between':
-      return `${dv.from}–${dv.to}`;
+      return `${f(dv.from)}–${f(dv.to)}`;
   }
 }

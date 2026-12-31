@@ -95,8 +95,8 @@ describe('OverviewTab', () => {
     expect(screen.getByTestId('vital-born')).toBeInTheDocument();
     expect(screen.getByTestId('vital-died')).toBeInTheDocument();
     expect(screen.getByTestId('vital-surety')).toBeInTheDocument();
-    expect(screen.getByText('1894-03-14')).toBeInTheDocument();
-    expect(screen.getByText('1972-11-08')).toBeInTheDocument();
+    expect(screen.getByText('14 Mar 1894')).toBeInTheDocument();
+    expect(screen.getByText('8 Nov 1972')).toBeInTheDocument();
     expect(screen.getByText(/Died · age 78/)).toBeInTheDocument();
   });
 

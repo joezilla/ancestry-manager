@@ -9,6 +9,8 @@
    them. Tokens only.
    ========================================================= */
 .sh-page { overflow: auto; padding: var(--space-6); }
+/* Albums, Collections: the screen scrolls its own panel and content, edge to edge. */
+.sh-page.is-flush { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .sh-user { display: inline-flex; padding: 0; margin-left: var(--space-1); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .sh-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sh-user .material-symbols-rounded { font-size: 18px; }
@@ -104,9 +106,12 @@
 .sh-page.has-subnav { --sh-sticky-top: 41px; }
 @media (max-width: 599.98px) {
   .sh-page { padding: var(--space-4); }
+  .sh-page.is-flush { padding: 0; }
   .sh-page.has-subnav { padding-top: 0; }
   .sh-subnav { margin: 0 calc(-1 * var(--space-4)) var(--space-3); padding: 0 var(--space-2); overflow-x: auto; }
   .sh-subtab { flex-shrink: 0; }
 }
+
+.sh-page.is-flush .sh-subnav { margin: 0; flex-shrink: 0; }
 
 .sh-menu-count { margin-left: auto; padding-left: var(--space-3); color: var(--fg-3); font-size: 12px; }

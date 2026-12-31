@@ -1,202 +1,117 @@
-# ancestry_manager
+<p align="center">
+  <img src=".github/readme/banner.png" width="100%" alt="Rootline. Your family archive, in plain text you own. Research it together with an AI peer.">
+</p>
 
-[![CI](https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml)
+<p align="center">
+  <a href="#get-it"><b>Get it</b></a> ·
+  <a href="docs/operating/running-with-docker.md">Docker</a> ·
+  <a href="docs/operating/unraid.md">Unraid</a> ·
+  <a href="docs/how-it-works.md">How it works</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/joezilla/ancestry-manager/releases">Releases</a>
+</p>
 
-A personal-first ancestry and artifact archive that you own. Your family tree, sources, documents and photos live as plain-text files in your own git repository. Your attachments (scans, photos, PDFs, audio) live in your own blob store (Cloudflare R2, any S3 bucket, or a local folder). A web app lets you browse and edit everything. An **MCP server** lets an AI peer, such as Claude, research alongside you: it reads the tree, proposes changes, and cites its sources the same way you do.
+<p align="center">
+  <a href="https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml"><img src="https://github.com/joezilla/ancestry-manager/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
 
-> **Status:** v1.5 (platform) in development on the `dev` branch; `main` is fast-forwarded after each finished story.
+**Rootline is a family history archive that you own, with an AI that researches alongside you.** Your tree, letters, documents and photos live as plain text in your own git repository. Claude, or any agent that speaks MCP, reads the archive, proposes what it finds and cites its sources. Nothing changes until you approve it.
 
-## Principles
+## Get it
 
-- **You own the data, in plain text.** Every person, source, place, attachment record, to-do and saved view is one Markdown file with YAML front matter, in a git repository you control. The app's SQLite index is a cache: it can always be rebuilt from the files.
-- **Stable ids.** Every entity has a ULID-based id (`P-…` for a person, `S-…` for a source, and so on) that never changes, so links survive edits, merges and moves.
-- **A GEDCOM 7 superset.** The schema covers what GEDCOM 7 does, plus evidence, artifacts and attachments. GEDCOM files can be imported and round-tripped, and the spec (`packages/schema/spec/SPEC.md`) is complete enough to re-implement the app from.
-- **Every claim is sourced: by people and AI alike.** An AI is a peer researcher held to the same discipline as a human. Facts link to evidence, evidence links to sources, and an AI's work carries its provenance (model, version, prompt template).
-- **Nothing changes behind your back.** AI changes arrive as **proposals** (staged writes) that you, or an agent you allow, approve or reject, one at a time or as a whole batch. Each decision is a git commit; decided proposals leave `staging/` but stay readable from history.
-- **Binaries outside git.** Attachments live in a content-addressed blob store (keyed by SHA-256, written once, never changed), so the data repo stays small and fast. The app keeps a local cache and an offline upload queue.
-- **Everything is checkable.** Migrations, backups and restores verify their own results (checksums, index rebuilds, read-backs) before they report success, and their reports hold counts, not your data.
-
-## Repositories
-
-| Repository | What it holds |
-|---|---|
-| this repo (`ancestry-manager`) | the application code; never holds user data |
-| your data repo (for example `my-family-tree-data`) | your entity files, in their own private git repository |
-| your blob store (R2 bucket, S3 bucket or folder) | the attachment binaries, keyed by SHA-256 |
-
-Layout of a data repo:
-
-```
-people/<b>/P-<id>.md            one file per person (<b> = hash bucket: the id's last character)
-sources/<b>/S-<id>.md           sources
-places/<b>/…  artifacts/<b>/…  todos/<b>/…  saved-views/<b>/…
-attachment-records/<b>/…        one record per attachment: sha256, size, kind, storage (blob or git)
-attachments/text/…              text attachments, kept in git
-staging/<batch>/…               open proposals only
-.ancestry-manager-state/        local, gitignored: index.db, thumbnails, locks, MCP token
-```
-
-## Getting started
-
-Requires **Node 24** (`nvm use`, see `.nvmrc`), **pnpm 9+** (`corepack enable pnpm`) and **git 2.40+**. Optional: `ffprobe` (from `ffmpeg`) for audio/video metadata.
+On a home server or NAS with Docker (linux/amd64):
 
 ```sh
-pnpm install
-pnpm build
+mkdir -p ~/rootline/{config,state,data}
+docker run -d --name rootline -p 3000:3000 \
+  -v ~/rootline/config:/config -v ~/rootline/state:/state -v ~/rootline/data:/data \
+  ghcr.io/joezilla/ancestry-manager:latest
 ```
 
-### Configure
+Open http://localhost:3000. A short setup in the browser creates your account and connects your data repository and file storage.
 
-Settings come from environment variables, or from `.ancestry-manager.toml` in the app folder. The environment wins. Keep secrets in a gitignored `.env` file in the app folder, and load it into your shell before running anything:
+On Unraid, install it from the template ([guide](docs/operating/unraid.md)). For the full Docker setup, see [running with Docker](docs/operating/running-with-docker.md). To run it on your own Mac or PC without Docker, see [running natively](docs/operating/running-natively.md).
 
-```sh
-set -a; . ./.env; set +a
+## Your whole archive in one place
+
+<p align="center"><img src=".github/readme/app.png" width="100%" alt="The Collections page: a side panel with the library and your collections, and each collection as a box with its date range, source count and sub-collections."></p>
+
+People and their relationships, sources with their transcriptions and translations, letters grouped into collections, photo albums, places and heirlooms. Scans, PDFs, audio and video sit beside the record they belong to. Search covers names, sources and every transcribed word.
+
+## An AI that researches with you
+
+<p align="center"><img src=".github/readme/review.png" width="100%" alt="The review queue: four changes an AI peer proposed, each with its target and how sure it is."></p>
+
+Connect Claude over MCP from **Settings**, and it works in the archive the way a research partner would. It reads the tree and the documents, transcribes letters and the backs of photos, finds who is mentioned where, and flags what's missing. Every fact it proposes names its evidence and says how sure it is.
+
+Its changes wait in the **review queue** until you approve or reject them, one at a time or a whole batch. Your own edits apply at once. Each decision is a git commit, so you can always see who changed what, and why.
+
+## A tree you can work in
+
+<p align="center"><img src=".github/readme/tree.png" width="100%" alt="The family tree around one person: parents, spouse and three children, with birth and death years."></p>
+
+Move around the family with the keyboard or by dragging, fold away branches you don't need, and save the views you come back to. **Quality** ranks what to fix next: facts without a source, conflicting dates, likely duplicates and missing records.
+
+## Plain text you own
+
+Every person, source and place is one Markdown file in a git repository that belongs to you (shortened here):
+
+```markdown
+---
+id: P-01JGQ4ZK8M5V7T2X9R3B6N1W0D
+type: person
+display_name: Brandt, Karl Friedrich
+sex: male
+conclusions:
+  - fact: born
+    value: { precision: exact, value: "1872-08-13" }
+    surety: high
+    evidence_refs: [S-01JGQ5A3C7E9G1J3L5N7Q9S1T3#EV-01JGQ5B4D8F0H2K4M6P8R0T2V4]
+relations:
+  - { kind: spouse, other_id: P-01JGQ4ZM2A8C4E6G0J2L4N6Q8S, surety: high }
+---
+Bookbinder in Altona. Wrote to his wife Elise for more than thirty years.
 ```
 
-| Setting | Meaning |
+Read it in any editor, keep its full history, and take it anywhere. Rootline imports and exports GEDCOM 7, and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
+
+More about the ideas behind it: [how it works](docs/how-it-works.md).
+
+## Made for phones too
+
+<p align="center"><img src=".github/readme/phones.png" width="100%" alt="Two phone screens: collections with their sub-collections, and a person's page with birth and death."></p>
+
+Every page works from a 360-pixel phone up to a wide desktop, so you can look something up in a reading room or at a family visit.
+
+## Run it your way
+
+| | |
 |---|---|
-| `ANCESTRY_DATA_REPO_ROOT` | the data repo folder (or `data_repo_root = "…"` in the toml). Use a full path: a `~` inside the toml, or in quotes, is not expanded |
-| `ANCESTRY_BLOB_DRIVER` | `s3` or `local`; unset means no blob store |
-| `ANCESTRY_S3_ENDPOINT`, `ANCESTRY_S3_BUCKET`, `ANCESTRY_S3_ACCESS_KEY_ID`, `ANCESTRY_S3_SECRET_ACCESS_KEY`, `ANCESTRY_S3_REGION` | the S3/R2 bucket (region `auto` for R2) |
-| `ANCESTRY_BLOB_DIR` | the folder for the `local` driver (absolute path, outside the data repo) |
-| `ANCESTRY_BLOB_CACHE_DIR`, `ANCESTRY_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
-| `ANCESTRY_BLOB_REDIRECT`, `ANCESTRY_SIGNED_URL_SECONDS`, `ANCESTRY_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
-| `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
-| `MCP_TRANSPORT`, `MCP_HTTP_TOKEN` | MCP over `stdio` (default), `streamable-http`, or `both`; the shared token for `/mcp` in local mode (in auth mode `/mcp` takes personal tokens, and `MCP_HTTP_TOKEN` is refused) |
-| `ANCESTRY_AUTH` | `on` turns on logins and roles (default `off`: single-user, no login, exactly as before). In auth mode the web app shows login, first-owner setup, account, users and personal-token screens |
-| `ANCESTRY_TRUST_PROXY`, `ANCESTRY_PUBLIC_ORIGIN` | behind a reverse proxy (auth mode only): the proxy addresses to trust (comma-separated IPs or CIDRs) and the address people use, such as `https://tree.example.com` |
-| `ANCESTRY_SESSION_IDLE_DAYS`, `ANCESTRY_SESSION_MAX_DAYS` | how long a login lasts: 7 days without use, 30 days at most (defaults) |
-| `LOG_LEVEL` | server log level (logs go to stderr) |
+| **On your Mac or PC** | Node 24 and pnpm, no Docker needed ([guide](docs/operating/running-natively.md)) |
+| **On a home server** | one Docker container, with logins for the whole family ([Docker](docs/operating/running-with-docker.md), [Unraid](docs/operating/unraid.md)) |
+| **Files** | Cloudflare R2, S3, or a local folder ([blob store](docs/operating/blob-store.md)) |
+| **AI peers** | Claude Code, Claude Desktop, or any MCP client ([MCP over HTTP](docs/operating/mcp-over-http.md)) |
+| **People** | owners, editors and viewers, with personal tokens for agents ([auth mode](docs/operating/auth-mode.md)) |
+| **Tools** | backup and restore, index rebuild, users, storage checks ([command line](docs/operating/cli.md)) |
 
-Setting up R2, CORS for the PDF viewer, and every blob-store setting: [docs/operating/blob-store.md](docs/operating/blob-store.md).
+## Work on it
 
-### Run the app
-
-```sh
-pnpm dev        # server with auto-reload + web app rebuilt on change; open http://localhost:3000
-pnpm start      # the built server (after pnpm build)
-```
-
-Only one server may run per data repo (it holds `.ancestry-manager-state/server.lock`). A fresh `git clone` of a data repo needs `pnpm index:rebuild --repo <data repo>` once before the first start (`backup:import` builds it for you).
-
-### Connect an AI peer (MCP)
-
-In the app, open **Settings** (avatar, top right): turn on **MCP over HTTP**, generate a token, and copy the ready-made Claude Code or Claude Desktop config. Details and the environment variables: [docs/operating/mcp-over-http.md](docs/operating/mcp-over-http.md).
-
-### Using the app
-
-- **People** and the **Tree**: browse, edit facts and relationships, save tree views.
-- **Sources**, **Places**, **Artifacts**, **Albums**: the evidence and where it lives. Attach images, PDFs, audio and video; keep transcriptions and translations beside the document.
-- **Review queue**: approve or reject what an AI peer proposed, one at a time or a whole batch.
-- **Quality**: worklists of unsourced facts, conflicts, duplicates and missing records.
-- **Search** across people, sources and transcribed text; **Smart groups** and categories.
-
-## Running it as a server (Docker)
-
-Every push to `main` that passes CI publishes the server image `ghcr.io/joezilla/ancestry-manager:latest` (linux/amd64). It holds only code: settings, state and your data repo checkout are three mounted folders, and a first-run setup in the browser asks for the rest (owner account, data repo with a generated deploy key, R2, basics).
-
-- **Unraid:** install from the template `docker/unraid/ancestry-manager.xml`, then update with Unraid's Update button. See [`docs/operating/unraid.md`](docs/operating/unraid.md).
-- **Any Docker host:** [`docs/operating/running-with-docker.md`](docs/operating/running-with-docker.md); all settings are listed in `docker/stack.env.example`.
-- **Pipeline and image tags:** [`docs/operating/ci-cd.md`](docs/operating/ci-cd.md).
-
-## Command-line tools
-
-Run them from the app folder with your settings loaded (`set -a; . ./.env; set +a`). Each prints progress to stderr and its result to stdout (JSON, except `blobs:audit` without `--json`). Give paths as absolute or `~/…` (the `blobs:` tools run from `scripts/`, so a relative path would resolve there). Tools that change the data repo refuse while the app server runs on it: **stop the app first**. None of them ever pushes.
-
-### Backup and restore
-
-An export is a folder you can keep anywhere (an external disk, another machine). It comes in two modes:
-
-| Mode | Command | Holds | Use it for |
-|---|---|---|---|
-| **data only** (default) | `backup:export` | the git repo: every entity, proposal and commit, with full history | quick, small snapshots; your files stay in the blob store |
-| **full** | `backup:export --with-blobs` | the git repo **and every file in the blob store** | a complete backup that restores on a new system, with no dependence on your current bucket |
-
-**`pnpm backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]`**
-- Writes `repo.bundle` (every local branch and tag with full history), `blobs/<aa>/<bb>/<sha256>` (the files, full mode only) and `manifest.json` (checksums, counts and the mode, written last).
-- `--with-blobs` downloads every file from the configured blob store and checks each one against its sha256 as it arrives. If a file an attachment record needs is missing from the store, or has the wrong size, the export refuses: a full export is never quietly incomplete. Plan disk space for the whole store (about 3 GB for a typical archive).
-- Without `--with-blobs`, it tells you how many files the records need that it left out.
-- Safe while the app runs; reads only committed state and never changes the repo.
-- Uncommitted changes stop it; `--allow-dirty` exports anyway (without them).
-- `--out` must be new or empty, and outside the data repo. It writes into `<out>.partial` and renames it when done.
-
-**`pnpm backup:import --from <export folder> --to <new folder> [--skip-blobs] [--allow-inside-repo]`**
-- Restores an export into a new folder and proves it: checksums of the bundle and every file, refs, a full index build, `git fsck`, and counts against the manifest. A damaged export is refused before anything is written.
-- **Files go into the blob store configured for the system you import on.** Attachment records name their file only by sha256 and size (no bucket, key or URL), so a full export restores into any store: a new R2 bucket, another S3 bucket, or a local folder (`ANCESTRY_BLOB_DRIVER=local`). Files the store already has are skipped.
-- `--skip-blobs` restores the git repo only (the files are still checked).
-- A data-only export restores the git repo; the import reports how many files the records need that it didn't contain (they must already be in the store).
-- It refuses a target that overlaps a configured data repo, or (unless `--allow-inside-repo`) one inside another git work tree.
-
-**Looking inside an export:** your Markdown files and their full history are packed in `repo.bundle` (git's single-file format), not stored as loose files. To browse them without restoring, unpack a copy: `git clone <export>/repo.bundle ~/tmp/peek`. The attachment files are in `blobs/`, named by their sha256 (the `sha256` field of each attachment record).
-
-Moving to a new system: set up the app and its blob store there, run `backup:import` from a full export (it builds the index too), point `ANCESTRY_DATA_REPO_ROOT` at the new folder, and start the app. Full procedure: [docs/operating/backup-restore-procedure.md](docs/operating/backup-restore-procedure.md).
-
-### Index and staging
-
-**`pnpm index:rebuild --repo <data repo>`**
-Rebuilds the local SQLite index from the files: entities, open proposals, and decided proposals from git history. Run it after cloning a data repo, or whenever the index seems out of step with the files. Prints counts only.
-
-**`pnpm staging:archive --repo <data repo> [--dry-run]`**
-Moves every decided proposal out of `staging/` in one commit. Their content stays in git history, and the index recovers them from there.
-
-### Users and login (auth mode)
-
-**`pnpm auth:add-user --repo <data repo> --username <name> --role owner|editor|viewer [--display-name <name>]`**
-Adds a user. The password is asked for twice (not shown), or read as one line from stdin; it is never a command-line argument. Use it to create the first owner on a server without a browser.
-
-**`pnpm auth:set-password --repo <data repo> --username <name>`**
-Sets a new password, clears a lockout, and ends that user's logins. This is how you get back in if you forget your password.
-
-**`pnpm auth:list-users --repo <data repo>`**
-Lists usernames, roles and last logins.
-
-**`pnpm auth:create-token --repo <data repo> --username <name> --name <token name> [--scopes read,write,approve] [--expires-days 30|90|365|none]`**
-Creates a personal token for MCP or the API and prints it once (the only time it is shown). Scopes default to `read` and can't exceed the user's role; `none` (no expiry) is for owners only. Commits made with tokens need git 2.32 or newer.
-
-**`pnpm auth:list-tokens --repo <data repo> [--username <name>]`** and **`pnpm auth:revoke-token --repo <data repo> --id TK-…`**
-List tokens (last 4 characters only) and revoke one immediately.
-
-All of these work while the app is running. Turning auth mode on, the first-owner setup code, personal tokens, and running behind a proxy: [docs/operating/auth-mode.md](docs/operating/auth-mode.md).
-
-### Blob store
-
-**`pnpm --filter @ancestry-manager/scripts blobs:smoke`**
-Checks the configured bucket: writes one random 4 KiB file, reads it back whole and in part, opens it through a signed link, deletes it, and reports whether the CORS rule lets the PDF viewer read it (origin from `ANCESTRY_SMOKE_ORIGIN`, default `http://localhost:5173`).
-
-**`pnpm --filter @ancestry-manager/scripts blobs:audit --repo <data repo> [--verify] [--json]`**
-Read-only comparison of the blob store with the attachment records: missing, unreferenced, size mismatches, shared. `--verify` also downloads and re-hashes every file.
-
-**`pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> [--grace-days N] [--delete --yes]`**
-Lists unreferenced blobs older than the grace period (default 7 days). With `--delete --yes` (app stopped) it deletes them and commits a report. It refuses unless the repo is level with its upstream, and re-checks each blob before deleting it.
-
-### Development and acceptance
-
-| Command | What it does |
-|---|---|
-| `pnpm test` | the whole test suite (Vitest) |
-| `pnpm typecheck`, `pnpm lint` | TypeScript and ESLint over every package |
-| `pnpm --filter @ancestry-manager/scripts perf:prepare --from <data repo> --to <sandbox> [--skip-attachments]` | a throwaway sandbox clone for load tests |
-| `pnpm --filter @ancestry-manager/scripts perf:baseline --sandbox <dir> [--writes 200] [--readers 4] [--idle-seconds 60] [--timeout-ms 60000] [--out <dir>]` | runs the load scenarios against a sandbox |
-| `pnpm acceptance:path-a`, `acceptance:path-b-verify`, `acceptance:report` | the v0.1 acceptance gate (GEDCOM round-trip, AI-peer extraction) |
-
-## Code layout
+Rootline is a TypeScript monorepo: React and MUI for the app, Fastify for the server and MCP, SQLite for the search index, git for the data.
 
 ```
 packages/
-  schema/    the GEDCOM-7-superset spec and JSON Schemas
-  core/      the data library: canonical store, git, SQLite index, staging, blob store, backup, migrations
-  server/    Fastify HTTP API + MCP server; serves the built web app
+  schema/    the data spec and JSON Schemas
+  core/      canonical store, git, SQLite index, staging, blob store, backup
+  server/    HTTP API and MCP server; serves the built web app
   web/       React + MUI single-page app
-scripts/     the command-line tools above
-docs/        operating guides (docs/operating) and design specs (docs/design)
-_bmad-output/  planning (PRD, architecture, epics) and implementation artifacts (stories, reports)
-_bmad/       BMad Method scaffolding
+scripts/     the command-line tools
+docs/        operating guides, design specs, UI rules
 ```
 
-Reading order for contributors: `_bmad-output/project-context.md` (the rules digest), then the PRD, architecture and epics under `_bmad-output/planning-artifacts/`, and the schema spec `packages/schema/spec/SPEC.md`.
+You need Node 24 (`nvm use`) and pnpm 9. Run `pnpm install && pnpm build`, then `pnpm dev` for the server and app on http://localhost:3000 ([configuration](docs/operating/running-natively.md#configure)). Checks: `pnpm typecheck`, `pnpm lint`, `pnpm test`. Start reading with [`CLAUDE.md`](CLAUDE.md) and `_bmad-output/project-context.md`; every screen follows [`docs/ui/ui-rules.md`](docs/ui/ui-rules.md).
+
+The screenshots on this page show invented records. The banner is drawn from [one HTML file](.github/readme/banner.html).
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE). See `LICENSE` for the full text.
-
-Copyright 2026 Toppe//Digital.
+[Apache License 2.0](LICENSE). Copyright 2026 Toppe//Digital.

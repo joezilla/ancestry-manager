@@ -83,9 +83,9 @@ test('every section and sub-page can be reached from the menu', async ({ page },
   const pages: Array<[string, string]> = [
     ['Explorer', '/tree'],
     ['People', '/people'],
-    ['Sources', '/sources'],
     ['Collections', '/collections'],
     ['Artifacts', '/artifacts'],
+    ['All Sources', '/sources'],
     ['Quality', '/quality'],
     ['To-dos', '/todos'],
   ];
@@ -98,7 +98,7 @@ test('every section and sub-page can be reached from the menu', async ({ page },
     await expect(drawer.getByRole('link', { name: /Inbox/ })).toBeVisible();
     // Every sub-page is in the drawer and opens.
     for (const [label, to] of pages.filter(
-      ([, to]) => to !== '/tree' && to !== '/quality' && to !== '/sources',
+      ([, to]) => to !== '/tree' && to !== '/quality',
     )) {
       await drawer.getByRole('link', { name: label, exact: true }).last().click();
       await expect(page).toHaveURL(new RegExp(to));

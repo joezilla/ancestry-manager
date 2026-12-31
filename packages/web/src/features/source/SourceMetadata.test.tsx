@@ -145,7 +145,7 @@ describe('SourceMetadata', () => {
 
   it('formats date_published precision variants', () => {
     const cases = [
-      { dv: { precision: 'exact' as const, value: '1900-06-15', surety: 'high' as const }, expected: '1900-06-15' },
+      { dv: { precision: 'exact' as const, value: '1900-06-15', surety: 'high' as const }, expected: '15 Jun 1900' },
       {
         dv: { precision: 'circa' as const, value: '1900', tolerance_years: 5, surety: 'medium' as const },
         expected: 'circa 1900 (±5y)',

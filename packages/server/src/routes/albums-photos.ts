@@ -5,6 +5,7 @@
  *
  *   GET /api/albums               every album (flat; parent_id → tree), with covers
  *   GET /api/albums/:id           album, breadcrumb, sub-albums, photos in order
+ *   GET /api/photos/library       every photo with year, people, place; each album's photo ids
  *   GET /api/photos/:id           one photo: images, people, events, back, notes, albums
  *   GET /api/photos?person_id=…   find photos (person, place, event, album, untagged, back_untranscribed)
  *   DELETE /api/photos/:id        delete a photo (it leaves every album; its image files stay)
@@ -15,7 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ServerContext } from '../context.js';
 import { notFoundProblem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { getAlbum, getPhoto, listAlbums, searchPhotos } from '../photos/read.js';
+import { getAlbum, getPhoto, listAlbums, photoLibrary, searchPhotos } from '../photos/read.js';
 import { ALBUM_ID_RE, PHOTO_ID_RE, parsePhotoFilter } from '../photos/filter.js';
 import { executeDeleteAlbum, executeDeletePhoto } from '../operations/deletes.js';
 import { isProblemDetails } from '../problem-details.js';
@@ -29,6 +30,8 @@ export function registerAlbumPhotoRoutes(app: FastifyInstance, ctx: ServerContex
     const res = await getAlbum(ctx, id);
     return res ?? sendProblem(reply, notFoundProblem(request.requestId, `album: no album ${id}`));
   });
+
+  app.get('/api/photos/library', async () => photoLibrary(ctx));
 
   app.get('/api/photos/:id', async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
     const { id } = request.params;

@@ -7,6 +7,7 @@ import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { nextPeople } from '../operations/collections.js';
+import { plainExcerpt } from './read.js';
 
 /**
  * Collections of sources and people on sources: the MCP tools (through a real
@@ -233,6 +234,29 @@ describe('collections and people on sources', () => {
     expect(((await get(`/api/collections/${cid}?year=1923`)).sources as Body[]).map((s) => s.title)).toEqual(['Brief 1923']);
     expect((await app.inject({ method: 'GET', url: `/api/collections/${cid}?year=abc` })).statusCode).toBe(400);
     expect((await h.call('get_collection', { collection_id: cid, role: 'author' })).ok).toBe(false);
+  });
+
+  it('the source library: every collected source with date, people and files, and each collection’s own sources', async () => {
+    const cid = (await direct('create_collection', { title: 'Briefe', description: 'Briefe der Familie.' })).body.collection_id as string;
+    const sub = (await direct('create_collection', { title: 'Nachlass', parent_id: cid })).body.collection_id as string;
+    await direct('update_collection_items', { collection_id: cid, add_sources: [letters[0], letters[1]] });
+    await direct('update_collection_items', { collection_id: sub, add_sources: [letters[2]] });
+    await direct('update_source_people', { source_id: letters[0], add: [{ person_id: anna, role: 'writer' }, { person_id: karl, role: 'recipient' }] });
+    const lib = await get('/api/collections/library');
+    const cols = lib.collections as Body[];
+    expect(cols.map((c) => [c.title, c.parent_id === null, c.description])).toEqual(expect.arrayContaining([['Briefe', true, 'Briefe der Familie.'], ['Nachlass', false, '']]));
+    const sources = lib.sources as Body[];
+    // by document date, undated last
+    expect(sources.map((s) => [s.title, s.year])).toEqual([['Brief 1898', 1898], ['Brief 1923', 1923], ['Brief ohne Datum', null]]);
+    expect(sources[1]).toMatchObject({ source_type: 'letter', scan: false, transcribed: false, excerpt: null, people: [{ person_id: anna, role: 'writer', name: 'Anna Beispiel' }, { person_id: karl, role: 'recipient', name: 'Karl Muster' }] });
+    expect((lib.collection_items as Record<string, string[]>)[sub]).toEqual([letters[2]]);
+    expect([...(lib.collection_items as Record<string, string[]>)[cid]!].sort()).toEqual([letters[0], letters[1]].sort());
+  });
+
+  it('plainExcerpt: markdown to one short line', () => {
+    expect(plainExcerpt('# Brief\n\nLiebe **Anna**,\n\n[siehe](http://x) hier')).toBe('Brief Liebe Anna, siehe hier');
+    expect(plainExcerpt('  ')).toBeNull();
+    expect(plainExcerpt('eins zwei drei vier fünf', 14)).toBe('eins zwei…');
   });
 
   it('a batch of collection writes is approved in one go', async () => {

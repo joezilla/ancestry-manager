@@ -54,6 +54,19 @@ export interface PhotoSummary {
   people_count: number;
 }
 
+/** Albums redesign — a photo in the whole library, with what the Albums page filters by. */
+export interface LibraryPhoto extends PhotoSummary {
+  year: number | null;
+  people: Array<{ person_id: string; name: string | null }>;
+  place: { place_ref: string; name: string | null } | null;
+}
+
+export interface PhotoLibrary {
+  photos: LibraryPhoto[];
+  /** Each album's photo ids, in album order. */
+  album_items: Record<string, string[]>;
+}
+
 export interface AlbumDetail {
   album: {
     id: string;
@@ -127,6 +140,7 @@ type Opts = { signal?: AbortSignal };
 
 export const listAlbums = (opts?: Opts): Promise<ApiResult<{ albums: AlbumNode[] }>> => apiGet('/api/albums', opts);
 export const getAlbum = (id: string, opts?: Opts): Promise<ApiResult<AlbumDetail>> => apiGet(`/api/albums/${encodeURIComponent(id)}`, opts);
+export const getPhotoLibrary = (opts?: Opts): Promise<ApiResult<PhotoLibrary>> => apiGet('/api/photos/library', opts);
 export const getPhoto = (id: string, opts?: Opts): Promise<ApiResult<PhotoDetail>> => apiGet(`/api/photos/${encodeURIComponent(id)}`, opts);
 
 export function findPhotos(
@@ -208,6 +222,8 @@ export async function uploadBack(file: File, photoId: string): Promise<void> {
 export const photoKeys = {
   albums: ['albums'] as const,
   album: (id: string) => ['albums', id] as const,
+  /** Under 'albums' so every album or photo change refreshes it. */
+  library: ['albums', '_library'] as const,
   photo: (id: string) => ['photos', id] as const,
   find: (f: object) => ['photos', 'find', f] as const,
 };

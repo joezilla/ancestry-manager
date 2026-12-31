@@ -1,7 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { SectionHeading } from '../../ui';
+import { SectionHeading, formatDateText } from '../../ui';
 import { findPhotos, imageRefUrl, photoKeys } from '../../api/photos';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
@@ -29,7 +29,7 @@ export function PersonPhotos({ personId }: { personId: string }) {
               )}
             </Box>
             <Typography variant="caption" sx={{ color: 'var(--fg-2)', display: 'block', mt: 0.5 }} noWrap>
-              {p.date ?? p.display_name}
+              {p.date ? formatDateText(p.date) : p.display_name}
             </Typography>
           </Box>
         ))}

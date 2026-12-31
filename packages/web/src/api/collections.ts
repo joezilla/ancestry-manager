@@ -123,3 +123,36 @@ export const setDocumentDate = (sourceId: string, documentDate: unknown) =>
 
 /** Delete a collection: its sub-collections move up a level; its sources are never deleted. */
 export const deleteCollection = (collectionId: string) => apiDelete<{ deleted: string }>(`/api/collections/${encodeURIComponent(collectionId)}`);
+
+/** Sources redesign — one source in the library (GET /api/collections/library). */
+export interface LibrarySource {
+  id: string;
+  title: string | null;
+  source_type: string | null;
+  date: string | null;
+  year: number | null;
+  sort_key: string | null;
+  people: Array<{ person_id: string; role: SourceRole; name: string | null }>;
+  /** Has an attached file (a scan, a PDF). */
+  scan: boolean;
+  /** An attached file has a transcription. */
+  transcribed: boolean;
+  /** The start of the first transcription, as plain text. */
+  excerpt: string | null;
+}
+
+export interface LibraryCollection extends CollectionNode {
+  description: string;
+}
+
+export interface SourceLibrary {
+  collections: LibraryCollection[];
+  sources: LibrarySource[];
+  /** Each collection's own source ids (not those of the collections inside it). */
+  collection_items: Record<string, string[]>;
+}
+
+/** Under ['collections'], so every collection write refreshes it. */
+export const sourceLibraryKey = ['collections', '_library'] as const;
+
+export const getSourceLibrary = (opts?: Opts): Promise<ApiResult<SourceLibrary>> => apiGet('/api/collections/library', opts);

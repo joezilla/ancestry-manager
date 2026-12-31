@@ -2,7 +2,7 @@ import { Alert, Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Toolt
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { DateValueEditor, EntityLink, Icon, PersonPicker, SectionHeading } from '../../ui';
+import { DateValueEditor, EntityLink, Icon, PersonPicker, SectionHeading, formatDateText } from '../../ui';
 import {
   ROLE_LABEL,
   SOURCE_ROLES,
@@ -94,7 +94,7 @@ export function SourcePeoplePanel({ sourceId }: { sourceId: string }) {
         ) : (
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Typography variant="body2" data-testid="source-document-date">
-              {d.date ?? 'Not dated'}
+              {d.date ? formatDateText(d.date) : 'Not dated'}
             </Typography>
             <Can cap="write">
               <Tooltip title="When the document was written (collections sort by it)">
