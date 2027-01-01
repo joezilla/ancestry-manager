@@ -44,7 +44,7 @@ An export does not check itself; the **import** verifies everything before resto
   - the SQLite index and thumbnails, which are rebuilt automatically;
   - `mcp-http.json`, which holds the MCP access token, a secret. After a restore, generate a new token on the Settings screen.
 - **Remote URLs** (they can contain credentials). The manifest records only remote names.
-- **Refs other than local branches and tags:** remote-tracking refs, stashes, `refs/notes/*`, `refs/replace/*` and any custom refs. *Until Story 29.4,* a discarded branch tip kept by the working branch (31.2) under `refs/discarded/*` is one of these and is not exported. From 29.4 (ADR-P6) the app keeps everything under branches and tags (discarded and merged tips become `discarded/…` and `merged/…` tags), so an export carries all of it.
+- **Refs other than local branches and tags:** remote-tracking refs, stashes, `refs/notes/*`, `refs/replace/*` and any custom refs. None of them holds app data: since Story 29.4 (ADR-P6) the app keeps everything under branches and tags (branches, `snap/…` snapshots, and discarded and merged tips as `discarded/…` and `merged/…` tags), so an export carries every branch and snapshot. (Before 29.4, a discarded tip under `refs/discarded/*` was left out; the app moves those to tags at start.) Since Story 29.10 the same branches and tags are also pushed to GitHub by every sync.
 - **Files that are not committed:** untracked or git-ignored files in the working tree.
 
 ## Import (restore)

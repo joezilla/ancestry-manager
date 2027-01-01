@@ -25,6 +25,10 @@ export interface SyncStatus {
   last_error: string | null;
   conflict_since: string | null;
   next_run_at: string | null;
+  /** Story 29.10 — branches and tags the last refs step could not send (0 when none, or not run yet). */
+  refs_failed: number;
+  /** Story 29.10 — while the refs step backs off: when it runs again (with the next sync after it). */
+  refs_retry_at: string | null;
 }
 
 export interface SchedulerDeps {
@@ -46,11 +50,13 @@ export interface SchedulerDeps {
 const BACKOFF_MINUTES = [1, 2, 4, 8, 16, 32, 60];
 
 export class GitSyncScheduler {
-  private status: SyncStatus = { state: 'idle', last_success_at: null, last_attempt_at: null, last_outcome: null, ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null };
+  private status: SyncStatus = { state: 'idle', last_success_at: null, last_attempt_at: null, last_outcome: null, ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null, refs_failed: 0, refs_retry_at: null };
   private timer: NodeJS.Timeout | null = null;
   private debounce: NodeJS.Timeout | null = null;
   private running: Promise<SyncStatus> | null = null;
   private failures = 0;
+  /** Story 29.10 — consecutive refs-step failures (backs off on its own; main's schedule is untouched). */
+  private refsFailures = 0;
   private authWarned = false;
   private stopped = true;
   private unsubscribe: (() => void) | null = null;
@@ -92,8 +98,7 @@ export class GitSyncScheduler {
     }
     this.stopped = false;
     this.unsubscribe = onCommitted(this.deps.dataRepoRoot, (info) => {
-      // Story 29.4 — commits on other branches are not pushed here (29.10).
-      if (info.branch !== undefined && info.branch !== 'main') return;
+      // Story 29.10 — commits on any branch schedule a run: branches are pushed too.
       if (info.operation !== SYNC_OPERATION) this.onCommit(); // a pull's own notification never schedules a sync
     });
     if (this.status.state === 'conflict' || this.status.state === 'blocked') return; // waits for resume()
@@ -200,12 +205,14 @@ export class GitSyncScheduler {
     this.status.state = 'running';
     this.status.last_attempt_at = this.now().toISOString();
     let result: SyncResult;
+    const refsDue = this.status.refs_retry_at === null || Date.parse(this.status.refs_retry_at) <= this.now().getTime();
     try {
       result = await (this.deps.sync ?? syncWithRemote)({
         dataRepoRoot: this.deps.dataRepoRoot,
         index: this.deps.index,
         identity: typeof this.deps.identity === 'function' ? this.deps.identity() : this.deps.identity,
         sshCommand: await this.deps.sshCommand(),
+        ...(refsDue ? {} : { refs: false }),
         ...overrides,
       });
     } catch (err) {
@@ -217,6 +224,7 @@ export class GitSyncScheduler {
     this.status.ahead = result.ahead;
     this.status.behind = result.behind;
     this.status.last_error = result.error ?? null;
+    if (result.refs) this.recordRefs(result.refs);
     switch (result.outcome) {
       case 'up-to-date':
       case 'pushed':
@@ -260,6 +268,22 @@ export class GitSyncScheduler {
     }
     await this.persist();
     return this.getStatus();
+  }
+
+  /** Story 29.10 — a refs failure backs off 1, 2, 4 … 60 minutes, separately from main; a clean step resets it. */
+  private recordRefs(refs: NonNullable<SyncResult['refs']>): void {
+    this.status.refs_failed = refs.failed;
+    if (refs.failed === 0) {
+      this.refsFailures = 0;
+      this.status.refs_retry_at = null;
+      if (refs.pushed > 0 || refs.deleted > 0 || refs.fetched > 0) this.deps.logger.info({ refs_pushed: refs.pushed, refs_deleted: refs.deleted, refs_fetched: refs.fetched }, 'git sync: branches and tags');
+      return;
+    }
+    const minutes = BACKOFF_MINUTES[Math.min(this.refsFailures, BACKOFF_MINUTES.length - 1)] ?? 60;
+    this.refsFailures += 1;
+    this.status.refs_retry_at = new Date(this.now().getTime() + minutes * 60_000).toISOString();
+    // Counts only: ref names are free text (NFR21).
+    this.deps.logger.warn({ refs_failed: refs.failed, retry_in_minutes: minutes }, 'git sync: some branches or tags could not be sent; will retry');
   }
 
   private async persist(): Promise<void> {

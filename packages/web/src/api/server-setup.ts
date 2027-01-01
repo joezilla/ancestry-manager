@@ -37,6 +37,9 @@ export interface SyncStatus {
   last_error: string | null;
   conflict_since: string | null;
   next_run_at: string | null;
+  /** Story 29.10 — branches and tags the last sync could not send (absent from older servers). */
+  refs_failed?: number;
+  refs_retry_at?: string | null;
 }
 
 export interface SetupProgress {

@@ -15,7 +15,17 @@ export interface DataSyncStatus {
   checked_at: string | null;
   check_error: string | null;
   running: boolean;
-  last_sync: { at: string; outcome: SyncOutcome; pulled: number; pushed: boolean; error?: string } | null;
+  last_sync: { at: string; outcome: SyncOutcome; pulled: number; pushed: boolean; error?: string; refs?: RefsSyncCounts } | null;
+}
+
+/** Story 29.10 — the branches and snapshots step of a sync (counts only; names are never sent). */
+export interface RefsSyncCounts {
+  pushed: number;
+  deleted: number;
+  fetched: number;
+  kept: number;
+  failed: number;
+  error?: string;
 }
 
 export type SyncOutcome = 'up-to-date' | 'pushed' | 'pulled' | 'merged' | 'conflict' | 'blocked' | 'offline' | 'auth-failed' | 'no-remote' | 'busy';
@@ -31,8 +41,27 @@ export async function syncWithGitHub(): Promise<DataSyncStatus> {
   return (await apiPost<Record<string, never>, DataSyncStatus>('/api/sync', {})).data;
 }
 
+/** Story 29.10 — a sentence about branches and snapshots, or '' when there is nothing to say. */
+export function refsSyncText(r: RefsSyncCounts | undefined): string {
+  if (!r) return '';
+  const parts: string[] = [];
+  const things = (k: number) => (k === 1 ? '1 branch or snapshot' : `${k} branches and snapshots`);
+  if (r.pushed > 0) parts.push(`Sent ${things(r.pushed)} to GitHub.`);
+  if (r.fetched > 0) parts.push(`Got ${r.fetched === 1 ? '1 snapshot' : `${r.fetched} snapshots`} from GitHub.`);
+  if (r.deleted > 0) parts.push(`Removed ${r.deleted === 1 ? '1 closed branch' : `${r.deleted} closed branches`} from GitHub (their last state is kept as a tag).`);
+  if (r.failed > 0) parts.push(`${r.failed === 1 ? '1 branch or snapshot' : `${r.failed} branches and snapshots`} could not be sent; the next sync tries again.`);
+  return parts.join(' ');
+}
+
 /** A plain sentence for a finished sync. */
 export function syncOutcomeText(s: NonNullable<DataSyncStatus['last_sync']>): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
+  const main = mainOutcomeText(s);
+  const refs = refsSyncText(s.refs);
+  if (!refs) return main;
+  return { severity: s.refs && s.refs.failed > 0 && main.severity === 'success' ? 'warning' : main.severity, text: `${main.text} ${refs}` };
+}
+
+function mainOutcomeText(s: NonNullable<DataSyncStatus['last_sync']>): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
   const n = (k: number) => `${k} ${k === 1 ? 'change' : 'changes'}`;
   switch (s.outcome) {
     case 'up-to-date':

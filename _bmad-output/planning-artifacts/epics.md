@@ -2607,6 +2607,7 @@ As the owner, I want every branch and snapshot backed up to GitHub and their fil
 - `syncWithRemote` pushes non-main branches with a lease, the `snap/`, `discarded/` and `merged/` tags, and deletes remote branches deleted here; a non-main failure never blocks main; server scheduler unchanged otherwise.
 - Blob GC keeps blobs referenced at the tip of any persistent ref.
 - Backup guide corrected (refs in an export).
+- *Built 2027-01-01 (review):* as-built notes in spec §10 "As built (29.10)". `core/src/git/sync-refs.ts` after main's successful sync; what this copy pushed is kept in `<state>/pushed-refs.json` (the lease and the only refs it ever forces or deletes); a branch it never pushed goes without force; a remote branch is deleted only when its tip is kept there by a pushed `discarded/`/`merged/` tag or main; snapshots fetched from the remote unless deleted here; tags never deleted remotely; `refs_failed` with its own back-off; blob GC reads every branch and kept tip plus open worktrees, and branches no longer block a delete.
 
 ### Story 29.8: Hypothesis trees (spec §11)
 As a researcher, I want to try a hypothesis ("Johann's father is the Bremen Johann") on its own branch, compare a person side by side and then promote or abandon it with my reasoning, so that alternatives never pollute main.

@@ -132,9 +132,9 @@ What is kept apart and what isn't:
 - **Apart:** every record, note, photo, album, collection and open proposal (all are files in the data repo), and each branch's search index.
 - **Shared:** files uploaded to the blob store (R2); the app's own state (users, tokens, MCP settings).
 - **Where it lives:** an open branch is a git worktree in the state folder (`.ancestry-manager-state/worktrees/<key>/`, or under `ANCESTRY_STATE_DIR`), with its own index (about as large as main's). At most 8 are open at once (`max_open_branches`, 1–32, or `ANCESTRY_MAX_OPEN_BRANCHES`); one unused for 30 minutes is closed (`branch_idle_minutes` or `ANCESTRY_BRANCH_IDLE_MINUTES`; its index stays, so reopening is quick). A branch someone is using right now, or with an open batch, is never closed; when all are in use, opening one more answers "too many branches are open" until one is free. A worktree with uncommitted changes is never removed.
-- **Not pushed yet:** branches stay on this computer or server; GitHub sync pushes main (pushing branches comes with Story 29.10).
+- **Backed up to GitHub** (Story 29.10): every GitHub sync (the *Sync with GitHub* button, or the server's schedule) also sends every branch, every snapshot and the `discarded/…` and `merged/…` tags, after main. A branch this copy sent before is updated even when it moved backwards (discard and reopen); one it never sent is not forced over a branch of the same name already on GitHub with other history (the sync says how many could not be sent, and main is not affected). A branch discarded or merged here is removed from GitHub once its tag is there; a branch deleted by hand with git (no tag) stays on GitHub. Tags are never removed from GitHub. What this copy sent is remembered in `pushed-refs.json` in the state folder; only those refs are ever updated or removed.
 - **What a branch changed:** agents and scripts can ask with `get_branch_changes` (MCP) or `GET /api/branches/changes?name=<branch>`. It shows counts per record type, then each record field by field, compared with where the branch left main. `diff_entity` / `GET /api/diff?id=&from=&to=` compares one record between any two points. The review screen comes with 29.7.
-- **Blob clean-up** deletes nothing while other branches exist (files used only there would look unused); discard or merge them first. Files used by discarded branches' tags are always kept.
+- **Blob clean-up** keeps every file used at the tip of any branch, snapshot or `discarded/…`/`merged/…` tag, or by a record in an open branch's folder (Story 29.10), so other branches no longer stop it.
 
 ## Snapshots (keep a point you may want to return to)
 
@@ -145,7 +145,7 @@ Since Story 29.2 a **snapshot** is a named, unchangeable point of main: take one
 3. **Compare:** on a record's page while viewing a snapshot, **Compare with main** in the banner shows that record then and now, field by field. **Back to main** returns to your research.
 4. **Delete:** *⋯ → Delete snapshot* (the owner only; not possible over MCP). Nothing on main changes.
 
-Snapshots are not pushed to GitHub yet (that comes with Story 29.10), so they live where the data repo lives; `git push origin 'refs/tags/snap/*'` pushes them by hand.
+Snapshots are sent to GitHub with every sync (Story 29.10), and a sync brings in snapshots taken on another copy. Deleting a snapshot here keeps its copy on GitHub (and it is not brought back); delete it there by hand (`git push origin :refs/tags/snap/<name>`) if you want it gone.
 
 At start the app checks that the checkout is on main. If you checked out another branch by hand and it has no uncommitted changes, the app moves the checkout back to main (the branch and its changes stay; open it from the switcher). With uncommitted changes, or a detached HEAD, it refuses to start and says so. Hidden refs left by the old "discard" (`refs/discarded/*`) become `discarded/*` tags.
 

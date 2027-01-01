@@ -96,7 +96,7 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
     if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start);
     return stdout.replace(/\n$/, '');
   } catch (err) {
-    const e = err as { stderr?: string; message?: string; code?: number };
+    const e = err as { stderr?: string; stdout?: string; message?: string; code?: number };
     if (perfOn) {
       recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start, { outcome: 'error' });
       // stderr only: e.message holds the whole command line (commit messages,
@@ -104,9 +104,8 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
       if (isLockConflict(e.stderr ?? '')) countEvent('git.lock_conflict');
     }
     const stderr = e.stderr ? `\n${e.stderr}` : '';
-    throw new Error(
-      `git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`,
-    );
+    // Story 29.10 — stdout kept on the error (`push --porcelain` reports each ref there, also when one is rejected).
+    throw Object.assign(new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`), { stdout: typeof e.stdout === 'string' ? e.stdout : '' });
   }
 }
 

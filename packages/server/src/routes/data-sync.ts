@@ -33,7 +33,8 @@ export interface DataSyncStatus {
   checked_at: string | null;
   check_error: string | null;
   running: boolean;
-  last_sync: { at: string; outcome: SyncResult['outcome']; pulled: number; pushed: boolean; error?: string } | null;
+  /** `refs` (Story 29.10, local mode): the branches and tags step of that sync, when it ran. */
+  last_sync: { at: string; outcome: SyncResult['outcome']; pulled: number; pushed: boolean; error?: string; refs?: NonNullable<SyncResult['refs']> } | null;
 }
 
 interface LocalState {
@@ -126,12 +127,12 @@ export function registerDataSyncRoutes(app: FastifyInstance, ctx: ServerContext)
     } finally {
       st.running = null;
     }
-    st.last = { at: now(), outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.error ? { error: result.error } : {}) };
+    st.last = { at: now(), outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.error ? { error: result.error } : {}), ...(result.refs ? { refs: result.refs } : {}) };
     if (!result.error) {
       st.checkedAt = st.last.at;
       st.checkError = null;
     }
-    request.log.info({ request_id: request.requestId, outcome: result.outcome, pulled: result.pulled, pushed: result.pushed }, 'data repo synced with GitHub from the app');
+    request.log.info({ request_id: request.requestId, outcome: result.outcome, pulled: result.pulled, pushed: result.pushed, ...(result.refs ? { refs_pushed: result.refs.pushed, refs_deleted: result.refs.deleted, refs_fetched: result.refs.fetched, refs_failed: result.refs.failed } : {}) }, 'data repo synced with GitHub from the app');
     return localStatus(ctx, false, now);
   });
 }

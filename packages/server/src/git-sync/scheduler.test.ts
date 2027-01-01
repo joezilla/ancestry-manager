@@ -99,14 +99,36 @@ describe('GitSyncScheduler', () => {
     s.stop();
   });
 
-  it('Story 29.4: a commit on another branch triggers no run (only main is pushed)', async () => {
+  it('Story 29.10: a commit on another branch triggers a run (branches are pushed too)', async () => {
     const { notifyCommitted } = await import('@ancestry-manager/core');
     const sync = vi.fn(async () => ok());
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();
     notifyCommitted(repo, { changes: [], stagedWrites: [], operation: 'approve', requestId: 'r', provenance: { kind: 'human' } as never, branch: 'dev' });
-    await new Promise((r) => setTimeout(r, 40));
-    expect(sync).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    s.stop();
+  });
+
+  it('Story 29.10: refs failures are reported and back off on their own; main keeps its schedule', async () => {
+    let now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 2, error: 'refused' };
+    const sync = vi.fn(async (o: { refs?: boolean }) => (o.refs === false ? ok() : ok({ outcome: 'pushed', pushed: true, refs })));
+    const s = make(sync as never, { now: () => new Date(now) });
+    let st = await s.runNow();
+    expect(st).toMatchObject({ state: 'ok', refs_failed: 2, refs_retry_at: '2027-01-01T10:01:00.000Z' });
+    expect(sync.mock.calls[0]![0].refs).toBeUndefined();
+    st = await s.runNow(); // within the back-off: refs skipped, main still synced
+    expect(sync.mock.calls[1]![0].refs).toBe(false);
+    expect(st).toMatchObject({ state: 'ok', refs_failed: 2 });
+    now += 61_000;
+    st = await s.runNow();
+    expect(sync.mock.calls[2]![0].refs).toBeUndefined();
+    expect(st.refs_retry_at).toBe('2027-01-01T10:03:01.000Z'); // 2 minutes after the second failure
+    refs.failed = 0;
+    now += 3 * 60_000;
+    st = await s.runNow();
+    expect(st).toMatchObject({ refs_failed: 0, refs_retry_at: null });
+    expect(JSON.parse(await readFile(path.join(repo, '.ancestry-manager-state', 'git-sync.json'), 'utf8')).refs_failed).toBe(0);
     s.stop();
   });
 

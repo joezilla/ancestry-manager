@@ -334,6 +334,11 @@ export function SyncPanel(props: { sync: SyncStatus | null; onChanged: () => voi
       <Typography variant="body2" color="text.secondary">
         Last successful sync: {when(s.last_success_at)} · Next run: {when(s.next_run_at)}
       </Typography>
+      {s.refs_failed ? (
+        <Alert severity="warning" data-testid="sync-refs-failed">
+          {s.refs_failed === 1 ? '1 branch or snapshot' : `${s.refs_failed} branches and snapshots`} could not be sent to GitHub (the remote refused them or could not be reached); main is not affected. Trying again {s.refs_retry_at ? `after ${when(s.refs_retry_at)}` : 'with the next sync'}.
+        </Alert>
+      ) : null}
       {error ? <Alert severity="error" role="alert">{error}</Alert> : null}
       <Stack direction="row" spacing={1}>
         <Button variant="outlined" disabled={busy || s.state === 'running' || stopped} onClick={() => void act(syncNow)}>

@@ -81,6 +81,17 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%s'])).toContain('maintenance: deleted 1 unreferenced blobs');
   });
 
+  it('Story 29.10: deletes while other branches exist (their files count as used), and no longer reports other_branches', async () => {
+    const repo = h.ctx.dataRepoRoot;
+    if (!(await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false))) await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+    await git(repo, ['branch', 'keller-letters']);
+    const unref = (await app.inject({ method: 'GET', url: '/api/blobs/unreferenced' })).json() as Record<string, unknown>;
+    expect(unref).not.toHaveProperty('other_branches');
+    const res = await del({ sha256s: [sha(orphan)], confirmed: true });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await store.has(sha(orphan))).toBe(false);
+  });
+
   it('refuses (409) when the clone is behind its upstream', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-remote-'));
     try {

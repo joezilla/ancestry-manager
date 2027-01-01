@@ -80,6 +80,18 @@ describe('data repo sync routes (Story 32.8)', () => {
     expect((await scanEntityFiles(other, 'source')).files).toHaveLength(1);
   });
 
+  it('Story 29.10: a sync also sends branches and snapshots, and says how many', async () => {
+    const repo = h.ctx.dataRepoRoot;
+    await git(repo, ['branch', 'keller-letters']);
+    await git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'tag', '-a', 'snap/before-dna', '-m', 'Before DNA']);
+    const res = await sync();
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ last_sync: { outcome: 'up-to-date', refs: { pushed: 2, failed: 0 } } });
+    const remoteRefs = await git(root, ['ls-remote', '--refs', path.join(root, 'remote.git')]);
+    expect(remoteRefs).toContain('refs/heads/keller-letters');
+    expect(remoteRefs).toContain('refs/tags/snap/before-dna');
+  });
+
   it('off main: the status says so and a sync is refused with a plain message', async () => {
     await git(h.ctx.dataRepoRoot, ['checkout', '-q', '-b', 'trying-things']);
     expect(await status()).toMatchObject({ on_main: false, branch: 'trying-things' });

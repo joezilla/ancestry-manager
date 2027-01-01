@@ -3,7 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { GitHubSyncPanel, syncStanding } from './GitHubSyncPanel';
-import type { DataSyncStatus } from '../../api/data-sync';
+import { syncOutcomeText, type DataSyncStatus } from '../../api/data-sync';
+import { SyncPanel } from '../server/ServerForms';
+import type { SyncStatus } from '../../api/server-setup';
 
 /** Story 32.8 — Settings → GitHub sync (local mode). */
 
@@ -55,5 +57,26 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
     const { container } = renderPanel();
     await new Promise((r) => setTimeout(r, 50));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('Story 29.10: says how many branches and snapshots were sent, and warns when some were not', () => {
+    const last = { at: '2027-01-01T10:00:00Z', outcome: 'up-to-date' as const, pulled: 0, pushed: false };
+    expect(syncOutcomeText({ ...last, refs: { pushed: 3, deleted: 1, fetched: 1, kept: 0, failed: 0 } })).toEqual({
+      severity: 'success',
+      text: 'Already up to date with GitHub. Sent 3 branches and snapshots to GitHub. Got 1 snapshot from GitHub. Removed 1 closed branch from GitHub (their last state is kept as a tag).',
+    });
+    expect(syncOutcomeText({ ...last, refs: { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 2 } })).toEqual({
+      severity: 'warning',
+      text: 'Already up to date with GitHub. 2 branches and snapshots could not be sent; the next sync tries again.',
+    });
+    expect(syncOutcomeText({ ...last, refs: { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0 } }).text).toBe('Already up to date with GitHub.');
+  });
+
+  it('Story 29.10: Settings → Server warns when branches or snapshots could not be sent', () => {
+    const st: SyncStatus = { state: 'ok', last_success_at: null, last_attempt_at: null, last_outcome: 'pushed', ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null, refs_failed: 0, refs_retry_at: null };
+    const { rerender } = render(<SyncPanel sync={st} onChanged={() => undefined} />);
+    expect(screen.queryByTestId('sync-refs-failed')).toBeNull();
+    rerender(<SyncPanel sync={{ ...st, refs_failed: 2, refs_retry_at: '2027-01-01T10:02:00Z' }} onChanged={() => undefined} />);
+    expect(screen.getByTestId('sync-refs-failed')).toHaveTextContent('2 branches and snapshots could not be sent to GitHub');
   });
 });

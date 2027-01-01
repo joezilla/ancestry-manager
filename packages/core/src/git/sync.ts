@@ -13,6 +13,7 @@ import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lo
 import { notifyCommitted, type CommittedEntityChange } from '../transaction/commit-listeners.js';
 import type { Provenance } from '../types/frontmatter.js';
 import { git } from './exec.js';
+import { syncRefs, type RefsSyncResult } from './sync-refs.js';
 
 /**
  * Story 28.5 — keep a server's checkout in step with its GitHub remote
@@ -38,6 +39,11 @@ export interface SyncResult {
   pushed: boolean;
   /** A plain message for the owner (never raw stderr, never a URL with credentials). */
   error?: string;
+  /**
+   * Story 29.10 — the branches and tags step after a successful main run
+   * (absent when it was skipped). Never changes main's outcome.
+   */
+  refs?: RefsSyncResult;
 }
 
 export interface SyncOptions {
@@ -52,6 +58,8 @@ export interface SyncOptions {
   lockTimeoutMs?: number;
   /** Shutdown: push what we have, no fetch or merge. */
   pushOnly?: boolean;
+  /** Story 29.10 — push branches and tags after main (default true; the scheduler passes false while that step backs off). */
+  refs?: boolean;
 }
 
 const DEFAULT_IDENTITY = { name: 'Ancestry Server', email: 'server@localhost' };
@@ -352,8 +360,20 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
     return { ...base, ahead: 0, behind: 0, pulled: locked.pulled, pushed: true, outcome: locked.outcome === 'up-to-date' ? 'pushed' : locked.outcome };
   };
 
-  return run(0);
+  const result = await run(0);
+  if (opts.refs === false || !MAIN_SYNCED.has(result.outcome)) return result;
+  // Story 29.10 — after main, and never blocking it: a failure here is counted, not thrown.
+  let refs: RefsSyncResult;
+  try {
+    refs = await syncRefs({ dataRepoRoot: repo, remote, sshArgs: ssh, networkTimeoutMs: net.timeoutMs, fetchSnapshots: !opts.pushOnly, classify: classifyGitNetworkError });
+  } catch {
+    refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 1, error: 'branches and snapshots could not be sent (unexpected error)' };
+  }
+  return { ...result, refs };
 }
+
+/** Main outcomes after which branches and tags are pushed (Story 29.10). */
+const MAIN_SYNCED = new Set<SyncOutcome>(['up-to-date', 'pushed', 'pulled', 'merged']);
 
 /** The `operation` of the commit notification a pull sends (the scheduler ignores its own). */
 export const SYNC_OPERATION = 'git-sync';

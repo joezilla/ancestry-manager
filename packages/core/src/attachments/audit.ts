@@ -158,8 +158,10 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
   } catch {
     return out; // no commits yet
   }
+  // Story 29.10 — every local branch's recent history, not only main's.
   const log = await git(dataRepoRoot, [
     'log',
+    '--branches',
     `--since=${new Date(sinceMs).toISOString()}`,
     '--no-renames',
     '--format=',
@@ -176,23 +178,30 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
  * Story 29.4 review — sha256s that Attachment records use in the tips kept as
  * `discarded/*` and `merged/*` tags: bringing such a branch back with git must
  * find its files, so GC treats them as referenced. Story 29.2: snapshots
- * (`snap/*`) too, so viewing one never finds its files gone.
+ * (`snap/*`) too, so viewing one never finds its files gone. Story 29.10
+ * (spec §10): the tip of every local branch as well, and staging files at
+ * those tips (a branch's open `create_attachment` proposal from 31.2). One
+ * `ls-tree` per ref, one `cat-file --batch` for the distinct blobs.
  */
-async function taggedReferences(dataRepoRoot: string): Promise<Set<string>> {
+async function refReferences(dataRepoRoot: string): Promise<Set<string>> {
   const out = new Set<string>();
-  let tags: string[];
+  let refs: string[];
   try {
-    tags = (await git(dataRepoRoot, ['for-each-ref', '--format=%(objectname)', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/'])).split('\n').map((t) => t.trim()).filter(Boolean);
+    refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/']))
+      .split('\n')
+      .map((t) => t.trim())
+      .filter((t) => t && !t.startsWith('refs/heads/main '))
+      .map((t) => t.slice(t.lastIndexOf(' ') + 1));
   } catch {
     return out; // not a git repo: nothing tagged
   }
   const blobs = new Set<string>();
-  for (const tag of tags) {
+  for (const ref of new Set(refs)) {
     let listing: string;
     try {
-      listing = await git(dataRepoRoot, ['ls-tree', '-r', `${tag}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`]);
+      listing = await git(dataRepoRoot, ['ls-tree', '-r', `${ref}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/']);
     } catch {
-      continue; // review 29.2: a tag that names no commit (made by hand) can't hold attachments; the audit goes on
+      continue; // review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on
     }
     for (const line of listing.split('\n')) {
       const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
@@ -202,6 +211,34 @@ async function taggedReferences(dataRepoRoot: string): Promise<Set<string>> {
   if (blobs.size === 0) return out;
   const text = await git(dataRepoRoot, ['cat-file', '--batch'], { input: [...blobs].join('\n') + '\n' });
   for (const m of text.matchAll(/^\s*sha256:\s*['"]?([0-9a-fA-F]{64})/gm)) out.add(m[1]!.toLowerCase());
+  return out;
+}
+
+/**
+ * Story 29.10 — attachment records and open proposals on disk in every open
+ * branch worktree other than main's checkout: a worktree left dirty (a crash
+ * before the commit) still holds records that use blobs.
+ */
+async function worktreeReferences(dataRepoRoot: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  let listing: string;
+  try {
+    listing = await git(dataRepoRoot, ['worktree', 'list', '--porcelain']);
+  } catch {
+    return out; // not a git repo
+  }
+  const { realpath, stat } = await import('node:fs/promises');
+  const main = await realpath(dataRepoRoot).catch(() => dataRepoRoot);
+  for (const line of listing.split('\n')) {
+    if (!line.startsWith('worktree ')) continue;
+    const dir = line.slice('worktree '.length);
+    const real = await realpath(dir).catch(() => null);
+    if (real === null || real === main) continue; // gone (prunable), or main's own checkout
+    if (!(await stat(real).then((st) => st.isDirectory(), () => false))) continue;
+    const { records, extraRefs } = await attachmentRecords(real);
+    for (const r of [...records, ...extraRefs]) out.add(r.sha256);
+    for (const sha of await stagedReferences(real)) out.add(sha);
+  }
   return out;
 }
 
@@ -220,13 +257,15 @@ async function storedBlobs(store: BlobStore): Promise<Map<string, BlobListing>> 
 
 /** Read-only audit of records against the store. */
 export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } = {}): Promise<BlobAuditReport> {
-  const [{ records, invalid, extraRefs }, staged, queued, stored, tagged] = await Promise.all([
+  const [{ records, invalid, extraRefs }, staged, queued, stored, onRefs, inWorktrees] = await Promise.all([
     attachmentRecords(ctx.dataRepoRoot),
     stagedReferences(ctx.dataRepoRoot),
     queuedReferences(ctx.blobStore),
     storedBlobs(ctx.blobStore),
-    taggedReferences(ctx.dataRepoRoot),
+    refReferences(ctx.dataRepoRoot),
+    worktreeReferences(ctx.dataRepoRoot),
   ]);
+  const tagged = new Set([...onRefs, ...inWorktrees]);
   const bySha = new Map<string, RecordRef[]>();
   for (const r of records) bySha.set(r.sha256, [...(bySha.get(r.sha256) ?? []), r]);
   const extraShas = new Set(extraRefs.map((r) => r.sha256));

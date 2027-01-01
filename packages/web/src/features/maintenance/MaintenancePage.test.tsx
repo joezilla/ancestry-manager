@@ -143,12 +143,11 @@ describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
     expect(screen.getAllByRole('button', { name: 'Reattach…' }).length).toBeGreaterThan(0);
   });
 
-  it('Story 29.4: while other branches exist, says why nothing can be deleted, and offers no ticking', async () => {
+  it('Story 29.10: other branches no longer block deleting (their files count as used)', async () => {
     server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), other_branches: 2 }) : undefined) });
     renderPage();
-    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('2 other branches exist');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+    expect((await screen.findAllByRole('checkbox')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('maintenance-off-main')).not.toBeInTheDocument();
   });
 
   it('problems: one card each, by file name and record name, with its fix', async () => {

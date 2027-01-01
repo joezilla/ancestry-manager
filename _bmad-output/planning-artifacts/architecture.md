@@ -1705,6 +1705,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
     - **Main** is never force-pushed. Fetch stays main only, plus tags. The Unraid server is the primary writer, and a branch is written by the copy that holds it.
     - **Server mode's scheduler** does the same. A push failure for a non-main ref is reported, but it does not stop main's push.
     - **Export bundles** already carry heads and tags, so after decision 2 they carry everything. The backup guide is corrected.
+    - *As built (29.10):* the lease is what this copy last pushed, kept in `<state>/pushed-refs.json` rather than `refs/remotes/*` (a hand-run fetch fills those with refs the app never owned); a branch never pushed from this copy is pushed without force; a remote branch is deleted only when this copy pushed it and its tip is on the remote in a `discarded/`/`merged/` tag or main; snapshot tags are fetched by name, never one deleted here. Details: `git-refs-spec.md` §10 "As built (29.10)".
 11. **Blob GC keeps blobs reachable from any persistent ref.**
     - A blob is kept while any attachment record at the tip of any branch or tag refers to it. The upload ledger rules (ADR-P1) still apply.
     - GC still runs on main's copy only.
