@@ -32,7 +32,6 @@ import {
   refOf,
   undoMerge,
   updateBranchFromMain,
-  workspaceUserOf,
   type MergeInfo,
   type Provenance,
   type SnapshotProvenance,
@@ -41,12 +40,12 @@ import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
-import { isOwnerPrincipal, isOwnWorkspaceBranch, workspaceOfPrincipal, workspaceOnlyProblem } from '../branch/workspace.js';
+import { branchActionRefusal } from '../auth/branch-write-policy.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
 import { requestFingerprint } from '../operations/execute.js';
 import { withBranch } from '../branch/acting-branch.js';
 import { namesFor } from '../names.js';
-import { actingPrincipalName, assertMayChangeBranch, assertNoPendingProposals, branchProblemDetails } from './branches.js';
+import { actingPrincipalName, assertNoPendingProposals, branchProblemDetails } from './branches.js';
 import { snapshotProvenanceFromHeaders } from './snapshots.js';
 
 const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
@@ -87,17 +86,11 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
   for (const k of ['tip', 'main']) {
     if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `merge: ${k} must be the commit id the dry run answered`);
   }
-  // Story 29.9 — nothing of a workspace user reaches main without someone else's review:
-  // they can't merge (dry runs are fine). Review 29.9 (spec §2, §11: the owner reviews a
-  // workspace; only that user and the owner change or delete it) — a workspace is merged by an owner only.
+  // The branch-write policy (Story 35.3): a workspace user can't merge (29.9), a workspace is
+  // merged by an owner only (review 29.9). Dry runs are open to every reader.
   if (args.dry_run !== true) {
-    const p = actingPrincipal();
-    const ws = workspaceOfPrincipal(p);
-    if (ws) return workspaceOnlyProblem(ws, requestId, 'Not merged');
-    if (workspaceUserOf(name) !== null && !isOwnerPrincipal(p)) {
-      const msg = isOwnWorkspaceBranch(name, p) ? `"${name}" is your own workspace; the owner reviews and merges it` : `"${name}" is someone else’s workspace; only the owner reviews and merges it`;
-      return mergeProblemDetails(new BranchError(msg, 409, 'not_your_branch'), requestId, 'Not merged');
-    }
+    const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name, action: 'merge', requestId, title: 'Not merged' });
+    if (refused) return refused;
   }
   const mainRoot = mainRootOf(ctx);
   const pool = ctx.branches;
@@ -148,7 +141,8 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
   const identity = actingIdentity(ctx);
   try {
     if (args.dry_run !== true) {
-      await assertMayChangeBranch(ctx, name, 'update');
+      const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name, action: 'update', requestId, title: 'Branch not updated' });
+      if (refused) return refused;
       // Review 29.6 — as for a merge: main's versions must not land under proposals
       // built on the older records, nor under an agent's open batch.
       await assertNoPendingProposals(mainRootOf(ctx), name);
@@ -179,9 +173,9 @@ export async function executeUndoMerge(ctx: ServerContext, requestId: string, ar
   const bad = unexpected(args, ['commit', 'id', 'reasoning'], requestId, 'undo');
   if (bad) return bad;
   if (typeof args.commit !== 'string') return validationProblem(requestId, 'undo: commit must be the merge commit id');
-  // Story 29.9 — an undo changes main.
-  const ws = workspaceOfPrincipal(actingPrincipal());
-  if (ws) return workspaceOnlyProblem(ws, requestId, 'Not undone');
+  // The branch-write policy (Story 35.3): an undo approves a change on main (29.9: not a workspace user's).
+  const refused = await branchActionRefusal({ principal: actingPrincipal(), mainRoot: mainRootOf(ctx), name: MAIN_BRANCH, action: 'approve', requestId, title: 'Not undone' });
+  if (refused) return refused;
   const identity = actingIdentity(ctx);
   try {
     return await undoMerge(mainRootOf(ctx), args.commit.trim(), {

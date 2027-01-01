@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import {
   initializeDataRepo,
   issueToken,
   newRequestId,
+  parseStagingFile,
 } from '@ancestry-manager/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -351,6 +352,102 @@ describe('workspaces (Story 29.9)', () => {
     expect((await as('olive', 'POST', '/api/branches/discard', { name: 'work/eddie/main', reasoning: 'account deleted' })).status).toBe(200);
     expect((await as('olive', 'POST', '/api/users', { username: 'eddie', display_name: 'Another Eddie', role: 'editor' })).status).toBe(201);
   });
+
+  // ---------------------------------------------------------------- Story 35.3
+  const tokenFor = (u: string, name: string, scopes: Array<'read' | 'write' | 'approve'>) => issueToken(store, { userId: ids[u]!, name, scopes, expiresDays: null }).plain;
+  const viaToken = async (plain: string, method: 'GET' | 'POST', target: string, payload?: Body, branch?: string, headers: Record<string, string> = { 'x-ai-model': PROV.model, 'x-ai-version': PROV.version, 'x-ai-prompt-template-id': PROV.prompt_template_id }) => {
+    const r = await app.inject({
+      method,
+      url: target,
+      headers: { authorization: `Bearer ${plain}`, 'x-request-id': newRequestId(), ...headers, ...(branch ? { 'x-rootline-branch': encodeURIComponent(branch) } : {}) },
+      ...(payload ? { payload } : {}),
+    });
+    return { status: r.statusCode, body: (r.body ? r.json() : {}) as Body };
+  };
+  const stagedBy = async (requestId: string) => {
+    const rel = (await git(repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(requestId));
+    expect(rel, 'staged file').toBeTruthy();
+    return (parseStagingFile(await readFile(path.join(repo, rel!), 'utf8')).frontmatter as unknown as { proposed_by: Body }).proposed_by;
+  };
+
+  it('35.3: a workspace user’s writes with a staged form stage on main over HTTP as over MCP; direct changes stay refused', async () => {
+    await enableWorkspace('anna');
+    // session, no direct_execute: staged (was 403 workspace_only over HTTP)
+    const staged = await as('anna', 'POST', '/api/create_person', { display_name: 'Proposed Keller' });
+    expect(staged.status, JSON.stringify(staged.body)).toBe(200);
+    expect(staged.body.status).toBe('staged');
+    // session, direct_execute: still 403 workspace_only (the web re-reads the session on it)
+    expect((await createPerson('anna', 'Direct Keller')).body).toMatchObject({ code: 'workspace_only' });
+    // her tokens (write-only and with approve): a direct call is staged, as the same call over MCP
+    for (const scopes of [['read', 'write'], ['read', 'write', 'approve']] as Array<Array<'read' | 'write' | 'approve'>>) {
+      const t = tokenFor('anna', `anna ${scopes.join('+')}`, scopes);
+      const r = await viaToken(t, 'POST', '/api/create_person', { display_name: `Token Keller ${scopes.length}`, direct_execute: true });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toMatchObject({ status: 'staged', detail: expect.stringMatching(/workspace/) });
+      // …and changes that have no staged form stay refused
+      expect((await viaToken(t, 'POST', '/api/todos', { subject_id: 'P-x', title: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+    }
+    expect((await git(repo, ['ls-files', 'people'])).trim()).toBe(''); // nothing applied on main
+  });
+
+  it('35.3: ai/ branches belong to their opener by id, for every route; look-alike token names share nothing', async () => {
+    const eddieTok = tokenFor('eddie', 'Claude', ['read', 'write']);
+    const annaTok = tokenFor('anna', 'Claude', ['read', 'write']);
+    const opened = await viaToken(eddieTok, 'POST', '/api/branches', { title: 'Letters from Bremen' });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+    const ai = opened.body.name as string;
+    expect(ai).toBe('ai/claude/letters-from-bremen');
+    // the opener writes there (a registry write and a direct route)
+    const lotte = await viaToken(eddieTok, 'POST', '/api/create_person', { display_name: 'Lotte Brandt' }, ai);
+    expect(lotte.body).toMatchObject({ status: 'applied' });
+    const P = lotte.body.person_id as string;
+    const todo = await viaToken(eddieTok, 'POST', '/api/todos', { subject: P, title: 'Find the letters', kind: 'missing' }, ai);
+    expect(todo.status, JSON.stringify(todo.body)).toBeLessThan(300);
+    // another user's token with the same name: refused everywhere (registry write, to-do, saved view)
+    const refusedWrite = await viaToken(annaTok, 'POST', '/api/create_person', { display_name: 'Intruder' }, ai);
+    expect(refusedWrite.status).toBe(403);
+    expect(refusedWrite.body).toMatchObject({ code: 'not_your_branch' });
+    expect((await viaToken(annaTok, 'POST', '/api/todos', { subject: P, title: 'x', kind: 'missing' }, ai)).body).toMatchObject({ code: 'not_your_branch' });
+    expect((await viaToken(annaTok, 'POST', '/api/saved_views', { title: 'x' }, ai)).body).toMatchObject({ code: 'not_your_branch' });
+    expect((await viaToken(annaTok, 'POST', '/api/branches/discard', { name: ai, reasoning: 'x' })).body).toMatchObject({ code: 'not_your_branch' });
+    // someone who may approve (and has no workspace) may; the owner too
+    expect((await as('olive', 'POST', '/api/todos', { subject: P, title: 'Owner note', kind: 'missing' }, ai)).status).toBeLessThan(300);
+    // a workspace user's approve is no override (review I-3): not on others' branches
+    await enableWorkspace('anna');
+    expect((await as('anna', 'POST', '/api/todos', { subject: P, title: 'x', kind: 'missing' }, ai)).body).toMatchObject({ code: 'not_your_branch' });
+    expect((await as('anna', 'POST', '/api/branches/discard', { name: ai, reasoning: 'x' })).body).toMatchObject({ code: 'not_your_branch' });
+    const plainBranch = await as('eddie', 'POST', '/api/branches', { name: 'eddies-notes' });
+    expect(plainBranch.status, JSON.stringify(plainBranch.body)).toBe(201);
+    expect((await as('anna', 'POST', '/api/branches/update', { name: 'eddies-notes' })).body).toMatchObject({ code: 'not_your_branch' });
+    expect((await as('anna', 'POST', '/api/branches/review', { name: 'eddies-notes', summary: 'x' })).body).toMatchObject({ code: 'not_your_branch' });
+    // …while eddie (approve, no workspace) still may act on anna's plain branch
+    const annas = await as('anna', 'POST', '/api/branches', { name: 'annas-notes' });
+    expect(annas.status).toBe(201);
+    expect((await as('eddie', 'POST', '/api/branches/discard', { name: 'annas-notes', reasoning: 'done' })).status).toBe(200);
+  });
+
+  it('35.3: a token’s proposals, branch writes and ref changes are the token’s, also with the human-ui shim or no AI headers', async () => {
+    const t = tokenFor('eddie', 'helper', ['read', 'write']);
+    const shim = { 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const TOKEN_PROV = { kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user: 'eddie' };
+    const staged = await viaToken(t, 'POST', '/api/create_person', { display_name: 'Shim Brandt' }, undefined, shim);
+    expect(staged.body.status).toBe('staged');
+    expect(await stagedBy(staged.body.request_id as string)).toEqual(TOKEN_PROV);
+    // MCP: the shim in _provenance is the token too
+    const mcp = await mcpAs('eddie', ['read', 'write']);
+    const viaMcp = await mcp.call('create_person', { display_name: 'Mcp Shim Brandt', _provenance: { model: 'human-ui', version: '1', prompt_template_id: 'web' } });
+    expect(await stagedBy(viaMcp.body.request_id as string)).toEqual(TOKEN_PROV);
+    // a snapshot and a branch by a token without AI headers are recorded as an agent, not a person
+    const snap = await viaToken(t, 'POST', '/api/snapshots', { title: 'Before the letters', reasoning: 'x' }, undefined, {});
+    expect(snap.status, JSON.stringify(snap.body)).toBe(201);
+    expect(((await as('olive', 'GET', '/api/snapshots')).body.snapshots as Body[]).find((x) => x.title === 'Before the letters')).toMatchObject({ provenance_kind: 'agent' });
+    const br = await viaToken(t, 'POST', '/api/branches', { title: 'No headers' }, undefined, {});
+    expect(br.status, JSON.stringify(br.body)).toBe(201);
+    const open = await git(repo, ['log', '-1', '--format=%B', `refs/heads/${br.body.name as string}`]);
+    expect(open).toContain('model: personal-token');
+    expect(open).not.toContain('provenance: human');
+  });
+
 });
 
 describe('workspaces in local mode (Story 29.9)', () => {

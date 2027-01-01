@@ -101,6 +101,14 @@ Rules:
 - **Pending proposals** on a branch (from 29.4) are counted from git (staging files added since the merge base), so a closed branch needs no index; they stay decidable there, and `assertNoPendingProposals` (`409 branch_has_pending_proposals`) is ready for `merge_branch` (29.6).
 - **Web:** History shows a branch by its title (the name behind a copy button only, not as text: UI rule 3.7), "Claude's branch" for an agent's (from `opened_by`), the purpose as its lead paragraph, a "Review requested" note with the summary, and how many proposals still wait. Discard is offered with approve, or with write on your own branch.
 
+**As built (35.3, one branch-write policy):**
+
+- **One function decides** (`decideBranchWrite`, `server/src/auth/branch-write-policy.ts`): the app.ts route wrapper asks it once for every route that changes something on the request's ref (registry writes, to-dos, saved views, smart groups, record deletes, approvals, payload edits, uploads, batches, export), the MCP dispatcher once for every such tool, and the branch routes and tools that name a branch (discard, review, update, merge, undo) through `branchActionRefusal`. The write routes read its answer (`request.writeDecision`) to apply a `direct_execute` call at once or stage it. Its table lists every route and tool that isn't a read (`ref`, `named` or `app`); the server refuses to start with one missing, and `mcpToolGate` refuses unknown tool names (`not allowed: unknown tool`).
+- **`ai/` ownership by id, for every route:** a write, approval or delete on an `ai/…` branch needs its opener (`opened_by_id`; `opened_by` only for an open commit without it; the `ai/<principal>/` prefix only without an open commit) or `approve` without a workspace; before 35.3 the direct routes skipped the check and the registry writes compared the token's *name* prefix, so two tokens called "Claude" shared branches.
+- **A workspace user's `approve` is no override:** discard, update and review of someone else's branch, and writes on someone else's `ai/` branch, answer `403 not_your_branch` for them (they still write plain and `hypo/` branches, 29.9 D3).
+- **Main for a workspace user, HTTP as MCP:** calls with a staged form are staged over HTTP too (they were `403 workspace_only`); uploads, batches and export stay open; a session's `direct_execute` stays `403 workspace_only`; a token's `direct_execute` is staged.
+- **Attribution:** a token's proposals, branch writes and ref changes (snapshots, open, merge, update, undo) with no AI envelope or the `human-ui` shim record its `personal-token` provenance (IA spec §6.7).
+
 ## 5. Index, live events and caches
 
 - Each context's `index.db` uses the same `schema.sql`. `batches` rows are per context.

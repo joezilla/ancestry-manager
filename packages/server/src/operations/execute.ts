@@ -32,7 +32,7 @@ import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } fr
 import { batchBranchOf, flushBatch } from './flush-batch.js';
 import { actingBranchName, actingBranchOf } from '../branch/acting-branch.js';
 import { applyOnBranch } from './apply-on-branch.js';
-import { branchWriteRefusal } from '../routes/branches.js';
+import { tokenWriteProvenance } from '../auth/direct-write-policy.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
@@ -98,18 +98,18 @@ export async function stageOperation(
 
   // Story 27.3: in auth mode the proposal records the account it came from.
   const proposer = actingUsername();
-  const agentProvenance = { ...envelopeToAgentProvenance(provenance), ...(proposer ? { user: proposer } : {}) };
+  // Story 35.3 — a token's proposal or branch write is the token's: its `human-ui` shim (or
+  // no envelope) records the token's own provenance, never "you" (direct-write-policy.ts).
+  const acting = actingPrincipal();
+  const agentProvenance =
+    acting?.kind === 'token' ? tokenWriteProvenance(provenance, acting) : { ...envelopeToAgentProvenance(provenance), ...(proposer ? { user: proposer } : {}) };
   const batchId = options.batchId ?? defaultBatchId(ctx);
   // Story 29.5 (git-refs-spec §4) — on a branch nothing is staged: the write
   // applies at once with its provenance, and the branch is reviewed as a whole.
   const branch = actingBranchOf(ctx);
 
-  // Review 29.5 (ADR-P6 §2: `ai/<principal>/` is that agent's working branch) —
-  // writes on another principal's ai/ branch need `approve`.
-  if (branch !== undefined) {
-    const refused = branchWriteRefusal(branch.name, requestId);
-    if (refused) return refused;
-  }
+  // Who may write on this ref (main, a branch, someone's ai/ or work/ branch) was decided
+  // by the branch-write policy before this call (app.ts wrapper, MCP dispatcher; Story 35.3).
 
   // Story 7.1 AC5: if `batchId` matches an existing row in the `batches`
   // table AND that row is closed, reject with 409. If the id is unknown

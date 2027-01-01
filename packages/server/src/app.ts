@@ -21,10 +21,8 @@ import { assertRouteListed, capabilityFor } from './auth/permissions.js';
 import { BranchError } from '@ancestry-manager/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
-import { countWorkspaceBranches, workspaceRefusal } from './branch/workspace.js';
-
-/** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
-export const READ_ONLY_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
+import { countWorkspaceBranches } from './branch/workspace.js';
+import { assertWritePolicyListed, decideRefWrite, isReadCapability, writePolicyForRoute } from './auth/branch-write-policy.js';
 
 /**
  * Story 29.4 — routes about the app or the repo as a whole, not one branch's
@@ -37,7 +35,7 @@ export function isMainOnlyRoute(url: string): boolean {
   return MAIN_ONLY.test(url);
 }
 import { runAs } from './auth/acting.js';
-import { rawEnvelopeFromHeaders, runAsTokenWrite, tokenDeleteRefusal } from './auth/direct-write-policy.js';
+import { rawEnvelopeFromHeaders, runAsTokenWrite } from './auth/direct-write-policy.js';
 import { tokenPrincipal } from './auth/tokens.js';
 import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
@@ -133,11 +131,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // both modes. In auth mode each handler also runs as its request's principal
   // (auth/acting.ts), so writes are authored by the acting user.
   app.decorateRequest('principal', auth ? null : { getter: () => LOCAL_PRINCIPAL, setter: () => undefined });
+  app.decorateRequest('writeDecision', null);
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
-    for (const m of methods) assertRouteListed(m, route.url);
+    for (const m of methods) {
+      assertRouteListed(m, route.url);
+      // Story 35.3 — every route that isn't a read has an entry in the branch-write policy's table.
+      assertWritePolicyListed(m, route.url, capabilityFor(m, route.url));
+    }
     const handler = route.handler;
     const cap = capabilityFor(methods[0]!, route.url);
+    const policy = writePolicyForRoute(methods[0]!, route.url);
+    const allowDirect = route.config?.allowDirect === true;
+    if (allowDirect && !(policy?.scope === 'ref' && policy.main === 'stage')) {
+      throw new Error(`route ${methods[0]} ${route.url} allows direct_execute but has no staged form in HTTP_WRITE_POLICY`);
+    }
     // Story 29.4 — every handler runs on the request's branch (X-Rootline-Branch,
     // else ?branch=, else main), holding that branch open while it runs; in auth
     // mode also as its principal (27.3). Routes about the app or the repo as a
@@ -158,8 +166,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (isMainOnlyRoute(route.url) || !route.url.startsWith('/api/')) {
       route.handler = function (this: unknown, request, reply) {
         const p = auth ? request.principal : null;
-        const refusedDelete = tokenDeleteRefusal(p, request.method, route.url, cap, request.requestId);
-        if (refusedDelete) return sendProblem(reply, refusedDelete);
         const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
         return runInMain(run);
       };
@@ -175,15 +181,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       try {
         const bc = lease?.ctx;
-        if (bc?.readOnly && !READ_ONLY_CAPS.has(cap ?? 'write')) {
-          return branchProblem(request, reply, new BranchError(`${bc.name} can be read, not changed`, 409, 'read_only_ref'), 'Read-only');
-        }
         const p = auth ? request.principal : null;
-        // Story 29.9 — another person's workspace is theirs and the owner's; a workspace user doesn't change main.
-        const refused = workspaceRefusal(p ?? undefined, bc && !bc.isMain ? bc.name : null, cap ?? 'write', request.requestId, { transport: 'http' });
-        if (refused) return sendProblem(reply, refused);
-        const refusedDelete = tokenDeleteRefusal(p, request.method, route.url, cap, request.requestId);
-        if (refusedDelete) return sendProblem(reply, refusedDelete);
+        // Story 35.3 — the one branch-write policy (auth/branch-write-policy.ts) for every route that
+        // changes something on the request's ref: read-only refs, workspaces, ai/ ownership, main.
+        if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+          const body = request.body as Record<string, unknown> | null | undefined;
+          const decision = await decideRefWrite({
+            principal: p,
+            ref: bc,
+            entry: policy,
+            capability: cap,
+            wantsDirect: allowDirect && !!body && typeof body === 'object' && body.direct_execute === true,
+            mainRoot: ctx.main?.root ?? ctx.dataRepoRoot,
+            requestId: request.requestId,
+          });
+          if (decision.outcome === 'refuse') return sendProblem(reply, decision.problem);
+          request.writeDecision = decision;
+        }
         const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
         return await (bc ? runInBranch(bc, run) : run());
       } finally {

@@ -20,10 +20,10 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ServerContext } from '../context.js';
-import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL, type Principal, type SnapshotProvenance } from '@ancestry-manager/core';
 import { allowed, capabilityForTool } from '../auth/permissions.js';
-import { runAs } from '../auth/acting.js';
-import { runAsTokenWrite } from '../auth/direct-write-policy.js';
+import { actingPrincipal, runAs } from '../auth/acting.js';
+import { refProvenance, runAsTokenWrite } from '../auth/direct-write-policy.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
 import {
   validateProvenanceEnvelope,
@@ -75,7 +75,7 @@ import { executeDiscardBranch, executeOpenBranch, executeRequestReview, listBran
 import { executeListMerges, executeMergeBranch, executeUndoMerge, executeUpdateBranch } from '../routes/branch-merge.js';
 import { RequestIdReusedError } from '@ancestry-manager/core';
 import { requestIdReusedProblem } from '../plugins/error-handler.js';
-import { workspaceRefusal } from '../branch/workspace.js';
+import { assertToolWritePolicyListed, decideRefWrite, isReadCapability, writePolicyForTool } from '../auth/branch-write-policy.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
@@ -579,6 +579,8 @@ export function registerAllTools(
     const schema = t.inputSchema as { properties?: Record<string, unknown> };
     tools[i] = { ...t, inputSchema: { ...schema, properties: { ...(schema.properties ?? {}), branch: BRANCH_ARG_SCHEMA } } as typeof t.inputSchema };
   }
+  // Story 35.3 — every tool that isn't a read has an entry in the branch-write policy's table.
+  for (const t of tools) assertToolWritePolicyListed(t.name, capabilityForTool(t.name));
   // Story 25.1 — per-tool spans use only published names, so a client can't
   // grow the stats with arbitrary tool names.
   const knownToolNames = new Set(tools.map((t) => t.name));
@@ -661,17 +663,22 @@ export function registerAllTools(
       throw err;
     }
     const branchCtx = lease?.ctx;
-    if (branchCtx?.readOnly && !READ_CAPS.has(capabilityForTool(name) ?? 'write')) {
-      lease?.release();
-      return formatToolError({ ...problem({ type: ERROR_TYPES.conflict, title: 'Read-only', status: 409, detail: `read_only_ref: ${branchCtx.name} can be read, not changed`, requestId }), code: 'read_only_ref' } as never);
-    }
-    // Story 29.9 — workspaces: another person's is refused (not_your_branch); a workspace user's
-    // approvals and direct to-dos on main too (workspace_only). Main-only branch tools check the branch they name.
-    if (!MAIN_ONLY_TOOLS.has(name)) {
-      const refused = workspaceRefusal(principal, branchCtx && !branchCtx.isMain ? branchCtx.name : null, capabilityForTool(name) ?? 'write', requestId, { transport: 'mcp', tool: name });
-      if (refused) {
+    // Story 35.3 — the one branch-write policy (auth/branch-write-policy.ts) for every tool that
+    // changes something on the call's ref: read-only refs, workspaces, ai/ ownership, main.
+    // Branch tools that name their branch (main-only) ask it in their executors.
+    const cap = capabilityForTool(name);
+    const policy = writePolicyForTool(name);
+    if (policy?.scope === 'ref' && !isReadCapability(cap)) {
+      let decision;
+      try {
+        decision = await decideRefWrite({ principal, ref: branchCtx, entry: policy, capability: cap, mainRoot: ctx.main?.root ?? ctx.dataRepoRoot, requestId });
+      } catch (err) {
         lease?.release();
-        return formatToolError(refused as never);
+        throw err;
+      }
+      if (decision.outcome === 'refuse') {
+        lease?.release();
+        return formatToolError(decision.problem as never);
       }
     }
 
@@ -767,14 +774,15 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
 /** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
 export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot', 'list_branches', 'open_branch', 'request_branch_review', 'discard_branch', 'merge_branch', 'update_branch_from_main', 'undo_merge', 'list_merges']);
 
-/** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
-export const READ_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
 
 const BRANCH_ARG_SCHEMA = {
   type: 'string',
   maxLength: 200,
   description: 'Branch to work on (default main). See list_branches.',
 } as const;
+
+/** Story 35.3 — a branch or snapshot tool's provenance; a token's `human-ui` shim is the token's own. */
+const agentRef = (envelope: ProvenanceEnvelope): SnapshotProvenance => refProvenance(actingPrincipal(), { kind: 'agent', ...envelope });
 
 async function dispatchTool(
   ctx: ServerContext,
@@ -804,11 +812,11 @@ async function dispatchTool(
     case 'list_snapshots':
       return executeListSnapshots(ctx);
     case 'create_snapshot':
-      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeCreateSnapshot(ctx, requestId, rest, agentRef(envelope)));
     // Story 29.5 — an agent's branch. Applied at once (refs), so the retry
     // ledger keeps each result like create_snapshot's.
     case 'open_branch':
-      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeOpenBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }, { agent: true }));
+      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeOpenBranch(ctx, requestId, rest, agentRef(envelope), { agent: true }));
     case 'request_branch_review':
       return withToolLedger(ctx, requestId, name, args, (rest) => executeRequestReview(ctx, requestId, rest));
     case 'discard_branch':
@@ -816,11 +824,11 @@ async function dispatchTool(
     // Story 29.6 — merge per record. The core keeps each result in the retry
     // ledger itself (a dry run uses none), so no withToolLedger here.
     case 'merge_branch':
-      return withProvenance(requestId, args, (rest, envelope) => executeMergeBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+      return withProvenance(requestId, args, (rest, envelope) => executeMergeBranch(ctx, requestId, rest, agentRef(envelope)));
     case 'update_branch_from_main':
-      return withProvenance(requestId, args, (rest, envelope) => executeUpdateBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+      return withProvenance(requestId, args, (rest, envelope) => executeUpdateBranch(ctx, requestId, rest, agentRef(envelope)));
     case 'undo_merge':
-      return withProvenance(requestId, args, (rest, envelope) => executeUndoMerge(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+      return withProvenance(requestId, args, (rest, envelope) => executeUndoMerge(ctx, requestId, rest, agentRef(envelope)));
     case 'list_merges':
       return executeListMerges(ctx, requestId, args);
     case 'list_batches': {
@@ -1068,13 +1076,13 @@ function isPrincipal(p: unknown): p is Principal {
 }
 
 /**
- * Null when `principal` may call `tool`, else the reason. A name that isn't in
- * the table isn't a tool (the completeness test keeps every registered tool in
- * it), so it is left to the dispatcher's "unknown MCP tool" error, as before.
+ * Null when `principal` may call `tool`, else the reason. Story 35.3 (review
+ * I-17) — deny by default: a name that isn't in the permission table is refused
+ * here (`not allowed: unknown tool`), never passed on.
  */
 export function mcpToolGate(principal: Principal | undefined, tool: string): string | null {
   if (!principal) return 'not allowed: invalid credentials';
   const cap = capabilityForTool(tool);
-  if (cap === undefined) return null; // unknown tool: the dispatcher refuses it
+  if (cap === undefined) return 'not allowed: unknown tool';
   return allowed(principal, cap) ? null : `not allowed: ${cap}`;
 }

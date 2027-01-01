@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@ancestry-manager/core';
 import { actingHumanProvenance, outsideRequest, runAs, runWithWriteProvenance } from './acting.js';
-import { mayWriteMainDirectly, runAsTokenWrite, tokenDeleteRefusal, tokenWriteProvenance } from './direct-write-policy.js';
+import { mayWriteMainDirectly, runAsTokenWrite, tokenWriteProvenance } from './direct-write-policy.js';
 
 /** Review 35.2 — the one place the token direct-write rule lives. Invented names only. */
 const who = { userId: 'U-1', username: 'eddie', role: 'editor' as const, commitEmail: 'eddie@example.test', displayName: 'Eddie Editor' };
@@ -47,17 +47,5 @@ describe('direct-write policy (Story 35.2 + review)', () => {
       expect(outsideRequest(() => actingHumanProvenance())).toEqual({ kind: 'human' });
     });
   });
-
-  it('deleting records needs approve for a token; saved views and smart groups, sessions and other methods are not refused', () => {
-    const w = token(['read', 'write']);
-    const refused = tokenDeleteRefusal(w, 'DELETE', '/api/albums/:id', 'write', 'r');
-    expect(refused).toMatchObject({ status: 403, detail: expect.stringMatching(/can't approve, so it can't delete records/) });
-    expect(tokenDeleteRefusal(w, 'DELETE', '/api/photos/:id', 'write', 'r')?.status).toBe(403);
-    expect(tokenDeleteRefusal(w, 'DELETE', '/api/collections/:id', 'write', 'r')?.status).toBe(403);
-    expect(tokenDeleteRefusal(w, 'DELETE', '/api/saved_views/:id', 'write', 'r')).toBeNull();
-    expect(tokenDeleteRefusal(w, 'DELETE', '/api/smart_groups/:id', 'write', 'r')).toBeNull();
-    expect(tokenDeleteRefusal(w, 'POST', '/api/todos', 'write', 'r')).toBeNull();
-    expect(tokenDeleteRefusal(token(['read', 'write', 'approve']), 'DELETE', '/api/albums/:id', 'write', 'r')).toBeNull();
-    expect(tokenDeleteRefusal(user, 'DELETE', '/api/albums/:id', 'write', 'r')).toBeNull();
-  });
+  // Record deletes by a write-only token: branch-write-policy.test.ts (Story 35.3).
 });

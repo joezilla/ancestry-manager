@@ -48,12 +48,11 @@ import {
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
-import { allowed } from '../auth/permissions.js';
+import { actingIdentity, actingPrincipal } from '../auth/acting.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
 import { withBranch } from '../branch/acting-branch.js';
 import { snapshotProvenanceFromHeaders } from './snapshots.js';
-import { isOwnerPrincipal, isOwnWorkspaceBranch, mayChangeWorkspaceBranch, notYourWorkspaceProblem } from '../branch/workspace.js';
+import { branchActionRefusal, isOwnerPrincipal, ownsBranch, principalKey, principalName } from '../auth/branch-write-policy.js';
 
 export interface BranchListEntry extends BranchInfo {
   open: boolean;
@@ -101,7 +100,7 @@ export async function listBranches(ctx: ServerContext, opts: { reviewRequested?:
       opened_by: meta?.opened_by ?? null,
       review: meta?.review ?? null,
       pending_proposals: meta?.pending_proposals ?? 0,
-      yours: meta !== null && ownsBranch(b.name, meta),
+      yours: meta !== null && ownsBranch(actingPrincipal(), b.name, meta),
     };
   };
   // Review 29.5 — a few at a time, not one after another.
@@ -144,22 +143,15 @@ export function branchProblem(request: FastifyRequest, reply: FastifyReply, err:
  * stdio and the shared /mcp token), as snapshots record it.
  */
 export function actingPrincipalName(): string {
-  const p = actingPrincipal();
-  if (p?.kind === 'token') return p.tokenName;
-  return actingUsername() ?? 'owner';
+  return principalName(actingPrincipal());
 }
 
 /**
  * Review 29.5 — who acts, as a stable key recorded in the open commit
- * (`opened_by_id`) and compared for ownership: `token:<id>`, `user:<id>`, or
- * `owner` (local mode, stdio and the shared /mcp token). Names can look alike
- * (two tokens called "Claude", a token named like a user); ids can't.
+ * (`opened_by_id`) and compared for ownership (auth/branch-write-policy.ts).
  */
 export function actingPrincipalKey(): string {
-  const p = actingPrincipal();
-  if (p?.kind === 'token') return `token:${p.tokenId}`;
-  if (p?.kind === 'user') return `user:${p.userId}`;
-  return 'owner';
+  return principalKey(actingPrincipal());
 }
 
 /**
@@ -171,55 +163,9 @@ export function actingIsAgent(provenance: SnapshotProvenance): boolean {
   return actingPrincipal()?.kind === 'token' || provenance.kind === 'agent';
 }
 
-/**
- * Review 29.5 — is a branch the caller's own? Decided by the open commit's
- * `opened_by_id` (a stable key); an open commit without one compares
- * `opened_by`; a branch with no open commit (made before 29.5) is yours when
- * it is under your `ai/<principal>/`.
- */
-export function ownsBranch(name: string, meta: BranchMeta): boolean {
-  // Story 29.9 — a workspace belongs to the account its name says (`work/<username>/…`).
-  if (workspaceUserOf(name) !== null) return isOwnWorkspaceBranch(name, actingPrincipal());
-  if (meta.opened_by_id) return meta.opened_by_id === actingPrincipalKey();
-  if (meta.opened_by) return meta.opened_by === actingPrincipalName();
-  return meta.open_commit === null && name.startsWith(agentBranchPrefix(actingPrincipalName()));
-}
-
-/**
- * Story 29.5 (ADR-P6 decision 7) — your own branch (`ownsBranch`). Anyone
- * else's needs `approve`, else `403 not_your_branch`.
- */
-export async function assertMayChangeBranch(ctx: ServerContext, name: string, what: string): Promise<void> {
-  const principal = actingPrincipal() ?? LOCAL_PRINCIPAL;
-  // Story 29.9 (spec §2, §6) — a workspace: that person or the owner; approve is not enough.
-  if (workspaceUserOf(name) !== null) {
-    if (mayChangeWorkspaceBranch(name, principal)) return;
-    throw new BranchError(`branch "${name}" is someone else’s workspace; only they and the owner can ${what} it`, 409, 'not_your_branch');
-  }
-  if (allowed(principal, 'approve')) return;
-  const meta = await readBranchMeta(mainRootOf(ctx), name);
-  if (ownsBranch(name, meta)) return;
-  throw new BranchError(`only whoever opened branch "${name}" (or someone who may approve) can ${what} it`, 409, 'not_your_branch');
-}
-
-/**
- * Review 29.5 (spec §4 "a branch the principal may write"; ADR-P6 §2: an
- * `ai/<principal>/…` branch is that agent's working branch) — a write on
- * another principal's `ai/` branch needs `approve`: `403 not_your_branch`.
- * Other branches stay writable with `write` (`work/` comes with 29.9).
- * Decided by the name (cheap, once per write), like the branch it opens.
- */
-export function branchWriteRefusal(name: string, requestId: string): ProblemDetails | null {
-  // Story 29.9 — someone else's workspace (also checked by the request wrappers).
-  if (!mayChangeWorkspaceBranch(name, actingPrincipal())) return notYourWorkspaceProblem(name, requestId);
-  if (kindOfName(name) !== 'ai') return null;
-  if (allowed(actingPrincipal() ?? LOCAL_PRINCIPAL, 'approve')) return null;
-  if (name.startsWith(agentBranchPrefix(actingPrincipalName()))) return null;
-  return branchProblemDetails(
-    new BranchError(`branch "${name}" is another agent’s working branch; open your own (open_branch), or ask someone who may approve`, 409, 'not_your_branch'),
-    requestId,
-    'Not written',
-  );
+/** Story 35.3 — may the acting principal `action` the branch `name`? The branch-write policy decides. */
+function refusalFor(ctx: ServerContext, name: string, action: 'discard' | 'review', requestId: string, title: string): Promise<ProblemDetails | null> {
+  return branchActionRefusal({ principal: actingPrincipal() ?? LOCAL_PRINCIPAL, mainRoot: mainRootOf(ctx), name, action, requestId, title });
 }
 
 /**
@@ -369,7 +315,8 @@ export async function executeRequestReview(ctx: ServerContext, requestId: string
   const name = args.name.trim();
   const summary = args.summary;
   try {
-    await assertMayChangeBranch(ctx, name, 'ask for review of');
+    const refused = await refusalFor(ctx, name, 'review', requestId, 'Review not requested');
+    if (refused) return refused;
     const identity = actingIdentity(ctx);
     return await withBranch(ctx.branches, name, async (bc) => {
       if (!bc || bc.isMain || bc.readOnly) throw new BranchError(`"${name}" is not a branch that can be reviewed`, 409, 'branch_conflict');
@@ -390,7 +337,10 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
   if (typeof args.name !== 'string' || !args.name.trim()) return validationProblem(requestId, 'branches: name must be a branch name');
   const name = args.name.trim();
   try {
-    if (name !== MAIN_BRANCH) await assertMayChangeBranch(ctx, name, 'discard');
+    if (name !== MAIN_BRANCH) {
+      const refused = await refusalFor(ctx, name, 'discard', requestId, 'Branch not changed');
+      if (refused) return refused;
+    }
     const identity = actingIdentity(ctx);
     const res = await discardBranch(mainRootOf(ctx), name, {
       reasoning: args.reasoning,

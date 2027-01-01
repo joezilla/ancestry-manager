@@ -126,10 +126,10 @@ describe('MCP gate', () => {
   it('local (stdio, 11.4 token) may call every tool, as before', () => {
     for (const t of toolNames) expect(mcpToolGate(principalFromAuthInfo(undefined), t), t).toBeNull();
   });
-  it('leaves unknown tools to the dispatcher; refuses missing capabilities and invalid principals', () => {
-    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toBeNull(); // dispatcher answers "unknown MCP tool"
-    expect(mcpToolGate({ kind: 'local' }, 'constructor')).toBeNull();
-    expect(mcpToolGate({ kind: 'local' }, '__proto__')).toBeNull();
+  it('refuses unknown tools (deny by default, Story 35.3), missing capabilities and invalid principals', () => {
+    expect(mcpToolGate({ kind: 'local' }, 'not_a_tool')).toBe('not allowed: unknown tool');
+    expect(mcpToolGate({ kind: 'local' }, 'constructor')).toBe('not allowed: unknown tool');
+    expect(mcpToolGate({ kind: 'local' }, '__proto__')).toBe('not allowed: unknown tool');
     expect(mcpToolGate(undefined, 'search')).toMatch(/invalid credentials/);
     expect(principalFromAuthInfo({ extra: { principal: { kind: 'user', username: 'u', role: 'admin' } } })).toBeUndefined();
     expect(principalFromAuthInfo({ extra: { principal: { kind: 'token', username: 'u', role: 'editor', scopes: 'read' } } })).toBeUndefined();

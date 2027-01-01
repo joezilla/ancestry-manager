@@ -18,6 +18,7 @@ import { isProblemDetails, validationProblem, type ProblemDetails } from '../pro
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
 import { envelopeFromHeaders, validateProvenanceEnvelope } from '../provenance/validate.js';
+import { refProvenance } from '../auth/direct-write-policy.js';
 import { branchProblem, branchProblemDetails } from './branches.js';
 
 const mainRoot = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
@@ -42,11 +43,12 @@ function snapshotFail(err: unknown, requestId: string): ProblemDetails {
 /**
  * Review 29.2 — provenance of an HTTP create, as other routes read it: the
  * `x-ai-*` headers name an agent (validated, 400 when incomplete); none, or
- * the web app's `x-ai-model: human-ui`, is the human.
+ * the web app's `x-ai-model: human-ui`, is the human — for a person: a token's
+ * call is the token's own provenance (Story 35.3, `refProvenance`).
  */
 export function snapshotProvenanceFromHeaders(headers: Record<string, string | string[] | undefined>, requestId: string): SnapshotProvenance | ProblemDetails {
   const model = headers['x-ai-model'];
-  if (model === undefined || model === '' || model === 'human-ui') return { kind: 'human' };
+  if (model === undefined || model === '' || model === 'human-ui') return refProvenance(actingPrincipal(), { kind: 'human' });
   const raw = envelopeFromHeaders(headers, requestId);
   if (isProblemDetails(raw)) return raw;
   const env = validateProvenanceEnvelope(raw, requestId);

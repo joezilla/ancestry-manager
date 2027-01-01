@@ -1,8 +1,8 @@
-import { principalUsername, type AgentProvenance, type Principal } from '@ancestry-manager/core';
+import { principalUsername, type AgentProvenance, type Principal, type SnapshotProvenance } from '@ancestry-manager/core';
 import { allowed } from './permissions.js';
 import { actingHumanProvenance, actingUsername, runWithWriteProvenance } from './acting.js';
 import { envelopeFromHeaders, envelopeToAgentProvenance, validateProvenanceEnvelope, type ProvenanceEnvelope } from '../provenance/validate.js';
-import { ERROR_TYPES, isProblemDetails, problem, type ProblemDetails } from '../problem-details.js';
+import { isProblemDetails } from '../problem-details.js';
 
 /**
  * Story 35.2 (owner's decision 2027-01-01, ADR-P4 "Direct writes by tokens",
@@ -71,6 +71,17 @@ export function directExecutionProvenance(principal: Principal | null | undefine
   return principal?.kind === 'token' ? tokenWriteProvenance(envelope) : envelopeToAgentProvenance(envelope);
 }
 
+/**
+ * Story 35.3 (deferred from 35.2) — the provenance a ref change records
+ * (snapshot, branch open, merge, update, undo): a token's call with no agent
+ * envelope or with the `human-ui` shim is the token's own, never a person.
+ */
+export function refProvenance(principal: Principal | null | undefined, provenance: SnapshotProvenance): SnapshotProvenance {
+  if (principal?.kind !== 'token') return provenance;
+  if (provenance.kind === 'agent' && provenance.model !== HUMAN_UI_MODEL) return provenance;
+  return { kind: 'agent', ...TOKEN_PROVENANCE };
+}
+
 /** A valid agent envelope, or null (absent or incomplete: the token's own provenance is used). */
 function envelopeOrNull(raw: unknown, requestId: string): ProvenanceEnvelope | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -98,22 +109,4 @@ export function rawEnvelopeFromHeaders(headers: Record<string, string | string[]
   return isProblemDetails(raw) ? null : raw;
 }
 
-/**
- * Review 35.2 (the owner's rule on routes with no staged form) — deleting
- * records is web-only by design (no MCP delete tools), so over HTTP a token
- * needs `approve` to delete. Saved views and smart groups are lists, not
- * records, and stay open to `write` like their create and update routes.
- */
-const TOKEN_DELETE_WITHOUT_APPROVE = new Set(['/api/saved_views/:id', '/api/smart_groups/:id']);
-
-export function tokenDeleteRefusal(principal: Principal | null | undefined, method: string, routeUrl: string, capability: string | undefined, requestId: string): ProblemDetails | null {
-  if (principal?.kind !== 'token' || method.toUpperCase() !== 'DELETE' || capability !== 'write') return null;
-  if (TOKEN_DELETE_WITHOUT_APPROVE.has(routeUrl) || mayWriteMainDirectly(principal)) return null;
-  return problem({
-    type: ERROR_TYPES.forbidden,
-    title: 'Forbidden',
-    status: 403,
-    detail: "This token can't approve, so it can't delete records. Delete in the app, or use a token that can approve.",
-    requestId,
-  });
-}
+/* Record deletes by a write-only token (35.2 review) are refused by the branch-write policy (Story 35.3). */

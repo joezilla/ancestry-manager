@@ -15,9 +15,8 @@ import {
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
-import { TOKEN_DIRECT_STAGED_DETAIL, directExecutionProvenance, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
-import { actingBranchOf } from '../branch/acting-branch.js';
-import { branchWriteRefusal } from './branches.js';
+import { directExecutionProvenance, directWriteProvenance } from '../auth/direct-write-policy.js';
+import { writeModeOf } from '../auth/branch-write-policy.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 
 export interface WriteRouteOptions {
@@ -32,6 +31,7 @@ export interface WriteRouteOptions {
    * Story 35.2 — a personal token may write directly only with `approve`
    * (recorded as the token, agent provenance + user); a write-only token's
    * `direct_execute` call is staged like its MCP write (`mayWriteMainDirectly`).
+   * Story 35.3 — the branch-write policy decides (app.ts wrapper, `request.writeDecision`).
    */
   allowDirect?: boolean;
 }
@@ -52,7 +52,7 @@ export function registerWriteRoute(
   opName: string,
   options: WriteRouteOptions = {},
 ): void {
-  app.post(`/api/${opName}`, async (request: FastifyRequest, reply: FastifyReply) => {
+  app.post(`/api/${opName}`, { config: { allowDirect: options.allowDirect === true } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const op = registry.get(opName);
     if (!op) {
       // Should never happen — registry built statically — but defend.
@@ -87,21 +87,12 @@ export function registerWriteRoute(
     // Strip server-extension fields before handing to the operation.
     const args = body ? omit(body, ['_batch_id', '_provenance', 'direct_execute']) : {};
 
-    // Review 29.5 — another principal's ai/ branch needs approve (spec §4), for direct writes too.
-    const onBranch = actingBranchOf(ctx);
-    if (onBranch) {
-      const refused = branchWriteRefusal(onBranch.name, request.requestId);
-      if (refused) {
-        sendProblem(reply, refused);
-        return;
-      }
-    }
-
+    // Story 35.3 — the branch-write policy (app.ts wrapper) decided whether a direct call
+    // applies at once or is staged (35.2: a token that can't change main directly).
     const wantsDirect = options.allowDirect === true && body?.direct_execute === true;
     const principal = request.principal ?? LOCAL_PRINCIPAL;
-    // Story 35.2 — a write-only token's direct write is staged for review (below).
-    const tokenStaged = wantsDirect && !mayWriteMainDirectly(principal);
-    if (wantsDirect && !tokenStaged) {
+    const mode = writeModeOf(request.writeDecision, wantsDirect);
+    if (mode.direct) {
       const parsed = op.parseArgs(args, request.requestId);
       if (isProblemDetails(parsed)) {
         sendProblem(reply, parsed);
@@ -186,7 +177,7 @@ export function registerWriteRoute(
         'idempotent_replay',
       );
     }
-    if (tokenStaged && result.status === 'staged') return { ...result, detail: TOKEN_DIRECT_STAGED_DETAIL };
+    if (mode.stagedDetail && result.status === 'staged') return { ...result, detail: mode.stagedDetail };
     return result;
   });
 }

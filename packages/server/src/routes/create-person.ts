@@ -16,7 +16,8 @@ import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { createPersonOperation, type CreatePersonPayload } from '../operations/create-person.js';
 import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
-import { TOKEN_DIRECT_STAGED_DETAIL, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
+import { directWriteProvenance } from '../auth/direct-write-policy.js';
+import { writeModeOf } from '../auth/branch-write-policy.js';
 
 /**
  * Story 12.4 Task 4 — POST /api/create_person with dual-mode dispatch.
@@ -41,7 +42,7 @@ export function registerCreatePersonRoute(
   ctx: ServerContext,
   registry: OperationRegistry,
 ): void {
-  app.post('/api/create_person', async (request: FastifyRequest, reply: FastifyReply) => {
+  app.post('/api/create_person', { config: { allowDirect: true } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const op = registry.get('create_person');
     if (!op) {
       throw new Error("server misconfigured: operation 'create_person' is not registered");
@@ -61,9 +62,9 @@ export function registerCreatePersonRoute(
     }
 
     const body = (request.body as Record<string, unknown> | undefined) ?? {};
-    // Story 35.2 — a write-only token's direct write is staged for review, like its MCP write.
-    const tokenStaged = body.direct_execute === true && !mayWriteMainDirectly(request.principal);
-    const directExecute = body.direct_execute === true && !tokenStaged;
+    // Story 35.3 — the branch-write policy (app.ts wrapper) decided: at once, or staged (35.2).
+    const mode = writeModeOf(request.writeDecision, body.direct_execute === true);
+    const directExecute = mode.direct;
 
     // Strip route-only and infrastructure fields before parseArgs.
     const { direct_execute: _ignored, _batch_id: _ignored2, _provenance: _ignored3, ...args } =
@@ -181,7 +182,7 @@ export function registerCreatePersonRoute(
         'idempotent_replay',
       );
     }
-    if (tokenStaged && result.status === 'staged') return { ...result, detail: TOKEN_DIRECT_STAGED_DETAIL };
+    if (mode.stagedDetail && result.status === 'staged') return { ...result, detail: mode.stagedDetail };
     return result;
   });
 }

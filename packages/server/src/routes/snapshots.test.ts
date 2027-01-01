@@ -3,11 +3,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { git, rebuildIndex } from '@ancestry-manager/core';
-import { buildApp, isMainOnlyRoute, READ_ONLY_CAPS } from '../app.js';
+import { buildApp, isMainOnlyRoute } from '../app.js';
+import { READ_CAPABILITIES } from '../auth/branch-write-policy.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { allowed, capabilityFor, capabilityForTool, HTTP_PERMISSIONS, MCP_PERMISSIONS } from '../auth/permissions.js';
-import { MAIN_ONLY_TOOLS, mcpToolGate, READ_CAPS } from '../mcp-tools/register.js';
+import { MAIN_ONLY_TOOLS, mcpToolGate } from '../mcp-tools/register.js';
 import type { Principal } from '@ancestry-manager/core';
 
 /** Story 29.2 — snapshots over HTTP and MCP; viewing one is read-only. Invented names only. */
@@ -140,7 +141,7 @@ describe('snapshots: routes and tools', () => {
     const tagCommit = (await git(root, ['rev-parse', 'snap/fest^{commit}'])).trim();
 
     // The read capabilities come from the checks themselves (review 29.2), not a copy.
-    const writeTools = Object.keys(MCP_PERMISSIONS).filter((t) => !READ_CAPS.has(capabilityForTool(t) ?? 'write'));
+    const writeTools = Object.keys(MCP_PERMISSIONS).filter((t) => !READ_CAPABILITIES.has(capabilityForTool(t) ?? 'write'));
     expect(writeTools.length).toBeGreaterThan(30);
     const listed = (await h.client.listTools()).tools.map((t) => t.name);
     const notRefused: string[] = [];
@@ -155,7 +156,7 @@ describe('snapshots: routes and tools', () => {
     const httpNotRefused: string[] = [];
     for (const [key, cap] of Object.entries(HTTP_PERMISSIONS)) {
       const [method, pattern] = key.split(' ') as [string, string];
-      if (READ_ONLY_CAPS.has(cap) || !pattern.startsWith('/api/') || isMainOnlyRoute(pattern)) continue;
+      if (READ_CAPABILITIES.has(cap) || !pattern.startsWith('/api/') || isMainOnlyRoute(pattern)) continue;
       const url = pattern.replace(/:[a-z_]+/gi, P1);
       const r = await app.inject({ method: method as 'POST', url, headers: { 'x-rootline-branch': 'snap%2Ffest', 'content-type': 'application/json' }, payload: '{}' });
       let code: unknown;
