@@ -52,7 +52,8 @@
   },
   "pnpm": {
     "overrides": {
-      "@types/node": "^24.0.0"
+      "@types/node": "^24.0.0",
+      "@fastify/static>glob": "^15.0.14"
     },
     "neverBuiltDependencies": [
       "better-sqlite3",

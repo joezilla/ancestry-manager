@@ -40,6 +40,8 @@ export interface ApplyOnBranchOptions {
   batchOpen: boolean;
   /** Review 29.5 — a web session's HTTP call: only then does `human-ui` stand for the person. */
   humanShim?: boolean;
+  /** Review 35.10 — the payload field the person is stamped on (default `proposed_by`; create_person: `created_by`). */
+  humanProvenanceField?: 'proposed_by' | 'created_by';
   /** Review 29.5 — the ledger already holds this request id (the transaction answers it). */
   replaying?: boolean;
   /** Review 35.4 — the caller's ledger principal (`ledgerPrincipalOf`): replays answer only them. */
@@ -59,7 +61,7 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
   let payload = o.payload;
   if (human && payload !== null && typeof payload === 'object' && !Array.isArray(payload)) {
     // As the web's direct writes do: the record's author is the person.
-    payload = { ...(payload as Record<string, unknown>), proposed_by: provenance };
+    payload = { ...(payload as Record<string, unknown>), [o.humanProvenanceField ?? 'proposed_by']: provenance };
   }
   const ids = appliedIds(payload);
   const about = o.target ?? createdIdOf(op.name, ids);

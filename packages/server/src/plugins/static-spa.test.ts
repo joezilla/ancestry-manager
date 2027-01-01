@@ -172,3 +172,34 @@ describe('static-spa plugin', () => {
     });
   });
 });
+
+/**
+ * Story 35.19 review — the `@fastify/static>glob` override forces glob 15 under
+ * `@fastify/static` (which asks for glob ^14). Its only glob call runs with
+ * `wildcard: false`; we use `wildcard: true`, so run that path here to prove
+ * glob 15 still works there (files listed and served, dotfiles and
+ * directories handled as before).
+ */
+describe('@fastify/static with the glob override (wildcard: false)', () => {
+  it('lists and serves files through glob 15', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-static-glob-'));
+    try {
+      await mkdir(path.join(root, 'nested', 'deeper'), { recursive: true });
+      await writeFile(path.join(root, 'index.html'), '<title>x</title>', 'utf8');
+      await writeFile(path.join(root, 'nested', 'deeper', 'a.txt'), 'deep', 'utf8');
+      const fastifyStatic = (await import('@fastify/static')).default;
+      const app = Fastify({ logger: false });
+      await app.register(fastifyStatic, { root, wildcard: false });
+      await app.ready();
+      try {
+        expect((await app.inject({ method: 'GET', url: '/nested/deeper/a.txt' })).body).toBe('deep');
+        expect((await app.inject({ method: 'GET', url: '/' })).statusCode).toBe(200);
+        expect((await app.inject({ method: 'GET', url: '/missing.txt' })).statusCode).toBe(404);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

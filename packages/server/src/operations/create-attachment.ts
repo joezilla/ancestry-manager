@@ -87,8 +87,8 @@ function canonicalizeMime(mime: string): string {
 
 /**
  * Story 14.4 review patch P11 — sanitize ffprobe error messages before
- * logging. fluent-ffmpeg's exit-error message is `ffprobe exited with
- * code N\n<stderr>` and ffprobe's stderr commonly includes the absolute
+ * logging. `extractAvMetadata`'s exit-error message is `ffprobe exited with
+ * code N: <stderr>` and ffprobe's stderr commonly includes the absolute
  * file path: `/Users/.../private-file.m4a: Invalid data found...`. The
  * privacy floor (spec) says NEVER log path/filename. This strips
  * - the dataRoot prefix (replaces with `<data_repo>`)
@@ -436,7 +436,11 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       } else {
         const ffprobeStart = performance.now();
         try {
-          avFm = await withProbeInput((input) => extractAvMetadata(input.kind === 'path' ? input.path : input.url, { timeoutMs: 30_000 }));
+          // Story 35.19: run the binary the startup probe found (never a PATH re-search).
+          const ffprobePath = ctx.ffprobeStatus.binary_path;
+          avFm = await withProbeInput((input) =>
+            extractAvMetadata(input.kind === 'path' ? input.path : input.url, { timeoutMs: 30_000, ffprobePath }),
+          );
           // Review patch P7 (M4) — cover-art width/height pollution. MP3s
           // with embedded cover art expose a video stream `streams[0]`
           // with real JPEG dimensions; the entity would get spurious

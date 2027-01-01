@@ -585,7 +585,7 @@ Validation layers (executed at the upload route in order):
 |---|---|---|
 | PDF preview (web) | `react-pdf` (wraps `pdfjs-dist`) | `react-pdf@^9.x` + matching `pdfjs-dist` |
 | PDF text extraction (server) | `unpdf` (modern; supersedes `pdf-parse`) | `unpdf@^2.x` |
-| Audio/video metadata (optional) | `fluent-ffmpeg` + system `ffprobe` | `fluent-ffmpeg@^2.x`; ffprobe is a host-system dep documented in setup |
+| Audio/video metadata (optional) | system `ffprobe`, run with `execFile` (JSON output) | no npm package (Story 35.19 dropped the deprecated `fluent-ffmpeg`); ffprobe is a host-system dep documented in setup |
 | Content-type sniffing | `file-type` | `file-type@^19.x` |
 | Annotation (v2 — out of v0.5 scope) | `react-pdf-highlighter-plus` (PDF only; image annotation stays on Annotorious) | Deferred to v2 epic; not pinned at v0.5 |
 
@@ -594,7 +594,7 @@ Apache Tika was evaluated and rejected — its Node bridges require JDK 17 on th
 **Three-phase rollout** (positioned within v0.5/v1.0 per PRD Project Scoping):
 
 - **Phase 1 — Foundation (v0.5):** Attachment entity schema; `attachments/<kind>/` subdirs; `file-type` magic-byte sniff on upload; `create_attachment` + `attach_to_entity` ops with `_batch_id` chaining (closes orphan risk from `deferred-work.md:5-12`); migration script for legacy `image_local_path` / `attachment_id` / `portrait_attachment_id` fields.
-- **Phase 2 — Preview + non-image kinds (v0.5):** `react-pdf` for PDF preview; HTML5 `<audio>`/`<video>` rendering; inline transcript text; `unpdf` server-side text extraction → `attachment_text` FTS5 virtual table; `fluent-ffmpeg` (optional, gated on `ffprobe`) for audio/video metadata.
+- **Phase 2 — Preview + non-image kinds (v0.5):** `react-pdf` for PDF preview; HTML5 `<audio>`/`<video>` rendering; inline transcript text; `unpdf` server-side text extraction → `attachment_text` FTS5 virtual table; the system `ffprobe` binary run with `execFile` (optional, gated on the startup probe; Story 35.19 dropped `fluent-ffmpeg`) for audio/video metadata.
 - **Phase 3 — GEDCOM + maintenance (v1.0):** OBJE round-trip; GEDZip support; `find_unreferenced_attachments` GC sweep; opportunistic dedup-detection (audit-only).
 
 **Backwards compatibility / migration:** Existing `image_local_path`, `external_image_url`, `attachment_id`, `portrait_attachment_id` fields stay (deprecated) until the migration finishes. Forward-only migration in `packages/core/src/migrations/<date>-attachments-as-entities.ts` per the existing migration pattern. Readers prefer the new `attachments[]` reference when present, fall back to legacy fields when absent. Bundles the Artifact ID prefix rename (`A-` → `AR-`) so the cutover is a single migration step. *(Story 35.5: artifacts created after that migration may carry `A-`; those stay valid and are never renamed, and a re-run of the migration leaves them alone.)*

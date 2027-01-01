@@ -59,13 +59,6 @@ export const UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES = Math.max(
   ...Object.values(KIND_RULES).map((r) => r.hard_max),
 );
 
-/**
- * @deprecated Story 13.3 replaced the global 50 MiB cap with per-kind
- * caps sourced from KIND_RULES. Kept as an alias of the plugin-level
- * ceiling for any test or doc reference that still imports it.
- */
-export const UPLOAD_ATTACHMENT_MAX_BYTES = UPLOAD_ATTACHMENT_PLUGIN_MAX_BYTES;
-
 export interface BuildAppOptions {
   ctx: ServerContext;
   registry: OperationRegistry;

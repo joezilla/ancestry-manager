@@ -78,7 +78,7 @@ The full `ffmpeg` package is the simplest source of `ffprobe`. Only `ffprobe` is
 
 **Restart required (install):** the probe runs exactly once at server boot. If you `brew install ffmpeg` mid-session, restart the server (or your dev shell) to pick it up.
 
-**Mid-session uninstall is graceful, not silent:** if you `brew uninstall ffmpeg` while the server is running, the probe's cached "available" result becomes stale. fluent-ffmpeg's internal binary-path cache then triggers `spawn ENOENT` on the next audio/video upload, which the create_attachment operation catches as a best-effort failure (warn log `{msg: 'ffprobe_failed', ...}`; entity gets no metadata fields; upload still succeeds). Restart the server to reflect the new "not available" state cleanly.
+**Mid-session uninstall is graceful, not silent:** if you `brew uninstall ffmpeg` while the server is running, the probe's cached "available" result becomes stale. The next audio/video upload runs the probed path and gets `spawn ENOENT`, which the create_attachment operation catches as a best-effort failure (warn log `{msg: 'ffprobe_failed', ...}`; entity gets no metadata fields; upload still succeeds). Restart the server to reflect the new "not available" state cleanly.
 
 **Re-extract for legacy entities:** Story 13.2's migration didn't populate these fields. Audio/video uploaded before installing `ffprobe` keep their bare metadata until they're re-uploaded.
 
