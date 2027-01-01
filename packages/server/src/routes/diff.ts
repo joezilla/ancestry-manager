@@ -13,7 +13,7 @@
  * the path: branch names contain slashes (as 29.4's discard takes it in its body).
  */
 import type { FastifyInstance } from 'fastify';
-import { BranchError, diffBranch, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@ancestry-manager/core';
+import { BranchError, diffBranch, diffDiscarded, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -92,16 +92,18 @@ export function parsePageArgs(
   return { ...(types ? { types } : {}), ...(cursor ? { cursor } : {}), ...(limit !== undefined ? { limit } : {}) };
 }
 
-export async function executeGetBranchChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<unknown> {
+export async function executeGetBranchChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>, opts: { discarded?: boolean } = {}): Promise<unknown> {
   const extra = Object.keys(args).find((k) => !['name', 'types', 'cursor', 'limit'].includes(k));
   if (extra) return validationProblem(requestId, `branch changes: unexpected property '${extra}' (allowed: name, types, cursor, limit)`);
   const name = str(args.name);
   if (!name) return validationProblem(requestId, 'branch changes: name must be a branch name');
-  const opts = parsePageArgs(requestId, args, 'branch changes');
-  if (isProblemDetails(opts)) return opts;
+  const pageArgs = parsePageArgs(requestId, args, 'branch changes');
+  if (isProblemDetails(pageArgs)) return pageArgs;
+  const discarded = opts.discarded === true;
   try {
     // Branches only (not main, tags or SHAs); a cursor is tied to its branch.
-    const page: DiffPage = await diffBranch(mainRoot(ctx), name, opts);
+    // Review 29.8 — over HTTP also a `discarded/…` tag (an abandoned hypothesis' page); MCP unchanged.
+    const page: DiffPage = discarded && name.startsWith('discarded/') ? await diffDiscarded(mainRoot(ctx), name, pageArgs) : await diffBranch(mainRoot(ctx), name, pageArgs);
     return { branch: name, ...page, names: namesOf(ctx, page.names, page.changes.map((c) => c.fields), [name]) };
   } catch (err) {
     return branchFail(err, requestId);
@@ -147,6 +149,6 @@ export function registerDiffRoutes(app: FastifyInstance, ctx: ServerContext): vo
   app.get('/api/branches/changes', async (request, reply) => {
     const q = { ...(request.query as Record<string, unknown>) };
     delete q.branch;
-    return send(reply, await executeGetBranchChanges(ctx, request.requestId, q));
+    return send(reply, await executeGetBranchChanges(ctx, request.requestId, q, { discarded: true }));
   });
 }

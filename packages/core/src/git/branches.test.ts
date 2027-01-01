@@ -99,6 +99,34 @@ describe('branches', () => {
     expect(await listDiscardedBranches(repo.root, { limit: 1 })).toHaveLength(1);
   });
 
+  it('review 29.8: the reasoning has no control characters; an earlier promote is recorded; hand-made tag text is not read as fields; one tag by name', async () => {
+    const identity = { name: 'T', email: 't@example.invalid' };
+    const forget = async () => undefined;
+    const h = await openBranch(repo.root, { title: 'Greta came from Lübeck', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity });
+    await expect(discardBranch(repo.root, h.name, { reasoning: 'bad\u0001reason', by: 'owner', identity, forget })).rejects.toMatchObject({ status: 400, code: 'invalid_reasoning' });
+    expect((await git(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${h.name}`])).trim()).toBe(h.commit);
+    // promoted with "keep open" (the merged tag at the tip then), then one more change, then abandoned
+    await git(repo.root, ['tag', '-a', `merged/${h.name}/2026-12-30T09-00-00-000Z`, '-m', 'branch(merge)', h.commit]);
+    const more = (await git(repo.root, [...['-c', 'user.name=T', '-c', 'user.email=t@example.invalid'], 'commit-tree', `${h.commit}^{tree}`, '-p', h.commit, '-m', 'work'])).trim();
+    await git(repo.root, ['update-ref', `refs/heads/${h.name}`, more]);
+    const r = await discardBranch(repo.root, h.name, { reasoning: 'No Lübeck record\tat all', by: 'owner', identity, now: () => new Date('2026-12-31T10:00:00Z'), forget });
+    expect(await git(repo.root, ['tag', '-l', '--format=%(contents)', r.discarded_tag])).toContain(`promoted_before: merged/${h.name}/2026-12-30T09-00-00-000Z`);
+    // a hand-made discarded tag: its text (column-0 "fields", a stray SOH) is not read as the app's fields
+    const msgFile = path.join(repo.root, '..', 'hand-made-msg');
+    await writeFile(msgFile, 'kept by hand\n\nbranch_kind: hypo\nbranch_title: Spoofed title\ndiscarded_by: owner\nstray \u0001 here\n');
+    await git(repo.root, ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'tag', '-a', 'discarded/by-hand/2026-06-01T00-00-00-000Z', '-F', msgFile, 'main']);
+    const all = await listDiscardedBranches(repo.root);
+    expect(all.map((x) => x.tag)).toEqual([r.discarded_tag, 'discarded/by-hand/2026-06-01T00-00-00-000Z']);
+    expect(all[0]).toMatchObject({ kind: 'hypo', title: 'Greta came from Lübeck', reasoning: 'No Lübeck record\tat all', discarded_by: 'owner', promoted_before: `merged/${h.name}/2026-12-30T09-00-00-000Z` });
+    expect(all[1]).toMatchObject({ branch: 'by-hand', kind: 'plain', title: null, discarded_by: null, reasoning: null, promoted_before: null });
+    // one tag by name (a deep link), and nothing for an unknown or non-discarded name
+    expect((await listDiscardedBranches(repo.root, { tag: r.discarded_tag })).map((x) => x.tag)).toEqual([r.discarded_tag]);
+    expect(await listDiscardedBranches(repo.root, { tag: 'discarded/nope/2026-01-01T00-00-00-000Z' })).toEqual([]);
+    expect(await listDiscardedBranches(repo.root, { tag: `merged/${h.name}/2026-12-30T09-00-00-000Z` })).toEqual([]);
+    // a prefix of a tag is not that tag
+    expect(await listDiscardedBranches(repo.root, { tag: `discarded/${h.name}` })).toEqual([]);
+  });
+
   it('refuses to discard main, an unknown branch, without reasoning, or with a dirty worktree (nothing changes)', async () => {
     const forget = async () => undefined;
     await expect(discardBranch(repo.root, 'main', { reasoning: 'x', by: 'o', forget })).rejects.toMatchObject({ status: 409 });

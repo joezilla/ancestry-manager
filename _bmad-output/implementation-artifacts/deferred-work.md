@@ -679,3 +679,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - The 29.3 diff keys set members with `JSON.stringify` (packages/core/src/git/diff.ts:335), so two equal objects written with a different key order count as different members in `diffFrontmatter` / `sameDoc` (the merge engine now uses an order-free key). Pre-existing in the diff; no schema set holds objects today.
 - The History change list falls back to the bare ID when a record has no name (packages/web/src/features/history/HistoryPage.tsx:612, UI rule 3.1); pre-existing since 29.3. The new merge rows use `unknownLabel` + `IdCopy`; the change list could do the same.
+
+## Deferred from: code review of 29-8-hypothesis-trees (2027-01-01)
+
+- The branch switcher names a branch by its name as text ("Branch hypo/…", menu rows `{b.name}`) where UI rule 3.7 wants the title and `IdCopy` (packages/web/src/shell/BranchSwitcher.tsx:101); pre-existing since 29.4, the 29.8 story listed it as an open point.

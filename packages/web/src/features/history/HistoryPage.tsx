@@ -69,6 +69,9 @@ export const HISTORY_PANEL_WIDTH = 280;
 
 type View = { kind: 'all' } | { kind: 'snapshot'; slug: string } | { kind: 'branch'; name: string } | { kind: 'abandoned'; tag: string };
 
+/** Review 29.8 — a discard's reasoning, as the server takes it. */
+const REASON_MAX = 2000;
+
 /** Story 29.8 — how many abandoned hypotheses the panel lists. */
 const ABANDONED_SHOWN = 20;
 
@@ -138,6 +141,16 @@ export function HistoryPage() {
       : abandonedParam
         ? { kind: 'abandoned', tag: abandonedParam }
         : { kind: 'all' };
+  const listedAbandoned = view.kind === 'abandoned' ? abandoned.find((x) => x.tag === view.tag) : undefined;
+  // Review 29.8 — a deep link to a tag older than the list: read that one tag.
+  const abandonedTagQ = useQuery({
+    queryKey: [...discardedKey('hypo'), 'tag', abandonedParam ?? ''],
+    queryFn: ({ signal }) => getDiscardedBranches({ tag: abandonedParam ?? '' }, { signal }),
+    enabled: view.kind === 'abandoned' && abandonedQ.isSuccess && !listedAbandoned,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const [allAbandoned, setAllAbandoned] = useState(false);
 
   const [panelHidden, setPanelHidden] = useState(() => {
     try {
@@ -210,7 +223,7 @@ export function HistoryPage() {
           testId={`history-branch-${b.name}`}
         />
       ))}
-      {abandoned.slice(0, ABANDONED_SHOWN).map((d) => (
+      {(allAbandoned ? abandoned : abandoned.slice(0, ABANDONED_SHOWN)).map((d) => (
         <PanelRow
           key={d.tag}
           to={`/history?abandoned=${encodeURIComponent(d.tag)}`}
@@ -222,7 +235,24 @@ export function HistoryPage() {
           testId={`history-abandoned-${d.tag}`}
         />
       ))}
-      {hypotheses.length === 0 && abandoned.length === 0 && <Empty>No hypotheses yet.</Empty>}
+      {!allAbandoned && abandoned.length > ABANDONED_SHOWN && (
+        <Button onClick={() => setAllAbandoned(true)} sx={{ alignSelf: 'flex-start', minHeight: 40, ml: 0.5 }} data-testid="history-abandoned-all">
+          Show all {abandoned.length} abandoned
+        </Button>
+      )}
+      {/* Review 29.8 — no false "No hypotheses yet" while the abandoned list loads or after it failed. */}
+      {abandonedQ.isLoading && <Skeleton variant="rectangular" height={44} sx={{ mx: 1.25, borderRadius: 'var(--radius-md)' }} data-testid="history-abandoned-loading" />}
+      {abandonedQ.isError && (
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, px: 1.25 }} data-testid="history-abandoned-error">
+          <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+            Abandoned hypotheses could not be loaded.
+          </Typography>
+          <Button onClick={() => void abandonedQ.refetch()} sx={{ minHeight: 40 }}>
+            Try again
+          </Button>
+        </Box>
+      )}
+      {hypotheses.length === 0 && abandonedQ.isSuccess && abandoned.length === 0 && !branchesQ.isLoading && <Empty>No hypotheses yet.</Empty>}
       <GroupHead title="Snapshots" addLabel={canWrite ? 'New snapshot' : null} onAdd={() => setMaking('snapshot')} testId="history-new-snapshot" />
       {(snapshots ?? []).map((s) => (
         <PanelRow
@@ -316,9 +346,18 @@ export function HistoryPage() {
       />
     );
   } else if (view.kind === 'abandoned') {
-    const d = abandoned.find((x) => x.tag === view.tag);
+    const d = listedAbandoned ?? abandonedTagQ.data?.data?.discarded.find((x) => x.tag === view.tag && x.kind === 'hypo');
+    const failed = abandonedQ.isError ? abandonedQ.error : abandonedTagQ.isError ? abandonedTagQ.error : null;
     content = !d ? (
-      abandonedQ.isLoading || abandonedQ.isFetching ? <Skeleton variant="rectangular" height={240} sx={{ m: 2.5 }} /> : abandonedQ.isError ? <Box sx={{ p: 2.5 }}><ProblemDetailsDisplay error={abandonedQ.error} /></Box> : <NotFound what="Hypothesis" onBack={() => open({})} />
+      abandonedQ.isLoading || abandonedQ.isFetching || abandonedTagQ.isFetching ? (
+        <Skeleton variant="rectangular" height={240} sx={{ m: 2.5 }} />
+      ) : failed ? (
+        <Box sx={{ p: 2.5 }}>
+          <ProblemDetailsDisplay error={failed} />
+        </Box>
+      ) : (
+        <NotFound what="Hypothesis" onBack={() => open({})} />
+      )
     ) : (
       <AbandonedDetail key={d.tag} d={d} me={me} onBack={() => open({})} />
     );
@@ -393,7 +432,10 @@ export function HistoryPage() {
           onClose={() => setMaking(null)}
           onSubmit={async (title, purpose) => {
             const res = await openHypothesis(title, purpose || undefined);
-            await qc.invalidateQueries({ queryKey: branchesKey });
+            // Review 29.8 — main's cache too: the History screen and the switcher read main's refs.
+            await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
+            // Review 29.8 — the same hypothesis again: say so (its first purpose was kept).
+            if (res.data.status === 'exists') useToastStore.getState().push(`“${res.data.title}” is already open; its first purpose was kept`);
             // View the hypothesis on its page: edits go there, Compare a person is at hand.
             goTo(res.data.name, `/history?branch_name=${encodeURIComponent(res.data.name)}`);
           }}
@@ -927,6 +969,11 @@ function BranchDetail({
       {hypo && (
         <ComparePerson
           testId="hypothesis-compare"
+          intro={
+            viewing
+              ? 'See one person on main and on this hypothesis, side by side. People it added or removed are under What this hypothesis changed.'
+              : 'See one person on main and on this hypothesis, side by side. The search finds people in what you are viewing; people the hypothesis added are under What this hypothesis changed.'
+          }
           person={person}
           onPick={setPerson}
           dialog={
@@ -973,7 +1020,9 @@ function BranchDetail({
               value={reasoning}
               onChange={(e) => setReasoning(e.target.value)}
               sx={{ mt: 2 }}
-              slotProps={{ htmlInput: { 'data-testid': 'branch-discard-reason' } }}
+              // Review 29.8 — the server's limit, with a counter.
+              helperText={`${reasoning.length} / ${REASON_MAX}`}
+              slotProps={{ htmlInput: { maxLength: REASON_MAX, 'data-testid': 'branch-discard-reason' } }}
             />
           </Box>
         </ConfirmDeleteDialog>
@@ -1002,14 +1051,14 @@ function BranchDetail({
  * (searched in the viewed branch's index); the compare dialog opens at once
  * and the picker clears when it closes.
  */
-function ComparePerson({ person, onPick, dialog, testId }: { person: string | null; onPick: (id: string | null) => void; dialog: ReactNode; testId: string }) {
+function ComparePerson({ person, onPick, dialog, testId, intro }: { person: string | null; onPick: (id: string | null) => void; dialog: ReactNode; testId: string; intro: string }) {
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: 520 }} data-testid={testId}>
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
+      <Typography component="h2" sx={{ fontSize: 'var(--text-body-sm)', fontWeight: 600, color: 'var(--fg-2)' }}>
         Compare a person
       </Typography>
-      <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-        See one person on main and on this hypothesis, side by side.
+      <Typography variant="body2" sx={{ color: 'var(--fg-3)' }} data-testid={`${testId}-intro`}>
+        {intro}
       </Typography>
       {/* A new picker after each comparison: it starts empty again. */}
       {!person && <PersonPicker value={null} onChange={(id) => id && onPick(id)} label="Person" placeholder="Search by name or year…" />}
@@ -1025,8 +1074,14 @@ function ComparePerson({ person, onPick, dialog, testId }: { person: string | nu
  */
 function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | null; onBack: () => void }) {
   const [person, setPerson] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<string | null>(null);
   const title = d.title || UNTITLED_HYPOTHESIS;
   const by = d.discarded_by ? (d.discarded_by === me || (me === null && d.discarded_by === 'owner') ? 'by you' : `by ${d.discarded_by}`) : null;
+  // Review 29.8 — main keeps moving after the abandon: its side is "main now".
+  const columns = { before: 'Main now', after: 'Hypothesis' };
+  const compare = (id: string, onClose: () => void) => (
+    <CompareDialog id={id} from={MAIN_BRANCH} to={d.tag} fromLabel="main now" toLabel={title} columns={columns} unchangedText="The same on main now and in this hypothesis." onClose={onClose} />
+  );
   return (
     <Box component="article" sx={{ px: { xs: 2, sm: 3 }, pt: 1.5, pb: 6, display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 860 }} data-testid="abandoned-detail">
       <ReaderBar backLabel="All snapshots" onBack={onBack} />
@@ -1036,7 +1091,7 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
         </Typography>
         <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
           <Typography variant="body2" sx={{ color: 'var(--fg-3)', overflowWrap: 'anywhere' }} data-testid="abandoned-meta">
-            {dotted('Abandoned hypothesis', d.discarded_at ? snapshotDate(d.discarded_at) : null, by)}
+            {dotted('Abandoned', d.discarded_at ? snapshotDate(d.discarded_at) : null, by)}
           </Typography>
           <IdCopy id={d.tag} />
         </Box>
@@ -1044,19 +1099,27 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
       <Typography sx={{ maxWidth: 600, fontSize: 17, lineHeight: 1.65, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }} data-testid="abandoned-reasoning">
         {d.reasoning ?? 'No reason was recorded.'}
       </Typography>
-      <Typography variant="body2" sx={{ color: 'var(--fg-3)', maxWidth: 600 }}>
-        Its changes never reached main. Its last state is kept, so a person can still be compared with main.
+      <Typography variant="body2" sx={{ color: 'var(--fg-3)', maxWidth: 600 }} data-testid="abandoned-note">
+        {d.promoted_before
+          ? 'Part of it was promoted into main before it was abandoned; what came after never reached main. Its last state is kept, so a person can still be compared with main.'
+          : 'Its changes never reached main. Its last state is kept, so a person can still be compared with main.'}
       </Typography>
       <ComparePerson
         testId="abandoned-compare"
+        intro="See one person on main now and in this hypothesis, side by side. People only the hypothesis had are under What this hypothesis changed."
         person={person}
         onPick={setPerson}
-        dialog={
-          person && (
-            <CompareDialog id={person} from={MAIN_BRANCH} to={d.tag} fromLabel="main" toLabel={title} columns={{ before: 'Main', after: 'Hypothesis' }} unchangedText="The same on main and on this hypothesis." onClose={() => setPerson(null)} />
-          )
-        }
+        dialog={person && compare(person, () => setPerson(null))}
       />
+      {/* Review 29.8 — what it changed, from where it left main to its last state: the records only it had can be compared too. */}
+      <ChangeList
+        heading="What this hypothesis changed"
+        queryKey={['discarded-changes', d.tag]}
+        load={async (cursor, signal) => (await getBranchChanges(d.tag, { ...(cursor ? { cursor } : {}), limit: 50 }, { signal })).data}
+        empty="It changed no records."
+        onCompare={(c) => setComparing(c.id)}
+      />
+      {comparing && compare(comparing, () => setComparing(null))}
     </Box>
   );
 }

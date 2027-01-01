@@ -684,6 +684,25 @@ export async function diffBranch(mainRoot: string, branch: string, opts: DiffRef
   );
 }
 
+/**
+ * Review 29.8 — what a discarded branch changed (an abandoned hypothesis'
+ * page): from where its kept tip (`discarded/<branch>/<time>`) left main to
+ * that tip. Discarded tags only; a cursor is tied to the tag.
+ */
+export async function diffDiscarded(mainRoot: string, tag: string, opts: DiffRefsOptions = {}): Promise<DiffPage> {
+  if (!tag.startsWith('discarded/')) throw new BranchError('not a discarded tag', 400, 'invalid_ref');
+  const tip = (await resolveDiffRef(mainRoot, tag)).sha;
+  return diffCommits(
+    mainRoot,
+    async () => {
+      const main = await resolveDiffRef(mainRoot, MAIN_BRANCH);
+      return { from: await mergeBaseOf(mainRoot, main.sha, tip), to: tip };
+    },
+    opts,
+    `discarded:${tag}`,
+  );
+}
+
 // ─── One entity ────────────────────────────────────────────────────────────
 
 const TYPE_BY_PREFIX = new Map<string, EntityType>(

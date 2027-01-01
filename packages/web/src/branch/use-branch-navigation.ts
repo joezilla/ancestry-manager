@@ -13,13 +13,18 @@ export function useGoToBranch(): (branch: string, path?: string) => void {
   return useCallback(
     (branch: string, path?: string) => {
       // Story 29.8 — a path may carry its own query (`/history?abandoned=…`).
-      const at = path?.indexOf('?') ?? -1;
-      const pathname = path === undefined ? location.pathname : at >= 0 ? path.slice(0, at) : path;
-      const params = new URLSearchParams(path === undefined ? location.search : at >= 0 ? path.slice(at + 1) : '');
+      // Review 29.8 — and a `#hash`; an empty path means "this page", as none does.
+      const given = path || undefined;
+      const hashAt = given?.indexOf('#') ?? -1;
+      const hash = given === undefined ? '' : hashAt >= 0 ? given.slice(hashAt) : '';
+      const rest = given !== undefined && hashAt >= 0 ? given.slice(0, hashAt) : given;
+      const at = rest?.indexOf('?') ?? -1;
+      const pathname = rest === undefined ? location.pathname : (at >= 0 ? rest.slice(0, at) : rest) || location.pathname;
+      const params = new URLSearchParams(rest === undefined ? location.search : at >= 0 ? rest.slice(at + 1) : '');
       if (branch === MAIN_BRANCH) params.delete(BRANCH_PARAM);
       else params.set(BRANCH_PARAM, branch);
       const search = params.toString();
-      void navigate({ pathname, search: search ? `?${search}` : '' }, { keepBranch: false });
+      void navigate({ pathname, search: search ? `?${search}` : '', ...(hash && hash !== '#' ? { hash } : {}) }, { keepBranch: false });
     },
     [navigate, location.pathname, location.search],
   );

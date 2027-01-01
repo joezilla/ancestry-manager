@@ -340,8 +340,13 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
   // Story 29.8 (D4) — what was discarded and why: abandoned hypotheses stay visible. HTTP only.
   app.get('/api/branches/discarded', async (request, reply) => {
     const q = (request.query ?? {}) as Record<string, unknown>;
-    const extra = Object.keys(q).find((k) => k !== 'kind' && k !== 'limit' && k !== 'branch');
-    if (extra) return sendProblem(reply, validationProblem(request.requestId, `branches: unexpected parameter '${extra.slice(0, 40)}' (allowed: kind, limit)`));
+    const extra = Object.keys(q).find((k) => k !== 'kind' && k !== 'limit' && k !== 'tag');
+    if (extra) return sendProblem(reply, validationProblem(request.requestId, `branches: unexpected parameter '${extra.slice(0, 40)}' (allowed: kind, limit, tag)`));
+    // Review 29.8 — `tag` reads one discarded tag (a deep link older than the newest 200); unknown → an empty list.
+    const tag = q.tag;
+    if (tag !== undefined && (typeof tag !== 'string' || !tag.startsWith('discarded/') || tag.length > 400)) {
+      return sendProblem(reply, validationProblem(request.requestId, 'branches: tag must be a discarded/… tag'));
+    }
     const kind = q.kind;
     if (kind !== undefined && kind !== 'ai' && kind !== 'hypo' && kind !== 'work' && kind !== 'plain') {
       return sendProblem(reply, validationProblem(request.requestId, 'branches: kind must be ai, hypo, work or plain'));
@@ -351,7 +356,7 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
       limit = typeof q.limit === 'string' && /^\d{1,3}$/.test(q.limit) ? Number(q.limit) : Number.NaN;
       if (!(limit >= 1 && limit <= 200)) return sendProblem(reply, validationProblem(request.requestId, 'branches: limit must be 1–200'));
     }
-    const discarded = await listDiscardedBranches(mainRootOf(ctx), { ...(kind ? { kind } : {}), limit });
+    const discarded = await listDiscardedBranches(mainRootOf(ctx), { ...(kind ? { kind } : {}), ...(typeof tag === 'string' ? { tag } : {}), limit });
     return { discarded };
   });
 

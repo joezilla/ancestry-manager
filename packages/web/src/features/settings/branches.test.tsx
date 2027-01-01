@@ -143,11 +143,26 @@ describe('branch banner', () => {
     renderAt(<BranchBanner />);
     expect(screen.queryByTestId('branch-banner')).toBeNull();
   });
-  it('says which branch is viewed and goes back to main', () => {
+  it('says which branch is viewed and goes back to main', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list()));
     renderAt(<BranchBanner />, '/sources/S-1?branch=dev');
-    expect(screen.getByTestId('branch-banner')).toHaveTextContent('Viewing branch dev. Changes here stay on this branch.');
+    // Review 29.8 — an untitled branch says so; its name is behind the copy button, never the text.
+    await waitFor(() => expect(screen.getByTestId('branch-banner')).toHaveTextContent('Viewing branch Untitled branch. Changes here stay on this branch.'));
+    expect(screen.getByTestId('branch-banner')).not.toHaveTextContent(/\bdev\b/);
+    expect(screen.getByRole('button', { name: 'Copy ID dev' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to main' }));
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/sources\/S-1$/);
+  });
+  it('review 29.8: while the list loads it names no title; a branch gone from the list says so, without Compare', async () => {
+    let resolve: (v: unknown) => void = () => {};
+    mock(api.getBranches).mockReturnValue(new Promise((r) => (resolve = r)) as never);
+    renderAt(<BranchBanner />, '/people/P-01AAAAAAAAAAAAAAAAAAAAAA01?branch=hypo/anna-s-father');
+    expect(screen.getByTestId('branch-banner')).toHaveTextContent('Viewing a hypothesis. Changes here stay on it.');
+    expect(screen.getByTestId('branch-banner')).not.toHaveTextContent('hypo/anna-s-father');
+    resolve(ok(list()));
+    await waitFor(() => expect(screen.getByTestId('branch-banner')).toHaveTextContent('This hypothesis no longer exists. It was promoted or abandoned.'));
+    expect(screen.queryByTestId('banner-compare')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to main' })).toBeInTheDocument();
   });
 });
 

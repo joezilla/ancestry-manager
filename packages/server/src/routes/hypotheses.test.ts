@@ -125,6 +125,29 @@ describe('hypotheses (Story 29.8)', () => {
     const diff = await http('GET', `/api/diff?id=${id}&from=main&to=${encodeURIComponent(tag)}`);
     expect(diff.status, JSON.stringify(diff.body)).toBe(200);
     expect(diff.body.change).toMatchObject({ change: 'modified' });
+
+    // Review 29.8 — one tag by name (a deep link); a name that is not a discarded tag is refused
+    const one = await http('GET', `/api/branches/discarded?tag=${encodeURIComponent(tag)}`);
+    expect(one.body.discarded).toEqual([expect.objectContaining({ tag, title: 'Hartmut died in Hamburg', promoted_before: null })]);
+    expect((await http('GET', `/api/branches/discarded?tag=${encodeURIComponent(`${tag}x`)}`)).body.discarded).toEqual([]);
+    expect((await http('GET', '/api/branches/discarded?tag=snap%2Fx')).status).toBe(400);
+    expect((await http('GET', '/api/branches/discarded?branch=x')).status).toBe(400);
+    // Review 29.8 — what the abandoned hypothesis changed, over HTTP (its page's list); MCP's get_branch_changes stays branches only
+    const changes = await http('GET', `/api/branches/changes?name=${encodeURIComponent(tag)}`);
+    expect(changes.status, JSON.stringify(changes.body)).toBe(200);
+    expect((changes.body.changes as Body[]).map((c) => c.id)).toEqual([id]);
+    const viaMcp = await h.call('get_branch_changes', { name: tag });
+    expect(viaMcp.body).toMatchObject({ code: 'invalid_ref' });
+  });
+
+  it('review 29.8: a reasoning with control characters is refused; plain names under Hypo/ in any case and the bare hypo are refused', async () => {
+    const name = await open('Greta came from Lübeck');
+    const bad = await http('POST', '/api/branches/discard', { name, reasoning: 'bad\u0007reason' });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ code: 'invalid_reasoning' });
+    expect((await listed()).some((b) => b.name === name)).toBe(true);
+    expect((await http('POST', '/api/branches', { name: 'Hypo/x' })).body).toMatchObject({ code: 'invalid_branch' });
+    expect((await http('POST', '/api/branches', { name: 'hypo' })).body).toMatchObject({ code: 'invalid_branch' });
   });
 
   it('the route is read-only and listed; the MCP instructions explain hypotheses', () => {

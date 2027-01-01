@@ -4,10 +4,10 @@ import { useLocation } from 'react-router';
 import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
 import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
-import { Icon } from '../../ui';
+import { Icon, IdCopy } from '../../ui';
 import { CompareDialog } from '../history/CompareDialog';
 import { useBranches } from '../../shell/BranchSwitcher';
-import { isHypothesis } from '../../branch/branch-words';
+import { isHypothesis, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS } from '../../branch/branch-words';
 
 /**
  * Story 31.2, Story 29.4 — on every page while this tab views a branch other
@@ -18,6 +18,9 @@ import { isHypothesis } from '../../branch/branch-words';
  * Back to main); `compact` is the tree screen's thin strip above the chart.
  * Story 29.8: a branch is named by its title (a hypothesis says so), and a
  * record page offers "Compare with main" on every branch, not only snapshots.
+ * Review 29.8: the branch name is never the text (ui-rules §3.3): an untitled
+ * branch says so, the name sits behind IdCopy; a branch missing from the
+ * loaded list (merged or discarded elsewhere) says so, without Compare.
  */
 export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branch = useViewedBranch();
@@ -35,8 +38,10 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const date = snap ? snapshotDate(snap.created_at) : '';
   const info = !onSnapshot ? branches?.branches.find((b) => b.name === branch) : undefined;
   const hypothesis = !onSnapshot && isHypothesis(info ?? { name: branch });
-  const branchTitle = info?.title || branch;
-  const recordId = !gone ? comparableIdOfPath(location.pathname) : null;
+  const branchGone = !onSnapshot && branches !== null && !info;
+  const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : UNTITLED_BRANCH);
+  const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
+  const nameCopy = <IdCopy id={branch} />;
   return (
     <>
       <Alert
@@ -73,13 +78,22 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Read only: snapshot <b>{title}</b>
             {date ? ` of ${date}` : ''}. Nothing here can be changed.
           </>
+        ) : branchGone ? (
+          <>
+            This {hypothesis ? 'hypothesis' : 'branch'} no longer exists. {hypothesis ? 'It was promoted or abandoned.' : 'It was merged or discarded.'} {nameCopy}
+          </>
+        ) : !info ? (
+          // The list is still loading (or failed): no title yet.
+          <>
+            Viewing {hypothesis ? 'a hypothesis' : 'a branch'}. Changes here stay on it. {nameCopy}
+          </>
         ) : hypothesis ? (
           <>
-            Viewing the hypothesis <b>{branchTitle}</b>. Changes here stay on it.
+            Viewing the hypothesis <b>{branchTitle}</b>. Changes here stay on it. {nameCopy}
           </>
         ) : (
           <>
-            Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch.
+            Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch. {nameCopy}
           </>
         )}
       </Alert>

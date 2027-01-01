@@ -64,7 +64,23 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     await openBranch(repo.root, { title: 'dev', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity });
     await expect(openBranch(repo.root, { title: 'dev', kind: 'plain', by: 'someone', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
     // D/F clash: ai/claude/smith exists, so ai/claude can't be a branch.
-    await expect(openBranch(repo.root, { title: 'x', name: 'ai', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
+    await expect(openBranch(repo.root, { title: 'x', name: 'ai/claude', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    await expect(openBranch(repo.root, { title: 'x', name: 'dev/sub', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
+    // Review 29.8 — the bare `ai` is reserved (git can't keep it beside ai/…).
+    await expect(openBranch(repo.root, { title: 'x', name: 'ai', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+  });
+
+  it('review 29.8: hypo/ and ai/ names are refused for plain branches in any letter case, and the bare names', async () => {
+    const identity = { name: 'T', email: 't@example.invalid' };
+    const human = { kind: 'human' } as const;
+    for (const name of ['Hypo/x', 'HYPO/x', 'hypo', 'Hypo', 'AI/x', 'Ai']) {
+      await expect(openBranch(repo.root, { title: 'x', name, kind: 'plain', by: 'owner', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    }
+    // a title that slugs to the bare name too
+    await expect(openBranch(repo.root, { title: 'Hypo', kind: 'plain', by: 'owner', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    // a hypothesis is still opened under hypo/, and a plain name that only starts with the letters is fine
+    expect((await openBranch(repo.root, { title: 'Hypo', kind: 'hypo', by: 'owner', provenance: human, identity })).name).toBe('hypo/hypo');
+    expect((await openBranch(repo.root, { title: 'x', name: 'hypothesen-notizen', kind: 'plain', by: 'owner', provenance: human, identity })).name).toBe('hypothesen-notizen');
   });
 
   it('opens from a snapshot', async () => {

@@ -30,6 +30,7 @@ vi.mock('../../api/search', async (orig) => ({
 
 import * as api from '../../api/branches';
 import * as diff from '../../api/diff';
+import { ApiError } from '../../api';
 import { HistoryPage } from './HistoryPage';
 import { BranchBanner } from '../settings/BranchBanner';
 import { useBranchStore } from '../../branch/branch-store';
@@ -195,7 +196,7 @@ describe('hypotheses on History (Story 29.8)', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(`/history?abandoned=${encodeURIComponent(TAG)}`);
     const page = await screen.findByTestId('abandoned-detail');
     expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('Hartmut died in Hamburg');
-    expect(within(page).getByTestId('abandoned-meta')).toHaveTextContent('Abandoned hypothesis · 1 Jan 2027 · by you');
+    expect(within(page).getByTestId('abandoned-meta')).toHaveTextContent('Abandoned · 1 Jan 2027 · by you');
     expect(within(page).getByTestId('abandoned-reasoning')).toHaveTextContent('The Hamburg burial is another Hartmut');
     await pickPerson(within(page).getByRole('combobox'));
     await waitFor(() => expect(diff.getEntityDiff).toHaveBeenCalledWith(P1, 'main', TAG, expect.anything()));
@@ -206,6 +207,89 @@ describe('hypotheses on History (Story 29.8)', () => {
   it('an unknown abandoned tag says so', async () => {
     renderAt('/history?abandoned=discarded%2Fhypo%2Fnope%2Fx');
     expect(await screen.findByText('Hypothesis not found')).toBeInTheDocument();
+  });
+});
+
+describe('review 29.8', () => {
+  const OLD = 'discarded/hypo/old-line/2026-01-01T09-00-00-000Z';
+  const old: DiscardedBranch = { tag: OLD, branch: 'hypo/old-line', title: 'Greta came from Lübeck', kind: 'hypo', reasoning: 'No Lübeck record', discarded_by: 'owner', discarded_at: '2026-01-01T09:00:00.000Z', tip: 'f'.repeat(40), promoted_before: null };
+
+  it('a deep link to an abandoned hypothesis older than the list reads that one tag', async () => {
+    mock(api.getDiscardedBranches).mockImplementation((async (q: { tag?: string }) => ok({ discarded: q.tag === OLD ? [old] : abandoned })) as never);
+    renderAt(`/history?abandoned=${encodeURIComponent(OLD)}`);
+    const page = await screen.findByTestId('abandoned-detail');
+    expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('Greta came from Lübeck');
+    expect(api.getDiscardedBranches).toHaveBeenCalledWith({ tag: OLD }, expect.anything());
+  });
+
+  it('the panel lists the newest 20 abandoned and offers the rest', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...old, tag: `discarded/hypo/line-${i}/2026-01-01T09-00-00-000Z`, title: `Line ${i}` }));
+    mock(api.getDiscardedBranches).mockResolvedValue(ok({ discarded: many }));
+    renderAt('/history');
+    const panel = await screen.findByTestId('history-panel');
+    await within(panel).findByText('Line 0');
+    expect(within(panel).queryByText('Line 24')).toBeNull();
+    fireEvent.click(within(panel).getByTestId('history-abandoned-all'));
+    expect(within(panel).getByText('Line 24')).toBeInTheDocument();
+    expect(within(panel).queryByTestId('history-abandoned-all')).toBeNull();
+  });
+
+  it('no false “No hypotheses yet” while the abandoned list loads or after it failed', async () => {
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [branches.branches[0]!] }));
+    let fail: (e: unknown) => void = () => {};
+    mock(api.getDiscardedBranches).mockReturnValue(new Promise((_, rej) => (fail = rej)) as never);
+    renderAt('/history');
+    const panel = await screen.findByTestId('history-panel');
+    await within(panel).findByText('No other branches.');
+    expect(within(panel).getByTestId('history-abandoned-loading')).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent('No hypotheses yet.');
+    fail(new Error('offline'));
+    expect(await within(panel).findByTestId('history-abandoned-error')).toHaveTextContent('Abandoned hypotheses could not be loaded.');
+    expect(panel).not.toHaveTextContent('No hypotheses yet.');
+  });
+
+  it('the abandoned page lists what it changed and compares those records with main now; an earlier promote is said', async () => {
+    mock(api.getDiscardedBranches).mockResolvedValue(ok({ discarded: [{ ...abandoned[0]!, promoted_before: 'merged/hypo/hamburg/2026-12-30T09-00-00-000Z' }] }));
+    mock(diff.getBranchChanges).mockResolvedValue(ok({ branch: TAG, from_sha: 'a', to_sha: 'b', summary: { total: 1, counts: {}, ids: [] }, changes: [{ id: P1, type: 'person', name: 'Greta Keller', change: 'added', fields: [] }], names: {}, next_cursor: null }) as never);
+    mock(diff.getEntityDiff).mockResolvedValue(personDiff);
+    renderAt(`/history?abandoned=${encodeURIComponent(TAG)}`);
+    const page = await screen.findByTestId('abandoned-detail');
+    expect(within(page).getByTestId('abandoned-note')).toHaveTextContent('Part of it was promoted into main before it was abandoned');
+    fireEvent.click(await within(page).findByText('Greta Keller'));
+    await waitFor(() => expect(diff.getEntityDiff).toHaveBeenCalledWith(P1, 'main', TAG, expect.anything()));
+    expect(diff.getBranchChanges).toHaveBeenCalledWith(TAG, { limit: 50 }, expect.anything());
+    expect(await screen.findByTestId('snapshot-compare')).toHaveTextContent('Main now');
+  });
+
+  it('the same hypothesis again says its first purpose was kept', async () => {
+    mock(api.openHypothesis).mockResolvedValue(ok({ name: HYPO, title: 'Hartmut was born in Bremen', purpose: 'The 1871 letter names Bremen', kind: 'hypo', opened_by: 'owner', commit: 'c', status: 'exists' }));
+    renderAt('/history');
+    fireEvent.click(await screen.findByTestId('history-new-hypothesis'));
+    const dialog = await screen.findByTestId('new-hypothesis-dialog');
+    fireEvent.change(within(dialog).getByTestId('hypothesis-title'), { target: { value: 'Hartmut was born in Bremen' } });
+    fireEvent.click(within(dialog).getByTestId('hypothesis-save'));
+    await waitFor(() => expect(useToastStore.getState().message).toBe('“Hartmut was born in Bremen” is already open; its first purpose was kept'));
+  });
+
+  it('the title preview names a generated name for a script the slug can’t spell; a refused title with letters is not asked for letters', async () => {
+    mock(api.openHypothesis).mockRejectedValue(new ApiError({ problem: { type: 'x', title: 'Branch not opened', status: 400, detail: 'invalid_title: control characters', code: 'invalid_title' } as never, request_id: 'x' }));
+    renderAt('/history');
+    fireEvent.click(await screen.findByTestId('history-new-hypothesis'));
+    const dialog = await screen.findByTestId('new-hypothesis-dialog');
+    fireEvent.change(within(dialog).getByTestId('hypothesis-title'), { target: { value: 'Анна — дочь Хартмута' } });
+    expect(dialog).toHaveTextContent('Name: hypo/branch-… (made from the title)');
+    fireEvent.click(within(dialog).getByTestId('hypothesis-save'));
+    expect(await within(dialog).findByText('Use one line of text, without tabs or special characters')).toBeInTheDocument();
+  });
+
+  it('the abandon reason has the server’s limit and a counter', async () => {
+    renderAt(`/history?branch_name=${encodeURIComponent(HYPO)}`);
+    fireEvent.click(await screen.findByTestId('hypothesis-abandon'));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByTestId('branch-discard-reason');
+    expect(field).toHaveAttribute('maxlength', '2000');
+    fireEvent.change(field, { target: { value: 'Too far' } });
+    expect(dialog).toHaveTextContent('7 / 2000');
   });
 });
 

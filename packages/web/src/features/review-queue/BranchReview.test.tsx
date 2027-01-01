@@ -483,3 +483,25 @@ describe('the branch review page (Story 29.7)', () => {
     expect(screen.queryByTestId('branch-merge')).toBeNull();
   });
 });
+
+describe('a hypothesis in the review queue (review 29.8)', () => {
+  it('is promoted in the words of History’s promote dialog', async () => {
+    const HYPO = 'hypo/bremen';
+    mock(api.getBranches).mockResolvedValue(ok(list(waiting({ name: HYPO, kind: 'hypo', title: 'Hartmut was born in Bremen', opened_by: 'owner', yours: true }))));
+    mock(api.planBranchMerge).mockResolvedValue(ok({ ...plan(), branch: HYPO, entries: [plan().entries[0]!], counts: { total: 1, with_conflicts: 0, added: 1, deleted: 0, modified: 0 } }));
+    mock(api.mergeBranch).mockResolvedValue(ok({ status: 'merged', branch: HYPO, merge_commit: 'd', merged_tag: 't', branch_deleted: true, approved: [P1], rejected: [], written: 1 }));
+    renderAt(`/review-queue/branch?name=${encodeURIComponent(HYPO)}`);
+    await screen.findByTestId(`branch-record-${P1}`);
+    await waitFor(() => expect(screen.getByTestId('branch-merge')).toHaveTextContent('Promote into main…'));
+    key('A', { shiftKey: true });
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    expect(dialog).toHaveTextContent('Promote “Hartmut was born in Bremen” into main');
+    expect(dialog).toHaveTextContent('Why does it hold? (required)');
+    expect(dialog).toHaveTextContent('Keep the hypothesis open');
+    expect(dialog).toHaveTextContent('The hypothesis is then closed; its last state is kept as a tag.');
+    expect(within(dialog).getByTestId('branch-merge-dialog-confirm')).toHaveTextContent('Promote');
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'The 1871 letter holds' } });
+    fireEvent.click(within(dialog).getByTestId('branch-merge-dialog-confirm'));
+    await waitFor(() => expect(api.mergeBranch).toHaveBeenCalledWith(expect.objectContaining({ name: HYPO, keep_branch: false, reasoning: 'The 1871 letter holds' })));
+  });
+});

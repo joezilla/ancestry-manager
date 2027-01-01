@@ -280,7 +280,17 @@ test('Story 29.8: start a hypothesis on History, compare a person side by side, 
   const gone = page.getByTestId('abandoned-detail');
   await expect(gone.locator('h1')).toHaveText(`Hartmut was born in Bremen ${p}`);
   await expect(page.getByTestId('abandoned-reasoning')).toHaveText('The Bremen Hartmut died in 1850.');
+  // Review 29.8 — what it changed is listed; a record compares main now with its last state
+  const changed = gone.getByTestId('history-changes');
+  await expect(changed).toContainText(`Keller, Hartmut of Bremen ${p}`);
   await noSideways(page, 'the abandoned page');
+  await changed.getByRole('button').first().click();
+  const lastState = page.getByTestId('snapshot-compare');
+  await expect(lastState).toContainText('Main now');
+  await expect(lastState).toContainText(`Keller, Hartmut of Bremen ${p}`);
+  await noSideways(page, 'the abandoned compare dialog');
+  await page.keyboard.press('Escape');
+  await expect(lastState).toHaveCount(0);
   // main never changed
   const onMain = (await (await request.get('/api/query?type=person')).json()) as { rows: Array<{ id: string; display_name: string }> };
   expect(onMain.rows.find((r) => r.id === personId)?.display_name).toBe(`Keller, Hartmut ${p}`);

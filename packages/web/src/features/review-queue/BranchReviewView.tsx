@@ -7,7 +7,7 @@ import { getEntityDiff } from '../../api/diff';
 import { queryClient as mainQueryClient } from '../../api/query-client';
 import { useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
-import { isMe, reviewItemTitle, UNTITLED_BRANCH, whoseLine } from '../../branch/branch-words';
+import { isHypothesis, isMe, reviewItemTitle, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, whoseLine } from '../../branch/branch-words';
 import { Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
 import { useNavigate } from '../../ui/useAppNavigate';
@@ -67,6 +67,8 @@ export function BranchReviewView() {
 
   const branchesQ = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false, staleTime: 30_000 });
   const branch = branchesQ.data?.data.branches.find((b) => b.name === name) ?? null;
+  // Review 29.8 — a hypothesis is promoted, with the words of History's promote dialog (AC11).
+  const hypo = branch ? isHypothesis(branch) : name.startsWith('hypo/');
   // Review 29.7 — the plan the reviewer decides on never refreshes by itself (focus, reconnect, staleness):
   // a newer tip would send decisions made on the old one. It is fetched again only after a stale refusal.
   const planQ = useQuery({
@@ -287,7 +289,7 @@ export function BranchReviewView() {
       mainQueryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'branch-review-plan' }),
     ]);
     setMergeOpen(false);
-    setMerged(`Merged “${title}” into main: ${a} approved, ${r} rejected.`);
+    setMerged(hypo ? `Promoted “${branch?.title || UNTITLED_HYPOTHESIS}” into main: ${a} approved, ${r} rejected.` : `Merged “${title}” into main: ${a} approved, ${r} rejected.`);
   };
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -409,7 +411,7 @@ export function BranchReviewView() {
                   Approve all…
                 </Button>
                 <Button variant="contained" disabled={!mayMerge} onClick={openMerge} startIcon={<Icon name="merge" />} sx={{ minHeight: 40 }} data-testid="branch-merge">
-                  Merge into main…
+                  {hypo ? 'Promote into main…' : 'Merge into main…'}
                 </Button>
               </>
             ) : null}
@@ -557,11 +559,11 @@ export function BranchReviewView() {
       {mergeOpen && plan && (
         <ReasoningDialog
           open
-          title={`Merge “${branch ? reviewItemTitle(branch) : UNTITLED_BRANCH}” into main`}
+          title={hypo ? `Promote “${branch?.title || UNTITLED_HYPOTHESIS}” into main` : `Merge “${branch ? reviewItemTitle(branch) : UNTITLED_BRANCH}” into main`}
           required
-          label="Why merge? (required)"
+          label={hypo ? 'Why does it hold? (required)' : 'Why merge? (required)'}
           maxLength={4000}
-          confirmLabel="Merge"
+          confirmLabel={hypo ? 'Promote' : 'Merge'}
           busy={busy}
           confirmDisabled={req.blocking.length > 0 || req.unresolved.length > 0 || req.approved + req.implicit + req.rejected === 0 || (implicitDeletions.length > 0 && !deletionsOk)}
           testId="branch-merge-dialog"
@@ -621,9 +623,10 @@ export function BranchReviewView() {
               </Box>
             </Alert>
           )}
-          <FormControlLabel control={<Checkbox checked={keep} onChange={(ev) => setKeep(ev.target.checked)} slotProps={{ input: { 'data-testid': 'branch-merge-keep' } as never }} />} label="Keep the branch open" />
+          <FormControlLabel control={<Checkbox checked={keep} onChange={(ev) => setKeep(ev.target.checked)} slotProps={{ input: { 'data-testid': 'branch-merge-keep' } as never }} />} label={hypo ? 'Keep the hypothesis open' : 'Keep the branch open'} />
           <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-            Main gets one change with every decision and your reason. {keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
+            Main gets one change with every decision and your reason.{' '}
+            {hypo ? (keep ? 'The hypothesis stays.' : 'The hypothesis is then closed; its last state is kept as a tag.') : keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
           </Typography>
         </ReasoningDialog>
       )}

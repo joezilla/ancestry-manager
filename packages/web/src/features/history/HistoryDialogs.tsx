@@ -176,7 +176,8 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
           } catch (err) {
             const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
             if (code === 'branch_exists') setTitleError('A hypothesis with this name already exists');
-            else if (code === 'invalid_title') setTitleError('Use letters or numbers in the title');
+            // Review 29.8 — a title with letters is refused for a control character (a pasted tab): say that instead.
+            else if (code === 'invalid_title') setTitleError(/[\p{L}\p{N}]/u.test(title) ? 'Use one line of text, without tabs or special characters' : 'Use letters or numbers in the title');
             else setError(problemText(err, 'The hypothesis could not be started'));
           } finally {
             setBusy(false);
@@ -193,7 +194,15 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
               autoFocus
               required
               error={!!titleError}
-              helperText={titleError ?? (slug ? `Name: hypo/${slug}` : 'One line, e.g. Anna’s father is the Bremen Hartmut')}
+              helperText={
+                titleError ??
+                (slug
+                  ? `Name: hypo/${slug}`
+                  : // Review 29.8 — a title the slug can't spell (Cyrillic, CJK) gets a generated name, as on the server.
+                    /[\p{L}\p{N}]/u.test(title)
+                    ? 'Name: hypo/branch-… (made from the title)'
+                    : 'One line, e.g. Anna’s father is the Bremen Hartmut')
+              }
               slotProps={{ htmlInput: { maxLength: 200, 'data-testid': 'hypothesis-title' } }}
             />
             <TextField

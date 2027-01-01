@@ -197,9 +197,12 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || slug;
-    if (name.startsWith(AGENT_PREFIX)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
+    // Review 29.8 — in any letter case (a case-insensitive file system keeps `Hypo/x` and `hypo/y` in one folder),
+    // and the bare folder names too (git can't have `hypo` beside `hypo/x`).
+    const lower = name.toLowerCase();
+    if (lower.startsWith(AGENT_PREFIX) || lower === AGENT_PREFIX.slice(0, -1)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
     // Story 29.8 (D2) — a plain branch under hypo/ would list as a hypothesis by its name.
-    if (name.startsWith(HYPOTHESIS_PREFIX)) throw new BranchError('names under hypo/ are for hypotheses (kind hypo)', 400, 'invalid_branch');
+    if (lower.startsWith(HYPOTHESIS_PREFIX) || lower === HYPOTHESIS_PREFIX.slice(0, -1)) throw new BranchError('names under hypo/ are for hypotheses (kind hypo)', 400, 'invalid_branch');
   }
   if (name === MAIN_BRANCH || /^(snap|discarded|merged)\//.test(name) || !(await validBranchName(mainRoot, name))) {
     throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');

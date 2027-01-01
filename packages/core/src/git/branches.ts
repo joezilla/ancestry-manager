@@ -150,6 +150,10 @@ export async function notOnMainReason(repo: string): Promise<string | null> {
 /** Names a branch may not take: main, and the tag namespaces of ADR-P6. */
 const RESERVED = /^(snap|discarded|merged)\//;
 
+/** One line for a tag message field: whitespace runs and control characters become one space. */
+// eslint-disable-next-line no-control-regex -- control characters are removed on purpose
+const oneLine = (text: string) => text.replace(/[\s\x00-\x1F\x7F]+/g, ' ').trim();
+
 /** Story 29.4 — a new branch from main, or from another branch (no checkout). */
 export async function createBranch(mainRoot: string, name: string, opts: { from?: string } = {}): Promise<{ name: string }> {
   const from = opts.from ?? MAIN_BRANCH;
@@ -189,11 +193,25 @@ export interface DiscardOptions {
  */
 export async function discardBranch(mainRoot: string, name: string, opts: DiscardOptions): Promise<{ discarded_tag: string }> {
   if (name === MAIN_BRANCH) throw new BranchError('main is never discarded', 409, 'branch_conflict');
-  const reasoning = opts.reasoning.trim();
+  const reasoning = opts.reasoning.replace(/\r\n?/g, '\n').trim();
   if (!reasoning) throw new BranchError('say why the branch is discarded', 400, 'reasoning_required');
+  // Review 29.8 — the reasoning goes into the tag's message, which the discarded list parses: no control characters.
+  // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
+  if (/[\x00-\x08\x0B-\x1F\x7F]/.test(reasoning)) throw new BranchError('the reasoning contains control characters', 400, 'invalid_reasoning');
   const done = await withRepoWriteLock(mainRoot, 'refs', async () => {
     const tip = await revParse(mainRoot, `refs/heads/${name}`);
     if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+    // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
+    // abandoned hypothesis keeps its statement in the list. Review 29.8: read
+    // before anything changes, and a failure stops the discard (the tag can't
+    // be amended later, so it is never written without them).
+    const meta = await readBranchMeta(mainRoot, name);
+    // Review 29.8 — a hypothesis promoted with "keep open" and then abandoned:
+    // the tag says so (the newest `merged/<name>/…` tag its tip contains).
+    const promoted = (await git(mainRoot, ['for-each-ref', '--merged', tip, '--sort=-refname', '--format=%(refname:short)', `refs/tags/merged/${name}/`]))
+      .split('\n')
+      .map((s) => s.trim())
+      .find(Boolean);
     await opts.forget(name);
     const time = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
     const tag = `discarded/${name}/${time}`;
@@ -201,14 +219,12 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
     try {
       const msg = path.join(msgDir, 'msg');
       const body = reasoning.split('\n').map((l) => `  ${l}`).join('\n');
-      // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
-      // abandoned hypothesis keeps its statement in the list (best effort).
-      const meta = await readBranchMeta(mainRoot, name).catch(() => null);
       const extra = [
-        meta?.title ? `branch_title: ${meta.title.replace(/\s+/g, ' ').trim()}\n` : '',
-        meta?.open_commit ? `branch_kind: ${meta.kind}\n` : '',
+        meta.title ? `branch_title: ${oneLine(meta.title)}\n` : '',
+        meta.open_commit ? `branch_kind: ${meta.kind}\n` : '',
+        promoted ? `promoted_before: ${promoted}\n` : '',
       ].join('');
-      await writeFile(msg, `branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${opts.by.replace(/\s+/g, ' ').trim()}\n${extra}`);
+      await writeFile(msg, `branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${oneLine(opts.by)}\n${extra}`);
       await git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', tag, '-F', msg, tip]);
     } finally {
       await rm(msgDir, { recursive: true, force: true });
@@ -228,49 +244,68 @@ export interface DiscardedBranch {
   kind: BranchKind;
   reasoning: string | null;
   discarded_by: string | null;
-  /** ISO time: the tagger date, or the commit's for a lightweight tag. */
+  /** ISO time: from the tag's name, else the tagger date (the commit's for a lightweight tag). */
   discarded_at: string | null;
   /** The commit the tag keeps. */
   tip: string;
+  /** Review 29.8 — the `merged/…` tag of an earlier promote (merge with "keep open") of this branch, else null. */
+  promoted_before: string | null;
 }
 
 const DISCARDED_NAME = /^discarded\/(.+)\/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)(-[0-9a-f]{8})?$/;
+const DISCARD_SUBJECT = 'branch(discard): ';
+
+/**
+ * Review 29.8 — the fields of a discard tag's message, read only from a
+ * message the app wrote (subject `branch(discard): `): the indented reasoning
+ * block, then the `key: value` lines after it. Anything else (a hand-made
+ * tag's text) is not read as fields.
+ */
+function readDiscardMessage(contents: string): { reasoning: string | null; fields: Map<string, string> } {
+  const fields = new Map<string, string>();
+  const lines = contents.replace(/\r/g, '').split('\n');
+  if (!lines[0]?.startsWith(DISCARD_SUBJECT)) return { reasoning: null, fields };
+  const at = lines.indexOf('reasoning: |');
+  if (at < 0) return { reasoning: null, fields };
+  const body: string[] = [];
+  let i = at + 1;
+  for (; i < lines.length && (lines[i]!.startsWith('  ') || lines[i] === ''); i++) body.push(lines[i]!.slice(2));
+  for (; i < lines.length; i++) {
+    const m = /^([a-z_]+): (.*)$/.exec(lines[i]!);
+    if (m && !fields.has(m[1]!)) fields.set(m[1]!, m[2]!.trim());
+  }
+  return { reasoning: body.join('\n').replace(/\n+$/, '') || null, fields };
+}
 
 /**
  * Story 29.8 (D4) — every `refs/tags/discarded/*` tag, newest first: the branch
  * it kept, the reasoning, who and when (annotated tags), the title and kind the
- * tag recorded (else the kind from the name). One `for-each-ref`.
+ * tag recorded (else the kind from the name). One `for-each-ref`. Review 29.8:
+ * `tag` reads that one tag only (a deep link to one older than the list's limit).
  */
-export async function listDiscardedBranches(mainRoot: string, opts: { kind?: BranchKind; limit?: number } = {}): Promise<DiscardedBranch[]> {
+export async function listDiscardedBranches(mainRoot: string, opts: { kind?: BranchKind; limit?: number; tag?: string } = {}): Promise<DiscardedBranch[]> {
+  if (opts.tag !== undefined && (!opts.tag.startsWith('discarded/') || !(await validBranchName(mainRoot, opts.tag)))) return [];
+  // Fields end with NUL; a record ends with NUL, SOH, NUL (review 29.8: a lone
+  // control character in a hand-made tag's message can't split a record).
   const SEP = '\u0000';
-  const REC = '\u0001';
+  const REC = '\u0000\u0001\u0000';
   const out = await git(mainRoot, [
     'for-each-ref',
-    '--format=%(refname:short)%00%(objecttype)%00%(*objectname)%00%(objectname)%00%(creatordate:iso-strict)%00%(contents)%01',
-    'refs/tags/discarded/',
+    '--format=%(refname:short)%00%(objecttype)%00%(*objectname)%00%(objectname)%00%(creatordate:iso-strict)%00%(contents)%00%01%00',
+    opts.tag !== undefined ? `refs/tags/${opts.tag}` : 'refs/tags/discarded/',
   ]);
   const list: DiscardedBranch[] = [];
   for (const rec of out.split(REC)) {
     const r = rec.replace(/^\n/, '');
     if (!r) continue;
-    const [tag = '', type = '', peeled = '', obj = '', date = '', contents = ''] = r.split(SEP);
+    const [tag = '', type = '', peeled = '', obj = '', date = '', ...rest] = r.split(SEP);
+    if (opts.tag !== undefined && tag !== opts.tag) continue;
     const m = DISCARDED_NAME.exec(tag) ?? /^discarded\/(.+)$/.exec(tag);
     if (!m) continue;
     const branch = m[1]!;
     const annotated = type === 'tag';
-    const lines = annotated ? contents.replace(/\r/g, '').split('\n') : [];
-    const lineOf = (key: string) => {
-      const l = lines.find((x) => x.startsWith(`${key}: `));
-      return l ? l.slice(key.length + 2).trim() || null : null;
-    };
-    let reasoning: string | null = null;
-    const at = lines.indexOf('reasoning: |');
-    if (at >= 0) {
-      const body: string[] = [];
-      for (let i = at + 1; i < lines.length && (lines[i]!.startsWith('  ') || lines[i] === ''); i++) body.push(lines[i]!.slice(2));
-      reasoning = body.join('\n').replace(/\n+$/, '') || null;
-    }
-    const k = lineOf('branch_kind');
+    const { reasoning, fields } = annotated ? readDiscardMessage(rest.join(SEP)) : { reasoning: null, fields: new Map<string, string>() };
+    const k = fields.get('branch_kind');
     const kind: BranchKind = k === 'ai' || k === 'hypo' || k === 'work' || k === 'plain' ? k : kindOfName(branch);
     if (opts.kind && kind !== opts.kind) continue;
     // The time in the tag's name is when it was discarded (the tagger date of a
@@ -280,12 +315,13 @@ export async function listDiscardedBranches(mainRoot: string, opts: { kind?: Bra
     list.push({
       tag,
       branch,
-      title: lineOf('branch_title'),
+      title: fields.get('branch_title') || null,
       kind,
       reasoning,
-      discarded_by: lineOf('discarded_by'),
+      discarded_by: fields.get('discarded_by') || null,
       discarded_at: when && !Number.isNaN(when.getTime()) ? when.toISOString() : null,
       tip: (annotated ? peeled : obj) || obj,
+      promoted_before: fields.get('promoted_before') || null,
     });
   }
   list.sort((a, b) => (b.discarded_at ?? '').localeCompare(a.discarded_at ?? '') || a.tag.localeCompare(b.tag));

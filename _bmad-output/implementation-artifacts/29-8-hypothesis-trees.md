@@ -1,6 +1,6 @@
 # Story 29.8: Hypothesis trees — try an alternative on its own branch, compare a person, promote or abandon with reasoning
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, eighth build story after 29.4 (80c1def), 29.3 (497e7d5), 29.2 (d0c3dff + 8157e08), 29.5 (1837c30 + 5d1d301), 29.6 (724d06c + 2ba6b91), 29.7 (37eb7d4 + 5f31c7a) and 29.10 (94011be + 7ddf6e7). Contract: docs/design/git-refs-spec.md §11 (hypotheses: kind hypo; promote = merge_branch keep_branch false with reasoning; abandon = discard_branch with the reasoning in the tag's message; compare a person = diff_entity { id, from: main, to: hypo/<slug> } side by side), §2 (ref table row `refs/heads/hypo/<slug>`: create `write`, delete by discard or merge with keep open off, pushed), §3/§4 (branch context and routing: writes on a branch apply at once), §8 (entity diff), §9 as built (merge), §10 as built (29.10 pushes every non-reserved branch; GC reads every branch tip), §13 row 29.8; ADR-P6 decisions 3, 13, 14 (architecture.md); UX spec §11.10. Surveyed on dev at 7ddf6e7. Next in the build order: 29.9. -->
 
@@ -61,6 +61,33 @@ so that alternatives never pollute main.
 - [x] **T6 Playwright** (AC18): scenario in `e2e/branches.spec.ts`; screenshots at 390 and 1280 checked by hand (temporary, deleted).
 - [x] **T7 Docs** (AC19).
 - [x] **T8 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint` (0 errors), `npx vitest --run --maxWorkers=4`, Playwright (own server on 3997).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor on 001b6bd): 21 patches, 1 deferred, 2 dismissed (the agent refusal is 403: `branchProblemDetails` maps `not_your_branch`; the compare dialog stays out of the URL, ui-rules §2.2).
+
+- [x] [Review][Patch] Abandoned page compares main's moving tip with the tag: columns and chip say *Main now* (decision: keep spec §11 `from: main` for the side-by-side; only the label) [packages/web/src/features/history/HistoryPage.tsx:AbandonedDetail]
+- [x] [Review][Patch] A person only the hypothesis had can't be compared: the abandoned page lists what the tag changed (`GET /api/branches/changes?name=discarded/…`, HTTP only, core `diffDiscarded`) with compare; the hypothesis page's picker says where added people are [packages/server/src/routes/diff.ts:95, packages/core/src/git/diff.ts:diffDiscarded]
+- [x] [Review][Patch] Deep links to abandoned hypotheses older than the newest 200 said "not found"; the panel showed 20 with no way to the rest: `GET /api/branches/discarded?tag=` reads one tag, the page falls back to it, the panel offers *Show all N abandoned* (decision: the list stays capped at 200, AC7; beyond that deep links work) [packages/server/src/routes/branches.ts:349, packages/web/src/features/history/HistoryPage.tsx:141]
+- [x] [Review][Patch] A control character in the discard reasoning could split the discarded list's records: refused (`400 invalid_reasoning`, tab and newline allowed), title and discarder written on one clean line, records end with NUL SOH NUL [packages/core/src/git/branches.ts:193]
+- [x] [Review][Patch] Tag fields were read from any line: only from a message the app wrote (`branch(discard): ` subject), only the `key: value` lines after the reasoning block [packages/core/src/git/branches.ts:readDiscardMessage]
+- [x] [Review][Patch] Banner showed the branch name as text (untitled, loading) and offered Compare for a branch gone elsewhere: "Untitled branch/hypothesis", name behind `IdCopy`, a neutral line while loading, a "no longer exists" state without Compare [packages/web/src/features/settings/BranchBanner.tsx:39]
+- [x] [Review][Patch] Opening a hypothesis refreshed only the current query client: main's branch list too [packages/web/src/features/history/HistoryPage.tsx:onSubmit]
+- [x] [Review][Patch] Panel said "No hypotheses yet" while the abandoned list loaded or after it failed: skeleton, error with *Try again*, the empty text only after success [packages/web/src/features/history/HistoryPage.tsx:225]
+- [x] [Review][Patch] `useGoToBranch('')` went to an empty path and a `#hash` landed in the pathname/query: empty means this page, the hash is kept [packages/web/src/branch/use-branch-navigation.ts:18]
+- [x] [Review][Patch] A failed meta read silently wrote the discard tag without title and kind (can't be amended): read before anything changes; a failure stops the discard [packages/core/src/git/branches.ts:207]
+- [x] [Review][Patch] A plain branch `hypo` (or `Hypo/x`, `ai`, `AI/x`) blocked hypotheses by a git D/F or case clash: refused for plain branches in any letter case (`work/` left to 29.9) [packages/core/src/git/branch-open.ts:194]
+- [x] [Review][Patch] A hypothesis promoted with *Keep open* and then abandoned was described as "never reached main": the tag records `promoted_before: <merged/… tag>` and the page says part of it was promoted (decision: the abandon confirm keeps AC12's words; the abandon itself doesn't touch main) [packages/core/src/git/branches.ts:211, packages/web/src/features/history/HistoryPage.tsx:AbandonedDetail]
+- [x] [Review][Patch] The same title again silently dropped the new purpose: toast "… is already open; its first purpose was kept" (the snapshot pattern) [packages/web/src/features/history/HistoryPage.tsx:onSubmit]
+- [x] [Review][Patch] Title preview showed no name for a title the slug can't spell: "Name: hypo/branch-… (made from the title)" [packages/web/src/features/history/HistoryDialogs.tsx:196]
+- [x] [Review][Patch] A refused title full of letters (a pasted tab) was told to use letters: says one line without tabs or special characters [packages/web/src/features/history/HistoryDialogs.tsx:179]
+- [x] [Review][Patch] Abandon reason over 2000 characters refused only after submit: `maxLength` 2000 and a counter [packages/web/src/features/history/HistoryPage.tsx:discard dialog]
+- [x] [Review][Patch] Abandoned page meta read "Abandoned hypothesis · …" where AC13 says "Abandoned · <date> · by <who>" [packages/web/src/features/history/HistoryPage.tsx:AbandonedDetail]
+- [x] [Review][Patch] `discarded_at` comes from the tag's name first, not the tagger date as AC7 says (decision: kept, the name holds the discard time, also for migrated 31.2 tags; recorded in spec §11 and Completion Notes) [packages/core/src/git/branches.ts:listDiscardedBranches]
+- [x] [Review][Patch] The review item promoted a hypothesis in merge words: *Promote into main…*, "Promote “<title>” into main", *Why does it hold?*, *Keep the hypothesis open*, *Promote*, its note and success line [packages/web/src/features/review-queue/BranchReviewView.tsx:412]
+- [x] [Review][Patch] Spec §4 still said people open `plain` only; §2's row said create `write` without D1 [docs/design/git-refs-spec.md:24, :94]
+- [x] [Review][Patch] New *Compare a person* heading used a literal font size: `var(--text-body-sm)` (the 17 px lead paragraph matches the existing reader lead paragraphs) [packages/web/src/features/history/HistoryPage.tsx:ComparePerson]
+- [x] [Review][Defer] The switcher shows a branch by its name as text ("Branch hypo/…") [packages/web/src/shell/BranchSwitcher.tsx:101] — deferred, pre-existing
 
 ## Dev Notes
 
@@ -130,6 +157,9 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Decisions / deviations for the owner: D1 (agents don't open hypotheses; spec §2 says create with `write` — kept 29.5's agent rule, recorded in spec §11 as built), D2 (`hypo/` names only for `kind: hypo`), D3 (promote = the 29.6 merge unchanged, keep-open off by default), D4 (`GET /api/branches/discarded`, HTTP only, one new route; no MCP tool — candidate for later so agents see ruled-out lines), D5 (discard tag records title and kind), D6 (banner *Compare with main* on every branch, and titles instead of names in the banner). Open points: the switcher still shows branch names as text (pre-existing, UI rule 3.7); the person picker on a hypothesis searches the viewed branch's index (on History without viewing the hypothesis it searches main, so a person added only on the hypothesis is found through "What this hypothesis changed" instead); discarded tags can't be deleted in the app yet (owner, later, spec §2).
 - Verification (final run): `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 458 files passed / 2 skipped, 4240 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997, after `npx vite build`) 189 passed / 3 skipped.
 
+- Code review 2027-01-01: 21 patches applied, 1 deferred, 2 dismissed (see Review Findings). Deviations introduced by the review: (R1) a plain branch may no longer be named `hypo`/`ai` or `Hypo/…`/`AI/…` in any letter case (`400 invalid_branch`; a 29.2 test that used a plain branch `hypo` now uses `zweig`; `work/` is left to 29.9); (R2) a discard whose reasoning holds control characters is `400 invalid_reasoning`, and a discard whose branch meta can't be read fails before anything changes (was best effort); (R3) the discard tag may carry `promoted_before:` (additive) and `GET /api/branches/discarded` answers `promoted_before` and takes `?tag=` (the unused `branch` parameter is refused now); (R4) `GET /api/branches/changes` accepts a `discarded/…` tag over HTTP only (MCP `get_branch_changes` unchanged, 71 tools); (R5) the abandoned page's compare columns read *Main now* / *Hypothesis* (AC13 said *Main*), its meta reads "Abandoned · …" as AC13 says; (R6) `discarded_at` stays name-first, not the tagger date of AC7 (they agree for the app's tags; the name holds the discard time for migrated ones); (R7) the banner shows "Viewing a branch/hypothesis" while the list loads, "Untitled branch/hypothesis" without a title, and a "no longer exists" state for a branch missing from the loaded list.
+- Review verification: `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 459 files passed / 2 skipped, 4254 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997, after `npx vite build`) 189 passed / 3 skipped.
+
 ### File List
 
 - packages/core/src/git/branch-open.ts
@@ -156,6 +186,14 @@ Claude Opus 5.5 (claude-opus-5-5)
 - packages/web/src/features/settings/BranchBanner.tsx
 - packages/web/src/shell/BranchSwitcher.tsx
 - packages/web/src/ui/PersonPicker.tsx
+- packages/web/src/features/review-queue/BranchReviewView.tsx (review)
+- packages/web/src/features/review-queue/BranchReview.test.tsx (review)
+- packages/web/src/features/settings/branches.test.tsx (review)
+- packages/web/src/branch/use-branch-navigation.test.tsx (new, review)
+- packages/server/src/routes/snapshots.test.ts (review)
+- packages/core/src/git/diff.ts (review)
+- packages/server/src/routes/diff.ts (review)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 - packages/web/e2e/branches.spec.ts
 - docs/design/git-refs-spec.md
 - docs/operating/running-natively.md
@@ -168,3 +206,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2027-01-01: Story created (ready-for-dev).
 - 2027-01-01: Implemented (hypotheses: open, compare a person, promote, abandon, discarded list; docs); status review.
+- 2027-01-01: Code review: 21 patches applied, 1 deferred, 2 dismissed. Status → done.

@@ -57,13 +57,17 @@ export interface DiscardedBranch {
   discarded_by: string | null;
   discarded_at: string | null;
   tip: string;
+  /** Review 29.8 — the `merged/…` tag of an earlier promote (kept open), else null. */
+  promoted_before?: string | null;
 }
 /** Under `branchesKey`, so refreshing the branches refreshes this too. */
 export const discardedKey = (kind?: DiscardedBranch['kind']) => [...branchesKey, 'discarded', kind ?? 'all'] as const;
-export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?: number } = {}, opts?: Opts): Promise<ApiResult<{ discarded: DiscardedBranch[] }>> => {
+/** Review 29.8 — `tag` reads one discarded tag (a deep link older than the list). */
+export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?: number; tag?: string } = {}, opts?: Opts): Promise<ApiResult<{ discarded: DiscardedBranch[] }>> => {
   const params = new URLSearchParams();
   if (q.kind) params.set('kind', q.kind);
   if (q.limit) params.set('limit', String(q.limit));
+  if (q.tag) params.set('tag', q.tag);
   const qs = params.toString();
   return apiGet(`/api/branches/discarded${qs ? `?${qs}` : ''}`, opts);
 };

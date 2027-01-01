@@ -219,19 +219,20 @@ describe('snapshots: routes and tools', () => {
   });
 
   it('review 29.2: MCP create_snapshot takes `branch` as `at` when `at` is absent', async () => {
+    // Review 29.8 — a plain branch can't be named `hypo` any more (reserved for hypotheses).
     const onMain = (await git(root, ['rev-parse', 'main'])).trim();
-    expect((await req('POST', '/api/branches', { name: 'hypo' })).status).toBeLessThan(300);
+    expect((await req('POST', '/api/branches', { name: 'zweig' })).status).toBeLessThan(300);
     const wt = path.join(root, '..', `wt-${Date.now()}`);
-    await git(root, ['worktree', 'add', '-q', wt, 'hypo']);
+    await git(root, ['worktree', 'add', '-q', wt, 'zweig']);
     await writeFile(path.join(wt, 'notiz.md'), 'Brandt, Karl\n');
     await git(wt, ['add', '-A']);
-    await git(wt, [...G, 'commit', '-q', '-m', 'on hypo']);
+    await git(wt, [...G, 'commit', '-q', '-m', 'on zweig']);
     await git(root, ['worktree', 'remove', '--force', wt]);
-    const tip = (await git(root, ['rev-parse', 'hypo'])).trim();
-    const made = await h.call('create_snapshot', { title: 'Zweig', reasoning: 'x', _provenance: PROV, branch: 'hypo' });
+    const tip = (await git(root, ['rev-parse', 'zweig'])).trim();
+    const made = await h.call('create_snapshot', { title: 'Zweig', reasoning: 'x', _provenance: PROV, branch: 'zweig' });
     expect(made.ok, JSON.stringify(made.body)).toBe(true);
     expect(made.body.commit).toBe(tip);
-    const explicit = await h.call('create_snapshot', { title: 'Haupt', reasoning: 'x', at: 'main', _provenance: PROV, branch: 'hypo' });
+    const explicit = await h.call('create_snapshot', { title: 'Haupt', reasoning: 'x', at: 'main', _provenance: PROV, branch: 'zweig' });
     expect(explicit.body.commit).toBe(onMain);
   });
 
