@@ -56,7 +56,7 @@ describe('workspaces (Story 29.9)', () => {
     expect(r.statusCode, r.body).toBe(200);
     return { cookie: r.cookies.find((c) => c.name === SESSION_COOKIE)!.value, csrf: (r.json() as { csrf_token: string }).csrf_token };
   };
-  const as = async (u: string, method: 'GET' | 'POST' | 'PATCH', target: string, payload?: Body, branch?: string) => {
+  const as = async (u: string, method: 'GET' | 'POST' | 'PATCH', target: string, payload?: Body, branch?: string, extra: Record<string, string> = {}) => {
     sessions[u] ??= await login(u);
     const s = sessions[u]!;
     const r = await app.inject({
@@ -69,6 +69,7 @@ describe('workspaces (Story 29.9)', () => {
         'x-request-id': newRequestId(),
         ...UI,
         ...(branch ? { 'x-rootline-branch': encodeURIComponent(branch) } : {}),
+        ...extra,
       },
       ...(payload ? { payload } : {}),
     });
@@ -252,5 +253,145 @@ describe('workspaces (Story 29.9)', () => {
     expect(own.body).toMatchObject({ code: 'not_your_branch' });
     // and the discard of her own work branch is hers
     expect((await as('anna', 'POST', '/api/branches/discard', { name: 'work/anna/letters', reasoning: 'not needed' })).status).toBe(200);
+  });
+
+  it('review 29.9: only the owner merges a workspace; another approver gets not_your_branch (dry runs are fine)', async () => {
+    await enableWorkspace('anna');
+    await as('anna', 'POST', '/api/branches/workspace', {});
+    const ws = 'work/anna/main';
+    expect((await createPerson('anna', 'Greta Keller', ws)).status).toBe(200);
+    const plan = await as('eddie', 'GET', `/api/branches/merge-plan?name=${encodeURIComponent(ws)}`);
+    expect(plan.status).toBe(200);
+    const merge = await as('eddie', 'POST', '/api/branches/merge', { name: ws, all: 'approve', reasoning: 'x', tip: plan.body.tip, main: plan.body.main });
+    expect(merge.status).toBe(403);
+    expect(merge.body).toMatchObject({ code: 'not_your_branch' });
+    expect(await branchExists(ws)).toBe(true);
+    const eddie = await mcpAs('eddie', ['read', 'write', 'approve']);
+    const viaMcp = await eddie.call('merge_branch', { name: ws, all: 'approve', reasoning: 'x', tip: plan.body.tip as string, _provenance: PROV });
+    expect(viaMcp.body).toMatchObject({ code: 'not_your_branch' });
+    // the owner's own token may
+    const olive = await mcpAs('olive', ['read', 'write', 'approve']);
+    const ok = await olive.call('merge_branch', { name: ws, all: 'approve', reasoning: 'Greta is well sourced', tip: plan.body.tip as string, main: plan.body.main as string, _provenance: PROV });
+    expect(ok.ok, JSON.stringify(ok.body)).toBe(true);
+    expect(await branchExists(ws)).toBe(false);
+  });
+
+  it('review 29.9: another letter case or refs/heads/ is still her workspace', async () => {
+    await enableWorkspace('anna');
+    await as('anna', 'POST', '/api/branches/workspace', {});
+    for (const spelled of ['Work/anna/main', 'WORK/Anna/main', 'refs/heads/Work/anna/main']) {
+      const w = await createPerson('eddie', 'Intruder', spelled);
+      expect(w.status, spelled).toBe(403);
+      expect(w.body).toMatchObject({ code: 'not_your_branch' });
+      expect((await as('eddie', 'POST', '/api/branches/discard', { name: spelled, reasoning: 'x' })).body, spelled).toMatchObject({ code: 'not_your_branch' });
+      expect((await as('eddie', 'POST', '/api/branches/merge', { name: spelled, all: 'approve', reasoning: 'x', tip: 'abcdef1' })).body, spelled).toMatchObject({ code: 'not_your_branch' });
+    }
+    // her own workspace, off or on, is never merged by her under another spelling
+    await as('olive', 'PATCH', `/api/users/${ids.anna}`, { default_branch: null });
+    expect((await as('anna', 'POST', '/api/branches/merge', { name: 'Work/anna/main', all: 'approve', reasoning: 'x', tip: 'abcdef1' })).body).toMatchObject({ code: 'not_your_branch' });
+    // and a workspace is written in lower case
+    expect((await as('anna', 'POST', '/api/branches', { title: 'x', name: 'Work/anna/x', kind: 'work' })).status).toBe(400);
+    expect(await branchExists('work/anna/main')).toBe(true);
+  });
+
+  it('review 29.9: the workspace is opened by its person: a token or an agent over a session is refused', async () => {
+    await enableWorkspace('anna');
+    const tok = issueToken(store, { userId: ids.anna!, name: 'anna http', scopes: ['read', 'write'], expiresDays: null });
+    const byToken = await app.inject({ method: 'POST', url: '/api/branches/workspace', headers: { authorization: `Bearer ${tok.plain}`, 'x-request-id': newRequestId() }, payload: {} });
+    expect(byToken.statusCode, byToken.body).toBe(403);
+    expect(byToken.json()).toMatchObject({ code: 'not_your_branch' });
+    const agent = await as('anna', 'POST', '/api/branches/workspace', {}, undefined, { 'x-ai-model': 'claude-test', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'ws-v1' });
+    expect(agent.status).toBe(403);
+    expect(agent.body).toMatchObject({ code: 'not_your_branch' });
+    expect(await branchExists('work/anna/main')).toBe(false);
+  });
+
+  it('review 29.9: a username git can’t use is refused at the route; MCP discard of someone else’s workspace is refused', async () => {
+    const odd = store.createUser({ username: 'bob.lock', display_name: 'Bob Lock', role: 'editor', commit_email: 'bob@example.test', password_hash: await hashPassword(PW) }).id;
+    expect((await as('olive', 'PATCH', `/api/users/${odd}`, { default_branch: 'work/bob.lock/main' })).status).toBe(400);
+    await enableWorkspace('anna');
+    await as('anna', 'POST', '/api/branches/workspace', {});
+    const eddie = await mcpAs('eddie', ['read', 'write', 'approve']);
+    const discard = await eddie.call('discard_branch', { name: 'work/anna/main', reasoning: 'x', _provenance: PROV });
+    expect(discard.ok).toBe(false);
+    expect(discard.body).toMatchObject({ code: 'not_your_branch' });
+    expect(await branchExists('work/anna/main')).toBe(true);
+  });
+
+  it('review 29.9: on main a workspace user keeps their account and reads; every other capability is refused, MCP reject too', async () => {
+    await enableWorkspace('anna');
+    expect((await as('anna', 'GET', '/api/tokens')).status).toBe(200);
+    expect((await as('anna', 'GET', '/api/branches')).status).toBe(200);
+    expect((await as('anna', 'POST', '/api/reject_staged_write', { staged_write_id: 'x', reasoning: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+    const anna = await mcpAs('anna', ['read', 'write', 'approve']);
+    expect((await anna.call('reject_staged_write', { staged_write_id: 'SW-x', reasoning: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+    expect((await anna.call('bulk_reject_staged_writes', { staged_write_ids: ['SW-x'], reasoning: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+  });
+
+  it('review 29.9: a kept workspace that starts or stops acting with a role change is audited', async () => {
+    await enableWorkspace('anna');
+    const count = async (action: string) => ((await as('olive', 'GET', '/api/audit?limit=200')).body.rows as Array<{ action: string }>).filter((r) => r.action === action).length;
+    expect(await count('user.workspace_off')).toBe(0);
+    expect((await as('olive', 'PATCH', `/api/users/${ids.anna}`, { role: 'viewer' })).status).toBe(200);
+    expect(await count('user.workspace_off')).toBe(1);
+    expect((await as('olive', 'PATCH', `/api/users/${ids.anna}`, { role: 'editor' })).status).toBe(200);
+    expect(await count('user.workspace_on')).toBe(2);
+    expect((await as('anna', 'GET', '/api/auth/session')).body.user).toMatchObject({ default_branch: 'work/anna/main' });
+  });
+
+  it('review 29.9 (D8): a new account can’t take the username of a workspace still there', async () => {
+    await enableWorkspace('eddie');
+    await as('eddie', 'POST', '/api/branches/workspace', {});
+    expect((await as('olive', 'POST', '/api/users/' + ids.eddie + '/reset_password')).status).toBe(200);
+    const del = await app.inject({ method: 'DELETE', url: `/api/users/${ids.eddie}`, headers: { cookie: `${SESSION_COOKIE}=${sessions.olive!.cookie}`, origin: ORIGIN, 'x-csrf-token': sessions.olive!.csrf } });
+    expect(del.statusCode, del.body).toBe(200);
+    const again = await as('olive', 'POST', '/api/users', { username: 'eddie', display_name: 'Another Eddie', role: 'editor' });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'workspace_exists' });
+    expect((await as('olive', 'POST', '/api/branches/discard', { name: 'work/eddie/main', reasoning: 'account deleted' })).status).toBe(200);
+    expect((await as('olive', 'POST', '/api/users', { username: 'eddie', display_name: 'Another Eddie', role: 'editor' })).status).toBe(201);
+  });
+});
+
+describe('workspaces in local mode (Story 29.9)', () => {
+  let app: FastifyInstance;
+  let repo: string;
+  let index: IndexDatabase;
+
+  beforeEach(async () => {
+    repo = await mkdtemp(path.join(tmpdir(), 'ancestry-ws-local-'));
+    await initializeDataRepo(repo);
+    await gitInit(repo);
+    await git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'start']);
+    index = await IndexDatabase.openInMemory();
+    const validator = new SchemaValidator();
+    await validator.init();
+    const ctx: ServerContext = {
+      dataRepoRoot: repo,
+      index,
+      validator,
+      eventHub: new StagedWritesEventHub(),
+      batchCommitBuffer: new BatchCommitBuffer(),
+      logger: pino({ level: 'silent' }),
+      identity: { name: 'Configured', email: 'configured@example.test' },
+      port: 0,
+      now: () => new Date().toISOString(),
+    };
+    enableBranches(ctx);
+    app = await buildApp({ ctx, registry: buildDefaultRegistry() });
+  });
+  afterEach(async () => {
+    await app.close();
+    index.close();
+    await rm(repo, { recursive: true, force: true });
+  });
+
+  it('has no workspaces: POST /api/branches/workspace is 404 no_workspace, kind work is 400 invalid_kind', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/branches/workspace', headers: { ...UI, 'x-request-id': newRequestId() }, payload: {} });
+    expect(r.statusCode, r.body).toBe(404);
+    expect(r.json()).toMatchObject({ code: 'no_workspace' });
+    const k = await app.inject({ method: 'POST', url: '/api/branches', headers: { ...UI, 'x-request-id': newRequestId() }, payload: { title: 'Letters', kind: 'work' } });
+    expect(k.statusCode, k.body).toBe(400);
+    expect(k.json()).toMatchObject({ code: 'invalid_kind' });
   });
 });

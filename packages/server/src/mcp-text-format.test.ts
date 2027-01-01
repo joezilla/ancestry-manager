@@ -66,7 +66,7 @@ describe('MCP text-format guidance', () => {
   it('Story 29.9: the instructions explain workspaces (whose they are, review, a workspace user and main)', () => {
     const text = client.getInstructions() ?? '';
     expect(text).toContain("A branch named work/<user>/… is that person's workspace: only they (and their own tokens) and the owner write on it");
-    expect(text).toContain('(anyone else gets 403 not_your_branch); it is reviewed and merged into main like any branch');
+    expect(text).toContain('(anyone else gets 403 not_your_branch); only the owner reviews and merges it into main');
     expect(text).toContain("A person with a workspace can't change main directly: their writes there stay proposals, and approving, merging and to-dos on main are refused (403 workspace_only)");
   });
 

@@ -18,8 +18,16 @@ import { useUrlParams } from '../ui/useUrlState';
 
 const POLICY = 'At least 12 characters; not your username; not a common password.';
 
-function toSessionUser(u: PublicUser) {
-  return { id: u.id, username: u.username, display_name: u.display_name, role: u.role, must_change_password: u.must_change_password };
+export function toSessionUser(u: PublicUser) {
+  // Review 29.9 — the workspace comes along (effective for editors only, as the session endpoint says).
+  return {
+    id: u.id,
+    username: u.username,
+    display_name: u.display_name,
+    role: u.role,
+    must_change_password: u.must_change_password,
+    default_branch: u.role === 'editor' ? (u.default_branch ?? null) : null,
+  };
 }
 
 /** The server's message, or a friendly one for throttling and network errors. */

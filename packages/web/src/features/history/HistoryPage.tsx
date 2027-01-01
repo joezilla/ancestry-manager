@@ -35,7 +35,7 @@ import {
   type SnapshotInfo,
 } from '../../api/snapshots';
 import { getBranchChanges, type BranchChanges, type EntityChange } from '../../api/diff';
-import { useCanOnMain } from '../../auth/use-can';
+import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
@@ -885,10 +885,10 @@ function BranchDetail({
   const canApprove = useCanOnMain('approve');
   // Story 29.8 — a hypothesis: promote and abandon in its words, compare a person.
   const hypo = isHypothesis(b);
-  // Story 29.9 — a workspace: its person's; the owner (or another reviewer) merges it, never its own person.
+  // Story 29.9 — a workspace: its person's; review 29.9: only the owner merges it.
   const work = !hypo && isWorkspace(b);
   const isOwner = useCanOnMain('users');
-  const mayMerge = canApprove && !(work && isYours(b, me) && !isOwner);
+  const mayMerge = work ? canApprove && isOwner : mayMergeBranch(b.name, { approve: canApprove, owner: isOwner });
   const [person, setPerson] = useState<string | null>(null);
   const canWrite = useCanOnMain('write');
   const qc = useQueryClient();

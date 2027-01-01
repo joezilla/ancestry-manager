@@ -65,7 +65,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'you are asked to work on it; compare a person with diff_entity from main to it; it is promoted with merge_branch or ' +
     'abandoned with discard_branch and the reasons. ' +
     'A branch named work/<user>/… is that person\'s workspace: only they (and their own tokens) and the owner write on it ' +
-    '(anyone else gets 403 not_your_branch); it is reviewed and merged into main like any branch. A person with a workspace ' +
+    '(anyone else gets 403 not_your_branch); only the owner reviews and merges it into main. A person with a workspace ' +
     'can\'t change main directly: their writes there stay proposals, and approving, merging and to-dos on main are refused ' +
     '(403 workspace_only). ' +
     'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +

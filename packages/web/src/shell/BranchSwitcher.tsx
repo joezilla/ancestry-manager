@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from '../ui/useAppNavigate';
 import { MAIN_BRANCH, branchesKey, getBranches, type BranchInfo } from '../api/branches';
-import { useDefaultBranch, useViewedBranch } from '../branch/branch-store';
+import { useViewedBranch } from '../branch/branch-store';
+import { useMyWorkspace } from '../auth/use-can';
+import { UNTITLED_WORKSPACE } from '../branch/branch-words';
 import { useGoToBranch } from '../branch/use-branch-navigation';
 import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../api/snapshots';
 import { Icon } from '../ui';
@@ -61,9 +63,9 @@ export function BranchSwitcher({
   const navigate = useNavigate();
   const goTo = useGoToBranch();
   const current = useViewedBranch();
-  const fallback = useDefaultBranch();
-  // Story 29.9 — a user with a workspace views it by default; main is read only for them.
-  const workspace = fallback !== MAIN_BRANCH ? fallback : null;
+  // Story 29.9 — a user with a workspace views it by default; main is read only for them
+  // (review 29.9: from the session, also while the workspace is being opened or couldn't be).
+  const workspace = useMyWorkspace();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!shown || !Array.isArray(s?.branches)) return null;
   const onMain = current === MAIN_BRANCH;
@@ -79,7 +81,9 @@ export function BranchSwitcher({
   // The five newest, and the one viewed if it is older.
   const listed = (snapshots ?? []).filter((x, i) => i < 5 || x.name === current);
   const onWorkspace = workspace !== null && current === workspace;
-  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : onWorkspace ? 'Your workspace' : current;
+  // Review 29.9 — someone else's workspace by its title (names first; the name stays in History).
+  const otherWorkspace = !onWorkspace && info?.kind === 'work';
+  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : onWorkspace ? 'Your workspace' : otherWorkspace ? info?.title || UNTITLED_WORKSPACE : current;
 
   const label = onMain
     ? `Branch main (${workspace ? 'read only for you' : 'your research'}). Switch branch or snapshot`
@@ -87,8 +91,10 @@ export function BranchSwitcher({
       ? `Your workspace, ${info ? branchMeta(info) : 'where your changes go'}: reviewed before it reaches main. Switch branch or snapshot`
     : onSnapshot
       ? `Snapshot ${shownName}${snap && snapshotDate(snap.created_at) ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
+      : otherWorkspace
+        ? `Workspace ${shownName}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`
       : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`;
-  const rowLabel = (b: BranchInfo) => (workspace !== null && b.name === workspace ? 'Your workspace' : b.name);
+  const rowLabel = (b: BranchInfo) => (workspace !== null && b.name === workspace ? 'Your workspace' : b.kind === 'work' ? b.title || UNTITLED_WORKSPACE : b.name);
   return (
     <>
       <button
@@ -102,6 +108,8 @@ export function BranchSwitcher({
               ? 'Viewing your workspace: the owner reviews it before it reaches main'
               : onSnapshot
               ? `Viewing snapshot ${shownName}: read only`
+              : otherWorkspace
+                ? `Viewing the workspace ${shownName}: changes here don’t affect main`
               : `Viewing branch ${current}: changes here don’t affect main`
         }
         aria-haspopup="menu"
@@ -113,7 +121,7 @@ export function BranchSwitcher({
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>
-              {onSnapshot ? 'Snapshot ' : onWorkspace ? '' : 'Branch '}
+              {onSnapshot ? 'Snapshot ' : onWorkspace ? '' : otherWorkspace ? 'Workspace ' : 'Branch '}
               <b>{shownName}</b>
               {onSnapshot && snap && snapshotDate(snap.created_at) ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
             </>

@@ -5,7 +5,7 @@ import { ApiError } from '../../api';
 import { branchesKey, getBranches, mergeBranch, mergesKey, planBranchMerge, type MergePlan, type MergePlanEntry, type MergeProblem, type MergeResolution } from '../../api/branches';
 import { getEntityDiff } from '../../api/diff';
 import { queryClient as mainQueryClient } from '../../api/query-client';
-import { useCanOnMain } from '../../auth/use-can';
+import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { isHypothesis, isMe, reviewItemTitle, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, whoseLine } from '../../branch/branch-words';
 import { Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
@@ -60,7 +60,11 @@ export function BranchReviewView() {
   const name = get('name') ?? '';
   const recordParam = get('record');
   // Merging is a main-only action: the role decides, not the viewed branch (as History, review 29.2).
-  const canApprove = useCanOnMain('approve');
+  const mayApprove = useCanOnMain('approve');
+  const isOwner = useCanOnMain('users');
+  // Review 29.9 — a workspace is reviewed and merged by the owner only (as the server).
+  const canApprove = mayMergeBranch(name, { approve: mayApprove, owner: isOwner });
+  const workspaceNotYours = mayApprove && !canApprove;
   const me = useSession((s) => s.user?.username ?? null);
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -418,7 +422,7 @@ export function BranchReviewView() {
           </Stack>
           {!canApprove && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Only owners and editors can approve or reject.
+              {workspaceNotYours ? 'Only the owner reviews and merges a workspace.' : 'Only owners and editors can approve or reject.'}
             </Alert>
           )}
 

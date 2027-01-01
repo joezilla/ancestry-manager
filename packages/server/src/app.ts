@@ -20,7 +20,7 @@ import { assertRouteListed, capabilityFor } from './auth/permissions.js';
 import { BranchError } from '@ancestry-manager/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
-import { workspaceRefusal } from './branch/workspace.js';
+import { countWorkspaceBranches, workspaceRefusal } from './branch/workspace.js';
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 export const READ_ONLY_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
@@ -205,6 +205,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   if (auth) {
+    // Review 29.9 (D8) — a new account can't take the username of a workspace that is still there.
+    auth.workspaceBranchCount ??= (username) => countWorkspaceBranches(ctx.main?.root ?? ctx.dataRepoRoot, username);
     await registerAuth(app, auth);
   } else if (exposure?.networkExposed) {
     app.addHook('onRequest', async (request, reply) => {

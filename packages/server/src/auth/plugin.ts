@@ -80,6 +80,12 @@ export interface AuthRuntime {
   setupLimiter: SlidingWindow;
   /** Story 27.4: run after setup creates the first owner (imports the 11.4 token). */
   afterOwnerCreated?: () => Promise<void>;
+  /**
+   * Review 29.9 — how many `work/<username>/…` branches exist (any letter case);
+   * set by buildApp from the data repo. A new account can't take a username
+   * whose workspace is still there.
+   */
+  workspaceBranchCount?: (username: string) => Promise<number>;
 }
 
 export function createAuthRuntime(args: {

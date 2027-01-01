@@ -189,6 +189,8 @@ export function UsersTable() {
                     checked={!!u.default_branch}
                     onChange={(e) => void run(() => updateUser(u.id, { default_branch: e.target.checked ? `work/${u.username}/main` : null }))}
                     slotProps={{ input: { 'aria-label': `Workspace for ${u.username}` } }}
+                    // Review 29.9 — a 40 × 40 px touch target (ui-rules §4.5); the track keeps its size.
+                    sx={{ width: 60, height: 40, p: '13px', '& .MuiSwitch-switchBase': { p: '10px' } }}
                     data-testid={`workspace-${u.username}`}
                   />
                 ) : (
@@ -219,7 +221,7 @@ export function UsersTable() {
       </Table>
       </Box>
       <Typography variant="body2" color="text.secondary">
-        With a workspace, an editor’s changes go to their own branch; you review them and merge them into main. Main is read only for them.
+        With a workspace, an editor’s changes go to their own branch; you review and merge them into main.
       </Typography>
 
       <AddUserDialog

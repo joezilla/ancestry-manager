@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
 import { BranchPool } from './branch-context.js';
 import { branchStatus } from './branches.js';
-import { countBranchProposals, openBranch, readBranchMeta, requestBranchReview } from './branch-open.js';
+import { countBranchProposals, openBranch, readBranchMeta, requestBranchReview, workspaceUserOf } from './branch-open.js';
 import { createSnapshot } from './snapshots.js';
 import { commitTestPlace, makeTestRepo, TEST_GIT, testPlaceId, type TestRepo } from './test-repo.js';
 import { claimRequest, forgetBranchRequests, getProcessedRequest, RequestIdReusedError, recordProcessedRequest } from '../transaction/idempotency.js';
@@ -98,6 +98,15 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     }
     await expect(openBranch(repo.root, { title: 'Work', kind: 'plain', by: 'owner', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
     await expect(openBranch(repo.root, { title: 'x', kind: 'work', by: 'anna', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+  });
+
+  it('Review 29.9: a workspace is hers in any letter case and with refs/heads/; a workspace is written in lower case', async () => {
+    for (const name of ['work/anna/main', 'Work/anna/main', 'WORK/Anna/main', 'refs/heads/work/anna/main', 'refs/heads/Work/ANNA/x']) expect(workspaceUserOf(name)).toBe('anna');
+    for (const name of ['work/anna', 'work/anna/', 'dev/work/anna/x', 'main']) expect(workspaceUserOf(name)).toBeNull();
+    const human = { kind: 'human' } as const;
+    for (const name of ['Work/anna/main', 'work/Anna/main', 'WORK/anna/x']) {
+      await expect(openBranch(repo.root, { title: 'x', name, kind: 'work', principal: 'anna', by: 'anna', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    }
   });
 
   it('opens from a snapshot', async () => {

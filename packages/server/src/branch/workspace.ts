@@ -1,4 +1,4 @@
-import { LOCAL_PRINCIPAL, MAIN_BRANCH, workspaceUserOf, type Principal } from '@ancestry-manager/core';
+import { git, LOCAL_PRINCIPAL, MAIN_BRANCH, workspaceUserOf, type Principal } from '@ancestry-manager/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 
 /**
@@ -21,6 +21,15 @@ import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js
 
 /** Capabilities that only read (never refused here). */
 const READ_CAPS: ReadonlySet<string> = new Set(['read', 'public', 'share_read', 'review']);
+
+/**
+ * Review 29.9 — what a workspace user may still do on main: read, their own
+ * account (`self`: password, tokens), export (changes nothing) and the /mcp
+ * endpoint itself (`token`; each tool call is checked again). Every other
+ * capability, including any added later, is refused: an allowlist, not a list
+ * of the capabilities that change main.
+ */
+const MAIN_OPEN_CAPS: ReadonlySet<string> = new Set([...READ_CAPS, 'self', 'export', 'token']);
 
 /** MCP tools that change main directly (not staged): refused for a workspace user on main. */
 const MAIN_DIRECT_TOOLS: ReadonlySet<string> = new Set(['add_todo', 'update_todo']);
@@ -88,7 +97,22 @@ export function workspaceRefusal(
   }
   const ws = workspaceOfPrincipal(p);
   if (!ws) return null;
-  if (via.transport === 'http') return cap === 'write' || cap === 'approve' ? workspaceOnlyProblem(ws, requestId) : null;
-  // MCP: writes on main stage proposals (reviewed); approvals and direct to-dos change main.
-  return cap === 'approve' || MAIN_DIRECT_TOOLS.has(via.tool) ? workspaceOnlyProblem(ws, requestId) : null;
+  if (MAIN_OPEN_CAPS.has(cap)) return null;
+  // MCP: `write` tools on main stage proposals (reviewed), except the direct to-dos; anything else changes main.
+  if (via.transport === 'mcp' && cap === 'write' && !MAIN_DIRECT_TOOLS.has(via.tool)) return null;
+  return workspaceOnlyProblem(ws, requestId);
+}
+
+/**
+ * Review 29.9 (D8) — how many branches `work/<username>/…` exist in the repo at
+ * `root`, in any letter case (one `for-each-ref`). A repo that can't be read counts none.
+ */
+export async function countWorkspaceBranches(root: string, username: string): Promise<number> {
+  const u = username.toLowerCase();
+  try {
+    const out = await git(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/']);
+    return out.split('\n').filter((n) => n.trim() && workspaceUserOf(n.trim()) === u).length;
+  } catch {
+    return 0;
+  }
 }

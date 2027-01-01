@@ -32,6 +32,7 @@ import {
   refOf,
   undoMerge,
   updateBranchFromMain,
+  workspaceUserOf,
   type MergeInfo,
   type Provenance,
   type SnapshotProvenance,
@@ -87,13 +88,15 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
     if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `merge: ${k} must be the commit id the dry run answered`);
   }
   // Story 29.9 — nothing of a workspace user reaches main without someone else's review:
-  // they can't merge (dry runs are fine), and nobody but an owner merges their own workspace.
+  // they can't merge (dry runs are fine). Review 29.9 (spec §2, §11: the owner reviews a
+  // workspace; only that user and the owner change or delete it) — a workspace is merged by an owner only.
   if (args.dry_run !== true) {
     const p = actingPrincipal();
     const ws = workspaceOfPrincipal(p);
     if (ws) return workspaceOnlyProblem(ws, requestId, 'Not merged');
-    if (isOwnWorkspaceBranch(name, p) && !isOwnerPrincipal(p)) {
-      return mergeProblemDetails(new BranchError(`"${name}" is your own workspace; someone else (the owner) reviews and merges it`, 409, 'not_your_branch'), requestId, 'Not merged');
+    if (workspaceUserOf(name) !== null && !isOwnerPrincipal(p)) {
+      const msg = isOwnWorkspaceBranch(name, p) ? `"${name}" is your own workspace; the owner reviews and merges it` : `"${name}" is someone else’s workspace; only the owner reviews and merges it`;
+      return mergeProblemDetails(new BranchError(msg, 409, 'not_your_branch'), requestId, 'Not merged');
     }
   }
   const mainRoot = mainRootOf(ctx);

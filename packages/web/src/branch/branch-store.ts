@@ -82,8 +82,8 @@ export function withBranchParam(url: string, branch: string = viewedBranch()): s
  * branch, else `branch=<name>` (an explicit `branch=main` when a workspace is
  * the default). The URL's own `branch` wins. Server URLs use `withBranchParam`.
  */
-export function withViewParam(url: string, branch: string = viewedBranch()): string {
-  if (branch === defaultBranch()) return url;
+export function withViewParam(url: string, branch: string = viewedBranch(), fallback: string = defaultBranch()): string {
+  if (branch === fallback) return url;
   const hash = url.indexOf('#');
   const base = hash === -1 ? url : url.slice(0, hash);
   const frag = hash === -1 ? '' : url.slice(hash);

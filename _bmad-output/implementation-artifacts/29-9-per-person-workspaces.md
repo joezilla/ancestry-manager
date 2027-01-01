@@ -1,6 +1,6 @@
 # Story 29.9: Per-person workspaces — a family member's edits go to their own branch by default
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, the last build story, after 29.4 (80c1def), 29.3, 29.2, 29.5, 29.6, 29.7, 29.10 and 29.8 (001b6bd + 175e47a). Contract: docs/design/git-refs-spec.md §11 (workspaces: a per-user setting `default_branch`, owner-managed, off by default; when set, that user's web writes go to `work/<user>/main` unless they pick another branch; the owner reviews it as any branch), §2 (ref table row `refs/heads/work/<user>/<slug>`: create that user or the owner; move that user only, owner may; delete owner or that user; pushed; exported), §6 ("Writing to another user's work/ branch: 403 not_your_branch unless owner"), §3/§4 (branch context, routing: writes on a branch apply at once), §9 as built (merge), §10 as built (29.10 pushes every non-reserved branch; GC reads every branch tip), §13 row 29.9; ADR-P6 decisions 3, 6 ("Writing to someone else's work/<user>/… branch is refused unless the caller is the owner"), 13 ("in server mode, the owner can set a user to work in work/<user>/main by default; the default is off"), 14; UX spec §11.10. Surveyed on dev at 175e47a. -->
 
@@ -58,6 +58,33 @@ so that I review their work before it reaches main.
 - [x] **T6 Playwright / screenshots** (AC17): run the suite; screenshots at 390 and 1280 of the changed screens checked by hand, then deleted.
 - [x] **T7 Docs** (AC18).
 - [x] **T8 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint` (0 errors), `npx vitest --run --maxWorkers=4`, Playwright (own server on 3997).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; reviewed b878627). 20 patch, 1 defer, 7 dismissed. Decisions resolved with the conservative option (owner pre-approved "apply every patch"):
+
+- [x] [Review][Patch] The main guard for a workspace user was a denylist of `write`/`approve`; now an allowlist (read, review, `self`, export, the /mcp endpoint), so any other or later capability is refused; over MCP `write` tools still stage (except the to-dos) [packages/server/src/branch/workspace.ts:100]
+- [x] [Review][Patch] Another approver could merge (and so delete) someone's workspace — decision: only the owner merges a workspace (spec §2 "delete: owner or that user", §11 "the owner reviews it"); others `403 not_your_branch`, dry runs open to all; History hides the merge [packages/server/src/routes/branch-merge.ts:97]
+- [x] [Review][Patch] `Work/anna/main`, `WORK/Anna/main`, `refs/heads/work/anna/main` slipped past ownership (a case-insensitive file system resolves them to anna's ref) — `workspaceUserOf` matches any case and `refs/heads/` and lower-cases; `kind: work` names must be lower case (server and web) [packages/core/src/git/branch-open.ts:50]
+- [x] [Review][Patch] A new account with a deleted person's username inherited their workspace (D8) — decision: `POST /api/users` answers `409 workspace_exists` while `work/<username>/…` branches remain [packages/server/src/auth/routes.ts:280]
+- [x] [Review][Patch] A kept workspace came back silently after a role round trip, with no audit row — decision: keep the stored value (AC1; keeping is the conservative side for review) and audit `user.workspace_on`/`off` with `by: role` when a role change makes it act or stop [packages/server/src/auth/routes.ts:361]
+- [x] [Review][Patch] `POST /api/branches/workspace` accepted an agent calling over a session (`x-ai-*` headers) — refused `403 not_your_branch` as tokens are (AC3) [packages/server/src/routes/branches.ts:327]
+- [x] [Review][Patch] Server tests AC17 listed but missing: token 403, local mode 404 `no_workspace` and `400 invalid_kind`, `.lock` username at the route, MCP `discard_branch` of another's workspace; plus reject on main, MCP merge by another approver, the spellings, the role audit and username reuse [packages/server/src/routes/workspaces.test.ts:268]
+- [x] [Review][Patch] Signing in inside the SPA (login, temporary password, setup) dropped `default_branch`, so main looked writable until a reload — `toSessionUser` carries it (editors only) [packages/web/src/auth/AuthScreens.tsx:29]
+- [x] [Review][Patch] The web made the workspace the default even when opening it failed (errors swallowed, banner stuck on "a fresh one is being opened", no retry) — default only on `opened`/`exists`; otherwise main stays, the banner says why with *Try again* [packages/web/src/branch/workspace-default.ts:46]
+- [x] [Review][Patch] The banner said "Your workspace was reviewed and closed" on the first open (stale list) and after a discard — the branch lists are refetched before the switch, no "gone" while opening, words "merged or discarded" [packages/web/src/features/settings/BranchBanner.tsx:43]
+- [x] [Review][Patch] The owner toggling a workspace while the tab was open was never seen by the client — a `403 workspace_only` answer or `404 no_workspace` from opening re-reads the session [packages/web/src/api/client.ts:232]
+- [x] [Review][Patch] `Link`/`NavLink`/`Navigate` read the default branch outside React, so hrefs went stale when it changed — they subscribe to `useDefaultBranch` [packages/web/src/ui/Link.tsx:17]
+- [x] [Review][Patch] Choosing main while the workspace was still being opened was undone when it became the default (also covers the first-screen window) — main is written out (`branch=main`) while opening [packages/web/src/branch/use-branch-navigation.ts:28]
+- [x] [Review][Patch] Queries that failed while the workspace was missing stayed failed after it was reopened — a reopen invalidates every query [packages/web/src/branch/workspace-default.ts:64]
+- [x] [Review][Patch] The review queue offered the merge of a `work/` branch to people the server refuses — `mayMergeBranch` (owner only for workspaces) with "Only the owner reviews and merges a workspace." [packages/web/src/features/review-queue/BranchReviewView.tsx:66]
+- [x] [Review][Patch] No Back test for the default-branch URL meaning (AC11, ui-rules §2.7) — Vitest: choose main, Back returns to the workspace [packages/web/src/features/history/workspaces-review.test.tsx:160]
+- [x] [Review][Patch] Users helper text differed from AC10 — now the AC's words [packages/web/src/features/account/UsersPage.tsx:224]
+- [x] [Review][Patch] The Workspace `Switch` hit area was 38 px (ui-rules §4.5) — 40 × 40 px, track unchanged [packages/web/src/features/account/UsersPage.tsx:193]
+- [x] [Review][Patch] Someone else's workspace showed its raw branch name in the switcher (AC13) — pill and menu row use its title ("Untitled workspace" when none) [packages/web/src/shell/BranchSwitcher.tsx:97]
+- [x] [Review][Patch] `auth.db` migration 3 is one-way: an older build refuses the newer schema — rollback note in the operating guide [packages/core/src/auth/store.ts:200]
+- [x] [Review][Defer] The Users table stays a wide table below `sm` (ui-rules §4.4), now one column wider [packages/web/src/features/account/UsersPage.tsx:141] — deferred, pre-existing
+- Dismissed: main-only routes skipping the wrapper (checked: no revert route; snapshots are tags; every branch route checks in its executor); MCP reject on main (capability `approve`, refused; now tested); `usernameFitsRef` and a leading `.` (`USERNAME_RE` starts with `[a-z0-9]`, one path part); MCP principal captured at connect (resolved per HTTP request); a URL without `branch` means the workspace for its user (AC11/D2 as specified — left for the owner); pre-29.9 plain `work/…` branches change owner by name (fails closed, the owner keeps every right); "Workspace of <username>" (AC13's words; the title carries the display name).
 
 ## Dev Notes
 
@@ -135,6 +162,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 - Decision while building: the test-only plain branch titled "Work" in `branch-open.test.ts` was renamed "Arbeit" (the name `work` is now reserved).
 - Screenshots at 390 and 1280 (own auth-mode server on 3997 with a scratch repo and invented users): Users, your workspace (banner, pill), main as a workspace user, History, the owner on a workspace page. No page-level horizontal scroll. Screenshots, scratch repo and script deleted.
 - Verification: `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 461 files passed, 2 skipped / 4275 tests passed, 34 skipped; Playwright 189 passed, 3 skipped.
+- Code review 2027-01-01 (deviations): a workspace is merged by an owner only (D4 said `approve`; AC7 "works as for any branch" narrowed); MCP instructions now say "only the owner reviews and merges it into main" instead of AC14's "it is reviewed and merged into main like any branch" (pin updated); `POST /api/users` refuses a username with leftover workspaces (`409 workspace_exists`, replaces the D8 known limit); a role change that makes a kept workspace act or stop is audited; a workspace user on main is refused every capability except read, review, `self`, export and the /mcp endpoint (AC8 named write and approve); `kind: work` names must be lower case; the web keeps main as the default until the workspace is open, shows why it couldn't be opened with *Try again*, and the banner says "merged or discarded" instead of "reviewed and closed"; workspace ownership matches any letter case.
+- Code review verification: `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 462 files passed, 2 skipped / 4296 tests passed, 34 skipped; Playwright 189 passed, 3 skipped.
 
 ### File List
 
@@ -180,7 +209,13 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/web/src/main.tsx`
 - `packages/web/src/shell/BranchSwitcher.tsx`
 - `packages/web/src/ui/Link.tsx`
+- `packages/web/src/api/client.ts` (review)
+- `packages/web/src/auth/AuthScreens.tsx` (review)
+- `packages/web/src/features/review-queue/BranchReviewView.tsx` (review)
+- `packages/web/src/features/history/workspaces-review.test.tsx` (new, review)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review)
 
 ## Change Log
 
 - 2027-01-01: Story 29.9 built (unattended): per-user `default_branch`, `work/<user>/…` ownership, `workspace_only` on main, `POST /api/branches/workspace`, web default view and words, docs. Status → review.
+- 2027-01-01: Code review: 20 patches applied, 1 deferred, 7 dismissed. Status → done.

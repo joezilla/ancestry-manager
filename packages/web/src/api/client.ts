@@ -227,6 +227,9 @@ function reportAuthError(err: unknown): void {
   if (t === AUTH_ERROR_TYPES.unauthenticated) authHooks().onAuthError('unauthenticated');
   else if (t === AUTH_ERROR_TYPES.setup_required) authHooks().onAuthError('setup_required');
   else if (t === AUTH_ERROR_TYPES.password_change_required) authHooks().onAuthError('password_change_required');
+  // Review 29.9 — the owner turned this user's workspace on while the tab was open:
+  // re-read the session, so main turns read only and the workspace becomes the default.
+  else if ((err.problem as { code?: unknown }).code === 'workspace_only') void authHooks().refreshSession();
 }
 
 async function executeFetch<T>(

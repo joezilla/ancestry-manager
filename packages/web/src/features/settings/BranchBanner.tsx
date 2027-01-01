@@ -10,7 +10,7 @@ import { useBranches } from '../../shell/BranchSwitcher';
 import { isHypothesis, isWorkspace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE } from '../../branch/branch-words';
 import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
-import { reopenWorkspace } from '../../branch/workspace-default';
+import { reopenWorkspace, useWorkspaceStatus } from '../../branch/workspace-default';
 
 /**
  * Story 31.2, Story 29.4 — on every page while this tab views a branch other
@@ -37,13 +37,33 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const [comparing, setComparing] = useState<string | null>(null);
   const mine = useMyWorkspace();
   const me = useSession((s) => s.user?.username ?? null);
-  const myWorkspaceGone = mine !== null && branch === mine && branches !== null && !branches.branches.some((b) => b.name === mine);
+  const opening = useWorkspaceStatus((s) => s.opening);
+  const openError = useWorkspaceStatus((s) => s.error);
+  // Review 29.9 — not while it is being opened (the list is refetched first).
+  const myWorkspaceGone = mine !== null && opening === null && branch === mine && branches !== null && !branches.branches.some((b) => b.name === mine);
   // Story 29.9 — after a merge closed it, a fresh workspace starts from main.
   useEffect(() => {
     if (myWorkspaceGone) void reopenWorkspace();
   }, [myWorkspaceGone]);
   if (branch === MAIN_BRANCH) {
     if (!mine) return null;
+    // Review 29.9 — the workspace couldn't be opened: main stays (read only), with why and a retry.
+    if (openError) {
+      return (
+        <Alert
+          severity="warning"
+          sx={{ mb: compact ? 0 : 2, ...(compact ? { borderRadius: 0, py: 0 } : {}), flexWrap: { xs: 'wrap', sm: 'nowrap' }, '& .MuiAlert-message': { flex: '1 1 0', minWidth: 0 }, '& .MuiAlert-action': { pl: { xs: 0, sm: 2 }, ml: 'auto', mr: 0, alignItems: 'center', pt: 0, flexBasis: { xs: '100%', sm: 'auto' }, justifyContent: 'flex-end' } }}
+          data-testid="branch-banner"
+          action={
+            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: 40 }} onClick={() => void reopenWorkspace()} data-testid="workspace-retry">
+              Try again
+            </Button>
+          }
+        >
+          Your workspace couldn’t be opened, so main is shown, read only for you. {openError}
+        </Alert>
+      );
+    }
     return (
       <Alert
         severity="info"
@@ -111,7 +131,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
           </>
         ) : myWorkspaceGone ? (
           <>
-            Your workspace was reviewed and closed. A fresh one is being opened from main. {nameCopy}
+            Your workspace was merged or discarded. A fresh one is being opened from main. {nameCopy}
           </>
         ) : branchGone ? (
           <>

@@ -314,11 +314,17 @@ export interface EnsuredWorkspace {
  * from main's tip when it is missing: the web calls it after sign-in, and after
  * a merge closed the workspace a fresh one starts. Session users only.
  */
-export async function executeEnsureWorkspace(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<EnsuredWorkspace | ProblemDetails> {
+export async function executeEnsureWorkspace(
+  ctx: ServerContext,
+  requestId: string,
+  args: Record<string, unknown>,
+  opts: { agent?: boolean } = {},
+): Promise<EnsuredWorkspace | ProblemDetails> {
   const extra = Object.keys(args).find(() => true);
   if (extra) return validationProblem(requestId, `branches: unexpected property '${extra.slice(0, 40)}' (none allowed)`);
   const p = actingPrincipal();
-  if (p?.kind === 'token') {
+  // Review 29.9 (AC3) — a token, or an agent calling over a session (`x-ai-*` headers, 29.5): the person opens it.
+  if (p?.kind === 'token' || opts.agent) {
     return branchProblemDetails(new BranchError('a workspace is opened by its person in the web app, not with a token', 409, 'not_your_branch'), requestId, 'Workspace not opened');
   }
   const name = p?.kind === 'user' && p.role !== 'owner' && p.workspace ? p.workspace : null;
@@ -456,7 +462,9 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.post('/api/branches/workspace', async (request, reply) => {
     const b = request.body === undefined || request.body === null ? {} : objectBody(request);
     if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
-    const res = await executeEnsureWorkspace(ctx, request.requestId, b);
+    const provenance = snapshotProvenanceFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId);
+    if (isProblemDetails(provenance)) return sendProblem(reply, provenance);
+    const res = await executeEnsureWorkspace(ctx, request.requestId, b, { agent: actingIsAgent(provenance) });
     if (isProblemDetails(res)) return sendProblem(reply, res);
     if (res.status === 'opened') request.log.info({ msg: 'workspace_opened' }, 'workspace_opened');
     return reply.code(res.status === 'opened' ? 201 : 200).send(res);

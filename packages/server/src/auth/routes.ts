@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AuthStoreError,
   checkPasswordPolicy,
+  effectiveWorkspace,
   normalizePassword,
   generateTemporaryPassword,
   hashPassword,
@@ -278,6 +279,22 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     if (commitEmail !== undefined && !EMAIL_RE.test(commitEmail)) return bad(request, reply, '"commit_email" is not an email address');
     if (typeof b.username !== 'string' || typeof b.display_name !== 'string' || typeof b.role !== 'string') return bad(request, reply, 'username, display_name and role must be text');
     if (!ROLES.includes(b.role as Role)) return bad(request, reply, 'role must be owner, editor or viewer');
+    // Review 29.9 (D8) — work/<username>/… belongs to whoever has that username: a new
+    // account must not inherit a deleted person's workspace. Discard or merge it first.
+    const left = rt.workspaceBranchCount ? await rt.workspaceBranchCount(b.username.trim().toLowerCase()) : 0;
+    if (left > 0) {
+      sendProblem(reply, {
+        ...problem({
+          type: ERROR_TYPES.conflict,
+          title: 'User not added',
+          status: 409,
+          detail: `workspace_exists: ${left === 1 ? 'a workspace branch' : `${left} workspace branches`} under work/${b.username.trim().toLowerCase()}/ still exist from an earlier account; discard or merge ${left === 1 ? 'it' : 'them'} on the History screen first`,
+          requestId: request.requestId,
+        }),
+        code: 'workspace_exists',
+      } as never);
+      return reply;
+    }
     const temporary = generateTemporaryPassword();
     try {
       const u = store.createUser({
@@ -340,6 +357,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (after.status !== before.status) audit(rt, request, after.status === 'disabled' ? 'user.disabled' : 'user.enabled', { actor, target: id });
       if (after.display_name !== before.display_name || after.email !== before.email || after.commit_email !== before.commit_email) audit(rt, request, 'user.updated', { actor, target: id });
       if ((after.default_branch ?? null) !== (before.default_branch ?? null)) audit(rt, request, after.default_branch ? 'user.workspace_on' : 'user.workspace_off', { actor, target: id });
+      // Review 29.9 — a kept workspace starts or stops acting with a role change: audited too.
+      else if (effectiveWorkspace(after) !== effectiveWorkspace(before)) audit(rt, request, effectiveWorkspace(after) ? 'user.workspace_on' : 'user.workspace_off', { actor, target: id, detail: { by: 'role' } });
       if (after.role !== before.role || after.status !== before.status) store.deleteSessionsForUser(id);
       // 27.4 review: an owner becoming active (re-enabled or promoted) may make
       // the pending 11.4 token import possible.

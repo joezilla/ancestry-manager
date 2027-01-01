@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { useLocation } from 'react-router';
 import { useNavigate } from '../ui/useAppNavigate';
-import { BRANCH_PARAM, defaultBranch } from './branch-store';
+import { BRANCH_PARAM, MAIN_BRANCH, defaultBranch } from './branch-store';
+import { useWorkspaceStatus } from './workspace-default';
 
 /**
  * Story 29.4 — view another branch: the same page with `?branch=` (push, so
@@ -23,7 +24,9 @@ export function useGoToBranch(): (branch: string, path?: string) => void {
       const pathname = rest === undefined ? location.pathname : (at >= 0 ? rest.slice(0, at) : rest) || location.pathname;
       const params = new URLSearchParams(rest === undefined ? location.search : at >= 0 ? rest.slice(at + 1) : '');
       // Story 29.9 — the default branch (main, or the user's workspace) has no parameter; main is then `branch=main`.
-      if (branch === defaultBranch()) params.delete(BRANCH_PARAM);
+      // Review 29.9 — main chosen while the workspace is still being opened is written out, so it holds once the workspace is the default.
+      const pendingWorkspace = branch === MAIN_BRANCH && useWorkspaceStatus.getState().opening !== null;
+      if (branch === defaultBranch() && !pendingWorkspace) params.delete(BRANCH_PARAM);
       else params.set(BRANCH_PARAM, branch);
       const search = params.toString();
       void navigate({ pathname, search: search ? `?${search}` : '', ...(hash && hash !== '#' ? { hash } : {}) }, { keepBranch: false });

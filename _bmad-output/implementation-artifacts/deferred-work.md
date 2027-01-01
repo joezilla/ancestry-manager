@@ -683,3 +683,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 29-8-hypothesis-trees (2027-01-01)
 
 - The branch switcher names a branch by its name as text ("Branch hypo/…", menu rows `{b.name}`) where UI rule 3.7 wants the title and `IdCopy` (packages/web/src/shell/BranchSwitcher.tsx:101); pre-existing since 29.4, the 29.8 story listed it as an open point.
+
+## Deferred from: code review of 29-9-per-person-workspaces (2027-01-01)
+
+- The Users table stays a wide table below `sm` (ui-rules §4.4 wants a two-line row list on phones); it scrolls inside its frame, and 29.9 added a *Workspace* column (packages/web/src/features/account/UsersPage.tsx:141). Pre-existing table layout; AC10 kept it "as today".

@@ -36,10 +36,19 @@ export interface Viewer {
 
 const WORKSPACE_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve']);
 
-/** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null. */
+/** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null (review 29.9: any letter case, as the server). */
 export function workspaceUserOf(branch: string): string | null {
-  const m = /^work\/([^/]+)\/./.exec(branch);
-  return m ? m[1]! : null;
+  const m = /^(?:refs\/heads\/)?work\/([^/]+)\/./i.exec(branch);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+/**
+ * Review 29.9 (mirrors the server) — who may merge a branch into main: anyone
+ * with `approve` (and no workspace of their own, see `useCanOnMain`); a
+ * workspace only the owner (spec §11: the owner reviews it).
+ */
+export function mayMergeBranch(name: string, can: { approve: boolean; owner: boolean }): boolean {
+  return can.approve && (workspaceUserOf(name) === null || can.owner);
 }
 
 /** Story 29.9 — a non-owner's effective workspace (editors only), else null. */

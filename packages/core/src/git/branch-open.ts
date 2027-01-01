@@ -41,10 +41,15 @@ export const HYPOTHESIS_PREFIX = 'hypo/';
 /** Story 29.9 — names under `work/<user>/` are that user's workspaces. */
 export const WORK_PREFIX = 'work/';
 
-/** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null. */
+/**
+ * Story 29.9 — the username a `work/<user>/…` branch belongs to, or null.
+ * Review 29.9 — in any letter case and with or without `refs/heads/` (a
+ * case-insensitive file system resolves `Work/anna/main` to anna's loose ref
+ * file), lower-cased like every username, so another spelling is still hers.
+ */
 export function workspaceUserOf(name: string): string | null {
-  const m = /^work\/([^/]+)\/./.exec(name);
-  return m ? m[1]! : null;
+  const m = /^(?:refs\/heads\/)?work\/([^/]+)\/./i.exec(name);
+  return m ? m[1]!.toLowerCase() : null;
 }
 
 export interface OpenBranchOptions {
@@ -208,7 +213,8 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     const user = typeof opts.principal === 'string' ? opts.principal.trim() : '';
     name = given || (user ? `${WORK_PREFIX}${user}/${slug}` : '');
-    if (workspaceUserOf(name) === null) throw new BranchError('a workspace is named work/<user>/<name>', 400, 'invalid_branch');
+    // Review 29.9 — written as usernames are: `work/` and the user part in lower case.
+    if (workspaceUserOf(name) === null || !/^work\/[a-z0-9._-]+\/./.test(name)) throw new BranchError('a workspace is named work/<user>/<name>', 400, 'invalid_branch');
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || slug;
