@@ -621,6 +621,26 @@ describe('updateBranchFromMain (spec §9.8)', () => {
     expect((await update()).status).toBe('up_to_date');
   });
 
+  it('review 35.9: the dry run\'s tips pin the update; a moved main or branch is refused and nothing changes', async () => {
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main)', {}, '# Anna Keller\n')));
+    const plan = (await update({ dryRun: true })) as MergePreview;
+    const tip = await sha('refs/heads/b1');
+    // main moves after the preview: the same resolutions would settle values nobody saw
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main, later)', {}, '# Anna Keller\n')));
+    const e = await refusal(update({ expectedTip: plan.tip, expectedMain: plan.main }));
+    expect(e.code).toBe('main_moved');
+    expect(e.details.main).toBe(await sha('refs/heads/main'));
+    expect(await sha('refs/heads/b1')).toBe(tip);
+    // the branch moves after a fresh preview
+    const again = (await update({ dryRun: true })) as MergePreview;
+    await onBranch((tx) => tx.writeEntity('person', person(P(3), 'Clara Keller')));
+    const b = await refusal(update({ expectedTip: again.tip, expectedMain: again.main }));
+    expect(b.code).toBe('branch_moved');
+    // pinned to what is there now (short ids too): it goes through
+    const now = (await update({ dryRun: true })) as MergePreview;
+    expect(await update({ expectedTip: now.tip.slice(0, 12), expectedMain: now.main.toUpperCase() })).toMatchObject({ status: 'updated', updated: [P(1)] });
+  });
+
   it('refuses an update that would leave the branch with a dangling reference (graph checked on the branch)', async () => {
     await onBranch((tx) => tx.writeEntity('person', person(P(3), 'Clara Keller', { relations: [rel('sibling', P(2))] })));
     await onMain((tx) => tx.deleteEntity('person', P(2)));

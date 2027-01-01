@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { ReviewQueueView } from './ReviewQueueView';
@@ -176,5 +176,50 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
     fireEvent.keyDown(b, { key: 'a' });
     document.body.removeChild(other);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('review 35.9: with the failures drawer open, "a" and "r" open nothing (focus on the page or in the drawer)', async () => {
+    const rows = (globalThis.fetch as unknown as () => Promise<Response>)();
+    const listBody = await (await rows).json();
+    globalThis.fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        jsonResponse(
+          String(url).includes('/api/bulk_approve_staged_writes')
+            ? {
+                bulk_request_id: '01HX73BULK000000000000000A1',
+                total: 1,
+                succeeded: 0,
+                failed: 1,
+                skipped_terminal: 0,
+                chunks: 1,
+                per_item: [{ staged_request_id: '01HX73REQ00000000000000ROW1', status: 'failed', problem: { title: 'Conflict', detail: 'Keller record changed' } }],
+              }
+            : listBody,
+        ),
+      ),
+    ) as unknown as typeof fetch;
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'a' });
+    const dialog = await screen.findByRole('dialog', { name: /Approve 1 staged write/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View failures' }));
+    const close = await screen.findByRole('button', { name: 'close failures drawer' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Approve 1 staged write/i })).toBeNull());
+    // the page behind the drawer is aria-hidden; select the row again there (the bulk call cleared it)
+    fireEvent.click(screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/, hidden: true }));
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(close, { key: 'r' });
+    expect(screen.queryByRole('dialog', { name: /Approve|Reject/i, hidden: true })).toBeNull();
+  });
+
+  it('review 35.9 (as designed, review 29.7): letters still work from a focused row checkbox; only space is the checkbox\'s', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    const box = screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/ });
+    box.focus();
+    fireEvent.keyDown(box, { key: 'a' });
+    expect(await screen.findByRole('dialog', { name: /Approve 1 staged write/i })).toBeTruthy();
   });
 });

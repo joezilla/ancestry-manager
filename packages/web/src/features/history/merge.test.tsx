@@ -182,7 +182,7 @@ describe('Update from main (Story 29.6; dialog since 35.9)', () => {
     fireEvent.click(await screen.findByTestId('branch-update-inline'));
     expect(await screen.findByTestId('update-dialog')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('update-save'));
-    await waitFor(() => expect(api.updateBranchFromMain).toHaveBeenCalledWith('dev', {}));
+    await waitFor(() => expect(api.updateBranchFromMain).toHaveBeenCalledWith({ name: 'dev', resolutions: {}, tip: TIP, main: 'b'.repeat(40) }, { request_id: expect.any(String) }));
     await waitFor(() => expect(useToastStore.getState().message).toBe('Brought main’s changes into “Holm letters”'));
     await waitFor(() => expect(screen.queryByTestId('update-dialog')).toBeNull());
     fireEvent.click(screen.getByTestId('history-more'));
@@ -203,6 +203,18 @@ describe('Update from main (Story 29.6; dialog since 35.9)', () => {
     await waitFor(() => expect(useToastStore.getState().message).toBe('Brought main’s changes into “Holm letters”'));
     expect(existingQueryClient('dev')).toBe(viewedClient);
     expect(viewedClient.getQueryState(['people'])?.isInvalidated).toBe(true);
+  });
+
+  it('review 35.9: the dialog tells the branch has pending proposals and Update stays disabled', async () => {
+    const b = branches(2);
+    b.branches[1] = { ...b.branches[1]!, pending_proposals: 1 };
+    mock(api.getBranches).mockResolvedValue(ok(b));
+    mock(api.planBranchUpdate).mockResolvedValue(ok({ ...plan(false), entries: [], counts: { total: 0, with_conflicts: 0, added: 0, deleted: 0, modified: 0 } }));
+    renderAt('/history?branch_name=dev');
+    fireEvent.click(await screen.findByTestId('branch-update-inline'));
+    expect(await screen.findByTestId('update-pending')).toHaveTextContent('1 proposal on this branch still waits');
+    await screen.findByTestId('update-nothing');
+    expect(screen.getByTestId('update-save')).toBeDisabled();
   });
 });
 

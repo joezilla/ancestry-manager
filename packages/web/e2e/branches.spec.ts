@@ -324,3 +324,56 @@ test('Story 29.8: promote a hypothesis into main from History', async ({ page, r
   await expect(page).toHaveURL(/\/history\?branch_name=main$/);
   await expect(page.getByTestId('merges-section')).toContainText(`Keller, Ilse ${p} · Approved`);
 });
+
+test('Story 35.9: Update from main settles a conflict in the dialog; a main that moved meanwhile is asked again; the viewed branch refreshes', async ({ page, request }, info) => {
+  const p = info.project.name;
+  const name = `e2e/update-${p}`;
+  const rename = async (headers: Record<string, string>, id: string, display: string) => {
+    const r = await request.post('/api/update_person_metadata', { headers, data: { entity_id: id, frontmatter: { display_name: display }, direct_execute: true } });
+    expect(r.ok(), await r.text()).toBe(true);
+    const res = (await r.json()) as { status: string; request_id: string };
+    if (res.status === 'staged') {
+      const ok = await request.post('/api/approve_staged_write', { headers, data: { staged_request_id: res.request_id, human_reasoning: 'e2e' } });
+      expect(ok.ok(), await ok.text()).toBe(true);
+    }
+  };
+  const made0 = await request.post('/api/create_person', { headers: UI, data: { display_name: `Holm, Ida ${p}`, direct_execute: true } });
+  expect(made0.ok(), await made0.text()).toBe(true);
+  const shared = ((await made0.json()) as { person_id: string }).person_id;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E update ${p}` } });
+  expect([200, 201]).toContain(made.status());
+  const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
+  await rename(onBranch, shared, `Holm, Ida (letters) ${p}`);
+  await rename(UI, shared, `Holm, Ida (main) ${p}`);
+
+  await open(page, `/history?branch_name=${encodeURIComponent(name)}&branch=${encodeURIComponent(name)}`);
+  await page.getByTestId('branch-update-inline').click();
+  const dialog = page.getByTestId('update-dialog');
+  await expect(dialog.getByTestId('update-conflicts')).toContainText(`Holm, Ida (main) ${p}`);
+  await expect(dialog.getByTestId('update-save')).toBeDisabled();
+  // ui-rules §4.4 — full screen below sm; never wider than the window
+  const box = await page.getByRole('dialog').boundingBox();
+  const vw = page.viewportSize()!.width;
+  if (vw < 600) expect(Math.round(box!.width)).toBe(vw);
+  const wd = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(wd.doc, 'the update dialog is wider than the window').toBeLessThanOrEqual(wd.win);
+  await dialog.getByText('Take main’s').click();
+  await expect(dialog.getByTestId('update-save')).toBeEnabled();
+
+  // main changes the same field again while the dialog is open: the update is refused, the plan reloads,
+  // and the choice made on the old value is asked again
+  await rename(UI, shared, `Holm, Ida (main, later) ${p}`);
+  await dialog.getByTestId('update-save').click();
+  await expect(dialog.getByTestId('update-error')).toContainText('changed since you opened this');
+  await expect(dialog.getByTestId('update-conflicts')).toContainText(`Holm, Ida (main, later) ${p}`);
+  await expect(dialog.getByTestId('update-open')).toHaveText('1 field still to choose');
+  await dialog.getByText('Keep the branch’s').click();
+  await dialog.getByTestId('update-save').click();
+  await expect(dialog).toHaveCount(0);
+  // the page of the branch being viewed shows its new state without a reload: main is no longer ahead
+  await expect(page.getByTestId('branch-update-inline')).toHaveCount(0);
+
+  const onDev = await request.get(`/api/get_entity?id=${shared}`, { headers: onBranch });
+  expect(onDev.ok(), await onDev.text()).toBe(true);
+  expect(await onDev.text()).toContain(`Holm, Ida (letters) ${p}`);
+});

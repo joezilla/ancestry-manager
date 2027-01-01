@@ -21,7 +21,7 @@ import {
 } from '../../api/branches';
 import { branchTitle, isHypothesis, isWorkspace, isYours, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE, whoseLine } from '../../branch/branch-words';
 import { PersonPicker } from '../../ui/PersonPicker';
-import { dropQueryClient, queryClient as mainQueryClient } from '../../api/query-client';
+import { dropQueryClient, queryClient as mainQueryClient, refreshQueryClient } from '../../api/query-client';
 import {
   createSnapshot,
   deleteSnapshot,
@@ -588,7 +588,7 @@ function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: Snaps
                   key={s.slug}
                   onClick={() => onOpen(s.slug)}
                   data-testid={`snapshot-row-${s.slug}`}
-                  sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' } }}
+                  sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
                 >
                   <Box component="span" sx={{ flex: '0 0 56px', fontFamily: 'var(--font-mono)', fontSize: 13, lineHeight: 1.7, color: 'var(--fg-3)' }}>
                     {dayOf(s.created_at)}
@@ -709,9 +709,10 @@ function ChangeList({
   const first = useQuery({ queryKey, queryFn: ({ signal }) => load(undefined, signal), retry: false });
   // Review 35.9 — a "Show more" request is aborted when the list unmounts or its first page changes.
   const moreAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => moreAbort.current?.abort(), []);
   // Review 29.2 — "Show more" pages belong to one first page: a refetch or another key starts over.
   const stamp = `${JSON.stringify(queryKey)}@${first.dataUpdatedAt}`;
+  // Review 35.9 (AC6) — the cleanup runs on unmount and whenever the first page changes.
+  useEffect(() => () => moreAbort.current?.abort(), [stamp]);
   const [extra, setExtra] = useState<{ stamp: string; pages: (SnapshotChanges | BranchChanges)[] }>({ stamp: '', pages: [] });
   const [moreState, setMore] = useState<{ stamp: string; busy: boolean; error: unknown }>({ stamp: '', busy: false, error: null });
   const pages = extra.stamp === stamp ? extra.pages : [];
@@ -744,7 +745,7 @@ function ChangeList({
                 <ButtonBase
                   onClick={() => onCompare(c, name)}
                   data-testid={`history-change-${c.id}`}
-                  sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, minHeight: 56, py: 0.75, pl: 2, pr: 1, color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' } }}
+                  sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, minHeight: 56, py: 0.75, pl: 2, pr: 1, color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
                 >
                   <Icon name={TYPE_ICON[c.type] ?? 'article'} style={{ color: 'var(--fg-3)' }} />
                   <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -919,10 +920,12 @@ function BranchDetail({
   // Story 35.9 — through a dialog: the dry run first, conflicts settled field by field.
   const onUpdated = async (res: UpdateResult) => {
     useToastStore.getState().push(res.status === 'up_to_date' ? 'The branch already has everything on main' : `Brought main’s changes into “${title}”`);
-    // What the branch changed is now measured from main's newer state.
-    await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: ['branch-changes', b.name] }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
-    // Review 35.9 (#8) — the viewed branch's cache is refreshed in place, any other dropped.
-    dropQueryClient(b.name);
+    // What the branch changed is now measured from main's newer state. Review 35.9 (#8): the viewed
+    // branch's cache is refreshed in place as a whole (this page's lists included); any other is dropped.
+    const lists = [mainQueryClient.invalidateQueries({ queryKey: branchesKey })];
+    if (!viewing) lists.push(qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: ['branch-changes', b.name] }));
+    refreshQueryClient(b.name);
+    await Promise.all(lists);
   };
   const items = [
     ...(!isMain && b.behind > 0 && mayDiscard ? [{ label: 'Update from main', icon: 'sync', testId: 'branch-update', run: () => setUpdating(true) }] : []),
@@ -1057,7 +1060,7 @@ function BranchDetail({
         </ConfirmDeleteDialog>
       )}
       {merging && <MergeDialog name={b.name} title={title} hypothesis={hypo} onClose={() => setMerging(false)} onMerged={onMerged} />}
-      {updating && <UpdateFromMainDialog name={b.name} title={title} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
+      {updating && <UpdateFromMainDialog name={b.name} title={title} pending={pending} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
       {b.behind > 0 && !isMain && (
         <Alert
           severity="info"

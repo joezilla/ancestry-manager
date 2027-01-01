@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
 import type { MergeConflict, MergeResolution } from '../../api/branches';
@@ -64,6 +64,32 @@ describe('MergeConflictField', () => {
   it('review 29.7: the base of a whole-record conflict reads Present', () => {
     render(<Harness spy={vi.fn()} conflict={{ path: 'entity', base: 'present', main: null, branch: 'present' }} />);
     expect(screen.getByText('Present')).toBeInTheDocument();
+  });
+
+  it('review 35.9: the server\'s words for a whole-record conflict: "deleted" is Deleted, "changed" is kept; unreadable files', () => {
+    const { unmount } = render(<Harness spy={vi.fn()} conflict={{ path: 'entity', base: 'present', main: 'deleted', branch: 'changed' }} />);
+    const field = screen.getByTestId('conflict-entity');
+    expect(within(screen.getByTestId('x-conflict-main').closest('label')!).getByText('Deleted')).toBeInTheDocument();
+    expect(within(screen.getByTestId('x-conflict-branch').closest('label')!).getByText('Kept, with its changes')).toBeInTheDocument();
+    expect(field).toHaveTextContent('Before both changes:Present');
+    unmount();
+    render(<Harness spy={vi.fn()} conflict={{ path: 'entity', base: 'readable', main: 'unreadable', branch: 'readable' }} />);
+    expect(within(screen.getByTestId('x-conflict-main').closest('label')!).getByText('Can’t be read')).toBeInTheDocument();
+    expect(within(screen.getByTestId('x-conflict-branch').closest('label')!).getByText('Readable')).toBeInTheDocument();
+  });
+
+  it('review 35.9: Enter in a one-line edit is kept from submitting a form', () => {
+    const submit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    render(
+      <form onSubmit={submit}>
+        <Harness spy={vi.fn()} conflict={{ path: '/display_name', base: 'Anna', main: 'Anna K.', branch: 'Anna Keller' }} />
+      </form>,
+    );
+    fireEvent.click(screen.getByTestId('x-conflict-edit'));
+    const input = screen.getByTestId('x-conflict-text');
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    input.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
   });
 
   it('review 29.7: an emptied translation says it is removed', () => {

@@ -48,10 +48,22 @@ describe('apiGetText', () => {
 });
 
 describe('apiHeadContentType', () => {
-  it('a 401 reaches the auth state before answering null', async () => {
+  it('review 35.9: a 401 or 403 from the app re-reads the session (no body says why) before answering null', async () => {
     globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))) as unknown as typeof fetch;
     await expect(apiHeadContentType('/api/blobs/abc')).resolves.toBeNull();
-    expect(hooks.onAuthError).toHaveBeenCalledWith('unauthenticated');
+    expect(hooks.refreshSession).toHaveBeenCalledTimes(1);
+    globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 403 }))) as unknown as typeof fetch;
+    await expect(apiHeadContentType('/api/blobs/abc')).resolves.toBeNull();
+    expect(hooks.refreshSession).toHaveBeenCalledTimes(2);
+    // never a sign-out by itself (a 401 may come from something else)
+    expect(hooks.onAuthError).not.toHaveBeenCalled();
+  });
+
+  it('review 35.9: a 401 from another origin touches nothing', async () => {
+    globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))) as unknown as typeof fetch;
+    await expect(apiHeadContentType('https://blobs.example.invalid/api/x')).resolves.toBeNull();
+    expect(hooks.refreshSession).not.toHaveBeenCalled();
+    expect(hooks.onAuthError).not.toHaveBeenCalled();
   });
 
   it('answers the content type, and null for a 404 without touching the auth state', async () => {

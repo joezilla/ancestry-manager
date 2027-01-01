@@ -260,7 +260,7 @@ export function TitleBar({ head, title, idCopy, meta, above, actions, filterButt
       aria-haspopup="dialog"
       aria-expanded={head.listOpen}
       data-testid={titleTestId}
-      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
     >
       <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
         {title}
@@ -339,7 +339,7 @@ function useFilterUi(sources: LibrarySource[], filter: SourceFilter, setFilter: 
           key={c.key}
           aria-label={`Remove filter: ${c.label}`}
           onClick={() => setFilter(c.without)}
-          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
         >
           {c.label}
           <Icon name="close" style={{ fontSize: 18 }} />
@@ -451,7 +451,7 @@ function CollectionBox({ c, lib, filter, phone, link, has }: { c: LibraryCollect
 
   return (
     <Box component="section" aria-label={c.title} data-testid={`collection-box-${c.id}`} sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-lg)', backgroundColor: 'var(--surface)', p: { xs: 1.5, sm: 2 }, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <ButtonBase component={Link} to={link(c.id)} data-testid={`collection-section-${c.id}`} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 1.25, minHeight: 44, mx: -0.5, px: 0.5, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}>
+      <ButtonBase component={Link} to={link(c.id)} data-testid={`collection-section-${c.id}`} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 1.25, minHeight: 44, mx: -0.5, px: 0.5, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography component="h2" sx={{ fontSize: 18, fontWeight: 600, lineHeight: 1.3 }}>
             {name}
@@ -478,7 +478,7 @@ function CollectionBox({ c, lib, filter, phone, link, has }: { c: LibraryCollect
                 onClick={() => setExpanded((e) => !e)}
                 aria-expanded={expanded}
                 data-testid={`collection-more-${c.id}`}
-                sx={{ minHeight: 96, borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-3)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+                sx={{ minHeight: 96, borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-3)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
               >
                 {expanded ? 'Show fewer' : `Show ${more.toLocaleString('en')} more`}
               </ButtonBase>
@@ -507,7 +507,7 @@ function CollectionCard({ c, lib, filter, to }: { c: LibraryCollection; lib: Lib
       component={Link}
       to={to}
       data-testid={`collection-card-${c.id}`}
-      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', p: 1.75, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface-variant)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-90)' }, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', p: 1.75, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface-variant)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-90)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
     >
       <Typography sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{name}</Typography>
       <Typography sx={{ fontSize: 13, lineHeight: 1.5, color: 'var(--fg-3)' }}>{[range, countLabel(all, filter)].filter(Boolean).join(' · ')}</Typography>
@@ -770,7 +770,7 @@ function SubStrip({ col, lib, filter, search }: { col: LibraryCollection; lib: L
             component={Link}
             to={search ? `/collections/${c.id}?${search}` : `/collections/${c.id}`}
             aria-current={on ? 'page' : undefined}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
           >
             {i === 0 ? 'All' : c.title} {n(c.id).toLocaleString('en')}
           </ButtonBase>
@@ -826,7 +826,7 @@ function SourceRow({ s, job, onOpen }: { s: LibrarySource; job: string | null; o
     <ButtonBase
       onClick={onOpen}
       data-testid={`source-row-${s.id}`}
-      sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' } }}
+      sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
     >
       <Box component="span" sx={{ flex: '0 0 50px', fontFamily: 'var(--font-mono)', fontSize: 13, lineHeight: 1.7, color: 'var(--fg-3)' }}>
         {dayLabel(s)}

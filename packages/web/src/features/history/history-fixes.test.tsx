@@ -35,8 +35,10 @@ const withDev: BranchList = { branches: [{ name: 'main', ahead: 0, behind: 0, op
 const page = (over: Partial<BranchChanges>): BranchChanges => ({ branch: 'dev', from_sha: 'a', to_sha: 'b', changes: [], names: {}, next_cursor: null, ...over });
 const change = (id: string, name: string | null) => ({ id, type: 'person', name, change: 'modified' as const, fields: [{ path: '/display_name', from: 'a', to: 'b' }] as never });
 
+let lastQc: QueryClient;
 function renderAt(url: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  lastQc = qc;
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[url]}>
@@ -98,6 +100,21 @@ describe('History panel and lists (Story 35.9)', () => {
     expect(seen!.aborted).toBe(false);
     view.unmount();
     expect(seen!.aborted).toBe(true);
+  });
+  it('review 35.9 (AC6): "Show more" aborts its request when the first page changes (a refetch)', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(withDev));
+    let seen: AbortSignal | undefined;
+    mock(diff.getBranchChanges).mockImplementation(((_n: string, q: { cursor?: string }, o?: { signal?: AbortSignal }) => {
+      if (!q.cursor) return Promise.resolve(ok(page({ changes: [change(P1, 'Ida Holm')], next_cursor: 'c2' })));
+      seen = o?.signal;
+      return new Promise(() => undefined);
+    }) as never);
+    renderAt('/history?branch_name=dev');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(seen).toBeDefined());
+    expect(seen!.aborted).toBe(false);
+    await lastQc.refetchQueries({ queryKey: ['branch-changes'] });
+    await waitFor(() => expect(seen!.aborted).toBe(true));
   });
 });
 

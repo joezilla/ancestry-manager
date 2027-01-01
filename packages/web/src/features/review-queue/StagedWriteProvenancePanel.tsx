@@ -58,7 +58,8 @@ function AccessibleTime({ iso, label = 'proposed at' }: { iso: string; label?: s
         dateTime={iso}
         tabIndex={0}
         aria-label={`${label} ${iso}`}
-        sx={{ outline: 'none' }}
+        // Review 35.9 (I-19) — focusable, so the focus shows (a transparent outline stays for forced colours).
+        sx={{ outline: '2px solid transparent', borderRadius: 'var(--radius-sm)', '&:focus-visible': { boxShadow: 'var(--ring)' } }}
       >
         {relativeTime(iso)}
       </Box>
@@ -77,9 +78,16 @@ export function editedBy(detail: Pick<StagedWriteDetailDto, 'status' | 'proposed
   const proposed = new Date(detail.proposed_at).getTime();
   if (Number.isNaN(at) || (!Number.isNaN(proposed) && at === proposed) || detail.updated === detail.proposed_at) return null;
   const by = detail.updated_by;
-  if (by?.kind === 'agent') return 'an agent';
+  // Review 35.9 — local mode (no signed-in user) has one person; signed in, an edit by nobody known is "someone".
+  const local = me === null;
   const user = by?.user;
-  if (!user || user === me || (me === null && user === 'owner')) return 'you';
+  if (by?.kind === 'agent') {
+    // A token's edit: whose token, when the server says (a person's own token is not "an agent" of someone else).
+    if (!user || local) return 'an agent';
+    return user === me ? 'an agent with your token' : `an agent with ${user}’s token`;
+  }
+  if (!user) return local ? 'you' : 'someone';
+  if (user === me || (local && user === 'owner')) return 'you';
   return user;
 }
 

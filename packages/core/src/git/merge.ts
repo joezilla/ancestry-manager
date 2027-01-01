@@ -803,6 +803,14 @@ export interface UpdateBranchOptions {
   branchIndex: IndexDatabase;
   resolutions?: unknown;
   dryRun?: boolean;
+  /**
+   * Review 35.9 — the branch tip the dry run answered (optional): a branch that
+   * moved since is `409 branch_moved`, so resolutions never settle values the
+   * caller did not see.
+   */
+  expectedTip?: string;
+  /** Review 35.9 — main's tip the dry run answered (optional): a main that moved since is `409 main_moved`. */
+  expectedMain?: string;
   requestId: string;
   fingerprint: string;
   provenance: Provenance;
@@ -867,6 +875,14 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
         dropProcessedRequest(opts.branchIndex, opts.requestId);
       }
       const refs = await refsOf(mainRoot, name);
+      // Review 35.9 — the reviewed plan is pinned: everything main changed comes in, and a
+      // resolution settles one value, so any move of either tip means the caller looks again.
+      const moved = (expected: string | undefined, actual: string) => {
+        const e = expected?.toLowerCase();
+        return e !== undefined && e !== actual && !actual.startsWith(e);
+      };
+      if (moved(opts.expectedTip, refs.tip)) throw new MergeError(`branch "${name}" changed since the update was previewed; look at it again (nothing was changed)`, 409, 'branch_moved', { tip: refs.tip });
+      if (moved(opts.expectedMain, refs.main)) throw new MergeError('main changed since the update was previewed; look at it again (nothing was changed)', 409, 'main_moved', { main: refs.main });
       if (refs.base === refs.main) {
         const result: UpdateResult = { status: 'up_to_date', branch: name };
         return result;

@@ -1,6 +1,6 @@
 # Story 35.9: Web fixes on the Epic 29 screens
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.9; architecture-review-2027-01-01.md Top 10 #8, I-19, I-20, and the web sub-review (web.md §2, §3); deferred-work.md web items from the Epic 29 and 35 reviews. Surveyed on dev at 8411e48. -->
 
@@ -60,6 +60,42 @@ so that the screens I use most for Epic 29 behave as they look, without a reload
 - [x] T11 `dvh` and bars (AC11).
 - [x] T12 Playwright (temporary spec deleted after; or added to `branches.spec.ts` if it stays deterministic) and full verification (AC12).
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 16, Edge Case Hunter 14, Acceptance Auditor 5; 35 raw findings, deduplicated to 29): 21 patches applied, 3 deferred (one found during verification), 6 dismissed. Would-be decisions resolved by the binding priorities: the stale-base finding needed a minimal server change (below); the checkbox-letters change is kept (review 29.7 rule).
+
+- [x] [Review][Patch] (High) *Update from main* sent no base, so a main that changed the same conflict path again (same path set, new value) was merged with a resolution the user never saw [packages/web/src/api/branches.ts, HistoryDialogs.tsx; server routes/branch-merge.ts, mcp-tools/register.ts; core git/merge.ts] — the web can't be correct without it, so the one minimal server change: `POST /api/branches/update` / `update_branch_from_main` take optional `tip` and `main` (the dry run's), and any move of either is `409 branch_moved` / `main_moved`, nothing changed; the dialog always sends both. No new route or tool; permissions, pins, local-mode routes and the 35.3 policy tables unchanged; git-refs-spec §9 updated. Tests: core "the dry run's tips pin the update"; server "an update pinned to its dry run refuses a moved main"; web dialog tests; Playwright (main moved while the dialog was open, in the browser).
+- [x] [Review][Patch] (High) A whole-record conflict (deleted on one side, changed on the other) showed "Kept, with its changes" on both sides: the server sends `deleted`/`changed`/`present` (or `unreadable`/`readable`), not null [packages/web/src/features/review-queue/MergeConflictField.tsx] — `entityWord` maps the server's words (Deleted, Kept with its changes, Present, Can’t be read, Readable); fixes the branch review page too. Test: MergeConflictField "the server's words for a whole-record conflict".
+- [x] [Review][Patch] A stale refusal wiped every choice, and `invalid_resolution` was explained as "Main changed" without the server's detail [HistoryDialogs.tsx] — choices are stored with the conflict's three values and hold only while those are unchanged, so after the plan reloads only changed conflicts are asked again; `invalid_resolution` shows the server's detail; stale codes are `branch_moved`, `main_moved`, `merge_conflicts`, `invalid_resolution`. Tests: dialog "main moved … keeps choices on unchanged values", "invalid_resolution also fetches the plan again".
+- [x] [Review][Patch] The old plan stayed on screen with *Update* enabled while the stale plan was fetched again [HistoryDialogs.tsx] — *Update* is disabled while the plan is fetching, with a progress bar. Test: same dialog test (disabled until the new plan arrives).
+- [x] [Review][Patch] A failed refresh after a done update showed "could not be updated" and left *Update* enabled [HistoryDialogs.tsx] — the dialog closes as soon as the update answers, then refreshes; a refresh error is not reported as a failed update. Test: "a failed refresh after a done update".
+- [x] [Review][Patch] A retry after a lost answer minted a new request id (a second update, or a misleading "already up to date") [HistoryDialogs.tsx, api/branches.ts] — one request id per plan and choices (the server replays the first result); a network error keeps the plan and says the retry is never applied twice. Test: "a lost answer keeps the plan; the retry sends the same request id".
+- [x] [Review][Patch] Pending proposals were refused only after every conflict was settled [HistoryDialogs.tsx, HistoryPage.tsx] — BranchDetail passes `pending_proposals`; the dialog says so up front and keeps *Update* disabled (the server refuses it; visibility of the action already follows the 35.3 update rule through `mayDiscardBranch`). Tests: dialog "pending proposals", merge.test "the dialog tells the branch has pending proposals".
+- [x] [Review][Patch] Enter in a one-line "Value to keep" submitted the whole update [MergeConflictField.tsx] — Enter is kept from submitting in one-line edits (merge dialog alike). Tests: MergeConflictField and dialog "Enter in a one-line edited value".
+- [x] [Review][Patch] No double submit guard beyond the disabled button [HistoryDialogs.tsx] — the submit handler returns while busy. Test: "one click, one request".
+- [x] [Review][Patch] After an update the viewed branch refetched twice (explicit invalidations plus the whole client) and the still-open dialog sent another dry run [api/query-client.ts, HistoryPage.tsx] — `refreshQueryClient` (viewed: invalidate in place; else drop) for the update; the dialog closes before the refresh (its plan query is no longer active); History invalidates its lists itself only when not viewing the branch. Tests: query-client "refreshes the viewed branch in place", "refreshing a branch not viewed drops it"; merge.test "keeps its cache client".
+- [x] [Review][Patch] Discard/delete relied on the navigation having updated the branch store before `setTimeout(0)`; otherwise the discarded branch's client was only invalidated (refetching a branch that is gone) and kept [api/query-client.ts] — `dropQueryClient` of a still-viewed branch now drops it as soon as the viewed branch changes (store subscription), never refetching it. Test: query-client "a discarded branch still viewed is kept (not refetched) until the view leaves it".
+- [x] [Review][Patch] *Show more* was not aborted when its first page changed (AC6) [HistoryPage.tsx] — the abort effect depends on the first page's stamp. Test: history-fixes "aborts its request when the first page changes" (fails without the fix).
+- [x] [Review][Patch] Review-queue shortcuts still fired with the failures drawer open (a temporary Drawer is no `role=dialog`) [ReviewQueueView.tsx] — `failureDrawerOpen` joins the guard. Test: keyboard "with the failures drawer open" (fails without the fix).
+- [x] [Review][Patch] "Edited by you" for an edit with no user in a signed-in archive; a person's own token read "an agent" [StagedWriteProvenancePanel.tsx] — signed in, no user → "someone"; a token edit with a user → "an agent with your token" / "an agent with <user>’s token"; local mode unchanged. Test: editedBy "signed in, an edit with no user is someone".
+- [x] [Review][Patch] The new "edited at" time is focusable but drew no focus ring (AC9 vs I-19) [StagedWriteProvenancePanel.tsx `AccessibleTime`] — ring on `:focus-visible`, transparent outline for forced colours. Test: "the edited time is focusable and draws the focus ring".
+- [x] [Review][Patch] `outline: 'none'` on the 15 fixed rings left nothing in forced-colours mode (box-shadow is dropped there) [HistoryPage, CollectionsPage, AlbumsPage, AlbumsPanel, FilterPopover, SourceFilterPopover] — `outline: '2px solid transparent'` (inset rows `outlineOffset: -2`) beside the box-shadow ring. Test: focus-ring "the rings fixed here keep a transparent outline".
+- [x] [Review][Patch] The HEAD helper signed the user out on any 401 (also one not from the app) and ignored a workspace refusal [api/client.ts] — for same-origin `/api/` URLs a 401 or 403 re-reads the session (sign-in or workspace only when that is what happened); other origins touch nothing. Tests: client.text-auth "a 401 or 403 from the app re-reads the session", "a 401 from another origin touches nothing".
+- [x] [Review][Patch] Refused-update problems were cut at 20 silently [HistoryDialogs.tsx] — "and N more". Test: "more than 20 problems".
+- [x] [Review][Patch] The dry run had no abort signal and a failed dry run left the dialog unusable [HistoryDialogs.tsx, api/branches.ts] — the query's signal goes to `planBranchUpdate`; the error view has *Try again*. Test: "a failed dry run offers Try again".
+- [x] [Review][Patch] `color-mix()` on the person editor bars had no fallback (transparent bar on older browsers) [person/edit/SaveBar.tsx, EditHeader.tsx] — a solid `var(--surface)` background first. Test: viewport-and-bars "set a solid surface before the color-mix one".
+- [x] [Review][Patch] Unrecorded change: `a`/`r`/`s` now fire from a focused row checkbox (shared `isListKeyInert`) — kept as designed (review 29.7: a checkbox is not typing; only space is its own), pinned by keyboard test "letters still work from a focused row checkbox", recorded in Completion Notes.
+- [x] [Review][Patch] The Playwright evidence for the update dialog was a deleted temporary spec (AC12) [packages/web/e2e/branches.spec.ts] — a permanent, deterministic check at 390/600/768/1280: a conflict settled in the dialog, main changed meanwhile → refused, plan reloaded and the changed choice asked again, full screen below `sm`, no sideways scroll, the viewed branch refreshed without a reload.
+- [x] [Review][Defer] Hundreds of conflicts render at once with no "all main's / all the branch's" choice — deferred to 35.13 (shared merge dialogs; the branch review page has the same shape).
+- [x] [Review][Defer] The branch discarded by someone else while the dialog is open: BranchDetail unmounts and the dialog vanishes — deferred to 35.13 (the merge dialog has the same pattern; no wrong merge can result: the server refuses a missing branch).
+- [x] [Review][Defer] Found during verification: every problem answer of the branch routes (`/api/branches/update`, `/merge`, `/discard`, also before this story) logs Fastify's "Reply was already sent" and a 500 response line although the client gets the right 4xx — deferred, pre-existing server double send (as the 35.6 note for `/api/search`).
+- [x] [Review][Dismiss] Edited values not checked before *Update*: edits exist only for text fields, a blank edit is the documented "remove the field" resolution, and schema problems come back as `422 merge_invalid` named by record (shown).
+- [x] [Review][Dismiss] Shortcuts might fire while typing in the filter field: `isListKeyInert` treats every text input, textarea, select and contenteditable as inert (existing TEXTAREA test); only checkboxes and radios pass letters (patched item above).
+- [x] [Review][Dismiss] "Edited" shown for system rewrites: only `updateStagedPayload` changes `updated` on an open proposal (`stage()` sets it to `proposed_at`; decided rows are excluded).
+- [x] [Review][Dismiss] Endless History skeleton when the branch list fails: the snapshots query does not depend on the branch list and its error branch comes first.
+- [x] [Review][Dismiss] Full-screen confirm dialogs on phones: required by AC7 (29.2 deferral, ui-rules §4.4).
+- [x] [Review][Dismiss] `dvh` without a `vh` fallback: ui-rules §4.7 mandates `dvh` (used app-wide before this story); the build's browser baseline supports it.
+
 ## Dev Notes
 
 ### Current state / what changes / must preserve
@@ -113,6 +149,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01.
 - **No route/tool change:** `permissions.ts`, `local-mode-routes.txt`, MCP pins and the 35.3 policy tables untouched; no server or core change; no dependency.
 - **Verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4`: 490 files passed, 2 skipped; 4565 tests passed, 34 skipped, 0 failed; full Playwright (390/600/768/1280): 189 passed, 3 skipped. A temporary Playwright spec (deleted) checked at all four widths: the update dialog settles a real conflict in the browser and the viewed branch page refreshes (alert gone, branch kept its value), the review queue's `r`/`s` leave Bulk approve alone, a History change row shows its name with `IdCopy` and draws an inset focus ring, dialogs full width at 390, no sideways scroll — 12 passed.
 - deferred-work.md: four items marked resolved (29.2 ConfirmDeleteDialog, 29.6 change-list ID, 35.2/35.3 tokens line, 35.7 edited marker).
+- **Code review 2027-01-01 (deviations):** (a) the one server change of this story: `update` takes the dry run's `tip`/`main` (optional; any move refused with `409 branch_moved` / `main_moved`), because without it the web could not keep a wrong merge out (same conflict path, new value); HTTP and MCP alike, no new route or tool, permissions/pins/policy tables unchanged, git-refs-spec §9 updated. This deviates from "No server change" in Scope/AC5. (b) After a stale refusal the dialog no longer clears every choice: choices whose three values are unchanged stay (AC5 said "clear the choices"); only changed ones are asked again. (c) `dropQueryClient` (discard, delete, merge-and-close) no longer refreshes a still-viewed branch: it drops it once the view leaves it; the update uses the new `refreshQueryClient` (AC1 behaviour). (d) Review-queue `a`/`r`/`s` fire from a focused row checkbox (shared `isListKeyInert`, review 29.7 rule); pinned by a test. (e) The Playwright check of the update dialog is now permanent in `e2e/branches.spec.ts`.
+- **Code review verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4`: 488 files passed, 2 skipped, 2 failed = the two known flakes (blob-maintenance gate, TreeExplorer re-centring), both passing when rerun; 4586 tests passed, 34 skipped; full Playwright (390/600/768/1280): 193 passed, 3 skipped (the new update-dialog check at all four widths included).
 
 ### File List
 
@@ -127,16 +165,21 @@ New:
 - packages/web/src/ui/use-full-screen-dialog.test.tsx
 
 Modified:
-- packages/web/src/api/branches.ts, client.ts, entities.ts, query-client.ts
+- packages/core/src/git/merge.ts, merge.test.ts (code review: update pinned to the dry run's tips)
+- packages/server/src/routes/branch-merge.ts, branch-merge.test.ts, mcp-tools/register.ts (code review: `tip`/`main` on update)
+- docs/design/git-refs-spec.md (code review: §9 update arguments)
+- packages/web/e2e/branches.spec.ts (code review: permanent update-dialog check)
+- packages/web/src/api/branches.ts, client.ts, client.text-auth.test.ts, entities.ts, query-client.ts, query-client.test.ts
 - packages/web/src/auth/AuthGate.tsx, AuthScreens.tsx, auth-ui-review.test.tsx
 - packages/web/src/features/account/TokensPage.tsx
 - packages/web/src/features/albums/AlbumsPage.tsx, AlbumsPanel.tsx, FilterPopover.tsx
 - packages/web/src/features/attachments/MediaViewerDialog.tsx, TranscriptionPane.tsx
 - packages/web/src/features/collections/CollectionsPage.tsx, SourceFilterPopover.tsx
-- packages/web/src/features/history/CompareDialog.tsx, HistoryDialogs.tsx, HistoryPage.tsx, merge.test.tsx
+- packages/web/src/features/history/CompareDialog.tsx, HistoryDialogs.tsx, HistoryPage.tsx, merge.test.tsx, history-fixes.test.tsx, update-from-main.test.tsx
 - packages/web/src/features/person/EvidencePeek.tsx, edit/EditHeader.tsx, edit/SaveBar.tsx, modals/ModalShell.tsx
+- packages/web/src/theme/focus-ring.test.ts, viewport-and-bars.test.ts (code review)
 - packages/web/src/features/photos/PhotoStage.tsx
-- packages/web/src/features/review-queue/ApproveDialog.tsx, BulkApproveDialog.tsx, BulkRejectDialog.tsx, EditApproveDialog.tsx, MergeConflictField.tsx, RejectDialog.tsx, ReviewQueueTable.tsx, ReviewQueueTable.test.tsx, ReviewQueueView.tsx, ReviewQueueView.keyboard.test.tsx, SpotCheckModal.tsx, StagedWriteProvenancePanel.tsx, StagedWriteProvenancePanel.test.tsx, use-review-queue-selection-store.ts, use-review-queue-selection-store.test.ts
+- packages/web/src/features/review-queue/ApproveDialog.tsx, BulkApproveDialog.tsx, BulkRejectDialog.tsx, EditApproveDialog.tsx, MergeConflictField.tsx, MergeConflictField.test.tsx, RejectDialog.tsx, ReviewQueueTable.tsx, ReviewQueueTable.test.tsx, ReviewQueueView.tsx, ReviewQueueView.keyboard.test.tsx, SpotCheckModal.tsx, StagedWriteProvenancePanel.tsx, StagedWriteProvenancePanel.test.tsx, use-review-queue-selection-store.ts, use-review-queue-selection-store.test.ts
 - packages/web/src/features/server/ServerSetupPage.tsx
 - packages/web/src/features/source/RegionAnnotator.tsx
 - packages/web/src/ui/ConfirmDeleteDialog.tsx
@@ -146,3 +189,4 @@ Modified:
 
 - 2027-01-01: story created (ready-for-dev).
 - 2027-01-01: implemented (bmad-dev-story); all 12 tasks done; status review.
+- 2027-01-01: Code review: 21 patches applied, 3 deferred, 6 dismissed. Status → done.

@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { viewedBranch } from '../branch/branch-store';
+import { useBranchStore, viewedBranch } from '../branch/branch-store';
 
 /**
  * Singleton QueryClient for the SPA. Imported by `main.tsx` (production) and
@@ -74,14 +74,53 @@ export function existingQueryClient(branch: string): QueryClient | undefined {
   return clients.get(branch)?.client;
 }
 
+function dropNow(branch: string): void {
+  const c = clients.get(branch);
+  if (!c) return;
+  c.client.clear();
+  clients.delete(branch);
+}
+
 /**
- * A discarded (or updated) branch: drop its cache, so a new branch of the same
- * name starts empty. Story 35.9 (review #8) — never the client the app renders
- * now: the provider in main.tsx keeps it until the viewed branch changes, and
- * live updates reach branches through this map, so the viewed branch's client
- * is refreshed in place (active queries refetch, the rest turn stale).
+ * Review 35.9 — branches dropped while still viewed: dropped as soon as the
+ * viewed branch changes (the navigation off a discarded branch may update the
+ * branch store after the caller asked), never while the app renders them.
+ */
+const dropWhenLeft = new Set<string>();
+useBranchStore.subscribe((s) => {
+  for (const b of [...dropWhenLeft]) {
+    if (b === s.viewed) continue;
+    dropWhenLeft.delete(b);
+    // After the provider has moved to the new branch's client.
+    setTimeout(() => {
+      if (b !== viewedBranch()) dropNow(b);
+    }, 0);
+  }
+});
+
+/**
+ * A discarded (or deleted, or merged-and-closed) branch: drop its cache, so a
+ * new branch of the same name starts empty. Story 35.9 (review #8) — never the
+ * client the app renders now: the provider in main.tsx keeps it until the
+ * viewed branch changes; review 35.9: a viewed branch is dropped once it is
+ * left (nothing refetches a branch that is gone).
  */
 export function dropQueryClient(branch: string): void {
+  if (branch === 'main' || !clients.has(branch)) return;
+  if (branch === viewedBranch()) {
+    dropWhenLeft.add(branch);
+    return;
+  }
+  dropNow(branch);
+}
+
+/**
+ * Story 35.9 (review #8) — a branch whose records changed under it (*Update
+ * from main*): the viewed branch's client is refreshed in place (active
+ * queries refetch, the rest turn stale) and stays in the map, so live updates
+ * keep reaching it; a branch not viewed is dropped.
+ */
+export function refreshQueryClient(branch: string): void {
   if (branch === 'main') return;
   const c = clients.get(branch);
   if (!c) return;
@@ -89,8 +128,7 @@ export function dropQueryClient(branch: string): void {
     void c.client.invalidateQueries().catch(() => undefined);
     return;
   }
-  c.client.clear();
-  clients.delete(branch);
+  dropNow(branch);
 }
 
 /** Every branch's client (logout clears them all). */

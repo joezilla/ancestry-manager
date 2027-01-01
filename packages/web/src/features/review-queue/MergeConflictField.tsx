@@ -30,14 +30,25 @@ const choiceOf = (v: MergeResolution | undefined): Choice => (v === undefined ? 
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : JSON.stringify(v));
 
+/**
+ * Review 35.9 — a whole-record conflict's sides as the server sends them: `deleted` / `changed`
+ * (deleted on one side, changed on the other; `present` before both), or `unreadable` /
+ * `readable` (a file one side can't read). Review 29.7: before both changes the record was
+ * simply there; "with its changes" describes a side.
+ */
+export function entityWord(value: unknown, base = false): string {
+  if (value === null || value === undefined || value === 'deleted') return base ? 'Not there' : 'Deleted';
+  if (value === 'unreadable') return 'Can’t be read';
+  if (value === 'readable') return base ? 'Present' : 'Readable';
+  return base ? 'Present' : 'Kept, with its changes';
+}
+
 function Shown({ value, path, base = false }: { value: unknown; path: string; base?: boolean }) {
   // Notes and translations are text blocks; the whole record is "present" or "deleted".
   if (path === 'entity') {
-    // Review 29.7 — before both changes the record was simply there; "with its changes" describes a side.
-    const present = base ? 'Present' : 'Kept, with its changes';
     return (
       <Typography component="span" variant="body2">
-        {value === null || value === undefined ? 'Deleted' : present}
+        {entityWord(value, base)}
       </Typography>
     );
   }
@@ -143,6 +154,10 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
           multiline={multiline}
           minRows={multiline ? 3 : undefined}
           disabled={disabled}
+          // Review 35.9 — Enter in a one-line value never submits the surrounding form (the update or merge).
+          onKeyDown={multiline ? undefined : (e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
           helperText={isFile ? (conflictLabel(conflict.path).startsWith('Translation') ? 'Leave it empty to remove the translation.' : 'Leave it empty to remove the file.') : multiline ? undefined : 'Leave it empty to remove the field.'}
           sx={{ mt: 1 }}
           slotProps={{ htmlInput: { 'data-testid': `${groupId}-text` } }}

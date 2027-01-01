@@ -188,7 +188,8 @@ export function ReviewQueueView() {
   // ── AC18: Keyboard shortcuts (a / r / s) ──────────────────────────────
   // Story 35.9 (review #8) — inert while any of this page's dialogs is open, or
   // while focus is in a dialog, menu or listbox (shared `isListKeyInert`).
-  const dialogOpen = bulkApproveOpen || bulkRejectOpen || spotCheckOpen;
+  // Review 35.9 — the failures drawer too (a temporary Drawer is no role=dialog for the focus check).
+  const dialogOpen = bulkApproveOpen || bulkRejectOpen || spotCheckOpen || failureDrawerOpen;
   useEffect(() => {
     if (dialogOpen) return;
     function onKey(e: KeyboardEvent): void {

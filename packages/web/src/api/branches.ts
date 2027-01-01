@@ -1,4 +1,5 @@
 import { apiGet, apiPost, type ApiResult } from './client';
+import type { RequestId } from './types';
 import { useBranchStore } from '../branch/branch-store';
 
 /** Story 31.2, reworked by Story 29.4 — branches of the archive, viewed beside main. */
@@ -31,7 +32,7 @@ export interface BranchList {
 
 export const branchesKey = ['branches'] as const;
 
-type Opts = { signal?: AbortSignal };
+type Opts = { signal?: AbortSignal; request_id?: RequestId };
 /** Review 35.3 — every read of the list also tells the branch store which branches are yours (use-can). */
 export const getBranches = async (opts?: Opts): Promise<ApiResult<BranchList>> => {
   const r = await apiGet<BranchList>('/api/branches', opts);
@@ -173,13 +174,23 @@ export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: M
   apiPost<typeof body, MergeResult>('/api/branches/merge', body);
 /** Story 35.9 — how each conflict of an update is settled: record id → conflict path → main's, the branch's, or a value. */
 export type UpdateResolutions = Record<string, Record<string, MergeResolution>>;
-export const updateBranchFromMain = (name: string, resolutions?: UpdateResolutions) =>
-  apiPost<{ name: string; resolutions?: UpdateResolutions }, UpdateResult>('/api/branches/update', resolutions && Object.keys(resolutions).length ? { name, resolutions } : { name });
+export interface UpdateBranchBody {
+  name: string;
+  resolutions?: UpdateResolutions;
+  /** Review 35.9 — the dry run's branch tip and main tip: a branch or main that moved since is refused (409 `branch_moved` / `main_moved`). */
+  tip?: string;
+  main?: string;
+}
+/** Story 35.9 — bring main in; review 35.9: pass the plan's `tip`/`main`, and one `request_id` per plan and choices so a retry replays. */
+export const updateBranchFromMain = (body: UpdateBranchBody, opts?: Pick<Opts, 'request_id'>) => {
+  const { resolutions, ...rest } = body;
+  return apiPost<UpdateBranchBody, UpdateResult>('/api/branches/update', resolutions && Object.keys(resolutions).length ? { ...rest, resolutions } : rest, opts);
+};
 /**
  * Story 35.9 — what an update would bring in (the dry run): every entry is a
  * record main changed; a conflict's `main` is main's value, `branch` the branch's.
  */
-export const planBranchUpdate = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/update', { name, dry_run: true });
+export const planBranchUpdate = (name: string, opts?: Pick<Opts, 'signal'>) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/update', { name, dry_run: true }, opts);
 export const undoMerge = (commit: string, reasoning: string, id?: string) =>
   apiPost<{ commit: string; reasoning: string; id?: string }, { status: 'undone'; commit: string; undone_ids: string[] }>('/api/branches/undo-merge', id ? { commit, reasoning, id } : { commit, reasoning });
 export const getMerges = (opts?: Opts): Promise<ApiResult<{ merges: MergeInfo[] }>> => apiGet('/api/branches/merges', opts);

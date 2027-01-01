@@ -244,7 +244,7 @@ function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: {
       aria-haspopup="dialog"
       aria-expanded={head.listOpen}
       data-testid="albums-title-button"
-      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
     >
       <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
         {title}
@@ -316,7 +316,7 @@ function SubAlbumStrip({ albumId, lib, filter, search }: { albumId: string; lib:
             component={Link}
             to={search ? `/albums/${a.album_id}?${search}` : `/albums/${a.album_id}`}
             aria-current={on ? 'page' : undefined}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 44, px: 1.75, borderRadius: 999, border: '1px solid', borderColor: on ? 'var(--primary-50)' : 'var(--border-2)', backgroundColor: on ? 'var(--accent-bg)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg-1)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
           >
             {i === 0 ? 'All' : a.title} {n(a.album_id)}
           </ButtonBase>
@@ -365,7 +365,7 @@ function useFilterUi(photos: LibraryPhoto[], filter: PhotoFilter, setFilter: (f:
           key={c.key}
           aria-label={`Remove filter: ${c.label}`}
           onClick={() => setFilter(c.without)}
-          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+          sx={{ height: 44, pl: 1.75, pr: 1, gap: 0.5, borderRadius: 999, border: '1px solid var(--primary-50)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent)', fontSize: 14, fontWeight: 500, '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
         >
           {c.label}
           <Icon name="close" style={{ fontSize: 18 }} />

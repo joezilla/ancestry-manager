@@ -516,6 +516,8 @@ export function registerAllTools(
             name: { type: 'string', minLength: 1, maxLength: 200, description: 'The branch (not main). Default: the branch argument.' },
             dry_run: { type: 'boolean' },
             resolutions: { type: 'object', description: 'Record id → { conflict path → "main" | "branch" | {"value": …} }.' },
+            tip: { type: 'string', maxLength: 64, description: 'The branch tip the dry run answered (optional): a branch that moved since is refused (409 branch_moved).' },
+            main: { type: 'string', maxLength: 64, description: 'Main\'s tip the dry run answered (optional): a main that moved since is refused (409 main_moved).' },
             _provenance: PROVENANCE_SCHEMA,
             _request_id: REQUEST_ID_SCHEMA,
           },

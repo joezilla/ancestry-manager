@@ -54,7 +54,7 @@ export function FilterPopover({
                       aria-pressed={on}
                       title={`${b.start}s, ${photoCount(b.count)}`}
                       onClick={() => onChange({ ...filter, ...pickDecade(filter, b.start) })}
-                      sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'var(--ring)' } }}
+                      sx={{ flex: '1 1 0', minWidth: 0, height: 72, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', borderRadius: '4px 4px 0 0', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
                     >
                       <Box
                         sx={{

@@ -143,4 +143,20 @@ describe('editedBy', () => {
     expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human', user: 'karl' }), 'anna')).toBe('karl');
     expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'agent', model: 'm', version: 'v', prompt_template_id: 'p' }), 'anna')).toBe('an agent');
   });
+
+  it('review 35.9: signed in, an edit with no user is "someone" (never "you"); a token edit says whose token', () => {
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human' }), 'anna')).toBe('someone');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human', user: 'owner' }), 'anna')).toBe('owner');
+    const agent = { kind: 'agent' as const, model: 'm', version: 'v', prompt_template_id: 'p' };
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { ...agent, user: 'anna' }), 'anna')).toBe('an agent with your token');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { ...agent, user: 'karl' }), 'anna')).toBe('an agent with karl’s token');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { ...agent, user: 'owner' }), null)).toBe('an agent');
+  });
+
+  it('review 35.9 (I-19): the edited time is focusable and draws the focus ring', () => {
+    renderPanel(baseDetail({ updated: '2026-05-13T12:30:00.000Z', updated_by: { kind: 'human', user: 'anna' } }));
+    const time = screen.getByLabelText(/^edited at /);
+    expect(time.getAttribute('tabindex')).toBe('0');
+    expect(getComputedStyle(time).outlineStyle).not.toBe('none');
+  });
 });

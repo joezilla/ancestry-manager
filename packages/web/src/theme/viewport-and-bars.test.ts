@@ -38,4 +38,11 @@ describe('viewport units and bar colours (Story 35.9)', () => {
   it('no hard-coded cream bar colour', async () => {
     expect(await offenders(/rgba\(\s*252,\s*251,\s*245/)).toEqual([]);
   });
+
+  it('review 35.9: the person editor bars set a solid surface before the color-mix one (older browsers keep a background)', async () => {
+    for (const f of ['features/person/edit/SaveBar.tsx', 'features/person/edit/EditHeader.tsx']) {
+      const text = await readFile(path.join(SRC_ROOT, f), 'utf8');
+      expect(text, f).toMatch(/background: 'var\(--surface\)',\s*\n\s*backgroundColor: 'color-mix\(in srgb, var\(--surface\) 96%, transparent\)'/);
+    }
+  });
 });

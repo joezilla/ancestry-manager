@@ -5,9 +5,10 @@
  *   POST /api/branches/merge {name, decisions?, all?, reasoning, keep_branch?, dry_run?, tip, main?}
  *                            dry run: the plan; else one single-parent commit on main (approve);
  *                            `tip` (from the dry run) is required, `main` refuses a moved main
- *   POST /api/branches/update {name, resolutions?, dry_run?}
+ *   POST /api/branches/update {name, resolutions?, dry_run?, tip?, main?}
  *                            main's newer changes into the branch, a two-parent commit on the
- *                            branch (write: your own branch, else approve)
+ *                            branch (write: your own branch, else approve); review 35.9: `tip` and
+ *                            `main` (from the dry run) refuse a moved branch or main
  *   POST /api/branches/undo-merge {commit, id?, reasoning}
  *                            put back a merge (or one record of it) as a new commit on main (approve)
  *   GET  /api/branches/merge-plan?name=
@@ -136,11 +137,14 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
 
 /** Story 29.6 — bring main's newer changes into a branch (HTTP and MCP): your own branch with `write`, else `approve`. */
 export async function executeUpdateBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>, provenance: SnapshotProvenance): Promise<unknown> {
-  const bad = unexpected(args, ['name', 'resolutions', 'dry_run'], requestId, 'update');
+  const bad = unexpected(args, ['name', 'resolutions', 'dry_run', 'tip', 'main'], requestId, 'update');
   if (bad) return bad;
   const name = branchName(args, requestId);
   if (typeof name !== 'string') return name;
   if (args.dry_run !== undefined && typeof args.dry_run !== 'boolean') return validationProblem(requestId, 'update: dry_run must be true or false');
+  for (const k of ['tip', 'main']) {
+    if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `update: ${k} must be the commit id the dry run answered`);
+  }
   const identity = actingIdentity(ctx);
   try {
     if (args.dry_run !== true) {
@@ -158,6 +162,9 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
         branchIndex: bc.index,
         resolutions: args.resolutions,
         dryRun: args.dry_run === true,
+        // Review 35.9 — the plan the caller reviewed: a moved branch or main is refused.
+        ...(typeof args.tip === 'string' ? { expectedTip: args.tip.toLowerCase() } : {}),
+        ...(typeof args.main === 'string' ? { expectedMain: args.main.toLowerCase() } : {}),
         requestId,
         fingerprint: requestFingerprint('update_branch_from_main', args),
         provenance: commitProvenance(provenance),

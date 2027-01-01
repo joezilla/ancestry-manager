@@ -50,6 +50,8 @@ export function SaveBar({
         px: 2,
         py: 1.5,
         // Story 35.9 — from the surface token, so dark mode gets a dark bar.
+        // Review 35.9 — a solid surface first, for browsers without color-mix().
+        background: 'var(--surface)',
         backgroundColor: 'color-mix(in srgb, var(--surface) 96%, transparent)',
         backdropFilter: 'blur(10px)',
         borderTop: '1px solid var(--border-1)',

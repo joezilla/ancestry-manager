@@ -146,6 +146,26 @@ describe('merge a branch per record (Story 29.6)', () => {
     expect((await http('POST', '/api/branches/update', { name: 'dev' })).body).toMatchObject({ status: 'up_to_date' });
   });
 
+  it('review 35.9: an update pinned to its dry run refuses a moved main (same conflict path, new value) and a bad tip', async () => {
+    const id = await createPerson('Ole Brandt');
+    expect((await http('POST', '/api/branches', { name: 'dev' })).status).toBe(201);
+    await rename(id, 'Ole Brandt (main)');
+    await rename(id, 'Ole Brandt (dev)', on('dev'));
+    const plan = await http('POST', '/api/branches/update', { name: 'dev', dry_run: true });
+    expect(plan.body.entries).toEqual([expect.objectContaining({ id, conflicts: [expect.objectContaining({ path: '/display_name', main: 'Ole Brandt (main)' })] })]);
+    // main changes the same field again: the path set is the same, the value is not
+    await rename(id, 'Ole Brandt (main, later)');
+    const stale = await http('POST', '/api/branches/update', { name: 'dev', resolutions: { [id]: { '/display_name': 'main' } }, tip: plan.body.tip, main: plan.body.main });
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+    expect(stale.body).toMatchObject({ code: 'main_moved' });
+    expect((await http('POST', '/api/branches/update', { name: 'dev', tip: 'not-a-sha' })).status).toBe(400);
+    const fresh = await http('POST', '/api/branches/update', { name: 'dev', dry_run: true });
+    const ok = await http('POST', '/api/branches/update', { name: 'dev', resolutions: { [id]: { '/display_name': 'main' } }, tip: fresh.body.tip, main: fresh.body.main });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const onDev = ((await http('GET', '/api/query?type=person', undefined, on('dev'))).body.rows as Body[]).map((r) => r.display_name);
+    expect(onDev).toEqual(['Ole Brandt (main, later)']);
+  });
+
   it('MCP: merging needs approve; an agent updates its own branch; a retry answers the first result', async () => {
     const opened = await callAs(token(['read', 'write']), 'open_branch', { title: 'Holm letters', _provenance: PROV });
     expect(opened.ok, JSON.stringify(opened.body)).toBe(true);

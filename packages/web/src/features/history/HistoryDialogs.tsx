@@ -1,8 +1,8 @@
 import { Alert, Box, Button, Checkbox, Link as MuiLink, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Skeleton, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
-import { ApiError } from '../../api';
-import { mergeBranch, planBranchMerge, planBranchUpdate, updateBranchFromMain, type MergePlanEntry, type MergeResolution, type MergeResult, type UpdateResolutions, type UpdateResult } from '../../api/branches';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { ApiError, newRequestId, type RequestId } from '../../api';
+import { mergeBranch, planBranchMerge, planBranchUpdate, updateBranchFromMain, type MergeConflict, type MergePlanEntry, type MergeResolution, type MergeResult, type UpdateResolutions, type UpdateResult } from '../../api/branches';
 import { previewSnapshotSlug } from '../../api/snapshots';
 import { IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
@@ -405,50 +405,70 @@ export function MergeDialog({ name, title, hypothesis = false, onClose, onMerged
   );
 }
 
-/** Story 35.9 — refusals after which the update's plan is out of date: it is fetched again and the choices cleared. */
-const STALE_UPDATE = new Set(['merge_conflicts', 'invalid_resolution']);
+/**
+ * Story 35.9 — refusals after which the update's plan is out of date: it is fetched again.
+ * Review 35.9: `branch_moved` / `main_moved` (the dry run's tips go with the update).
+ */
+const STALE_UPDATE = new Set(['branch_moved', 'main_moved', 'merge_conflicts', 'invalid_resolution']);
 /** Story 35.9 — an update from main keeps the branch's value or takes main's. */
 const UPDATE_LABELS = { main: 'Take main’s', branch: 'Keep the branch’s' } as const;
+const PROBLEMS_SHOWN = 20;
 
-/** Story 35.9 — the problems a refused update names, each with the record's name (ui-rules §3.1). */
+/** Story 35.9 — the problems a refused update names, each with the record's name (ui-rules §3.1); review 35.9: "and N more". */
 function updateProblems(e: unknown, names: Record<string, string>): string[] {
   if (!(e instanceof ApiError)) return [];
   const p = (e.problem as { problems?: { id?: string; code?: string; detail?: string }[] }).problems;
   if (!Array.isArray(p)) return [];
-  return p.slice(0, 20).map((x) => {
+  const lines = p.slice(0, PROBLEMS_SHOWN).map((x) => {
     const what = x.detail ?? x.code ?? '';
     return x.id ? `${names[x.id] ?? unknownLabel(x.id)}: ${what}` : what;
   });
+  if (p.length > PROBLEMS_SHOWN) lines.push(`and ${p.length - PROBLEMS_SHOWN} more`);
+  return lines;
 }
+
+/** Review 35.9 — what a choice was made on: the conflict's three values (a choice holds only while they do). */
+const conflictSig = (c: MergeConflict): string => JSON.stringify([c.base, c.main, c.branch]);
+type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: string }>>;
 
 /**
  * Story 35.9 (deferred from 29.6/29.7) — *Update from main*: the dry run first
  * (what main changed since the branch left it), then one choice per field that
  * main and the branch both changed (take main's, keep the branch's, or an edited
  * value where the merge API takes one), then the update with those resolutions.
- * A refusal that means main moved fetches the plan again and clears the choices.
+ * Review 35.9: the update carries the dry run's tips, so a branch or main that
+ * moved is refused; the plan is then fetched again and only choices whose
+ * values are unchanged are kept. One request id per plan and choices, so a
+ * retry after a lost answer replays the first result. Pending proposals (the
+ * server refuses the update under them) disable it up front.
  */
-export function UpdateFromMainDialog({ name, title, onClose, onUpdated }: { name: string; title: string; onClose: () => void; onUpdated: (res: UpdateResult) => Promise<void> }) {
+export function UpdateFromMainDialog({ name, title, pending = 0, onClose, onUpdated }: { name: string; title: string; /** Proposals on the branch still waiting (the server refuses the update). */ pending?: number; onClose: () => void; onUpdated: (res: UpdateResult) => Promise<void> }) {
   const phone = usePhone();
-  const plan = useQuery({ queryKey: ['update-plan', name], queryFn: async () => (await planBranchUpdate(name)).data, retry: false, gcTime: 0 });
-  const [choices, setChoices] = useState<UpdateResolutions>({});
+  const plan = useQuery({ queryKey: ['update-plan', name], queryFn: async ({ signal }) => (await planBranchUpdate(name, { signal })).data, retry: false, gcTime: 0 });
+  const [stored, setStored] = useState<UpdateChoices>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; lines: string[] } | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const attempt = useRef<{ key: string; id: RequestId } | null>(null);
   const p = plan.data;
   const names = useMemo(() => Object.fromEntries((p?.entries ?? []).filter((e) => e.name).map((e) => [e.id, e.name!])), [p]);
   const conflicted = p?.entries.filter((e) => e.conflicts.length > 0) ?? [];
-  const open = conflicted.reduce((n, e) => n + e.conflicts.filter((c) => choices[e.id]?.[c.path] === undefined).length, 0);
+  const chosen = (id: string, c: MergeConflict): MergeResolution | undefined => {
+    const s = stored[id]?.[c.path];
+    return s && s.sig === conflictSig(c) ? s.r : undefined;
+  };
+  const open = conflicted.reduce((n, e) => n + e.conflicts.filter((c) => chosen(e.id, c) === undefined).length, 0);
   const order: Record<MergePlanEntry['change'], number> = { deleted: 0, modified: 1, added: 2 };
   const others = [...(p?.entries ?? [])].filter((e) => e.conflicts.length === 0).sort((a, b) => order[a.change] - order[b.change]);
   const shown = showAll ? others : others.slice(0, RECORDS_SHOWN);
-  const canUpdate = !!p && open === 0;
+  // Review 35.9 — never while the plan is being fetched again (it was just declared stale), nor under pending proposals.
+  const canUpdate = !!p && open === 0 && !plan.isFetching && pending === 0;
   const counts = p ? [p.counts.added && `${p.counts.added} added`, p.counts.modified && `${p.counts.modified} changed`, p.counts.deleted && `${p.counts.deleted} deleted`].filter(Boolean).join(', ') : '';
-  const choose = (id: string, path: string, r: MergeResolution | undefined) =>
-    setChoices((all) => {
+  const choose = (id: string, c: MergeConflict, r: MergeResolution | undefined) =>
+    setStored((all) => {
       const mine = { ...(all[id] ?? {}) };
-      if (r === undefined) delete mine[path];
-      else mine[path] = r;
+      if (r === undefined) delete mine[c.path];
+      else mine[c.path] = { r, sig: conflictSig(c) };
       const next = { ...all, [id]: mine };
       if (Object.keys(mine).length === 0) delete next[id];
       return next;
@@ -458,31 +478,45 @@ export function UpdateFromMainDialog({ name, title, onClose, onUpdated }: { name
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!p || !canUpdate) return;
+          if (!p || !canUpdate || busy) return;
           setBusy(true);
           setError(null);
+          // Only conflicted paths take a resolution (the server refuses any other).
+          const resolutions: UpdateResolutions = {};
+          for (const c of conflicted) {
+            const mine = Object.fromEntries(c.conflicts.flatMap((x) => {
+              const r = chosen(c.id, x);
+              return r === undefined ? [] : [[x.path, r] as const];
+            }));
+            if (Object.keys(mine).length) resolutions[c.id] = mine;
+          }
+          const body = { name, resolutions, tip: p.tip, main: p.main };
+          const key = JSON.stringify(body);
+          if (attempt.current?.key !== key) attempt.current = { key, id: newRequestId() };
+          let res: UpdateResult;
           try {
-            // Only conflicted paths take a resolution (the server refuses any other).
-            const resolutions: UpdateResolutions = {};
-            for (const c of conflicted) {
-              const mine = choices[c.id];
-              if (mine) resolutions[c.id] = Object.fromEntries(c.conflicts.filter((x) => mine[x.path] !== undefined).map((x) => [x.path, mine[x.path]!]));
-            }
-            const res = await updateBranchFromMain(name, resolutions);
-            await onUpdated(res.data);
-            onClose();
+            res = (await updateBranchFromMain(body, { request_id: attempt.current.id })).data;
           } catch (err) {
-            const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
+            const problem = err instanceof ApiError ? (err.problem as { code?: string; status?: number }) : undefined;
+            const code = problem?.code;
             if (code && STALE_UPDATE.has(code)) {
-              setChoices({});
+              // Choices whose three values are unchanged stay; the rest are asked again.
               void plan.refetch();
-              setError({ text: 'Main changed since you opened this; choose again.', lines: [] });
+              const detail = code === 'invalid_resolution' ? ` ${problemText(err, '')}` : '';
+              setError({ text: `Main or this branch changed since you opened this; check the list again (choices on changed values were cleared).${detail}`, lines: [] });
+            } else if (problem && (problem.status ?? 0) === 0) {
+              // The answer was lost: the same request id makes a retry answer the first result.
+              setError({ text: 'The answer did not arrive. Press Update to try again; it is never applied twice.', lines: [] });
             } else {
               setError({ text: problemText(err, 'The branch could not be updated'), lines: updateProblems(err, names) });
             }
-          } finally {
             setBusy(false);
+            return;
           }
+          setBusy(false);
+          // Review 35.9 — the update is done: close first, then refresh; a failed refresh is not "not updated".
+          onClose();
+          await onUpdated(res).catch(() => undefined);
         }}
       >
         <DialogTitle id="update-title" sx={{ overflowWrap: 'anywhere' }}>
@@ -490,8 +524,20 @@ export function UpdateFromMainDialog({ name, title, onClose, onUpdated }: { name
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {plan.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
-            {plan.isError && <ProblemDetailsDisplay error={plan.error} />}
+            {pending > 0 && (
+              <Alert severity="warning" data-testid="update-pending">
+                {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision. Main’s changes don’t come in under open proposals: approve or reject {pending === 1 ? 'it' : 'them'} in the Review queue while viewing this branch, then update.
+              </Alert>
+            )}
+            {(plan.isLoading || (plan.isFetching && !plan.isError)) && <Skeleton variant="rectangular" height={plan.isLoading ? 96 : 8} sx={{ borderRadius: 'var(--radius-md)' }} data-testid="update-loading" />}
+            {plan.isError && !plan.isFetching && (
+              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+                <ProblemDetailsDisplay error={plan.error} />
+                <Button onClick={() => void plan.refetch()} sx={{ minHeight: 40 }} data-testid="update-plan-retry">
+                  Try again
+                </Button>
+              </Stack>
+            )}
             {p && p.entries.length === 0 && <Typography data-testid="update-nothing">Main’s newer changes touch no records here; updating brings the branch up to date with main.</Typography>}
             {p && p.entries.length > 0 && (
               <Typography data-testid="update-counts">
@@ -510,14 +556,14 @@ export function UpdateFromMainDialog({ name, title, onClose, onUpdated }: { name
                     </Box>
                     {c.conflicts.map((x, ci) => (
                       <MergeConflictField
-                        key={`${x.path}:${p?.tip}:${p?.main}`}
+                        key={`${x.path}:${conflictSig(x)}`}
                         conflict={x}
                         names={names}
                         idBase={`u${i}-${ci}`}
-                        value={choices[c.id]?.[x.path]}
+                        value={chosen(c.id, x)}
                         disabled={busy}
                         labels={UPDATE_LABELS}
-                        onChange={(r) => choose(c.id, x.path, r)}
+                        onChange={(r) => choose(c.id, x, r)}
                       />
                     ))}
                   </Box>

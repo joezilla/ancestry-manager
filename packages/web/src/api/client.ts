@@ -297,6 +297,17 @@ export async function apiGet<T>(
   return executeFetch<T>(path, init, requestId);
 }
 
+/** Review 35.9 — a same-origin `/api/…` URL (the app's own routes, not a blob store or proxy elsewhere). */
+function isAppApiPath(path: string): boolean {
+  try {
+    const base = typeof window === 'undefined' ? 'http://localhost/' : window.location.href;
+    const u = new URL(path, base);
+    return u.origin === new URL(base).origin && u.pathname.startsWith('/api/');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Story 32.7 — the content type a URL is served as (a HEAD request), or null
  * when it can't be reached. Used to learn an unused stored file's type.
@@ -306,9 +317,11 @@ export async function apiHeadContentType(path: string): Promise<string | null> {
   try {
     const branch = viewedBranch();
     const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin', ...(branch !== MAIN_BRANCH ? { headers: { [BRANCH_HEADER]: encodeURIComponent(branch) } } : {}) });
-    // Review 35.9 (I-20) — an expired session leads to sign-in here too (a HEAD has no problem body).
-    if (res.status === 401) {
-      authHooks().onAuthError('unauthenticated');
+    // Review 35.9 (I-20) — a HEAD has no problem body to say why: for the app's own routes a 401
+    // (expired session?) or 403 (workspace refusal?) re-reads the session, which leads to sign-in or
+    // the workspace only when that is what happened; a 401 from anywhere else signs nobody out.
+    if ((res.status === 401 || res.status === 403) && isAppApiPath(path)) {
+      void authHooks().refreshSession();
       return null;
     }
     if (!res.ok) return null;
