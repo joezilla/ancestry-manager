@@ -230,8 +230,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
   if (!auth) {
     // Story 35.1 — local mode has no sign-in, so every request must be addressed to this
-    // machine by name and come from its own pages: no DNS rebinding, no cross-site
-    // (multipart) requests. /mcp keeps its own Host rule. See transport/local-origin-guard.ts.
+    // machine by name and come from its own pages: no DNS rebinding, no cross-site or
+    // other-port (multipart) requests, no framing, no proxies. /mcp keeps its own Host
+    // rule. See transport/local-origin-guard.ts.
     registerLocalOriginGuard(app, { allowedHosts: exposure?.allowedHosts });
   }
 

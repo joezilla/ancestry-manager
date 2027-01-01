@@ -1,6 +1,6 @@
 # Story 35.1: Local-mode Host/Origin guard
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: architecture-review-2027-01-01.md Top 10 #1 and finding I-1. Surveyed on dev at c84fd7f. -->
 
@@ -50,6 +50,26 @@ so that a web page I happen to open elsewhere cannot read my archive through DNS
 - [x] T4 Integration tests through `buildApp` (AC 9), incl. the multipart upload and `/mcp`
 - [x] T5 Docs: `http-exposure.ts` header, `mcp-over-http.md`, `running-natively.md`, IA spec §1 note (AC 8)
 - [x] T6 Full verification: build, typecheck (exit code), lint, vitest, Playwright on 3997
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; reviewed commit de42d36): 11 patch, 2 defer, 4 dismissed. Would-be decisions resolved conservatively (close the bypass; keep localhost/127.0.0.1/[::1], the Vite proxy, run.sh, Playwright on 3997, stdio MCP and Node MCP clients on /mcp working); `MCP_ALLOWED_HOSTS` keeps its name.
+
+- [x] [Review][Patch] A page served by another program on this machine (another port) passed as "own site": Origin matched by name on any port and `Sec-Fetch-Site: same-site` was never refused, so e.g. `http://localhost:8888` could multipart-upload and write. Decision: Origin must be the request's own origin (same name and port as `Host`, default ports understood; `isOwnOrigin`), and any `Sec-Fetch-Site` other than `same-origin`/`none` is foreign (also fails closed on unknown or repeated values). The Vite proxy (`Host: localhost:5173`, `Origin: http://localhost:5173`) still matches [packages/server/src/transport/local-origin-guard.ts:213]
+- [x] [Review][Patch] The cross-site navigation exemption also let another site frame the app (clickjacking approve/delete). Decision: exemption needs `Sec-Fetch-Dest: document`, and every allowed local-mode answer carries `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` (own-origin frames keep working) [packages/server/src/transport/local-origin-guard.ts:200]
+- [x] [Review][Patch] `/api` and `/mcp` were recognised on the raw target, so `/%61pi/...` (router decodes) counted as a page for the navigation exemption, and an absolute-form target hid `/mcp`. Now classified with `routerPath` (absolute-form reduced, percent-decoded, dot segments and repeated slashes resolved, lower-cased; undecodable = API); skipping the Host check still needs the exact `/mcp` path [packages/server/src/transport/local-origin-guard.ts:195]
+- [x] [Review][Patch] A same-machine proxy or tunnel (`tailscale serve`, `cloudflared`, `ngrok`) plus the documented `MCP_ALLOWED_HOSTS` example handed other devices the unauthenticated app, contradicting AC 8. Decision: in local mode requests carrying forwarding headers (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`; the list is now shared with blob maintenance) are refused everywhere but `/mcp`; the `tailscale serve` example is gone from the docs, which now say a proxy or tunnel name does not open the app (Vite's proxy sends no forwarding headers: `xfwd` is off) [packages/server/src/transport/local-origin-guard.ts:198]
+- [x] [Review][Patch] No test that localhost keeps working with `MCP_ALLOWED_HOSTS` set or on a network bind (code was right: the defaults are always in the list); tests added [packages/server/src/app-local-origin-guard.test.ts:125]
+- [x] [Review][Patch] Loopback addresses other than the three names (`HOST=127.0.0.2`, `127.x.y.z`, `[::ffff:127.0.0.1]`) got 403 on everything. Any loopback IP literal is now accepted as this machine's name (`localHostAllowed`); look-alike names (`127.0.0.1.nip.io`) are not. Missing Host / HTTP/2 and extension origins: not changed (HTTP/1.1 requires Host; HTTP/2 isn't enabled) [packages/server/src/transport/local-origin-guard.ts:197]
+- [x] [Review][Patch] The refusal pointed at a port-less `http://localhost` and the log carried only the reason. Detail now says to open the app at localhost or 127.0.0.1 on the server's port, or list the name, or use auth mode; the warn log adds the refused Host, Origin (clipped) and route pattern (not the URL, which may hold record ids) [packages/server/src/transport/local-origin-guard.ts:233]
+- [x] [Review][Patch] A third copy of the loopback list remained in `resolveHttpExposure`. `DEFAULT_LOCAL_HOSTS` now lives in `http-exposure.ts` and is re-exported by the guard and used by blob maintenance; app.ts already passes the one `exposure.allowedHosts` to both [packages/server/src/transport/http-exposure.ts:55]
+- [x] [Review][Patch] `Origin: null` on `/mcp` rested on the SDK refusing non-JSON bodies. The guard now accepts `null` there only on requests a browser can't send without a preflight (JSON POST, a session header, DELETE); a sandboxed frame's `text/plain` POST is refused [packages/server/src/transport/local-origin-guard.ts:210]
+- [x] [Review][Patch] AC 9 gaps: `[::1]` with a same-origin Origin through `buildApp`, and the cross-site navigation test only asserted "not 403". Added; the navigation test now serves a fixture SPA (`STATIC_SPA_ROOT`) and checks the page and the frame headers [packages/server/src/app-local-origin-guard.test.ts:95]
+- [x] [Review][Patch] Docs: the `/mcp` Origin rules hold in local mode only, and "desktop clients send no Origin" was overstated. `mcp-over-http.md` now says local mode, names Node-based clients, the `null` rule, and that a desktop app with its own Origin is refused (use stdio or a Node bridge) [docs/operating/mcp-over-http.md:49]
+- [x] [Review][Defer] Tokenless `/mcp` behind a same-machine tunnel that rewrites `Host` to localhost is reachable by whoever reaches the tunnel (forwarding headers not checked on `/mcp`) [packages/server/src/transport/local-origin-guard.ts:196] — deferred, pre-existing
+- [x] [Review][Defer] `MCP_ALLOWED_HOSTS` entries are not validated (unbracketed IPv6, scheme, path, wildcard never match silently) [packages/server/src/transport/http-exposure.ts:90] — deferred, pre-existing
+
+Dismissed (4): requests with neither Origin nor Fetch Metadata pass (every current browser sends Origin on a cross-origin POST; requiring one would break CLI clients); guard position relative to routes (verified: registered on the root instance before every route, the setup hook, `/mcp` and the SPA); Vite `--host` opened from a LAN phone is refused (intended by AC 8; listing the address in `MCP_ALLOWED_HOSTS` is the explicit dev opt-in); T6 "build" ticked though the web step hit the watcher's build lock (disclosed in the Debug Log; web built separately).
 
 ## Dev Notes
 
@@ -103,6 +123,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01.
 - Decisions recorded in Dev Notes (port-agnostic names, reuse of `MCP_ALLOWED_HOSTS`, null Origin, navigation exception, no global forwarding-header rule).
 - No routes, tools, dependencies or schema fields added; permissions.ts, local-mode-routes.txt and the MCP pin untouched.
 - Verification: `pnpm build` (see debug log), `pnpm -s typecheck` exit 0, `pnpm lint` 0 errors (4 pre-existing warnings), vitest 464 files passed / 2 skipped, 4315 tests passed / 34 skipped; Playwright 189 passed / 3 skipped, no 403 in its server log.
+- Code review 2027-01-01 (11 patches, see Review Findings). Deviations from the Dev Notes decisions introduced by the review: (a) Origin is no longer port-agnostic: it must be the request's own origin (name and port equal to `Host`), and `Sec-Fetch-Site: same-site` is refused like `cross-site` (AC 5's "same-site" case now refused; the app's own pages send `same-origin`); an `Origin` from another port is refused on `/mcp` too (a browser there could never pass the preflight anyway). (b) "No forwarding-header rule globally" is reversed: local mode refuses `Forwarded`/`X-Forwarded-For`/`X-Forwarded-Host`/`X-Real-IP` everywhere but `/mcp`, so a same-machine `tailscale serve`/tunnel no longer exposes the app (AC 8). (c) Any loopback IP literal is accepted as a Host. (d) Cross-site navigations need `Sec-Fetch-Dest: document`; allowed answers carry `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`. (e) `Origin: null` on `/mcp` only on non-simple requests. (f) Paths classified as the router sees them. (g) `DEFAULT_LOCAL_HOSTS` moved to `http-exposure.ts`. `blob-maintenance.test.ts`: the own-page case now sends `Host: localhost:3000` (inject's default `localhost:80` is not the same origin as `http://localhost:3000`).
+- Review verification: `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); vitest 464 files passed / 2 skipped, 4325 tests passed / 34 skipped; Playwright (own server on 3997, the watcher's current `dist`) 189 passed / 3 skipped, no refusals in its server log. The known flake "the delete waits for an upload holding the gate" failed once in a partial run and passed 3/3 alone and in the full run.
 
 ### File List
 
@@ -111,8 +133,10 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01.
 - packages/server/src/app-local-origin-guard.test.ts (new)
 - packages/server/src/app.ts
 - packages/server/src/routes/blob-maintenance.ts
-- packages/server/src/transport/http-exposure.ts (comment)
+- packages/server/src/transport/http-exposure.ts (comment; review: DEFAULT_LOCAL_HOSTS)
 - packages/server/src/auth/auth.integration.test.ts
+- packages/server/src/routes/blob-maintenance.test.ts (review)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 - docs/operating/mcp-over-http.md
 - docs/operating/running-natively.md
 - docs/design/identity-access-spec.md
@@ -122,3 +146,4 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01.
 ### Change Log
 
 - 2027-01-01: Story 35.1 implemented: local-mode Host/Origin guard, shared with blob maintenance; tests and docs. Status → review.
+- 2027-01-01: Code review: 11 patches applied, 2 deferred, 4 dismissed. Status → done.

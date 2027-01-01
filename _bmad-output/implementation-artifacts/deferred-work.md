@@ -687,3 +687,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 29-9-per-person-workspaces (2027-01-01)
 
 - The Users table stays a wide table below `sm` (ui-rules §4.4 wants a two-line row list on phones); it scrolls inside its frame, and 29.9 added a *Workspace* column (packages/web/src/features/account/UsersPage.tsx:141). Pre-existing table layout; AC10 kept it "as today".
+
+## Deferred from: code review of 35-1-local-mode-host-origin-guard (2027-01-01)
+
+- Tokenless `/mcp` behind a same-machine proxy or tunnel that rewrites `Host` to `localhost` (e.g. `ngrok --host-header=rewrite`, `cloudflared` with `httpHostHeader`) is reachable by whoever reaches the tunnel: the guard skips forwarding headers on `/mcp` so LAN/Node clients keep working, and `McpHttpSettings.authorize` only checks `Host` (packages/server/src/transport/local-origin-guard.ts:196). Pre-existing since 11.4; a fix would refuse forwarding headers on tokenless `/mcp` in `authorize`.
+- `MCP_ALLOWED_HOSTS` entries are not validated: an unbracketed IPv6 (`fe80::1`), a scheme or path (`http://mybox.local`, `mybox.local/`) or a wildcard (`*.ts.net`) silently never matches (packages/server/src/transport/http-exposure.ts:90). Pre-existing since 11.4; the loopback defaults are always in the list, so a bad entry no longer locks anyone out, it just doesn't work.

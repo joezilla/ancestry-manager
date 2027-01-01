@@ -256,7 +256,7 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/blobs/audit', headers: { 'x-real-ip': '203.0.113.9' } })).statusCode).toBe(403);
     expect(await store.has(sha(orphan))).toBe(true);
     // The web app's own request (same origin, localhost) is fine.
-    expect((await del(ok, { ...JSON_HEADERS, origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' })).statusCode).toBe(200);
+    expect((await del(ok, { ...JSON_HEADERS, host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' })).statusCode).toBe(200);
   });
 
   it('storage review: the list does not show a file used only on a branch that exists only on the remote', async () => {

@@ -51,14 +51,13 @@ import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { hostAllowed, isLoopbackIp } from '../transport/http-exposure.js';
-import { DEFAULT_LOCAL_HOSTS, isCrossSite, originAllowed } from '../transport/local-origin-guard.js';
+import { DEFAULT_LOCAL_HOSTS, FORWARDING_HEADERS, isCrossSite, originAllowed } from '../transport/local-origin-guard.js';
 import { BlobGcGateTimeoutError, blobGcGate } from '../attachments/blob-gc-gate.js';
 import { actingIdentityOpt } from '../auth/acting.js';
 
 /** Most blobs one delete request may name (the screen sends what it listed). */
 export const DELETE_UNREFERENCED_MAX = 10_000;
 const SHA256 = /^[0-9a-f]{64}$/;
-const FORWARDING_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'] as const;
 /** How long a delete waits for in-flight uploads before answering busy (it holds nothing meanwhile). */
 export const GC_GATE_WAIT_MS = 30_000;
 

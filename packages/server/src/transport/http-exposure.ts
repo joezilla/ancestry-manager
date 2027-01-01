@@ -27,8 +27,9 @@
  *     web page can't reach it through DNS rebinding. With a token the token is
  *     the protection (a browser page can't attach it).
  *   - Story 35.1: in local mode every other route requires a Host that is one
- *     of allowedHosts and refuses cross-site requests and foreign Origins
- *     (transport/local-origin-guard.ts).
+ *     of allowedHosts (or a loopback literal) and refuses cross-site and
+ *     other-port requests, Origins other than the request's own, and proxied
+ *     requests (transport/local-origin-guard.ts).
  */
 
 export type McpTransportMode = 'stdio' | 'streamable-http' | 'both';
@@ -50,6 +51,8 @@ export interface HttpExposure {
 }
 
 export const MCP_TOKEN_MIN_LENGTH = 32;
+/** This machine's loopback names, always in allowedHosts (the one list; review 35.1). */
+export const DEFAULT_LOCAL_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function isLoopbackHost(host: string): boolean {
@@ -88,7 +91,7 @@ export function resolveHttpExposure(env: Record<string, string | undefined>): Ht
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
-  const allowedHosts = ['localhost', '127.0.0.1', '[::1]', ...extra];
+  const allowedHosts = [...DEFAULT_LOCAL_HOSTS, ...extra];
 
   return {
     host,

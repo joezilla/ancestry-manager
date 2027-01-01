@@ -25,7 +25,7 @@ screen only displays it.
 | `MCP_TRANSPORT` | `stdio` | `stdio`, `streamable-http` (alias `http`), or `both` |
 | `HOST` | `127.0.0.1` | Bind address. Anything but loopback exposes the port to the network |
 | `MCP_HTTP_TOKEN` | none | Bearer token for `/mcp`, at least 32 characters. A network bind (`HOST` not loopback) needs a token from here **or** from the Settings screen (the server refuses to start otherwise) |
-| `MCP_ALLOWED_HOSTS` | none | Other names of this machine (`mybox.local` = any port, `mybox.local:3000` = that port only). In local mode the whole app (web app, API, and `/mcp` without a token) answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]` or a name listed here (Story 35.1) |
+| `MCP_ALLOWED_HOSTS` | none | Other names of this machine, used on this machine (`mybox.local` = any port, `mybox.local:3000` = that port only). In local mode the whole app (web app, API, and `/mcp` without a token) answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]`, another loopback address, or a name listed here (Story 35.1). It does not open the local-mode web app to other devices: requests that came through a proxy or tunnel (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) are refused everywhere but `/mcp`; use auth mode for that |
 
 Generate a token with:
 
@@ -47,9 +47,14 @@ claude mcp add --transport http ancestry http://127.0.0.1:3000/mcp
 ```
 
 Without a token, `/mcp` only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`,
-so a web page can't reach it through DNS rebinding. With or without a token, it refuses requests a
-browser marks as cross-site or that carry another site's `Origin` (command-line and desktop clients
-send no `Origin`, so they are not affected). Setting `MCP_HTTP_TOKEN` locally is fine too;
+so a web page can't reach it through DNS rebinding. In local mode (no `ANCESTRY_AUTH`), with or
+without a token, it also refuses requests a browser marks as coming from another site or another
+port (`Sec-Fetch-Site`), and requests whose `Origin` is not the server's own address (same name and
+port). Node-based clients such as Claude Code and `mcp-remote` send no `Origin`, so they are not
+affected; a client that sends `Origin: null` is accepted only on requests a browser can't send
+without a preflight (a JSON POST is fine). A desktop app that sends its own `Origin` (for example
+`app://…`) is refused; use stdio or a Node-based bridge for it. In auth mode `/mcp` takes personal
+tokens instead. Setting `MCP_HTTP_TOKEN` locally is fine too;
 then add `--header "Authorization: Bearer <token>"` as below.
 
 ## From another machine
