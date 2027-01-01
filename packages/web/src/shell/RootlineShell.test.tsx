@@ -202,11 +202,27 @@ describe('RootlineShell', () => {
     for (const h of ['Data', 'App']) expect(screen.getByText(h)).toBeDefined();
     for (const h of ['Browse', 'Work']) expect(screen.queryByText(h)).toBeNull();
     const items = screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/^[a-z_0-9]+/, ''));
-    expect(items).toEqual(['Export GEDCOM', 'Storage maintenance', 'Settings', 'About Rootline']);
+    // Story 29.2: 'Branches and snapshots' only while the branch switcher is hidden (only main, no snapshot)
+    expect(items).toEqual(['Export GEDCOM', 'Storage maintenance', 'Branches and snapshots', 'Settings', 'About Rootline']);
     // dark mode is a checkbox item, not a page
     expect(screen.getByRole('menuitemcheckbox', { name: /Dark mode/ }).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }));
     expect(router.state.location.pathname).toBe('/settings');
+  });
+
+  it('Story 29.2: once a snapshot exists the switcher shows and the menu drops Branches and snapshots (one way in)', async () => {
+    const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation()!;
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) =>
+      url === '/api/branches'
+        ? Promise.resolve(json({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true }] }))
+        : url === '/api/snapshots'
+          ? Promise.resolve(json({ snapshots: [{ slug: 'vorher', name: 'snap/vorher', title: 'Vorher', reasoning: 'x', created_by: 'owner', provenance_kind: 'human', created_at: '2026-12-02T10:00:00Z', commit: 'a'.repeat(40), open: false }] }))
+          : base(url, init),
+    );
+    renderAt('/timeline');
+    await screen.findAllByTestId('branch-switcher');
+    fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));
+    expect(screen.queryByRole('menuitem', { name: /Branches and snapshots/ })).toBeNull();
   });
 
   it('Story 32.8: when GitHub has new changes, the avatar shows a dot and the menu offers to get them', async () => {

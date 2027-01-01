@@ -5,6 +5,7 @@ import { useNavigate } from '../ui/useAppNavigate';
 import { MAIN_BRANCH, branchesKey, getBranches, type BranchInfo } from '../api/branches';
 import { useViewedBranch } from '../branch/branch-store';
 import { useGoToBranch } from '../branch/use-branch-navigation';
+import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../api/snapshots';
 
 /** The branch's line in the menu: main holds the research; others say how far they've moved from it. */
 function branchMeta(b: BranchInfo): string {
@@ -27,9 +28,23 @@ export function useBranches() {
  * Rootline 2.0, Story 32.2; Story 29.4 — the header slot after the logo: the
  * branch this tab is viewing, and a quick switch. Picking a branch opens the
  * same page on it (?branch=, push); nothing changes on the server. Creating
- * and discarding branches stay in Settings. Amber while not on main, so
+ * and discarding branches, and snapshots, live on the History screen
+ * (/history, Story 29.2). Amber while not on main, so
  * experiments are never mistaken for the research.
  */
+/**
+ * Story 29.2 — whether the switcher shows: more than one branch, any snapshot,
+ * or a branch other than main viewed. While it is hidden, the user menu offers
+ * "Branches and snapshots" instead (one way in at a time, ui-rules §1.2).
+ */
+export function useSwitcherShown(): boolean {
+  const s = useBranches();
+  const snapshots = useSnapshots();
+  const current = useViewedBranch();
+  if (!Array.isArray(s?.branches)) return false;
+  return s.branches.length > 1 || !!snapshots?.length || current !== MAIN_BRANCH;
+}
+
 export function BranchSwitcher({
   variant = 'header',
   onNavigate,
@@ -38,25 +53,32 @@ export function BranchSwitcher({
   onNavigate?: () => void;
 }) {
   const s = useBranches();
+  const snapshots = useSnapshots();
+  const shown = useSwitcherShown();
   const navigate = useNavigate();
   const goTo = useGoToBranch();
   const current = useViewedBranch();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (!Array.isArray(s?.branches)) return null;
+  if (!shown || !Array.isArray(s?.branches)) return null;
   const onMain = current === MAIN_BRANCH;
+  const onSnapshot = isSnapshotName(current);
   const info = s.branches.find((b) => b.name === current);
-  // A single branch and viewing it: nothing to switch to (still shown off main).
-  if (s.branches.length <= 1 && onMain) return null;
+  const snap = onSnapshot ? snapshots?.find((x) => x.name === current) : undefined;
 
   const pick = (name: string) => {
     setAnchor(null);
     onNavigate?.();
     if (name !== current) goTo(name);
   };
+  // The five newest, and the one viewed if it is older.
+  const listed = (snapshots ?? []).filter((x, i) => i < 5 || x.name === current);
+  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : current;
 
   const label = onMain
-    ? `Branch main (your research). Switch branch`
-    : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch`;
+    ? `Branch main (your research). Switch branch or snapshot`
+    : onSnapshot
+      ? `Snapshot ${shownName}${snap ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
+      : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`;
   return (
     <>
       <button
@@ -66,7 +88,9 @@ export function BranchSwitcher({
         title={
           onMain
             ? 'Viewing main, your research'
-            : `Viewing branch ${current}: changes here don’t affect main`
+            : onSnapshot
+              ? `Viewing snapshot ${shownName}: read only`
+              : `Viewing branch ${current}: changes here don’t affect main`
         }
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
@@ -74,16 +98,16 @@ export function BranchSwitcher({
         onClick={(e) => setAnchor(e.currentTarget)}
       >
         <span className="material-symbols-rounded" aria-hidden="true">
-          call_split
+          {onSnapshot ? 'history' : 'call_split'}
         </span>
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>
-              Branch <b>{current}</b>
-              {info && !onMain ? ` · ${branchMeta(info)}` : ''}
+              {onSnapshot ? 'Snapshot' : 'Branch'} <b>{shownName}</b>
+              {onSnapshot && snap ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
             </>
           ) : (
-            current
+            shownName
           )}
         </span>
         <span className="material-symbols-rounded" aria-hidden="true">
@@ -94,7 +118,7 @@ export function BranchSwitcher({
         anchorEl={anchor}
         open={anchor !== null}
         onClose={() => setAnchor(null)}
-        slotProps={{ list: { 'aria-label': 'Branch' } }}
+        slotProps={{ list: { 'aria-label': 'Branch or snapshot' } }}
       >
         <ListSubheader className="sh-menu-h">Branch</ListSubheader>
         {s.branches.map((b) => (
@@ -114,18 +138,37 @@ export function BranchSwitcher({
             <span className="sh-branch-meta">{branchMeta(b)}</span>
           </MenuItem>
         ))}
+        {listed.length > 0 && <ListSubheader className="sh-menu-h">Snapshot</ListSubheader>}
+        {listed.map((x) => (
+          <MenuItem
+            key={x.name}
+            role="menuitemradio"
+            aria-checked={x.name === current}
+            selected={x.name === current}
+            onClick={() => pick(x.name)}
+            data-testid={`switcher-snapshot-${x.slug}`}
+          >
+            <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
+              {x.name === current ? 'radio_button_checked' : 'radio_button_unchecked'}
+            </span>
+            <span className="sh-menu-snap" style={{ flex: 1, fontWeight: x.name === current ? 600 : undefined }}>
+              {x.title}
+            </span>
+            <span className="sh-branch-meta">{snapshotDate(x.created_at)}</span>
+          </MenuItem>
+        ))}
         <Divider />
         <MenuItem
           onClick={() => {
             setAnchor(null);
             onNavigate?.();
-            navigate('/settings');
+            navigate('/history');
           }}
         >
           <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-            settings
+            history
           </span>
-          New branch or discard…
+          Branches and snapshots…
         </MenuItem>
       </Menu>
     </>

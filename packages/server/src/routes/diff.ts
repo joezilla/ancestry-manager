@@ -13,7 +13,7 @@
  * the path: branch names contain slashes (as 29.4's discard takes it in its body).
  */
 import type { FastifyInstance } from 'fastify';
-import { BranchError, diffBranch, diffEntity, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, type DiffPage, type EntityType } from '@ancestry-manager/core';
+import { BranchError, diffBranch, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -69,36 +69,66 @@ export async function executeDiffEntity(ctx: ServerContext, requestId: string, a
   }
 }
 
-export async function executeGetBranchChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<unknown> {
-  const extra = Object.keys(args).find((k) => !['name', 'types', 'cursor', 'limit'].includes(k));
-  if (extra) return validationProblem(requestId, `branch changes: unexpected property '${extra}' (allowed: name, types, cursor, limit)`);
-  const name = str(args.name);
-  if (!name) return validationProblem(requestId, 'branch changes: name must be a branch name');
+/** One page's arguments (`types`, `cursor`, `limit`), shared by branch and snapshot changes. */
+export function parsePageArgs(
+  requestId: string,
+  args: Record<string, unknown>,
+  label: string,
+): { types?: EntityType[]; cursor?: string; limit?: number } | ProblemDetails {
   let types: EntityType[] | undefined;
   if (args.types !== undefined) {
     const list = Array.isArray(args.types) ? args.types : typeof args.types === 'string' ? args.types.split(',') : null;
     if (!list || list.some((t) => typeof t !== 'string' || !ENTITY_TYPES.has(t.trim()))) {
-      return validationProblem(requestId, `branch changes: types must be record types (${[...ENTITY_TYPES].join(', ')})`);
+      return validationProblem(requestId, `${label}: types must be record types (${[...ENTITY_TYPES].join(', ')})`);
     }
     types = list.map((t) => (t as string).trim()) as EntityType[];
   }
   let limit: number | undefined;
   if (args.limit !== undefined) {
     const n = typeof args.limit === 'number' ? args.limit : typeof args.limit === 'string' && /^\d+$/.test(args.limit) ? Number(args.limit) : NaN;
-    if (!Number.isInteger(n) || n < 1 || n > DIFF_PAGE_MAX) return validationProblem(requestId, `branch changes: limit must be 1–${DIFF_PAGE_MAX}`);
+    if (!Number.isInteger(n) || n < 1 || n > DIFF_PAGE_MAX) return validationProblem(requestId, `${label}: limit must be 1–${DIFF_PAGE_MAX}`);
     limit = n;
   }
   const cursor = args.cursor === undefined ? undefined : str(args.cursor);
-  if (args.cursor !== undefined && !cursor) return validationProblem(requestId, 'branch changes: cursor must be the next_cursor of an earlier page');
+  if (args.cursor !== undefined && !cursor) return validationProblem(requestId, `${label}: cursor must be the next_cursor of an earlier page`);
+  return { ...(types ? { types } : {}), ...(cursor ? { cursor } : {}), ...(limit !== undefined ? { limit } : {}) };
+}
+
+export async function executeGetBranchChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<unknown> {
+  const extra = Object.keys(args).find((k) => !['name', 'types', 'cursor', 'limit'].includes(k));
+  if (extra) return validationProblem(requestId, `branch changes: unexpected property '${extra}' (allowed: name, types, cursor, limit)`);
+  const name = str(args.name);
+  if (!name) return validationProblem(requestId, 'branch changes: name must be a branch name');
+  const opts = parsePageArgs(requestId, args, 'branch changes');
+  if (isProblemDetails(opts)) return opts;
   try {
     // Branches only (not main, tags or SHAs); a cursor is tied to its branch.
-    const page: DiffPage = await diffBranch(mainRoot(ctx), name, {
-      ...(types ? { types } : {}),
-      ...(cursor ? { cursor } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-    });
+    const page: DiffPage = await diffBranch(mainRoot(ctx), name, opts);
     return { branch: name, ...page, names: namesOf(ctx, page.names, page.changes.map((c) => c.fields), [name]) };
   } catch (err) {
+    return branchFail(err, requestId);
+  }
+}
+
+/**
+ * Story 29.2 — what changed on main since a snapshot (the History screen's
+ * "Changed on main since then"): the diff from the snapshot's commit to main.
+ */
+export async function executeGetSnapshotChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<unknown> {
+  const extra = Object.keys(args).find((k) => !['slug', 'types', 'cursor', 'limit'].includes(k));
+  if (extra) return validationProblem(requestId, `snapshot changes: unexpected property '${extra}' (allowed: slug, types, cursor, limit)`);
+  const slug = str(args.slug);
+  if (!slug || !SNAPSHOT_SLUG_PATTERN.test(slug)) return validationProblem(requestId, 'snapshot changes: slug must be a snapshot name');
+  const opts = parsePageArgs(requestId, args, 'snapshot changes');
+  if (isProblemDetails(opts)) return opts;
+  const name = `snap/${slug}`;
+  try {
+    const page: DiffPage = await diffRefs(mainRoot(ctx), name, MAIN_BRANCH, opts);
+    return { snapshot: name, ...page, names: namesOf(ctx, page.names, page.changes.map((c) => c.fields), [MAIN_BRANCH]) };
+  } catch (err) {
+    if (err instanceof BranchError && err.code === 'unknown_ref') {
+      return { ...problem({ type: branchErrorType(err), title: 'No diff', status: 404, detail: 'snapshot_not_found: no such snapshot', requestId }), code: 'snapshot_not_found' } as ProblemDetails;
+    }
     return branchFail(err, requestId);
   }
 }
@@ -112,6 +142,11 @@ export function registerDiffRoutes(app: FastifyInstance, ctx: ServerContext): vo
     const q = { ...(request.query as Record<string, unknown>) };
     delete q.branch; // the acting branch is not used here
     return send(reply, await executeDiffEntity(ctx, request.requestId, q));
+  });
+  app.get('/api/snapshots/changes', async (request, reply) => {
+    const q = { ...(request.query as Record<string, unknown>) };
+    delete q.branch;
+    return send(reply, await executeGetSnapshotChanges(ctx, request.requestId, q));
   });
   app.get('/api/branches/changes', async (request, reply) => {
     const q = { ...(request.query as Record<string, unknown>) };

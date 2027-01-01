@@ -1,6 +1,6 @@
 # Story 29.2: Snapshots — `create_snapshot`, `list_snapshots`, read-only viewing, compare
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29, third build story (after 29.4, merged into dev at 80c1def, and 29.3, done at 497e7d5). Contract: docs/design/git-refs-spec.md §2 (row refs/tags/snap/<slug>), §3 (read-only contexts, pool), §6 (rows list_snapshots, create_snapshot, DELETE /api/snapshots/:slug), §7, §13 (29.2 row); ADR-P6 decision 7 (architecture.md ~l.1655); UX spec §11.10; PRD FR77. Surveyed on dev at 497e7d5. Next in the build order: 29.5 (AI works on a branch). -->
 
@@ -90,26 +90,26 @@ so that I can always see what I knew and when, and compare any record with that 
 
 ## Tasks / Subtasks
 
-- [ ] **Task 1: Core snapshots** (AC 1–9, 27)
-  - [ ] `packages/core/src/git/snapshots.ts`: `snapshotSlug`, `createSnapshot`, `listSnapshots`, `deleteSnapshot`, `SNAPSHOT_PREFIX`; errors as `BranchError` with codes `invalid_title`, `invalid_ref`, `snapshot_exists`, `snapshot_not_found`, `snapshot_busy`.
-  - [ ] Export from `git/index.ts` and the package index.
-  - [ ] Tests `snapshots.test.ts`.
-- [ ] **Task 2: Read-only contexts in the pool** (AC 10–13, 27)
-  - [ ] `branch-context.ts`: `refOf(name)`, snapshot branch of `doOpen` (tag check, `--detach`, HEAD check for an existing folder), `readOnly: true`, skip `recover`/`opened`, `makeRoom` order, `forget`/`close` with `refOf`.
-  - [ ] Tests in `branch-context.test.ts`.
-- [ ] **Task 3: Server routes and tools** (AC 14–17)
-  - [ ] `routes/snapshots.ts` (+ `registerSnapshotRoutes` in `routes/register.ts`); `app.ts` `MAIN_ONLY` gains `snapshots`.
-  - [ ] MCP: tool definitions, `MAIN_ONLY_TOOLS`, dispatch with `_provenance`; `mcp-text-format.ts`.
-  - [ ] `permissions.ts`, `local-mode-routes.txt`, tool-list pins (62 → 64).
-- [ ] **Task 4: Read-only table test and GC** (AC 18, 19, 28)
-  - [ ] `routes/snapshots.test.ts` incl. the table test over the registries; GC test next to the `discarded/` tag case in `packages/server/src/attachments/blob-audit.test.ts`.
-- [ ] **Task 5: Mockup** (AC 20) — publish a private Claude design artifact; **HALT for the owner's approval**; record the approved layout (and any change to AC 20–25) in the Completion Notes.
-- [ ] **Task 6: Web** (AC 21–26, 29)
-  - [ ] `api/snapshots.ts` (types, `getSnapshots`, `createSnapshot`, `deleteSnapshot`, query key).
-  - [ ] Snapshot list + create/delete dialogs in the Settings section; switcher subheader and visibility rule; banner; `useCan` read-only rule; ungated write controls gated; compare dialog.
-  - [ ] Vitest + Playwright (viewport checks, Back, no write controls on a snapshot).
-- [ ] **Task 7: Docs** (AC 30)
-- [ ] **Task 8: Full verification** — `pnpm build`, `pnpm typecheck` (check the exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright (`packages/web`, port 3997, never touch :3000).
+- [x] **Task 1: Core snapshots** (AC 1–9, 27)
+  - [x] `packages/core/src/git/snapshots.ts`: `snapshotSlug`, `createSnapshot`, `listSnapshots`, `deleteSnapshot`, `SNAPSHOT_PREFIX`; errors as `BranchError` with codes `invalid_title`, `invalid_ref`, `snapshot_exists`, `snapshot_not_found`, `snapshot_busy`.
+  - [x] Export from `git/index.ts` and the package index.
+  - [x] Tests `snapshots.test.ts`.
+- [x] **Task 2: Read-only contexts in the pool** (AC 10–13, 27)
+  - [x] `branch-context.ts`: `refOf(name)`, snapshot branch of `doOpen` (tag check, `--detach`, HEAD check for an existing folder), `readOnly: true`, skip `recover`/`opened`, `makeRoom` order, `forget`/`close` with `refOf`.
+  - [x] Tests in `branch-context.test.ts`.
+- [x] **Task 3: Server routes and tools** (AC 14–17)
+  - [x] `routes/snapshots.ts` (+ `registerSnapshotRoutes` in `routes/register.ts`); `app.ts` `MAIN_ONLY` gains `snapshots`.
+  - [x] MCP: tool definitions, `MAIN_ONLY_TOOLS`, dispatch with `_provenance`; `mcp-text-format.ts`.
+  - [x] `permissions.ts`, `local-mode-routes.txt`, tool-list pins (62 → 64).
+- [x] **Task 4: Read-only table test and GC** (AC 18, 19, 28)
+  - [x] `routes/snapshots.test.ts` incl. the table test over the registries; GC test next to the `discarded/` tag case in `packages/server/src/attachments/blob-audit.test.ts`.
+- [x] **Task 5: Mockup** (AC 20) — publish a private Claude design artifact; **HALT for the owner's approval**; record the approved layout (and any change to AC 20–25) in the Completion Notes.
+- [x] **Task 6: Web** (AC 21–26, 29)
+  - [x] `api/snapshots.ts` (types, `getSnapshots`, `createSnapshot`, `deleteSnapshot`, query key).
+  - [x] Snapshot list + create/delete dialogs in the Settings section; switcher subheader and visibility rule; banner; `useCan` read-only rule; ungated write controls gated; compare dialog.
+  - [x] Vitest + Playwright (viewport checks, Back, no write controls on a snapshot).
+- [x] **Task 7: Docs** (AC 30)
+- [x] **Task 8: Full verification** — `pnpm build`, `pnpm typecheck` (check the exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright (`packages/web`, port 3997, never touch :3000).
 
 ## Dev Notes
 
@@ -182,14 +182,47 @@ so that I can always see what I knew and when, and compare any record with that 
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- **Tasks 1–4** (core, pool, server, table test and GC): as in the task list; server suites green.
+- **Task 5, mockup:** private design canvas "Rootline snapshots" (https://claude.ai/artifact/Y5XtGJKDfCG76zFEYpXXwH). The owner approved v1, then asked for (a) the real app header and (b) the Sources/Albums layout with the side column; the redesign was approved ("Excellent, love the new designs"). **Changes to AC 20–25 approved through it:**
+  - Snapshots live on a new **History screen** (`/history`, "Branches and snapshots") in the Library layout: a hideable 280 px column (main, All snapshots, Branches +, Snapshots + with date tiles), a year-grouped list, and a reader-style detail (back, n of m, ⋯ menu with Copy name and Delete, "View this snapshot", "Changed on main since then" with Compare). Phones: the column is a bottom sheet from the title (`unfold_more`) and the main action is a FAB. It **replaces the Settings Branches card** (`BranchPanel` deleted; create and discard of branches moved here, discard keeps its required reason).
+  - The switcher's last item is "Branches and snapshots…" (was "New branch or discard…" → Settings). It shows when there is more than one branch, any snapshot, or a branch other than main is viewed; on a snapshot it shows the title with the `history` icon. While it is hidden, the user menu (App group) lists "Branches and snapshots" so the screen always has exactly one way in (ui-rules §1.2); the pinned local-mode menu fixture and the shell test were updated for that on purpose.
+  - Banner on a snapshot: lock icon, "Read only: snapshot <title> of <date>. Nothing here can be changed.", "Compare with main" on any record page (id taken from the path), "Back to main"; the buttons never wrap and drop under the text on phones (this also fixes the three-line "Back to main" on phones for branches).
+  - New HTTP-only route `GET /api/snapshots/changes?slug=&types=&cursor=&limit=` (read; `404 snapshot_not_found`) for "Changed on main since then". No MCP tool, so the tool pin stays 64. List rows do not show per-snapshot change counts (a diff per row is too costly); the detail view shows them.
+  - Create requires the reason (the server requires `reasoning`); the field reads "Why keep this point?", with a live `snap/<name>` preview (mirrors core `snapshotSlug`), `409 snapshot_exists` and `400 invalid_title` shown under the title. Page pill "New snapshot" (approved mockup); dialog submit "Take snapshot" (UX words).
+  - "View this snapshot" and a new branch open on **People**, not the tree: the tree screen has no banner, and the read-only notice must be seen.
+- **AC22, controls not gated by `useCan`:** `useCan` answers false for `write`/`approve` on `snap/` in local mode too (`canOnBranch`; the shell's own `can` uses it as well). A grep of every web component that calls a write API or a mutation hook (45 files) found **no ungated write control**: all sit behind `useCan`, `<Can cap>` or `RequireCap` (edit pages and the inbox by route), or are dialogs opened only from gated parents (upload and add-relative modals, review-queue dialogs, smart-group dialogs). Not branch-scoped, so left as they are: Storage maintenance (blob store, `maintenance` cap), Settings panels (GitHub sync, MCP, server). Playwright proves no edit/add/delete/approve/reject/upload/annotate button on the person page, a source page, the review queue and the to-dos while a snapshot is viewed.
+- **Compare dialog** is `CompareDialog` (snapshot ↔ main now, or main ↔ branch), reusing `EntityDiff`; the History branch detail lists "What this branch changed" with the same rows.
+- **Shared layout:** `TitleBar`, `AddFab` and `Head` exported from `CollectionsPage.tsx` (TitleBar gains an optional `titleTestId`); `PanelRow`, `LibIcon`, `SheetHandle` reused; `/history` added to `isFlushPath`.
+- **Design system (Sally):** the Rootline Design System artifact gained 8 pattern cards (AppHeader, LibraryPanel, PageTitleRow, YearList, ReaderView, BranchMenu, OffMainBanner, DarkTheme) and `docs/ui/patterns.md` was written; its switcher and banner sections were updated here to what 29.2 built. Open design-vs-code differences for the owner are listed at the end of `patterns.md` (title sizes, icon button size, column width and tint, logo colour in dark, bell badge contrast in dark).
+- **Verification:** `pnpm build` 0; `pnpm typecheck` exit 0; `pnpm lint` 0 errors (4 old `no-console` warnings in scripts); `npx vitest --run --maxWorkers=4` 445 files / 3967 tests passed; Playwright 153 passed, 3 skipped (the existing phone-drawer switcher skips) at 390/600/768/1280 on port 3997 with scratch data. Known flake not from this story: `blob-maintenance.test.ts` "the delete waits for an upload holding the gate".
 
 ### File List
+
+- `packages/core/src/git/snapshots.ts` (new), `packages/core/src/git/snapshots.test.ts` (new)
+- `packages/core/src/git/branch-context.ts`, `packages/core/src/git/branch-context.test.ts`, `packages/core/src/git/index.ts`
+- `packages/core/src/attachments/audit.ts`
+- `packages/server/src/routes/snapshots.ts` (new), `packages/server/src/routes/snapshots.test.ts` (new)
+- `packages/server/src/routes/diff.ts`, `packages/server/src/routes/register.ts`, `packages/server/src/app.ts`
+- `packages/server/src/mcp-tools/register.ts`, `packages/server/src/mcp-text-format.ts`
+- `packages/server/src/auth/permissions.ts`, `packages/server/src/auth/local-mode-routes.txt`
+- `packages/server/src/server.integration.test.ts`, `packages/server/src/attachments/blob-audit.test.ts`, `packages/server/src/routes/blob-maintenance.test.ts`
+- `packages/web/src/api/snapshots.ts` (new)
+- `packages/web/src/features/history/HistoryPage.tsx`, `CompareDialog.tsx`, `HistoryDialogs.tsx` (new)
+- `packages/web/src/features/settings/BranchPanel.tsx` (deleted), `packages/web/src/features/settings/BranchBanner.tsx`, `packages/web/src/features/settings/branches.test.tsx`
+- `packages/web/src/shell/BranchSwitcher.tsx`, `packages/web/src/shell/RootlineShell.tsx`, `packages/web/src/shell/shell-app.css`, `packages/web/src/shell/RootlineShell.test.tsx`, `packages/web/src/shell/__fixtures__/local-mode-menu.json`
+- `packages/web/src/auth/use-can.ts`, `packages/web/src/router.tsx`, `packages/web/src/routes/settings.tsx`
+- `packages/web/src/features/collections/CollectionsPage.tsx`, `packages/web/src/features/maintenance/FreeUpSpace.tsx`
+- `packages/web/e2e/snapshots.spec.ts` (new), `packages/web/e2e/branches.spec.ts`
+- `docs/design/git-refs-spec.md`, `docs/operating/running-natively.md`, `docs/operating/unraid.md`, `docs/ui/component-naming.md`, `docs/ui/ui-rules.md`, `docs/ui/patterns.md` (new)
 
 ## Change Log
 
 - 2026-12-31: Story created (bmad-create-story), ready-for-dev.
+- 2026-12-31: Implemented (bmad-dev-story): core snapshots, read-only contexts, routes and MCP tools, snapshot changes route, History screen (replaces the Settings Branches card), switcher and banner for snapshots, read-only `useCan`, tests and docs; mockup redesign approved by the owner. Status → review.

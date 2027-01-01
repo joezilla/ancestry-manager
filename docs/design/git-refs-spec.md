@@ -126,6 +126,14 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 - **Viewing:** `X-Rootline-Branch: snap/<slug>` (or the MCP `branch`) opens a read-only context (§3).
 - **Comparing:** `diff_entity { id, from: snap/<slug>, to: main }`.
 
+**As built (29.2):**
+
+- **Repeats:** a title whose slug already names a snapshot of the *same* commit answers `200` with `status: exists` (no second tag); on another commit it answers `409 snapshot_exists`. A title with no letters or digits answers `400 invalid_title`; an unknown slug `404 snapshot_not_found`.
+- **`at`:** an optional commit or branch to snapshot (default main's tip). A tag (another snapshot, a `discarded/*` tag) is refused, so a snapshot never points at a snapshot.
+- **Delete** (`DELETE /api/snapshots/:slug`, owner only, web only) closes the snapshot's read-only context first; while a request is using it the delete answers `409 snapshot_busy`. Blob clean-up keeps what snapshots use.
+- **What changed since:** `GET /api/snapshots/changes?slug=` (HTTP only, read) pages `diffRefs(snap/<slug>, main)` like `get_branch_changes`; the History screen shows it.
+- **Web:** the switcher shows when there is more than one branch, **or any snapshot exists**, or a branch other than main is viewed; it lists the five newest snapshots (and the viewed one) under *Snapshot*, and ends with *Branches and snapshots…*, the History screen (`/history`: main, all snapshots, branches, snapshots; create, view, compare, delete, discard). The Settings *Branches* card moved there. On a snapshot `useCan` answers false for `write` and `approve` (local mode too), the banner reads "Read only: snapshot <title> of <date>" with *Compare with main* on record pages.
+
 ## 8. Entity diff
 
 `diffRefs(repo, from, to, { types?, ids?, cursor?, limit })` in `core/src/git/diff.ts`:
@@ -285,7 +293,7 @@ All core tests use real ephemeral git repos (never mocks), with a worktree fixtu
 |---|---|
 | 29.4 Branch model | open, seed, catch up and close a context; pool limit, LRU and idle close; a dirty worktree is never removed; parallel writes on two branches (no lock wait); a merge-lock order test; resolver (header, argument, default main, 404 and 400); every existing route and tool accepts a branch (a table test over `permissions.ts`); start-up with HEAD off main (clean → main; dirty → refuse); `refs/discarded` migration; SSE `branch` field; web query keys per branch; Playwright Back for the `branch` param |
 | 29.3 Entity diff (built) | both layouts (a flat-to-bucket move is `moved`); arrays by id and as sets; body hunks; attachment by sha256; 2,000-entity summary within budget; names map; `EntityDiff` component tests |
-| 29.2 Snapshots | annotated tag content; move refused; delete owner-only; read-only context refuses every write tool (table test); compare an entity with a snapshot |
+| 29.2 Snapshots (built) | annotated tag content; move refused; delete owner-only; read-only context refuses every write tool (table test); compare an entity with a snapshot |
 | 29.5 AI on a branch | `open_branch` names (`ai/<principal>/…`; an agent can't create elsewhere); writes apply with provenance; `start_batch { branch }`; `processed_requests` branch rule; MCP instructions text; pending-proposal guard on merge |
 | 29.6 Merge | each three-way case in §9.2; conflicts need resolutions; graph validation failures (third parent, cycle, missing id, asymmetric relation); one single-parent commit with the decision lines; `merged/` tag; revert of the merge commit; undo of one entity; `update_branch_from_main` makes a two-parent commit on the branch and the next merge base is main |
 | 29.7 Review surface | branches listed after `request_branch_review`; per-entity and approve-all; keyboard flow; agent approval via `merge_branch` |

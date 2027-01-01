@@ -1,5 +1,6 @@
 import { useSession, type Mode } from './session-store';
 import type { Role } from '../api/auth';
+import { useViewedBranch } from '../branch/branch-store';
 
 /**
  * Story 27.7 — what the signed-in role may do, mirroring the server's
@@ -19,8 +20,21 @@ export function canRole(role: Role | undefined, mode: Mode, cap: Capability): bo
   return role ? ROLE_CAPS[role].has(cap) : false;
 }
 
+/**
+ * Story 29.2 — a snapshot (`snap/…`) is read only for everyone, in local mode
+ * too: nothing that writes or approves is offered while one is viewed. Checked
+ * before `canRole`, which stays pure for its callers.
+ */
+const READ_ONLY_REF_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve']);
+
+export function canOnBranch(role: Role | undefined, mode: Mode, cap: Capability, branch: string): boolean {
+  if (branch.startsWith('snap/') && READ_ONLY_REF_BLOCKS.has(cap)) return false;
+  return canRole(role, mode, cap);
+}
+
 export function useCan(cap: Capability): boolean {
   const mode = useSession((s) => s.mode);
   const role = useSession((s) => s.user?.role);
-  return canRole(role, mode, cap);
+  const branch = useViewedBranch();
+  return canOnBranch(role, mode, cap, branch);
 }

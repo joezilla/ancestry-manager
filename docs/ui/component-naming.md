@@ -31,6 +31,9 @@ The UX design specification (`_bmad-output/planning-artifacts/ux-design-specific
 | `<RootlineShell>` (`packages/web/src/shell/RootlineShell.tsx`) | (composition; UX spec §11.4 as rewritten for Rootline 2.0: one header, no app-wide left rail) | Replaced the old `<AppShell>` (Epic 18 shell, `docs/design/rootline-app/APP_SHELL.md`). |
 | `<IdCopy>` (`packages/web/src/ui/IdCopy.tsx`) | `IdCopy` (UX spec §11.8) | Epic 32, planned (Story 32.4). Tag icon that shows and copies a record's ID. |
 | `<BranchSwitcher>` (`packages/web/src/shell/BranchSwitcher.tsx`) | branch switcher (UX spec §11.4) | Epic 32, planned (Story 32.2). Replaces `<BranchBadge>` and the "Family research" stub. |
+| `<HistoryPage>` (`packages/web/src/features/history/HistoryPage.tsx`) | `SnapshotList` (git-refs spec §7) | Story 29.2. Branches and snapshots at `/history` in the Library layout (side column, year list, reader detail); holds the snapshot list, the snapshot and branch detail views and the change lists. Replaced the Settings `<BranchPanel>`. |
+| `<CompareDialog>` (`packages/web/src/features/history/CompareDialog.tsx`) | `SnapshotCompareDialog` | Story 29.2. One record at two points (a snapshot and main now, or main and a branch) with `<EntityDiff>`; full screen on phones. |
+| `<NewSnapshotDialog>`, `<NewBranchDialog>` (`packages/web/src/features/history/HistoryDialogs.tsx`) | (snapshot and branch create dialogs) | Story 29.2. Title with the `snap/<name>` preview and a required "why". |
 | `useUrlState` (`packages/web/src/ui/useUrlState.ts`) | (UX spec §11.9) | Epic 32, planned (Story 32.3). The only way to read and write URL state. |
 
 ## Components from UX §10.2 not yet built

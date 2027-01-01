@@ -320,3 +320,88 @@ describe('BranchPool with ANCESTRY_STATE_DIR', () => {
     again.index.close();
   });
 });
+
+/** Story 29.2 — a snapshot opens as a read-only context. */
+describe('BranchPool: snapshots', () => {
+  let repo: TestRepo;
+  let pool: BranchPool;
+  let t = 1_000_000;
+  const recovered: string[] = [];
+  const opened: string[] = [];
+
+  beforeEach(async () => {
+    repo = await makeTestRepo();
+    t = 1_000_000;
+    recovered.length = 0;
+    opened.length = 0;
+    pool = new BranchPool({
+      mainRoot: repo.root,
+      mainIndex: repo.index,
+      maxOpen: 2,
+      idleMs: 1000,
+      now: () => t,
+      recover: async (c) => void recovered.push(c.name),
+      opened: (c) => void opened.push(c.name),
+    });
+  });
+  afterEach(async () => {
+    pool.closeAll();
+    await repo.cleanup();
+  });
+
+  it('opens read-only at the tag, with the archive as it was then; no recovery, no resumed jobs', async () => {
+    const { createSnapshot } = await import('./snapshots.js');
+    await repo.write(testPlaceId(2), 'Vogel, Emil');
+    const snap = await createSnapshot(repo.root, { title: 'Vorher', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    // after the snapshot: one person added, one removed on main
+    await repo.write(testPlaceId(3), 'Neu, Hans');
+    await git(repo.root, ['rm', '-q', `people/${testPlaceId(2)}.md`]);
+    await git(repo.root, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'remove']);
+    const { rebuildIndex } = await import('../index-db/rebuild.js');
+    await rebuildIndex(repo.index, repo.root);
+
+    const ctx = await pool.open('snap/vorher');
+    expect(ctx).toMatchObject({ name: 'snap/vorher', ref: 'refs/tags/snap/vorher', readOnly: true, isMain: false });
+    expect(ctx.root).toBe(path.join(stateDir(repo.root), 'worktrees', branchKey('refs/tags/snap/vorher'), 'tree'));
+    expect((await git(ctx.root, ['rev-parse', 'HEAD'])).trim()).toBe(snap.commit);
+    expect(indexedName(ctx.index, testPlaceId(2))).toBe('Vogel, Emil');
+    expect(indexedName(ctx.index, testPlaceId(3))).toBeNull();
+    expect(indexedName(repo.index, testPlaceId(3))).toBe('Neu, Hans');
+    expect(recovered).toEqual([]);
+    expect(opened).toEqual([]);
+    // reopening after a close reuses the folder (HEAD check passes)
+    expect(await pool.close('snap/vorher')).toBe('closed');
+    expect((await pool.open('snap/vorher')).readOnly).toBe(true);
+  });
+
+  it('an unknown snapshot is snapshot_not_found', async () => {
+    await expect(pool.open('snap/nope')).rejects.toMatchObject({ status: 404, code: 'snapshot_not_found' });
+  });
+
+  it('closes an idle snapshot before an idle branch when room is needed', async () => {
+    const { createSnapshot } = await import('./snapshots.js');
+    await createSnapshot(repo.root, { title: 'Alt', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    await createBranch(repo.root, 'a');
+    await createBranch(repo.root, 'b');
+    await pool.open('snap/alt');
+    t += 10;
+    await pool.open('a'); // newer than the snapshot …
+    t -= 100; // … but make the branch the least recently used
+    pool.get('a');
+    t += 200;
+    await pool.open('b');
+    expect(pool.isOpen('snap/alt')).toBe(false);
+    expect(pool.isOpen('a')).toBe(true);
+    expect(pool.isOpen('b')).toBe(true);
+  });
+
+  it('forget removes a snapshot folder; a leased one is busy', async () => {
+    const { createSnapshot } = await import('./snapshots.js');
+    await createSnapshot(repo.root, { title: 'Weg', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    const lease = await pool.acquire('snap/weg');
+    await expect(pool.forget('snap/weg')).rejects.toMatchObject({ code: 'branch_busy' });
+    lease.release();
+    await pool.forget('snap/weg');
+    expect(existsSync(pool.folderOf('refs/tags/snap/weg'))).toBe(false);
+  });
+});

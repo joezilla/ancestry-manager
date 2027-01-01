@@ -69,6 +69,7 @@ import { BranchError, DIFF_ENTITY_TYPES } from '@ancestry-manager/core';
 import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
 import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
+import { executeCreateSnapshot, executeListSnapshots } from '../routes/snapshots.js';
 import { listBranches } from '../routes/branches.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
@@ -407,6 +408,31 @@ export function registerAllTools(
           additionalProperties: false,
         },
       },
+      // Story 29.2 — snapshots.
+      {
+        name: 'list_snapshots',
+        description:
+          'List the snapshots of the archive, newest first: each a named point of the research with a title, the reasoning, who took it and when. View one read-only by passing its name (snap/<slug>) as `branch` to any read tool; compare a record with it through diff_entity { from: "snap/<slug>", to: "main" }.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      },
+      {
+        name: 'create_snapshot',
+        description:
+          'Take a snapshot: name the state of the research now (or of a branch or commit given as `at`), with your reasoning. Take one before a large import or a risky change, so the researcher can always see and compare what was known before. Applied at once (a snapshot changes no record and is never moved). Repeating the same title on the same point answers status "exists".',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', minLength: 1, maxLength: 200, description: 'One line, e.g. "Before the DNA results".' },
+            reasoning: { type: 'string', minLength: 1, maxLength: 2000, description: 'Why this point matters.' },
+            at: { type: 'string', maxLength: 250, description: 'main (default), a branch name or a commit SHA.' },
+            _provenance: PROVENANCE_SCHEMA,
+            // A retry is safe without a ledger: the same title on the same point answers `exists`.
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['title', 'reasoning', '_provenance'],
+          additionalProperties: false,
+        },
+      },
   ];
   // Story 29.4 — every tool takes an optional `branch` (default main).
   // Copies: the schema objects may be shared with other callers.
@@ -563,7 +589,7 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
 }
 
 /** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
-const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes']);
+const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot']);
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 const READ_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
@@ -597,6 +623,14 @@ async function dispatchTool(
       return executeDiffEntity(ctx, requestId, args);
     case 'get_branch_changes':
       return executeGetBranchChanges(ctx, requestId, args);
+    case 'list_snapshots':
+      return executeListSnapshots(ctx);
+    case 'create_snapshot': {
+      const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+      if (isProblemDetails(envelope)) return envelope;
+      const { _provenance: _ignored, _request_id: _rid, ...rest } = args;
+      return executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...(envelope as ProvenanceEnvelope) });
+    }
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.
       const parsed = parseListBatchesArgs(args, requestId);

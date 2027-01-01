@@ -1,7 +1,6 @@
 import { Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from '../ui/Link';
 import { McpSettingsPanel } from '../features/settings/McpSettingsPanel';
-import { BranchPanel } from '../features/settings/BranchPanel';
 import { GitHubSyncPanel } from '../features/settings/GitHubSyncPanel';
 import { useSession } from '../auth/session-store';
 import { useCan } from '../auth/use-can';
@@ -56,7 +55,6 @@ export default function Settings() {
         </Card>
       ) : null}
       {canMcp && !serverMode ? <GitHubSyncPanel /> : null}
-      <BranchPanel />
       {canMcp ? <McpSettingsPanel /> : null}
     </Stack>
   );

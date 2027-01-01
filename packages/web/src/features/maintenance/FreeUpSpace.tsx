@@ -84,7 +84,7 @@ export function FreeUpSpace({
   const blocked = report.off_main_branch
     ? `The data repo’s checkout is on “${report.off_main_branch}”, not main. Files used only on main look unused here, so nothing can be deleted until the checkout is back on main. Viewing and reattaching still work.`
     : others > 0
-      ? `${others} other ${others === 1 ? 'branch exists' : 'branches exist'}. Files used only there would look unused, so nothing can be deleted until ${others === 1 ? 'it is' : 'they are'} discarded or merged (Settings → Branches). Viewing and reattaching still work.`
+      ? `${others} other ${others === 1 ? 'branch exists' : 'branches exist'}. Files used only there would look unused, so nothing can be deleted until ${others === 1 ? 'it is' : 'they are'} discarded or merged (Branches and snapshots). Viewing and reattaching still work.`
       : null;
   const kept = rows.filter((r) => r.state === 'kept').length;
   const unknown = rows.filter((r) => r.state === 'unknown_age').length;

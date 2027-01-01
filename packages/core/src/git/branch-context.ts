@@ -92,6 +92,14 @@ export function branchKey(ref: string): string {
   return createHash('sha256').update(ref).digest('hex').slice(0, 12);
 }
 
+/**
+ * Story 29.2 — the full ref for a context name: `snap/<slug>` is the snapshot
+ * tag (branch names can't start with `snap/`), anything else a branch.
+ */
+export function refOf(name: string): string {
+  return name.startsWith('snap/') ? `refs/tags/${name}` : `refs/heads/${name}`;
+}
+
 export class BranchPool {
   readonly main: BranchContext;
   private readonly open_ = new Map<string, Entry>();
@@ -183,7 +191,9 @@ export class BranchPool {
   }
 
   private async doOpen(name: string): Promise<BranchContext> {
-    const ref = `refs/heads/${name}`;
+    const ref = refOf(name);
+    // Story 29.2 — a snapshot opens read-only, as a detached worktree at its tag's commit.
+    const readOnly = ref.startsWith('refs/tags/');
     const mainRoot = this.opts.mainRoot;
     const folder = this.folderOf(ref);
     const tree = path.join(folder, 'tree');
@@ -192,7 +202,12 @@ export class BranchPool {
     // discard (same lock) can't delete the branch in between, and two opens
     // can't both take the last slot.
     await withRepoWriteLock(mainRoot, 'refs', async () => {
-      if ((await revParse(mainRoot, ref)) === null) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+      const commit = readOnly ? await revParse(mainRoot, `${ref}^{commit}`) : null;
+      if (readOnly ? commit === null : (await revParse(mainRoot, ref)) === null) {
+        throw readOnly
+          ? new BranchError(`there is no snapshot named "${name.slice('snap/'.length)}"`, 404, 'snapshot_not_found')
+          : new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+      }
       await this.makeRoom();
       this.reserved++;
       try {
@@ -204,9 +219,10 @@ export class BranchPool {
         await writeFile(path.join(folder, 'ref'), `${ref}\n`);
         if (!existsSync(tree)) {
           await git(mainRoot, ['worktree', 'prune']);
+          if (readOnly) await git(mainRoot, ['worktree', 'add', '--quiet', '--detach', tree, commit!]);
           // The local branch exists (checked above, under this lock), so git never guesses one from a remote.
-          await git(mainRoot, ['worktree', 'add', '--quiet', tree, name]);
-        } else if ((await currentBranch(tree)) !== name) {
+          else await git(mainRoot, ['worktree', 'add', '--quiet', tree, name]);
+        } else if (readOnly ? (await revParse(tree, 'HEAD')) !== commit : (await currentBranch(tree)) !== name) {
           throw new BranchError(`the folder for branch "${name}" holds another checkout; remove it and try again`, 409, 'branch_folder_conflict');
         }
         if (!existsSync(dbPath)) await this.seedIndex(dbPath, folder);
@@ -222,11 +238,12 @@ export class BranchPool {
       this.reserved--;
       throw err;
     }
-    const ctx: BranchContext = { ref, name, root: tree, mainRoot, stateFolder: folder, index, readOnly: false, isMain: false };
+    const ctx: BranchContext = { ref, name, root: tree, mainRoot, stateFolder: folder, index, readOnly, isMain: false };
     try {
       await withRepoWriteLock(tree, 'catch-up', async () => {
         await catchUpIndex(index, tree, { stateFolder: folder });
-        if (this.opts.recover) await this.opts.recover(ctx);
+        // A snapshot is never written: no recovery (it may write) and no resumed jobs.
+        if (this.opts.recover && !readOnly) await this.opts.recover(ctx);
       });
     } catch (err) {
       this.reserved--;
@@ -237,7 +254,7 @@ export class BranchPool {
     this.open_.set(name, { ctx, lastUsed: this.now(), pins: new Set(), leases: 0 });
     this.reserved--;
     this.log('branch: opened', { key: branchKey(ref), open: this.open_.size });
-    if (this.opts.opened) {
+    if (this.opts.opened && !readOnly) {
       try {
         this.opts.opened(ctx);
       } catch (err) {
@@ -295,7 +312,10 @@ export class BranchPool {
    */
   private async makeRoom(): Promise<void> {
     if (this.open_.size + this.reserved < this.maxOpen) return;
-    const free = [...this.open_.entries()].filter(([, e]) => e.pins.size === 0 && e.leases === 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+    // Snapshot contexts go first (spec §3), then by least recent use.
+    const free = [...this.open_.entries()]
+      .filter(([, e]) => e.pins.size === 0 && e.leases === 0)
+      .sort((a, b) => Number(b[1].ctx.readOnly) - Number(a[1].ctx.readOnly) || a[1].lastUsed - b[1].lastUsed);
     for (const [name] of free) {
       if ((await this.close(name)) === 'closed' && this.open_.size + this.reserved < this.maxOpen) return;
     }
@@ -350,7 +370,7 @@ export class BranchPool {
    * so call it from inside the discard's lock (re-entrant) to keep the two as one step.
    */
   async forget(name: string): Promise<void> {
-    const ref = `refs/heads/${name}`;
+    const ref = refOf(name);
     await this.opening.get(name)?.catch(() => undefined);
     await withRepoWriteLock(this.opts.mainRoot, 'refs', async () => {
       const e = this.open_.get(name);

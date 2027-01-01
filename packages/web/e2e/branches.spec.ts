@@ -1,6 +1,6 @@
 /**
  * Story 29.4 (AC6) — viewing a branch beside main in a real browser: a branch
- * made in Settings opens at once, an edit on it shows only there, links and
+ * made on Branches and snapshots (Story 29.2; was Settings) opens at once, an edit on it shows only there, links and
  * Back keep the branch, the banner takes you back to main, and no page scrolls
  * sideways with the banner shown. Scratch archive only (serve.mjs).
  */
@@ -38,12 +38,15 @@ test.beforeAll(async ({ request }) => {
   expect(approved.ok(), await approved.text()).toBe(true);
 });
 
-test('a branch made in Settings opens at once', async ({ page }, info) => {
+test('a branch made on Branches and snapshots opens at once', async ({ page }, info) => {
   const name = `e2e/ui-${info.project.name}`;
-  await open(page, '/settings');
-  await page.getByLabel('New branch name').fill(name);
+  await open(page, '/history');
+  // Story 29.2: the History column is a sheet on phones
+  if (!(await page.getByTestId('history-new-branch').isVisible())) await page.getByTestId('history-title-button').click();
+  await page.getByTestId('history-new-branch').click();
+  await page.getByLabel('Branch name').fill(name);
   await page.getByRole('button', { name: 'New branch from main' }).click();
-  await expect(page).toHaveURL(new RegExp(`/settings\\?branch=${encodeURIComponent(name)}$`));
+  await expect(page).toHaveURL(new RegExp(`/people\\?branch=${encodeURIComponent(name)}$`));
   await expect(page.getByTestId('branch-banner')).toContainText(`Viewing branch ${name}`);
 });
 

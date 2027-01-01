@@ -118,10 +118,10 @@ The databases are copied with SQLite's `VACUUM INTO` and checked, other files by
 
 Since Story 29.4 (ADR-P6) the data repo's checkout always stays on **main**, your research. Other branches open *beside* it: each tab of the app views one branch, chosen in the **branch switcher** after the logo, and the address bar shows it as `?branch=<name>` (so a link to a page on a branch opens on that branch).
 
-1. *Settings → Branches* → **New branch from main** (e.g. `test-letters` or `import/census`). The app opens it at once; the switcher turns amber and a banner on every page says "Viewing branch …".
+1. *Branches and snapshots* (the switcher's last item, or the menu) → **+** next to Branches → **New branch from main** (e.g. `test-letters` or `import/census`). The app opens it at once (on People); the switcher turns amber and a banner on every page says "Viewing branch …".
 2. Work as usual. Every change, your own or an agent's proposal, lands on that branch; main stays as it was. Another tab can stay on main at the same time.
 3. **Back to main** in the banner, or main in the switcher, returns to your research. The branch keeps its changes.
-4. *Settings → Branches* → **Discard** throws a branch away. Say why; its last state is kept as the tag `discarded/<branch>/<time>`, so `git branch <name> <tag>` can bring it back (blob clean-up keeps the files such tags use). A branch with an open AI batch, or in use right now, can't be discarded until that is done.
+4. *Branches and snapshots* → the branch → **⋯ → Discard branch** throws a branch away. Say why; its last state is kept as the tag `discarded/<branch>/<time>`, so `git branch <name> <tag>` can bring it back (blob clean-up keeps the files such tags use). A branch with an open AI batch, or in use right now, can't be discarded until that is done.
 
 Agents work on branches the same way: every MCP tool takes an optional `branch` (default main), and `list_branches` lists them. Until review of whole branches exists (Story 29.5), an agent's writes on a branch are staged on that branch.
 
@@ -133,6 +133,17 @@ What is kept apart and what isn't:
 - **Not pushed yet:** branches stay on this computer or server; GitHub sync pushes main (pushing branches comes with Story 29.10).
 - **What a branch changed:** agents and scripts can ask with `get_branch_changes` (MCP) or `GET /api/branches/changes?name=<branch>`. It shows counts per record type, then each record field by field, compared with where the branch left main. `diff_entity` / `GET /api/diff?id=&from=&to=` compares one record between any two points. The review screen comes with 29.7.
 - **Blob clean-up** deletes nothing while other branches exist (files used only there would look unused); discard or merge them first. Files used by discarded branches' tags are always kept.
+
+## Snapshots (keep a point you may want to return to)
+
+Since Story 29.2 a **snapshot** is a named, unchangeable point of main: take one before a large import or a risky change. It is an annotated git tag `snap/<name>` in the data repo (the name comes from the title, e.g. "Before the census import" → `snap/before-the-census-import`).
+
+1. **Take one:** *Branches and snapshots* → **New snapshot** (on a phone, the + button). Give a title and say why. Agents can take one with `create_snapshot`; `list_snapshots` lists them.
+2. **Look at one:** open it on the same screen. It shows who took it, why, and **what changed on main since** (each record, with *Compare*). **View this snapshot** opens the archive as it was, read only: the switcher shows the snapshot's title, a banner says "Read only", and no edit, add, delete, approve or reject control appears. Any page can be opened on it (`?branch=snap/<name>`).
+3. **Compare:** on a record's page while viewing a snapshot, **Compare with main** in the banner shows that record then and now, field by field. **Back to main** returns to your research.
+4. **Delete:** *⋯ → Delete snapshot* (the owner only; not possible over MCP). Nothing on main changes.
+
+Snapshots are not pushed to GitHub yet (that comes with Story 29.10), so they live where the data repo lives; `git push origin 'refs/tags/snap/*'` pushes them by hand.
 
 At start the app checks that the checkout is on main. If you checked out another branch by hand and it has no uncommitted changes, the app moves the checkout back to main (the branch and its changes stay; open it from the switcher). With uncommitted changes, or a detached HEAD, it refuses to start and says so. Hidden refs left by the old "discard" (`refs/discarded/*`) become `discarded/*` tags.
 

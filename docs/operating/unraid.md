@@ -71,7 +71,7 @@ Open `http://<unraid-ip>:3000/setup`:
 
 - **Browser:** `http://<unraid-ip>:3000`. The owner adds family members in *Settings → Users and activity*. Viewers see everything and change nothing.
 - **MCP** (Claude Code / Claude Desktop on the Mac): create a personal token in *Settings → Personal tokens*, then point the client at `http://<unraid-ip>:3000/mcp` with `Authorization: Bearer <token>`. Details are in [`mcp-over-http.md`](mcp-over-http.md#using-the-home-server).
-- **Branches** (Story 29.4): the server opens branches too. Pick one in the switcher after the logo (anyone who can read); *Settings → Branches* creates and discards them. Open branches are git worktrees in the state folder (`/state/worktrees/`, on the pool like the rest): plan for about 125 MB of disk per open branch (a checkout plus its own index; at most 8 open, set `ANCESTRY_MAX_OPEN_BRANCHES` to change that). Until Story 29.10 the server's GitHub sync pushes main only, so a branch made on the server stays on the server.
+- **Branches** (Story 29.4): the server opens branches too. Pick one in the switcher after the logo (anyone who can read); *Branches and snapshots* (the switcher's last item) creates and discards them, and takes snapshots (Story 29.2). Open branches are git worktrees in the state folder (`/state/worktrees/`, on the pool like the rest): plan for about 125 MB of disk per open branch (a checkout plus its own index; at most 8 open, set `ANCESTRY_MAX_OPEN_BRANCHES` to change that). Until Story 29.10 the server's GitHub sync pushes main only, so a branch made on the server stays on the server.
 - **Offline work on the Mac (local mode):**
   1. Pull first (`git pull` in your local data repo).
   2. Work.

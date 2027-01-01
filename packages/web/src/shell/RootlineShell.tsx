@@ -43,7 +43,7 @@ import { logout, logoutAll } from '../api/auth';
 import { ApiError } from '../api/types';
 import { initials, useSession } from '../auth/session-store';
 import { useSyncCue } from './useSyncCue';
-import { canRole, type Capability } from '../auth/use-can';
+import { canOnBranch, type Capability } from '../auth/use-can';
 import { listStagedWrites } from '../api/entities';
 import { ErrorBoundary } from '../ui';
 import { useToastStore } from '../features/smart-groups';
@@ -53,7 +53,7 @@ import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 import { SyncBanner } from '../features/server/SyncBanner';
 import { BranchBanner } from '../features/settings/BranchBanner';
-import { BranchSwitcher } from './BranchSwitcher';
+import { BranchSwitcher, useSwitcherShown } from './BranchSwitcher';
 import { useViewedBranch } from '../branch/branch-store';
 import { NavDrawer } from './NavDrawer';
 import { MAIN_BRANCH } from '../api/branches';
@@ -67,7 +67,7 @@ import { MAIN_BRANCH } from '../api/branches';
  */
 export const MENU_GROUPS: Array<{
   label: string;
-  pages: Array<{ label: string; to: string; icon: string; cap?: Capability }>;
+  pages: Array<{ label: string; to: string; icon: string; cap?: Capability; whenNoSwitcher?: boolean }>;
 }> = [
   {
     label: 'Data',
@@ -81,7 +81,14 @@ export const MENU_GROUPS: Array<{
       },
     ],
   },
-  { label: 'App', pages: [{ label: 'Settings', to: '/settings', icon: 'settings' }] },
+  {
+    label: 'App',
+    pages: [
+      // Story 29.2: listed only while the switcher (whose last item opens it) is hidden.
+      { label: 'Branches and snapshots', to: '/history', icon: 'history', whenNoSwitcher: true },
+      { label: 'Settings', to: '/settings', icon: 'settings' },
+    ],
+  },
 ];
 
 /**
@@ -100,7 +107,7 @@ function useReviewCount(): number | null {
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);
 /** Screens that lay out and scroll their own columns, edge to edge (the Albums panel). */
-const isFlushPath = (p: string) => /^\/(albums|collections)(\/[^/]+)?\/?$/.test(p);
+const isFlushPath = (p: string) => /^\/(albums|collections)(\/[^/]+)?\/?$/.test(p) || /^\/history\/?$/.test(p);
 
 /** Story 27.7 — auth mode only: the owner's extra page. */
 const OWNER_PAGES = [
@@ -115,7 +122,9 @@ export function RootlineShell() {
   const mode = useSession((s) => s.mode);
   const sessionUser = useSession((s) => s.user);
   const account = mode === 'auth' ? sessionUser : null;
-  const can = (cap?: Capability) => !cap || canRole(account?.role, mode, cap);
+  const viewed = useViewedBranch();
+  const can = (cap?: Capability) => !cap || canOnBranch(account?.role, mode, cap, viewed);
+  const switcherShown = useSwitcherShown();
   // Story 32.8 — local mode: a cue when GitHub has changes this copy hasn't got.
   const behind = useSyncCue(mode !== 'auth' && can('settings'));
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
@@ -150,7 +159,6 @@ export function RootlineShell() {
   const [treeVisited, setTreeVisited] = useState(onTree);
   const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const viewed = useViewedBranch();
   const offMain = viewed !== MAIN_BRANCH;
   const tabsRef = useRef<HTMLElement>(null);
   // Where each section was left, so its tab returns there (screens keep their place).
@@ -336,7 +344,7 @@ export function RootlineShell() {
             {MENU_GROUPS.map((g) => ({
               ...g,
               pages: [
-                ...g.pages.filter((p) => can(p.cap)),
+                ...g.pages.filter((p) => can(p.cap) && !(p.whenNoSwitcher && switcherShown)),
                 ...(account && g.label === 'App' && can('users') ? OWNER_PAGES : []),
               ],
             }))

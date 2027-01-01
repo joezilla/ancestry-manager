@@ -168,6 +168,11 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   // Story 29.3 — per-record diff (main-only: refs are explicit).
   'GET /api/branches/changes': 'read',
   'GET /api/diff': 'read',
+  // Story 29.2 — snapshots (main-only; deleting is the owner's, web only).
+  'GET /api/snapshots': 'read',
+  'GET /api/snapshots/changes': 'read',
+  'POST /api/snapshots': 'write',
+  'DELETE /api/snapshots/:slug': 'settings',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',
@@ -212,6 +217,7 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'list_branches': 'read',
   'diff_entity': 'read',
   'get_branch_changes': 'read',
+  'list_snapshots': 'read',
   'query': 'read',
   'search': 'read',
   // review
@@ -221,6 +227,7 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'list_todos': 'review',
   // write
   'add_todo': 'write',
+  'create_snapshot': 'write',
   'attach_portrait_to_person': 'write',
   'attach_to_entity': 'write',
   'create_album': 'write',

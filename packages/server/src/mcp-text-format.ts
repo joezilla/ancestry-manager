@@ -50,7 +50,9 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'Branches: the archive has a main branch (the research) and may have others for experiments and imports. Every ' +
     'tool takes an optional branch; without it you work on main. list_branches lists them. Until review of whole ' +
     'branches exists, your writes on a branch are staged on that branch. get_branch_changes shows what a branch ' +
-    'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit).',
+    'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
+    'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
+    'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
     'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
     'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +

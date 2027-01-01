@@ -175,13 +175,14 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
 /**
  * Story 29.4 review — sha256s that Attachment records use in the tips kept as
  * `discarded/*` and `merged/*` tags: bringing such a branch back with git must
- * find its files, so GC treats them as referenced.
+ * find its files, so GC treats them as referenced. Story 29.2: snapshots
+ * (`snap/*`) too, so viewing one never finds its files gone.
  */
 async function taggedReferences(dataRepoRoot: string): Promise<Set<string>> {
   const out = new Set<string>();
   let tags: string[];
   try {
-    tags = (await git(dataRepoRoot, ['for-each-ref', '--format=%(objectname)', 'refs/tags/discarded/', 'refs/tags/merged/'])).split('\n').map((t) => t.trim()).filter(Boolean);
+    tags = (await git(dataRepoRoot, ['for-each-ref', '--format=%(objectname)', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/'])).split('\n').map((t) => t.trim()).filter(Boolean);
   } catch {
     return out; // not a git repo: nothing tagged
   }

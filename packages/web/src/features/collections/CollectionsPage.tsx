@@ -246,20 +246,20 @@ export function CollectionsPage() {
 }
 
 /** How the title row behaves: a panel toggle on wide screens; on phones the title opens the collection list. */
-interface Head {
+export interface Head {
   phone: boolean;
   toggle: ReactNode;
   openList: () => void;
   listOpen: boolean;
 }
 
-function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: { head: Head; title: string; idCopy?: string; meta: string; above?: ReactNode; actions?: ReactNode; filterButton: ReactNode }) {
+export function TitleBar({ head, title, idCopy, meta, above, actions, filterButton, titleTestId = 'sources-title-button' }: { head: Head; title: string; idCopy?: string; meta: string; above?: ReactNode; actions?: ReactNode; filterButton: ReactNode; titleTestId?: string }) {
   const heading = head.phone ? (
     <ButtonBase
       onClick={head.openList}
       aria-haspopup="dialog"
       aria-expanded={head.listOpen}
-      data-testid="sources-title-button"
+      data-testid={titleTestId}
       sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid var(--ring)' } }}
     >
       <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
@@ -294,7 +294,7 @@ function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: {
 }
 
 /** Phones: the add action as a floating button at the bottom right ("New collection", "Add sources"). */
-function AddFab({ label, onClick, testId }: { label: string; onClick: () => void; testId: string }) {
+export function AddFab({ label, onClick, testId }: { label: string; onClick: () => void; testId: string }) {
   return (
     <Fab color="primary" aria-label={label} title={label} onClick={onClick} data-testid={testId} sx={{ position: 'fixed', right: 16, bottom: 'calc(24px + env(safe-area-inset-bottom))', zIndex: 3, width: 56, height: 56, borderRadius: '16px', boxShadow: 'var(--elev-3)' }}>
       <Icon name="add" style={{ fontSize: 26 }} />

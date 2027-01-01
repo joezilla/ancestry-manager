@@ -21,6 +21,7 @@ import { TodosPage } from './features/todos/TodosPage';
 import { QualityPage } from './features/quality/QualityPage';
 import { AlbumsPage } from './features/albums/AlbumsPage';
 import { CollectionsPage } from './features/collections/CollectionsPage';
+import { HistoryPage } from './features/history/HistoryPage';
 import { PhotoViewerPage } from './features/photos/PhotoViewerPage';
 import ReviewQueueDetail from './routes/review-queue-detail';
 import Inbox from './routes/inbox';
@@ -91,6 +92,7 @@ const ROUTES: RouteObject[] = [
       { path: 'albums/:albumId/photos/:photoId', element: <PhotoViewerPage /> },
       { path: 'photos/:photoId', element: <PhotoViewerPage /> },
       // Collections of sources.
+      { path: 'history', element: <HistoryPage /> }, // Story 29.2: branches and snapshots
       { path: 'collections', element: <CollectionsPage /> },
       { path: 'collections/:collectionId', element: <CollectionsPage /> },
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
