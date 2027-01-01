@@ -35,6 +35,7 @@ import {
   type MergeInfo,
   type Provenance,
   type SnapshotProvenance,
+  isBranchNameShape,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
@@ -45,7 +46,7 @@ import { forgetBranchBatches } from '../operations/flush-batch.js';
 import { requestFingerprint } from '../operations/execute.js';
 import { withBranch } from '../branch/acting-branch.js';
 import { namesFor } from '../names.js';
-import { actingPrincipalName, assertNoPendingProposals, branchProblemDetails } from './branches.js';
+import { actingPrincipalName, assertNoPendingProposals, branchProblemDetails, invalidBranchProblem } from './branches.js';
 import { snapshotProvenanceFromHeaders } from './snapshots.js';
 
 const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
@@ -71,6 +72,8 @@ function unexpected(args: Record<string, unknown>, allowed: string[], requestId:
 function branchName(args: Record<string, unknown>, requestId: string): string | ProblemDetails {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   if (!name || name === MAIN_BRANCH) return { ...validationProblem(requestId, 'invalid_branch: name the branch (not main)'), code: 'invalid_branch' } as ProblemDetails;
+  // Story 35.6 (I-16) — never revision syntax (`main~1`) into git.
+  if (!isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
   return name;
 }
 

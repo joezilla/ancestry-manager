@@ -96,17 +96,17 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
     if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start);
     return stdout.replace(/\n$/, '');
   } catch (err) {
-    const e = err as { stderr?: string; stdout?: string; message?: string; code?: number };
+    const e = err as { stderr?: string; stdout?: string; message?: string; code?: number | string; signal?: string | null };
     if (perfOn) {
       recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start, { outcome: 'error' });
       // stderr only: e.message holds the whole command line (commit messages,
       // paths), which could match by accident.
       if (isLockConflict(e.stderr ?? '')) countEvent('git.lock_conflict');
     }
-    const stderr = e.stderr ? `\n${e.stderr}` : '';
+    // Story 35.6 — never the argv (commit messages, identities, paths, remote URLs); stderr stays for the matchers.
+    const error = gitErrorFrom(args, e);
     // Story 29.10 — stdout kept on the error (`push --porcelain` reports each ref there, also when one is rejected).
     // Review 29.10: not enumerable, so a logged error object (pino's err serializer) never carries file contents.
-    const error = new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`);
     Object.defineProperty(error, 'stdout', { value: typeof e.stdout === 'string' ? e.stdout : '', enumerable: false, writable: false, configurable: true });
     throw error;
   }
@@ -129,11 +129,44 @@ export async function gitBytes(cwd: string, args: string[], opts: { input?: stri
     if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start);
     return stdout;
   } catch (err) {
-    const e = err as { stderr?: Buffer | string; message?: string; code?: number };
+    const e = err as { stderr?: Buffer | string; message?: string; code?: number | string; signal?: string | null };
     if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start, { outcome: 'error' });
-    const stderr = e.stderr ? `\n${e.stderr.toString()}` : '';
-    throw new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`);
+    throw gitErrorFrom(args, { ...e, stderr: e.stderr === undefined ? undefined : e.stderr.toString() });
   }
+}
+
+/**
+ * Story 35.6 — a failed git command. The message is
+ * `git <subcommand> failed (exit N[, signal S])` plus git's stderr: never the
+ * argv, which holds commit messages, author identities, file paths and remote
+ * URLs. Callers keep matching on `(exit 1)` and stderr phrases. `stderr` is
+ * not enumerable, so a logged error never repeats it unredacted; log through
+ * core's `redactError` (the server's loggers do).
+ */
+export class GitError extends Error {
+  readonly subcommand: string;
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  declare readonly stderr: string;
+  constructor(subcommand: string, exitCode: number | null, signal: string | null, stderr: string, cause?: string) {
+    const how = `exit ${exitCode ?? '?'}${signal ? `, signal ${signal}` : ''}`;
+    const tail = stderr.trim() ? `\n${stderr.replace(/\n$/, '')}` : cause ? `\n${cause}` : '';
+    super(`git ${subcommand} failed (${how})${tail}`);
+    this.name = 'GitError';
+    this.subcommand = subcommand;
+    this.exitCode = exitCode;
+    this.signal = signal;
+    Object.defineProperty(this, 'stderr', { value: stderr, enumerable: false, writable: false, configurable: true });
+  }
+}
+
+/** Story 35.6 — a {@link GitError} from an execFile failure (or a spawn's exit). */
+export function gitErrorFrom(args: readonly string[], e: { stderr?: string | undefined; message?: string; code?: number | string | null; signal?: string | null }): GitError {
+  const exit = typeof e.code === 'number' ? e.code : null;
+  // A spawn failure (git missing, maxBuffer) has a string code and a message
+  // without the command line; "Command failed: …" messages repeat the argv.
+  const cause = typeof e.code === 'string' && e.message && !e.message.startsWith('Command failed') ? `${e.code}: ${e.message}` : undefined;
+  return new GitError(gitSubcommand(args), exit, e.signal ?? null, e.stderr ?? '', cause);
 }
 
 /**

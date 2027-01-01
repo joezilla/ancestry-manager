@@ -158,7 +158,7 @@ schema  ← core  ← server
 - **Public API only via `<package>/src/index.ts`.** Consumers import from the package root, not deep paths. Each package's `index.ts` is the documented API.
 - **Organize source by feature, not by file type.** Within a feature directory, files include logic + types + helpers + tests. Do *not* create top-level `components/`, `hooks/`, `utils/` directories.
 - **Schema changes require a migration.** Bumping `schema_version` in frontmatter requires a corresponding migration script in `packages/core/src/migrations/`. Migrations are idempotent and forward-only.
-- **Logging fields are standardized:** `time`, `level`, `msg`, `request_id`, `operation`, `entity_id`, `provenance`, `batch_id`. **Never log canonical-store content** — privacy floor (NFR21). Log IDs and shape, not raw bodies.
+- **Logging fields are standardized:** `time`, `level`, `msg`, `request_id`, `operation`, `entity_id`, `provenance`, `batch_id`. **Never log canonical-store content** — privacy floor (NFR21). Log IDs and shape, not raw bodies. Story 35.6: the server's loggers redact every line (ids print as `P-#<hash>`, data-repo paths as `<data-repo>/…`, no URLs/query strings, no git argv); never put names or record content into a log or an error message, and build 5xx bodies knowing they leave as a generic text.
 
 ### Development Workflow Rules
 

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { repoStateDir } from '../config/paths.js';
-import { git, gitEnv } from './exec.js';
+import { git, gitEnv, GitError } from './exec.js';
 import { classifyGitNetworkError, isGitWorkTree } from './sync.js';
 
 /**
@@ -103,7 +103,7 @@ function cloneWithProgress(args: string[], cwd: string, timeoutMs: number, onPro
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(`git clone failed (exit ${code ?? signal}):\n${stderr}`));
+      else reject(new GitError('clone', code, signal, stderr));
     });
   });
 }

@@ -95,7 +95,7 @@ By default the MCP server speaks stdio. Set `MCP_TRANSPORT=streamable-http` (or 
 | Data repo | `ANCESTRY_DATA_REPO_ROOT` env var OR `.ancestry-manager.toml` `data_repo_root = "..."` | Must be a directory; will be initialized as a git repo on first run |
 | Index DB | `<data_repo_root>/.ancestry-manager-state/index.db` | Gitignored; rebuildable from canonical markdown |
 | Server lock | `<data_repo_root>/.ancestry-manager-state/server.lock` | PID lockfile prevents two servers writing to the same repo |
-| Pino logs | stderr (fd 2) | Stdout is reserved for MCP JSON-RPC frames; never write logs there |
+| Pino logs | stderr (fd 2) | Stdout is reserved for MCP JSON-RPC frames; never write logs there. Logs hold no family data (Story 35.6): record ids are shown as the type and a short hash (`P-#3f9a1c2b`), paths in the data repo as `<data-repo>/people/…`, requests by route (`/api/people/:id`) without the URL or query string; passwords, tokens and URL credentials are removed. A 500 answer names its request id: look for that `request_id` in the log |
 | Settings file | `.ancestry-manager.toml` in the start folder, or in `ANCESTRY_CONFIG_DIR` | Hand-edited; the app never rewrites it. The app's own settings (written by the server setup, Story 28.6) go to `server-settings.json` and `secrets.json` in the same folder |
 | State folder | `<data_repo_root>/.ancestry-manager-state/`, or `ANCESTRY_STATE_DIR` | Index, auth database, MCP settings, blob cache and upload queue. Setting the variable moves all of it out of the checkout (it must be absolute, and not inside the repo except under its ignored state folder) |
 

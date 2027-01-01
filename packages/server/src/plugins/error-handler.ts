@@ -13,6 +13,7 @@ import {
   isProblemDetails,
   problem,
   type ProblemDetails,
+  safeServerProblem,
   validationProblem,
 } from '../problem-details.js';
 
@@ -29,6 +30,16 @@ import {
  * construct ProblemDetails themselves with safe `detail` text).
  */
 export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<void> {
+  // Story 35.6 — every 5xx Problem body, whichever route built it, leaves
+  // through `safeServerProblem` (generic `internal` detail, other 5xx details
+  // redacted); the original detail goes to the log (redacted) under the request id.
+  app.addHook('preSerialization', async (request: FastifyRequest, reply: FastifyReply, payload: unknown) => {
+    if (!isProblemDetails(payload) || !(payload.status >= 500 || reply.statusCode >= 500)) return payload;
+    const pd = payload.status >= 500 ? payload : { ...payload, status: reply.statusCode };
+    request.log.error({ request_id: request.requestId, type: pd.type, status: pd.status, detail: pd.detail, ...(typeof pd.code === 'string' ? { code: pd.code } : {}) }, 'server_error_response');
+    return safeServerProblem(pd);
+  });
+
   app.setErrorHandler((err: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => {
     const requestId = request.requestId ?? 'unknown';
 
@@ -77,10 +88,10 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
     // 503 busy with Retry-After, never a 500.
     if (sendBusyIfBusy(request, reply, err)) return;
 
-    // Anything else: 500 internal. Log with the error attached so the
-    // operator can diagnose; never include raw bodies.
-    request.log.error({ err }, 'unhandled server error');
-    const pd = internalProblem(requestId, err.message ?? 'internal error');
+    // Anything else: 500 internal. Log with the error attached (redacted by
+    // the logger, Story 35.6) so the operator can diagnose; the body is generic.
+    request.log.error({ err, request_id: requestId }, 'unhandled server error');
+    const pd = internalProblem(requestId, 'internal error');
     sendProblem(reply, pd);
   });
 }

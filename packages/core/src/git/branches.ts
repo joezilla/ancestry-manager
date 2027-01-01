@@ -91,6 +91,24 @@ export async function branchStatus(repo: string): Promise<BranchStatus> {
   return { current: await currentBranch(repo), branches };
 }
 
+/**
+ * Story 35.6 (I-16) — a branch name's shape, without git: what
+ * `git check-ref-format --branch` would accept minus revision syntax
+ * (`main~1`, `a..b`, `@{1}`, `HEAD^`), so a name from a request body never
+ * reaches git as a revision. 1–100 characters; no whitespace, control
+ * characters, `~ ^ : ? * [ \\`, `..`, `@{` or `//`; no leading `-`, `/` or `.`;
+ * no component starting with `.` or ending in `.lock`; no trailing `/` or `.`;
+ * not `@`.
+ */
+export function isBranchNameShape(name: unknown): name is string {
+  if (typeof name !== 'string' || name.length === 0 || name.length > 100 || name === '@') return false;
+  // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
+  if (/[\s\x00-\x1F\x7F~^:?*[\\]/.test(name)) return false;
+  if (name.includes('..') || name.includes('@{') || name.includes('//')) return false;
+  if (/^[-/.]/.test(name) || /[/.]$/.test(name)) return false;
+  return name.split('/').every((part) => part.length > 0 && !part.startsWith('.') && !part.endsWith('.lock'));
+}
+
 /** A branch name git accepts, that doesn't look like an option, and isn't too long. */
 export async function validBranchName(repo: string, name: string): Promise<boolean> {
   if (!name || name.length > 100 || name.startsWith('-') || /\s/.test(name)) return false;

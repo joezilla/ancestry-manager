@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BackupError, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@ancestry-manager/core';
+import { BackupError, GitError, redactText, safeErrorSummary, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@ancestry-manager/core';
 import { overlaps, protectedRepoPaths, resolvePath } from '../perf/safety.js';
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -82,6 +82,9 @@ export function say(message: string, label = 'backup'): void {
 export function fail(err: unknown, usage: string, label = 'backup'): void {
   if (err instanceof UsageError) process.stderr.write(`[${label}] ${err.message}\n${usage}\n`);
   else if (err instanceof BackupError) process.stderr.write(`[${label}] ${err.code}: ${err.message}\n`);
-  else process.stderr.write(`[${label}] failed: ${(err as Error).stack ?? String(err)}\n`);
+  // Story 35.6 — an unexpected error may be pasted into a support request: git errors as their
+  // safe summary (never argv), anything else with record ids, URL credentials and tokens redacted.
+  else if (err instanceof GitError) process.stderr.write(`[${label}] failed: ${safeErrorSummary(err)}\n`);
+  else process.stderr.write(`[${label}] failed: ${redactText((err as Error)?.stack ?? String(err))}\n`);
   process.exitCode = 1;
 }

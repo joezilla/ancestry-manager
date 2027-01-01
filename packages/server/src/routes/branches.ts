@@ -44,6 +44,7 @@ import {
   usernameFitsRef,
   workspaceUserOf,
   revParse,
+  isBranchNameShape,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
@@ -200,6 +201,9 @@ export async function executeOpenBranch(
   }
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   const title = typeof args.title === 'string' ? args.title.trim() : '';
+  // Story 35.6 (I-16) — a name from the body never reaches git as revision syntax (`main~1`).
+  if (name && !isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
+  if (typeof args.from === 'string' && args.from.trim() && !isBranchNameShape(args.from.trim())) return invalidBranchProblem(requestId, 'from');
   const kind = typeof args.kind === 'string' ? args.kind : undefined;
   if (!name && !title) return validationProblem(requestId, opts.agent ? 'branches: give the branch a title' : 'branches: name must be a branch name (or give a title)');
   const by = actingPrincipalName();
@@ -313,6 +317,7 @@ export async function executeRequestReview(ctx: ServerContext, requestId: string
     return { ...validationProblem(requestId, 'summary_required: say what the branch holds (summary)'), code: 'summary_required' } as ProblemDetails;
   }
   const name = args.name.trim();
+  if (!isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
   const summary = args.summary;
   try {
     const refused = await refusalFor(ctx, name, 'review', requestId, 'Review not requested');
@@ -336,6 +341,7 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
   if (args.reasoning.length > 2000) return validationProblem(requestId, 'branches: reasoning is longer than 2000 characters');
   if (typeof args.name !== 'string' || !args.name.trim()) return validationProblem(requestId, 'branches: name must be a branch name');
   const name = args.name.trim();
+  if (!isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
   try {
     if (name !== MAIN_BRANCH) {
       const refused = await refusalFor(ctx, name, 'discard', requestId, 'Branch not changed');
@@ -358,6 +364,15 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
     if (err instanceof BranchError) return branchProblemDetails(err, requestId);
     throw err;
   }
+}
+
+/**
+ * Story 35.6 (I-16) — 400 `invalid_branch` for a branch name in a body that is
+ * not a plain branch name (revision syntax, spaces, `..`, a leading `-`).
+ * The caller's own input is not echoed.
+ */
+export function invalidBranchProblem(requestId: string, field: string): ProblemDetails {
+  return { ...validationProblem(requestId, `invalid_branch: ${field} must be a branch name (letters, digits, - _ . /; no spaces, ~ ^ : .. or @{)`), code: 'invalid_branch' } as ProblemDetails;
 }
 
 export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): void {

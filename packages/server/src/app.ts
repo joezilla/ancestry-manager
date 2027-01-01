@@ -6,7 +6,8 @@ import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
 import { PerfAggregator } from './perf/aggregator.js';
 import { registerPerfRoutes } from './routes/perf-stats.js';
 import { registerBlobMaintenanceRoutes } from './routes/blob-maintenance.js';
-import { LOG_REDACT_PATHS, type ServerContext } from './context.js';
+import { type ServerContext } from './context.js';
+import { serverLoggerOptions } from './log-redaction.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
 import { registerRequestIdPlugin } from './plugins/request-id.js';
@@ -118,7 +119,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // transport — any log byte there corrupts the protocol stream.
   const app = Fastify({
     // Story 28.3 review: request-path logs are redacted like ctx.logger.
-    logger: { level: logLevel, stream: process.stderr, redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' } },
+    // Story 35.6 — and through the same redactor (log-redaction.ts).
+    logger: { ...serverLoggerOptions(logLevel), stream: process.stderr },
     // We emit our own request/response logs from the logging plugin so they
     // carry our standard structured fields; the default ones would duplicate.
     disableRequestLogging: true,

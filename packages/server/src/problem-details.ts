@@ -7,6 +7,7 @@
  * Content-Type for HTTP: `application/problem+json` (set in the error-handler
  * plugin). MCP returns the same shape inside the `error` payload.
  */
+import { redactLogValue } from '@ancestry-manager/core';
 
 export interface ProblemDetails {
   type: string; // URL identifying the error type
@@ -70,7 +71,8 @@ export function blobMissingProblem(requestId: string, attachmentId?: string): Pr
 export function attachmentContentProblem(requestId: string, err: { code: string; message: string }): ProblemDetails {
   switch (err.code) {
     case 'no_store':
-      return problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or ANCESTRY_BLOB_*) on this server.`, requestId });
+      // Story 35.6 — fixed text (the record id in it is redacted by safeServerProblem): the hint stays.
+      return withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'No blob store configured', status: 500, detail: `${err.message}. Configure the blob store ([blob_store] or ANCESTRY_BLOB_*) on this server.`, requestId }));
     case 'too_large':
       return problem({ type: ERROR_TYPES.validation, title: 'Attachment too large', status: 413, detail: err.message, requestId });
     case 'not_found':
@@ -200,6 +202,49 @@ export function internalProblem(
     detail,
     requestId,
   });
+}
+
+/** Story 35.6 — the request id a ProblemDetails was stamped with (`instance: request:<id>`). */
+export function problemRequestId(pd: ProblemDetails): string {
+  return typeof pd.instance === 'string' && pd.instance.startsWith('request:') ? pd.instance.slice('request:'.length) : 'unknown';
+}
+
+const SAFE_DETAIL = new WeakSet<object>();
+
+/**
+ * Story 35.6 — a 500 whose detail is fixed text written for the caller (e.g.
+ * "ssh-keygen failed (ENOENT); is openssh-client installed?"), never error
+ * text from git, files or records: `safeServerProblem` keeps it (redacted).
+ */
+export function withSafeDetail<T extends ProblemDetails>(pd: T): T {
+  SAFE_DETAIL.add(pd);
+  return pd;
+}
+
+/** Story 35.6 — what a 500 `internal` body says instead of the error text. */
+export function genericInternalDetail(requestId: string): string {
+  return `Something went wrong on the server. The server log has the details under request ${requestId}.`;
+}
+
+/**
+ * Story 35.6 — the body a caller gets for a 5xx. Error text can hold git
+ * output, file paths in the data repo, record ids and names, so:
+ *  - type `internal`: a generic detail with the request id; extension members
+ *    dropped except `code`;
+ *  - other 5xx types (busy, blob_unavailable, blob_missing, blob_integrity,
+ *    setup): their detail, redacted (record ids, paths, URL credentials, tokens).
+ * 4xx bodies are returned unchanged. Pure: the caller logs the original.
+ */
+export function safeServerProblem(pd: ProblemDetails): ProblemDetails {
+  if (!(pd.status >= 500)) return pd;
+  if (pd.type === ERROR_TYPES.internal && !SAFE_DETAIL.has(pd)) {
+    const requestId = problemRequestId(pd);
+    const out: ProblemDetails = { type: pd.type, title: pd.title, status: pd.status, detail: genericInternalDetail(requestId), instance: pd.instance };
+    if (typeof pd.code === 'string') out.code = pd.code;
+    return out;
+  }
+  // Other 5xx, and fixed-text 500s: the detail stays, redacted.
+  return redactLogValue(pd) as ProblemDetails;
 }
 
 /** True if a value looks structurally like a ProblemDetails. */

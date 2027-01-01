@@ -43,6 +43,7 @@ import {
   remoteTipsUnreadMessage,
   verifyStoredBlob,
   withRepoWriteLock,
+  safeErrorSummary,
 } from '@ancestry-manager/core';
 import { attachmentInfo, lastKnownInfo } from './blob-maintenance-names.js';
 import { detectMimeFromStream } from './upload-attachment-validate.js';
@@ -200,7 +201,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       const n = await upstreamName(ctx.dataRepoRoot);
       upstream = n.upstream !== null ? { name: n.upstream, remotes: true } : { name: null, remotes: n.remotes, ...(n.reason ? { problem: n.reason } : {}) };
     } catch (err) {
-      upstream = { name: null, remotes: true, problem: (err as Error).message };
+      upstream = { name: null, remotes: true, problem: safeErrorSummary(err) }; // Story 35.6
     }
     // Story 32.7 — names, types and last use from the data repo's history.
     let last_known: Awaited<ReturnType<typeof lastKnownInfo>> = {};

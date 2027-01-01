@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { git, gitEnv, gitPerformanceArgs } from '../git/exec.js';
+import { git, gitEnv, gitPerformanceArgs, GitError } from '../git/exec.js';
 import { parseStagingFile, validateStagedWriteFrontmatter } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
 import { USERNAME_RE } from '../auth/store.js';
@@ -208,7 +208,7 @@ export async function catFileBatch(cwd: string, specs: readonly string[]): Promi
     child.on('close', (code) => {
       if (parseError) reject(parseError);
       else if (code === 0) resolve();
-      else reject(new Error(`git cat-file --batch failed (exit ${code ?? '?'}): ${Buffer.concat(errChunks).toString('utf8')}`));
+      else reject(new GitError('cat-file', code, null, Buffer.concat(errChunks).toString('utf8')));
     });
   });
   child.stdin.on('error', () => {

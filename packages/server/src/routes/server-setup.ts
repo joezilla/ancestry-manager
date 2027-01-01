@@ -22,7 +22,7 @@ import {
   type AppBlobStoreSettings,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { ERROR_TYPES, problem } from '../problem-details.js';
+import { ERROR_TYPES, problem, withSafeDetail } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { DeployKeyError, ensureDeployKey, readDeployKey, sshCommandFor } from '../git-sync/deploy-key.js';
 import { applyBlobStore, applyIdentity, hasCommits, prepareServerSync, reloadSettings } from '../server-setup/runtime.js';
@@ -96,7 +96,11 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
       ctx.audit?.('server.deploy-key.created', { rotated: rotate, fingerprint: key.fingerprint });
       return key;
     } catch (err) {
-      if (err instanceof DeployKeyError) return fail(request, reply, 500, err.message, ERROR_TYPES.internal);
+      if (err instanceof DeployKeyError) {
+        // Story 35.6 — fixed text with a hint for the owner, not error output: kept in the 500 body.
+        sendProblem(reply, withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'Invalid request', status: 500, detail: err.message, requestId: request.requestId })));
+        return reply;
+      }
       throw err;
     }
   });

@@ -12,7 +12,7 @@
  * Both are owner-only (capability `settings`).
  */
 import type { FastifyInstance } from 'fastify';
-import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, type SyncResult } from '@ancestry-manager/core';
+import { aheadBehind, currentBranch, MAIN_BRANCH, syncWithRemote, upstreamName, upstreamStatus, UpstreamFetchError, safeErrorSummary, type SyncResult } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
@@ -71,7 +71,8 @@ async function localStatus(ctx: ServerContext, check: boolean, now: () => string
       st.checkError = null;
       if (s.upstream !== null) return { ...withRemote, ahead: s.ahead, behind: s.behind, checked_at: st.checkedAt, check_error: null };
     } catch (err) {
-      st.checkError = err instanceof UpstreamFetchError ? 'GitHub could not be reached; the counts are from the last check' : (err as Error).message;
+      // Story 35.6 — a one-line, redacted summary (never git argv or raw stderr).
+      st.checkError = err instanceof UpstreamFetchError ? 'GitHub could not be reached; the counts are from the last check' : safeErrorSummary(err);
     }
   }
   const counts = await aheadBehind(ctx.dataRepoRoot, name.upstream).catch(() => null);
@@ -123,7 +124,7 @@ export function registerDataSyncRoutes(app: FastifyInstance, ctx: ServerContext)
     try {
       result = await st.running;
     } catch (err) {
-      result = { outcome: 'blocked', ahead: 0, behind: 0, pulled: 0, pushed: false, error: (err as Error).message };
+      result = { outcome: 'blocked', ahead: 0, behind: 0, pulled: 0, pushed: false, error: safeErrorSummary(err) };
     } finally {
       st.running = null;
     }

@@ -233,8 +233,8 @@ export class GitSyncScheduler {
       });
     } catch (err) {
       result = { outcome: 'offline', ahead: 0, behind: 0, pulled: 0, pushed: false, error: 'the sync failed unexpectedly; see the server log' };
-      // Never log git's raw stderr (it can hold remote URLs); the name is enough to look further.
-      this.deps.logger.warn({ err: (err as Error).name }, 'git sync: unexpected error');
+      // Never git's raw stderr or argv: the server's loggers redact errors (Story 35.6: subcommand, exit, redacted stderr).
+      this.deps.logger.warn({ err }, 'git sync: unexpected error');
     }
     this.status.last_outcome = result.outcome;
     this.status.ahead = result.ahead;

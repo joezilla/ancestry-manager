@@ -60,6 +60,8 @@ export * from './auth/index.js';
 export * from './config/index.js';
 // Story 27.3 — principals (who a request acts as).
 export * from './access/index.js';
+// Story 35.6 — redaction for logs, 5xx bodies and CLI failure output.
+export * from './redact/index.js';
 export type {
   AttachmentRole,
   AttachmentRef,

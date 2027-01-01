@@ -2,8 +2,9 @@ import type { Logger } from 'pino';
 import type { GitSyncScheduler } from './git-sync/scheduler.js';
 import type { ServerSetupState } from './server-setup/runtime.js';
 import pino from 'pino';
+import { serverLoggerOptions } from './log-redaction.js';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { unlinkSync } from 'node:fs';
+import { realpathSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import {
   BatchCommitBuffer,
@@ -20,6 +21,7 @@ import {
   resolveGitIdentity,
   blobStoreAppLayer,
   stateDir,
+  registerRedactionRoot,
   serverLockPath,
   backfillCollectionTables,
   backfillAttachmentNames,
@@ -67,20 +69,8 @@ export interface ShutdownHook {
   run: (ctx: ShutdownHookContext) => Promise<void>;
 }
 
-/** Story 28.3 — pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
-const SECRET_KEYS = [
-  's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'sessionToken',
-  'password', 'currentPassword', 'newPassword', 'current_password', 'new_password', 'password_hash',
-  'token', 'access_token', 'refresh_token', 'token_hash', 'secret', 'client_secret', 'apiKey', 'api_key',
-  'authorization', 'cookie', 'setup_code', 'setupCode',
-];
-export const LOG_REDACT_PATHS = [
-  ...SECRET_KEYS,
-  ...SECRET_KEYS.map((k) => `*.${k}`),
-  ...SECRET_KEYS.map((k) => `*.*.${k}`),
-  ...SECRET_KEYS.map((k) => `*.*.*.${k}`),
-  'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'headers["set-cookie"]',
-];
+/** Story 28.3 — pino redaction by key; Story 35.6 moved it to log-redaction.ts (re-exported here). */
+export { LOG_REDACT_PATHS } from './log-redaction.js';
 
 /** Story 28.3 — the source of each setting for the startup summary. */
 export function settingsSources(settings: SettingsSnapshot, dataRepoRoot: string, fromOptions = false): Record<string, string> {
@@ -275,6 +265,16 @@ export async function buildServerContext(
     );
   }
 
+  // Story 35.6 — paths under the data repo (and its state folder, which holds
+  // branch worktrees) are printed as <data-repo>/… in every log line.
+  registerRedactionRoot(dataRepoRoot);
+  registerRedactionRoot(stateDir(dataRepoRoot));
+  try {
+    registerRedactionRoot(realpathSync(dataRepoRoot));
+  } catch {
+    // Not there yet (server setup creates it); the configured path is registered.
+  }
+
   // Story 26.6 — read the entity folder layout marker now: an unknown value
   // or broken JSON stops startup with its message (never a silent guess).
   repoLayout(dataRepoRoot);
@@ -293,11 +293,9 @@ export async function buildServerContext(
   const logger =
     options.logger ??
     pino(
-      {
-        level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
-        // Story 28.3 — secrets never reach the log, whatever object carries them.
-        redact: { paths: LOG_REDACT_PATHS, censor: '[redacted]' },
-      },
+      // Story 28.3 — secrets never reach the log, whatever object carries them;
+      // Story 35.6 — nor record ids, data-repo paths, URL credentials or git argv.
+      serverLoggerOptions(process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info')),
       process.stderr,
     );
 

@@ -42,6 +42,7 @@ import {
   problem,
   validationProblem,
   type ProblemDetails,
+  safeServerProblem,
 } from '../problem-details.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { executeGetEntity } from '../routes/get-entity.js';
@@ -693,6 +694,10 @@ export function registerAllTools(
       const run = () => runAs(principal!, () => runAsTokenWrite(principal, (toolArgs as Record<string, unknown> | undefined)?._provenance, requestId, () => dispatchTool(ctx, registry, name, toolArgs, requestId)));
       const result = await (branchCtx ? runInBranch(branchCtx, run) : run());
       toolOk = !isProblemDetails(result);
+      // Story 35.6 — a 5xx answer's original detail goes to the log (redacted); the agent gets the safe body.
+      if (isProblemDetails(result) && result.status >= 500) {
+        ctx.logger.error({ tool: name, request_id: requestId, type: result.type, status: result.status, detail: result.detail }, 'server_error_response');
+      }
       return formatToolResult(result);
     } catch (err) {
       // Story 25.2 — waited too long for the repo write lock: busy, not internal.
@@ -724,7 +729,7 @@ export function registerAllTools(
       // dispatch path returns ProblemDetails for *expected* errors;
       // anything reaching this catch is an internal fault.
       ctx.logger.error({ err, tool: name, request_id: requestId }, 'unhandled MCP tool error');
-      const pd = internalProblem(requestId, (err as Error).message ?? 'internal error');
+      const pd = internalProblem(requestId, 'internal error');
       return formatToolError(pd);
     } finally {
       lease?.release();
@@ -1032,8 +1037,9 @@ function formatToolError(pd: ProblemDetails): {
   content: Array<{ type: 'text'; text: string }>;
   isError: true;
 } {
+  // Story 35.6 — 5xx bodies: generic for `internal`, redacted otherwise (the original is logged by the caller).
   return {
-    content: [{ type: 'text', text: JSON.stringify(pd) }],
+    content: [{ type: 'text', text: JSON.stringify(safeServerProblem(pd)) }],
     isError: true,
   };
 }
