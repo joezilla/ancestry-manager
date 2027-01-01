@@ -11,9 +11,12 @@
  *                      also be generated on the Settings screen (stored hashed in
  *                      .ancestry-manager-state/); the environment wins. A network
  *                      bind REQUIRES one of the two (checked at startup).
- *   MCP_ALLOWED_HOSTS  extra host names accepted by /mcp when no token is
- *                      configured (comma separated; "mybox.local" matches any
- *                      port, "mybox.local:3000" only that one).
+ *   MCP_ALLOWED_HOSTS  other names of this machine (comma separated;
+ *                      "mybox.local" matches any port, "mybox.local:3000" only
+ *                      that one). Accepted by /mcp when no token is configured,
+ *                      by the settings API, and (Story 35.1) by the local-mode
+ *                      Host/Origin guard for the whole app
+ *                      (local-origin-guard.ts).
  *
  * Security model (FR65 / NFR16 keep the app local by default):
  *   - Default: loopback only, MCP over stdio, /mcp switched off (it can be
@@ -23,6 +26,9 @@
  *   - Without a token, /mcp checks the Host header against loopback names so a
  *     web page can't reach it through DNS rebinding. With a token the token is
  *     the protection (a browser page can't attach it).
+ *   - Story 35.1: in local mode every other route requires a Host that is one
+ *     of allowedHosts and refuses cross-site requests and foreign Origins
+ *     (transport/local-origin-guard.ts).
  */
 
 export type McpTransportMode = 'stdio' | 'streamable-http' | 'both';

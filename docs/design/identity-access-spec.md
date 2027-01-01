@@ -17,7 +17,7 @@ Examples use synthetic IDs, names and tokens. No value here is real.
 
 | auth | HOST | Result |
 |---|---|---|
-| off | loopback | today's behaviour, unchanged |
+| off | loopback | today's behaviour, unchanged. *Story 35.1:* every request must be addressed to this machine's names (`localhost`, `127.0.0.1`, `[::1]`, `MCP_ALLOWED_HOSTS`) and not come from another site (`Sec-Fetch-Site: cross-site` or a foreign/`null` `Origin`); `/mcp` keeps its own Host rule (`server/src/transport/local-origin-guard.ts`) |
 | off | non-loopback | 11.4's rule: only `/mcp` with a token; REST and SPA answer 403 to non-loopback clients |
 | off | any, with `ANCESTRY_TRUST_PROXY` | **refuse to start**: "a proxy needs auth: set ANCESTRY_AUTH=on" |
 | on | any | every route goes through the permission table (§4); `MCP_HTTP_TOKEN` set → **refuse to start** with a message saying how to create a personal token (§6.5). *As built in 27.2: until 27.4, `/mcp` keeps its 11.4 token check in both modes and this refusal is not active; a network bind in auth mode no longer needs an MCP token, and Story 11.4's "only /mcp from other machines" hook is replaced by the login gate.* |

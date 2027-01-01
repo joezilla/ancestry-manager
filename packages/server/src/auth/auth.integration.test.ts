@@ -204,6 +204,15 @@ describe('auth mode', () => {
       expect(h.store.listAudit().map((r) => r.action)).toEqual(expect.arrayContaining(['login.failed', 'login.ok']));
     });
 
+    it('Story 35.1: the local-mode Host/Origin guard is not registered in auth mode (the LAN name and the public origin work)', async () => {
+      await h.cleanup();
+      h = await harness({ mode: { publicOrigin: 'https://tree.example.test' } });
+      const health = await h.app.inject({ method: 'GET', url: '/api/health', headers: { host: 'tree.example.test' } });
+      expect(health.statusCode).toBe(200);
+      const res = await h.app.inject({ method: 'POST', url: '/api/auth/login', headers: { host: 'tree.example.test', origin: 'https://tree.example.test' }, payload: { username: 'owner', password: OWNER_PW } });
+      expect(res.statusCode).toBe(200);
+    });
+
     it('the cookie is Secure behind an https public origin', async () => {
       await h.cleanup();
       h = await harness({ mode: { publicOrigin: 'https://tree.example.test' } });

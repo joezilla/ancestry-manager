@@ -51,10 +51,10 @@ import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { hostAllowed, isLoopbackIp } from '../transport/http-exposure.js';
+import { DEFAULT_LOCAL_HOSTS, isCrossSite, originAllowed } from '../transport/local-origin-guard.js';
 import { BlobGcGateTimeoutError, blobGcGate } from '../attachments/blob-gc-gate.js';
 import { actingIdentityOpt } from '../auth/acting.js';
 
-const DEFAULT_ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /** Most blobs one delete request may name (the screen sends what it listed). */
 export const DELETE_UNREFERENCED_MAX = 10_000;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -63,7 +63,7 @@ const FORWARDING_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 
 export const GC_GATE_WAIT_MS = 30_000;
 
 export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerContext, opts: { allowedHosts?: readonly string[] | undefined; authMode?: boolean } = {}): void {
-  const allowedHosts = [...(opts.allowedHosts ?? DEFAULT_ALLOWED_HOSTS)];
+  const allowedHosts = [...(opts.allowedHosts ?? DEFAULT_LOCAL_HOSTS)];
 
   const guard = (request: FastifyRequest, reply: FastifyReply, needsJson: boolean): boolean => {
     const forbid = (why: string) => {
@@ -81,17 +81,9 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       if (FORWARDING_HEADERS.some((h) => request.headers[h] !== undefined)) return forbid('forwarded through a proxy');
     }
     // Review fix: a page on another site can't drive these routes from a local browser.
-    if (request.headers['sec-fetch-site'] === 'cross-site') return forbid('sent from another site');
-    const origin = request.headers.origin;
-    if (origin !== undefined && !opts.authMode) {
-      let originHost = '';
-      try {
-        originHost = new URL(origin).host;
-      } catch {
-        // unparseable origin ("null") — refused below
-      }
-      if (!originHost || !hostAllowed(originHost, allowedHosts)) return forbid('sent from another origin');
-    }
+    // Story 35.1: the same checks as the global local-mode guard (transport/local-origin-guard.ts).
+    if (isCrossSite(request.headers)) return forbid('sent from another site');
+    if (!opts.authMode && !originAllowed(request.headers.origin, allowedHosts)) return forbid('sent from another origin');
     if (needsJson && !String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) {
       sendProblem(reply, problem({ type: ERROR_TYPES.validation, title: 'Unsupported media type', status: 415, detail: 'blob maintenance: send application/json', requestId: request.requestId }));
       return false;

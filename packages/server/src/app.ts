@@ -15,6 +15,7 @@ import type { OperationRegistry } from './operations/registry.js';
 import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
+import { registerLocalOriginGuard } from './transport/local-origin-guard.js';
 import { recordRejectedToken, registerAuth, type AuthRuntime } from './auth/plugin.js';
 import { assertRouteListed, capabilityFor } from './auth/permissions.js';
 import { BranchError } from '@ancestry-manager/core';
@@ -226,6 +227,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         );
       return reply;
     });
+  }
+  if (!auth) {
+    // Story 35.1 — local mode has no sign-in, so every request must be addressed to this
+    // machine by name and come from its own pages: no DNS rebinding, no cross-site
+    // (multipart) requests. /mcp keeps its own Host rule. See transport/local-origin-guard.ts.
+    registerLocalOriginGuard(app, { allowedHosts: exposure?.allowedHosts });
   }
 
   // Story 28.6 — until the first-run server setup finishes, only health, sign-in, the setup API

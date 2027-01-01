@@ -25,7 +25,7 @@ screen only displays it.
 | `MCP_TRANSPORT` | `stdio` | `stdio`, `streamable-http` (alias `http`), or `both` |
 | `HOST` | `127.0.0.1` | Bind address. Anything but loopback exposes the port to the network |
 | `MCP_HTTP_TOKEN` | none | Bearer token for `/mcp`, at least 32 characters. A network bind (`HOST` not loopback) needs a token from here **or** from the Settings screen (the server refuses to start otherwise) |
-| `MCP_ALLOWED_HOSTS` | none | Extra host names `/mcp` accepts when there is no token (`mybox.local` = any port, `mybox.local:3000` = that port only) |
+| `MCP_ALLOWED_HOSTS` | none | Other names of this machine (`mybox.local` = any port, `mybox.local:3000` = that port only). In local mode the whole app (web app, API, and `/mcp` without a token) answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]` or a name listed here (Story 35.1) |
 
 Generate a token with:
 
@@ -47,7 +47,9 @@ claude mcp add --transport http ancestry http://127.0.0.1:3000/mcp
 ```
 
 Without a token, `/mcp` only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`,
-so a web page can't reach it through DNS rebinding. Setting `MCP_HTTP_TOKEN` locally is fine too;
+so a web page can't reach it through DNS rebinding. With or without a token, it refuses requests a
+browser marks as cross-site or that carry another site's `Origin` (command-line and desktop clients
+send no `Origin`, so they are not affected). Setting `MCP_HTTP_TOKEN` locally is fine too;
 then add `--header "Authorization: Bearer <token>"` as below.
 
 ## From another machine
