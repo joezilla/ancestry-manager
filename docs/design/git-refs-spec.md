@@ -121,6 +121,7 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 | `POST /api/branches/:name/review` / `request_branch_review` | `summary` | `write` | adds a `review_requested:` commit line (an empty commit) |
 | `GET /api/branches/changes?name=` / `get_branch_changes` | `name` (a branch, not main, a tag or a SHA), `types?` (comma list; an array over MCP), `cursor?`, `limit?` (≤ 200) | `read` | §8 summary and page against the merge base |
 | `GET /api/diff` / `diff_entity` | `id`, `from`, `to` (refs or SHAs) | `read` | §8 for one entity |
+| `GET /api/branches/merge-plan?name=` (review 29.7) | `name` | `read` | the dry run's plan, for the review item read only |
 | `POST /api/branches/merge` / `merge_branch` | `name`, `decisions[] { id, decision, reasoning?, resolutions? }` or `all: approve`, `reasoning`, `keep_branch?`, `dry_run?`, `tip` (required unless `dry_run`), `main?` | `approve` | §9 (as built 29.6: name in the body, `dry_run` answers the plan, `tip` refuses a moved branch with `409 branch_moved` and is required (`400 tip_required`), `main` refuses a main whose new commits touch a record of the plan with `409 main_moved`) |
 | `POST /api/branches/update` / `update_branch_from_main` | `name`, `resolutions?` (id → path → side), `dry_run?` | `write` on your own branch, `approve` otherwise | §9 |
 | `POST /api/branches/undo-merge` / `undo_merge` | `commit`, `id?`, `reasoning` | `approve` | §9.7 (added in 29.6) |
@@ -324,6 +325,16 @@ type EntityChange = {
 - **Refusals:** `branch_moved` / `main_moved` clear every decision and load the plan again ("review it again"); `merge_invalid`, `merge_conflicts`, `decisions_incomplete` and `invalid_resolution` are listed by record name in the dialog. Pending proposals on the branch disable the merge with a link to them (the queue viewed on that branch).
 - **Who may decide:** `approve` on main's role (`useCanOnMain`, as History's main-only actions): a snapshot viewed in the tab does not hide the merge, a viewer sees the page read only.
 - **MCP / HTTP:** `list_branches { review_requested }` and `GET /api/branches?review_requested=true|false` filter the list (no new tool or route; 71 tools); the instructions say branch reviews appear in the queue beside proposals. History's merge dialog links records with conflicts to the review item.
+
+**As built (29.7 code review):**
+
+- **The plan for every reader:** `GET /api/branches/merge-plan?name=` (`read`) answers what a dry run answers, so a viewer opens the review item read only (`POST /api/branches/merge` stays `approve`, dry run included; one new route, no new tool). The web reads the plan there, History's merge dialog too.
+- **The plan stays put:** it never reloads by itself (window focus, reconnect); a plan with another `tip` or `main` clears every decision. A failed reload hides the old plan. The view is keyed by the branch, so another branch never inherits decisions; leaving the page with decisions asks first (the app's navigation guard, also on reload).
+- **Nothing merges unseen:** the merge dialog lists by name the records *approve all* approves (deletions first); deleting records that were not decided one by one needs its own tick. A decided record's conflict choices are locked until *Change decision*, which keeps the earlier note as the dialog's seed.
+- **Refusals:** `409 branch_has_pending_proposals` closes the dialog and brings up the page's pending alert (the branch list is read again); any other refusal shows `ProblemDetailsDisplay` with the records it names (lists cut at 20 end with "and N more"). The merge itself answers `409 main_moved` (not `400 invalid_decision`) when a decided record left the plan because main's newer commits made the same change.
+- **After a merge** the queue opens on main (the merged branch may be closed), and the toast shows once (it leaves the history entry).
+- **Filter:** a filtered `list_branches` / `GET /api/branches?review_requested=` leaves main out (true or false); over MCP a value that is not a boolean is refused (`400`), as over HTTP.
+- **Words and keys:** an untitled branch is "Untitled branch" (never its name as text); a branch without a review request gets a warning; a branch that changed no records links to History to close it. Radio buttons and checkboxes are not typing targets for list keys (letters pass, space is theirs); list keys are inert in menus, listboxes and popovers, and on this page inside any dialog. *Edit* is not offered for values that are record ids; a blank edit removes the field or translation file (the field says so).
 
 ## 12. Migration from 31.2 (29.4)
 

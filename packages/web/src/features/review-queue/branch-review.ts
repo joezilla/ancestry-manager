@@ -7,6 +7,7 @@
  */
 import type { MergeConflict, MergeDecisionInput, MergePlan, MergePlanEntry, MergeResolution } from '../../api/branches';
 import { fieldLabel } from './EntityDiff';
+import { isEntityId } from './is-person-id';
 
 export type Decision = { decision: 'approve' | 'reject'; reasoning?: string };
 export type Decisions = Record<string, Decision>;
@@ -81,6 +82,8 @@ export function conflictLabel(path: string, names: Record<string, string> = {}):
 }
 
 const isTextish = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+/** Review 29.7 — a record or item id (optionally `P-…#CO-…`): a reference, chosen, not typed. */
+const isRecordId = (v: unknown) => typeof v === 'string' && isEntityId(v.split('#')[0]);
 
 /**
  * Whether *Edit* is offered (decision D4): notes, translation files and text
@@ -90,7 +93,8 @@ const isTextish = (v: unknown) => v === undefined || v === null || typeof v === 
 export function canEditConflict(c: MergeConflict): boolean {
   if (c.path === 'entity') return false;
   if (c.path === 'body' || c.path.startsWith('file:')) return true;
-  return isTextish(c.base) && isTextish(c.main) && isTextish(c.branch);
+  const sides = [c.base, c.main, c.branch];
+  return sides.every(isTextish) && !sides.some(isRecordId);
 }
 
 /** The value an edit starts from: the branch's, as text. */
@@ -99,12 +103,12 @@ export function editSeed(c: MergeConflict): string {
 }
 
 /**
- * The resolution an edited text becomes: notes and files keep their text
- * (an empty translation removes the file); an empty text field removes the field.
+ * The resolution an edited text becomes: notes keep their text; an empty
+ * (or only blank) translation removes the file, an empty text field the field.
  */
 export function editedResolution(c: MergeConflict, text: string): MergeResolution {
   if (c.path === 'body') return { value: text };
-  if (text === '') return { value: null };
+  if (text.trim() === '') return { value: null };
   return { value: text };
 }
 
@@ -122,6 +126,8 @@ export interface MergeRequestPlan {
   rejected: number;
   /** Undecided records without conflicts: approved by `all`. */
   implicit: number;
+  /** Review 29.7 — those records by name (deletions first), so the merge dialog shows what `all` approves. */
+  implicitEntries: MergePlanEntry[];
   /** Undecided records with conflicts: they block the merge (decide them first). */
   blocking: MergePlanEntry[];
   /** Approved records with a conflict still open: they block too. */
@@ -134,13 +140,17 @@ export function buildMergeRequest(plan: Pick<MergePlan, 'entries'>, decisions: D
   let approved = 0;
   let rejected = 0;
   let implicit = 0;
+  const implicitEntries: MergePlanEntry[] = [];
   const blocking: MergePlanEntry[] = [];
   const unresolved: MergePlanEntry[] = [];
   for (const e of plan.entries) {
     const d = decisions[e.id];
     if (!d) {
       if (e.conflicts.length > 0) blocking.push(e);
-      else implicit += 1;
+      else {
+        implicit += 1;
+        implicitEntries.push(e);
+      }
       continue;
     }
     const line: MergeDecisionInput = { id: e.id, decision: d.decision };
@@ -157,5 +167,5 @@ export function buildMergeRequest(plan: Pick<MergePlan, 'entries'>, decisions: D
     }
     out.push(line);
   }
-  return { decisions: out, all: implicit > 0, approved, rejected, implicit, blocking, unresolved };
+  return { decisions: out, all: implicit > 0, approved, rejected, implicit, implicitEntries: orderEntries(implicitEntries), blocking, unresolved };
 }

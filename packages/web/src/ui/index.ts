@@ -17,7 +17,7 @@ export { shortName } from './short-name';
 export { DateInput, type DateInputProps } from './DateInput';
 export { validatePreciseDate } from './validate-precise-date';
 // Story 3.5.7 — shared list keyboard navigation hook.
-export { useListKeyboard } from './useListKeyboard';
+export { isListKeyInert, useListKeyboard } from './useListKeyboard';
 // Story 8.3 — shared tag-list renderer (category vs plain tag split).
 export { EntityTagList } from './EntityTagList';
 // Story 12.1 — Place pill with historical-name resolution per year.

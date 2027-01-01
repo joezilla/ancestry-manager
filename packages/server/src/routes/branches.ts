@@ -107,7 +107,8 @@ export async function listBranches(ctx: ServerContext, opts: { reviewRequested?:
     }),
   );
   // Story 29.7 — the review queue's branch items: the latest review request is newer than the latest write.
-  if (opts.reviewRequested !== undefined) return { branches: branches.filter((b) => (b.review?.requested === true) === opts.reviewRequested) };
+  // Review 29.7 — main is never a review item, so a filtered answer leaves it out (true or false).
+  if (opts.reviewRequested !== undefined) return { branches: branches.filter((b) => b.name !== MAIN_BRANCH && (b.review?.requested === true) === opts.reviewRequested) };
   return { branches };
 }
 

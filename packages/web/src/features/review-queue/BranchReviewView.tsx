@@ -7,8 +7,8 @@ import { getEntityDiff } from '../../api/diff';
 import { queryClient as mainQueryClient } from '../../api/query-client';
 import { useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
-import { isMe, reviewItemTitle, whoseLine } from '../../branch/branch-words';
-import { Icon, IdCopy, ProblemDetailsDisplay, unknownLabel, useListKeyboard } from '../../ui';
+import { isMe, reviewItemTitle, UNTITLED_BRANCH, whoseLine } from '../../branch/branch-words';
+import { Icon, IdCopy, isListKeyInert, ProblemDetailsDisplay, unknownLabel, useListKeyboard, useNavigationGuard } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
 import { useNavigate } from '../../ui/useAppNavigate';
 import { useUrlParams } from '../../ui/useUrlState';
@@ -27,17 +27,16 @@ import { buildMergeRequest, changeWord, conflictLabel, openConflicts, orderEntri
  *
  * URL: `name` (the branch) and `record` (the focused record; the first one by
  * default, left out). Decisions are unsaved input, so they stay out of the URL
- * (ui-rules §2.2). Keys: j/k, a/r, Shift+A (docs/ui/keyboard-conventions.md).
+ * (ui-rules §2.2); leaving the page with decisions asks first (review 29.7).
+ * Keys: j/k, a/r, Shift+A (docs/ui/keyboard-conventions.md). The route keys
+ * this view by `name`, so another branch starts with no decisions.
  */
 
 const problemOf = (e: unknown) => (e instanceof ApiError ? (e.problem as { code?: string; detail?: string; problems?: MergeProblem[]; conflicts?: { id: string; paths: string[] }[]; ids?: string[] }) : null);
 const STALE = new Set(['branch_moved', 'main_moved']);
-
-function isTypingTarget(t: EventTarget | null): boolean {
-  if (!(t instanceof Element)) return false;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return true;
-  return t.closest('[contenteditable=""], [contenteditable="true"]') !== null;
-}
+/** Review 29.7 — how many names a list in a dialog shows before "and N more". */
+const LIST_MAX = 20;
+const andMore = (total: number) => (total > LIST_MAX ? `and ${total - LIST_MAX} more` : null);
 
 function RecordDiff({ entry, plan }: { entry: MergePlanEntry; plan: MergePlan }) {
   const q = useQuery({
@@ -68,14 +67,20 @@ export function BranchReviewView() {
 
   const branchesQ = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false, staleTime: 30_000 });
   const branch = branchesQ.data?.data.branches.find((b) => b.name === name) ?? null;
+  // Review 29.7 — the plan the reviewer decides on never refreshes by itself (focus, reconnect, staleness):
+  // a newer tip would send decisions made on the old one. It is fetched again only after a stale refusal.
   const planQ = useQuery({
     queryKey: ['branch-review-plan', name],
-    queryFn: async () => (await planBranchMerge(name)).data,
+    queryFn: async ({ signal }) => (await planBranchMerge(name, { signal })).data,
     enabled: name.length > 0,
     retry: false,
     gcTime: 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-  const plan = planQ.data;
+  // Review 29.7 — a failed refetch keeps React Query's old data: never show (or merge) a plan under an error.
+  const plan = planQ.isError ? undefined : planQ.data;
   const ordered = useMemo(() => (plan ? orderEntries(plan.entries) : []), [plan]);
   const names = useMemo(() => Object.fromEntries((plan?.entries ?? []).filter((e) => e.name).map((e) => [e.id, e.name!])), [plan]);
   const labelOf = useCallback((e: MergePlanEntry) => e.name ?? unknownLabel(e.id), []);
@@ -86,9 +91,33 @@ export function BranchReviewView() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [mergeError, setMergeError] = useState<{ text: string; lines: string[] } | null>(null);
+  const [mergeError, setMergeError] = useState<{ error: unknown; lines: string[] } | null>(null);
   const [stale, setStale] = useState(false);
   const [conflictHint, setConflictHint] = useState<string | null>(null);
+  // Review 29.7 — a changed decision keeps its earlier note as the dialog's seed.
+  const [earlierNotes, setEarlierNotes] = useState<Record<string, string>>({});
+  // Review 29.7 — the server refused for waiting proposals before the branch list knew of them.
+  const [pendingRefused, setPendingRefused] = useState(false);
+  // Review 29.7 — implicit approvals that delete records are confirmed on their own.
+  const [deletionsOk, setDeletionsOk] = useState(false);
+  const [merged, setMerged] = useState<string | null>(null);
+
+  // Review 29.7 — a plan with another tip or main (after a stale refusal) starts over: decisions made on the
+  // old one are never sent with the new tip.
+  const planKey = plan ? `${plan.tip}:${plan.main}` : null;
+  const seenPlan = useRef<string | null>(null);
+  useEffect(() => {
+    if (!planKey) return;
+    if (seenPlan.current !== null && seenPlan.current !== planKey) {
+      setDecisions({});
+      setResolutions({});
+      setDeletionsOk(false);
+    }
+    seenPlan.current = planKey;
+  }, [planKey]);
+
+  const dirty = merged === null && (Object.keys(decisions).length > 0 || Object.values(resolutions).some((r) => Object.keys(r).length > 0));
+  const navGuard = useNavigationGuard(dirty);
 
   const focusedIndex = Math.max(0, recordParam ? ordered.findIndex((e) => e.id === recordParam) : 0);
   const focused = ordered[focusedIndex] ?? null;
@@ -101,7 +130,7 @@ export function BranchReviewView() {
   const req = useMemo(() => buildMergeRequest(plan ?? { entries: [] }, decisions, resolutions), [plan, decisions, resolutions]);
   const decidedCount = Object.keys(decisions).filter((id) => ordered.some((e) => e.id === id)).length;
   const mayDecide = canApprove && !!plan && plan.entries.length > 0;
-  const mayMerge = mayDecide && pending === 0;
+  const mayMerge = mayDecide && pending === 0 && !pendingRefused;
 
   const rowRefs = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
@@ -117,7 +146,8 @@ export function BranchReviewView() {
     if (openConflicts(e, resolutions).length > 0) {
       setConflictHint(e.id);
       focusRecord(e.id, 'replace');
-      setTimeout(() => document.querySelector<HTMLInputElement>(`[data-record="${e.id}"] input[type="radio"]`)?.focus(), 0);
+      // Review 29.7 — the first conflict still open, not the first one of the record.
+      setTimeout(() => document.querySelector<HTMLInputElement>(`[data-record="${e.id}"] [data-conflict-open="true"] input[type="radio"]`)?.focus(), 0);
       return;
     }
     setConflictHint(null);
@@ -130,13 +160,19 @@ export function BranchReviewView() {
     setDialog(null);
     const next = nextUndecided(id, d);
     if (next) focusRecord(next.id, 'replace');
+    // Review 29.7 — the dialog's trigger is gone (the row collapsed or shows Change decision): focus the record now current.
+    const target = next?.id ?? id;
+    setTimeout(() => document.querySelector<HTMLElement>(`[data-record="${target}"] [data-row-toggle]`)?.focus(), 0);
   };
 
-  const clearDecision = (id: string) =>
+  const clearDecision = (id: string) => {
+    const note = decisions[id]?.reasoning;
+    if (note) setEarlierNotes((n) => ({ ...n, [id]: note }));
     setDecisions((d) => {
       const { [id]: _drop, ...rest } = d;
       return rest;
     });
+  };
 
   const setResolution = (id: string, path: string, r: MergeResolution | undefined) => {
     setResolutions((all) => {
@@ -147,6 +183,12 @@ export function BranchReviewView() {
     });
     if (conflictHint === id) setConflictHint(null);
   };
+
+  const openMerge = useCallback(() => {
+    setMergeError(null);
+    setDeletionsOk(false);
+    setMergeOpen(true);
+  }, []);
 
   const dialogsOpen = dialog !== null || mergeOpen;
   useListKeyboard({
@@ -160,26 +202,35 @@ export function BranchReviewView() {
     // before the focus has moved on, must not overwrite the record just decided.
     ...(mayDecide && focused && !decisions[focused.id] ? { onApprove: () => askApprove(focused), onReject: () => setDialog({ kind: 'reject', id: focused.id }) } : {}),
     enabled: !dialogsOpen && ordered.length > 0,
+    // Review 29.7 — not while another dialog (the shell's) has the focus.
+    ignoreInDialogs: true,
   });
   // Shift+A — approve all (the merge dialog); useListKeyboard leaves modified keys alone.
   useEffect(() => {
     if (!mayMerge || dialogsOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'a' || isTypingTarget(e.target)) return;
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'a' || isListKeyInert(e.target, e.key, { ignoreInDialogs: true })) return;
       e.preventDefault();
-      setMergeError(null);
-      setMergeOpen(true);
+      openMerge();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [mayMerge, dialogsOpen]);
+  }, [mayMerge, dialogsOpen, openMerge]);
+
+  // Review 29.7 — leave once the decisions are gone (the navigation guard then lets the page go).
+  useEffect(() => {
+    if (merged === null) return;
+    // Push: the merge ends this page (ui-rules §2.5). Main's queue: the merged branch may be closed now.
+    navigate('/review-queue', { state: { merged }, keepBranch: false });
+  }, [merged, navigate]);
 
   const submitMerge = async (reasoning: string) => {
     if (!plan) return;
     setBusy(true);
     setMergeError(null);
+    let res: Awaited<ReturnType<typeof mergeBranch>>;
     try {
-      const res = await mergeBranch({
+      res = await mergeBranch({
         name,
         ...(req.decisions.length ? { decisions: req.decisions } : {}),
         ...(req.all ? { all: 'approve' as const } : {}),
@@ -188,19 +239,8 @@ export function BranchReviewView() {
         tip: plan.tip,
         main: plan.main,
       });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: branchesKey }),
-        qc.invalidateQueries({ queryKey: mergesKey }),
-        qc.invalidateQueries({ queryKey: ['review-queue'] }),
-        mainQueryClient.invalidateQueries(),
-      ]);
-      const title = branch ? reviewItemTitle(branch) : name;
-      const a = res.data.approved.length;
-      const r = res.data.rejected.length;
-      setMergeOpen(false);
-      // Push: the merge ends this page (ui-rules §2.5).
-      navigate('/review-queue', { state: { merged: `Merged “${title}” into main: ${a} approved, ${r} rejected.` } });
     } catch (err) {
+      setBusy(false);
       const p = problemOf(err);
       const code = p?.code;
       if (code && STALE.has(code)) {
@@ -208,20 +248,46 @@ export function BranchReviewView() {
         setMergeOpen(false);
         setDecisions({});
         setResolutions({});
+        setDeletionsOk(false);
         setStale(true);
         await qc.invalidateQueries({ queryKey: branchesKey });
         void planQ.refetch();
         return;
       }
+      if (code === 'branch_has_pending_proposals') {
+        // AC7 / AC8 — the page's alert: proposals arrived on the branch after the list was read.
+        setMergeOpen(false);
+        setPendingRefused(true);
+        void qc.invalidateQueries({ queryKey: branchesKey });
+        return;
+      }
       const nameOf = (id: string) => names[id] ?? unknownLabel(id);
       const lines: string[] = [];
-      if (Array.isArray(p?.problems)) for (const x of p.problems.slice(0, 20)) lines.push(`${nameOf(x.id)}: ${x.detail ?? x.code}`);
-      if (Array.isArray(p?.conflicts)) for (const c of p.conflicts.slice(0, 20)) lines.push(`${nameOf(c.id)}: ${c.paths.map((x) => conflictLabel(x, names)).join(', ')}`);
-      else if (Array.isArray(p?.ids)) for (const id of p.ids.slice(0, 20)) lines.push(nameOf(id));
-      setMergeError({ text: (err instanceof ApiError ? (err.problem.detail ?? err.message) : (err as Error).message) || 'The branch could not be merged', lines });
-    } finally {
-      setBusy(false);
+      const push = (all: string[]) => {
+        lines.push(...all.slice(0, LIST_MAX));
+        const more = andMore(all.length);
+        if (more) lines.push(more);
+      };
+      if (Array.isArray(p?.problems)) push(p.problems.map((x) => `${nameOf(x.id)}: ${x.detail ?? x.code}`));
+      if (Array.isArray(p?.conflicts)) push(p.conflicts.map((c) => `${nameOf(c.id)}: ${c.paths.map((x) => conflictLabel(x, names)).join(', ')}`));
+      else if (Array.isArray(p?.ids)) push(p.ids.map(nameOf));
+      setMergeError({ error: err, lines });
+      return;
     }
+    // Review 29.7 — the merge is done: nothing after this point may report it as failed.
+    setBusy(false);
+    const title = branch ? reviewItemTitle(branch) : UNTITLED_BRANCH;
+    const a = res.data.approved.length;
+    const r = res.data.rejected.length;
+    void Promise.allSettled([
+      qc.invalidateQueries({ queryKey: branchesKey }),
+      qc.invalidateQueries({ queryKey: mergesKey }),
+      qc.invalidateQueries({ queryKey: ['review-queue'] }),
+      // Not this page's plan: the branch may be gone, and the page is left right away.
+      mainQueryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'branch-review-plan' }),
+    ]);
+    setMergeOpen(false);
+    setMerged(`Merged “${title}” into main: ${a} approved, ${r} rejected.`);
   };
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -241,12 +307,15 @@ export function BranchReviewView() {
   }
 
   const title = branch ? reviewItemTitle(branch) : 'Branch review';
+  const notRequested = !!branch && branch.review?.requested !== true;
+  const implicitDeletions = req.implicitEntries.filter((e) => e.change === 'deleted');
   const summary = plan ? summaryByType(plan.entries) : [];
   const who = branch ? whoseLine(branch, me) : null;
   const decision = (id: string) => decisions[id];
 
   return (
     <Box data-testid="branch-review" sx={{ minWidth: 0 }}>
+      {navGuard}
       {back}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', mb: 0.5 }}>
         <Typography variant="h4" component="h1" sx={{ m: 0, fontFamily: 'var(--font-display)', fontSize: 'var(--text-headline)', overflowWrap: 'anywhere' }}>
@@ -271,7 +340,12 @@ export function BranchReviewView() {
           The branch or main changed since you opened it; review it again. Your decisions were cleared and nothing was merged.
         </Alert>
       )}
-      {pending > 0 && (
+      {notRequested && plan && plan.entries.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="branch-review-not-requested">
+          Review was not requested for this branch, or it changed after the request: its work may not be finished.
+        </Alert>
+      )}
+      {(pending > 0 || pendingRefused) && (
         <Alert
           severity="warning"
           sx={{ mb: 2 }}
@@ -282,15 +356,24 @@ export function BranchReviewView() {
             </Button>
           }
         >
-          {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision; a branch is merged only when none wait.
+          {pending > 0 ? `${pending} proposal${pending === 1 ? '' : 's'} on this branch still wait${pending === 1 ? 's' : ''}` : 'Proposals on this branch still wait'} for a decision; a branch is merged only when none wait.
         </Alert>
       )}
 
       {planQ.isLoading && <Skeleton variant="rectangular" height={160} sx={{ borderRadius: 'var(--radius-md)' }} />}
       {planQ.isError && <ProblemDetailsDisplay error={planQ.error} />}
       {plan && plan.entries.length === 0 && (
-        <Alert severity="info" data-testid="branch-review-empty">
-          This branch changed no records, so there is nothing to merge.
+        <Alert
+          severity="info"
+          data-testid="branch-review-empty"
+          action={
+            // Review 29.7 — otherwise the item would wait in the queue for ever: History closes (discards) a branch.
+            <Button color="inherit" component={RouterLink} to={`/history?branch_name=${encodeURIComponent(name)}`} keepBranch={false} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+              Open in History
+            </Button>
+          }
+        >
+          This branch changed no records, so there is nothing to merge. Close it in History to take it out of the queue.
         </Alert>
       )}
 
@@ -305,7 +388,7 @@ export function BranchReviewView() {
               ))}
             </Box>
             {plan.counts.with_conflicts > 0 && (
-              <Typography sx={{ color: 'var(--secondary-60)', fontSize: 'var(--text-body-sm)', mt: 0.5 }}>
+              <Typography sx={{ color: 'var(--secondary-40)', fontSize: 'var(--text-body-sm)', mt: 0.5 }}>
                 {plan.counts.with_conflicts} record{plan.counts.with_conflicts === 1 ? ' was' : 's were'} changed on main too, in the same place; choose what to keep below.
               </Typography>
             )}
@@ -322,10 +405,10 @@ export function BranchReviewView() {
             </Typography>
             {canApprove ? (
               <>
-                <Button variant="outlined" disabled={!mayMerge} onClick={() => (setMergeError(null), setMergeOpen(true))} sx={{ minHeight: 40 }} data-testid="branch-approve-all">
+                <Button variant="outlined" disabled={!mayMerge} onClick={openMerge} sx={{ minHeight: 40 }} data-testid="branch-approve-all">
                   Approve all…
                 </Button>
-                <Button variant="contained" disabled={!mayMerge} onClick={() => (setMergeError(null), setMergeOpen(true))} startIcon={<Icon name="merge" />} sx={{ minHeight: 40 }} data-testid="branch-merge">
+                <Button variant="contained" disabled={!mayMerge} onClick={openMerge} startIcon={<Icon name="merge" />} sx={{ minHeight: 40 }} data-testid="branch-merge">
                   Merge into main…
                 </Button>
               </>
@@ -363,8 +446,10 @@ export function BranchReviewView() {
                     <Box
                       component="button"
                       type="button"
+                      data-row-toggle
                       onClick={() => focusRecord(e.id, 'push')}
                       aria-expanded={isFocused}
+                      aria-controls={isFocused ? `branch-record-panel-${i}` : undefined}
                       sx={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', p: 0, cursor: 'pointer', color: 'inherit', font: 'inherit', minHeight: 40 }}
                     >
                       <Box sx={{ fontWeight: 600, fontSize: 'var(--text-body)', overflowWrap: 'anywhere' }}>{labelOf(e)}</Box>
@@ -372,12 +457,18 @@ export function BranchReviewView() {
                         <span>{changeWord(e.change).replace(/^./, (c) => c.toUpperCase())}</span>
                         {e.main_changed && <span>· changed on main too</span>}
                         {e.conflicts.length > 0 && (
-                          <Box component="span" sx={{ color: open.length ? 'var(--secondary-60)' : 'inherit' }}>
+                          <Box component="span" sx={{ color: open.length ? 'var(--secondary-40)' : 'inherit' }}>
                             · {e.conflicts.length} conflict{e.conflicts.length === 1 ? '' : 's'}
                             {open.length === 0 ? ', settled' : ''}
                           </Box>
                         )}
                       </Box>
+                      {!isFocused && d?.decision === 'reject' && d.reasoning && (
+                        // AC3 — a rejected record's note, also while the row is closed.
+                        <Box sx={{ fontSize: 'var(--text-label)', color: 'var(--fg-2)', overflowWrap: 'anywhere' }} data-testid={`branch-record-note-${i}`}>
+                          Your note: {d.reasoning}
+                        </Box>
+                      )}
                     </Box>
                     {d ? (
                       <Chip size="small" variant="outlined" color={d.decision === 'approve' ? 'success' : 'error'} label={d.decision === 'approve' ? 'Approved' : 'Rejected'} data-testid={`branch-record-state-${i}`} />
@@ -387,7 +478,7 @@ export function BranchReviewView() {
                     <IdCopy id={e.id} />
                   </Box>
                   {isFocused && (
-                    <Box sx={{ px: 1.5, pb: 1.5, display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
+                    <Box id={`branch-record-panel-${i}`} role="region" aria-label={labelOf(e)} sx={{ px: 1.5, pb: 1.5, display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
                       {d?.reasoning && (
                         <Typography variant="body2" sx={{ color: 'var(--fg-2)', overflowWrap: 'anywhere' }}>
                           Your note: {d.reasoning}
@@ -404,12 +495,14 @@ export function BranchReviewView() {
                           )}
                           {e.conflicts.map((c, ci) => (
                             <MergeConflictField
-                              key={c.path}
+                              // Review 29.7 — a new plan (tip or main) seeds the edit text again.
+                              key={`${c.path}:${plan.tip}:${plan.main}`}
                               conflict={c}
                               names={names}
                               idBase={`r${i}-${ci}`}
                               value={resolutions[e.id]?.[c.path]}
-                              disabled={!mayDecide || d?.decision === 'reject'}
+                              // Review 29.7 — a decided record's choices are locked until Change decision (as its keys are).
+                              disabled={!mayDecide || !!d}
                               onChange={(r) => setResolution(e.id, c.path, r)}
                             />
                           ))}
@@ -451,6 +544,7 @@ export function BranchReviewView() {
           confirmColor={dialog.kind === 'approve' ? 'primary' : 'error'}
           placeholder={dialog.kind === 'approve' ? 'Anything to note about this record? (optional)' : 'Why should this record not reach main? (required)'}
           testId="record-reason"
+          initial={earlierNotes[dialog.id] ?? ''}
           onClose={() => setDialog(null)}
           onConfirm={(text) => decide(dialog.id, dialog.kind, text)}
         >
@@ -463,22 +557,23 @@ export function BranchReviewView() {
       {mergeOpen && plan && (
         <ReasoningDialog
           open
-          title={`Merge “${branch ? reviewItemTitle(branch) : name}” into main`}
+          title={`Merge “${branch ? reviewItemTitle(branch) : UNTITLED_BRANCH}” into main`}
           required
           label="Why merge? (required)"
           maxLength={4000}
           confirmLabel="Merge"
           busy={busy}
-          confirmDisabled={req.blocking.length > 0 || req.unresolved.length > 0 || req.approved + req.implicit + req.rejected === 0}
+          confirmDisabled={req.blocking.length > 0 || req.unresolved.length > 0 || req.approved + req.implicit + req.rejected === 0 || (implicitDeletions.length > 0 && !deletionsOk)}
           testId="branch-merge-dialog"
           onClose={() => setMergeOpen(false)}
           onConfirm={submitMerge}
           error={
             mergeError && (
-              <Alert severity="error" data-testid="branch-merge-error">
-                {mergeError.text}
+              // AC7 — the problem itself (with its request id), then the records it names.
+              <Box data-testid="branch-merge-error">
+                <ProblemDetailsDisplay error={mergeError.error} />
                 {mergeError.lines.length > 0 && (
-                  <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                  <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5, fontSize: 'var(--text-body-sm)' }}>
                     {mergeError.lines.map((l, k) => (
                       <li key={k} style={{ overflowWrap: 'anywhere' }}>
                         {l}
@@ -486,7 +581,7 @@ export function BranchReviewView() {
                     ))}
                   </Box>
                 )}
-              </Alert>
+              </Box>
             )
           }
         >
@@ -495,16 +590,34 @@ export function BranchReviewView() {
               {req.approved + req.implicit} record{req.approved + req.implicit === 1 ? '' : 's'} approved
               {req.implicit > 0 ? ` (${req.implicit} not decided yet, approved now)` : ''}, {req.rejected} rejected.
             </Typography>
+            {req.implicit > 0 && (
+              // Review 29.7 — what "approved now" approves, by name (deletions first): nothing merges unseen.
+              <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, fontSize: 'var(--text-body-sm)' }} data-testid="branch-merge-implicit">
+                {req.implicitEntries.slice(0, LIST_MAX).map((e) => (
+                  <li key={e.id} style={{ overflowWrap: 'anywhere' }}>
+                    {labelOf(e)} ({changeWord(e.change)}) <IdCopy id={e.id} />
+                  </li>
+                ))}
+                {andMore(req.implicitEntries.length) && <li>{andMore(req.implicitEntries.length)}</li>}
+              </Box>
+            )}
           </Box>
+          {implicitDeletions.length > 0 && (
+            <FormControlLabel
+              control={<Checkbox checked={deletionsOk} onChange={(ev) => setDeletionsOk(ev.target.checked)} slotProps={{ input: { 'data-testid': 'branch-merge-deletions-ok' } as never }} />}
+              label={`Also delete ${implicitDeletions.length === 1 ? 'this record' : `these ${implicitDeletions.length} records`} from main (not decided one by one)`}
+            />
+          )}
           {(req.blocking.length > 0 || req.unresolved.length > 0) && (
             <Alert severity="warning" data-testid="branch-merge-blocked">
               These records were changed on main too. Settle their conflicts and approve them, or reject them, first:
               <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
-                {[...req.blocking, ...req.unresolved].slice(0, 20).map((e) => (
+                {[...req.blocking, ...req.unresolved].slice(0, LIST_MAX).map((e) => (
                   <li key={e.id} style={{ overflowWrap: 'anywhere' }}>
                     {labelOf(e)} <IdCopy id={e.id} />
                   </li>
                 ))}
+                {andMore(req.blocking.length + req.unresolved.length) && <li>{andMore(req.blocking.length + req.unresolved.length)}</li>}
               </Box>
             </Alert>
           )}

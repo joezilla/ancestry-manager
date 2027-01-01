@@ -379,7 +379,7 @@ export function registerAllTools(
           'List the branches of the archive: main (the research) first, then the others, each with its title, purpose, kind (ai, plain…), who opened it, how many changes it has that main lacks (ahead) and main has that it lacks (behind), whether review was requested, proposals still waiting on it, and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it. review_requested: true lists only the branches waiting for review (they appear in the researcher\'s review queue beside proposals; decide one record by record with merge_branch).',
         inputSchema: {
           type: 'object',
-          properties: { review_requested: { type: 'boolean', description: 'true: only branches whose review was requested and that have not changed since; false: the others.' } },
+          properties: { review_requested: { type: 'boolean', description: 'true: only branches whose review was requested and that have not changed since; false: the other branches. Either way main is left out.' } },
           additionalProperties: false,
         },
       },
@@ -782,6 +782,8 @@ async function dispatchTool(
     case 'list_staged_writes':
       return executeListStagedWrites(ctx, requestId, args);
     case 'list_branches':
+      // Review 29.7 — as the route: a value that is not true or false is refused, not ignored.
+      if (args.review_requested !== undefined && typeof args.review_requested !== 'boolean') return validationProblem(requestId, 'list_branches: review_requested must be true or false');
       return listBranches(ctx, typeof args.review_requested === 'boolean' ? { reviewRequested: args.review_requested } : {});
     case 'diff_entity':
       return executeDiffEntity(ctx, requestId, args);

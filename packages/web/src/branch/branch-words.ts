@@ -26,14 +26,19 @@ export function whoseLine(b: BranchInfo, me: string | null): string | null {
   return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
 }
 
+/** Review 29.7 — the words for a branch without a title (or not loaded yet) in the review queue. */
+export const UNTITLED_BRANCH = 'Untitled branch';
+
 /**
  * Story 29.7 (UX §11.10) — a branch as a review item: an agent's branch is
  * labelled by its principal ("Claude's branch: Smith import"), others by title.
  */
-export function reviewItemTitle(b: BranchInfo): string {
+export function reviewItemTitle(b: Pick<BranchInfo, 'title' | 'kind' | 'opened_by'>): string {
+  // Review 29.7 — the branch name is never the text (ui-rules §3.7): an untitled branch says so, its name sits behind IdCopy.
+  const title = b.title || UNTITLED_BRANCH;
   if (b.kind === 'ai' && b.opened_by) {
     const who = b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
-    return `${who}: ${branchTitle(b)}`;
+    return `${who}: ${title}`;
   }
-  return branchTitle(b);
+  return title;
 }

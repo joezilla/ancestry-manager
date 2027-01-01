@@ -9,6 +9,7 @@
 │   ├── /review (POST)
 │   ├── /discard (POST)
 │   ├── /merge (POST)
+│   │   ├── -plan (GET, HEAD)
 │   │   └── s (GET, HEAD)
 │   ├── /update (POST)
 │   ├── /undo-merge (POST)

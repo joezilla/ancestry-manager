@@ -55,12 +55,17 @@ describe('branch review logic', () => {
     expect(canEditConflict(conflict('entity'))).toBe(false);
     expect(canEditConflict(conflict('/tags', ['a'], ['b'], []))).toBe(false);
     expect(canEditConflict(conflict('/birth_year', 1890, 1891, 1889))).toBe(false);
+    // review 29.7 — a reference to a record is chosen, never typed
+    expect(canEditConflict(conflict('/mother', 'P-01AAAAAAAAAAAAAAAAAAAAAA01', 'P-01AAAAAAAAAAAAAAAAAAAAAA02', null))).toBe(false);
   });
 
   it('turns an edit into a value; an empty field is removed, empty notes stay empty', () => {
     expect(editedResolution(conflict('/display_name'), 'Anna Keller')).toEqual({ value: 'Anna Keller' });
     expect(editedResolution(conflict('/display_name'), '')).toEqual({ value: null });
     expect(editedResolution(conflict('body'), '')).toEqual({ value: '' });
+    // review 29.7 — only blanks count as empty
+    expect(editedResolution(conflict('/display_name'), '   ')).toEqual({ value: null });
+    expect(editedResolution(conflict('file:translations/AT-01/de.md'), ' \n ')).toEqual({ value: null });
   });
 
   it('builds the merge: explicit decisions, resolutions for approvals only, all for the rest', () => {
@@ -75,6 +80,12 @@ describe('branch review logic', () => {
       { id: 'P-4', decision: 'reject' },
     ]);
     expect(r).toMatchObject({ all: true, approved: 1, rejected: 2, implicit: 1, blocking: [], unresolved: [] });
+    expect(r.implicitEntries.map((e) => e.id)).toEqual(['P-2']);
+  });
+
+  it('review 29.7: names the records all approves, deletions first', () => {
+    const r = buildMergeRequest({ entries: [entry('P-1', { name: 'Ida', change: 'added' }), entry('P-2', { name: 'Ole', change: 'deleted' }), entry('P-3', { name: 'Emil' })] }, { 'P-3': { decision: 'approve' } }, {});
+    expect(r.implicitEntries.map((e) => e.id)).toEqual(['P-2', 'P-1']);
   });
 
   it('names what blocks a merge: undecided conflicts and approvals with open conflicts', () => {

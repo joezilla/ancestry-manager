@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import type { BranchInfo, BranchList, MergePlan } from '../../api/branches';
 
@@ -28,6 +28,7 @@ import * as api from '../../api/branches';
 import { ApiError } from '../../api';
 import { BranchReviewView } from './BranchReviewView';
 import { BranchReviewList } from './BranchReviewList';
+import ReviewQueueBranch from '../../routes/review-queue-branch';
 import { useBranchStore } from '../../branch/branch-store';
 import { useSession } from '../../auth/session-store';
 
@@ -77,13 +78,14 @@ function Where() {
   const l = useLocation();
   return <div data-testid="where">{`${l.pathname}${l.search}`}</div>;
 }
-function renderAt(url: string) {
-  useBranchStore.getState().setViewed('main');
+function renderAt(url: string, opts: { viewed?: string; route?: boolean } = {}) {
+  useBranchStore.getState().setViewed(opts.viewed ?? 'main');
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(
     [
       { path: '/review-queue', element: <><BranchReviewList /><Where /></> },
-      { path: '/review-queue/branch', element: <><BranchReviewView /><Where /></> },
+      { path: '/review-queue/branch', element: <>{opts.route ? <ReviewQueueBranch /> : <BranchReviewView />}<Where /></> },
+      { path: '/history', element: <Where /> },
     ],
     { initialEntries: [url] },
   );
@@ -296,5 +298,188 @@ describe('the branch review page (Story 29.7)', () => {
     } finally {
       useSession.setState(before, true);
     }
+  });
+
+  // ── Code review 29.7 ──────────────────────────────────────────────────
+  const approveFirst = async () => {
+    await screen.findByTestId(`branch-record-${P2}`);
+    fireEvent.click(screen.getByTestId('r0-0-conflict-branch'));
+    fireEvent.click(screen.getByTestId('branch-record-approve'));
+    fireEvent.click(within(await screen.findByTestId('record-reason')).getByTestId('record-reason-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('record-reason')).toBeNull());
+  };
+  const rejectWith = async (text: string) => {
+    fireEvent.click(await screen.findByTestId('branch-record-reject'));
+    const rej = await screen.findByTestId('record-reason');
+    fireEvent.change(within(rej).getByTestId('record-reason-text'), { target: { value: text } });
+    fireEvent.click(within(rej).getByTestId('record-reason-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('record-reason')).toBeNull());
+  };
+
+  it('keys work with the focus on a conflict choice; a decision moves the focus to the next record', async () => {
+    renderAt(url);
+    await screen.findByTestId(`branch-record-${P2}`);
+    const radio = screen.getByTestId('r0-0-conflict-branch');
+    fireEvent.click(radio);
+    act(() => void radio.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })));
+    fireEvent.click(within(await screen.findByTestId('record-reason')).getByTestId('record-reason-confirm'));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId(`branch-record-${P1}`)).getByRole('button', { name: /Emil Keller/ })));
+    expect(document.activeElement).toHaveAttribute('aria-controls');
+  });
+
+  it('a approve asks for the first conflict still open', async () => {
+    const two = plan();
+    two.entries[1] = { ...two.entries[1]!, conflicts: [two.entries[1]!.conflicts[0]!, { path: '/nickname', base: null, main: 'Anni', branch: 'Nanni' }] };
+    mock(api.planBranchMerge).mockResolvedValue(ok(two));
+    renderAt(url);
+    await screen.findByTestId(`branch-record-${P2}`);
+    fireEvent.click(screen.getByTestId('r0-0-conflict-main'));
+    fireEvent.click(screen.getByTestId('branch-record-approve'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('r0-1-conflict-main')));
+  });
+
+  it('an approved record’s choices are locked; Change decision keeps the earlier note', async () => {
+    renderAt(url);
+    await screen.findByTestId(`branch-record-${P2}`);
+    fireEvent.click(screen.getByTestId('r0-0-conflict-branch'));
+    fireEvent.click(screen.getByTestId('branch-record-approve'));
+    const dialog = await screen.findByTestId('record-reason');
+    fireEvent.change(within(dialog).getByTestId('record-reason-text'), { target: { value: 'The letters spell it so' } });
+    fireEvent.click(within(dialog).getByTestId('record-reason-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('record-reason')).toBeNull());
+    fireEvent.click(within(screen.getByTestId(`branch-record-${P2}`)).getByText('Anna Keller'));
+    await waitFor(() => expect(screen.getByTestId('r0-0-conflict-main')).toBeDisabled());
+    expect(screen.queryByText('Clear choice')).toBeNull();
+    fireEvent.click(screen.getByTestId('branch-record-clear'));
+    expect(screen.getByTestId('r0-0-conflict-main')).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId('branch-record-approve'));
+    expect(within(await screen.findByTestId('record-reason')).getByTestId('record-reason-text')).toHaveValue('The letters spell it so');
+  });
+
+  it('the plan does not reload by itself under the decisions (window focus)', async () => {
+    renderAt(url);
+    await approveFirst();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.planBranchMerge).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('1 of 3 decided');
+    act(() => focusManager.setFocused(undefined));
+  });
+
+  it('a rejected record’s note shows while its row is closed', async () => {
+    renderAt(url);
+    await approveFirst();
+    await rejectWith('Not in the letters');
+    expect(within(screen.getByTestId(`branch-record-${P1}`)).getByText('Your note: Not in the letters')).toBeInTheDocument();
+  });
+
+  it('the merge dialog names what approve-all approves; an implicit deletion is confirmed on its own', async () => {
+    const p = plan();
+    p.entries.push({ id: 'P-01AAAAAAAAAAAAAAAAAAAAAA04', type: 'person', name: 'Old Keller', change: 'deleted', main_changed: false, branch_changed: true, conflicts: [] });
+    p.counts.total = 4;
+    mock(api.planBranchMerge).mockResolvedValue(ok(p));
+    renderAt(url);
+    await approveFirst();
+    fireEvent.click(screen.getByTestId('branch-merge'));
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    const implicit = within(dialog).getByTestId('branch-merge-implicit');
+    expect(implicit.textContent).toMatch(/^Old Keller \(deleted\).*Emil Keller \(added\).*Keller, unsure \(added\)/);
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'ok' } });
+    expect(within(dialog).getByTestId('branch-merge-dialog-confirm')).toBeDisabled();
+    fireEvent.click(within(dialog).getByTestId('branch-merge-deletions-ok'));
+    expect(within(dialog).getByTestId('branch-merge-dialog-confirm')).not.toBeDisabled();
+  });
+
+  it('waiting proposals the list did not know of: the refusal brings up the page’s alert', async () => {
+    const refused = new ApiError({ problem: { type: 't', title: 'Not merged', status: 409, detail: 'proposals wait', instance: 'i', code: 'branch_has_pending_proposals' } as never, request_id: 'r' as never });
+    mock(api.mergeBranch).mockRejectedValue(refused);
+    renderAt(url);
+    await approveFirst();
+    fireEvent.click(screen.getByTestId('branch-merge'));
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'ok' } });
+    fireEvent.click(within(dialog).getByTestId('branch-merge-dialog-confirm'));
+    expect(await screen.findByTestId('branch-review-pending')).toHaveTextContent('Proposals on this branch still wait');
+    expect(screen.queryByTestId('branch-merge-dialog')).toBeNull();
+    expect(screen.getByTestId('branch-merge')).toBeDisabled();
+    await waitFor(() => expect(api.getBranches).toHaveBeenCalledTimes(2));
+  });
+
+  it('any other refusal shows the problem; long lists end with “and N more”', async () => {
+    const ids = Array.from({ length: 23 }, (_, k) => `P-01AAAAAAAAAAAAAAAAAAAAA${String(k).padStart(3, '0')}`);
+    const refused = new ApiError({ problem: { type: 't', title: 'Not merged', status: 400, detail: 'decide every record', instance: 'i', code: 'decisions_incomplete', ids } as never, request_id: 'r' as never });
+    mock(api.mergeBranch).mockRejectedValue(refused);
+    renderAt(url);
+    await approveFirst();
+    fireEvent.click(screen.getByTestId('branch-merge'));
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'ok' } });
+    fireEvent.click(within(dialog).getByTestId('branch-merge-dialog-confirm'));
+    const err = await within(dialog).findByTestId('branch-merge-error');
+    expect(err).toHaveTextContent('Not merged');
+    expect(err).toHaveTextContent('and 3 more');
+  });
+
+  it('after a merge the queue opens on main, not on the branch just closed; the success survives a failed refresh', async () => {
+    mock(api.mergeBranch).mockResolvedValue(ok({ status: 'merged', branch: NAME, merge_commit: 'd', merged_tag: 't', branch_deleted: true, approved: [P2, P1, P3], rejected: [], written: 3 }));
+    renderAt(`${url}&branch=${encodeURIComponent(NAME)}`, { viewed: NAME });
+    await approveFirst();
+    mock(api.getBranches).mockRejectedValue(new Error('offline'));
+    key('A', { shiftKey: true });
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'ok' } });
+    fireEvent.click(within(dialog).getByTestId('branch-merge-dialog-confirm'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/review-queue$/));
+    expect(screen.queryByTestId('navigation-guard-dialog')).toBeNull();
+  });
+
+  it('leaving with decisions asks first', async () => {
+    renderAt(url);
+    await approveFirst();
+    fireEvent.click(screen.getByRole('link', { name: /Review queue/ }));
+    expect(await screen.findByTestId('navigation-guard-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('navigation-guard-stay'));
+    expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('1 of 3 decided');
+  });
+
+  it('another branch in the same route starts with no decisions', async () => {
+    const { router } = renderAt(url, { route: true });
+    await approveFirst();
+    expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('1 of 3 decided');
+    await act(() => router.navigate(`/review-queue/branch?name=${encodeURIComponent('dev')}`));
+    await waitFor(() => expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('0 of 3 decided'));
+  });
+
+  it('a branch without review requested is flagged; an untitled one is not named by its branch name', async () => {
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true }, waiting({ title: null, kind: 'plain', review: null })] }));
+    renderAt(url);
+    expect(await screen.findByTestId('branch-review-not-requested')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Untitled branch');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toContain(NAME);
+  });
+
+  it('a branch that changed no records links to History, where it is closed', async () => {
+    mock(api.planBranchMerge).mockResolvedValue(ok({ ...plan(), entries: [], counts: { total: 0, with_conflicts: 0, added: 0, deleted: 0, modified: 0 } }));
+    renderAt(url);
+    expect(await screen.findByTestId('branch-review-empty')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in History' })).toHaveAttribute('href', `/history?branch_name=${encodeURIComponent(NAME)}`);
+  });
+
+  it('a failed reload of the plan hides the old one', async () => {
+    const moved = new ApiError({ problem: { type: 't', title: 'Not merged', status: 409, detail: 'changed', instance: 'i', code: 'branch_moved' } as never, request_id: 'r' as never });
+    mock(api.mergeBranch).mockRejectedValue(moved);
+    renderAt(url);
+    await approveFirst();
+    mock(api.planBranchMerge).mockRejectedValue(new ApiError({ problem: { type: 't', title: 'Not found', status: 404, detail: 'gone', instance: 'i' } as never, request_id: 'r' as never }));
+    fireEvent.click(screen.getByTestId('branch-merge'));
+    const dialog = await screen.findByTestId('branch-merge-dialog');
+    fireEvent.change(within(dialog).getByTestId('branch-merge-dialog-text'), { target: { value: 'ok' } });
+    fireEvent.click(within(dialog).getByTestId('branch-merge-dialog-confirm'));
+    expect(await screen.findByTestId('branch-review-stale')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId(`branch-record-${P2}`)).toBeNull());
+    expect(screen.queryByTestId('branch-merge')).toBeNull();
   });
 });

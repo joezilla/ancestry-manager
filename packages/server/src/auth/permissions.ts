@@ -173,6 +173,8 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/branches/update': 'write',
   'POST /api/branches/undo-merge': 'approve',
   'GET /api/branches/merges': 'read',
+  // Review 29.7 — the merge plan alone (a dry run) for every reader: the review page is read only without approve.
+  'GET /api/branches/merge-plan': 'read',
   // Story 29.3 — per-record diff (main-only: refs are explicit).
   'GET /api/branches/changes': 'read',
   'GET /api/diff': 'read',

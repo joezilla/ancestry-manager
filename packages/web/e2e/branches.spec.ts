@@ -174,7 +174,7 @@ test('Story 29.7: a branch waiting for review is decided record by record in the
   const first = page.locator('[data-record]').first();
   await expect(first).toContainText(`Keller, Anna (letters) ${p}`);
   await first.getByText('Take the branch’s').click();
-  await page.getByTestId('branch-review-progress').click();
+  // review 29.7 — the focus stays on the choice and the keys still work there
   await page.keyboard.press('a');
   await page.getByTestId('record-reason-confirm').click();
   await expect(page.getByTestId('record-reason')).toHaveCount(0);
@@ -189,6 +189,8 @@ test('Story 29.7: a branch waiting for review is decided record by record in the
   await page.keyboard.press('Shift+A');
   const dialog = page.getByTestId('branch-merge-dialog');
   await expect(dialog.getByTestId('branch-merge-counts')).toContainText('2 records approved (1 not decided yet, approved now), 1 rejected.');
+  // review 29.7 — what approve-all approves is named
+  await expect(dialog.getByTestId('branch-merge-implicit')).toHaveCount(1);
   const wd = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(wd.doc, 'the merge dialog is wider than the window').toBeLessThanOrEqual(wd.win);
   await dialog.getByTestId('branch-merge-dialog-text').fill('The letters name them');

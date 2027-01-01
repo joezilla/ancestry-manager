@@ -90,7 +90,7 @@ export function BranchReviewList() {
                 <span aria-hidden>·</span>
                 <ChangeCounts name={b.name} />
                 {(b.pending_proposals ?? 0) > 0 && (
-                  <Box component="span" sx={{ color: 'var(--secondary-60)' }}>
+                  <Box component="span" sx={{ color: 'var(--secondary-40)' }}>
                     · {b.pending_proposals} proposal{b.pending_proposals === 1 ? '' : 's'} still waiting on it
                   </Box>
                 )}

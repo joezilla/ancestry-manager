@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, useMediaQuery } from '@mui/material';
+import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, useMediaQuery, useTheme } from '@mui/material';
 
 /**
  * Story 29.7 — the review queue's reasoning dialog for branch items: the
@@ -51,8 +51,9 @@ export function ReasoningDialog({
   onClose,
   onConfirm,
 }: ReasoningDialogProps) {
-  // Same value as theme.breakpoints.down('sm'); a plain query so it also works without a ThemeProvider.
-  const phone = useMediaQuery('(max-width: 599.98px)');
+  // ui-rules §4.2 — the theme's breakpoint (MUI's default theme without a provider has the same one).
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const [text, setText] = useState(initial);
   useEffect(() => {
     if (open) setText(initial);

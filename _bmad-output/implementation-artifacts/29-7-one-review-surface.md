@@ -1,6 +1,6 @@
 # Story 29.7: One review surface — branches in the review queue, decided record by record
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, sixth build story after 29.4 (80c1def), 29.3 (497e7d5), 29.2 (d0c3dff + 8157e08), 29.5 (1837c30 + 5d1d301) and 29.6 (724d06c + review 2ba6b91). Contract: docs/design/git-refs-spec.md §11 (review surface), §9 + "As built (29.6)" and "(29.6 code review)" (merge API: decisions[], tip, main, resolutions), §8 as built (pointer segments, EntityDiff), §4 as built 29.5 (review requests, pending proposals), §13 row 29.7; UX spec §11.10 ("Review queue" bullet: BranchReviewItem, MergeConflictField); ADR-P6 (architecture.md). Surveyed on dev at 2ba6b91. Next in the build order: 29.10. -->
 
@@ -53,6 +53,44 @@ so that I review everything in one place with the same keys and reasoning dialog
 - [x] **T7 Playwright** (AC14): `e2e/branches.spec.ts` scenario at all widths; screenshots at 390 and 1280 checked by hand (temporary, deleted).
 - [x] **T8 Docs** (AC15).
 - [x] **T9 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint` (0 errors), `npx vitest --run --maxWorkers=4`, Playwright (own server on 3997).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; unattended, owner pre-approved every patch). 33 patches, 0 deferred, 2 dismissed (the `useCanOnMain` deviation (a) and deviations (b)–(e): documented and consistent with the spec).
+
+- [x] [Review][Patch] Viewers could not open a branch review: the plan came from the `approve`-only merge dry run. Added `GET /api/branches/merge-plan?name=` (`read`), used by the web (decision: a new read-only route rather than relaxing the write route; AC2/AC12 deviation noted) [packages/server/src/routes/branch-merge.ts:237]
+- [x] [Review][Patch] Plan refetched silently (focus, reconnect, staleness) under the reviewer's decisions; now `staleTime: Infinity`, no focus/reconnect refetch, and a plan with another tip/main clears the decisions [packages/web/src/features/review-queue/BranchReviewView.tsx:71]
+- [x] [Review][Patch] Approve all approved records nobody opened, shown only as a count; the merge dialog now lists them by name (deletions first) and implicit deletions need their own tick (decision: conservative, nothing merges unseen) [packages/web/src/features/review-queue/BranchReviewView.tsx:560]
+- [x] [Review][Patch] Keys went dead with the focus on a conflict radio; radio/checkbox are no longer typing targets for letters (space stays theirs) [packages/web/src/ui/useListKeyboard.ts:64]
+- [x] [Review][Patch] Decisions carried over when `name` changed in the same route; the route keys the view by branch [packages/web/src/routes/review-queue-branch.tsx:11]
+- [x] [Review][Patch] Conflict edit text seeded once and stale after a new plan; field keyed by path + tip + main [packages/web/src/features/review-queue/BranchReviewView.tsx:478]
+- [x] [Review][Patch] An approved record's conflict choices stayed editable; locked for any decision until Change decision [packages/web/src/features/review-queue/BranchReviewView.tsx:485]
+- [x] [Review][Patch] Change decision threw away the earlier note; it seeds the dialog again [packages/web/src/features/review-queue/BranchReviewView.tsx:160]
+- [x] [Review][Patch] Focus fell to the body after a decision; it moves to the newly current record's row button [packages/web/src/features/review-queue/BranchReviewView.tsx:155]
+- [x] [Review][Patch] Row toggle had `aria-expanded` without `aria-controls`; panel has an id and region role [packages/web/src/features/review-queue/BranchReviewView.tsx:425]
+- [x] [Review][Patch] `409 branch_has_pending_proposals` was a bare error; it closes the dialog, shows the page's pending alert and re-reads the branch list (AC7/AC8) [packages/web/src/features/review-queue/BranchReviewView.tsx:258]
+- [x] [Review][Patch] The page offered one-key merging of a branch without a review request; a warning now says its work may not be finished (decision: warn, keep the merge available as History does) [packages/web/src/features/review-queue/BranchReviewView.tsx:345]
+- [x] [Review][Patch] A failed cache refresh after a successful merge reported the merge as failed; the merge result is final before any refresh, refreshes are not awaited [packages/web/src/features/review-queue/BranchReviewView.tsx:276]
+- [x] [Review][Patch] Merge toast came back on reload and Back/Forward; the history entry's state is cleared once shown [packages/web/src/features/review-queue/ReviewQueueView.tsx:119]
+- [x] [Review][Patch] Blocking list and error lines cut at 20 without "and N more" [packages/web/src/features/review-queue/BranchReviewView.tsx:41]
+- [x] [Review][Patch] Approve focused the first radio of the record, not the first open conflict [packages/web/src/features/review-queue/BranchReviewView.tsx:143]
+- [x] [Review][Patch] Emptying a translation file deleted it silently; the field says it is removed (required-field check left to the server's named `merge_invalid`) [packages/web/src/features/review-queue/MergeConflictField.tsx:143]
+- [x] [Review][Patch] MCP `list_branches` ignored a non-boolean `review_requested`; refused with 400 as over HTTP (AC12) [packages/server/src/mcp-tools/register.ts:787]
+- [x] [Review][Patch] `review_requested=false` listed main; a filtered answer leaves main out [packages/server/src/routes/branches.ts:111]
+- [x] [Review][Patch] A decision main took away since the dry run answered `400 invalid_decision` (not stale, reviewer stuck); the merge answers `409 main_moved` [packages/core/src/git/merge.ts:676]
+- [x] [Review][Patch] After a merge the queue opened on the branch just closed; navigates with `keepBranch: false` [packages/web/src/features/review-queue/BranchReviewView.tsx:223]
+- [x] [Review][Patch] Decisions were lost silently on navigation or reload; the app's navigation guard asks first (decision: guard, not a stored draft) [packages/web/src/features/review-queue/BranchReviewView.tsx:124]
+- [x] [Review][Patch] A requested branch with no record changes could never leave the queue; the empty state links to History to close it [packages/web/src/features/review-queue/BranchReviewView.tsx:370]
+- [x] [Review][Patch] The bell's branch count never refreshed; the shell's branches query polls every 5 minutes like the proposals [packages/web/src/shell/RootlineShell.tsx:107]
+- [x] [Review][Patch] A failed plan reload kept the old plan mergeable; the plan is hidden while the query is in error [packages/web/src/features/review-queue/BranchReviewView.tsx:84]
+- [x] [Review][Patch] *Edit* offered for record-id values and blank text kept as a value; ids take main/branch only, blanks remove [packages/web/src/features/review-queue/branch-review.ts:92]
+- [x] [Review][Patch] Conflict values showed bare ids (no names) and an entity conflict's base read "Kept, with its changes"; DiffNames provider and "Present" [packages/web/src/features/review-queue/MergeConflictField.tsx:31]
+- [x] [Review][Patch] Page keys fired while a shell menu or popover had the focus; inert in menus, listboxes, popovers and (this page) any dialog [packages/web/src/ui/useListKeyboard.ts:64]
+- [x] [Review][Patch] An untitled branch showed its branch name as text (title, dialog, toast); "Untitled branch" (ui-rules §3.7) [packages/web/src/branch/branch-words.ts:36]
+- [x] [Review][Patch] Other refusals were plain text, not `ProblemDetailsDisplay` (AC7) [packages/web/src/features/review-queue/BranchReviewView.tsx:535]
+- [x] [Review][Patch] A rejected record's note showed only while focused (AC3) [packages/web/src/features/review-queue/BranchReviewView.tsx:437]
+- [x] [Review][Patch] Raw breakpoint string in `useMediaQuery` (ui-rules §4.2); `theme.breakpoints.down('sm')` [packages/web/src/features/review-queue/ReasoningDialog.tsx:55]
+- [x] [Review][Patch] Warning text in `--secondary-60` failed contrast on `--surface`; `--secondary-40` [packages/web/src/features/review-queue/BranchReviewList.tsx:93]
 
 ## Dev Notes
 
@@ -129,7 +167,10 @@ Claude Opus 5.5 (claude-opus-5-5), unattended Epic 29 build.
 - Server: `GET /api/branches?review_requested=true|false` (400 otherwise) and `list_branches { review_requested }` filter the branch list (no new route or tool; 71 tools, pins and `local-mode-routes.txt` unchanged); tool description and MCP instructions say branch reviews appear in the queue beside proposals. 3 server tests: an agent token with approve opens a branch, writes, asks for review, lists it, dry-runs and merges with an edited `{ value }` resolution, an approval with reasoning and a rejection; a write after the request withdraws it; the instructions pin.
 - Web: `BranchReviewList` (queue section, hidden for a batch filter), `BranchReviewView` (route `/review-queue/branch?name=&record=`), `MergeConflictField`, `ReasoningDialog`, pure `branch-review.ts` (order, summary by type, editable check, request builder); `branch/branch-words.ts` now holds History's branch words (`branchTitle`, `isYours`, `whoseLine`) plus `reviewItemTitle`; the bell counts waiting branches; History's merge dialog links conflicts to the review item; a merge toast on the queue. Tests: 6 logic, 11 page/list (keys, URL push/replace and Back, conflict choice, request shape, stale plan, 422 problems, pending proposals, read only), 3 conflict field, 2 queue view, 1 bell, 1 History link; Playwright: decide-and-merge flow with keys and a conflict at all four widths (no sideways scroll on queue, page and dialog) and Back from the review item. Screenshots at 390 and 1280 checked by hand, then deleted.
 - Decisions / deviations for the owner: D1–D8 as written. Additionally (a) the capability check is `useCanOnMain('approve')` (not `useCan`, AC5's wording): merging is a main-only action like History's, so a snapshot viewed in the tab doesn't hide it; (b) a decided record ignores a/r until *Change decision* (prevents a fast second key from overwriting a decision); (c) *Approve all…* and *Merge into main…* open the same dialog (approve all = the undecided conflict-free records, via `all: "approve"`); (d) the proposals' Approve/Reject dialogs were not refactored onto `ReasoningDialog` (D3); (e) "Review requested by you" when the requester is the person using the app.
+- Code review 2027-01-01, deviations introduced: (f) a new read-only route `GET /api/branches/merge-plan?name=` (`read`) serves the plan to viewers (AC2 said a dry run through `POST /api/branches/merge`, AC12 said no new route): the write route keeps `approve`, `local-mode-routes.txt` gains the route, tool count unchanged (71); History's merge dialog reads the plan there too; (g) `list_branches` / `GET /api/branches?review_requested=` leave main out for `false` as well as `true`; (h) approve-all's implicit deletions need their own tick in the merge dialog; (i) a branch without a review request can still be merged from the page, with a warning; (j) `useListKeyboard` treats radio/checkbox as non-typing for letters and is inert in menus, listboxes and popovers (`ignoreInDialogs` option for pages whose list lives outside dialogs); (k) leaving the page with decisions uses the app's navigation guard (Stay / Discard & Leave; browser prompt on reload); (l) the merge answers `409 main_moved` when a decided record left the plan because main made the same change.
 - Verification (final run): `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 455 files passed / 2 skipped, 4153 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997) 181 passed / 3 skipped.
+
+- Verification after the code review: `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 455 files passed / 2 skipped, 4176 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997) 181 passed / 3 skipped.
 
 ### File List
 
@@ -164,8 +205,10 @@ Claude Opus 5.5 (claude-opus-5-5), unattended Epic 29 build.
 - `packages/web/src/shell/RootlineShell.tsx`
 - `packages/web/src/shell/RootlineShell.test.tsx`
 - `packages/web/e2e/branches.spec.ts`
+- Code review: `packages/core/src/git/merge.ts`, `packages/server/src/routes/branch-merge.ts`, `packages/server/src/auth/permissions.ts`, `packages/server/src/auth/local-mode-routes.txt`, `packages/web/src/ui/useListKeyboard.ts`, `packages/web/src/ui/useListKeyboard.test.tsx`, `packages/web/src/ui/index.ts` (and the files above: branches.ts, register.ts, branch-merge.test.ts, api/branches.ts, branch-words.ts, BranchReviewView.tsx, BranchReview.test.tsx, BranchReviewList.tsx, MergeConflictField.tsx, MergeConflictField.test.tsx, ReasoningDialog.tsx, branch-review.ts, branch-review.test.ts, ReviewQueueView.tsx, ReviewQueueView.test.tsx, routes/review-queue-branch.tsx, RootlineShell.tsx, e2e/branches.spec.ts, git-refs-spec.md, keyboard-conventions.md)
 
 ## Change Log
 
 - 2027-01-01: Story created (ready-for-dev).
 - 2027-01-01: Implemented (branch items in the queue, branch review page with per-record decisions and inline conflicts, approve all, merge via 29.6's API; bell count; History link; `list_branches { review_requested }`; docs). Final run: build 0, typecheck exit 0, lint 0 errors (4 pre-existing warnings), vitest 455 files / 4153 tests passed (34 skipped), Playwright 181 passed / 3 skipped (port 3997). Status: review.
+- 2027-01-01: Code review: 33 patches applied, 0 deferred, 2 dismissed. Status → done.

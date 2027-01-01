@@ -7,6 +7,7 @@ import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { MCP_SERVER_INSTRUCTIONS } from '../mcp-text-format.js';
+import { allowed, capabilityFor } from '../auth/permissions.js';
 
 /** Story 29.6 — merge per record over HTTP and MCP (invented names only). */
 type Body = Record<string, unknown>;
@@ -261,10 +262,21 @@ describe('merge a branch per record (Story 29.6)', () => {
     const waiting = await http('GET', '/api/branches?review_requested=true');
     expect((waiting.body.branches as Body[]).map((b) => b.name)).toEqual([name]);
     expect((waiting.body.branches as Body[])[0]).toMatchObject({ title: 'Keller letters', review: { requested: true, summary: 'Three Keller records from the letters' } });
-    expect(((await http('GET', '/api/branches?review_requested=false')).body.branches as Body[]).map((b) => b.name)).toEqual(['main']);
+    // review 29.7 — main is never a review item: left out of a filtered answer
+    expect((await http('GET', '/api/branches?review_requested=false')).body).toEqual({ branches: [] });
     expect((await http('GET', '/api/branches?review_requested=yes')).status).toBe(400);
     const listed = await callAs(agent, 'list_branches', { review_requested: true });
     expect(((listed.body.branches as Body[]) ?? []).map((b) => b.name)).toEqual([name]);
+    // review 29.7 — a value that is not true or false is refused over MCP too, not ignored
+    const wrongType = await callAs(agent, 'list_branches', { review_requested: 'true' });
+    expect(wrongType.ok).toBe(false);
+    expect(JSON.stringify(wrongType.body)).toContain('review_requested must be true or false');
+    // review 29.7 — the plan alone, for every reader (GET, read)
+    const readPlan = await http('GET', `/api/branches/merge-plan?name=${encodeURIComponent(name)}`);
+    expect(readPlan.status, JSON.stringify(readPlan.body)).toBe(200);
+    expect(readPlan.body).toMatchObject({ status: 'preview', counts: { total: 3, with_conflicts: 1 } });
+    expect((await http('GET', '/api/branches/merge-plan?name=main')).status).toBe(400);
+    expect((await http('GET', `/api/branches/merge-plan?name=${encodeURIComponent(name)}&all=approve`)).status).toBe(400);
 
     // the agent decides per record: approve with an edited value, approve, reject
     const plan = await callAs(agent, 'merge_branch', { name, dry_run: true, _provenance: PROV });
@@ -287,6 +299,25 @@ describe('merge a branch per record (Story 29.6)', () => {
     expect(await peopleOnMain()).toEqual(['Anna Keller', 'Emil Keller']);
     // merged and gone: nothing waits any more
     expect((await http('GET', '/api/branches?review_requested=true')).body).toEqual({ branches: [] });
+  });
+
+  it('review 29.7: a decision main took away since the dry run answers main_moved, not invalid_decision', async () => {
+    expect((await http('POST', '/api/branches', { name: 'dev' })).status).toBe(201);
+    const id = await createPerson('Ida Lund', on('dev'));
+    const plan = await http('POST', '/api/branches/merge', { name: 'dev', dry_run: true });
+    expect(plan.status).toBe(200);
+    // main gets the same record by another merge (keep the branch): the reviewed plan's record is gone from the plan
+    const first = await http('POST', '/api/branches/merge', { name: 'dev', all: 'approve', reasoning: 'first', keep_branch: true, tip: plan.body.tip, main: plan.body.main });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const again = await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'second', tip: plan.body.tip, main: plan.body.main, decisions: [{ id, decision: 'approve' }] });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(again.body).toMatchObject({ code: 'main_moved', ids: [id] });
+  });
+
+  it('review 29.7: viewers read the merge plan but may not merge', () => {
+    const viewer: Principal = { kind: 'user', userId: 'U-1', username: 'v', role: 'viewer', commitEmail: 'v@x.test', displayName: 'V' };
+    expect(allowed(viewer, capabilityFor('GET', '/api/branches/merge-plan')!)).toBe(true);
+    expect(allowed(viewer, capabilityFor('POST', '/api/branches/merge')!)).toBe(false);
   });
 
   it('a branch written to after its review request is no longer waiting', async () => {

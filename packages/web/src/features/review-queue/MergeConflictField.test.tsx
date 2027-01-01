@@ -6,11 +6,11 @@ import type { MergeConflict, MergeResolution } from '../../api/branches';
 import { MergeConflictField } from './MergeConflictField';
 
 /** Story 29.7 — one conflict: keep main's, take the branch's, or edit (invented names). */
-function Harness({ conflict, spy }: { conflict: MergeConflict; spy: (r: MergeResolution | undefined) => void }) {
+function Harness({ conflict, spy, names }: { conflict: MergeConflict; spy: (r: MergeResolution | undefined) => void; names?: Record<string, string> }) {
   const [v, setV] = useState<MergeResolution | undefined>(undefined);
   return (
     <MemoryRouter>
-      <MergeConflictField conflict={conflict} idBase="x" value={v} onChange={(r) => (setV(r), spy(r))} />
+      <MergeConflictField conflict={conflict} idBase="x" value={v} {...(names ? { names } : {})} onChange={(r) => (setV(r), spy(r))} />
     </MemoryRouter>
   );
 }
@@ -49,5 +49,26 @@ describe('MergeConflictField', () => {
     fireEvent.click(screen.getByTestId('x-conflict-edit'));
     fireEvent.change(screen.getByTestId('x-conflict-text'), { target: { value: 'one two three' } });
     expect(spy).toHaveBeenLastCalledWith({ value: 'one two three' });
+  });
+
+  it('review 29.7: record ids show as names and are not typed', () => {
+    const a = 'P-01AAAAAAAAAAAAAAAAAAAAAA01';
+    const b = 'P-01AAAAAAAAAAAAAAAAAAAAAA02';
+    render(<Harness spy={vi.fn()} names={{ [a]: 'Ida Lund', [b]: 'Ole Lund' }} conflict={{ path: '/father', base: null, main: a, branch: b }} />);
+    const field = screen.getByTestId('conflict-/father');
+    expect(field).toHaveTextContent('Ida Lund');
+    expect(field).toHaveTextContent('Ole Lund');
+    expect(screen.queryByTestId('x-conflict-edit')).toBeNull();
+  });
+
+  it('review 29.7: the base of a whole-record conflict reads Present', () => {
+    render(<Harness spy={vi.fn()} conflict={{ path: 'entity', base: 'present', main: null, branch: 'present' }} />);
+    expect(screen.getByText('Present')).toBeInTheDocument();
+  });
+
+  it('review 29.7: an emptied translation says it is removed', () => {
+    render(<Harness spy={vi.fn()} conflict={{ path: 'file:translations/AT-01/de.md', base: 'a', main: 'b', branch: 'c' }} />);
+    fireEvent.click(screen.getByTestId('x-conflict-edit'));
+    expect(screen.getByText('Leave it empty to remove the translation.')).toBeInTheDocument();
   });
 });

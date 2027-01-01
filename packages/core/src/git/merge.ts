@@ -680,7 +680,19 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
       const head = (await git(mainRoot, ['rev-parse', 'HEAD'])).trim();
       if (headRef !== `refs/heads/${MAIN_BRANCH}` || head !== refs.main) throw new MergeError('main moved while the merge was prepared; try again', 409, 'main_moved', { main: refs.main });
       await opts.preflight?.();
-      const d = await decide(refs);
+      let d: Awaited<ReturnType<typeof decide>>;
+      try {
+        d = await decide(refs);
+      } catch (err) {
+        // Review 29.7 — a decision or resolution the reviewed plan had but main's newer commits took away
+        // (main got the same change, so the record left the plan) is a moved main, not a bad request:
+        // the reviewer looks again instead of retrying the same refusal.
+        const em = opts.expectedMain?.toLowerCase();
+        if (err instanceof MergeError && (err.code === 'invalid_decision' || err.code === 'invalid_resolution') && em && em !== refs.main && !refs.main.startsWith(em)) {
+          throw new MergeError('main changed records of this merge since it was reviewed; look at it again', 409, 'main_moved', { main: refs.main, ...(err.details ?? {}) });
+        }
+        throw err;
+      }
       if (opts.expectedMain) {
         // Review 29.6 — main moved since the dry run: refused when its new commits touch a record of the plan
         // (the reviewer saw another merge); commits elsewhere on main don't change what is merged.

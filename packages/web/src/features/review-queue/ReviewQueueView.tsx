@@ -46,6 +46,7 @@ import { useStagedWritesStream } from './use-staged-writes-stream';
 import { useCan } from '../../auth/use-can';
 import { useUrlParams } from '../../ui/useUrlState';
 import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -112,11 +113,16 @@ export function ReviewQueueView() {
 
   // Story 29.7 — the branch review page lands here after a merge with what it did.
   const location = useLocation();
+  const replaceState = useNavigate();
   const mergedNote = (location.state as { merged?: string } | null)?.merged ?? null;
   const [mergedToast, setMergedToast] = useState<string | null>(mergedNote);
   useEffect(() => {
-    if (mergedNote) setMergedToast(mergedNote);
-  }, [mergedNote]);
+    if (!mergedNote) return;
+    setMergedToast(mergedNote);
+    // Review 29.7 — shown once: a reload or Back/Forward to this entry must not announce the merge again.
+    // The same URL as now (its `branch` param included), so the viewed branch is not added again.
+    void replaceState(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null, keepBranch: false });
+  }, [mergedNote, location.pathname, location.search, location.hash, replaceState]);
 
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);

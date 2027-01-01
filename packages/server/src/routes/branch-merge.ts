@@ -10,6 +10,9 @@
  *                            branch (write: your own branch, else approve)
  *   POST /api/branches/undo-merge {commit, id?, reasoning}
  *                            put back a merge (or one record of it) as a new commit on main (approve)
+ *   GET  /api/branches/merge-plan?name=
+ *                            the merge plan (a dry run) for everyone who may read (review 29.7:
+ *                            the review page is read only without approve)
  *   GET  /api/branches/merges?limit=
  *                            the merges on main, newest first, with what was undone since (read)
  *
@@ -222,6 +225,16 @@ export function registerBranchMergeRoutes(app: FastifyInstance, ctx: ServerConte
   post('/api/branches/merge', executeMergeBranch, (r) => (r.status === 'merged' ? 'branch_merged' : null));
   post('/api/branches/update', executeUpdateBranch, (r) => (r.status === 'updated' ? 'branch_updated_from_main' : null));
   post('/api/branches/undo-merge', executeUndoMerge, () => 'merge_undone');
+
+  // Review 29.7 — the plan alone (what a dry run answers) needs only read: a viewer sees the review page read only.
+  app.get('/api/branches/merge-plan', async (request, reply) => {
+    const q = request.query as Record<string, unknown>;
+    const bad = unexpected(q, ['name'], request.requestId, 'merge-plan');
+    if (bad) return sendProblem(reply, bad);
+    const res = await executeMergeBranch(ctx, request.requestId, { name: q.name, dry_run: true }, { kind: 'human' });
+    if (isProblemDetails(res)) return sendProblem(reply, res);
+    return res;
+  });
 
   app.get('/api/branches/merges', async (request, reply) => {
     const res = await executeListMerges(ctx, request.requestId, { ...(request.query as Record<string, unknown>) });

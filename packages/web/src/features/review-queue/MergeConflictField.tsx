@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Box, FormControlLabel, Radio, RadioGroup, TextField, Typography } from '@mui/material';
 import type { MergeConflict, MergeResolution } from '../../api/branches';
-import { ValueCell } from './EntityDiff';
+import { DiffNames, ValueCell } from './EntityDiff';
 import { canEditConflict, conflictLabel, editedResolution, editSeed } from './branch-review';
 
 /**
@@ -26,12 +26,14 @@ const choiceOf = (v: MergeResolution | undefined): Choice => (v === undefined ? 
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : JSON.stringify(v));
 
-function Shown({ value, path }: { value: unknown; path: string }) {
+function Shown({ value, path, base = false }: { value: unknown; path: string; base?: boolean }) {
   // Notes and translations are text blocks; the whole record is "present" or "deleted".
   if (path === 'entity') {
+    // Review 29.7 — before both changes the record was simply there; "with its changes" describes a side.
+    const present = base ? 'Present' : 'Kept, with its changes';
     return (
       <Typography component="span" variant="body2">
-        {value === null || value === undefined ? 'Deleted' : 'Kept, with its changes'}
+        {value === null || value === undefined ? 'Deleted' : present}
       </Typography>
     );
   }
@@ -53,11 +55,15 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
   const label = conflictLabel(conflict.path, names);
   const multiline = conflict.path === 'body' || conflict.path.startsWith('file:');
   const groupId = `${idBase}-conflict`;
+  const isFile = conflict.path.startsWith('file:');
   return (
+    // Review 29.7 — record ids in the values show as names (the plan's names), as in the diff.
+    <DiffNames.Provider value={names}>
     <Box
       role="group"
       aria-labelledby={`${groupId}-label`}
       data-testid={`conflict-${conflict.path}`}
+      data-conflict-open={value === undefined ? 'true' : undefined}
       sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', p: 1.5, minWidth: 0 }}
     >
       <Typography id={`${groupId}-label`} sx={{ fontWeight: 600, fontSize: 'var(--text-body)', overflowWrap: 'anywhere' }}>
@@ -65,7 +71,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
       </Typography>
       <Box sx={{ fontSize: 'var(--text-label)', color: 'var(--fg-3)', mb: 0.5, display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <span>Before both changes:</span>
-        <Shown value={conflict.base} path={conflict.path} />
+        <Shown value={conflict.base} path={conflict.path} base />
       </Box>
       <RadioGroup
         id={groupId}
@@ -133,7 +139,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
           multiline={multiline}
           minRows={multiline ? 3 : undefined}
           disabled={disabled}
-          helperText={multiline ? undefined : 'Leave it empty to remove the field.'}
+          helperText={isFile ? (conflictLabel(conflict.path).startsWith('Translation') ? 'Leave it empty to remove the translation.' : 'Leave it empty to remove the file.') : multiline ? undefined : 'Leave it empty to remove the field.'}
           sx={{ mt: 1 }}
           slotProps={{ htmlInput: { 'data-testid': `${groupId}-text` } }}
         />
@@ -151,5 +157,6 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
         </Box>
       )}
     </Box>
+    </DiffNames.Provider>
   );
 }

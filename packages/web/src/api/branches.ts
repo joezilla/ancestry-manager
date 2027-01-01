@@ -104,7 +104,8 @@ export interface UpdateResult {
 
 export const mergesKey = ['branch-merges'] as const;
 
-export const planBranchMerge = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/merge', { name, dry_run: true });
+/** The merge plan (a dry run); review 29.7: a read-only GET, so the review page also opens for viewers. */
+export const planBranchMerge = (name: string, opts?: Opts) => apiGet<MergePlan>(`/api/branches/merge-plan?name=${encodeURIComponent(name)}`, opts);
 /** Story 29.7 — how one conflict is settled: main's value, the branch's, or an edited value (`{ value: null }` removes the field). */
 export type MergeResolution = 'main' | 'branch' | { value: unknown };
 export interface MergeDecisionInput {

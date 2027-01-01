@@ -315,6 +315,27 @@ describe('ReviewQueueView: branches waiting for review (Story 29.7)', () => {
     expect(await screen.findByTestId('branch-review-list')).toHaveTextContent('Claude’s branch: Keller letters');
   });
 
+  it('review 29.7: the merge toast shows once, then leaves the history entry', async () => {
+    const states: unknown[] = [];
+    function StateProbe() {
+      states.push(useLocation().state);
+      return null;
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/review-queue', state: { merged: 'Merged “Keller letters” into main: 2 approved, 0 rejected.' } }]}>
+        <QueryClientProvider client={qc}>
+          <Routes>
+            <Route path="/review-queue" element={<><ReviewQueueView /><StateProbe /></>} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('merged-toast')).toHaveTextContent('2 approved, 0 rejected');
+    await waitFor(() => expect(states[states.length - 1]).toBeNull());
+    expect(screen.getByTestId('merged-toast')).toBeInTheDocument();
+  });
+
   it('hides them while the queue shows one batch', async () => {
     renderViewAt('/review-queue?batch_id=01HXBATCH000000000000000000');
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
