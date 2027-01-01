@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitError } from '@ancestry-manager/core';
-import { UsageError, assertSafeImportTarget, fail, parseFlags } from './cli.js';
+import { UsageError, assertSafeImportTarget, fail, parseFlags, registerCliRedactionRoots } from './cli.js';
+import { BackupError, clearRedactionRoots, redactText } from '@ancestry-manager/core';
 
 /** Story 26.8 — CLI argument handling and the restore-target guard. */
 describe('backup CLI', () => {
@@ -74,3 +75,44 @@ describe('fail() redaction', () => {
     expect(out).toContain('[test] failed: git push failed (exit 128): fatal: could not read Username');
   });
 });
+
+/** Review 35.6 — the data repo a command names is redacted; parse errors and BackupErrors never quote the file. */
+describe('fail() redaction: review 35.6', () => {
+  afterEach(() => clearRedactionRoots());
+
+  it('registers --repo / --data-repo / --to and ANCESTRY_DATA_REPO_ROOT as roots', () => {
+    registerCliRedactionRoots(['node', 'x', '--repo', '/srv/reppot-family', '--to=/srv/reppot-copy'], { ANCESTRY_DATA_REPO_ROOT: '/srv/reppot-env' });
+    for (const r of ['/srv/reppot-family', '/srv/reppot-copy', '/srv/reppot-env']) expect(redactText(`open ${r}/people/x.md`)).toBe('open <data-repo>/people/…');
+  });
+
+  it('a YAML error, a BackupError and a path in the named repo print without family data', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    const before = process.exitCode;
+    const argv = process.argv;
+    process.argv = ['node', 'cli', '--repo', '/srv/reppot-family'];
+    try {
+      const { parseFrontmatter } = await import('@ancestry-manager/core');
+      let yamlErr: unknown;
+      try {
+        parseFrontmatter('---\nname: x\n  bad: [Annelie Reppot\n---\n');
+      } catch (e) {
+        yamlErr = e;
+      }
+      fail(yamlErr, 'usage', 'test');
+      fail(new BackupError('verification_failed', "/srv/reppot-family/people/Annelie Reppot.md can't be parsed"), 'usage', 'test');
+      fail(new Error('read /srv/reppot-family/attachments/Annelie Reppot.pdf'), 'usage', 'test');
+    } finally {
+      process.argv = argv;
+      spy.mockRestore();
+      process.exitCode = before;
+    }
+    const out = lines.join('');
+    expect(out).not.toContain('Reppot');
+    expect(out).toContain('<data-repo>/');
+  });
+});
+

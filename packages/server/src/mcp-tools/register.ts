@@ -43,6 +43,7 @@ import {
   validationProblem,
   type ProblemDetails,
   safeServerProblem,
+  serverErrorLogLevel,
 } from '../problem-details.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { executeGetEntity } from '../routes/get-entity.js';
@@ -659,9 +660,14 @@ export function registerAllTools(
       lease = await acquireBranch(ctx.branches, wanted);
     } catch (err) {
       if (err instanceof BranchError) {
-        return formatToolError({ ...problem({ type: branchErrorType(err), title: 'Branch not available', status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as never);
+        const pd = { ...problem({ type: branchErrorType(err), title: 'Branch not available', status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
+        logServerError(ctx, name, requestId, pd);
+        return formatToolError(pd);
       }
-      throw err;
+      // Review 35.6 — anything else (a git failure opening the worktree) is an internal fault:
+      // logged (redacted) under the request id, a generic answer — never the raw message through the SDK.
+      ctx.logger.error({ err, tool: name, request_id: requestId }, 'unhandled MCP tool error');
+      return formatToolError(internalProblem(requestId, 'internal error'));
     }
     const branchCtx = lease?.ctx;
     // Story 35.3 — the one branch-write policy (auth/branch-write-policy.ts) for every tool that
@@ -675,7 +681,9 @@ export function registerAllTools(
         decision = await decideRefWrite({ principal, ref: branchCtx, entry: policy, capability: cap, mainRoot: ctx.main?.root ?? ctx.dataRepoRoot, requestId });
       } catch (err) {
         lease?.release();
-        throw err;
+        // Review 35.6 — as above: logged, generic answer.
+        ctx.logger.error({ err, tool: name, request_id: requestId }, 'unhandled MCP tool error');
+        return formatToolError(internalProblem(requestId, 'internal error'));
       }
       if (decision.outcome === 'refuse') {
         lease?.release();
@@ -695,9 +703,7 @@ export function registerAllTools(
       const result = await (branchCtx ? runInBranch(branchCtx, run) : run());
       toolOk = !isProblemDetails(result);
       // Story 35.6 — a 5xx answer's original detail goes to the log (redacted); the agent gets the safe body.
-      if (isProblemDetails(result) && result.status >= 500) {
-        ctx.logger.error({ tool: name, request_id: requestId, type: result.type, status: result.status, detail: result.detail }, 'server_error_response');
-      }
+      if (isProblemDetails(result)) logServerError(ctx, name, requestId, result);
       return formatToolResult(result);
     } catch (err) {
       // Story 25.2 — waited too long for the repo write lock: busy, not internal.
@@ -1019,6 +1025,17 @@ function omitMcpExtensions<T extends Record<string, unknown>>(args: T): Partial<
     out[k] = args[k];
   }
   return out as Partial<T>;
+}
+
+/**
+ * Story 35.6 / review 35.6 — a 5xx answer's original detail, logged once
+ * (redacted by the logger) with the request id, type and status: `error` for
+ * faults, `warn` for retryable answers (busy), none for setup answers.
+ */
+function logServerError(ctx: ServerContext, tool: string, requestId: string, pd: ProblemDetails): void {
+  if (!(pd.status >= 500)) return;
+  const level = serverErrorLogLevel(pd);
+  if (level) ctx.logger[level]({ tool, request_id: requestId, type: pd.type, status: pd.status, detail: pd.detail, ...(typeof pd.code === 'string' ? { code: pd.code } : {}) }, 'server_error_response');
 }
 
 function formatToolResult(value: unknown): {

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
+import { redactSecrets } from '../redact/secrets.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -150,7 +151,9 @@ export class GitError extends Error {
   declare readonly stderr: string;
   constructor(subcommand: string, exitCode: number | null, signal: string | null, stderr: string, cause?: string) {
     const how = `exit ${exitCode ?? '?'}${signal ? `, signal ${signal}` : ''}`;
-    const tail = stderr.trim() ? `\n${stderr.replace(/\n$/, '')}` : cause ? `\n${cause}` : '';
+    // Review 35.6 — URL credentials and tokens never reach the message (4xx bodies and wrapper errors quote it);
+    // the matchers' phrases (`already exists`, `CONFLICT`, network errors) are untouched.
+    const tail = stderr.trim() ? `\n${redactSecrets(stderr.replace(/\n$/, ''))}` : cause ? `\n${redactSecrets(cause)}` : '';
     super(`git ${subcommand} failed (${how})${tail}`);
     this.name = 'GitError';
     this.subcommand = subcommand;
@@ -166,7 +169,9 @@ export function gitErrorFrom(args: readonly string[], e: { stderr?: string | und
   // A spawn failure (git missing, maxBuffer) has a string code and a message
   // without the command line; "Command failed: …" messages repeat the argv.
   const cause = typeof e.code === 'string' && e.message && !e.message.startsWith('Command failed') ? `${e.code}: ${e.message}` : undefined;
-  return new GitError(gitSubcommand(args), exit, e.signal ?? null, e.stderr ?? '', cause);
+  // Review 35.6 — the subcommand is a git verb, never an argument the heuristic mistook for one (a path, a value).
+  const sub = gitSubcommand(args);
+  return new GitError(/^[a-z][a-z0-9-]{0,39}$/.test(sub) ? sub : 'unknown', exit, e.signal ?? null, e.stderr ?? '', cause);
 }
 
 /**

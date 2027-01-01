@@ -2,6 +2,7 @@ import type { IndexDatabase } from './database.js';
 import type { EntityFile, FrontmatterBase, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { clearCollectionRows, upsertCollectionRows, upsertSourceCollectionRows } from './collections.js';
+import { redactText } from '../redact/index.js';
 
 /**
  * Upsert an entity into the derived index. Called as part of the same
@@ -112,8 +113,9 @@ function replaceAttachmentRefs(
         ? ((r as { attachment_id?: string }).attachment_id ?? '<missing>')
         : '<missing-or-non-string>';
        
+      // Review 35.6 — the id redacted (prefix + hash) and the bad value not echoed (hand-edited free text).
       console.warn(
-        `upsertEntity: skipping malformed attachment ref on ${entityId} (attachment_id='${badRef}' does not match AT-<ULID> shape)`,
+        `upsertEntity: skipping malformed attachment ref on ${redactText(entityId)} (attachment_id ${badRef === '<missing-or-non-string>' ? 'missing or not text' : `of ${badRef.length} characters`} does not match AT-<ULID> shape)`,
       );
       continue;
     }

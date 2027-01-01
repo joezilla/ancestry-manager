@@ -10,10 +10,13 @@ import {
   busyProblem,
   ERROR_TYPES,
   internalProblem,
+  isLogged,
   isProblemDetails,
+  markLogged,
   problem,
   type ProblemDetails,
   safeServerProblem,
+  serverErrorLogLevel,
   validationProblem,
 } from '../problem-details.js';
 
@@ -36,7 +39,10 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
   app.addHook('preSerialization', async (request: FastifyRequest, reply: FastifyReply, payload: unknown) => {
     if (!isProblemDetails(payload) || !(payload.status >= 500 || reply.statusCode >= 500)) return payload;
     const pd = payload.status >= 500 ? payload : { ...payload, status: reply.statusCode };
-    request.log.error({ request_id: request.requestId, type: pd.type, status: pd.status, detail: pd.detail, ...(typeof pd.code === 'string' ? { code: pd.code } : {}) }, 'server_error_response');
+    // Review 35.6 — once per request: not again when the error was logged with it (unhandled throw, busy);
+    // `warn` for retryable answers, nothing for the first-run setup 503s.
+    const level = isLogged(pd) ? null : serverErrorLogLevel(pd);
+    if (level) request.log[level]({ request_id: request.requestId, type: pd.type, status: pd.status, detail: pd.detail, ...(typeof pd.code === 'string' ? { code: pd.code } : {}) }, 'server_error_response');
     return safeServerProblem(pd);
   });
 
@@ -91,7 +97,7 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
     // Anything else: 500 internal. Log with the error attached (redacted by
     // the logger, Story 35.6) so the operator can diagnose; the body is generic.
     request.log.error({ err, request_id: requestId }, 'unhandled server error');
-    const pd = internalProblem(requestId, 'internal error');
+    const pd = markLogged(internalProblem(requestId, 'internal error'));
     sendProblem(reply, pd);
   });
 }
@@ -144,7 +150,7 @@ export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err
   }
   if (!isRepoBusyError(err)) return false;
   request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
-  sendProblem(reply, busyProblem(request.requestId ?? 'unknown', err.waitedMs));
+  sendProblem(reply, markLogged(busyProblem(request.requestId ?? 'unknown', err.waitedMs)));
   return true;
 }
 

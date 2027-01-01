@@ -21,7 +21,8 @@ import { closeAllStreams } from './routes/staged-writes-stream.js';
 import { attachStdioTransport } from './transport/stdio.js';
 import { assertNetworkBindHasToken, HttpExposureError, resolveHttpExposure, type HttpExposure } from './transport/http-exposure.js';
 import { McpHttpSettings } from './settings/mcp-http-settings.js';
-import { readConfigToml } from '@ancestry-manager/core';
+import { readConfigToml, registerRedactionRoot } from '@ancestry-manager/core';
+import { crashLine } from './log-redaction.js';
 import { assertServerModeAuth, resolveServerMode } from './server-mode.js';
 import { runShutdownHooks } from './shutdown-hooks.js';
 import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type AuthMode } from './auth/mode.js';
@@ -353,6 +354,14 @@ async function main(): Promise<void> {
 
 // Boot only when executed directly (not when imported by tests).
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // Review 35.6 — before settings load, the data repo from the environment is redacted already.
+  registerRedactionRoot(process.env.ANCESTRY_DATA_REPO_ROOT);
+  // Review 35.6 — a crash (an uncaught throw, an unhandled rejection) prints the redacted error,
+  // not Node's raw stack with paths, ids and git stderr; the exit code stays 1.
+  process.on('uncaughtException', (err) => {
+    process.stderr.write(`${crashLine('uncaught exception', err)}\n`);
+    process.exit(1);
+  });
   main().catch((err) => {
     // Pino may not be initialized yet, so use console.error here as the
     // last-ditch path. This is the ONE permitted `console.*` call in the
@@ -360,7 +369,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
      
     // Story 28.3 review: a configuration error is one plain line, not a stack trace.
     const known = err instanceof Error && ['ServerModeError', 'StatePathError', 'ConfigPathError', 'SettingsError', 'AppSettingsError', 'AuthModeError', 'HttpExposureError', 'BlobConfigError'].includes(err.name);
-    console.error('bootstrap failed:', known ? (err as Error).message : err);
+    // Review 35.6 — redacted either way (a git failure, a YAML error in a backfill, a path in the data repo).
+    console.error(crashLine('bootstrap failed', err, { plain: known }));
     process.exit(1);
   });
 }

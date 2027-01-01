@@ -7,7 +7,7 @@
  * Content-Type for HTTP: `application/problem+json` (set in the error-handler
  * plugin). MCP returns the same shape inside the `error` payload.
  */
-import { redactLogValue } from '@ancestry-manager/core';
+import { redactText } from '@ancestry-manager/core';
 
 export interface ProblemDetails {
   type: string; // URL identifying the error type
@@ -209,7 +209,13 @@ export function problemRequestId(pd: ProblemDetails): string {
   return typeof pd.instance === 'string' && pd.instance.startsWith('request:') ? pd.instance.slice('request:'.length) : 'unknown';
 }
 
-const SAFE_DETAIL = new WeakSet<object>();
+/**
+ * Review 35.6 — marks on a Problem as enumerable symbol keys: a spread copy
+ * (`{ ...pd, code }`, the status rewrite in the preSerialization hook) keeps
+ * them, and JSON never prints them.
+ */
+const SAFE_DETAIL: unique symbol = Symbol('safe-detail');
+const LOGGED: unique symbol = Symbol('logged');
 
 /**
  * Story 35.6 — a 500 whose detail is fixed text written for the caller (e.g.
@@ -217,8 +223,19 @@ const SAFE_DETAIL = new WeakSet<object>();
  * text from git, files or records: `safeServerProblem` keeps it (redacted).
  */
 export function withSafeDetail<T extends ProblemDetails>(pd: T): T {
-  SAFE_DETAIL.add(pd);
+  (pd as unknown as Record<symbol, unknown>)[SAFE_DETAIL] = true;
   return pd;
+}
+
+/** Review 35.6 — the error behind this Problem was already logged (with the error): no second `server_error_response` line. */
+export function markLogged<T extends ProblemDetails>(pd: T): T {
+  (pd as unknown as Record<symbol, unknown>)[LOGGED] = true;
+  return pd;
+}
+
+/** Review 35.6 — true when {@link markLogged} was applied (also to a copy). */
+export function isLogged(pd: ProblemDetails): boolean {
+  return (pd as unknown as Record<symbol, unknown>)[LOGGED] === true;
 }
 
 /** Story 35.6 — what a 500 `internal` body says instead of the error text. */
@@ -227,24 +244,57 @@ export function genericInternalDetail(requestId: string): string {
 }
 
 /**
+ * Review 35.6 — the 5xx types whose detail is written for the caller (fixed
+ * text with counts and retry hints, redacted on the way out). Any other 5xx
+ * type gets the generic detail, like `internal`.
+ */
+const SAFE_5XX_TYPES: ReadonlySet<string> = new Set([
+  ERROR_TYPES.busy,
+  ERROR_TYPES.blob_unavailable,
+  ERROR_TYPES.blob_missing,
+  ERROR_TYPES.blob_integrity,
+  ERROR_TYPES.setup_required,
+  ERROR_TYPES.server_setup_required,
+]);
+
+/**
+ * Review 35.6 — how a 5xx is logged as `server_error_response`: `error` for a
+ * fault (internal, unknown types), `warn` for an expected, retryable answer
+ * (busy, blob store unreachable), none for the first-run setup answers (every
+ * request gets one until setup is done).
+ */
+export function serverErrorLogLevel(pd: ProblemDetails): 'error' | 'warn' | null {
+  if (pd.type === ERROR_TYPES.setup_required || pd.type === ERROR_TYPES.server_setup_required) return null;
+  if (pd.type === ERROR_TYPES.busy || pd.type === ERROR_TYPES.blob_unavailable) return 'warn';
+  return 'error';
+}
+
+/**
  * Story 35.6 — the body a caller gets for a 5xx. Error text can hold git
  * output, file paths in the data repo, record ids and names, so:
- *  - type `internal`: a generic detail with the request id; extension members
- *    dropped except `code`;
- *  - other 5xx types (busy, blob_unavailable, blob_missing, blob_integrity,
- *    setup): their detail, redacted (record ids, paths, URL credentials, tokens).
+ *  - the caller-facing types (busy, blob_unavailable, blob_missing,
+ *    blob_integrity, setup) and fixed-text 500s ({@link withSafeDetail}):
+ *    their detail, redacted (record ids, paths, URL credentials, tokens);
+ *    their extension members (retry hints, links) unchanged — review 35.6:
+ *    they are values the code set, which clients act on;
+ *  - anything else (`internal` and any other type): a generic detail with the
+ *    request id; extension members dropped except `code`.
  * 4xx bodies are returned unchanged. Pure: the caller logs the original.
  */
 export function safeServerProblem(pd: ProblemDetails): ProblemDetails {
   if (!(pd.status >= 500)) return pd;
-  if (pd.type === ERROR_TYPES.internal && !SAFE_DETAIL.has(pd)) {
-    const requestId = problemRequestId(pd);
-    const out: ProblemDetails = { type: pd.type, title: pd.title, status: pd.status, detail: genericInternalDetail(requestId), instance: pd.instance };
-    if (typeof pd.code === 'string') out.code = pd.code;
+  const marked = (pd as unknown as Record<symbol, unknown>)[SAFE_DETAIL] === true;
+  if (marked || SAFE_5XX_TYPES.has(pd.type)) {
+    const out: ProblemDetails = { ...pd, title: redactText(String(pd.title ?? '')), detail: redactText(String(pd.detail ?? '')) };
+    if (marked) {
+      // A fixed-text 500 keeps its detail, not extension members (AC4).
+      for (const k of Object.keys(out)) if (!['type', 'title', 'status', 'detail', 'instance', 'code'].includes(k)) delete out[k];
+    }
     return out;
   }
-  // Other 5xx, and fixed-text 500s: the detail stays, redacted.
-  return redactLogValue(pd) as ProblemDetails;
+  const out: ProblemDetails = { type: pd.type, title: pd.title, status: pd.status, detail: genericInternalDetail(problemRequestId(pd)), instance: pd.instance };
+  if (typeof pd.code === 'string') out.code = pd.code;
+  return out;
 }
 
 /** True if a value looks structurally like a ProblemDetails. */

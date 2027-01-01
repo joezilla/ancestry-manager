@@ -1,6 +1,6 @@
 # Story 35.6: Log and error redaction
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.6 ("No query strings in request logs, generic 500 bodies, a git error redactor, validated branch names in bodies"; #6, I-7, I-16); architecture-review-2027-01-01.md Top 10 #6, I-7, I-16. Surveyed on dev at f09d734. -->
 
@@ -55,6 +55,49 @@ so that logs that end up in Docker, Unraid and support pastes never leak family 
 - [x] T10 leak test + fix existing tests that asserted raw 500 details or `url` in logs (AC 8)
 - [x] T11 docs: operating note on what logs contain; architecture as-built note (AC 2, 4)
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 26, Edge Case Hunter 13, Acceptance Auditor 8 → 41 after dedup): 31 patch, 6 defer, 4 dismiss. Would-be decisions resolved by the review's priorities (never lock anyone out of an existing branch; close every leak path; keep operators able to act; bound cost): noted on the items.
+
+- [x] [Review][Patch] Paths under a root stopped at the first space or apostrophe (`Anna Reppot 1890.pdf`, `O'Brien.md` leaked their tail) [core/src/redact/index.ts `applyRoot`] — a path now runs to its closing quote (when quoted) or the end of the line; the first folder is kept only when it ends there. Decision: over-redact the rest of an unquoted line (privacy first).
+- [x] [Review][Patch] Repo-relative paths in git stderr (`CONFLICT … in people/…`, `pathspec '…'`, indented file lists) were printed in full, with no cap on the string form [core/src/redact/index.ts `redactGitStderr`] — cut after their first folder (URLs, `host:owner/repo`, `refs/…` kept), at most 20 lines × 500 chars; applied in `redactError`, `safeErrorSummary` and to any text holding a `git <x> failed (exit …)` message (errors logged as strings).
+- [x] [Review][Patch] The `withSafeDetail` mark (WeakSet) was lost when a Problem was copied [server/src/problem-details.ts] — enumerable symbol marks, kept by spreads, never serialized.
+- [x] [Review][Patch] Non-internal 5xx: a denylist of one type, and extension members hashed (ids clients act on) [problem-details.ts `safeServerProblem`] — allowlist (busy, blob_unavailable, blob_missing, blob_integrity, setup_required, server_setup_required) keeps a redacted detail/title and its extension members as set; any other 5xx type is generic like `internal`; fixed-text 500s keep only `code` among extensions (AC4).
+- [x] [Review][Patch] MCP errors thrown before the dispatch `try` (opening the branch worktree, the write-policy check) escaped to the SDK with the raw message and no log [server/src/mcp-tools/register.ts] — logged (`unhandled MCP tool error`, redacted) and answered with the generic 500.
+- [x] [Review][Patch] `GitError.message` carried URL credentials and tokens from stderr into 4xx bodies and wrapper errors [core/src/git/exec.ts] — stripped at construction (`redact/secrets.ts`, no import cycle); the matchers' phrases are untouched.
+- [x] [Review][Patch] Crashes and console writes bypassed redaction: bootstrap failure printed the raw error, no uncaught-exception redaction, early startup had no roots, `upsertEntity` warned with the raw id and the bad value [server/src/index.ts, server/src/log-redaction.ts `crashLine`, core/src/index-db/upsert.ts] — redacted crash line, an `uncaughtException` handler (exit code 1 kept), `ANCESTRY_DATA_REPO_ROOT` registered before settings load, the upsert warning shows `S-#hash` and the value's length only.
+- [x] [Review][Patch] Child-logger bindings skip `hooks.logMethod` [server/src/log-redaction.ts] — `createServerLogger` (ctx.logger) redacts `child()` bindings for every descendant; Fastify request loggers use `redactingChildLoggerFactory` (app.ts).
+- [x] [Review][Patch] The operating doc promised "Logs hold no family data" [docs/operating/running-natively.md, architecture.md] — reworded: what is redacted, and that a name inside arbitrary error text can still reach a log (read before sharing).
+- [x] [Review][Patch] CLIs: no roots registered, BackupError messages raw, YAML errors quoted the file [scripts/backup/cli.ts] — `fail()` registers `--repo`/`--data-repo`/`--to`/`ANCESTRY_DATA_REPO_ROOT`, redacts BackupError messages and prints unexpected errors as `redactError(...).stack`.
+- [x] [Review][Patch] `.git/index.lock` and state-folder files became `…/…` (the most common manual git fix) [redact/index.ts `redactSegment`] — `.git` keeps its plain inner path; the state folder is its own root `<state>/<file>`.
+- [x] [Review][Patch] A short root (`/data`) matched inside longer paths and URLs [redact/index.ts `compileRoot`] — left boundary.
+- [x] [Review][Patch] The realpath root was registered only if the repo existed at startup; matching was case-sensitive [redact/index.ts `registerRedactionRoot`, server-setup/runtime.ts] — `registerRedactionRoot` adds the real path itself, `prepareServerSync` registers again after setup creates or clones the repo, case-insensitive on macOS/Windows.
+- [x] [Review][Patch] Quadratic regexes (query strings, URL credentials) on long slash/alphanumeric runs [redact/index.ts, redact/secrets.ts] — token-wise query dropping, boundary lookbehinds, text cut at 64 KiB before redaction; timed test over hostile input.
+- [x] [Review][Patch] A sort and a new RegExp per root on every string [redact/index.ts] — roots compiled once in `registerRedactionRoot`.
+- [x] [Review][Patch] A throwing getter, revoked Proxy or failing `toJSON` made the log call throw [log-redaction.ts `safeRedactLogArgs`] — the hook never throws; falls back to `{ redaction_failed: true }` and the redacted message.
+- [x] [Review][Patch] Key-based secret censoring stopped at four levels and missed `private_key`, `passphrase`, `x-api-key`, upper-case env names [redact/index.ts `isSecretKey`] — secret-named keys censored at any depth (case and `-`/`_` ignored).
+- [x] [Review][Patch] The `token`/`Basic` pattern mangled prose ("token verification failed") [redact/secrets.ts] — after `Basic`/`token` the value must look like a secret (digit, symbol, mixed case or 20+ chars); `Bearer` values always redacted.
+- [x] [Review][Patch] Query strings after a bare host, lower-case ids (slugs) and percent-encoded fragment ids were missed [redact/index.ts] — all three handled; the hash is of the upper-case id, so it matches the canonical one.
+- [x] [Review][Patch] `GitError.subcommand` could be an argument the heuristic mistook for the verb (`--git-dir /path`) [git/exec.ts `gitErrorFrom`] — only a git verb, else `unknown`.
+- [x] [Review][Patch] `isBranchNameShape` could lock people out of existing branches (100-char cap, refused Unicode spaces) and disagreed with the header/query/tool-argument rule (`parseBranchName`, 200 chars) [core/src/git/branches.ts, server/src/branch/acting-branch.ts] — now exactly `git check-ref-format --branch` plus `@`/`HEAD`, input cap 1024 (`BRANCH_NAME_INPUT_MAX`), and `parseBranchName` uses it. Table test over every name shape the app makes (`ai/`, `hypo/`, `work/<user>/`, plain, long, non-Latin, dotted, `snap/`, `discarded/`, `merged/`), names made with the git CLI (300 chars), and agreement with git on 28 candidates.
+- [x] [Review][Patch] 5xx log noise: every setup 503 logged at error, busy logged twice, an unhandled throw logged twice; MCP 5xx from other paths (branch 503) had no uniform line [problem-details.ts `serverErrorLogLevel`, `markLogged`; error-handler.ts; register.ts `logServerError`] — one line per 5xx: `error` for faults, `warn` for busy/blob_unavailable, none for setup answers, none after a line that already carried the error.
+- [x] [Review][Patch] The deploy-key 500 was titled "Invalid request" [routes/server-setup.ts] — "Deploy key not created".
+- [x] [Review][Patch] YAML snippets survived when an error was logged as a string (`err: e.message`, ~30 call sites, and `detail`) [redact/index.ts `dropQuotedFileContent`] — js-yaml's `N | …` lines and `^` marker are dropped from any text.
+- [x] [Review][Patch] JSON.parse errors quote the input (`"Anna Reppot" is not valid JSON`) [redact/index.ts] — the quoted snippet becomes `"…"`.
+- [x] [Review][Patch] Class instances without `toJSON` were deep-copied (request → socket → server), and `req` lost its getters [redact/index.ts `redactLogValue`, log-redaction.ts `redactLogArgs`] — named only (`[Socket]`); top-level `req`/`res` left to their serializers; arrays and objects capped at 100 entries.
+- [x] [Review][Patch] `safeErrorSummary` showed the first stderr line, often a warning or ssh host notice [redact/index.ts] — the first `fatal:`/`error:` line, else the first line.
+- [x] [Review][Patch] `logger.error(err)` with no message lost its `msg` [log-redaction.ts] — the redacted message is added.
+- [x] [Review][Patch] project-context's logging bullet still said "log IDs" beside the new rule, and its new rule forbade names in any error message (4xx echo the caller's input) [_bmad-output/project-context.md] — `entity_id` is hashed by the logger; the rule covers log lines and 5xx details.
+- [x] [Review][Patch] The leak test had no invented records and never ran the real wiring [server/src/log-redaction.test.ts] — a record written and read by id over HTTP and MCP with clean logs; `buildServerContext` registers the repo, its real path and `<state>`.
+- [x] [Review][Patch] Object keys were not redacted (`{ [personId]: n }`) [redact/index.ts] — keys redacted like values (plain identifiers skipped for cost).
+- [x] [Review][Defer] CLAUDE.md still says "never print ids" while ids print hashed — owner to accept and edit CLAUDE.md (agents may not).
+- [x] [Review][Defer] Unsalted 32-bit id hash (presence confirmable, collisions at ~100k records) — owner decision (a per-install key).
+- [x] [Review][Defer] Remote URLs keep host and repo path (possibly a surname) — pre-existing; decide whether repo names are family data.
+- [x] [Review][Defer] Pre-existing 100-char caps in core `validBranchName` (diff, snapshot `at`) and `sync-refs` `acceptedBranchName` — found while fixing the shape check.
+- [x] [Review][Defer] `GET /api/search?branch=<unknown>` double send (Reply was already sent) — pre-existing.
+- [x] [Review][Defer] Windows root forms (`C:/…`, drive-letter case) not matched — no Windows deployment.
+- Dismissed (4): internal 500s drop extension members (that is AC4); MCP success path unsanitised (false positive: `formatToolResult` delegates to `formatToolError`); revision syntax via header/query/diff refs (false positive: `parseBranchName` and `assertSafeRef` already refused it; aligned anyway); startup logs lose the repo path (intended: the path may carry a surname).
+
 ## Dev Notes
 
 - **Don't break matchers.** Keep stderr in `GitError.message`; callers test `(exit 1)`, `already exists|cannot lock ref`, `couldn't find remote ref`, `CONFLICT`, and `classifyGitNetworkError` phrases incl. `SIGTERM`/`timed out` (hence `signal S` in the message when git was killed by the timeout).
@@ -95,6 +138,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01
 - **Tests**: `core/src/redact/redact.test.ts` (40: redaction, GitError from a real git failure with a name/id/identity in argv, signal/spawn causes, YAML errors, branch shapes); `server/src/log-redaction.test.ts` (6: the leak test over the real app, HTTP and MCP, with a fixture name in query strings, ids in paths, an index throw carrying a data-repo path, ids, a credential URL and a token, a real git failure with family data in every argument, the 5xx sanitizer, branch-name 400s); `scripts/backup/cli.test.ts` (+1). `perf/instrumentation.test.ts` updated to the new git message format.
 - **Verification**: `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 477 files passed / 2 skipped, 4457 tests passed / 34 skipped (an earlier full run hit only the known blob-maintenance gate flake); Playwright (own server, :3997) 189 passed / 3 skipped — its server log has 0 `url` fields, 0 raw record ids, 21 hashed ids.
 - **Decisions (conservative, recorded)**: ids in logs are hashed, not removed (project-context's `entity_id` field conflicts with CLAUDE.md; a hash keeps correlation). Names in arbitrary exception text cannot be detected: they stay out of 5xx bodies (generic) but can still reach a log line if some code puts record content into an error message — the known sources (query strings, git argv, YAML snippets) are removed at the source. 4xx bodies unchanged (they may echo the caller's own input). No routes/tools/settings/deps; `permissions.ts`, `local-mode-routes.txt` and the MCP pin unchanged.
+- **Code review (2027-01-01), deviations from the ACs as first written:** AC2's path form is now `<data-repo>/<first folder>/…` to the end of an unquoted line (file names hold spaces), with `.git/<plain path>` kept and the state folder printed as `<state>/<file>`; ids match in any letter case and when percent-encoded; object keys are redacted and secret-named keys censored at any depth; text over 64 KiB is cut first. AC4's "other 5xx types keep their detail" is an allowlist (busy, blob_*, setup types); any other 5xx type is generic; their extension members are not redacted. AC4's "logged once": `error` for faults, `warn` for busy/blob_unavailable, none for setup 503s and none after an unhandled-throw line. AC5: `isBranchNameShape` is git's `check-ref-format --branch` rule plus `@`/`HEAD`, capped at 1024 characters (was 100), and the header/query/tool-argument parser uses it too (was 200). Child-logger bindings, the bootstrap/uncaught crash line, the upsert console warning and every CLI `fail()` (roots from `--repo`/`--data-repo`/`--to`) are redacted.
+- **Review verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 478 files passed / 2 skipped, 4472 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped — its server log: 0 `url` fields, 0 raw record ids, 21 hashed ids, 0 `redaction_failed`.
 
 ### File List
 
@@ -128,7 +173,16 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, 2027-01-01
 - `packages/server/src/routes/server-setup.ts`
 - `scripts/backup/cli.ts`
 - `scripts/backup/cli.test.ts`
+- `packages/core/src/redact/secrets.ts` (new, review)
+- `packages/core/src/git/branch-name-shape.test.ts` (new, review)
+- `packages/core/src/index-db/upsert.ts` (review)
+- `packages/core/src/index-db/index.test.ts` (review)
+- `packages/server/src/branch/acting-branch.ts` (review)
+- `packages/server/src/index.ts` (review)
+- `packages/server/src/server-setup/runtime.ts` (review)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review)
 
 ### Change Log
 
 - 2027-01-01: Story created (ready-for-dev) and implemented (review): one redactor for logs, 5xx bodies, git errors and CLI failures; GitError without argv; route-only request logs; branch-name shape checks.
+- 2027-01-01: Code review: 31 patches applied, 6 deferred, 4 dismissed. Status → done.

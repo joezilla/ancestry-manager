@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
-import { assertSnapshotName, BranchError, isSnapshotName, MAIN_BRANCH, type BranchContext, type BranchLease, type BranchPool, type IndexDatabase } from '@ancestry-manager/core';
+import { assertSnapshotName, BranchError, isBranchNameShape, isSnapshotName, MAIN_BRANCH, type BranchContext, type BranchLease, type BranchPool, type IndexDatabase } from '@ancestry-manager/core';
 
 /**
  * Story 29.4 (ADR-P6 decision 2) — the branch a request works on.
@@ -111,8 +111,8 @@ export function parseBranchName(raw: unknown, opts: { encoded?: boolean } = {}):
     assertSnapshotName(name);
     return name;
   }
-  // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
-  if (!name || name.length > 200 || /[\s~^:?*[\\\x00-\x1F\x7F]|\.\.|@\{|^-|^\/|\/$|\.lock$|\/\//.test(name)) {
+  // Review 35.6 — one rule with the bodies' branch names (core `isBranchNameShape`: what git accepts, never revision syntax).
+  if (!isBranchNameShape(name as unknown)) {
     throw new BranchError(`"${name.slice(0, 60)}" is not a branch name`, 400, 'invalid_branch');
   }
   return name;

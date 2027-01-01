@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeDataRepo, writeEntityFile } from '../canonical-store/index.js';
 import { newPersonId, newSourceId } from '../ids/index.js';
 import type { EntityFile } from '../types/frontmatter.js';
@@ -1260,14 +1260,26 @@ describe('entity_attachment_refs + findAttachmentParents (Story 14.6)', () => {
         display_name: 'Mixed',
         attachments: [
           { attachment_id: 'AT-01HX5K3J9P0E2VKQ8M2NWNZA0A' },
-          { attachment_id: 'NOT-AN-AT-ID' }, // bad shape
+          { attachment_id: 'Annelie Reppot' }, // bad shape (hand-edited free text)
           null,
           { role: 'primary_scan' }, // no attachment_id
         ],
       },
       body: '',
     };
-    expect(() => upsertEntity(idx, { type: 'source', filePath: 's.md', file })).not.toThrow();
+    // Review 35.6 — the warning names the record by its hash and never echoes the bad value.
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => {
+      warned.push(a.join(' '));
+    });
+    try {
+      expect(() => upsertEntity(idx, { type: 'source', filePath: 's.md', file })).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(warned.join('\n')).not.toContain('Reppot');
+    expect(warned.join('\n')).not.toContain(file.frontmatter.id);
+    expect(warned.join('\n')).toMatch(/S-#[0-9a-f]{8}/);
     const rows = idx.db
       .prepare<[string], { attachment_id: string }>(
         'SELECT attachment_id FROM entity_attachment_refs WHERE entity_id = ?',

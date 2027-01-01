@@ -1,4 +1,5 @@
 import {
+  registerRedactionRoot,
   catchUpIndex,
   configDir,
   git,
@@ -107,6 +108,8 @@ export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnaps
  * setup finish does it at once). Safe to call once per process.
  */
 export async function prepareServerSync(ctx: ServerContext, snapshot: SettingsSnapshot): Promise<GitSyncScheduler> {
+  // Review 35.6 — the repo exists now (setup may just have created or cloned it): its real path is redacted too.
+  registerRedactionRoot(ctx.dataRepoRoot);
   const caught = await catchUpIndex(ctx.index, ctx.dataRepoRoot);
   if (caught.action !== 'none') ctx.logger.info({ ...caught }, 'index caught up with the checkout');
   if (ctx.gitSync) return ctx.gitSync;

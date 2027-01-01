@@ -92,20 +92,32 @@ export async function branchStatus(repo: string): Promise<BranchStatus> {
 }
 
 /**
- * Story 35.6 (I-16) — a branch name's shape, without git: what
- * `git check-ref-format --branch` would accept minus revision syntax
- * (`main~1`, `a..b`, `@{1}`, `HEAD^`), so a name from a request body never
- * reaches git as a revision. 1–100 characters; no whitespace, control
- * characters, `~ ^ : ? * [ \\`, `..`, `@{` or `//`; no leading `-`, `/` or `.`;
- * no component starting with `.` or ending in `.lock`; no trailing `/` or `.`;
- * not `@`.
+ * Review 35.6 — the longest branch name a request may carry. It bounds the
+ * input only: git has no length rule, and a branch made outside the app (the
+ * git CLI, another clone) must stay reachable, so it is far above what the app
+ * makes (`validBranchName`: 100).
+ */
+export const BRANCH_NAME_INPUT_MAX = 1024;
+
+/**
+ * Story 35.6 (I-16), reworked by review 35.6 — a branch name's shape, without
+ * git: exactly what `git check-ref-format --branch` accepts (so every existing
+ * branch stays reachable: `ai/…`, `work/<user>/…`, `hypo/…`, dots, non-ASCII
+ * letters and spaces, `@` and `#` inside a name), which already refuses all
+ * revision syntax (`main~1`, `a..b`, `@{1}`, `HEAD^`, `a:b`), plus `@` and
+ * `HEAD` alone, so a name from a request never reaches git as a revision.
+ * Refused: ASCII control characters, space, `~ ^ : ? * [ \\`, `..`, `@{`,
+ * `//`; a leading `-` or `/`; a component starting with `.` or ending in
+ * `.lock`; a trailing `/` or `.`; more than {@link BRANCH_NAME_INPUT_MAX}
+ * characters.
  */
 export function isBranchNameShape(name: unknown): name is string {
-  if (typeof name !== 'string' || name.length === 0 || name.length > 100 || name === '@') return false;
+  if (typeof name !== 'string' || name.length === 0 || name.length > BRANCH_NAME_INPUT_MAX || name === '@' || name === 'HEAD') return false;
+  // Git refuses bytes below 0x20 (space included) and DEL; other Unicode (a no-break space, umlauts) is fine.
   // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
-  if (/[\s\x00-\x1F\x7F~^:?*[\\]/.test(name)) return false;
+  if (/[\x00-\x20\x7F~^:?*[\\]/.test(name)) return false;
   if (name.includes('..') || name.includes('@{') || name.includes('//')) return false;
-  if (/^[-/.]/.test(name) || /[/.]$/.test(name)) return false;
+  if (name.startsWith('-') || name.startsWith('/') || name.endsWith('/') || name.endsWith('.')) return false;
   return name.split('/').every((part) => part.length > 0 && !part.startsWith('.') && !part.endsWith('.lock'));
 }
 

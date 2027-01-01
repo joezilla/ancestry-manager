@@ -98,7 +98,7 @@ export function registerServerSetupRoutes(app: FastifyInstance, ctx: ServerConte
     } catch (err) {
       if (err instanceof DeployKeyError) {
         // Story 35.6 — fixed text with a hint for the owner, not error output: kept in the 500 body.
-        sendProblem(reply, withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'Invalid request', status: 500, detail: err.message, requestId: request.requestId })));
+        sendProblem(reply, withSafeDetail(problem({ type: ERROR_TYPES.internal, title: 'Deploy key not created', status: 500, detail: err.message, requestId: request.requestId })));
         return reply;
       }
       throw err;

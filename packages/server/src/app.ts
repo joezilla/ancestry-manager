@@ -7,7 +7,7 @@ import { PerfAggregator } from './perf/aggregator.js';
 import { registerPerfRoutes } from './routes/perf-stats.js';
 import { registerBlobMaintenanceRoutes } from './routes/blob-maintenance.js';
 import { type ServerContext } from './context.js';
-import { serverLoggerOptions } from './log-redaction.js';
+import { redactingChildLoggerFactory, serverLoggerOptions } from './log-redaction.js';
 import { registerErrorHandlerPlugin } from './plugins/error-handler.js';
 import { registerLoggingPlugin } from './plugins/logging.js';
 import { registerRequestIdPlugin } from './plugins/request-id.js';
@@ -121,6 +121,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     // Story 28.3 review: request-path logs are redacted like ctx.logger.
     // Story 35.6 — and through the same redactor (log-redaction.ts).
     logger: { ...serverLoggerOptions(logLevel), stream: process.stderr },
+    // Review 35.6 — a request logger's bindings skip the log hook: redacted here (ids, paths).
+    childLoggerFactory: redactingChildLoggerFactory,
     // We emit our own request/response logs from the logging plugin so they
     // carry our standard structured fields; the default ones would duplicate.
     disableRequestLogging: true,
