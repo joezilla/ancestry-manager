@@ -1,5 +1,6 @@
 import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
-import { Navigate, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { Navigate } from '../ui/Link';
 import { RootlineShell } from '../shell/RootlineShell';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../api/health';

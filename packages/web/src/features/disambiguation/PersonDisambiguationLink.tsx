@@ -1,6 +1,6 @@
 import { Chip, Box } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { slugifyDisplayName } from './slug-shim';
 import { Icon } from '../../ui';
 import { queryBySlug } from '../../api/entities';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Box, Button, Paper, Skeleton, Typography } from '@mui/material';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import type { RelationKind } from '../../api/entities';
 import { Icon, SuretyBadge, SectionHeading } from '../../ui';
 import { FamilyCard } from './FamilyCard';

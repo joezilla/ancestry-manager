@@ -1,3 +1,4 @@
+import { MAIN_BRANCH, viewedBranch } from '../../branch/branch-store';
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -55,6 +56,8 @@ export function useStagedWritesStream(opts: UseStagedWritesStreamTestOptions = {
 
   useEffect(() => {
     const onEvent = (event: StagedWriteEvent) => {
+        // Story 29.4 — only the viewed branch's events (the shared stream filters already).
+        if ((event.branch ?? MAIN_BRANCH) !== viewedBranch()) return;
         switch (event.type) {
           case 'staged':
             void queryClient.invalidateQueries({ queryKey: ['review-queue'] });

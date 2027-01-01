@@ -1,5 +1,5 @@
 import { Avatar, Box, IconButton, Typography } from '@mui/material';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../../ui/useAppNavigate';
 import { Icon } from '../../../ui';
 
 /**

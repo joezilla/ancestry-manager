@@ -117,3 +117,21 @@ describe('Story 21.1 — commit listeners', () => {
     expect(elsewhere).not.toHaveBeenCalled();
   });
 });
+
+describe('Story 29.4 — branch worktree roots announce to main', () => {
+  it('re-keys a worktree notification to main and tags the branch; unregistering stops it', async () => {
+    const { notifyCommitted, registerBranchRoot, unregisterBranchRoot } = await import('./commit-listeners.js');
+    const main = path.join(tmpdir(), 'ancestry-main-root');
+    const wt = path.join(tmpdir(), 'ancestry-wt-root');
+    const seen: CommitInfo[] = [];
+    const off = onCommitted(main, (i) => seen.push(i));
+    const info: CommitInfo = { changes: [], stagedWrites: [], operation: 'x', requestId: 'r', provenance: { kind: 'human' } };
+    registerBranchRoot(wt, main, 'dev');
+    notifyCommitted(wt, info);
+    notifyCommitted(main, info);
+    unregisterBranchRoot(wt);
+    notifyCommitted(wt, info);
+    off();
+    expect(seen.map((i) => i.branch)).toEqual(['dev', undefined]);
+  });
+});

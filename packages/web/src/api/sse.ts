@@ -34,6 +34,8 @@ export type StagedWriteEvent =
       batch_id: string;
       proposed_by_agent: string;
       proposed_at: string;
+      /** Story 29.4 — the branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'batch_started';
@@ -41,12 +43,16 @@ export type StagedWriteEvent =
       started_at: string;
       started_by_agent: string;
       description: string | null;
+      /** Story 29.4 — the branch; absent means main. */
+      branch?: string;
     }
   | {
       type: 'batch_finished';
       batch_id: string;
       finished_at: string;
       total_writes: number;
+      /** Story 29.4 — the branch; absent means main. */
+      branch?: string;
     }
   | ChangedEvent;
 
@@ -62,6 +68,8 @@ export interface ChangedEvent {
   actor: { kind: 'human' | 'agent'; label: string };
   entities: Array<{ type: string; id: string; op: 'upsert' | 'delete' }>;
   staged: Array<{ request_id: string; status: string; target_entity: string | null; operation: string | null }>;
+  /** Story 29.4 — the branch the write landed on; absent means main. */
+  branch?: string;
 }
 
 export interface StagedWritesStreamOptions {

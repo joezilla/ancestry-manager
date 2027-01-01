@@ -19,7 +19,9 @@ import '../ui-kit/kit.css';
 import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
+import { Link, NavLink } from '../ui/Link';
+import { useNavigate } from '../ui/useAppNavigate';
 import {
   Button,
   Dialog,
@@ -51,7 +53,8 @@ import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 import { SyncBanner } from '../features/server/SyncBanner';
 import { BranchBanner } from '../features/settings/BranchBanner';
-import { BranchSwitcher, useBranches } from './BranchSwitcher';
+import { BranchSwitcher } from './BranchSwitcher';
+import { useViewedBranch } from '../branch/branch-store';
 import { NavDrawer } from './NavDrawer';
 import { MAIN_BRANCH } from '../api/branches';
 
@@ -147,8 +150,8 @@ export function RootlineShell() {
   const [treeVisited, setTreeVisited] = useState(onTree);
   const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const branches = useBranches();
-  const offMain = !!branches?.current && branches.current !== MAIN_BRANCH;
+  const viewed = useViewedBranch();
+  const offMain = viewed !== MAIN_BRANCH;
   const tabsRef = useRef<HTMLElement>(null);
   // Where each section was left, so its tab returns there (screens keep their place).
   const lastPath = useRef<Partial<Record<SectionId, string>>>({});
@@ -191,7 +194,7 @@ export function RootlineShell() {
         <span className={'sh-menu-btn' + (offMain ? ' is-off-main' : '')}>
           <IconButton
             icon="menu"
-            title={offMain ? `Menu (working on branch ${branches?.current})` : 'Menu'}
+            title={offMain ? `Menu (viewing branch ${viewed})` : 'Menu'}
             aria-expanded={drawerOpen}
             onClick={() => setDrawerOpen(true)}
           />

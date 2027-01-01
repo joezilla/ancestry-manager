@@ -15,6 +15,8 @@ export interface HealthResponse {
   build: { revision: string | null; built_at: string | null; started_at: string };
   /** Story 31.2 — the data repo branch the app works on (null: detached or no commits yet). */
   branch: string | null;
+  /** Story 29.4 — branch contexts open beside main now. */
+  open_branches: number;
   /** Story 28.3 — starting (503), setup-required or ready (ADR-P5 decision 10). */
   status: 'starting' | 'setup-required' | 'ready';
   /** Story 28.3 — true in server mode (the Docker container). */
@@ -32,8 +34,8 @@ export function registerHealthRoute(app: FastifyInstance, ctx: ServerContext): v
   app.get('/api/health', async (_req, reply): Promise<HealthResponse> => {
     const status = ctx.lifecycle?.status ?? 'ready';
     const b = buildInfo();
-    const branch = await currentBranch(ctx.dataRepoRoot).catch(() => null);
-    const base = { ok: true as const, version: b.version, build: { revision: b.revision, built_at: b.built_at, started_at: b.started_at }, branch, status, server_mode: ctx.serverMode === true };
+    const branch = await currentBranch(ctx.main?.root ?? ctx.dataRepoRoot).catch(() => null);
+    const base = { ok: true as const, version: b.version, build: { revision: b.revision, built_at: b.built_at, started_at: b.started_at }, branch, open_branches: ctx.branches?.openNames().length ?? 0, status, server_mode: ctx.serverMode === true };
     // Story 28.3: not ready yet → 503, so the container healthcheck waits.
     if (status === 'starting') reply.code(503);
     const store = ctx.blobStore;

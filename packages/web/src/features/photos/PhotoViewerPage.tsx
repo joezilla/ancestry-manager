@@ -1,7 +1,9 @@
 import { Box, Button, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { Icon, ProblemDetailsDisplay } from '../../ui';
 import { getAlbum, getPhoto, photoKeys, updatePhoto, type Region } from '../../api/photos';
 import { useCan } from '../../auth/use-can';

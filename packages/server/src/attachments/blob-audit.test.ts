@@ -204,6 +204,21 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(later.deletable.map((x) => x.sha256)).toEqual([sha(b)]);
   });
 
+  it('Story 29.4 review: a blob used only in a discarded/ or merged/ tag tip is never unreferenced', async () => {
+    const b = PNG(21);
+    const id = await record(b, 'tagged.png');
+    await git(h.ctx.dataRepoRoot, ['tag', 'discarded/test/2026-12-31T00-00-00-000Z']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    await git(h.ctx.dataRepoRoot, ['tag', '-d', 'discarded/test/2026-12-31T00-00-00-000Z']);
+    const untagged = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(untagged.deletable.map((x) => x.sha256)).toContain(sha(b));
+  });
+
   it('grace protects a deduplicated re-upload of an old blob (the window before create_attachment)', async () => {
     const b = PNG(21);
     await store.put({ sha256: sha(b), size: b.length }, Readable.from([b])); // an old orphan, stored long ago

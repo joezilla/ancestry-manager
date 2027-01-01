@@ -9,7 +9,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay, Icon } from '../../ui';
 import { SearchResultItem } from '../search/SearchResultItem';
 import { useSearchQuery } from '../search/use-search-query';

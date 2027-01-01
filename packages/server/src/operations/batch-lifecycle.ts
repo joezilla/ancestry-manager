@@ -18,7 +18,7 @@ import {
   validationProblem,
   type ProblemDetails,
 } from '../problem-details.js';
-import { flushBatch } from './flush-batch.js';
+import { flushBatch, forgetBatchBranch, noteBatchBranch } from './flush-batch.js';
 
 /**
  * Story 7.1 — `start_batch`, `end_batch`, `list_batches` operation executors.
@@ -92,6 +92,7 @@ export function executeStartBatch(
     started_by_agent,
     started_at,
   });
+  noteBatchBranch(ctx, batch_id);
   ctx.eventHub.publish({
     type: 'batch_started',
     batch_id,
@@ -193,6 +194,7 @@ async function endBatchLocked(
   // start_batch with the same id (unlikely with ULIDs but cheap to
   // clean) starts from chunk_index 1.
   ctx.batchCommitBuffer.removeBatch(args.batch_id);
+  forgetBatchBranch(ctx, args.batch_id);
 
   const finished_at = ctx.now();
   const flipped = finishBatch(ctx.index, args.batch_id, finished_at);

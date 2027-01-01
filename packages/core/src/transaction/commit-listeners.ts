@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { branchOfRoot } from '../config/branch-roots.js';
 import type { EntityType } from '../types/id.js';
 import type { Provenance } from '../types/frontmatter.js';
 
@@ -35,6 +36,8 @@ export interface CommitInfo {
   requestId: string;
   provenance: Provenance;
   commitSha?: string;
+  /** Story 29.4 — the branch the write landed on; absent means main. */
+  branch?: string;
 }
 
 export type CommitListener = (info: CommitInfo) => void;
@@ -66,7 +69,9 @@ export function onCommitted(dataRepoRoot: string, listener: CommitListener): () 
  * doesn't go through `withTransaction` (e.g. editing a staged payload).
  */
 export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
-  const set = listeners.get(keyOf(dataRepoRoot));
+  const branchOf = branchOfRoot(dataRepoRoot);
+  if (branchOf) info = { ...info, branch: branchOf.branch };
+  const set = listeners.get(branchOf ? branchOf.mainRoot : keyOf(dataRepoRoot));
   if (!set || set.size === 0) return;
   for (const l of [...set]) {
     try {
@@ -76,3 +81,5 @@ export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
     }
   }
 }
+
+export { registerBranchRoot, unregisterBranchRoot } from '../config/branch-roots.js';

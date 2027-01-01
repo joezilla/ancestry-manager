@@ -1,26 +1,31 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { IndexDatabase } from '../index-db/database.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
-import { notifyCommitted } from '../transaction/commit-listeners.js';
-import type { Provenance } from '../types/frontmatter.js';
 import { git } from './exec.js';
+import { identityConfigArgs, type CommitIdentity } from './identity.js';
 import { changedPaths, readIndexHead, refreshIndexForPaths, revParse, writeIndexHead } from './sync.js';
 
 /**
- * Story 31.2 — the working branch: which branch of the data repo the app
- * reads and writes. `main` holds the research; a branch such as `dev` keeps
- * experiments apart and can be reset to match `main` again. Branches stay
- * local (never pushed). Every operation runs under the repo write lock, so no
- * write lands half-way through a switch, and brings the index in line with
- * the new checkout (only the files that differ).
+ * Story 31.2, reworked by Story 29.4 (ADR-P6) — branches of the data repo.
+ *
+ * The checkout stays on main; other branches open beside it as worktrees
+ * (`branch-context.ts`). This module holds what works on refs: listing,
+ * names, creating from main, discarding (the tip kept as a
+ * `discarded/<branch>/<time>` tag), the start-up check that the checkout is
+ * on main, and the move of 31.2's `refs/discarded/*` to tags.
  */
-
 export const MAIN_BRANCH = 'main';
 export const BRANCH_OPERATION = 'branch-switch';
 
 export class BranchError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 = 409,
+    readonly status: 400 | 404 | 409 | 503 = 409,
+    /** Problem Details code, e.g. `branch_not_found`. */
+    readonly code: string = status === 404 ? 'branch_not_found' : status === 400 ? 'invalid_branch' : status === 503 ? 'branch_pool_full' : 'branch_conflict',
   ) {
     super(message);
     this.name = 'BranchError';
@@ -86,70 +91,12 @@ export async function validBranchName(repo: string, name: string): Promise<boole
  * files under staging/ (an open batch's proposals, not committed yet), would
  * be carried over to the other branch.
  */
-async function workingTreeProblem(repo: string): Promise<string | null> {
+export async function workingTreeProblem(repo: string): Promise<string | null> {
   const lines = (await git(repo, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean);
   const tracked = lines.filter((l) => !l.startsWith('??'));
   if (tracked.length) return `the data repo has ${tracked.length} uncommitted change${tracked.length === 1 ? '' : 's'}; commit or undo them first`;
   if (lines.some((l) => l.slice(3).startsWith('staging/'))) return 'an AI batch is still open (its proposals are not committed yet); end the batch first';
   return null;
-}
-
-async function realign(repo: string, index: IndexDatabase, before: string | null): Promise<void> {
-  const after = await revParse(repo, 'HEAD');
-  if (!after) return;
-  // The index reflects the old checkout (or the HEAD it last recorded): refresh what differs.
-  const from = before ?? (await readIndexHead(repo));
-  const result = await refreshIndexForPaths(index, repo, from && from !== after ? await changedPaths(repo, from, after) : []);
-  await writeIndexHead(repo, after);
-  notifyCommitted(repo, { changes: result.changes, stagedWrites: [], operation: BRANCH_OPERATION, requestId: `branch-${Date.now()}`, provenance: { kind: 'human' } as Provenance });
-}
-
-/** Work on another branch; with create, make it from main first. */
-export async function switchBranch(repo: string, index: IndexDatabase, name: string, opts: { create?: boolean } = {}): Promise<BranchStatus> {
-  if (!(await validBranchName(repo, name))) throw new BranchError(`"${name}" is not a usable branch name`, 400);
-  return withRepoWriteLock(repo, 'branch', async () => {
-    const exists = (await revParse(repo, `refs/heads/${name}`)) !== null;
-    if (opts.create && exists) throw new BranchError(`a branch named "${name}" already exists`);
-    if (!opts.create && !exists) throw new BranchError(`there is no branch named "${name}"`, 404);
-    if (opts.create && !(await revParse(repo, `refs/heads/${MAIN_BRANCH}`))) throw new BranchError('the data repo has no main branch to start from');
-    if (!opts.create && (await currentBranch(repo)) === name) return branchStatus(repo);
-    const problem = await workingTreeProblem(repo);
-    if (problem) throw new BranchError(`can't switch branches: ${problem}`);
-    const before = await revParse(repo, 'HEAD');
-    try {
-      await git(repo, opts.create ? ['checkout', '--quiet', '-b', name, MAIN_BRANCH] : ['checkout', '--quiet', name]);
-    } catch (err) {
-      // e.g. an untracked file the other branch would overwrite; git changed nothing.
-      throw new BranchError(`git could not switch to "${name}": ${(err as Error).message.split('\n').find((l) => l.trim()) ?? 'unknown error'}`);
-    }
-    await realign(repo, index, before);
-    return branchStatus(repo);
-  });
-}
-
-/**
- * Throw away everything on a branch: it is reset to match main. Only the
- * current branch, never main. The old tip is kept as refs/discarded/<name>/<time>
- * so git can still bring it back.
- */
-export async function resetBranchToMain(repo: string, index: IndexDatabase, name: string, now: () => Date = () => new Date()): Promise<BranchStatus & { discarded_ref: string | null }> {
-  if (name === MAIN_BRANCH) throw new BranchError('main is never reset');
-  return withRepoWriteLock(repo, 'branch', async () => {
-    if ((await currentBranch(repo)) !== name) throw new BranchError(`"${name}" is not the branch in use; switch to it first`);
-    const main = await revParse(repo, `refs/heads/${MAIN_BRANCH}`);
-    if (!main) throw new BranchError('the data repo has no main branch');
-    const problem = await workingTreeProblem(repo);
-    if (problem) throw new BranchError(`can't discard: ${problem}`);
-    const before = await revParse(repo, 'HEAD');
-    let saved: string | null = null;
-    if (before && before !== main) {
-      saved = `refs/discarded/${name}/${now().toISOString().replace(/[:.]/g, '-')}`;
-      await git(repo, ['update-ref', saved, before]);
-    }
-    await git(repo, ['reset', '--quiet', '--hard', MAIN_BRANCH]);
-    await realign(repo, index, before);
-    return { ...(await branchStatus(repo)), discarded_ref: saved };
-  });
 }
 
 /**
@@ -182,4 +129,106 @@ export async function notOnMainReason(repo: string): Promise<string | null> {
   if (branch === null || branch === MAIN_BRANCH) return null;
   if (!(await revParse(repo, `refs/heads/${MAIN_BRANCH}`))) return null; // a repo without main: nothing to protect
   return `the data repo is on branch "${branch}", so files used only on main would look unused; switch to main first (nothing was deleted)`;
+}
+
+/** Names a branch may not take: main, and the tag namespaces of ADR-P6. */
+const RESERVED = /^(snap|discarded|merged)\//;
+
+/** Story 29.4 — a new branch from main, or from another branch (no checkout). */
+export async function createBranch(mainRoot: string, name: string, opts: { from?: string } = {}): Promise<{ name: string }> {
+  const from = opts.from ?? MAIN_BRANCH;
+  if (name === MAIN_BRANCH || RESERVED.test(name) || !(await validBranchName(mainRoot, name))) throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');
+  return withRepoWriteLock(mainRoot, 'refs', async () => {
+    if (!(await revParse(mainRoot, `refs/heads/${from}`))) {
+      throw from === MAIN_BRANCH ? new BranchError('the data repo has no main branch to start from') : new BranchError(`there is no branch named "${from}"`, 404, 'branch_not_found');
+    }
+    if ((await revParse(mainRoot, `refs/heads/${name}`)) !== null) throw new BranchError(`a branch named "${name}" already exists`, 409, 'branch_exists');
+    try {
+      await git(mainRoot, ['branch', name, `refs/heads/${from}`]);
+    } catch (err) {
+      // What is left is a name that clashes with another (a/b vs a/b/c); anything else is a real failure.
+      if (/already exists|cannot lock ref/i.test((err as Error).message)) throw new BranchError(`"${name}" clashes with an existing branch name`, 409, 'branch_exists');
+      throw err;
+    }
+    return { name };
+  });
+}
+
+export interface DiscardOptions {
+  reasoning: string;
+  /** Who discards, for the tag message. */
+  by: string;
+  identity?: CommitIdentity;
+  now?: () => Date;
+  /** Closes and removes the branch's worktree; throws if it has uncommitted changes. */
+  forget: (name: string) => Promise<void>;
+}
+
+/**
+ * Story 29.4 — throw a branch away. Its worktree goes first (refused when it
+ * has uncommitted changes, before anything changes), then the tip is kept as
+ * the annotated tag `discarded/<name>/<time>` and the branch is deleted.
+ */
+export async function discardBranch(mainRoot: string, name: string, opts: DiscardOptions): Promise<{ discarded_tag: string }> {
+  if (name === MAIN_BRANCH) throw new BranchError('main is never discarded', 409, 'branch_conflict');
+  const reasoning = opts.reasoning.trim();
+  if (!reasoning) throw new BranchError('say why the branch is discarded', 400, 'reasoning_required');
+  return withRepoWriteLock(mainRoot, 'refs', async () => {
+    const tip = await revParse(mainRoot, `refs/heads/${name}`);
+    if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+    await opts.forget(name);
+    const time = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
+    const tag = `discarded/${name}/${time}`;
+    const msgDir = await mkdtemp(path.join(tmpdir(), 'ancestry-tag-'));
+    try {
+      const msg = path.join(msgDir, 'msg');
+      const body = reasoning.split('\n').map((l) => `  ${l}`).join('\n');
+      await writeFile(msg, `branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${opts.by.replace(/\s+/g, ' ').trim()}\n`);
+      await git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', tag, '-F', msg, tip]);
+    } finally {
+      await rm(msgDir, { recursive: true, force: true });
+    }
+    await git(mainRoot, ['branch', '-D', name]);
+    return { discarded_tag: tag };
+  });
+}
+
+/**
+ * Story 29.4 — at start the checkout must be on main (branches open beside it).
+ * A clean checkout on another branch moves to main; a detached HEAD or
+ * uncommitted changes refuse to start. Then stale worktree entries are pruned.
+ */
+export async function ensureMainCheckout(mainRoot: string): Promise<{ action: 'none' | 'moved-to-main'; previous_branch_key?: string }> {
+  if (!(await revParse(mainRoot, `refs/heads/${MAIN_BRANCH}`))) return { action: 'none' }; // a repo without main (empty or brand new)
+  const branch = await currentBranch(mainRoot);
+  let action: 'none' | 'moved-to-main' = 'none';
+  let previous: string | undefined;
+  if (branch !== MAIN_BRANCH) {
+    if (branch === null) throw new BranchError('the data repo has a detached HEAD; check out main first (git checkout main)', 409, 'checkout_not_main');
+    const problem = await workingTreeProblem(mainRoot);
+    if (problem) throw new BranchError(`the data repo is on branch "${branch}" and ${problem.replace(/^the data repo has/, 'has')}; branches now open beside main, so check out main first`, 409, 'checkout_not_main');
+    await git(mainRoot, ['checkout', '--quiet', MAIN_BRANCH]);
+    action = 'moved-to-main';
+    previous = createHash('sha256').update(`refs/heads/${branch}`).digest('hex').slice(0, 12);
+  }
+  await git(mainRoot, ['worktree', 'prune']);
+  return previous ? { action, previous_branch_key: previous } : { action };
+}
+
+/** Story 29.4 — 31.2's `refs/discarded/<b>/<t>` become tags `discarded/<b>/<t>` (NFR28). */
+export async function migrateDiscardedRefs(mainRoot: string): Promise<number> {
+  const refs = (await git(mainRoot, ['for-each-ref', '--format=%(refname)', 'refs/discarded/'])).split('\n').map((s) => s.trim()).filter(Boolean);
+  let moved = 0;
+  for (const ref of refs) {
+    const sha = (await git(mainRoot, ['rev-parse', ref])).trim();
+    let tag = `refs/tags/${ref.slice('refs/'.length)}`;
+    const have = await revParse(mainRoot, tag);
+    // A tag of that name for another commit: keep both (never drop a discarded tip).
+    if (have !== null && have !== sha) tag = `${tag}-${sha.slice(0, 8)}`;
+    if ((await revParse(mainRoot, tag)) === null) await git(mainRoot, ['update-ref', tag, sha]);
+    if ((await revParse(mainRoot, tag)) !== sha) continue; // could not keep it: leave the old ref
+    await git(mainRoot, ['update-ref', '-d', ref]);
+    moved++;
+  }
+  return moved;
 }

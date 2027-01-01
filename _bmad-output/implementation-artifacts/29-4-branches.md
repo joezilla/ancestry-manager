@@ -1,6 +1,6 @@
 # Story 29.4: Branch model — worktrees, branch context, the switcher rebuilt
 
-Status: ready-for-dev
+Status: done
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29, first build story after ADR-P6 (Accepted 2026-12-31, all owner recommendations). Contract: docs/design/git-refs-spec.md §2, §3, §5, §6 (branch selection, list/create/discard only), §12, §13 (29.4 row). Surveyed on dev at 61a474e. Order after this: 29.3 → 29.2 → 29.5 → 29.6 → 29.7 → 29.10 → 29.8 → 29.9. -->
 
@@ -78,20 +78,57 @@ so that an import, an experiment or a hypothesis never disturbs the research on 
 
 ## Tasks / Subtasks
 
-- [ ] **T1 Core: state folder parameters** (AC1): `{ stateFolder }` on index-head helpers and catch-up; tests that main behaviour is unchanged.
-- [ ] **T2 Core: branch context and pool** (AC1): `branch-context.ts` (open, seed, catch up, single-flight, pool, pin, idle close, close, closeAll); `.gitignore` guard; tests with a worktree fixture helper (add `packages/core/src/git/test-repo.ts` for tests only: init `-b main`, commit invented entities, in-memory or file index).
-- [ ] **T3 Core: listeners and transaction options** (AC1): `CommitInfo.branch`, `notifyRoot`/`branch` on `withTransaction`, `flushBatchCommits`; tests.
-- [ ] **T4 Core: create, discard, start-up, migration** (AC2): rework `branches.ts`; remove `switchBranch`/`resetBranchToMain` and their tests; new tests.
-- [ ] **T5 Server: context accessors and ALS** (AC3): `acting-branch.ts`, `ctx.main`, `ctx.branches`, accessors in `buildServerContext`; audit state-file uses to `ctx.main.root`; captured-root audit; guard test.
-- [ ] **T6 Server: resolution** (AC3): `onRoute` wrapper in both modes; `resolve(request)`; read-only refusal; MCP schema injection and stripping; tests.
-- [ ] **T7 Server: batches, extraction, scheduler, shutdown** (AC3): per-branch batch flush and pin; extraction jobs with branch; scheduler filter; shutdown order; tests.
-- [ ] **T8 Server: routes, tool, permissions, health, MCP text** (AC4): new routes, removed routes, `list_branches`, pins, `local-mode-routes.txt`, health `open_branches`, instructions; tests.
-- [ ] **T9 Web: store, client, URL builders, query clients, live events** (AC5); tests.
-- [ ] **T10 Web: Link wrappers, ESLint rule, codemod of link/navigate sites, `hrefWithBranch`, `setAll`** (AC5); tests; `pnpm lint` clean.
-- [ ] **T11 Web: switcher, Settings panel, banner** (AC5); tests; Playwright scenario and Back test (AC6).
-- [ ] **T12 Upgrade safety and state:move** (AC8); tests (start on a clean non-main checkout; `state:move` with an open worktree).
-- [ ] **T13 Docs** (AC7).
-- [ ] **T14 Full run:** `pnpm build`, `pnpm typecheck` (exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright; then the owner's acceptance on the Mac (start on the `test` branch checkout, open it beside main) before the release.
+- [x] **T1 Core: state folder parameters** (AC1): `{ stateFolder }` on index-head helpers and catch-up; tests that main behaviour is unchanged.
+- [x] **T2 Core: branch context and pool** (AC1): `branch-context.ts` (open, seed, catch up, single-flight, pool, pin, idle close, close, closeAll); `.gitignore` guard; tests with a worktree fixture helper (add `packages/core/src/git/test-repo.ts` for tests only: init `-b main`, commit invented entities, in-memory or file index).
+- [x] **T3 Core: listeners and transaction options** (AC1): `CommitInfo.branch`, `notifyRoot`/`branch` on `withTransaction`, `flushBatchCommits`; tests.
+- [x] **T4 Core: create, discard, start-up, migration** (AC2): rework `branches.ts`; remove `switchBranch`/`resetBranchToMain` and their tests; new tests.
+- [x] **T5 Server: context accessors and ALS** (AC3): `acting-branch.ts`, `ctx.main`, `ctx.branches`, accessors in `buildServerContext`; audit state-file uses to `ctx.main.root`; captured-root audit; guard test.
+- [x] **T6 Server: resolution** (AC3): `onRoute` wrapper in both modes; `resolve(request)`; read-only refusal; MCP schema injection and stripping; tests.
+- [x] **T7 Server: batches, extraction, scheduler, shutdown** (AC3): per-branch batch flush and pin; extraction jobs with branch; scheduler filter; shutdown order; tests.
+- [x] **T8 Server: routes, tool, permissions, health, MCP text** (AC4): new routes, removed routes, `list_branches`, pins, `local-mode-routes.txt`, health `open_branches`, instructions; tests.
+- [x] **T9 Web: store, client, URL builders, query clients, live events** (AC5); tests.
+- [x] **T10 Web: Link wrappers, ESLint rule, codemod of link/navigate sites, `hrefWithBranch`, `setAll`** (AC5); tests; `pnpm lint` clean.
+- [x] **T11 Web: switcher, Settings panel, banner** (AC5); tests; Playwright scenario and Back test (AC6).
+- [x] **T12 Upgrade safety and state:move** (AC8); tests (start on a clean non-main checkout; `state:move` with an open worktree).
+- [x] **T13 Docs** (AC7).
+- [x] **T14 Full run:** `pnpm build`, `pnpm typecheck` (exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright; then the owner's acceptance on the Mac (start on the `test` branch checkout, open it beside main) before the release. *(Full run done 2026-12-31; owner acceptance still open, see Completion Notes.)*
+
+### Review Findings
+
+Code review 2026-12-31 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 4 decision-needed, 26 patch, 0 defer, 6 dismissed.
+
+- [x] [Review][Decision] Anyone who can read opens branches — every `?branch=` of a closed branch runs `git worktree add` + `VACUUM INTO` under main's refs lock; a viewer or a buggy client can fill the pool and the disk. Keep (family server, AC5 "anyone with read") or require `write` to *open* a closed branch (readers view only open ones). **Decided: keep** (read opens); the lease patch makes a full pool safe (503, nothing closed under a request).
+- [x] [Review][Decision] Blob clean-up after a discard deletes blobs only the `discarded/*` tag still uses, so "bring it back with git" restores records without their files. Count tag tips as references, or document it. **Decided: count them** (done: `taggedReferences` in core attachments/audit.ts).
+- [x] [Review][Decision] Switcher hidden when only main exists (AC5 says shown for anyone with read) — keep hidden and document, or show always. **Decided: keep hidden** (documented in spec §12).
+- [x] [Review][Decision] "View" button per row in Settings → Branches is a second way to change the viewed branch (ui-rules §1.2) — remove, or keep with a written reason. **Decided: removed.**
+- [x] [Review][Patch] Contexts closed under running requests: no lease for in-flight requests; `makeRoom` evicts any unpinned context instead of only idle ones (AC1), then 503 [packages/core/src/git/branch-context.ts makeRoom/close/closeIdle; server app.ts, register.ts, extraction-queue.ts]
+- [x] [Review][Patch] Pool ignores `max_open_branches` / `branch_idle_minutes` settings (AC1) [packages/server/src/context.ts enableBranches; index.ts sweep]
+- [x] [Review][Patch] Concurrent opens of different branches exceed `maxOpen` (makeRoom outside lock, before set) [branch-context.ts doOpen]
+- [x] [Review][Patch] Discard races open: ref checked before the refs lock; `forget` closes and removes under separate locks; stray folder, resurrected branch via DWIM [branch-context.ts doOpen/forget; branches.ts discardBranch]
+- [x] [Review][Patch] Discard does not refuse a branch pinned by an open batch (AC2 "pins nothing open") [branch-context.ts forget]
+- [x] [Review][Patch] Half-finished seed reused: seed into a temp file, clean up, integrity check, then rename [branch-context.ts seedIndex]
+- [x] [Review][Patch] Seed writes main's HEAD as `index-head` instead of main's `index-head` (AC1); a lagging main index would be claimed current [branch-context.ts seedIndex] — **no change: the finding is reversed on checking.** The app updates main's index on every write without moving `index-head`, so under main's lock the index matches HEAD; recording `index-head` would keep main's newer rows. Reason written in the code and spec §12.
+- [x] [Review][Patch] Branch names: double `decodeURIComponent`; non-Latin-1 names break `fetch` headers — encode the header in the client, decode the header only [packages/web/src/api/client.ts; packages/server/src/branch/acting-branch.ts parseBranchName]
+- [x] [Review][Patch] `/mcp` ignores `X-Rootline-Branch` though the comment and AC3 say it applies [packages/server/src/app.ts; register.ts]
+- [x] [Review][Patch] Batch→branch only in memory: lost on restart (writes then split across branches); pins leak when a batch closes other than by end_batch [packages/server/src/operations/flush-batch.ts]
+- [x] [Review][Patch] Extraction jobs on a branch dropped on 503 and not resumed after restart [packages/server/src/attachments/extraction-queue.ts; context.ts]
+- [x] [Review][Patch] No staging recovery in branch worktrees: orphan staging files keep a worktree dirty forever (pool 503, discard refused) [branch-context.ts doOpen]
+- [x] [Review][Patch] `createBranch` maps every git failure to 409 branch_exists; no `{ from }` option (AC2) [packages/core/src/git/branches.ts]
+- [x] [Review][Patch] `migrateDiscardedRefs` deletes the old ref when a same-named tag points elsewhere [branches.ts]
+- [x] [Review][Patch] Shutdown: idle sweep interval never cleared; open roots captured once [packages/server/src/index.ts]
+- [x] [Review][Patch] `state:move` with a failed rename leaves worktrees registered at the old path; remove clean worktrees before the move [packages/core/src/config/state-move.ts]
+- [x] [Review][Patch] `staged`, `batch_started`, `batch_finished` events carry no `branch`; web filters only `changed` (AC5, spec §5) [core staged-writes-hub.ts; server execute.ts, batch-lifecycle.ts; web LiveUpdatesProvider.tsx]
+- [x] [Review][Patch] Web does not normalise `refs/heads/` in `?branch=` [packages/web/src/branch/branch-store.ts]
+- [x] [Review][Patch] Discard keeps the branch's QueryClient; a recreated same-name branch shows old data [packages/web/src/api/query-client.ts; BranchPanel.tsx]
+- [x] [Review][Patch] Start-up log lacks `previous_branch_key` (AC2) [branches.ts ensureMainCheckout; server context.ts]
+- [x] [Review][Patch] MCP maps 503 branch_pool_full to a conflict error (AC3 "same codes") [packages/server/src/mcp-tools/register.ts]
+- [x] [Review][Patch] Viewed branch bypasses `useUrlState` (ui-rules §2.6): the store must be readable outside React (API client); write the reason in the story and keep it [packages/web/src/branch/*]
+- [x] [Review][Patch] Blob UI still shows 31.2 "working branch" messages and ignores `other_branches`; delete control stays enabled (§1.5) [packages/web FreeUpSpace.tsx, GitHubSyncPanel.tsx]
+- [x] [Review][Patch] AC6 tests missing: Playwright Back test and overflow with banner at 390/768/1280; resolver 503; permissions table per area; extraction on its branch; scheduler ignores branch commits; client header; URL builders; main cache survives a trip; other-branch event leaves viewed cache; ESLint rule fires; ref ops serialize on main's lock
+- [x] [Review][Patch] Docs: ~125 MB per open branch (unraid.md); `state:move` skips worktrees, recreated on next open (running-natively.md)
+- [x] [Review][Patch] Nits: dead `busy` in BranchSwitcher.tsx; branch-store comment names App.tsx; `testPlaceId`/`commitTestPlace` write people
+
+Dismissed: `review` capability on read-only refs (it is read-only; approve needs `approve`); `?branch=` stripped by Fastify (no querystring schemas; tested); web writes to the wrong branch during a switch (blur precedes the click, mutations never retry, debounced saves are cleared on unmount); `methods[0]` capability (GET/HEAD share one); SSE gap on remount (queries refetch on mount); the capture-root guard replacement (covered by the registration mapping plus the lease patch).
 
 ## Dev Notes
 
@@ -179,14 +216,180 @@ so that an import, an experiment or a hypothesis never disturbs the research on 
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story.
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - 2026-12-31: Ultimate context engine analysis completed - comprehensive developer guide created.
+- 2026-12-31: Built on `feature/29-4-branches` in a separate app worktree (`~/src/ancestry_manager-29-4`), so the dev server on :3000 never ran half-done code and `ensureMainCheckout` has not yet touched the real data repo.
+- **Core:** `BranchPool`/`BranchContext` (`git/branch-context.ts`): worktree per branch at `<state>/worktrees/<sha256(ref)[:12]>/tree`, own `index.db` seeded by `VACUUM INTO` under main's `refs` lock (main's open batches, batch rows and replays dropped), caught up by path diff; single-flight open, LRU at 8, 30 min idle close, pins, dirty worktrees never removed, `forget` for discard. `createBranch`, `discardBranch` (annotated tag `discarded/<name>/<time>` with `reasoning:` block), `ensureMainCheckout`, `migrateDiscardedRefs`; `switchBranch`/`resetBranchToMain` removed. Index-head helpers and `catchUpIndex` take `{ stateFolder }`.
+- **Deviation: worktree roots are registered** (`config/branch-roots.ts`). `stateDir()` maps an open worktree root to main's, and `notifyCommitted` re-keys a worktree's commit to main's listeners with `branch` set. Every commit path (transactions, batch flushes, payload edits) is covered without new `withTransaction` options, and no app state can land in a worktree. That replaces the per-call `notifyRoot`/`branch` options and the guard on `stateDir(ctx.dataRepoRoot)` from the story; a guard test bans destructuring `dataRepoRoot`/`index` out of the context instead.
+- **Server:** `ctx.dataRepoRoot`/`ctx.index` are accessors over an AsyncLocalStorage (`branch/acting-branch.ts`); `ctx.main`, `ctx.branches` (`enableBranches`, also in the test harness). The onRoute wrapper resolves `X-Rootline-Branch`, then `?branch=`, then main (404 `branch_not_found`, 400 `invalid_branch`, 503 `branch_pool_full`, 409 `read_only_ref` for write capabilities on a read-only context). **Deviation:** routes about the app or repo as a whole (auth, users, tokens, settings, server, sync, blobs, health, branches, events/stream, audit, perf) always run on main, and `/mcp` takes the branch only from the tool's `branch` argument. Every MCP tool schema gets an optional `branch` (copied schemas); it is stripped before dispatch. Batches remember their branch, pin it, flush in it from any trigger (shutdown included), and refuse writes from another branch (409 `batch_branch_mismatch`). Extraction jobs run on their branch. The sync scheduler ignores branch commits. Shutdown waits for every open root, then `closeAll`. The idle sweep runs every 60 s. Quality and stats caches are kept per branch index (`branch/per-branch-state.ts`). Live `changed` events carry `branch`.
+- **Routes/tools:** `GET /api/branches` (read, `open` flag, both modes), `POST /api/branches` (write, 201), `POST /api/branches/discard {name, reasoning}` (approve). **Deviation:** the name is in the body, not the path, because branch names contain slashes. `list_branches` (read): the tool count goes from 59 to 60. Health has `open_branches`. MCP instructions rewritten.
+- **Blob clean-up:** delete refuses while any branch other than main exists (otherwise files used only there would be deleted). The report has `other_branches`. 29.10 lifts this.
+- **Web:** `branch/branch-store.ts` (zustand, synced from the router on every navigation); the client sends `X-Rootline-Branch`; direct URL builders add `?branch=`; one QueryClient per branch, with the provider keyed by branch (the app remounts on switch); logout clears every client; events for branches not viewed only mark that branch's cache stale. `ui/Link.tsx` (`Link`, `NavLink`, `Navigate`) and `ui/useAppNavigate.ts` keep `?branch=` on absolute and relative paths. Codemod over 58 files; the ESLint `no-restricted-imports` rule is an error outside `src/ui/` and tests. `hrefWithBranch` covers Markdown, custody chain and the review-queue `window.open`; `setAll` keeps the branch. Switcher navigates (push, no POST); Settings → Branches lists, creates (then opens) and discards with a required reason; banner says "Viewing branch X. Changes here stay on this branch." with Back to main.
+- **Upgrade:** start-up moves a clean non-main checkout to main and refuses a dirty or detached one; `refs/discarded/*` become tags. `state:move` skips clean worktree checkouts, refuses dirty ones, then runs `git worktree prune`.
+- **Tests:** core branch-context (10), branches (10), state folder (2), listeners (1), state:move (1); server branch routes and resolution (9) and the guard (1); web Link (4) and branch UI (9); Playwright `e2e/branches.spec.ts` (5 passed, 3 skipped where the switcher sits in the drawer). Full run: build ok, typecheck exit 0, lint 0 errors, Vitest 437 files, 3856 passed and 38 skipped (baseline 3830), Playwright 117 passed and 3 skipped.
+- **Open: owner acceptance on the Mac.** The real data repo is on branch `test` today. On the first start with this build, if `test` has no uncommitted changes the checkout moves to main (log: "the data repo was on another branch and is now on main"), and `test` then opens from the switcher. If it has uncommitted changes the server refuses to start until they are committed or undone. Blob clean-up stays refused while `test` exists.
+- 2026-12-31 code review fixes (all 26 patches, 4 decisions):
+  - **Leases:** `BranchPool.acquire` holds a context for a request (route wrapper, MCP call, batch flush, extraction job); leased or pinned contexts are never closed (checked again synchronously before closing). At the limit the least recently used free context closes, else 503. Ref check, room check and worktree add run under one `refs` lock with a reservation count (no overshoot, no open racing a discard); `forget` waits for a pending open and refuses open batches or running requests (409 `branch_busy`).
+  - **Seed** goes to `index.db.seed`, is cleaned and checked, `index-head` written, then renamed into place (a crash never leaves a half index). **Recovery** of orphaned staging files runs when a worktree opens; pending extractions of that branch are queued again; extraction retries on 503.
+  - **Pool settings** `ANCESTRY_MAX_OPEN_BRANCHES` / `max_open_branches`, `ANCESTRY_BRANCH_IDLE_MINUTES` / `branch_idle_minutes` (env or toml; `resolveBranchPoolSettings`).
+  - **Names:** the web client percent-encodes `X-Rootline-Branch`; the server decodes the header only (query and tool arguments are not decoded twice); web strips `refs/heads/`.
+  - **MCP over HTTP** takes the header's branch as each call's default (`extra.requestInfo`); 503 maps to the busy type on HTTP and MCP.
+  - **Batches:** batch→branch saved in `batch-branches.json` (main's state folder), forgotten on discard.
+  - **Events:** every hub event published on a branch carries `branch`; the web ignores events of branches not viewed (shared and private streams).
+  - **Blob clean-up** keeps blobs used by `discarded/*` and `merged/*` tag tips; the web shows "N other branches exist" and offers no delete while they do; 31.2 "working branch" wording replaced.
+  - createBranch `{ from }` and real errors; `migrateDiscardedRefs` keeps both tips on a name clash; start-up logs `previous_branch_key`; shutdown stops the idle sweep and waits for every open root (asked again after each wait); `state:move` unregisters clean worktrees before renaming.
+  - Web: "View" removed from Settings → Branches; discarding drops that branch's cache; `useUrlState` exception written in branch-store.ts (the API client reads the branch outside React; only navigation writes it).
+  - **Tests added:** core pool (leases, parallel opens, forget busy, open-vs-delete 404, stale seed, recover hook, refs lock order), branches (from, migrate clash); server (503 busy HTTP/MCP, GET table over the permission list, one write per area, encoded names, discard with open batch, batch branch after restart, extraction on its branch holding it, proposal/batch events, MCP over HTTP header, start-up refusal/move, scheduler ignores branch commits, tagged blobs kept); web (encoded header, URL builders, refs/heads, caches per branch and drop, other-branch events, ESLint rule, blob screen with other branches); Playwright (branch made in Settings, person edit on branch only, Back to main and Back, links keep the branch, no sideways scroll with banner at 390/600/768/1280).
+  - Full run: core+server build ok, web `tsc -b` ok (the web `vite build` was held by the owner's `run.sh` watcher in this worktree, which keeps `dist` current), typecheck exit 0, lint 0 errors, Vitest 441 files 3885 passed 38 skipped, Playwright 129 passed 3 skipped.
 
 ### File List
+
+- `_bmad-output/implementation-artifacts/29-4-branches.md`
+- `docs/design/git-refs-spec.md`
+- `docs/operating/running-natively.md`
+- `docs/operating/unraid.md`
+- `docs/ui/ui-rules.md`
+- `eslint.config.js`
+- `packages/core/src/attachments/audit.ts`
+- `packages/core/src/canonical-store/path-guard.test.ts`
+- `packages/core/src/config/index.ts`
+- `packages/core/src/config/paths.ts`
+- `packages/core/src/config/settings.ts`
+- `packages/core/src/config/state-move.test.ts`
+- `packages/core/src/config/state-move.ts`
+- `packages/core/src/events/staged-writes-hub.ts`
+- `packages/core/src/git/branches.test.ts`
+- `packages/core/src/git/branches.ts`
+- `packages/core/src/git/index.ts`
+- `packages/core/src/git/sync.ts`
+- `packages/core/src/transaction/commit-listeners.test.ts`
+- `packages/core/src/transaction/commit-listeners.ts`
+- `packages/core/src/transaction/index.ts`
+- `packages/server/src/app.ts`
+- `packages/server/src/attachments/blob-audit.test.ts`
+- `packages/server/src/attachments/extraction-queue.ts`
+- `packages/server/src/auth/local-mode-routes.txt`
+- `packages/server/src/auth/permissions.ts`
+- `packages/server/src/context.ts`
+- `packages/server/src/git-sync/scheduler.test.ts`
+- `packages/server/src/git-sync/scheduler.ts`
+- `packages/server/src/index.ts`
+- `packages/server/src/live-events.ts`
+- `packages/server/src/mcp-text-format.ts`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/mcp-tools/test-harness.ts`
+- `packages/server/src/operations/batch-lifecycle.ts`
+- `packages/server/src/operations/execute.ts`
+- `packages/server/src/operations/flush-batch.ts`
+- `packages/server/src/quality/compute.ts`
+- `packages/server/src/quality/stats.ts`
+- `packages/server/src/routes/blob-maintenance.test.ts`
+- `packages/server/src/routes/blob-maintenance.ts`
+- `packages/server/src/routes/branches.test.ts`
+- `packages/server/src/routes/branches.ts`
+- `packages/server/src/routes/health.ts`
+- `packages/server/src/server.integration.test.ts`
+- `packages/web/src/api/blob-maintenance.ts`
+- `packages/web/src/api/branches.ts`
+- `packages/web/src/api/client.ts`
+- `packages/web/src/api/entities.ts`
+- `packages/web/src/api/query-client.ts`
+- `packages/web/src/api/sse.ts`
+- `packages/web/src/auth/AuthGate.tsx`
+- `packages/web/src/auth/AuthScreens.tsx`
+- `packages/web/src/features/account/UsersPage.tsx`
+- `packages/web/src/features/albums/AlbumsPage.tsx`
+- `packages/web/src/features/albums/AlbumsPanel.tsx`
+- `packages/web/src/features/albums/PhotoWall.tsx`
+- `packages/web/src/features/artifact/ArtifactsListView.tsx`
+- `packages/web/src/features/artifact/CustodyChainTimeline.tsx`
+- `packages/web/src/features/categories/CategoriesIndexView.tsx`
+- `packages/web/src/features/categories/CategoryBrowseView.tsx`
+- `packages/web/src/features/categories/CategoryChip.tsx`
+- `packages/web/src/features/categories/CategorySidebar.tsx`
+- `packages/web/src/features/collections/CollectionsPage.tsx`
+- `packages/web/src/features/collections/SourceReader.tsx`
+- `packages/web/src/features/disambiguation/PersonDisambiguationLink.tsx`
+- `packages/web/src/features/maintenance/FreeUpSpace.tsx`
+- `packages/web/src/features/maintenance/MaintenancePage.test.tsx`
+- `packages/web/src/features/maintenance/NeedsAttention.tsx`
+- `packages/web/src/features/person/CitationPill.tsx`
+- `packages/web/src/features/person/EnrichedIdentityHeader.tsx`
+- `packages/web/src/features/person/EvidencePeek.tsx`
+- `packages/web/src/features/person/FamilyTab.tsx`
+- `packages/web/src/features/person/GalleryTab.tsx`
+- `packages/web/src/features/person/HeirloomsTab.tsx`
+- `packages/web/src/features/person/PersonView.tsx`
+- `packages/web/src/features/person/ReviewQueueTab.tsx`
+- `packages/web/src/features/person/edit/EditCoreProfilePage.tsx`
+- `packages/web/src/features/person/edit/EditHeader.tsx`
+- `packages/web/src/features/person/edit/EditRelationshipsPage.tsx`
+- `packages/web/src/features/photos/PersonPhotos.tsx`
+- `packages/web/src/features/photos/PhotoDetailsPanel.tsx`
+- `packages/web/src/features/photos/PhotoViewerPage.tsx`
+- `packages/web/src/features/quality/IssueTable.tsx`
+- `packages/web/src/features/quality/PeopleScores.tsx`
+- `packages/web/src/features/quality/PersonQualityCard.tsx`
+- `packages/web/src/features/review-queue/ApproveDialog.tsx`
+- `packages/web/src/features/review-queue/EditApproveDialog.tsx`
+- `packages/web/src/features/review-queue/RejectDialog.tsx`
+- `packages/web/src/features/review-queue/ReviewQueueTable.tsx`
+- `packages/web/src/features/review-queue/StagedWriteDetailView.tsx`
+- `packages/web/src/features/review-queue/StagedWriteProvenancePanel.tsx`
+- `packages/web/src/features/review-queue/use-staged-writes-stream.ts`
+- `packages/web/src/features/search/AttachmentSearchResultItem.tsx`
+- `packages/web/src/features/search/GlobalSearchBar.tsx`
+- `packages/web/src/features/search/SearchResultItem.tsx`
+- `packages/web/src/features/server/ServerSetupPage.tsx`
+- `packages/web/src/features/server/SyncBanner.tsx`
+- `packages/web/src/features/settings/BranchBanner.tsx`
+- `packages/web/src/features/settings/BranchPanel.tsx`
+- `packages/web/src/features/settings/GitHubSyncPanel.test.tsx`
+- `packages/web/src/features/settings/GitHubSyncPanel.tsx`
+- `packages/web/src/features/settings/McpSettingsPanel.tsx`
+- `packages/web/src/features/settings/branches.test.tsx`
+- `packages/web/src/features/smart-groups/SaveSmartGroupDialog.tsx`
+- `packages/web/src/features/smart-groups/SmartGroupSidebar.tsx`
+- `packages/web/src/features/smart-groups/SmartGroupView.tsx`
+- `packages/web/src/features/smart-groups/SmartGroupsList.tsx`
+- `packages/web/src/features/source/SourcePeoplePanel.tsx`
+- `packages/web/src/features/tree/TreeExplorer.tsx`
+- `packages/web/src/features/tree/parts.tsx`
+- `packages/web/src/live/LiveUpdatesProvider.tsx`
+- `packages/web/src/main.tsx`
+- `packages/web/src/router.tsx`
+- `packages/web/src/routes/settings.tsx`
+- `packages/web/src/shell/BranchSwitcher.tsx`
+- `packages/web/src/shell/NavDrawer.tsx`
+- `packages/web/src/shell/RootlineShell.tsx`
+- `packages/web/src/shell/ShellSearch.tsx`
+- `packages/web/src/ui/EntityLink.tsx`
+- `packages/web/src/ui/Markdown.tsx`
+- `packages/web/src/ui/useUrlState.ts`
+- `packages/core/src/config/branch-roots.ts` (new)
+- `packages/core/src/git/branch-context.test.ts` (new)
+- `packages/core/src/git/branch-context.ts` (new)
+- `packages/core/src/git/sync-state-folder.test.ts` (new)
+- `packages/core/src/git/test-repo.ts` (new)
+- `packages/server/src/branch/acting-branch.ts` (new)
+- `packages/server/src/branch/branch-guard.test.ts` (new)
+- `packages/server/src/branch/per-branch-state.ts` (new)
+- `packages/server/src/branch/startup-checkout.test.ts` (new)
+- `packages/web/e2e/branches.spec.ts` (new)
+- `packages/web/src/branch/branch-scope.test.tsx` (new)
+- `packages/web/src/branch/branch-store.ts` (new)
+- `packages/web/src/branch/use-branch-navigation.ts` (new)
+- `packages/web/src/ui/Link.test.tsx` (new)
+- `packages/web/src/ui/Link.tsx` (new)
+- `packages/web/src/ui/useAppNavigate.ts` (new)
 
 ## Change Log
 
 - 2026-12-31: Story created (bmad-create-story).
+- 2026-12-31: Implemented (bmad-dev-story): branches beside main (worktree pool), per-request branch context over HTTP and MCP, create/discard routes and `list_branches`, viewed branch in the web app (URL state, per-branch caches, branch-keeping links), upgrade safety, docs. Status → review; owner acceptance on the Mac open.
+- 2026-12-31: Code review (bmad-code-review): 4 decisions (read opens; count tag tips in blob GC; switcher hidden with only main; View removed), 26 patches applied (one reversed with reason), tests added. Status → done.

@@ -1,5 +1,5 @@
 import { Alert, Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, ProvenanceBadge, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteDetailDto } from '../../api/entities';
 

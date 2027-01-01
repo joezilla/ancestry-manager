@@ -1,5 +1,5 @@
 import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { sanitizeSnippet } from './sanitize-snippet';
 import { routeForEntity } from './entity-route';
 import type { SearchHit } from '../../api/search';

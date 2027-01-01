@@ -92,6 +92,8 @@ export class GitSyncScheduler {
     }
     this.stopped = false;
     this.unsubscribe = onCommitted(this.deps.dataRepoRoot, (info) => {
+      // Story 29.4 — commits on other branches are not pushed here (29.10).
+      if (info.branch !== undefined && info.branch !== 'main') return;
       if (info.operation !== SYNC_OPERATION) this.onCommit(); // a pull's own notification never schedules a sync
     });
     if (this.status.state === 'conflict' || this.status.state === 'blocked') return; // waits for resume()

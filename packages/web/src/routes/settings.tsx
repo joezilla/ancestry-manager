@@ -1,5 +1,5 @@
 import { Button, Card, CardContent, Stack, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../ui/Link';
 import { McpSettingsPanel } from '../features/settings/McpSettingsPanel';
 import { BranchPanel } from '../features/settings/BranchPanel';
 import { GitHubSyncPanel } from '../features/settings/GitHubSyncPanel';
@@ -56,7 +56,7 @@ export default function Settings() {
         </Card>
       ) : null}
       {canMcp && !serverMode ? <GitHubSyncPanel /> : null}
-      {canMcp ? <BranchPanel /> : null}
+      <BranchPanel />
       {canMcp ? <McpSettingsPanel /> : null}
     </Stack>
   );

@@ -16,7 +16,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
-import type { ServerContext } from '../context.js';
+import { enableBranches, type ServerContext } from '../context.js';
 
 /**
  * Test harness: a real data repo + in-memory index and an MCP client wired
@@ -60,6 +60,7 @@ export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise
       return `2026-12-19T12:00:${String(Math.floor(n / 1000)).padStart(2, '0')}.${String(n % 1000).padStart(3, '0')}Z`;
     },
   };
+  enableBranches(ctx);
   const server: Server = await buildMcpServer({ ctx, registry: buildDefaultRegistry() });
   const [serverT, clientT] = InMemoryTransport.createLinkedPair();
   await server.connect(serverT);
@@ -78,6 +79,7 @@ export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise
     async close() {
       await client.close();
       await server.close();
+      ctx.branches?.closeAll();
       index.close();
       await rm(dataRepoRoot, { recursive: true, force: true });
     },

@@ -162,9 +162,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/perf_reset': 'maintenance',
   // settings
   // Story 31.2 — the working branch (local mode only).
-  'GET /api/branches': 'settings',
-  'POST /api/branches/switch': 'settings',
-  'POST /api/branches/reset': 'settings',
+  'GET /api/branches': 'read',
+  'POST /api/branches': 'write',
+  'POST /api/branches/discard': 'approve',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',
@@ -206,6 +206,7 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'get_entity': 'read',
   'get_photo': 'read',
   'list_albums': 'read',
+  'list_branches': 'read',
   'query': 'read',
   'search': 'read',
   // review

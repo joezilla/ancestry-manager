@@ -22,7 +22,9 @@ import './tree-v4-kit.css';
 import './tree-phone.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
 import {
   buildGraph,
   chosenLink,

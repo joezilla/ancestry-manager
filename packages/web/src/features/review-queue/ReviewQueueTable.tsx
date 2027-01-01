@@ -14,7 +14,7 @@ import {
   Typography,
   useMediaQuery,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';

@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { EntityLink, Icon, Markdown, PersonPicker, PlaceEditor, formatDateText } from '../../ui';
 import { approveStagedWrite, getStagedWrite, listStagedWrites, rejectStagedWrite } from '../../api/entities';
 import {

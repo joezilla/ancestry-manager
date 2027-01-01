@@ -99,6 +99,17 @@ describe('GitSyncScheduler', () => {
     s.stop();
   });
 
+  it('Story 29.4: a commit on another branch triggers no run (only main is pushed)', async () => {
+    const { notifyCommitted } = await import('@ancestry-manager/core');
+    const sync = vi.fn(async () => ok());
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.start();
+    notifyCommitted(repo, { changes: [], stagedWrites: [], operation: 'approve', requestId: 'r', provenance: { kind: 'human' } as never, branch: 'dev' });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(sync).not.toHaveBeenCalled();
+    s.stop();
+  });
+
   it('a saved conflict survives a restart', async () => {
     const sync = vi.fn(async () => ok({ outcome: 'conflict' }));
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });

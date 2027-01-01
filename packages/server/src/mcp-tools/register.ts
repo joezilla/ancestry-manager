@@ -65,6 +65,10 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
+import { BranchError } from '@ancestry-manager/core';
+import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
+import { branchErrorType } from '../routes/branches.js';
+import { listBranches } from '../routes/branches.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
@@ -364,7 +368,20 @@ export function registerAllTools(
       },
       ...LIFECYCLE_TOOL_DEFS,
       ...EXPORT_TOOL_DEFS,
+      {
+        name: 'list_branches',
+        description:
+          'List the branches of the archive: main (the research) first, then the others, each with how many commits it is ahead of and behind main and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      },
   ];
+  // Story 29.4 — every tool takes an optional `branch` (default main).
+  // Copies: the schema objects may be shared with other callers.
+  for (let i = 0; i < tools.length; i++) {
+    const t = tools[i]!;
+    const schema = t.inputSchema as { properties?: Record<string, unknown> };
+    tools[i] = { ...t, inputSchema: { ...schema, properties: { ...(schema.properties ?? {}), branch: BRANCH_ARG_SCHEMA } } as typeof t.inputSchema };
+  }
   // Story 25.1 — per-tool spans use only published names, so a client can't
   // grow the stats with arbitrary tool names.
   const knownToolNames = new Set(tools.map((t) => t.name));
@@ -403,6 +420,28 @@ export function registerAllTools(
       );
     }
 
+    // Story 29.4 — the branch to work on: the `branch` argument, else the
+    // HTTP request's X-Rootline-Branch (streamable HTTP), else main. Taken out
+    // of the args before dispatch (schemas refuse unknown properties). The
+    // context is held open until the call returns.
+    const { branch: branchArg, ...toolArgs } = args;
+    let lease;
+    try {
+      const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
+      const wanted = parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
+      lease = await acquireBranch(ctx.branches, wanted);
+    } catch (err) {
+      if (err instanceof BranchError) {
+        return formatToolError({ ...problem({ type: branchErrorType(err), title: 'Branch not available', status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as never);
+      }
+      throw err;
+    }
+    const branchCtx = lease?.ctx;
+    if (branchCtx?.readOnly && !READ_CAPS.has(capabilityForTool(name) ?? 'write')) {
+      lease?.release();
+      return formatToolError({ ...problem({ type: ERROR_TYPES.conflict, title: 'Read-only', status: 409, detail: `read_only_ref: ${branchCtx.name} can be read, not changed`, requestId }), code: 'read_only_ref' } as never);
+    }
+
     // Story 25.1 — per-tool timing for every transport (perf mode only).
     const perfOn = perfEnabled();
     const toolStart = perfOn ? performance.now() : 0;
@@ -410,7 +449,8 @@ export function registerAllTools(
     try {
       // Every call runs as its own principal (local included), so nothing from an
       // enclosing request context can change who a write is attributed to.
-      const result = await runAs(principal!, () => dispatchTool(ctx, registry, name, args, requestId));
+      const run = () => runAs(principal!, () => dispatchTool(ctx, registry, name, toolArgs, requestId));
+      const result = await (branchCtx ? runInBranch(branchCtx, run) : run());
       toolOk = !isProblemDetails(result);
       return formatToolResult(result);
     } catch (err) {
@@ -444,6 +484,7 @@ export function registerAllTools(
       const pd = internalProblem(requestId, (err as Error).message ?? 'internal error');
       return formatToolError(pd);
     } finally {
+      lease?.release();
       if (perfOn) {
         const duration = performance.now() - toolStart;
         recordSpan(`mcp.tool.${knownToolNames.has(name) ? name : 'unknown'}`, duration);
@@ -487,6 +528,15 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
   };
 }
 
+/** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
+const READ_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
+
+const BRANCH_ARG_SCHEMA = {
+  type: 'string',
+  maxLength: 200,
+  description: 'Branch to work on (default main). See list_branches.',
+} as const;
+
 async function dispatchTool(
   ctx: ServerContext,
   registry: OperationRegistry,
@@ -504,6 +554,8 @@ async function dispatchTool(
       return executeSearch(ctx, requestId, args);
     case 'list_staged_writes':
       return executeListStagedWrites(ctx, requestId, args);
+    case 'list_branches':
+      return listBranches(ctx);
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.
       const parsed = parseListBatchesArgs(args, requestId);

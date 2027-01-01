@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { git } from '../git/exec.js';
 import { chmod, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { lockHolderAlive, parseServerLock, serverLockContent } from './server-lock.js';
@@ -108,6 +109,7 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
   let databases = 0;
   let files = 0;
   let bytes = 0;
+  const trees: string[] = []; // clean branch worktrees left behind (removed once the copy is done)
   try {
     await mkdir(to, { recursive: true, mode: 0o700 });
     await chmod(to, fromStat.mode & 0o777);
@@ -119,6 +121,14 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
         if (rel === '') {
           if (name === 'server.lock' || name === STATE_OWNER_FILE) continue; // per repo / re-recorded on first use
           created.push(d);
+        }
+        // Story 29.4 — a branch worktree is a checkout, not state: it is not
+        // copied (reopened from git on next use); one with uncommitted changes stops the move.
+        if (name === 'tree' && /^worktrees[\\/][0-9a-f]{12}$/.test(rel)) {
+          const dirty = (await git(s, ['status', '--porcelain', '--untracked-files=all']).catch(() => '')).trim();
+          if (dirty) throw new StateMoveError(`a branch folder (${r}) has uncommitted changes; commit or discard them first (nothing was changed)`);
+          trees.push(s);
+          continue;
         }
         const st = await lstat(s);
         if (st.isSymbolicLink()) throw new StateMoveError(`the state folder holds a symbolic link (${r}); move it by hand`);
@@ -166,6 +176,11 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     throw new StateMoveError(`the copy failed (${code ?? (err as Error).message}); nothing was changed in the old folder`);
   }
 
+  // Story 29.4 review — unregister the old worktrees now, so a branch can reopen
+  // at the new folder even if the old one can't be renamed below (git refuses a
+  // branch that is still checked out somewhere else).
+  for (const t of trees) await git(args.dataRepoRoot, ['worktree', 'remove', '--force', t]).catch(() => undefined);
+
   const stamp = (args.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
   const aside = `${from}.moved-${stamp}`;
   let movedAside: string | null = aside;
@@ -176,6 +191,8 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     movedAside = null;
     warning = `the copy is complete, but the old folder could not be renamed (${(err as NodeJS.ErrnoException).code ?? 'error'}); rename or remove ${from} by hand before starting the server`;
   }
+  // Story 29.4 — the old worktrees moved aside with the folder: forget them in git.
+  await git(args.dataRepoRoot, ['worktree', 'prune']).catch(() => undefined);
   await release();
   return { from, to, movedAside, databases, files, bytes, ...(warning ? { warning } : {}) };
 }

@@ -1,71 +1,93 @@
 /**
- * Story 31.2 — the working branch (Settings → Working branch).
+ * Story 31.2, reworked by Story 29.4 (ADR-P6) — branches of the data repo.
  *
- *   GET  /api/branches                          current branch, local branches, ahead/behind main
- *   POST /api/branches/switch {branch, create?} work on another branch (create: make it from main)
- *   POST /api/branches/reset  {branch}          throw away the current branch's changes: reset it to main
+ *   GET  /api/branches                      branches with ahead/behind main and whether open (read)
+ *   POST /api/branches {name}               a new branch from main (write)
+ *   POST /api/branches/discard {name, reasoning}
+ *                                           throw a branch away; its tip is kept as a tag (approve).
+ *                                           The name is in the body: branch names contain slashes.
  *
- * Local mode only: the Docker server's GitHub sync works on main, so it answers
- * 409 there. Branches are never pushed. Owner only (permissions.ts: settings).
+ * The checkout stays on main; a branch is viewed by sending its name with each
+ * request (X-Rootline-Branch header or ?branch=, see app.ts). Both modes.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { BranchError, branchStatus, resetBranchToMain, switchBranch } from '@ancestry-manager/core';
+import { BranchError, branchStatus, createBranch, discardBranch, type BranchInfo } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
+import { actingIdentity, actingUsername } from '../auth/acting.js';
+import { forgetBranchBatches } from '../operations/flush-batch.js';
+
+export interface BranchListEntry extends BranchInfo {
+  open: boolean;
+}
+
+/** Branches, main first, for the route and the MCP tool. */
+export async function listBranches(ctx: ServerContext): Promise<{ branches: BranchListEntry[] }> {
+  const root = ctx.main?.root ?? ctx.dataRepoRoot;
+  const s = await branchStatus(root);
+  return { branches: s.branches.map((b) => ({ ...b, open: ctx.branches?.isOpen(b.name) ?? b.name === 'main' })) };
+}
+
+/** Story 29.4 — one mapping of branch errors to problem types, for HTTP and MCP. */
+export function branchErrorType(err: BranchError): string {
+  return err.status === 400 ? ERROR_TYPES.validation : err.status === 404 ? ERROR_TYPES.not_found : err.status === 503 ? ERROR_TYPES.busy : ERROR_TYPES.conflict;
+}
+
+export function branchProblem(request: FastifyRequest, reply: FastifyReply, err: BranchError, title = 'Branch not changed') {
+  const type = branchErrorType(err);
+  return sendProblem(reply, { ...problem({ type, title, status: err.status, detail: `${err.code}: ${err.message}`, requestId: request.requestId }), code: err.code } as never);
+}
 
 export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const localOnly = (request: FastifyRequest, reply: FastifyReply): boolean => {
-    if (!ctx.serverMode) return true;
-    sendProblem(
-      reply,
-      problem({ type: ERROR_TYPES.conflict, title: 'Not available in server mode', status: 409, detail: 'branches: the server keeps working on main (its GitHub sync pushes main); switch branches on a local copy', requestId: request.requestId }),
-    );
-    return false;
-  };
   const fail = (request: FastifyRequest, reply: FastifyReply, err: unknown) => {
-    if (err instanceof BranchError) {
-      const type = err.status === 400 ? ERROR_TYPES.validation : err.status === 404 ? ERROR_TYPES.not_found : ERROR_TYPES.conflict;
-      return sendProblem(reply, problem({ type, title: 'Branch not changed', status: err.status, detail: `branches: ${err.message}`, requestId: request.requestId }));
-    }
+    if (err instanceof BranchError) return branchProblem(request, reply, err);
     request.log.error({ msg: 'branch_failed', request_id: request.requestId, err }, 'branch_failed');
     return sendProblem(reply, problem({ type: ERROR_TYPES.internal, title: 'Internal server error', status: 500, detail: 'branches: the branch could not be changed; see the server log', requestId: request.requestId }));
   };
-  const bodyOf = (request: FastifyRequest, allowed: string[]): Record<string, unknown> | string => {
+  const objectBody = (request: FastifyRequest, allowed: string[]): Record<string, unknown> | string => {
     const b = request.body as Record<string, unknown> | null;
     if (!b || typeof b !== 'object' || Array.isArray(b)) return 'body must be an object';
     const extra = Object.keys(b).find((k) => !allowed.includes(k));
     if (extra) return `unexpected property '${extra}' (allowed: ${allowed.join(', ')})`;
-    if (typeof b.branch !== 'string' || !b.branch) return 'branch must be a branch name';
     return b;
   };
+  const mainRoot = () => ctx.main?.root ?? ctx.dataRepoRoot;
 
-  app.get('/api/branches', async (request, reply) => {
-    if (!localOnly(request, reply)) return reply;
-    return branchStatus(ctx.dataRepoRoot);
-  });
+  app.get('/api/branches', async () => listBranches(ctx));
 
-  app.post('/api/branches/switch', async (request, reply) => {
-    if (!localOnly(request, reply)) return reply;
-    const b = bodyOf(request, ['branch', 'create']);
+  app.post('/api/branches', async (request, reply) => {
+    const b = objectBody(request, ['name']);
     if (typeof b === 'string') return sendProblem(reply, validationProblem(request.requestId, `branches: ${b}`));
-    if (b.create !== undefined && typeof b.create !== 'boolean') return sendProblem(reply, validationProblem(request.requestId, 'branches: create must be true or false'));
+    if (typeof b.name !== 'string' || !b.name.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: name must be a branch name'));
     try {
-      const res = await switchBranch(ctx.dataRepoRoot, ctx.index, b.branch as string, { create: b.create === true });
-      request.log.info({ msg: 'branch_switched', created: b.create === true }, 'branch_switched');
-      return res;
+      const made = await createBranch(mainRoot(), b.name.trim());
+      request.log.info({ msg: 'branch_created' }, 'branch_created');
+      return reply.code(201).send(made);
     } catch (err) {
       return fail(request, reply, err);
     }
   });
 
-  app.post('/api/branches/reset', async (request, reply) => {
-    if (!localOnly(request, reply)) return reply;
-    const b = bodyOf(request, ['branch']);
+  app.post('/api/branches/discard', async (request, reply) => {
+    const b = objectBody(request, ['name', 'reasoning']);
     if (typeof b === 'string') return sendProblem(reply, validationProblem(request.requestId, `branches: ${b}`));
+    if (typeof b.reasoning !== 'string' || !b.reasoning.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: say why the branch is discarded (reasoning)'));
+    if (b.reasoning.length > 2000) return sendProblem(reply, validationProblem(request.requestId, 'branches: reasoning is longer than 2000 characters'));
+    if (typeof b.name !== 'string' || !b.name.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: name must be a branch name'));
+    const name = b.name.trim();
     try {
-      const res = await resetBranchToMain(ctx.dataRepoRoot, ctx.index, b.branch as string);
-      request.log.info({ msg: 'branch_reset_to_main' }, 'branch_reset_to_main');
+      const identity = actingIdentity(ctx);
+      const res = await discardBranch(mainRoot(), name, {
+        reasoning: b.reasoning,
+        by: actingUsername() ?? identity?.name ?? 'owner',
+        ...(identity ? { identity } : {}),
+        forget: async (n) => {
+          if (ctx.branches) await ctx.branches.forget(n);
+        },
+      });
+      forgetBranchBatches(ctx, name);
+      request.log.info({ msg: 'branch_discarded' }, 'branch_discarded');
       return res;
     } catch (err) {
       return fail(request, reply, err);

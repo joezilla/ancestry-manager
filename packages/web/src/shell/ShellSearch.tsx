@@ -23,7 +23,7 @@
  * button. Escape or picking an option collapses it again.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../ui/useAppNavigate';
 import { useQuery } from '@tanstack/react-query';
 import { searchEntities } from '../api/search';
 import { listSmartGroups } from '../api/smart-groups';

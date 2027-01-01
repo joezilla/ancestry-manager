@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Card, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, SectionHeading } from '../../ui';
 import { getArtifactById, getArtifactsList } from '../../api/entities';
 import type { ApiResult } from '../../api';

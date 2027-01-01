@@ -9,7 +9,7 @@
  *     loaded yet can be found (the prototype had the whole tree in memory).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { searchEntities } from '../../api/search';
 import { attachmentFileUrl } from '../../api/entities';
 import {

@@ -16,7 +16,24 @@ import { registerAllRoutes } from './routes/register.js';
 import { isLoopbackIp, type HttpExposure } from './transport/http-exposure.js';
 import { MCP_HTTP_PATH, registerMcpHttpRoute } from './transport/streamable-http.js';
 import { recordRejectedToken, registerAuth, type AuthRuntime } from './auth/plugin.js';
-import { assertRouteListed } from './auth/permissions.js';
+import { assertRouteListed, capabilityFor } from './auth/permissions.js';
+import { BranchError } from '@ancestry-manager/core';
+import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
+import { branchProblem } from './routes/branches.js';
+
+/** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
+const READ_ONLY_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
+
+/**
+ * Story 29.4 — routes about the app or the repo as a whole, not one branch's
+ * records: they always run on main, whatever branch the request names
+ * (accounts, settings, sync with GitHub, blob maintenance, the live stream,
+ * the branch list itself).
+ */
+const MAIN_ONLY = /^\/api\/(auth|users|tokens|settings|server|sync|blobs|blob_queue|branches|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
+export function isMainOnlyRoute(url: string): boolean {
+  return MAIN_ONLY.test(url);
+}
 import { runAs } from './auth/acting.js';
 import { tokenPrincipal } from './auth/tokens.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
@@ -116,13 +133,49 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
     for (const m of methods) assertRouteListed(m, route.url);
-    if (auth) {
-      const handler = route.handler;
+    const handler = route.handler;
+    const cap = capabilityFor(methods[0]!, route.url);
+    // Story 29.4 — every handler runs on the request's branch (X-Rootline-Branch,
+    // else ?branch=, else main), holding that branch open while it runs; in auth
+    // mode also as its principal (27.3). Routes about the app or the repo as a
+    // whole run on main. `/mcp` passes the header's branch on as each tool
+    // call's default (a tool's `branch` argument wins), see mcp-tools/register.ts.
+    if (route.url === '/mcp') {
       route.handler = function (this: unknown, request, reply) {
-        const p = request.principal;
-        return p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply);
+        const p = auth ? request.principal : null;
+        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return runInMain(run);
       };
+      return;
     }
+    if (isMainOnlyRoute(route.url) || !route.url.startsWith('/api/')) {
+      route.handler = function (this: unknown, request, reply) {
+        const p = auth ? request.principal : null;
+        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return runInMain(run);
+      };
+      return;
+    }
+    route.handler = async function (this: unknown, request, reply) {
+      let lease;
+      try {
+        lease = await acquireBranch(ctx.branches, requestedBranch(request.headers, request.query));
+      } catch (err) {
+        if (err instanceof BranchError) return branchProblem(request, reply, err, 'Branch not available');
+        throw err;
+      }
+      try {
+        const bc = lease?.ctx;
+        if (bc?.readOnly && !READ_ONLY_CAPS.has(cap ?? 'write')) {
+          return branchProblem(request, reply, new BranchError(`${bc.name} can be read, not changed`, 409, 'read_only_ref'), 'Read-only');
+        }
+        const p = auth ? request.principal : null;
+        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        return await (bc ? runInBranch(bc, run) : run());
+      } finally {
+        lease?.release();
+      }
+    };
   });
 
   await registerRequestIdPlugin(app);

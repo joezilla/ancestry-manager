@@ -119,6 +119,38 @@ export function resolvePushIntervalMinutes(snap: SettingsSnapshot, env: Env = pr
   );
 }
 
+/** Story 29.4 (git-refs-spec §3) — the branch pool's limits. */
+export const DEFAULT_MAX_OPEN_BRANCHES_SETTING = 8;
+export const DEFAULT_BRANCH_IDLE_MINUTES = 30;
+
+function parseWhole(raw: string | undefined, where: string, min: number, max: number, unit: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const t = raw.trim();
+  if (!/^\d{1,5}$/.test(t) || Number(t) < min || Number(t) > max) throw new SettingsError(`${where} must be a whole number${unit} from ${min} to ${max}`);
+  return Number(t);
+}
+
+/**
+ * `max_open_branches` (1–32, default 8) and `branch_idle_minutes` (1–1440,
+ * default 30), from ANCESTRY_MAX_OPEN_BRANCHES / ANCESTRY_BRANCH_IDLE_MINUTES
+ * or the top level of `.ancestry-manager.toml`.
+ */
+export function resolveBranchPoolSettings(snap: SettingsSnapshot, env: Env = process.env): { maxOpen: number; idleMinutes: number } {
+  const maxOpen = pick(
+    parseWhole(envValue(env, 'ANCESTRY_MAX_OPEN_BRANCHES'), 'ANCESTRY_MAX_OPEN_BRANCHES', 1, 32, ''),
+    parseWhole(tomlTopRaw(snap.tomlText, 'max_open_branches'), 'max_open_branches in .ancestry-manager.toml', 1, 32, ''),
+    undefined,
+    DEFAULT_MAX_OPEN_BRANCHES_SETTING,
+  ).value as number;
+  const idleMinutes = pick(
+    parseWhole(envValue(env, 'ANCESTRY_BRANCH_IDLE_MINUTES'), 'ANCESTRY_BRANCH_IDLE_MINUTES', 1, 1440, ' of minutes'),
+    parseWhole(tomlTopRaw(snap.tomlText, 'branch_idle_minutes'), 'branch_idle_minutes in .ancestry-manager.toml', 1, 1440, ' of minutes'),
+    undefined,
+    DEFAULT_BRANCH_IDLE_MINUTES,
+  ).value as number;
+  return { maxOpen, idleMinutes };
+}
+
 /**
  * A top-level toml value as text: `key = 123`, `key = "123"` or `key = '123'`, optional
  * comment. A present but unreadable line returns its raw text so the caller can refuse it.

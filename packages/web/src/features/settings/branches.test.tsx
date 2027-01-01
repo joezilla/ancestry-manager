@@ -1,142 +1,137 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
-import type { BranchStatus } from '../../api/branches';
+import { MemoryRouter, useLocation } from 'react-router';
+import type { BranchList } from '../../api/branches';
 
 vi.mock('../../api/branches', async (orig) => ({
   ...(await orig<object>()),
   getBranches: vi.fn(),
-  switchBranch: vi.fn(() => Promise.resolve({ data: { current: 'dev', branches: [] }, request_id: 'x' })),
-  resetBranchToMain: vi.fn(() => Promise.resolve({ data: { current: 'dev', branches: [], discarded_ref: 'refs/discarded/dev/x' }, request_id: 'x' })),
+  createBranch: vi.fn((name: string) => Promise.resolve({ data: { name }, request_id: 'x' })),
+  discardBranch: vi.fn(() => Promise.resolve({ data: { discarded_tag: 'discarded/dev/x' }, request_id: 'x' })),
 }));
-vi.mock('../../api/health', () => ({ getHealth: vi.fn() }));
 
 import * as api from '../../api/branches';
-import * as health from '../../api/health';
 import { BranchPanel } from './BranchPanel';
 import { BranchBanner } from './BranchBanner';
 import { BranchSwitcher } from '../../shell/BranchSwitcher';
-import { useToastStore } from '../smart-groups';
+import { useBranchStore } from '../../branch/branch-store';
 
+/** Story 29.4 — the viewed branch: URL state, switcher, banner, Settings. */
 const mock = <T,>(f: unknown) => f as ReturnType<typeof vi.fn<(...a: unknown[]) => Promise<T>>>;
 const ok = <T,>(data: T) => ({ data, request_id: 'x' });
-const status = (current: string, ahead = 0): BranchStatus => ({
-  current,
+const list = (ahead = 0): BranchList => ({
   branches: [
-    { name: 'main', ahead: 0, behind: 0 },
-    { name: 'dev', ahead, behind: 0 },
+    { name: 'main', ahead: 0, behind: 0, open: true },
+    { name: 'dev', ahead, behind: 0, open: false },
   ],
 });
 
-function renderIt(ui: React.ReactNode) {
+function Where() {
+  const l = useLocation();
+  return <div data-testid="where">{`${l.pathname}${l.search}`}</div>;
+}
+
+/** Render at `url`; the store follows the URL as the router does in the app. */
+function renderAt(ui: React.ReactNode, url = '/people') {
+  useBranchStore.getState().setViewed(new URLSearchParams(url.split('?')[1] ?? '').get('branch') ?? 'main');
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
+        {ui}
+        <Where />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  useBranchStore.getState().setViewed('main');
+});
 
-describe('Settings → Working branch', () => {
-  it('switches the branch from the list', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('main', 2)));
-    renderIt(<BranchPanel />);
-    fireEvent.mouseDown(await screen.findByLabelText('Branch in use'));
-    fireEvent.click(await screen.findByRole('option', { name: 'dev (2 changes)' }));
-    await waitFor(() => expect(api.switchBranch).toHaveBeenCalledWith('dev'));
-    expect(screen.queryByTestId('branch-discard')).toBeNull(); // nothing to discard on main
+describe('branch switcher', () => {
+  it('lists the branches; picking one opens the same page on it (no server call)', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list(2)));
+    renderAt(<BranchSwitcher />, '/people?q=a');
+    const button = await screen.findByTestId('branch-switcher');
+    expect(button).toHaveTextContent('main');
+    expect(button.className).not.toMatch(/is-off-main/);
+    fireEvent.click(button);
+    expect(screen.getByText('2 changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /dev/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/people?q=a&branch=dev');
   });
 
-  it('creates a branch from main', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('main')));
-    renderIt(<BranchPanel />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New branch from main' }));
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'test-letters' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create and switch' }));
-    await waitFor(() => expect(api.switchBranch).toHaveBeenCalledWith('test-letters', true));
+  it('amber while viewing another branch; main removes the parameter', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list(1)));
+    renderAt(<BranchSwitcher />, '/people?branch=dev');
+    const button = await screen.findByTestId('branch-switcher');
+    expect(button).toHaveTextContent('dev');
+    expect(button.className).toMatch(/is-off-main/);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /main/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/people$/);
   });
 
-  it('asks before discarding the changes on a branch', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('dev', 3)));
-    renderIt(<BranchPanel />);
-    expect(await screen.findByText(/has 3 changes that main doesn’t have/)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('branch-discard'));
-    expect(screen.getByText(/its 3 changes disappear from the app/)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('confirm-delete'));
-    await waitFor(() => expect(api.resetBranchToMain).toHaveBeenCalledWith('dev'));
+  it('settings link for creating and discarding branches', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list()));
+    renderAt(<BranchSwitcher />);
+    fireEvent.click(await screen.findByTestId('branch-switcher'));
+    fireEvent.click(screen.getByRole('menuitem', { name: /New branch or discard/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/settings');
   });
 
-  it('hides itself on the Docker server (the route answers 409)', async () => {
-    mock(api.getBranches).mockRejectedValue(new Error('409'));
-    const { container } = renderIt(<BranchPanel />);
+  it('hidden when the list fails', async () => {
+    mock(api.getBranches).mockRejectedValue(new Error('403'));
+    renderAt(<BranchSwitcher />);
     await waitFor(() => expect(api.getBranches).toHaveBeenCalled());
-    expect(container.querySelector('[data-testid="branch-panel"]')).toBeNull();
+    expect(screen.queryByTestId('branch-switcher')).toBeNull();
   });
 });
 
 describe('branch banner', () => {
-  it('shows only while not on main', async () => {
-    mock(health.getHealth).mockResolvedValue(ok({ ok: true, version: 't', branch: 'dev', blob_store: { configured: false } }));
-    renderIt(<BranchBanner />);
-    expect(await screen.findByTestId('branch-banner')).toHaveTextContent('Working on branch dev');
-  });
-
-  it('nothing on main', async () => {
-    mock(health.getHealth).mockResolvedValue(ok({ ok: true, version: 't', branch: 'main', blob_store: { configured: false } }));
-    renderIt(<BranchBanner />);
-    await waitFor(() => expect(health.getHealth).toHaveBeenCalled());
+  it('nothing on main', () => {
+    renderAt(<BranchBanner />);
     expect(screen.queryByTestId('branch-banner')).toBeNull();
+  });
+  it('says which branch is viewed and goes back to main', () => {
+    renderAt(<BranchBanner />, '/sources/S-1?branch=dev');
+    expect(screen.getByTestId('branch-banner')).toHaveTextContent('Viewing branch dev. Changes here stay on this branch.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to main' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/sources\/S-1$/);
   });
 });
 
-/** Rootline 2.0, Story 32.2 — the header's branch switcher (replaces the badge and the "Family research" stub). */
-describe('branch switcher', () => {
-  it('shows the branch in use, amber off main, and lists every branch with how far it moved', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('dev', 3)));
-    renderIt(<BranchSwitcher />);
-    const btn = await screen.findByTestId('branch-switcher');
-    expect(btn).toHaveTextContent('dev');
-    expect(btn.className).toContain('is-off-main');
-    expect(btn).toHaveAccessibleName(/changes here don’t affect main/);
-    fireEvent.click(btn);
-    const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent)).toEqual([expect.stringMatching(/main.*your research/), expect.stringMatching(/dev.*3 changes/)]);
-    expect(items[1]).toHaveAttribute('aria-checked', 'true');
+describe('Settings → Branches', () => {
+  it('creates a branch from main and opens it', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list()));
+    renderAt(<BranchPanel />, '/settings');
+    fireEvent.change(await screen.findByLabelText('New branch name'), { target: { value: 'test-letters' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New branch from main' }));
+    await waitFor(() => expect(api.createBranch).toHaveBeenCalledWith('test-letters'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/settings?branch=test-letters'));
   });
 
-  it('neutral on main; picking a branch switches at once', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('main')));
-    renderIt(<BranchSwitcher />);
-    const btn = await screen.findByTestId('branch-switcher');
-    expect(btn.className).not.toContain('is-off-main');
-    fireEvent.click(btn);
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /dev/ }));
-    await waitFor(() => expect(api.switchBranch).toHaveBeenCalledWith('dev'));
+  it('asks why before discarding a branch, then goes back to main', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(list(3)));
+    renderAt(<BranchPanel />, '/settings?branch=dev');
+    expect(await screen.findByText(/3 changes main doesn’t have/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('branch-discard'));
+    fireEvent.click(screen.getByTestId('confirm-delete'));
+    expect(await screen.findByText('Say why the branch is discarded.')).toBeInTheDocument();
+    expect(api.discardBranch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('branch-discard-reason'), { target: { value: 'Test run' } });
+    fireEvent.click(screen.getByTestId('confirm-delete'));
+    await waitFor(() => expect(api.discardBranch).toHaveBeenCalledWith('dev', 'Test run'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/settings$/));
   });
 
-  it('a refused switch says why in a toast', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('main')));
-    mock(api.switchBranch).mockRejectedValueOnce(new Error('an AI batch is still open'));
-    renderIt(<BranchSwitcher />);
-    fireEvent.click(await screen.findByTestId('branch-switcher'));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /dev/ }));
-    await waitFor(() => expect(useToastStore.getState().message).toMatch(/Couldn’t switch to dev: an AI batch is still open/));
-  });
-
-  it('settings link for creating and discarding branches', async () => {
-    mock(api.getBranches).mockResolvedValue(ok(status('dev', 1)));
-    renderIt(<BranchSwitcher />);
-    fireEvent.click(await screen.findByTestId('branch-switcher'));
-    expect(screen.getByRole('menuitem', { name: /New branch or discard changes/ })).toBeInTheDocument();
-  });
-
-  it('hidden on the Docker server or for non-owners (the route refuses)', async () => {
-    mock(api.getBranches).mockRejectedValue(new Error('409'));
-    renderIt(<BranchSwitcher />);
+  it('hides itself when the list fails', async () => {
+    mock(api.getBranches).mockRejectedValue(new Error('403'));
+    const { container } = renderAt(<BranchPanel />);
     await waitFor(() => expect(api.getBranches).toHaveBeenCalled());
-    expect(screen.queryByTestId('branch-switcher')).toBeNull();
+    expect(container.querySelector('[data-testid="branch-panel"]')).toBeNull();
   });
 });

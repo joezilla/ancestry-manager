@@ -12,7 +12,7 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, ProblemDetailsDisplay, SectionHeading, formatDateText } from '../../ui';
 import {
   attachPortraitToPerson,

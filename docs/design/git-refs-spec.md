@@ -249,6 +249,8 @@ type EntityChange = {
 
 ## 12. Migration from 31.2 (29.4)
 
+*Built in Story 29.4 (2026-12-31). Deviations, on purpose: discard is `POST /api/branches/discard {name, reasoning}` (branch names contain slashes); `stateDir()` maps an open worktree to main's state folder (so app state can never land in a worktree); routes about the app or repo as a whole (auth, settings, sync, blobs, health, branches, the live stream) always run on main; the MCP HTTP endpoint takes the branch from the `branch` argument only; blob clean-up refuses while other branches exist (until 29.10) and always keeps files used by `discarded/*` and `merged/*` tag tips. Review of 29.4: at the limit the pool closes the least recently used context that no request holds and no batch pins (requests hold a lease), rather than only contexts idle for `branch_idle_minutes`, so a busy owner gets a 503 only when every slot is in use; a new branch index is recorded at main's HEAD, not main's `index-head` (the app updates main's index on every write without moving `index-head`, so HEAD is what the copy matches); the pool limits are read from `ANCESTRY_MAX_OPEN_BRANCHES` / `ANCESTRY_BRANCH_IDLE_MINUTES` or the toml, not from the app-written settings file; the switcher is hidden while main is the only branch.*
+
 | Today | After 29.4 |
 |---|---|
 | Switcher moves HEAD (local mode only) | Switcher sets the viewed branch (`branch` URL state and `X-Rootline-Branch`); server mode too |

@@ -1,5 +1,6 @@
 import { Drawer } from '@mui/material';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { Link } from '../ui/Link';
 import logoUrl from '@rootline/assets/logo-mark.svg';
 import { IconButton } from '../ui-kit/primitives';
 import { BranchSwitcher } from './BranchSwitcher';

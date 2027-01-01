@@ -138,9 +138,17 @@ describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
   it('off main: says why nothing can be deleted, and offers no ticking', async () => {
     server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), off_main_branch: 'test' }) : undefined) });
     renderPage();
-    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('working branch “test”');
+    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('checkout is on “test”, not main');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Reattach…' }).length).toBeGreaterThan(0);
+  });
+
+  it('Story 29.4: while other branches exist, says why nothing can be deleted, and offers no ticking', async () => {
+    server({ extra: (url) => (url.includes('/api/blobs/unreferenced') ? json({ ...unreferenced([{ sha256: A, size: 2048, age_days: 30 }]), other_branches: 2 }) : undefined) });
+    renderPage();
+    expect(await screen.findByTestId('maintenance-off-main')).toHaveTextContent('2 other branches exist');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
   });
 
   it('problems: one card each, by file name and record name, with its fix', async () => {

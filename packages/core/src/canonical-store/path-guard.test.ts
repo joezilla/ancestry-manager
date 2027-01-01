@@ -19,6 +19,7 @@ const ALLOW = new Map<string, string>([
   ['packages/core/src/canonical-store/paths.ts', 'the resolver itself'],
   ['packages/core/src/canonical-store/layout.ts', 'the layout marker'],
   ['packages/core/src/canonical-store/reshard-for-tests.ts', 'test helper (moves files into buckets)'],
+  ['packages/core/src/git/test-repo.ts', 'test helper (throwaway repos for branch tests)'],
   ['packages/core/src/canonical-store/reshard.ts', 'Story 26.7 stage C: the one-time move into buckets'],
   ['packages/core/src/canonical-store/write.ts', 'initializeDataRepo creates the top-level folders only'],
   ['packages/core/src/migrations/2026-05-18-attachments-as-entities.ts', 'historical flat-only migration; refuses a bucketed repo'],

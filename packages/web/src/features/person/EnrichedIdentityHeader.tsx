@@ -1,7 +1,8 @@
 import { PersonRecordPill } from '../quality/PersonRecordPill';
 import { PersonTagsEditor } from './PersonTagsEditor';
 import { useState } from 'react';
-import { Link as RouterLink, useInRouterContext } from 'react-router';
+import { useInRouterContext } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { Avatar, Box, Button, IconButton, Skeleton, Tooltip, Typography } from '@mui/material';
 import { useLineagePath } from './use-lineage-path';
 import { extractYear } from './extract-year';
