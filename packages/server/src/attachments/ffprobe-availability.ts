@@ -1,9 +1,10 @@
 /**
  * Story 14.4 — One-shot startup probe for `ffprobe` in PATH.
  *
- * `fluent-ffmpeg` spawns the system `ffprobe` binary; we need to know at
- * startup whether the binary exists so `create_attachment.apply()` can
- * conditionally invoke the metadata-extraction branch.
+ * `extractAvMetadata` runs the system `ffprobe` binary (Story 35.19: directly,
+ * by the path found here); we need to know at startup whether the binary
+ * exists so `create_attachment.apply()` can conditionally invoke the
+ * metadata-extraction branch.
  *
  * Probe runs exactly once during `buildServerContext`. Result is cached on
  * `ctx.ffprobeStatus` and never re-probed — if the user `brew install

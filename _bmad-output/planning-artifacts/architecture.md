@@ -585,7 +585,7 @@ Validation layers (executed at the upload route in order):
 |---|---|---|
 | PDF preview (web) | `react-pdf` (wraps `pdfjs-dist`) | `react-pdf@^9.x` + matching `pdfjs-dist` |
 | PDF text extraction (server) | `unpdf` (modern; supersedes `pdf-parse`) | `unpdf@^2.x` |
-| Audio/video metadata (optional) | `fluent-ffmpeg` + system `ffprobe` | `fluent-ffmpeg@^2.x`; ffprobe is a host-system dep documented in setup |
+| Audio/video metadata (optional) | system `ffprobe`, run with `execFile` (JSON output) | no npm package (Story 35.19 dropped the deprecated `fluent-ffmpeg`); ffprobe is a host-system dep documented in setup |
 | Content-type sniffing | `file-type` | `file-type@^19.x` |
 | Annotation (v2 — out of v0.5 scope) | `react-pdf-highlighter-plus` (PDF only; image annotation stays on Annotorious) | Deferred to v2 epic; not pinned at v0.5 |
 
