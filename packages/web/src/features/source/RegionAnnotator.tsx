@@ -106,7 +106,7 @@ function ReadOnlyView({ imageUrl, alt, regions }: RegionAnnotatorProps) {
         {...(isExternal ? { referrerPolicy: 'no-referrer', loading: 'lazy' } : {})}
         sx={{
           maxWidth: '100%',
-          maxHeight: '70vh',
+          maxHeight: '70dvh',
           objectFit: 'contain',
           display: 'block',
         }}
@@ -347,7 +347,7 @@ function AnnotatorBridge({ imageUrl, alt, regions, onChange, newRegionFields }: 
           {...(isExternal ? { referrerPolicy: 'no-referrer' } : {})}
           style={{
             maxWidth: '100%',
-            maxHeight: '70vh',
+            maxHeight: '70dvh',
             objectFit: 'contain',
             display: 'block',
           }}

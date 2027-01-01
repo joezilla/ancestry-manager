@@ -21,6 +21,7 @@ import {
 import { ProblemDetailsDisplay } from '../../ui';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from './is-person-id';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 /**
  * Story 7.5 — bulk-reject dialog (AC5, AC11, AC12, AC14).
@@ -47,6 +48,7 @@ export function BulkRejectDialog({
   rowsById,
   onSuccess,
 }: BulkRejectDialogProps) {
+  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const [humanReasoning, setHumanReasoning] = useState('');
 
@@ -126,7 +128,7 @@ export function BulkRejectDialog({
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
       <DialogTitle>Reject {count} staged write{count === 1 ? '' : 's'}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

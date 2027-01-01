@@ -76,7 +76,7 @@ export function ServerSetupPage() {
 
 function Shell(props: { step: number; children: React.ReactNode }) {
   return (
-    <Box component="main" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'start center', p: { xs: 2, sm: 4 } }}>
+    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'start center', p: { xs: 2, sm: 4 } }}>
       <Stack spacing={3} sx={{ width: '100%', maxWidth: 720 }}>
         <Typography variant="h4" component="h1">
           Set up the server
@@ -98,7 +98,7 @@ function Shell(props: { step: number; children: React.ReactNode }) {
 }
 
 function Centered(props: { children: React.ReactNode }) {
-  return <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 2 }}>{props.children}</Box>;
+  return <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>{props.children}</Box>;
 }
 
 export function WaitingForOwner() {

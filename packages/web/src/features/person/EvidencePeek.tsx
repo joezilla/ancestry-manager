@@ -252,7 +252,7 @@ function EvidencePeekCard({
       sx={{
         ...placement,
         width: PEEK_WIDTH,
-        maxHeight: anchored ? 'calc(100vh - 32px)' : 'calc(100vh - 120px)',
+        maxHeight: anchored ? 'calc(100dvh - 32px)' : 'calc(100dvh - 120px)',
         overflow: 'auto',
         background: 'var(--surface)',
         boxShadow: 'var(--elev-4)',

@@ -285,7 +285,7 @@ function TextEditor({
               </Button>
             )}
           </Box>
-          <Box sx={{ overflowY: 'auto', maxHeight: '68vh', pr: 1 }} data-testid={kind === 'transcription' ? 'transcription-text' : 'translation-text'}>
+          <Box sx={{ overflowY: 'auto', maxHeight: '68dvh', pr: 1 }} data-testid={kind === 'transcription' ? 'transcription-text' : 'translation-text'}>
             <Markdown>{initialText}</Markdown>
           </Box>
         </>

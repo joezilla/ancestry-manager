@@ -10,6 +10,7 @@ vi.mock('../../api/branches', async (orig) => ({
   planBranchMerge: vi.fn(),
   mergeBranch: vi.fn(),
   updateBranchFromMain: vi.fn(),
+  planBranchUpdate: vi.fn(),
   undoMerge: vi.fn(() => Promise.resolve({ data: { status: 'undone', commit: 'c', undone_ids: [] }, request_id: 'x' })),
   getMerges: vi.fn(() => Promise.resolve({ data: { merges: [] }, request_id: 'x' })),
 }));
@@ -28,6 +29,7 @@ import { HistoryPage } from './HistoryPage';
 import { useBranchStore } from '../../branch/branch-store';
 import { useSession } from '../../auth/session-store';
 import { useToastStore } from '../smart-groups';
+import { existingQueryClient, getQueryClient } from '../../api/query-client';
 
 /** Story 29.6 — Merge into main…, Update from main, and the Merges list on main's page (invented names). */
 const mock = <T,>(f: unknown) => f as ReturnType<typeof vi.fn<(...a: unknown[]) => Promise<T>>>;
@@ -171,18 +173,36 @@ describe('Merge into main… (Story 29.6)', () => {
   });
 });
 
-describe('Update from main (Story 29.6)', () => {
-  it('is offered when main is ahead; a conflict says why', async () => {
+describe('Update from main (Story 29.6; dialog since 35.9)', () => {
+  it('is offered when main is ahead, from the alert and the ⋯ menu, and opens the update dialog', async () => {
     mock(api.getBranches).mockResolvedValue(ok(branches(2)));
-    mock(api.updateBranchFromMain).mockRejectedValueOnce(new ApiError({ problem: { type: 'x', title: 'Branch not updated', status: 409, detail: 'merge_conflicts: …', code: 'merge_conflicts' } as never, request_id: 'x' as never }));
+    mock(api.planBranchUpdate).mockResolvedValue(ok({ ...plan(false), entries: [plan(false).entries[0]!], counts: { total: 1, with_conflicts: 0, added: 1, deleted: 0, modified: 0 } }));
+    mock(api.updateBranchFromMain).mockResolvedValueOnce(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [P1] }));
     renderAt('/history?branch_name=dev');
     fireEvent.click(await screen.findByTestId('branch-update-inline'));
-    await waitFor(() => expect(useToastStore.getState().message).toMatch(/same fields/));
-    mock(api.updateBranchFromMain).mockResolvedValueOnce(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [P1] }));
+    expect(await screen.findByTestId('update-dialog')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('update-save'));
+    await waitFor(() => expect(api.updateBranchFromMain).toHaveBeenCalledWith('dev', {}));
+    await waitFor(() => expect(useToastStore.getState().message).toBe('Brought main’s changes into “Holm letters”'));
+    await waitFor(() => expect(screen.queryByTestId('update-dialog')).toBeNull());
     fireEvent.click(screen.getByTestId('history-more'));
     fireEvent.click(screen.getByTestId('branch-update'));
-    await waitFor(() => expect(api.updateBranchFromMain).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('update-dialog')).toBeInTheDocument();
+  });
+
+  it('review 35.9 (#8): updating the branch being viewed keeps its cache client (refreshed, not dropped)', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(branches(2)));
+    mock(api.planBranchUpdate).mockResolvedValue(ok({ ...plan(false), entries: [], counts: { total: 0, with_conflicts: 0, added: 0, deleted: 0, modified: 0 } }));
+    mock(api.updateBranchFromMain).mockResolvedValueOnce(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [] }));
+    renderAt('/history?branch_name=dev&branch=dev');
+    const viewedClient = getQueryClient('dev');
+    viewedClient.setQueryData(['people'], ['Ida Holm']);
+    fireEvent.click(await screen.findByTestId('branch-update-inline'));
+    await screen.findByTestId('update-nothing');
+    fireEvent.click(screen.getByTestId('update-save'));
     await waitFor(() => expect(useToastStore.getState().message).toBe('Brought main’s changes into “Holm letters”'));
+    expect(existingQueryClient('dev')).toBe(viewedClient);
+    expect(viewedClient.getQueryState(['people'])?.isInvalidated).toBe(true);
   });
 });
 

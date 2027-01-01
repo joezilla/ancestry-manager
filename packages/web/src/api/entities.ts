@@ -239,9 +239,10 @@ export interface StagedWriteDetailDto {
   human_decision: 'approve' | 'reject' | null;
   human_reasoning: string | null;
   updated: string;
+  /** Story 35.9 — who last changed the file: the proposer, an editor (35.7) or whoever decided; `user` when known. */
   updated_by:
-    | { kind: 'human' }
-    | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+    | { kind: 'human'; user?: string }
+    | { kind: 'agent'; model: string; version: string; prompt_template_id: string; user?: string };
   body: string;
   file_path: string;
 }

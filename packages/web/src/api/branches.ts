@@ -171,7 +171,15 @@ export interface MergeProblem {
 }
 export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: MergeDecisionInput[]; reasoning: string; keep_branch?: boolean; tip: string; main?: string }) =>
   apiPost<typeof body, MergeResult>('/api/branches/merge', body);
-export const updateBranchFromMain = (name: string) => apiPost<{ name: string }, UpdateResult>('/api/branches/update', { name });
+/** Story 35.9 — how each conflict of an update is settled: record id → conflict path → main's, the branch's, or a value. */
+export type UpdateResolutions = Record<string, Record<string, MergeResolution>>;
+export const updateBranchFromMain = (name: string, resolutions?: UpdateResolutions) =>
+  apiPost<{ name: string; resolutions?: UpdateResolutions }, UpdateResult>('/api/branches/update', resolutions && Object.keys(resolutions).length ? { name, resolutions } : { name });
+/**
+ * Story 35.9 — what an update would bring in (the dry run): every entry is a
+ * record main changed; a conflict's `main` is main's value, `branch` the branch's.
+ */
+export const planBranchUpdate = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/update', { name, dry_run: true });
 export const undoMerge = (commit: string, reasoning: string, id?: string) =>
   apiPost<{ commit: string; reasoning: string; id?: string }, { status: 'undone'; commit: string; undone_ids: string[] }>('/api/branches/undo-merge', id ? { commit, reasoning, id } : { commit, reasoning });
 export const getMerges = (opts?: Opts): Promise<ApiResult<{ merges: MergeInfo[] }>> => apiGet('/api/branches/merges', opts);

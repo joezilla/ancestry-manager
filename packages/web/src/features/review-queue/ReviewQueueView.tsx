@@ -26,7 +26,7 @@ import {
   type ListStagedWritesResponse,
   type StagedWriteRowDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay, IdCopy } from '../../ui';
+import { Icon, ProblemDetailsDisplay, IdCopy, isListKeyInert } from '../../ui';
 import { ReviewQueueFilterBar } from './ReviewQueueFilterBar';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import { BulkActionBar } from './BulkActionBar';
@@ -186,33 +186,21 @@ export function ReviewQueueView() {
   }
 
   // ── AC18: Keyboard shortcuts (a / r / s) ──────────────────────────────
+  // Story 35.9 (review #8) — inert while any of this page's dialogs is open, or
+  // while focus is in a dialog, menu or listbox (shared `isListKeyInert`).
+  const dialogOpen = bulkApproveOpen || bulkRejectOpen || spotCheckOpen;
   useEffect(() => {
+    if (dialogOpen) return;
     function onKey(e: KeyboardEvent): void {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isListKeyInert(e.target, e.key, { ignoreInDialogs: true })) return;
       if (e.target instanceof Element) {
-        const tag = e.target.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        if (
-          e.target.closest('[contenteditable=""], [contenteditable="true"]') !== null
-        ) {
-          return;
-        }
         // role=combobox / textbox / listbox / option are input-equivalent
-        // Story 7.5 review-fix (P-WEB-8): MUI Autocomplete option items use
-        // role="option"; include them in the input-equivalent allowlist so
-        // typing inside an open autocomplete doesn't fire shortcuts.
+        // (MUI Autocomplete options use role="option").
         const role = e.target.getAttribute('role');
-        if (
-          role === 'combobox' ||
-          role === 'textbox' ||
-          role === 'listbox' ||
-          role === 'option'
-        ) {
-          return;
-        }
+        if (role === 'combobox' || role === 'textbox' || role === 'listbox' || role === 'option') return;
       }
-      // Story 7.5 review-fix (P-WEB-10): normalize to lowercase so Shift-A
-      // (capital "A") still fires the shortcut.
+      // Lowercase, so Caps Lock "A" still fires the shortcut.
       const key = e.key.toLowerCase();
       if (key === 'a' && selectionCount > 0 && canApprove) {
         setBulkApproveOpen(true);
@@ -224,7 +212,7 @@ export function ReviewQueueView() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectionCount, total, canApprove]);
+  }, [selectionCount, total, canApprove, dialogOpen]);
 
   // Story 7.5 review-fix (P-WEB-14): clear selection when filter changes so
   // the "N selected" caption is always truthful w.r.t. the visible filter.
@@ -478,7 +466,7 @@ export function ReviewQueueView() {
               }}
               aria-label="close failures drawer"
             >
-              ✕
+              <Icon name="close" />
             </IconButton>
           </Stack>
           <List dense>

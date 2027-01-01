@@ -18,7 +18,11 @@ export interface MergeConflictFieldProps {
   /** Record id + index, for ids and test hooks. */
   readonly idBase: string;
   readonly onChange: (r: MergeResolution | undefined) => void;
+  /** Story 35.9 — the two choices' words (an update from main keeps the branch's and takes main's). */
+  readonly labels?: { readonly main: string; readonly branch: string };
 }
+
+const MERGE_LABELS = { main: 'Keep main’s', branch: 'Take the branch’s' } as const;
 
 type Choice = 'main' | 'branch' | 'edit' | '';
 
@@ -48,7 +52,7 @@ function Shown({ value, path, base = false }: { value: unknown; path: string; ba
   return <ValueCell value={value} />;
 }
 
-export function MergeConflictField({ conflict, names = {}, value, disabled = false, idBase, onChange }: MergeConflictFieldProps) {
+export function MergeConflictField({ conflict, names = {}, value, disabled = false, idBase, onChange, labels = MERGE_LABELS }: MergeConflictFieldProps) {
   const editable = canEditConflict(conflict);
   const choice = choiceOf(value);
   const [text, setText] = useState(() => (value && typeof value === 'object' ? asText(value.value) : editSeed(conflict)));
@@ -89,7 +93,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
           label={
             <Box>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
-                Keep main’s
+                {labels.main}
               </Typography>
               <Box sx={{ mt: 0.25 }}>
                 <Shown value={conflict.main} path={conflict.path} />
@@ -105,7 +109,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
           label={
             <Box>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
-                Take the branch’s
+                {labels.branch}
               </Typography>
               <Box sx={{ mt: 0.25 }}>
                 <Shown value={conflict.branch} path={conflict.path} />

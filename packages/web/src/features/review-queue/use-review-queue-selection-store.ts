@@ -39,10 +39,8 @@ export const useReviewQueueSelectionStore = create<ReviewQueueSelectionStore>((s
         // Story 7.5 review-fix (P-WEB-2): cap selection at MAX_SELECTION to
         // match the server's BULK_MAX_ITEMS ceiling. Refuse to add when at cap.
         if (next.size >= MAX_SELECTION) {
-           
-          console.warn(
-            `[review-queue] selection at MAX_SELECTION (${MAX_SELECTION}); refusing to add id ${id}`,
-          );
+          // Review 35.9 — development only, and no staged-write id (privacy rule).
+          if (import.meta.env.DEV) console.warn(`[review-queue] selection at MAX_SELECTION (${MAX_SELECTION}); not adding another`);
           return state;
         }
         next.add(id);

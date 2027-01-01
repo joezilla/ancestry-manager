@@ -35,7 +35,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createToken, listTokens, revokeToken, type Role, type Scope, type TokenRecord } from '../../api/auth';
 import { ApiError } from '../../api/types';
 import { useSession } from '../../auth/session-store';
-import { useCan } from '../../auth/use-can';
+import { effectiveWorkspace, useCan } from '../../auth/use-can';
 import { OneTimeSecret, secretDialogClose } from './OneTimeSecret';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';
 import { NoAccess } from '../../auth/NoAccess';
@@ -70,6 +70,8 @@ function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 
 
 export function TokensPage() {
   const role = useSession((s) => s.user?.role);
+  // Story 35.9 (deferred from 35.2/35.3) — a workspace user's token writes on main are staged.
+  const hasWorkspace = useSession((s) => effectiveWorkspace(s.user) !== null);
   const isOwner = useCan('users');
   const [all, setAll] = useState(false);
   const qc = useQueryClient();
@@ -92,6 +94,11 @@ export function TokensPage() {
       <Typography variant="body2" color="text.secondary">
         Tokens that can approve may also change main directly. A token that can only write proposes its changes to main for review and can’t delete records; its to-dos and uploads still apply at once.
       </Typography>
+      {hasWorkspace ? (
+        <Typography variant="body2" color="text.secondary" data-testid="tokens-workspace-note">
+          You work in your own workspace, so your tokens’ changes to main wait in the review queue too, also when a script asks to write directly.
+        </Typography>
+      ) : null}
       {error ? <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert> : null}
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
         <Button variant="contained" onClick={() => setCreating(true)}>

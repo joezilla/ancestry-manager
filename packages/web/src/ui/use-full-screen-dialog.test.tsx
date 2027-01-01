@@ -1,0 +1,52 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
+import { BulkRejectDialog } from '../features/review-queue/BulkRejectDialog';
+
+/** Story 35.9 (ui-rules §4.4, review I-20) — these dialogs go full screen below `sm`. */
+const realMatchMedia = window.matchMedia;
+function widthIs(phone: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: phone && /max-width: ?599\.9/.test(query),
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+const paper = () => screen.getByRole('dialog').closest('.MuiDialog-paper') ?? screen.getByRole('dialog');
+const qc = () => new QueryClient();
+
+describe('full-screen dialogs on phones', () => {
+  beforeEach(() => widthIs(true));
+
+  it('ConfirmDeleteDialog', () => {
+    render(<ConfirmDeleteDialog title="Delete the snapshot “Before the Holm import”?" onClose={() => undefined} onConfirm={async () => undefined}>Gone.</ConfirmDeleteDialog>);
+    expect(paper().className).toMatch(/MuiDialog-paperFullScreen/);
+  });
+
+  it('BulkRejectDialog', () => {
+    render(
+      <QueryClientProvider client={qc()}>
+        <BulkRejectDialog open onClose={() => undefined} selectedIds={new Set(['01HX73REQ00000000000000ROW1'])} onSuccess={() => undefined} />
+      </QueryClientProvider>,
+    );
+    expect(paper().className).toMatch(/MuiDialog-paperFullScreen/);
+  });
+});
+
+describe('not full screen from sm up', () => {
+  beforeEach(() => widthIs(false));
+  it('ConfirmDeleteDialog', () => {
+    render(<ConfirmDeleteDialog title="Delete?" onClose={() => undefined} onConfirm={async () => undefined}>Gone.</ConfirmDeleteDialog>);
+    expect(paper().className).not.toMatch(/MuiDialog-paperFullScreen/);
+  });
+});

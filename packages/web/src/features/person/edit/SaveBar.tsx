@@ -49,7 +49,8 @@ export function SaveBar({
         gap: 2,
         px: 2,
         py: 1.5,
-        backgroundColor: 'rgba(252, 251, 245, 0.96)',
+        // Story 35.9 — from the surface token, so dark mode gets a dark bar.
+        backgroundColor: 'color-mix(in srgb, var(--surface) 96%, transparent)',
         backdropFilter: 'blur(10px)',
         borderTop: '1px solid var(--border-1)',
         maxWidth: 1080,

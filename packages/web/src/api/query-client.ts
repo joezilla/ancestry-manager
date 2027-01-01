@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { viewedBranch } from '../branch/branch-store';
 
 /**
  * Singleton QueryClient for the SPA. Imported by `main.tsx` (production) and
@@ -73,11 +74,21 @@ export function existingQueryClient(branch: string): QueryClient | undefined {
   return clients.get(branch)?.client;
 }
 
-/** A discarded branch: drop its cache, so a new branch of the same name starts empty. */
+/**
+ * A discarded (or updated) branch: drop its cache, so a new branch of the same
+ * name starts empty. Story 35.9 (review #8) — never the client the app renders
+ * now: the provider in main.tsx keeps it until the viewed branch changes, and
+ * live updates reach branches through this map, so the viewed branch's client
+ * is refreshed in place (active queries refetch, the rest turn stale).
+ */
 export function dropQueryClient(branch: string): void {
   if (branch === 'main') return;
   const c = clients.get(branch);
   if (!c) return;
+  if (branch === viewedBranch()) {
+    void c.client.invalidateQueries().catch(() => undefined);
+    return;
+  }
   c.client.clear();
   clients.delete(branch);
 }

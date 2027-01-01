@@ -1,6 +1,6 @@
 import { Alert, Box, Button, ButtonBase, Drawer, IconButton, Menu, MenuItem, Skeleton, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   MAIN_BRANCH,
   branchesKey,
@@ -13,15 +13,14 @@ import {
   mergesKey,
   openHypothesis,
   undoMerge,
-  updateBranchFromMain,
   type BranchInfo,
   type DiscardedBranch,
   type MergeInfo,
   type MergeResult,
+  type UpdateResult,
 } from '../../api/branches';
 import { branchTitle, isHypothesis, isWorkspace, isYours, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE, whoseLine } from '../../branch/branch-words';
 import { PersonPicker } from '../../ui/PersonPicker';
-import { ApiError } from '../../api';
 import { dropQueryClient, queryClient as mainQueryClient } from '../../api/query-client';
 import {
   createSnapshot,
@@ -47,7 +46,7 @@ import { LibIcon, PanelRow } from '../albums/AlbumsPanel';
 import { SheetHandle } from '../albums/FilterPopover';
 import { AddFab, TitleBar, type Head } from '../collections/CollectionsPage';
 import { CompareDialog } from './CompareDialog';
-import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, ReasonDialog } from './HistoryDialogs';
+import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, ReasonDialog, UpdateFromMainDialog } from './HistoryDialogs';
 
 /**
  * Story 29.2 — Branches and snapshots, in the Sources and Albums layout (the
@@ -213,7 +212,8 @@ export function HistoryPage() {
             testId={`history-branch-${b.name}`}
           />
         ))}
-      {branches.length - hypotheses.length - workspaces.length <= 1 && <Empty>No other branches.</Empty>}
+      {/* Review 35.9 — only once the list has loaded (an empty list while loading is not "no branches"). */}
+      {branchesQ.isSuccess && branches.length - hypotheses.length - workspaces.length <= 1 && <Empty>No other branches.</Empty>}
       {/* Story 29.9 — people's workspaces, only when there is one (opened by the owner's setting, not from here). */}
       {workspaces.length > 0 && <GroupHead title="Workspaces" addLabel={null} onAdd={() => undefined} testId="history-workspaces" />}
       {workspaces.map((b) => (
@@ -296,7 +296,8 @@ export function HistoryPage() {
         <ProblemDetailsDisplay error={snapshotsError} />
       </Box>
     );
-  } else if (!snapshots && !branchesQ.isError && view.kind !== 'branch' && view.kind !== 'abandoned') {
+  } else if (!snapshots && view.kind !== 'branch' && view.kind !== 'abandoned') {
+    // Review 35.9 — still loading, whatever the branch list did (no false "No snapshots yet").
     content = <Skeleton variant="rectangular" height={320} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} />;
   } else if (view.kind === 'snapshot') {
     const list = snapshots ?? [];
@@ -587,7 +588,7 @@ function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: Snaps
                   key={s.slug}
                   onClick={() => onOpen(s.slug)}
                   data-testid={`snapshot-row-${s.slug}`}
-                  sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid var(--ring)', outlineOffset: -2 } }}
+                  sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' } }}
                 >
                   <Box component="span" sx={{ flex: '0 0 56px', fontFamily: 'var(--font-mono)', fontSize: 13, lineHeight: 1.7, color: 'var(--fg-3)' }}>
                     {dayOf(s.created_at)}
@@ -706,6 +707,9 @@ function ChangeList({
   onCompare: (c: EntityChange, name: string) => void;
 }) {
   const first = useQuery({ queryKey, queryFn: ({ signal }) => load(undefined, signal), retry: false });
+  // Review 35.9 — a "Show more" request is aborted when the list unmounts or its first page changes.
+  const moreAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => moreAbort.current?.abort(), []);
   // Review 29.2 — "Show more" pages belong to one first page: a refetch or another key starts over.
   const stamp = `${JSON.stringify(queryKey)}@${first.dataUpdatedAt}`;
   const [extra, setExtra] = useState<{ stamp: string; pages: (SnapshotChanges | BranchChanges)[] }>({ stamp: '', pages: [] });
@@ -733,27 +737,32 @@ function ChangeList({
       {changes.length > 0 && (
         <Box sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface)', overflow: 'hidden' }} data-testid="history-changes">
           {changes.map((c, i) => {
-            const name = names[c.id] ?? c.name ?? c.id;
+            // Review 35.9 (ui-rules §3.1, §3.2) — the name or a type label, never the bare ID; the ID behind IdCopy.
+            const name = names[c.id] ?? c.name ?? unknownLabel(c.id);
             return (
-              <ButtonBase
-                key={c.id + i}
-                onClick={() => onCompare(c, name)}
-                data-testid={`history-change-${c.id}`}
-                sx={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, minHeight: 56, py: 0.75, pl: 2, pr: 1, borderTop: i ? '1px solid var(--border-2)' : 0, color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid var(--ring)', outlineOffset: -2 } }}
-              >
-                <Icon name={TYPE_ICON[c.type] ?? 'article'} style={{ color: 'var(--fg-3)' }} />
-                <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                  <Box component="span" sx={{ fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' }}>
-                    {name}
+              <Box key={c.id + i} sx={{ display: 'flex', alignItems: 'center', borderTop: i ? '1px solid var(--border-2)' : 0, '&:hover': { backgroundColor: 'var(--neutral-96)' } }}>
+                <ButtonBase
+                  onClick={() => onCompare(c, name)}
+                  data-testid={`history-change-${c.id}`}
+                  sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, minHeight: 56, py: 0.75, pl: 2, pr: 1, color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' } }}
+                >
+                  <Icon name={TYPE_ICON[c.type] ?? 'article'} style={{ color: 'var(--fg-3)' }} />
+                  <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <Box component="span" sx={{ fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                      {name}
+                    </Box>
+                    <Box component="span" sx={{ fontSize: 12, color: 'var(--fg-3)' }}>
+                      {changeLine(c)}
+                    </Box>
                   </Box>
-                  <Box component="span" sx={{ fontSize: 12, color: 'var(--fg-3)' }}>
-                    {changeLine(c)}
+                  <Box component="span" sx={{ color: 'var(--accent)', fontSize: 14, fontWeight: 500, px: 1 }}>
+                    Compare
                   </Box>
+                </ButtonBase>
+                <Box sx={{ pr: 1, flexShrink: 0 }}>
+                  <IdCopy id={c.id} />
                 </Box>
-                <Box component="span" sx={{ color: 'var(--accent)', fontSize: 14, fontWeight: 500, px: 1 }}>
-                  Compare
-                </Box>
-              </ButtonBase>
+              </Box>
             );
           })}
         </Box>
@@ -766,12 +775,17 @@ function ChangeList({
             disabled={more.busy}
             onClick={async () => {
               const at = stamp;
+              moreAbort.current?.abort();
+              const ctrl = new AbortController();
+              moreAbort.current = ctrl;
               setMore({ stamp: at, busy: true, error: null });
               try {
-                const page = await load(next, new AbortController().signal);
+                const page = await load(next, ctrl.signal);
+                if (ctrl.signal.aborted) return;
                 setExtra((e) => (e.stamp === at ? { stamp: at, pages: [...e.pages, page] } : { stamp: at, pages: [page] }));
                 setMore({ stamp: at, busy: false, error: null });
               } catch (e) {
+                if (ctrl.signal.aborted) return;
                 setMore({ stamp: at, busy: false, error: e });
               }
             }}
@@ -900,29 +914,20 @@ function BranchDetail({
   const isMain = b.name === MAIN_BRANCH;
   // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
+  const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
   // Story 29.6 — bring main's newer changes in: like a write on the branch (your own, else approve).
-  const update = async () => {
-    if (updating) return;
-    setUpdating(true);
-    try {
-      const res = await updateBranchFromMain(b.name);
-      useToastStore.getState().push(res.data.status === 'up_to_date' ? 'The branch already has everything on main' : `Brought main’s changes into “${branchTitle(b)}”`);
-      await qc.invalidateQueries({ queryKey: branchesKey });
-      setTimeout(() => dropQueryClient(b.name), 0);
-    } catch (err) {
-      const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
-      useToastStore
-        .getState()
-        .push(code === 'merge_conflicts' ? 'Main and this branch changed the same fields; those records need a decision in the branch review queue first' : err instanceof ApiError ? (err.problem.detail ?? err.message) : 'The branch could not be updated');
-    } finally {
-      setUpdating(false);
-    }
+  // Story 35.9 — through a dialog: the dry run first, conflicts settled field by field.
+  const onUpdated = async (res: UpdateResult) => {
+    useToastStore.getState().push(res.status === 'up_to_date' ? 'The branch already has everything on main' : `Brought main’s changes into “${title}”`);
+    // What the branch changed is now measured from main's newer state.
+    await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: ['branch-changes', b.name] }), mainQueryClient.invalidateQueries({ queryKey: branchesKey })]);
+    // Review 35.9 (#8) — the viewed branch's cache is refreshed in place, any other dropped.
+    dropQueryClient(b.name);
   };
   const items = [
-    ...(!isMain && b.behind > 0 && mayDiscard ? [{ label: 'Update from main', icon: 'sync', testId: 'branch-update', run: () => void update() }] : []),
+    ...(!isMain && b.behind > 0 && mayDiscard ? [{ label: 'Update from main', icon: 'sync', testId: 'branch-update', run: () => setUpdating(true) }] : []),
     ...(mayDiscard && !hypo ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : []),
   ];
-  const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
   const columns = { before: 'Main', after: hypo ? 'Hypothesis' : work ? 'Workspace' : 'Branch' };
   const pending = b.pending_proposals ?? 0;
   return (
@@ -1052,12 +1057,13 @@ function BranchDetail({
         </ConfirmDeleteDialog>
       )}
       {merging && <MergeDialog name={b.name} title={title} hypothesis={hypo} onClose={() => setMerging(false)} onMerged={onMerged} />}
+      {updating && <UpdateFromMainDialog name={b.name} title={title} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
       {b.behind > 0 && !isMain && (
         <Alert
           severity="info"
           action={
             !isMain && mayDiscard ? (
-              <Button color="inherit" onClick={() => void update()} disabled={updating} sx={{ minHeight: 40 }} data-testid="branch-update-inline">
+              <Button color="inherit" onClick={() => setUpdating(true)} sx={{ minHeight: 40 }} data-testid="branch-update-inline">
                 Update from main
               </Button>
             ) : undefined

@@ -118,6 +118,18 @@ describe('one-time secrets', () => {
     expect(await screen.findByText('laptop')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Created' })).toBeTruthy();
   });
+
+  it('Story 35.9: a workspace user is told their tokens’ changes to main wait for review; others are not', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));
+    signedInAs({ ...EDITOR, default_branch: 'work/eddie/main' } as SessionUser);
+    const { unmount } = render(<Wrap><TokensPage /></Wrap>);
+    expect(await screen.findByTestId('tokens-workspace-note')).toHaveTextContent('wait in the review queue');
+    unmount();
+    signedInAs(EDITOR);
+    render(<Wrap><TokensPage /></Wrap>);
+    await screen.findByText('Personal tokens');
+    expect(screen.queryByTestId('tokens-workspace-note')).toBeNull();
+  });
 });
 
 describe('errors and auth state', () => {

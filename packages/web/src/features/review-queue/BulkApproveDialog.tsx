@@ -24,6 +24,7 @@ import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from './is-person-id';
 import { SpotCheckModal } from './SpotCheckModal';
 import type { ReviewQueueFilter } from './use-review-queue-filter-store';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 const SPOT_CHECK_THRESHOLD = 50;
 const DEFAULT_REASONING = 'approved in bulk';
@@ -75,6 +76,7 @@ export function BulkApproveDialog({
   onSuccess,
   filter,
 }: BulkApproveDialogProps) {
+  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const [humanReasoning, setHumanReasoning] = useState('');
   const [spotCheckAlertDismissed, setSpotCheckAlertDismissed] = useState(false);
@@ -165,7 +167,7 @@ export function BulkApproveDialog({
 
   return (
     <>
-      <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+      <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
         <DialogTitle>Approve {count} staged write{count === 1 ? '' : 's'}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

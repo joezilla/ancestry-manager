@@ -1,5 +1,5 @@
-import { describe, expect, it, beforeEach } from 'vitest';
-import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { MAX_SELECTION, useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
 describe('useReviewQueueSelectionStore', () => {
   beforeEach(() => {
@@ -56,5 +56,20 @@ describe('useReviewQueueSelectionStore', () => {
     // Imagine another component getState() — the store is module-scoped.
     const sameStore = useReviewQueueSelectionStore.getState();
     expect(sameStore.selectedIds.size).toBe(2);
+  });
+});
+
+/** Story 35.9 — the selection cap prints no staged-write id. */
+describe('selection cap warning', () => {
+  it('never names the id it refused', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const s = useReviewQueueSelectionStore.getState();
+    s.clear();
+    s.setMany(Array.from({ length: MAX_SELECTION }, (_, i) => `01HX73REQ${String(i).padStart(17, '0')}`), true);
+    useReviewQueueSelectionStore.getState().toggle('01HX73REQREFUSED0000000000X');
+    expect(useReviewQueueSelectionStore.getState().selectedIds.has('01HX73REQREFUSED0000000000X')).toBe(false);
+    for (const call of warn.mock.calls) expect(String(call[0])).not.toContain('01HX73REQREFUSED0000000000X');
+    warn.mockRestore();
+    s.clear();
   });
 });

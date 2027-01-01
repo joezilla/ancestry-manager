@@ -50,7 +50,8 @@ export function EditHeader({
         gap: 1.5,
         px: 2,
         py: 1.25,
-        backgroundColor: 'rgba(252, 251, 245, 0.96)',
+        // Story 35.9 — from the surface token, so dark mode gets a dark bar.
+        backgroundColor: 'color-mix(in srgb, var(--surface) 96%, transparent)',
         backdropFilter: 'blur(8px)',
         borderBottom: '1px solid var(--border-1)',
       }}

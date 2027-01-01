@@ -148,3 +148,13 @@ describe('ReviewQueueTable on phones', () => {
     expect(screen.getByRole('button', { name: `Copy ID ${rows[0]!.request_id}` })).toBeInTheDocument();
   });
 });
+
+/** Story 35.9 (ui-rules §5) — icons through <Icon>, no text arrows. */
+describe('ReviewQueueTable open link', () => {
+  it('reads "Open" with a Material Symbol, no text arrow', () => {
+    renderTable([row(1)]);
+    const link = screen.getByRole('link', { name: `open staged write ${row(1).request_id} for review` });
+    expect(link.textContent).not.toMatch(/→/);
+    expect(link.querySelector('.material-symbols-rounded')?.textContent).toBe('arrow_forward');
+  });
+});

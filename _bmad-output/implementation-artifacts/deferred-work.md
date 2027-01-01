@@ -667,7 +667,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 ## Deferred from: code review of 29-2-snapshots (2026-12-31)
 
-- The shared `ConfirmDeleteDialog` (packages/web/src/ui/ConfirmDeleteDialog.tsx) is never full screen on phones (ui-rules §4.4); pre-existing, used by many screens.
+- **Resolved by Story 35.9:** The shared `ConfirmDeleteDialog` (packages/web/src/ui/ConfirmDeleteDialog.tsx) is never full screen on phones (ui-rules §4.4); pre-existing, used by many screens.
 
 ## Deferred from: code review of 29-5-ai-works-on-a-branch (2027-01-01)
 
@@ -678,7 +678,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 29-6-entity-level-merge-with-recorded-reasoning (2027-01-01)
 
 - The 29.3 diff keys set members with `JSON.stringify` (packages/core/src/git/diff.ts:335), so two equal objects written with a different key order count as different members in `diffFrontmatter` / `sameDoc` (the merge engine now uses an order-free key). Pre-existing in the diff; no schema set holds objects today.
-- The History change list falls back to the bare ID when a record has no name (packages/web/src/features/history/HistoryPage.tsx:612, UI rule 3.1); pre-existing since 29.3. The new merge rows use `unknownLabel` + `IdCopy`; the change list could do the same.
+- **Resolved by Story 35.9:** The History change list falls back to the bare ID when a record has no name (packages/web/src/features/history/HistoryPage.tsx:612, UI rule 3.1); pre-existing since 29.3. The new merge rows use `unknownLabel` + `IdCopy`; the change list could do the same.
 
 ## Deferred from: code review of 29-8-hypothesis-trees (2027-01-01)
 
@@ -697,7 +697,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - **Resolved in 35.4:** The direct path's idempotent replay answers `{ status: 'applied', …ids }` with ids minted in the retry (nothing is applied) and checks neither the stored operation nor the fingerprint, unlike the staged path's 409 (packages/server/src/routes/write-route-helper.ts:150). A token whose `approve` changes between a call and its retry with the same request id crosses from the direct ledger to the staged one. Pre-existing since Epic 24; 35.2 only makes the crossing possible.
 - **Resolved in 35.3 (server half):** A workspace user's (29.9) write-only token is refused `workspace_only` over HTTP on main even where the call would now only be staged, while the same call over MCP is staged (packages/server/src/branch/workspace.ts:97). Pre-existing 29.9 rule; Story 35.3 (one branch-write policy) is the place to align them.
-- **Still open (split out by the code review of 35.3):** the tokens-screen line doesn't mention workspaces: it doesn't tell a workspace user that their tokens' writes on main (direct calls too) are staged for review (packages/web/src/features/account/TokensPage.tsx). Web copy only; 35.3 changed no web text.
+- **Resolved by Story 35.9 (split out by the code review of 35.3):** the tokens-screen line doesn't mention workspaces: it doesn't tell a workspace user that their tokens' writes on main (direct calls too) are staged for review (packages/web/src/features/account/TokensPage.tsx). Web copy only; 35.3 changed no web text.
 - **Resolved in 35.3:** A token's staged proposals and branch writes that send the web app's `human-ui` shim are recorded as `agent:human-ui`, which the activity feed labels "you" (packages/server/src/quality/stats.ts:87; operations/execute.ts:101). The direct path now records such calls with the token's own provenance; the staged and branch paths are Review 29.5 behaviour and belong to 35.3.
 - **Resolved in 35.3:** Snapshots and branch opening over HTTP record a token call with no `x-ai-*` headers as `{ kind: 'human' }` in the ref metadata (packages/server/src/routes/snapshots.ts:49). Not record files; Story 35.3 (branch-write policy).
 - A session's direct `create_attachment` / `attach_to_entity` record `created_by` as the `human-ui` agent envelope without `user`, because `buildPayload` takes `ectx.provenance` (packages/server/src/operations/create-attachment.ts:1008). Pre-existing since Epic 24; tokens now record their user.
@@ -739,7 +739,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - The "commit the proposal first" step (`commitUntrackedProposals`) commits an unflushed or modified proposal that is not in the batch buffer (unbatched, or after a restart emptied the buffer) as the editor, not the proposer; if the edit's transaction then fails, that pre-commit stays in history (packages/core/src/staging/update-payload.ts, the same in approve/reject since Story 26.9). The route flushes buffered batches as their proposer first. A fix would record the proposer's identity in the staging file and commit as that.
 - A `staged_writes` row whose staging file is missing (manual delete, branch reset, lost untracked file) answers 404 "no staged write found" to edits and decisions alike and stays in the Review queue (core `loadStagingFile`). Pre-existing; a fix would name the stale index (`index:rebuild`) or resync the row.
-- The Review screen shows "Updated" only for decided rows, so a proposal someone edited before approval looks unedited; the editor is only in the staging file's `updated_by` (packages/web/src/features/review-queue/StagedWriteProvenancePanel.tsx). Before 35.7 the edit bumped `proposed_at`, which a rebuild undid; an "edited by X at T" line on open rows (or an edited column) is a UI story.
+- **Resolved by Story 35.9 (detail page; the list has no edited column):** The Review screen shows "Updated" only for decided rows, so a proposal someone edited before approval looks unedited; the editor is only in the staging file's `updated_by` (packages/web/src/features/review-queue/StagedWriteProvenancePanel.tsx). Before 35.7 the edit bumped `proposed_at`, which a rebuild undid; an "edited by X at T" line on open rows (or an edited column) is a UI story.
 - An edit or decision sent for a proposal on another branch than the acting one answers 404 without naming the branch mismatch (the client's list may be for main, the acting branch a workspace). Pre-existing for approve/reject too; a fix would take the branch the client saw and answer 409.
 - Approve and reject interpolate the file-derived `target_entity` into the commit subject without stripping control characters (core approve.ts/reject.ts summaries); `updateStagedPayload` now keeps its subject to one line. A shared one-line guard in `formatCommitMessage` would cover every write.
 

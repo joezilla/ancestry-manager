@@ -254,7 +254,7 @@ export function PanelRow({
         backgroundColor: selected ? 'var(--accent-bg)' : dropping ? 'var(--secondary-95)' : 'transparent',
         outline: dropping ? '2px dashed var(--secondary-50)' : 'none',
         '&:hover': { backgroundColor: selected ? 'var(--accent-bg)' : 'var(--neutral-96)' },
-        '&.Mui-focusVisible': { outline: '2px solid var(--ring)', outlineOffset: -2 },
+        '&.Mui-focusVisible': { outline: 'none', boxShadow: 'inset var(--ring)' },
       }}
     >
       <Box sx={{ width: 40, height: 40, flexShrink: 0, borderRadius: 'var(--radius-sm)', overflow: 'hidden', opacity: dim ? 0.35 : 1 }}>{thumb}</Box>

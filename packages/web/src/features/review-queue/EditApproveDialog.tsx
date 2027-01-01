@@ -27,6 +27,7 @@ import {
   EDITABLE_OPERATIONS,
   initialFormStateFromPayload,
 } from './edit-approve-operations';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 /** Deep value equality for primitive/array/plain-object trees. Sufficient for
  *  the dialog's pristine check — the staged payload is JSON-shaped. */
@@ -95,6 +96,7 @@ export function EditApproveDialog({
   originalPayload,
   returnSearch,
 }: EditApproveDialogProps) {
+  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -270,7 +272,7 @@ export function EditApproveDialog({
     // Defensive: the parent should hide the button for non-whitelisted ops,
     // but if we got here, render a clear message rather than a broken form.
     return (
-      <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+      <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
         <DialogTitle>Edit then approve — not supported</DialogTitle>
         <DialogContent>
           <Typography>
@@ -286,7 +288,7 @@ export function EditApproveDialog({
   }
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="md">
+    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="md">
       <DialogTitle>Edit then approve</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>

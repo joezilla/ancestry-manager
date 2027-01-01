@@ -1,7 +1,7 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { getEntityDiff } from '../../api/diff';
-import { Icon, IdCopy, ProblemDetailsDisplay } from '../../ui';
+import { Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { EntityDiff } from '../review-queue/EntityDiff';
 
 /**
@@ -42,7 +42,8 @@ export function CompareDialog({
     retry: false,
   });
   const d = q.data?.data;
-  const name = d ? (d.names[id] ?? d.change.name ?? id) : null;
+  // Review 35.9 (ui-rules §3.3) — the name or a type label, never the bare ID.
+  const name = d ? (d.names[id] ?? d.change.name ?? unknownLabel(id)) : null;
   return (
     <Dialog open onClose={onClose} fullScreen={phone} fullWidth maxWidth="md" aria-labelledby="snap-compare-title" data-testid="snapshot-compare">
       <DialogTitle id="snap-compare-title" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pr: 1 }}>

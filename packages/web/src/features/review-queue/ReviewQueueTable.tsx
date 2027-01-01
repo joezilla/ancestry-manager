@@ -15,7 +15,7 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { Link as RouterLink } from '../../ui/Link';
-import { EntityLink, IdCopy, operationLabel } from '../../ui';
+import { EntityLink, Icon, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
@@ -23,7 +23,7 @@ import { useReviewQueueSelectionStore } from './use-review-queue-selection-store
  * Story 7.3 — review-queue table. Renders one row per staged write with
  * `request_id` (monospace short), operation, target_entity (EntityLink),
  * proposed_by_agent (monospace), proposed_at (tooltip-wrapped relative
- * time), status chip, surety chip (when present), and an "Open →" link
+ * time), status chip, surety chip (when present), and an "Open" link
  * to the (Story 7.4) per-row detail page.
  */
 
@@ -269,10 +269,11 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       component={RouterLink}
                       to={`/review-queue/${row.request_id}`}
                       underline="hover"
-                      sx={{ fontSize: 13 }}
+                      sx={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
                       aria-label={`open staged write ${row.request_id} for review`}
                     >
-                      Open →
+                      Open
+                      <Icon name="arrow_forward" style={{ fontSize: 16 }} />
                     </MuiLink>
                   </TableCell>
                 </TableRow>

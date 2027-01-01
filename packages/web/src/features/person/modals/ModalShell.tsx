@@ -76,7 +76,7 @@ export function ModalShell({
             border: '1px solid var(--border-1)',
             boxShadow: 'var(--elev-4)',
             overflow: 'hidden',
-            maxHeight: 'calc(100vh - 64px)',
+            maxHeight: 'calc(100dvh - 64px)',
           },
         },
       }}

@@ -24,7 +24,7 @@ export function AuthGate() {
   const location = useLocation();
   if (mode === 'unknown') {
     return (
-      <Box role="status" aria-label="Loading" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+      <Box role="status" aria-label="Loading" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}>
         <CircularProgress size={28} />
       </Box>
     );
@@ -46,7 +46,7 @@ function ServerSetupGuard() {
   const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 30_000 });
   if (health.isPending) {
     return (
-      <Box role="status" aria-label="Loading" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+      <Box role="status" aria-label="Loading" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}>
         <CircularProgress size={28} />
       </Box>
     );
@@ -57,7 +57,7 @@ function ServerSetupGuard() {
 
 function Unreachable() {
   return (
-    <Box component="main" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 2 }}>
+    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>
       <Stack spacing={2} sx={{ alignItems: 'center', maxWidth: 420, textAlign: 'center' }}>
         <Typography variant="h5" component="h1">
           Can’t reach the server

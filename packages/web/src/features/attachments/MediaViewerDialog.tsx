@@ -144,7 +144,7 @@ function Viewer({
               alt={title}
               onError={() => setFailedImage(current)}
               data-testid="media-viewer-image"
-              sx={{ display: 'block', maxWidth: '100%', maxHeight: '75vh', mx: 'auto', objectFit: 'contain' }}
+              sx={{ display: 'block', maxWidth: '100%', maxHeight: '75dvh', mx: 'auto', objectFit: 'contain' }}
             />
           ) : (
             <AttachmentSlot attachment_id={current} />

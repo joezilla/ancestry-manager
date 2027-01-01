@@ -298,6 +298,27 @@ export async function apiGet<T>(
 }
 
 /**
+ * Story 32.7 — the content type a URL is served as (a HEAD request), or null
+ * when it can't be reached. Used to learn an unused stored file's type.
+ * Lives here for the no-direct-fetch gate.
+ */
+export async function apiHeadContentType(path: string): Promise<string | null> {
+  try {
+    const branch = viewedBranch();
+    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin', ...(branch !== MAIN_BRANCH ? { headers: { [BRANCH_HEADER]: encodeURIComponent(branch) } } : {}) });
+    // Review 35.9 (I-20) — an expired session leads to sign-in here too (a HEAD has no problem body).
+    if (res.status === 401) {
+      authHooks().onAuthError('unauthenticated');
+      return null;
+    }
+    if (!res.ok) return null;
+    return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Story 14.2 — fetch a non-JSON text resource (e.g., transcript bytes served
  * by `/api/serve_attachment/:id` for `kind === 'text'` attachments). Unlike
  * `apiGet`, this does NOT attempt JSON parse + does NOT wrap in `ApiResult`
@@ -313,23 +334,18 @@ export async function apiGet<T>(
  * Lives in client.ts so the `no-direct-fetch` static-analysis gate
  * (`api/no-direct-fetch.test.ts`) allows it.
  */
-/**
- * Story 32.7 — the content type a URL is served as (a HEAD request), or null
- * when it can't be reached. Used to learn an unused stored file's type.
- * Lives here for the no-direct-fetch gate.
- */
-export async function apiHeadContentType(path: string): Promise<string | null> {
+export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
   try {
-    const branch = viewedBranch();
-    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin', ...(branch !== MAIN_BRANCH ? { headers: { [BRANCH_HEADER]: encodeURIComponent(branch) } } : {}) });
-    if (!res.ok) return null;
-    return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
-  } catch {
-    return null;
+    return await getTextOnce(path, opts);
+  } catch (err) {
+    // Review 35.9 (I-20) — the same auth handling as every other call: an expired
+    // session leads to sign-in, a workspace refusal re-reads the session.
+    reportAuthError(err);
+    throw err;
   }
 }
 
-export async function apiGetText(path: string, opts?: ApiOptions): Promise<string> {
+async function getTextOnce(path: string, opts?: ApiOptions): Promise<string> {
   const requestId = opts?.request_id ?? newRequestId();
   const headers = mergeHeaders(
     { accept: 'text/plain, text/*, application/problem+json' },
@@ -341,7 +357,7 @@ export async function apiGetText(path: string, opts?: ApiOptions): Promise<strin
 
   let response: Response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(path, withAuthHeaders(init));
   } catch (err) {
     const isAbort =
       err instanceof DOMException ? err.name === 'AbortError' :

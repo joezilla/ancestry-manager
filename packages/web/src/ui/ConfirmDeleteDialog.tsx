@@ -1,5 +1,6 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import { useState, type ReactNode } from 'react';
+import { useFullScreenDialog } from './use-full-screen-dialog';
 
 /** Ask before deleting; shows the error if the delete fails and stays open. */
 export function ConfirmDeleteDialog({
@@ -15,10 +16,11 @@ export function ConfirmDeleteDialog({
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {
+  const fullScreen = useFullScreenDialog();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby="confirm-delete-title" maxWidth="xs" fullWidth>
+    <Dialog fullScreen={fullScreen} open onClose={busy ? undefined : onClose} aria-labelledby="confirm-delete-title" maxWidth="xs" fullWidth>
       <DialogTitle id="confirm-delete-title">{title}</DialogTitle>
       <DialogContent>
         <DialogContentText component="div">{children}</DialogContentText>

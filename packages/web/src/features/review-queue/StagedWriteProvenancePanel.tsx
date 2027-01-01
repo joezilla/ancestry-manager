@@ -1,7 +1,8 @@
 import { Alert, Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { Link as RouterLink } from '../../ui/Link';
-import { EntityLink, ProvenanceBadge, IdCopy, operationLabel } from '../../ui';
+import { EntityLink, Icon, ProvenanceBadge, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteDetailDto } from '../../api/entities';
+import { useSession } from '../../auth/session-store';
 
 /**
  * Story 7.4 — provenance + status panel rendered above the proposed-change
@@ -49,14 +50,14 @@ const STATUS_COLOR: Record<
  * only used in two places (this panel + ReviewQueueTable). If a third
  * site shows up, extract.
  */
-function AccessibleTime({ iso }: { iso: string }) {
+function AccessibleTime({ iso, label = 'proposed at' }: { iso: string; label?: string }) {
   return (
     <Tooltip title={iso}>
       <Box
         component="time"
         dateTime={iso}
         tabIndex={0}
-        aria-label={`proposed at ${iso}`}
+        aria-label={`${label} ${iso}`}
         sx={{ outline: 'none' }}
       >
         {relativeTime(iso)}
@@ -65,8 +66,27 @@ function AccessibleTime({ iso }: { iso: string }) {
   );
 }
 
+/**
+ * Story 35.9 (deferred from 35.7) — an open proposal someone edited before the
+ * decision: who, in words ("you", a username, "an agent"), or null when it was
+ * never edited (`updated` is still `proposed_at`).
+ */
+export function editedBy(detail: Pick<StagedWriteDetailDto, 'status' | 'proposed_at' | 'updated' | 'updated_by'>, me: string | null): string | null {
+  if (detail.status !== 'proposed' || !detail.updated) return null;
+  const at = new Date(detail.updated).getTime();
+  const proposed = new Date(detail.proposed_at).getTime();
+  if (Number.isNaN(at) || (!Number.isNaN(proposed) && at === proposed) || detail.updated === detail.proposed_at) return null;
+  const by = detail.updated_by;
+  if (by?.kind === 'agent') return 'an agent';
+  const user = by?.user;
+  if (!user || user === me || (me === null && user === 'owner')) return 'you';
+  return user;
+}
+
 export function StagedWriteProvenancePanel({ detail }: StagedWriteProvenancePanelProps) {
   const isTerminal = detail.status !== 'proposed';
+  const me = useSession((s) => s.user?.username ?? null);
+  const edited = editedBy(detail, me);
 
   return (
     <Box>
@@ -106,6 +126,13 @@ export function StagedWriteProvenancePanel({ detail }: StagedWriteProvenancePane
         />
       </Stack>
 
+      {edited !== null && (
+        <Typography variant="body2" component="div" sx={{ mt: 1, color: 'var(--fg-2)', display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }} data-testid="staged-write-edited">
+          <Icon name="edit" style={{ fontSize: 16 }} />
+          Edited by {edited}, <AccessibleTime iso={detail.updated} label="edited at" />
+        </Typography>
+      )}
+
       {isTerminal && (
         <Alert
           severity={detail.status === 'approved' ? 'success' : 'warning'}
@@ -121,7 +148,7 @@ export function StagedWriteProvenancePanel({ detail }: StagedWriteProvenancePane
             </Typography>
           )}
           <Typography variant="caption" color="text.secondary" component="div">
-            Updated <AccessibleTime iso={detail.updated} />
+            Updated <AccessibleTime iso={detail.updated} label="updated at" />
           </Typography>
         </Alert>
       )}

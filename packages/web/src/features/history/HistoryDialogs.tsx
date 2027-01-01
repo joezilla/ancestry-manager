@@ -1,11 +1,12 @@
 import { Alert, Box, Button, Checkbox, Link as MuiLink, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Skeleton, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api';
-import { mergeBranch, planBranchMerge, type MergePlanEntry, type MergeResult } from '../../api/branches';
+import { mergeBranch, planBranchMerge, planBranchUpdate, updateBranchFromMain, type MergePlanEntry, type MergeResolution, type MergeResult, type UpdateResolutions, type UpdateResult } from '../../api/branches';
 import { previewSnapshotSlug } from '../../api/snapshots';
 import { IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { Link as RouterLink } from '../../ui/Link';
+import { MergeConflictField } from '../review-queue/MergeConflictField';
 
 const problemText = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || fallback;
 
@@ -397,6 +398,175 @@ export function MergeDialog({ name, title, hypothesis = false, onClose, onMerged
           </Button>
           <Button type="submit" variant="contained" disabled={busy || !canMerge || !why.trim()} data-testid="merge-save">
             {hypothesis ? 'Promote' : 'Merge'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Story 35.9 — refusals after which the update's plan is out of date: it is fetched again and the choices cleared. */
+const STALE_UPDATE = new Set(['merge_conflicts', 'invalid_resolution']);
+/** Story 35.9 — an update from main keeps the branch's value or takes main's. */
+const UPDATE_LABELS = { main: 'Take main’s', branch: 'Keep the branch’s' } as const;
+
+/** Story 35.9 — the problems a refused update names, each with the record's name (ui-rules §3.1). */
+function updateProblems(e: unknown, names: Record<string, string>): string[] {
+  if (!(e instanceof ApiError)) return [];
+  const p = (e.problem as { problems?: { id?: string; code?: string; detail?: string }[] }).problems;
+  if (!Array.isArray(p)) return [];
+  return p.slice(0, 20).map((x) => {
+    const what = x.detail ?? x.code ?? '';
+    return x.id ? `${names[x.id] ?? unknownLabel(x.id)}: ${what}` : what;
+  });
+}
+
+/**
+ * Story 35.9 (deferred from 29.6/29.7) — *Update from main*: the dry run first
+ * (what main changed since the branch left it), then one choice per field that
+ * main and the branch both changed (take main's, keep the branch's, or an edited
+ * value where the merge API takes one), then the update with those resolutions.
+ * A refusal that means main moved fetches the plan again and clears the choices.
+ */
+export function UpdateFromMainDialog({ name, title, onClose, onUpdated }: { name: string; title: string; onClose: () => void; onUpdated: (res: UpdateResult) => Promise<void> }) {
+  const phone = usePhone();
+  const plan = useQuery({ queryKey: ['update-plan', name], queryFn: async () => (await planBranchUpdate(name)).data, retry: false, gcTime: 0 });
+  const [choices, setChoices] = useState<UpdateResolutions>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ text: string; lines: string[] } | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const p = plan.data;
+  const names = useMemo(() => Object.fromEntries((p?.entries ?? []).filter((e) => e.name).map((e) => [e.id, e.name!])), [p]);
+  const conflicted = p?.entries.filter((e) => e.conflicts.length > 0) ?? [];
+  const open = conflicted.reduce((n, e) => n + e.conflicts.filter((c) => choices[e.id]?.[c.path] === undefined).length, 0);
+  const order: Record<MergePlanEntry['change'], number> = { deleted: 0, modified: 1, added: 2 };
+  const others = [...(p?.entries ?? [])].filter((e) => e.conflicts.length === 0).sort((a, b) => order[a.change] - order[b.change]);
+  const shown = showAll ? others : others.slice(0, RECORDS_SHOWN);
+  const canUpdate = !!p && open === 0;
+  const counts = p ? [p.counts.added && `${p.counts.added} added`, p.counts.modified && `${p.counts.modified} changed`, p.counts.deleted && `${p.counts.deleted} deleted`].filter(Boolean).join(', ') : '';
+  const choose = (id: string, path: string, r: MergeResolution | undefined) =>
+    setChoices((all) => {
+      const mine = { ...(all[id] ?? {}) };
+      if (r === undefined) delete mine[path];
+      else mine[path] = r;
+      const next = { ...all, [id]: mine };
+      if (Object.keys(mine).length === 0) delete next[id];
+      return next;
+    });
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="md" aria-labelledby="update-title" data-testid="update-dialog">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!p || !canUpdate) return;
+          setBusy(true);
+          setError(null);
+          try {
+            // Only conflicted paths take a resolution (the server refuses any other).
+            const resolutions: UpdateResolutions = {};
+            for (const c of conflicted) {
+              const mine = choices[c.id];
+              if (mine) resolutions[c.id] = Object.fromEntries(c.conflicts.filter((x) => mine[x.path] !== undefined).map((x) => [x.path, mine[x.path]!]));
+            }
+            const res = await updateBranchFromMain(name, resolutions);
+            await onUpdated(res.data);
+            onClose();
+          } catch (err) {
+            const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
+            if (code && STALE_UPDATE.has(code)) {
+              setChoices({});
+              void plan.refetch();
+              setError({ text: 'Main changed since you opened this; choose again.', lines: [] });
+            } else {
+              setError({ text: problemText(err, 'The branch could not be updated'), lines: updateProblems(err, names) });
+            }
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DialogTitle id="update-title" sx={{ overflowWrap: 'anywhere' }}>
+          Update “{title}” from main
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {plan.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
+            {plan.isError && <ProblemDetailsDisplay error={plan.error} />}
+            {p && p.entries.length === 0 && <Typography data-testid="update-nothing">Main’s newer changes touch no records here; updating brings the branch up to date with main.</Typography>}
+            {p && p.entries.length > 0 && (
+              <Typography data-testid="update-counts">
+                {p.counts.total} record{p.counts.total === 1 ? '' : 's'} changed on main since this branch left it: {counts}. They come into the branch; main is not touched.
+              </Typography>
+            )}
+            {conflicted.length > 0 && (
+              <Box component="section" aria-labelledby="update-conflicts-title" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }} data-testid="update-conflicts">
+                <Typography id="update-conflicts-title" sx={{ fontWeight: 600 }}>
+                  {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main and on this branch in the same place. Choose what the branch keeps.
+                </Typography>
+                {conflicted.map((c, i) => (
+                  <Box key={c.id} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`update-record-${c.id}`}>
+                    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                      <PlanRecord e={c} note={`${c.conflicts.length} field${c.conflicts.length === 1 ? '' : 's'} to choose`} />
+                    </Box>
+                    {c.conflicts.map((x, ci) => (
+                      <MergeConflictField
+                        key={`${x.path}:${p?.tip}:${p?.main}`}
+                        conflict={x}
+                        names={names}
+                        idBase={`u${i}-${ci}`}
+                        value={choices[c.id]?.[x.path]}
+                        disabled={busy}
+                        labels={UPDATE_LABELS}
+                        onChange={(r) => choose(c.id, x.path, r)}
+                      />
+                    ))}
+                  </Box>
+                ))}
+              </Box>
+            )}
+            {shown.length > 0 && (
+              <>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }} data-testid="update-records">
+                  {shown.map((e) => (
+                    <PlanRecord key={e.id} e={e} note={CHANGE_WORD[e.change]} />
+                  ))}
+                </Box>
+                {others.length > shown.length && (
+                  <Box>
+                    <Button onClick={() => setShowAll(true)} sx={{ minHeight: 40 }} data-testid="update-records-all">
+                      Show all {others.length} records
+                    </Button>
+                  </Box>
+                )}
+              </>
+            )}
+            {error && (
+              <Alert severity="error" data-testid="update-error">
+                {error.text}
+                {error.lines.length > 0 && (
+                  <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                    {error.lines.map((l, i) => (
+                      <li key={i} style={{ overflowWrap: 'anywhere' }}>
+                        {l}
+                      </li>
+                    ))}
+                  </Box>
+                )}
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          {p && open > 0 && (
+            <Typography variant="body2" sx={{ flex: 1, pl: 1, color: 'var(--fg-3)' }} data-testid="update-open">
+              {open} field{open === 1 ? '' : 's'} still to choose
+            </Typography>
+          )}
+          <Button onClick={onClose} disabled={busy} sx={{ minHeight: 40 }}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="contained" disabled={busy || !canUpdate} sx={{ minHeight: 40 }} data-testid="update-save">
+            Update
           </Button>
         </DialogActions>
       </form>

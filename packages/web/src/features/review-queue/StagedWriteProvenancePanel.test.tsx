@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { StagedWriteProvenancePanel } from './StagedWriteProvenancePanel';
+import { StagedWriteProvenancePanel, editedBy } from './StagedWriteProvenancePanel';
 import type { StagedWriteDetailDto } from '../../api/entities';
 
 function baseDetail(overrides: Partial<StagedWriteDetailDto> = {}): StagedWriteDetailDto {
@@ -111,5 +111,36 @@ describe('StagedWriteProvenancePanel', () => {
   it('does NOT render the terminal-state Alert when status === "proposed"', () => {
     renderPanel(baseDetail({ status: 'proposed' }));
     expect(screen.queryByText(/Human decision:/)).not.toBeInTheDocument();
+  });
+});
+
+/** Story 35.9 (deferred from 35.7) — an open proposal edited before the decision says so. */
+describe('edited marker', () => {
+  it('is absent for an unedited proposal', () => {
+    renderPanel(baseDetail());
+    expect(screen.queryByTestId('staged-write-edited')).toBeNull();
+  });
+
+  it('says who edited an open proposal and when', () => {
+    renderPanel(baseDetail({ updated: '2026-05-13T12:30:00.000Z', updated_by: { kind: 'human', user: 'anna' } }));
+    expect(screen.getByTestId('staged-write-edited')).toHaveTextContent('Edited by anna,');
+  });
+
+  it('is absent for a decided proposal (the decision line says Updated)', () => {
+    renderPanel(baseDetail({ status: 'approved', human_decision: 'approve', updated: '2026-05-13T12:30:00.000Z', updated_by: { kind: 'human', user: 'anna' } }));
+    expect(screen.queryByTestId('staged-write-edited')).toBeNull();
+  });
+});
+
+describe('editedBy', () => {
+  const d = (updated: string, updated_by: StagedWriteDetailDto['updated_by']) => ({ status: 'proposed' as const, proposed_at: '2026-05-13T12:00:00.000Z', updated, updated_by });
+  it('you, a username, an agent; null when never edited', () => {
+    expect(editedBy(d('2026-05-13T12:00:00.000Z', { kind: 'human' }), null)).toBeNull();
+    expect(editedBy(d('2026-05-13T12:00:00Z', { kind: 'human' }), null)).toBeNull();
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human' }), null)).toBe('you');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human', user: 'anna' }), 'anna')).toBe('you');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human', user: 'owner' }), null)).toBe('you');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'human', user: 'karl' }), 'anna')).toBe('karl');
+    expect(editedBy(d('2026-05-13T13:00:00.000Z', { kind: 'agent', model: 'm', version: 'v', prompt_template_id: 'p' }), 'anna')).toBe('an agent');
   });
 });

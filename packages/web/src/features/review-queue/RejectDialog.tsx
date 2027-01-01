@@ -22,6 +22,7 @@ import { ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from './is-person-id';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 /**
  * Story 7.4 — Reject dialog (AC10, AC11, AC12).
@@ -54,6 +55,7 @@ export function RejectDialog({
   targetEntity,
   returnSearch,
 }: RejectDialogProps) {
+  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -171,7 +173,7 @@ export function RejectDialog({
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
       <DialogTitle>Reject staged write</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>

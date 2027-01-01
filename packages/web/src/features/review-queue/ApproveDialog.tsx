@@ -22,6 +22,7 @@ import { ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from './is-person-id';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 /**
  * Story 7.4 — Approve dialog for the single staged-write detail page.
@@ -61,6 +62,7 @@ export function ApproveDialog({
   targetEntity,
   returnSearch,
 }: ApproveDialogProps) {
+  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -186,7 +188,7 @@ export function ApproveDialog({
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
+    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
       <DialogTitle>Approve staged write</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>

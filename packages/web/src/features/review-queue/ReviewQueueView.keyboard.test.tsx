@@ -121,4 +121,60 @@ describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
     // Dialog must not have opened.
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  // Story 35.9 (review #8) — the shortcuts leave an open dialog alone.
+  const selectRow = () =>
+    fireEvent.click(screen.getByRole('checkbox', { name: /select staged write 01HX73REQ00000000000000ROW1/ }));
+
+  it('with Bulk approve open, "r" and "s" open nothing on top (focus on a dialog button, or on the page)', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'a' });
+    const dialog = await screen.findByRole('dialog', { name: /Approve 1 staged write/i });
+    const button = dialog.querySelector('button')!;
+    fireEvent.keyDown(button, { key: 'r' });
+    fireEvent.keyDown(button, { key: 's' });
+    fireEvent.keyDown(window, { key: 'r' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: /Reject 1 staged write/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /Spot-check sample/i })).toBeNull();
+  });
+
+  it('with Bulk reject open, "a" and "s" open nothing on top', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 'r' });
+    await screen.findByRole('dialog', { name: /Reject 1 staged write/i });
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('with the spot check open, "a" and "r" open nothing on top', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    fireEvent.keyDown(window, { key: 's' });
+    await screen.findByRole('dialog', { name: /Spot-check sample/i });
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('is inert while focus is inside any other dialog', async () => {
+    renderView();
+    await waitFor(() => expect(screen.getByText('New source')).toBeTruthy());
+    selectRow();
+    const other = document.createElement('div');
+    other.setAttribute('role', 'dialog');
+    const b = document.createElement('button');
+    other.appendChild(b);
+    document.body.appendChild(other);
+    fireEvent.keyDown(b, { key: 'a' });
+    document.body.removeChild(other);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

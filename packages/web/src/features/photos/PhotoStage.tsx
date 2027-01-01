@@ -40,7 +40,7 @@ export function PhotoStage(props: PhotoStageProps) {
           <FrontWithFaces {...props} src={front} />
         </Box>
         <Box sx={{ display: 'grid', placeItems: 'center', minWidth: 0 }}>
-          <Box component="img" src={back} alt={`Back of ${photo.display_name}`} sx={{ maxWidth: '100%', maxHeight: 'calc(100vh - 220px)', boxShadow: '0 4px 24px rgba(0,0,0,0.35)', display: 'block' }} />
+          <Box component="img" src={back} alt={`Back of ${photo.display_name}`} sx={{ maxWidth: '100%', maxHeight: 'calc(100dvh - 220px)', boxShadow: '0 4px 24px rgba(0,0,0,0.35)', display: 'block' }} />
         </Box>
       </Box>
     );
@@ -126,7 +126,7 @@ function FrontWithFaces({ photo, tagging, highlight, onHighlight, onTag, onEditF
       sx={{ position: 'relative', display: 'inline-block', lineHeight: 0, cursor: tagging ? 'crosshair' : 'default', touchAction: tagging ? 'none' : 'auto', userSelect: 'none', '&:hover [data-face]': { opacity: 1 } }}
     >
       {src ? (
-        <Box component="img" src={src} alt={photo.display_name} draggable={false} sx={{ maxWidth: '100%', maxHeight: 'calc(100vh - 220px)', display: 'block', boxShadow: '0 4px 24px rgba(0,0,0,0.35)' }} />
+        <Box component="img" src={src} alt={photo.display_name} draggable={false} sx={{ maxWidth: '100%', maxHeight: 'calc(100dvh - 220px)', display: 'block', boxShadow: '0 4px 24px rgba(0,0,0,0.35)' }} />
       ) : (
         <Box sx={{ width: 480, height: 360, display: 'grid', placeItems: 'center', backgroundColor: 'var(--neutral-90)' }}>
           <Icon name="broken_image" />

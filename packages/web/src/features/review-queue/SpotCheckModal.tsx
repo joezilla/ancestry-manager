@@ -23,6 +23,7 @@ import {
 import { EntityLink, ProblemDetailsDisplay, useListKeyboard, operationLabel } from '../../ui';
 import type { ApiError } from '../../api';
 import type { ReviewQueueFilter } from './use-review-queue-filter-store';
+import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 const SAMPLE_SIZE = 30;
 const FETCH_LIMIT = 500;
@@ -70,6 +71,7 @@ export function SpotCheckModal({
   filter,
   shuffleFn = defaultShuffle,
 }: SpotCheckModalProps) {
+  const fullScreen = useFullScreenDialog();
   const filterArgs = useMemo(
     () => ({
       status: filter.status.length > 0 ? filter.status : undefined,
@@ -178,7 +180,7 @@ export function SpotCheckModal({
       : ` (${SAMPLE_SIZE} of ${total})`;
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+    <Dialog fullScreen={fullScreen} open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
         Spot-check sample{headerSuffix}
       </DialogTitle>
