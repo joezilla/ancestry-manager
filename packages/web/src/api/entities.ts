@@ -586,44 +586,6 @@ export function createEvidence(
   );
 }
 
-// ── Story 3.4 — update_source_metadata ───────────────────────────────
-
-/**
- * Story 3.4 — fields the SPA's metadata editor may patch. Mirrors the
- * server's `EDITABLE_FIELDS` whitelist; keep in sync if either side adds a
- * field.
- */
-export type SourceMetadataPatch = {
-  title?: string;
-  source_type?: string;
-  author?: string;
-  date_published?: unknown;
-  repository?: string;
-  tags?: string[];
-  external_image_url?: string;
-  visibility?: 'private' | 'family_only' | 'public';
-  retained_without_transcription?: boolean;
-};
-
-export interface UpdateSourceMetadataArgs {
-  source_id: string;
-  frontmatter: SourceMetadataPatch;
-}
-
-export function updateSourceMetadata(
-  args: UpdateSourceMetadataArgs,
-  requestId?: RequestId,
-): Promise<ApiResult<StagedWriteResponse>> {
-  return apiPost<UpdateSourceMetadataArgs, StagedWriteResponse>(
-    '/api/update_source_metadata',
-    args,
-    {
-      headers: HUMAN_UI_PROVENANCE_HEADERS,
-      ...(requestId !== undefined ? { request_id: requestId } : {}),
-    },
-  );
-}
-
 // ── Story 5.1 — Place read + write ───────────────────────────────────
 
 export function getPlaceById(id: string): Promise<ApiResult<PlaceResponse>> {

@@ -56,11 +56,6 @@ export function listTodos(idx: IndexDatabase, filter: ListTodosFilter = {}): { r
   return { rows, total };
 }
 
-/** Open to-do counts per subject (for badges). */
-export function countOpenTodos(idx: IndexDatabase, subjectId: string): number {
-  return (idx.db.prepare("SELECT COUNT(*) AS n FROM todos WHERE subject_id = ? AND status = 'open'").get(subjectId) as { n: number }).n;
-}
-
 /** Story 23.4 — open to-dos per subject: total, and which quality checks they cover. */
 export function openTodoIndex(idx: IndexDatabase): Map<string, { count: number; checks: Set<string> }> {
   const out = new Map<string, { count: number; checks: Set<string> }>();

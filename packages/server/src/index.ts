@@ -29,8 +29,6 @@ import { AuthModeError, assertNoSharedMcpTokenInAuthMode, resolveAuthMode, type 
 import { wireLegacyTokenImport } from './auth/tokens.js';
 import { startAuth, type AuthStartup } from './auth/startup.js';
 
-export const SERVER_VERSION = '2.0.2' as const;
-
 /**
  * Story 25.3 — decide git's speed settings. The built-in fsmonitor daemon
  * exists only on macOS and Windows; the untracked cache works everywhere.

@@ -33,7 +33,6 @@ export {
   type StagedWriteRow,
 } from './staged-writes.js';
 export {
-  clearBatches,
   createBatch,
   DuplicateBatchError,
   finishBatch,
@@ -45,12 +44,10 @@ export {
   type ListBatchesArgs,
   type ListBatchesResult,
 } from './batches.js';
-export { listTodos, countOpenTodos, openTodoIndex, type TodoRow, type ListTodosFilter } from './todos.js';
+export { listTodos, openTodoIndex, type TodoRow, type ListTodosFilter } from './todos.js';
 export {
   listAlbumTree,
-  getAlbumRow,
   albumPhotos,
-  getPhotoRow,
   photoAlbums,
   isAlbumWithin,
   findPhotos,
