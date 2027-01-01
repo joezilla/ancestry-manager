@@ -3024,9 +3024,16 @@ as `aria-label` and tooltip
 **Given** the avatar menu
 **When** the person opens it
 **Then** a "Show branch markers" switch sits under Dark mode, **on by default**
-**And** it is stored like the colour mode: a small zustand store beside `packages/web/src/theme/color-mode.ts`,
-remembered in `localStorage` (`rootline.branchMarkers`), not URL state; it works in local mode (no users) and in
-server mode, remembered per browser
+**And** it is saved on the server, per person, so it follows them across devices (owner decision 2027-01-01): a new
+`user_preferences` table in `auth.db` (additive migration, one row per user, a JSON object of known keys validated on
+write), `GET /api/me/preferences` and `PATCH /api/me/preferences` (session and the person's own tokens; listed in
+`permissions.ts` and `local-mode-routes.txt`; no MCP tool); in local mode (no users) the same routes keep one shared
+record in the app's local state, so the switch behaves the same; not URL state
+**And** Dark mode moves to the same store (`color_mode`), so both preferences follow the person; the browser's
+`localStorage` value is kept only as a first-paint cache and is migrated to the server once on first load when the
+server has no value yet
+**And** the web reads preferences once after sign-in (a small store, refreshed on change) and saves with an optimistic
+update that rolls back with a message on failure
 **And** when it is off, chips, tree outlines and photo-wall badges are hidden everywhere, while the banner count line
 and the "Changed on this branch" views stay
 **And** the switch is reachable from the phone menu drawer at 390 px.
