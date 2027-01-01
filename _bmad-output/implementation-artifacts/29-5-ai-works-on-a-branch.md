@@ -1,6 +1,6 @@
 # Story 29.5: AI works on a branch — `open_branch`, writes apply on a branch, `request_branch_review`, `discard_branch`
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, fourth build story after 29.4 (80c1def), 29.3 (497e7d5) and 29.2 (d0c3dff + review 8157e08). Contract: docs/design/git-refs-spec.md §2 (ai/ row), §3, §4 (routing rule), §6 (open_branch, discard_branch, request_branch_review, list_branches rows), §11 (open and review commits), §13 (29.5 row); ADR-P6 decisions 3, 4, 7, 14 (architecture.md); project-context.md. Surveyed on dev at 8157e08. Next in the build order: 29.6 (merge per entity). -->
 
@@ -88,6 +88,42 @@ so that the owner reviews one coherent piece of work instead of hundreds of prop
 - [x] **T7 Docs** (AC11).
 - [x] **T8 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright (3997).
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; reviewed 1837c30). 26 patch, 3 defer, 7 dismissed.
+
+- [x] [Review][Patch] Agents wrote unstaged onto any branch, also another agent's `ai/` branch [packages/server/src/operations/execute.ts:164] — decision resolved (conservative, spec §4 "a branch the principal may write" + ADR-P6 §2 "`ai/<principal>/` is that agent's working branch"): a write on another principal's `ai/` branch needs `approve` (`403 not_your_branch`), over MCP, HTTP and the web's direct writes; plain branches stay writable with `write` (spec), `work/` is 29.9's
+- [x] [Review][Patch] Any caller could send `human-ui` provenance on a branch and be recorded as the person [packages/server/src/operations/apply-on-branch.ts:52]
+- [x] [Review][Patch] Ownership by display name: look-alike token/user names (and slug collisions) owned each other's branches [packages/server/src/routes/branches.ts:124] — decision resolved: the open commit records `opened_by_id` (`token:<id>`, `user:<id>`, `owner`) and ownership compares it; the `ai/<principal>/` prefix only counts for branches with no open commit
+- [x] [Review][Patch] `readBranchMeta` took the oldest open commit, which a snapshot taken on another branch can supply [packages/core/src/git/branch-open.ts:287]
+- [x] [Review][Patch] The same `_request_id` on two branches at once could both apply, and the later ledger row overwrote the first [packages/core/src/transaction/idempotency.ts:64]
+- [x] [Review][Patch] A retry on a branch answered `existing` (`unchanged`/`exists`, no minted ids, no 409) before the ledger [packages/server/src/operations/execute.ts:168]
+- [x] [Review][Patch] HTTP agent detection ignored `x-ai-*` headers (spec as built, D2) [packages/server/src/routes/branches.ts:116] — decision resolved: agent = token principal or agent `x-ai-*` headers (the stricter of AC7 and D2)
+- [x] [Review][Patch] A token's open and review commits had no `Via-Token:` trailer [packages/core/src/git/branch-open.ts:180]
+- [x] [Review][Patch] A batch started on main (not remembered after a restart) took writes on a branch [packages/server/src/operations/execute.ts:100]
+- [x] [Review][Patch] The commit summary of a create could name a referenced record (`source_id`) instead of the created one [packages/server/src/operations/apply-on-branch.ts:61]
+- [x] [Review][Patch] `ahead` used `--grep`, so a body line `branch(open): …` hid a real change [packages/core/src/git/branches.ts:64]
+- [x] [Review][Patch] A branch's own ledger rows from before 29.5 were no longer read, so a retry applied twice [packages/core/src/transaction/idempotency.ts:64]
+- [x] [Review][Patch] `openBranch` answered `exists` for a repeat that asked for another starting snapshot [packages/core/src/git/branch-open.ts:170]
+- [x] [Review][Patch] `list_branches` read every branch one after another with full commit bodies [packages/server/src/routes/branches.ts:66]
+- [x] [Review][Patch] The web's Discard rule disagreed with the server's ownership rule [packages/web/src/features/history/HistoryPage.tsx:729]
+- [x] [Review][Patch] A discarded branch's request ids replayed old results on a new branch with the same name [packages/core/src/transaction/idempotency.ts:71]
+- [x] [Review][Patch] A title in a script the slug can't spell (Cyrillic, CJK) was refused as `invalid_title` [packages/core/src/git/branch-open.ts:151]
+- [x] [Review][Patch] `list_branches` hid a failed read as "plain, no review, nothing waiting" [packages/server/src/routes/branches.ts:72]
+- [x] [Review][Patch] A retried HTTP review request made a second review commit [packages/core/src/git/branch-open.ts:215]
+- [x] [Review][Patch] The review subject could be cut inside a surrogate pair [packages/core/src/git/branch-open.ts:212]
+- [x] [Review][Patch] `open_branch` / `discard_branch` silently ignored a `branch` argument [packages/server/src/mcp-tools/register.ts:553]
+- [x] [Review][Patch] The branch name was shown as bare text besides its `IdCopy` (UI rule 3.7) [packages/web/src/features/history/HistoryPage.tsx:741]
+- [x] [Review][Patch] No web test for "discard offered for your own branch with write" (AC10) [packages/web/src/features/settings/branches.test.tsx:284]
+- [x] [Review][Patch] No test for `POST /api/branches/review` (AC10) [packages/server/src/routes/branches.ts:270]
+- [x] [Review][Patch] A plain branch given a `name` skipped the "title needs letters or digits" check (AC1) [packages/core/src/git/branch-open.ts:158]
+- [x] [Review][Patch] `assertNoPendingProposals` took the server context, not `mainRoot` as AC6 says (29.6 calls it) [packages/server/src/routes/branches.ts:143]
+- [x] [Review][Defer] A crash between the git commit and the ledger insert loses the ledger row, so a retry applies again [packages/core/src/transaction/with-transaction.ts:596] — deferred, pre-existing
+- [x] [Review][Defer] History panel rows have no `IdCopy` (UI rule 3.2); `PanelRow` has no slot, and album, collection and snapshot rows are the same [packages/web/src/features/history/HistoryPage.tsx:161] — deferred, pre-existing
+- [x] [Review][Defer] The web's `direct_execute` path records any principal, a token too, as the person [packages/server/src/routes/write-route-helper.ts:84] — deferred, pre-existing
+
+Dismissed: a title whose slug clashes answers `409 branch_exists` (AC1's rule; the message now says to choose another title); proposals staged on a branch before 29.5 can be repeated by an applied write (transitional; `assertNoPendingProposals` blocks the merge until they are decided); a pre-existing branch named `ai` blocks `ai/…` names (answered `409 branch_exists`; its ownership part is fixed above); review while a batch is open or with no changes (not in the spec; the next write withdraws a request by design); look-alike titles in History (free text; the detail shows whose branch and the name behind `IdCopy`); commit per batched write (D3) and ownership for review/discard (D7) are documented deviations; responses carry input `*_id` fields (the direct route's contract, AC5).
+
 ## Dev Notes
 
 ### Guardrails
@@ -168,6 +204,17 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story (unattende
   - Applied responses give the new record's id under its own key (e.g. `person_id`), plus `target_entity` for updates.
 - No new dependencies. No schema (JSON) change; one additive SQLite column.
 - Verification (2027-01-01): `pnpm build` 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing console warnings in scripts); `npx vitest --run --maxWorkers=4` 448 files passed / 2 skipped, 4030 tests passed / 34 skipped; Playwright (port 3997) 169 passed, 3 skipped.
+- Code review 2027-01-01 (26 patches), deviations introduced:
+  - R1 (spec §4 "a branch the principal may write") a write on another principal's `ai/` branch needs `approve` (`403 not_your_branch`, by the `ai/<principal>/` prefix), for MCP, HTTP and direct writes; plain branches unchanged.
+  - R2 (D7 / AC7 "own") ownership is the open commit's new `opened_by_id` line (`token:<id>`, `user:<id>`, `owner`), not the display name or the `ai/` prefix (the prefix counts only for branches with no open commit); `list_branches` gains `yours`, which the web uses for Discard.
+  - R3 (D2) agent over HTTP = a personal token or agent `x-ai-*` headers; `human-ui` counts as the person only on web-session HTTP calls (`stageOperation` `humanShim`).
+  - R4 (AC1) a title the slug can't spell gets `branch-<8 hex>`; the letters-or-digits rule now holds for every kind, also with a `name`; a repeat asking for another starting snapshot is `409 branch_exists`; the open commit is the newest `branch(open)` on the first-parent line.
+  - R5 (AC2) a repeated review request with the same summary while nothing changed returns the existing review commit; open and review commits carry the token's `Via-Token:` trailer.
+  - R6 (AC4) a request id is claimed per branch while its transaction runs (`claimRequest`), never overwritten by another branch's row, legacy branch-local rows still answer, and a discarded branch's rows are deleted (`forgetBranchRequests`).
+  - R7 (AC6) `assertNoPendingProposals(mainRoot, name)` as the AC says.
+  - R8 `open_branch` refuses a `branch` argument naming another branch, `discard_branch` one that differs from `name` (`400 invalid_branch`).
+  - R9 (AC9) the branch name is no longer bare text in the meta line, only behind `IdCopy` (UI rule 3.7); no web role has write without approve today, so the own-branch Discard rule is tested through `mayDiscardBranch`.
+- Review verification (2027-01-01): `pnpm build` 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 448 files passed / 2 skipped, 4049 tests passed / 34 skipped; Playwright (port 3997) 169 passed, 3 skipped.
 
 ### File List
 
@@ -180,6 +227,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story (unattende
 - packages/core/src/git/branch-open.ts (new)
 - packages/core/src/git/branch-open.test.ts (new)
 - packages/core/src/git/index.ts
+- packages/core/src/git/identity.ts (review)
+- packages/core/src/transaction/with-transaction.ts (review)
 - packages/server/src/branch/acting-branch.ts
 - packages/server/src/operations/execute.ts
 - packages/server/src/operations/apply-on-branch.ts (new)
@@ -194,6 +243,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story (unattende
 - packages/server/src/server.integration.test.ts
 - packages/server/src/auth/permissions.ts
 - packages/server/src/auth/local-mode-routes.txt
+- packages/server/src/routes/write-route-helper.ts (review)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 - packages/web/src/api/branches.ts
 - packages/web/src/features/history/HistoryPage.tsx
 - packages/web/src/features/settings/branches.test.tsx
@@ -206,3 +257,4 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story (unattende
 
 - 2027-01-01: Story created (ready-for-dev).
 - 2027-01-01: Implemented (T1–T8); status review.
+- 2027-01-01: Code review: 26 patches applied, 3 deferred, 7 dismissed. Status → done.

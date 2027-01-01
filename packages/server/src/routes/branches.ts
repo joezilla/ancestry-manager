@@ -21,9 +21,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   agentBranchPrefix,
   BranchError,
+  branchKey,
   branchStatus,
   countBranchProposals,
   discardBranch,
+  forgetBranchRequests,
+  kindOfName,
   LOCAL_PRINCIPAL,
   MAIN_BRANCH,
   openBranch,
@@ -54,33 +57,55 @@ export interface BranchListEntry extends BranchInfo {
   review: BranchMeta['review'];
   /** Proposals made on the branch that still wait for a decision (they block a merge). */
   pending_proposals: number;
+  /** Review 29.5 — the caller's own branch (they may discard it and ask for its review with `write`). */
+  yours: boolean;
 }
 
 const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
+
+/** Review 29.5 — how many branches are read from git at once for the list. */
+const META_READS_AT_ONCE = 4;
 
 /** Branches, main first, for the route and the MCP tool. */
 export async function listBranches(ctx: ServerContext): Promise<{ branches: BranchListEntry[] }> {
   const root = mainRootOf(ctx);
   const s = await branchStatus(root);
-  const branches: BranchListEntry[] = [];
-  for (const b of s.branches) {
+  const entryOf = async (b: BranchInfo): Promise<BranchListEntry> => {
     const open = ctx.branches?.isOpen(b.name) ?? b.name === MAIN_BRANCH;
     if (b.name === MAIN_BRANCH) {
-      branches.push({ ...b, open, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0 });
-      continue;
+      return { ...b, open, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0, yours: false };
     }
-    const meta = await readBranchMeta(root, b.name).catch(() => null);
-    branches.push({
+    let meta: BranchMeta | null = null;
+    try {
+      meta = await readBranchMeta(root, b.name);
+    } catch {
+      // Review 29.5 — a failed read is logged (by key only: git's message names the branch, NFR21),
+      // and the kind comes from the name; it is not shown as "no review, nothing waiting" for a fact.
+      ctx.logger.warn({ branch_key: branchKey(`refs/heads/${b.name}`) }, 'list_branches: could not read a branch’s open commit');
+    }
+    return {
       ...b,
       open,
       title: meta?.title ?? null,
       purpose: meta?.purpose ?? null,
-      kind: meta?.kind ?? 'plain',
+      kind: meta?.kind ?? kindOfName(b.name),
       opened_by: meta?.opened_by ?? null,
       review: meta?.review ?? null,
       pending_proposals: meta?.pending_proposals ?? 0,
-    });
-  }
+      yours: meta !== null && ownsBranch(b.name, meta),
+    };
+  };
+  // Review 29.5 — a few at a time, not one after another.
+  const branches: BranchListEntry[] = new Array(s.branches.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(META_READS_AT_ONCE, s.branches.length) }, async () => {
+      while (next < s.branches.length) {
+        const at = next++;
+        branches[at] = await entryOf(s.branches[at]!);
+      }
+    }),
+  );
   return { branches };
 }
 
@@ -112,36 +137,76 @@ export function actingPrincipalName(): string {
   return actingUsername() ?? 'owner';
 }
 
-/** Story 29.5 — over HTTP a token acts for an agent (web sessions are people). */
-export function actingIsAgentToken(): boolean {
-  return actingPrincipal()?.kind === 'token';
+/**
+ * Review 29.5 — who acts, as a stable key recorded in the open commit
+ * (`opened_by_id`) and compared for ownership: `token:<id>`, `user:<id>`, or
+ * `owner` (local mode, stdio and the shared /mcp token). Names can look alike
+ * (two tokens called "Claude", a token named like a user); ids can't.
+ */
+export function actingPrincipalKey(): string {
+  const p = actingPrincipal();
+  if (p?.kind === 'token') return `token:${p.tokenId}`;
+  if (p?.kind === 'user') return `user:${p.userId}`;
+  return 'owner';
 }
 
 /**
- * Story 29.5 (ADR-P6 decision 7) — your own branch: you opened it, or it is
- * under your `ai/<principal>/`. Anyone else's needs `approve`, else `403 not_your_branch`.
+ * Story 29.5 (D2, spec §4 as built) — an agent: a personal token, or an HTTP
+ * call with agent `x-ai-*` headers (review 29.5: the headers count too, so a
+ * script in local mode is not treated as a person). Web sessions are people.
+ */
+export function actingIsAgent(provenance: SnapshotProvenance): boolean {
+  return actingPrincipal()?.kind === 'token' || provenance.kind === 'agent';
+}
+
+/**
+ * Review 29.5 — is a branch the caller's own? Decided by the open commit's
+ * `opened_by_id` (a stable key); an open commit without one compares
+ * `opened_by`; a branch with no open commit (made before 29.5) is yours when
+ * it is under your `ai/<principal>/`.
+ */
+export function ownsBranch(name: string, meta: BranchMeta): boolean {
+  if (meta.opened_by_id) return meta.opened_by_id === actingPrincipalKey();
+  if (meta.opened_by) return meta.opened_by === actingPrincipalName();
+  return meta.open_commit === null && name.startsWith(agentBranchPrefix(actingPrincipalName()));
+}
+
+/**
+ * Story 29.5 (ADR-P6 decision 7) — your own branch (`ownsBranch`). Anyone
+ * else's needs `approve`, else `403 not_your_branch`.
  */
 export async function assertMayChangeBranch(ctx: ServerContext, name: string, what: string): Promise<void> {
   const principal = actingPrincipal() ?? LOCAL_PRINCIPAL;
   if (allowed(principal, 'approve')) return;
-  const me = actingPrincipalName();
-  if (name.startsWith(agentBranchPrefix(me))) return;
-  let meta: BranchMeta | null = null;
-  try {
-    meta = await readBranchMeta(mainRootOf(ctx), name);
-  } catch (err) {
-    if (err instanceof BranchError) throw err;
-  }
-  if (meta?.opened_by && meta.opened_by === me) return;
+  const meta = await readBranchMeta(mainRootOf(ctx), name);
+  if (ownsBranch(name, meta)) return;
   throw new BranchError(`only whoever opened branch "${name}" (or someone who may approve) can ${what} it`, 409, 'not_your_branch');
+}
+
+/**
+ * Review 29.5 (spec §4 "a branch the principal may write"; ADR-P6 §2: an
+ * `ai/<principal>/…` branch is that agent's working branch) — a write on
+ * another principal's `ai/` branch needs `approve`: `403 not_your_branch`.
+ * Other branches stay writable with `write` (`work/` comes with 29.9).
+ * Decided by the name (cheap, once per write), like the branch it opens.
+ */
+export function branchWriteRefusal(name: string, requestId: string): ProblemDetails | null {
+  if (kindOfName(name) !== 'ai') return null;
+  if (allowed(actingPrincipal() ?? LOCAL_PRINCIPAL, 'approve')) return null;
+  if (name.startsWith(agentBranchPrefix(actingPrincipalName()))) return null;
+  return branchProblemDetails(
+    new BranchError(`branch "${name}" is another agent’s working branch; open your own (open_branch), or ask someone who may approve`, 409, 'not_your_branch'),
+    requestId,
+    'Not written',
+  );
 }
 
 /**
  * Story 29.5 (spec §4) — a branch with proposals that still wait can't be
  * merged: `409 branch_has_pending_proposals`. For 29.6's `merge_branch`.
  */
-export async function assertNoPendingProposals(ctx: ServerContext, name: string): Promise<void> {
-  const n = await countBranchProposals(mainRootOf(ctx), name);
+export async function assertNoPendingProposals(mainRoot: string, name: string): Promise<void> {
+  const n = await countBranchProposals(mainRoot, name);
   if (n > 0) {
     throw new BranchError(`branch "${name}" has ${n} proposal${n === 1 ? '' : 's'} waiting for a decision; approve or reject ${n === 1 ? 'it' : 'them'} first`, 409, 'branch_has_pending_proposals');
   }
@@ -180,6 +245,7 @@ export async function executeOpenBranch(
     }
     const identity = actingIdentity(ctx);
     return await openBranch(mainRootOf(ctx), {
+      byId: actingPrincipalKey(),
       title: title || name,
       ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
       kind: opts.agent ? 'ai' : 'plain',
@@ -241,6 +307,8 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
       },
     });
     forgetBranchBatches(ctx, name);
+    // Review 29.5 — its request ids go with it (a new branch may reuse the name).
+    forgetBranchRequests(ctx.main?.index ?? ctx.index, name);
     return res;
   } catch (err) {
     if (err instanceof BranchError) return branchProblemDetails(err, requestId);
@@ -261,7 +329,7 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
     const provenance = snapshotProvenanceFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId);
     if (isProblemDetails(provenance)) return sendProblem(reply, provenance);
-    const made = await executeOpenBranch(ctx, request.requestId, b, provenance, { agent: actingIsAgentToken() });
+    const made = await executeOpenBranch(ctx, request.requestId, b, provenance, { agent: actingIsAgent(provenance) });
     if (isProblemDetails(made)) return sendProblem(reply, made);
     if (made.status === 'opened') request.log.info({ msg: 'branch_created' }, 'branch_created');
     return reply.code(made.status === 'opened' ? 201 : 200).send(made);

@@ -73,6 +73,18 @@ const branchTitle = (b: BranchInfo) => b.title || b.name;
 /** Is `by` the person using the app ("owner" in local mode)? */
 const isMe = (by: string | null | undefined, me: string | null) => !!by && (by === me || (me === null && by === 'owner'));
 
+/** Review 29.5 — your own branch: the server's answer (`yours`), else the opener's name. */
+const isYours = (b: BranchInfo, me: string | null) => b.yours ?? isMe(b.opened_by, me);
+
+/**
+ * Story 29.5 (ADR-P6 decision 7) — Discard is offered with approve, or with
+ * write on your own branch (review 29.5: "your own" as the server decided it).
+ * No web role has write without approve today; tokens and later roles may.
+ */
+export function mayDiscardBranch(b: BranchInfo, me: string | null, can: { approve: boolean; write: boolean }): boolean {
+  return b.name !== MAIN_BRANCH && (can.approve || (can.write && isYours(b, me)));
+}
+
 /**
  * Story 29.5 — whose branch it is, in words (ADR-P6 decision 14): "Claude's
  * branch" for an agent's (an agent in local mode is "an agent"), "opened by
@@ -81,7 +93,7 @@ const isMe = (by: string | null | undefined, me: string | null) => !!by && (by =
 function whoseLine(b: BranchInfo, me: string | null): string | null {
   if (b.name === MAIN_BRANCH || !b.opened_by) return null;
   if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
-  return isMe(b.opened_by, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
+  return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
 }
 
 /** The year it was taken, or null when it has no date (grouped as "No date"). */
@@ -726,7 +738,7 @@ function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: Bran
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const isMain = b.name === MAIN_BRANCH;
   // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
-  const mayDiscard = !isMain && (canApprove || (canWrite && isMe(b.opened_by, me)));
+  const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite });
   const items = mayDiscard ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : [];
   const title = branchTitle(b);
   const pending = b.pending_proposals ?? 0;
@@ -739,7 +751,7 @@ function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: Bran
         </Typography>
         <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
           <Typography variant="body2" sx={{ color: 'var(--fg-3)', overflowWrap: 'anywhere' }} data-testid="branch-meta">
-            {dotted(whoseLine(b, me), branchLine(b), viewing && 'viewing now', title !== b.name && b.name)}
+            {dotted(whoseLine(b, me), branchLine(b), viewing && 'viewing now')}
           </Typography>
           {title !== b.name && <IdCopy id={b.name} />}
         </Box>

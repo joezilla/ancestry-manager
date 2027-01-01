@@ -102,7 +102,9 @@ test('Story 29.5: a branch opened with a title and purpose shows both on History
   const detail = page.getByTestId('branch-detail');
   await expect(detail.locator('h1')).toHaveText('E2E letters import');
   await expect(page.getByTestId('branch-purpose')).toHaveText('Twelve invented letters, kept apart from main.');
-  await expect(page.getByTestId('branch-meta')).toContainText(name);
+  // Review 29.5 (UI rule 3.7): the name is behind the copy button, not bare text.
+  await expect(page.getByTestId('branch-meta')).not.toContainText(name);
+  await expect(detail.locator(`[data-testid="id-copy"][data-id="${name}"]`)).toHaveCount(1);
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
 });

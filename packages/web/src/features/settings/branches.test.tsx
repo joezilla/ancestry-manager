@@ -43,7 +43,7 @@ import * as api from '../../api/branches';
 import * as snaps from '../../api/snapshots';
 import * as diff from '../../api/diff';
 import { ApiError } from '../../api';
-import { HistoryPage } from '../history/HistoryPage';
+import { HistoryPage, mayDiscardBranch } from '../history/HistoryPage';
 import { canOnBranch, useCan } from '../../auth/use-can';
 import { BranchBanner } from './BranchBanner';
 import { BranchSwitcher } from '../../shell/BranchSwitcher';
@@ -311,7 +311,9 @@ describe('History screen (Story 29.2)', () => {
     fireEvent.click(row);
     const detail = await screen.findByTestId('branch-detail');
     expect(detail.querySelector('h1')).toHaveTextContent('Smith letters');
-    expect(screen.getByTestId('branch-meta')).toHaveTextContent('Claude’s branch · 4 changes of its own · ai/claude/smith-letters');
+    // Review 29.5 (UI rule 3.7): the name is behind the copy button only, not bare text.
+    expect(screen.getByTestId('branch-meta')).toHaveTextContent(/^Claude’s branch · 4 changes of its own$/);
+    expect(detail.querySelector('[data-testid="id-copy"][data-id="ai/claude/smith-letters"]')).not.toBeNull();
     expect(screen.getByTestId('branch-purpose')).toHaveTextContent('Twelve letters of the Smith family');
     expect(screen.getByTestId('branch-review')).toHaveTextContent('Review requested by Claude');
     expect(screen.getByTestId('branch-review')).toHaveTextContent('4 people from the letters');
@@ -324,8 +326,33 @@ describe('History screen (Story 29.2)', () => {
     useSession.setState({ mode: 'auth', user: { username: 'leser', role: 'viewer' } as never });
     try {
       renderAt(<HistoryPage />, '/history?branch_name=try');
-      expect(await screen.findByTestId('branch-meta')).toHaveTextContent('Opened by you · No changes of its own · try');
+      expect(await screen.findByTestId('branch-meta')).toHaveTextContent(/^Opened by you · No changes of its own$/);
       expect(screen.queryByTestId('history-more')).toBeNull();
+    } finally {
+      useSession.setState(before, true);
+    }
+  });
+
+  it('review 29.5: discard is offered with write on a branch the server says is yours, with approve on any', async () => {
+    const mine = { name: 'mine', ahead: 1, behind: 0, open: false, title: 'Mine', kind: 'plain' as const, opened_by: 'schreiber', yours: true };
+    const other = { name: 'ai/claude/other', ahead: 1, behind: 0, open: false, title: 'Other', kind: 'ai' as const, opened_by: 'Claude', yours: false };
+    // The server's answer wins over the name (it compares the opener's id).
+    const lookalike = { ...other, opened_by: 'schreiber', yours: false };
+    expect(mayDiscardBranch(mine, 'schreiber', { approve: false, write: true })).toBe(true);
+    expect(mayDiscardBranch(other, 'schreiber', { approve: false, write: true })).toBe(false);
+    expect(mayDiscardBranch(lookalike, 'schreiber', { approve: false, write: true })).toBe(false);
+    expect(mayDiscardBranch(other, 'schreiber', { approve: true, write: true })).toBe(true);
+    expect(mayDiscardBranch(mine, 'schreiber', { approve: false, write: false })).toBe(false);
+    expect(mayDiscardBranch({ name: 'main', ahead: 0, behind: 0, open: true }, null, { approve: true, write: true })).toBe(false);
+    // Rendered: an editor sees Discard on a branch of their own.
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true }, { ...mine, review: null, pending_proposals: 0 }] }));
+    const before = useSession.getState();
+    useSession.setState({ mode: 'auth', user: { username: 'schreiber', role: 'editor' } as never });
+    try {
+      renderAt(<HistoryPage />, '/history?branch_name=mine');
+      const detail = await screen.findByTestId('branch-detail');
+      fireEvent.click(detail.querySelector('[data-testid="history-more"]')!);
+      expect(await screen.findByTestId('branch-discard')).toBeInTheDocument();
     } finally {
       useSession.setState(before, true);
     }

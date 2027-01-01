@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
-import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
+import { BranchError, countWorkSubjects, MAIN_BRANCH, validBranchName } from './branches.js';
 import { git } from './exec.js';
-import { identityConfigArgs, type CommitIdentity } from './identity.js';
+import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { assertSnapshotName, isSnapshotName, snapshotSlug, type SnapshotProvenance } from './snapshots.js';
 import { revParse } from './sync.js';
 
@@ -45,6 +46,12 @@ export interface OpenBranchOptions {
   from?: string;
   /** Who opens it, for `opened_by`. */
   by: string;
+  /**
+   * Review 29.5 — a stable key for who opens it (`token:<id>`, `user:<id>`,
+   * `owner`), recorded as `opened_by_id` and compared instead of the display
+   * name, so two principals whose names look alike never own each other's branch.
+   */
+  byId?: string;
   provenance: SnapshotProvenance;
   identity?: CommitIdentity;
   now?: () => Date;
@@ -92,7 +99,24 @@ function checkTitle(raw: unknown): string {
   if (!title || title.length > BRANCH_TITLE_MAX || CONTROL.test(title)) {
     throw new BranchError(`the title must be one line of 1–${BRANCH_TITLE_MAX} characters, without control characters`, 400, 'invalid_title');
   }
+  // Review 29.5 — every kind, also when a name is given (AC1).
+  if (!/[\p{L}\p{N}]/u.test(title)) throw new BranchError('the title needs letters or digits', 400, 'invalid_title');
   return title;
+}
+
+/**
+ * The slug a title gives a branch name. Review 29.5: a title in a script the
+ * slug can't spell (Cyrillic, CJK …) still has letters, so it gets a short
+ * stable hash instead of being refused.
+ */
+function titleSlug(title: string): string {
+  return snapshotSlug(title) || `branch-${createHash('sha256').update(title).digest('hex').slice(0, 8)}`;
+}
+
+/** Over 120 characters: the first 117 and an ellipsis, never splitting a surrogate pair (review 29.5). */
+function cutSubject(text: string): string {
+  const chars = Array.from(text);
+  return chars.length > 120 ? `${chars.slice(0, 117).join('')}…` : text;
 }
 
 function checkText(raw: unknown, max: number, code: string, what: string): string | null {
@@ -105,10 +129,15 @@ function checkText(raw: unknown, max: number, code: string, what: string): strin
   return text;
 }
 
-function openMessage(o: { title: string; kind: BranchKind; purpose: string | null; by: string; provenance: SnapshotProvenance }): string {
+function openMessage(o: { title: string; kind: BranchKind; purpose: string | null; by: string; byId?: string | undefined; provenance: SnapshotProvenance; identity?: CommitIdentity | undefined }): string {
   const lines = [`${OPEN_SUBJECT}${o.title}`, '', `branch_title: ${o.title}`, `branch_kind: ${o.kind}`];
   if (o.purpose) lines.push('branch_purpose: |', block(o.purpose));
-  lines.push(`opened_by: ${oneLine(o.by) || 'owner'}`, provenanceLines(o.provenance));
+  lines.push(`opened_by: ${oneLine(o.by) || 'owner'}`);
+  if (o.byId) lines.push(`opened_by_id: ${oneLine(o.byId)}`);
+  lines.push(provenanceLines(o.provenance));
+  // Review 29.5 — a token's open commit names the token, as its other commits do (27.4).
+  const via = viaTokenTrailerLine(o.identity);
+  if (via) lines.push('', via);
   return `${lines.join('\n')}\n`;
 }
 
@@ -148,14 +177,12 @@ async function resolveFrom(mainRoot: string, from: unknown): Promise<string> {
 export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Promise<OpenedBranch> {
   const title = checkTitle(opts.title);
   const purpose = checkText(opts.purpose, BRANCH_PURPOSE_MAX, 'invalid_purpose', 'purpose');
-  const slug = snapshotSlug(title);
+  const slug = titleSlug(title);
   let name: string;
   if (opts.kind === 'ai') {
-    if (!slug) throw new BranchError('the title needs letters or digits', 400, 'invalid_title');
     name = `${agentBranchPrefix(opts.principal ?? opts.by)}${slug}`;
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
-    if (!given && !slug) throw new BranchError('the title needs letters or digits', 400, 'invalid_title');
     name = given || slug;
     if (name.startsWith(AGENT_PREFIX)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
   }
@@ -163,20 +190,29 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');
   }
   const by = oneLine(opts.by) || 'owner';
+  const byId = opts.byId ? oneLine(opts.byId) : undefined;
   return withRepoWriteLock(mainRoot, 'refs', async () => {
     const existing = await revParse(mainRoot, `refs/heads/${name}`);
     if (existing !== null) {
       const meta = await readBranchMeta(mainRoot, name).catch(() => null);
-      if (meta && meta.title === title && meta.opened_by === by) {
+      // Review 29.5 — the same opener: its stable key when both sides have one, else the name.
+      const sameOpener = meta !== null && (meta.opened_by_id && byId ? meta.opened_by_id === byId : meta.opened_by === by);
+      if (meta && meta.title === title && sameOpener) {
+        // Review 29.5 — asked from a snapshot: only the branch that started there is the same one.
+        if (typeof opts.from === 'string' && isSnapshotName(opts.from) && meta.open_commit) {
+          const wanted = await resolveFrom(mainRoot, opts.from);
+          const startedAt = await revParse(mainRoot, `${meta.open_commit}^`);
+          if (startedAt !== wanted) throw new BranchError(`a branch named "${name}" is already open, from another starting point; give this piece of work another title`, 409, 'branch_exists');
+        }
         return { name, title, purpose: meta.purpose, kind: meta.kind, opened_by: by, commit: meta.open_commit ?? existing, status: 'exists' as const };
       }
-      throw new BranchError(`a branch named "${name}" already exists`, 409, 'branch_exists');
+      throw new BranchError(`a branch named "${name}" already exists; give this piece of work another title`, 409, 'branch_exists');
     }
     const base = await resolveFrom(mainRoot, opts.from);
     const kind: BranchKind = opts.kind;
     const date = opts.now?.();
     const env = date ? { env: { GIT_AUTHOR_DATE: date.toISOString(), GIT_COMMITTER_DATE: date.toISOString() } } : {};
-    const commit = await withMessageFile(openMessage({ title, kind, purpose, by, provenance: opts.provenance }), async (file) =>
+    const commit = await withMessageFile(openMessage({ title, kind, purpose, by, byId, provenance: opts.provenance, identity: opts.identity }), async (file) =>
       (await git(mainRoot, [...identityConfigArgs(opts.identity), 'commit-tree', `${base}^{tree}`, '-p', base, '-F', file], env)).trim(),
     );
     try {
@@ -209,14 +245,24 @@ export async function requestBranchReview(root: string, name: string, opts: Requ
   const summary = checkText(opts.summary, BRANCH_SUMMARY_MAX, 'invalid_summary', 'summary');
   if (!summary) throw new BranchError('say what the branch holds (summary)', 400, 'summary_required');
   const first = summary.split('\n')[0]!.trim();
-  const subject = first.length > 120 ? `${first.slice(0, 117)}…` : first;
-  const msg = `${REVIEW_SUBJECT}${subject}\n\nsummary: |\n${block(summary)}\nreview_requested_by: ${oneLine(opts.by) || 'owner'}\n`;
+  const subject = cutSubject(first);
+  const by = oneLine(opts.by) || 'owner';
+  const msg = `${REVIEW_SUBJECT}${subject}\n\nsummary: |\n${block(summary)}\nreview_requested_by: ${by}\n`;
   const date = opts.now?.() ?? new Date();
   return withRepoWriteLock(root, 'review', async () => {
     const head = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim();
     if (head !== name) throw new BranchError(`the checkout is not on branch "${name}"`, 409, 'branch_conflict');
+    // Review 29.5 — a retry (the same request while nothing changed since) adds no second review commit.
+    const tip = await git(root, ['log', '-1', '--format=%H%x00%cI%x00%s%x00%B']).catch(() => '');
+    const [tipSha, tipDate, tipSubject, tipBody] = tip.split(SEP);
+    if (tipSha && tipSubject?.startsWith(REVIEW_SUBJECT)) {
+      const lines = (tipBody ?? '').replace(/\r/g, '').split('\n');
+      if (readBlock(lines, 'summary') === summary.replace(/[ \t]+$/gm, '').replace(/\n+$/, '') && readLine(lines, 'review_requested_by') === by) {
+        return { name, commit: tipSha.trim(), requested_at: new Date(tipDate!).toISOString() };
+      }
+    }
     await withMessageFile(msg, (file) =>
-      git(root, [...identityConfigArgs(opts.identity), 'commit', '--allow-empty', '--no-verify', '--cleanup=verbatim', '-F', file], {
+      git(root, [...identityConfigArgs(opts.identity), 'commit', '--allow-empty', '--no-verify', '--cleanup=verbatim', '-F', file, ...viaTokenTrailerArgs(opts.identity)], {
         env: { GIT_AUTHOR_DATE: date.toISOString(), GIT_COMMITTER_DATE: date.toISOString() },
       }),
     );
@@ -237,6 +283,8 @@ export interface BranchMeta {
   purpose: string | null;
   kind: BranchKind;
   opened_by: string | null;
+  /** Review 29.5 — the opener's stable key (`token:<id>`, `user:<id>`, `owner`); null before it was recorded. */
+  opened_by_id: string | null;
   open_commit: string | null;
   /** The latest review request, or null when none was made. */
   review: BranchReview | null;
@@ -268,37 +316,48 @@ function readLine(lines: string[], key: string): string | null {
  * of commits with changes, and the proposals made on it that still wait.
  */
 export async function readBranchMeta(mainRoot: string, name: string): Promise<BranchMeta> {
-  const none: BranchMeta = { title: null, purpose: null, kind: kindOfName(name), opened_by: null, open_commit: null, review: null, changes: 0, pending_proposals: 0 };
+  const none: BranchMeta = { title: null, purpose: null, kind: kindOfName(name), opened_by: null, opened_by_id: null, open_commit: null, review: null, changes: 0, pending_proposals: 0 };
   if (name === MAIN_BRANCH) return { ...none, kind: 'plain' };
   const tip = await revParse(mainRoot, `refs/heads/${name}`);
   if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
-  const out = await git(mainRoot, ['log', '--format=%H%x00%cI%x00%s%x00%B%x01', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]).catch(() => '');
+  // Review 29.5 — subjects and parents only (one line per commit): a branch
+  // after a large import has thousands of commits, and only two bodies are read.
+  const out = await git(mainRoot, ['log', '--format=%H%x00%P%x00%cI%x00%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
   const commits = out
-    .split(REC)
-    .map((r) => r.replace(/^\n/, ''))
+    .split('\n')
     .filter(Boolean)
     .map((r) => {
-      const [sha, date, subject, body] = r.split(SEP);
-      return { sha: sha ?? '', date: date ?? '', subject: subject ?? '', body: body ?? '' };
+      const [sha, parents, date, subject] = r.split(SEP);
+      return { sha: sha ?? '', parent: (parents ?? '').split(' ')[0] ?? '', date: date ?? '', subject: subject ?? '' };
     });
-  // Newest first. The open commit is the oldest `branch(open):` one.
+  // Newest first. Review 29.5 — the open commit is the newest `branch(open):`
+  // one on the branch's first-parent line: a branch opened from a snapshot
+  // taken on another branch has that branch's open commit further back.
   const meta: BranchMeta = { ...none };
-  const opens = commits.filter((c) => c.subject.startsWith(OPEN_SUBJECT));
-  const open = opens[opens.length - 1];
+  const bySha = new Map(commits.map((c) => [c.sha, c]));
+  let open: (typeof commits)[number] | undefined;
+  for (let c = bySha.get(tip); c; c = bySha.get(c.parent)) {
+    if (c.subject.startsWith(OPEN_SUBJECT)) {
+      open = c;
+      break;
+    }
+  }
+  const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT));
+  meta.changes = work.filter((c) => !c.subject.startsWith(REVIEW_SUBJECT)).length;
+  const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
+  const bodies = await commitBodies(mainRoot, [open?.sha, lastReview?.sha].filter((x): x is string => !!x));
   if (open) {
-    const lines = open.body.replace(/\r/g, '').split('\n');
+    const lines = (bodies.get(open.sha) ?? '').replace(/\r/g, '').split('\n');
     meta.title = readLine(lines, 'branch_title') ?? (open.subject.slice(OPEN_SUBJECT.length).trim() || null);
     const k = readLine(lines, 'branch_kind');
     if (k === 'ai' || k === 'hypo' || k === 'work' || k === 'plain') meta.kind = k;
     meta.purpose = readBlock(lines, 'branch_purpose');
     meta.opened_by = readLine(lines, 'opened_by');
+    meta.opened_by_id = readLine(lines, 'opened_by_id');
     meta.open_commit = open.sha;
   }
-  const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT));
-  meta.changes = work.filter((c) => !c.subject.startsWith(REVIEW_SUBJECT)).length;
-  const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
   if (lastReview) {
-    const lines = lastReview.body.replace(/\r/g, '').split('\n');
+    const lines = (bodies.get(lastReview.sha) ?? '').replace(/\r/g, '').split('\n');
     meta.review = {
       requested: work[0]?.sha === lastReview.sha,
       summary: readBlock(lines, 'summary') ?? (lastReview.subject.slice(REVIEW_SUBJECT.length).trim() || null),
@@ -308,6 +367,19 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
   }
   meta.pending_proposals = await countBranchProposals(mainRoot, name);
   return meta;
+}
+
+/** The full messages of a few commits, by sha (one git call). */
+async function commitBodies(repo: string, shas: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (shas.length === 0) return map;
+  const out = await git(repo, ['show', '-s', '--format=%H%x00%B%x01', ...new Set(shas)]);
+  for (const rec of out.split(REC)) {
+    const r = rec.replace(/^\n/, '');
+    const at = r.indexOf(SEP);
+    if (at > 0) map.set(r.slice(0, at), r.slice(at + 1));
+  }
+  return map;
 }
 
 /**
@@ -328,12 +400,16 @@ export async function countBranchProposals(mainRoot: string, name: string): Prom
   return out.split('\0').filter((p) => p.endsWith('.md')).length;
 }
 
-/** The commits ahead of main that changed something (open and review commits left out). */
+/**
+ * The commits ahead of main that changed something (open and review commits
+ * left out). Review 29.5: judged by the subject only, as `readBranchMeta`
+ * does; `--grep` would match a line anywhere in a commit's body.
+ */
 export async function changesAhead(mainRoot: string, name: string): Promise<number> {
   if (name === MAIN_BRANCH) return 0;
   try {
-    const out = await git(mainRoot, ['rev-list', '--count', '--invert-grep', `--grep=^branch(open): `, `--grep=^branch(review): `, `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
-    return Number.parseInt(out.trim(), 10) || 0;
+    const out = await git(mainRoot, ['log', '--format=%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
+    return countWorkSubjects(out);
   } catch {
     return 0;
   }

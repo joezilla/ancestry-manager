@@ -65,7 +65,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { BranchError, DIFF_ENTITY_TYPES, getProcessedRequest, recordProcessedRequest } from '@ancestry-manager/core';
+import { BranchError, DIFF_ENTITY_TYPES, getProcessedRequest, MAIN_BRANCH, recordProcessedRequest } from '@ancestry-manager/core';
 import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
 import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
@@ -543,6 +543,21 @@ export function registerAllTools(
       if (name === 'create_snapshot' && toolArgs.at === undefined) {
         const at = named();
         if (at !== null) toolArgs.at = at;
+      }
+      // Review 29.5 — open_branch starts from `from` and discard_branch acts on
+      // `name`; a `branch` argument naming another branch would be ignored
+      // silently, so it is refused with the argument to use instead.
+      if (name === 'open_branch' || name === 'discard_branch') {
+        const given = parseBranchName(branchArg);
+        if (given !== null && given !== MAIN_BRANCH && !(name === 'discard_branch' && given === toolArgs.name)) {
+          throw new BranchError(
+            name === 'open_branch'
+              ? 'open_branch starts from main; to start from a snapshot pass `from: "snap/<slug>"`, not `branch`'
+              : 'discard_branch discards the branch in `name`; leave `branch` out',
+            400,
+            'invalid_branch',
+          );
+        }
       }
       // Story 29.5 — request_branch_review reviews the branch it is called on when `name` is absent.
       if (name === 'request_branch_review' && toolArgs.name === undefined) {

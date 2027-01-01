@@ -16,6 +16,8 @@ import {
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { actingBranchOf } from '../branch/acting-branch.js';
+import { branchWriteRefusal } from './branches.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 
 export interface WriteRouteOptions {
@@ -81,6 +83,16 @@ export function registerWriteRoute(
     // Strip server-extension fields before handing to the operation.
     const args = body ? omit(body, ['_batch_id', '_provenance', 'direct_execute']) : {};
 
+    // Review 29.5 — another principal's ai/ branch needs approve (spec §4), for direct writes too.
+    const onBranch = actingBranchOf(ctx);
+    if (onBranch) {
+      const refused = branchWriteRefusal(onBranch.name, request.requestId);
+      if (refused) {
+        sendProblem(reply, refused);
+        return;
+      }
+    }
+
     if (options.allowDirect && body?.direct_execute === true) {
       const parsed = op.parseArgs(args, request.requestId);
       if (isProblemDetails(parsed)) {
@@ -143,6 +155,8 @@ export function registerWriteRoute(
       provenance: envelope,
       rawArgs: args,
       ...(batchId !== undefined ? { batchId } : {}),
+      // Review 29.5 — the web app's `human-ui` shim is the person only for a session, not a token.
+      humanShim: request.principal?.kind !== 'token',
     });
     if (isProblemDetails(result)) {
       sendProblem(reply, result);

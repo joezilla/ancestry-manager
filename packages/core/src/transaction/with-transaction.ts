@@ -35,7 +35,7 @@ import {
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
+import { claimRequest, getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
 import type { CommitIdentity } from '../git/identity.js';
 
 /**
@@ -229,7 +229,14 @@ export async function withTransaction<T>(
   // busy error under load). The check is repeated inside the lock.
   const replay = getProcessedRequest(opts.index, opts.meta.requestId);
   if (replay !== null) return runTransaction(opts, fn);
-  return withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
+  // Review 29.5 — claim the id for this branch while it runs, so the same id
+  // on another branch (another write lock) can't apply at the same moment.
+  const release = claimRequest(opts.index, opts.meta.requestId);
+  try {
+    return await withRepoWriteLock(opts.dataRepoRoot, 'tx', () => runTransaction(opts, fn));
+  } finally {
+    release();
+  }
 }
 
 async function runTransaction<T>(

@@ -39,7 +39,7 @@ describe('branch routes and resolution', () => {
   });
 
   it('creates a branch; writes and proposals on it stay there; main is untouched', async () => {
-    expect((await call('GET', '/api/branches')).body).toEqual({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0 }] });
+    expect((await call('GET', '/api/branches')).body).toEqual({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0, yours: false }] });
     const made = await call('POST', '/api/branches', { name: 'dev' });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     expect(made.body).toMatchObject({ name: 'dev', title: 'dev', kind: 'plain', opened_by: 'owner', status: 'opened' });

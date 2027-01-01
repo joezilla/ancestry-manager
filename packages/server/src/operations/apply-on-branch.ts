@@ -37,6 +37,10 @@ export interface ApplyOnBranchOptions {
   branchKey: string;
   batchId?: string;
   batchOpen: boolean;
+  /** Review 29.5 — a web session's HTTP call: only then does `human-ui` stand for the person. */
+  humanShim?: boolean;
+  /** Review 29.5 — the ledger already holds this request id (the transaction answers it). */
+  replaying?: boolean;
 }
 
 interface AppliedData {
@@ -49,7 +53,9 @@ export const HUMAN_UI_MODEL = 'human-ui';
 
 export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOperationSuccess | ProblemDetails> {
   const { ctx, op, requestId } = o;
-  const human = o.envelope.model === HUMAN_UI_MODEL;
+  // Review 29.5 — `human-ui` is the person only for the web app's own calls;
+  // an MCP caller or a token that sends it stays the agent it is.
+  const human = o.humanShim === true && o.envelope.model === HUMAN_UI_MODEL;
   const provenance = human ? actingHumanProvenance() : o.agentProvenance;
   let payload = o.payload;
   if (human && payload !== null && typeof payload === 'object' && !Array.isArray(payload)) {
@@ -57,10 +63,9 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
     payload = { ...(payload as Record<string, unknown>), proposed_by: provenance };
   }
   const ids = appliedIds(payload);
-  // The record it is about: the target, else the id a create minted (e.g. person_id).
-  const about = o.target ?? (Object.values(ids).find((v) => typeof v === 'string' && /^[A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26}$/.test(v)) as string | undefined) ?? null;
+  const about = o.target ?? createdIdOf(op.name, ids);
 
-  if (op.prepareApply) {
+  if (op.prepareApply && !o.replaying) {
     try {
       await op.prepareApply(payload, ctx);
     } catch (err) {
@@ -140,6 +145,20 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
     'applied_on_branch',
   );
   return { ...answer, ...ids } as StageOperationSuccess;
+}
+
+const ID_PATTERN = /^[A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/**
+ * The record a create is about, for the commit summary and the log. Review
+ * 29.5: the id under the created type's own key first (`create_evidence` →
+ * `evidence_id`), so a referenced record (`source_id`) is not named instead;
+ * else the first id-shaped value.
+ */
+export function createdIdOf(operation: string, ids: Record<string, unknown>): string | null {
+  const own = operation.startsWith('create_') ? ids[`${operation.slice('create_'.length)}_id`] : undefined;
+  if (typeof own === 'string' && ID_PATTERN.test(own)) return own;
+  return (Object.values(ids).find((v) => typeof v === 'string' && ID_PATTERN.test(v)) as string | undefined) ?? null;
 }
 
 /** The ids an applied write minted or touched, as the web's direct writes answer them. */

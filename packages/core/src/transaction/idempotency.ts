@@ -66,10 +66,58 @@ function rowOf(idx: IndexDatabase, requestId: string): ProcessedRequestRow | nul
   const row = ledger.db
     .prepare<[string], ProcessedRequestRow>('SELECT * FROM processed_requests WHERE request_id = ?')
     .get(requestId);
-  if (!row) return null;
+  if (!row) {
+    // Review 29.5 — rows a branch recorded in its own index before 29.5 (its
+    // staged proposals) still answer a retry there: they are that branch's.
+    if (ledger !== idx) {
+      const legacy = idx.db
+        .prepare<[string], ProcessedRequestRow>('SELECT * FROM processed_requests WHERE request_id = ?')
+        .get(requestId);
+      if (legacy) return { ...legacy, branch };
+    }
+    return null;
+  }
   const usedOn = row.branch ?? MAIN;
   if (usedOn !== branch) throw new RequestIdReusedError(requestId, branch, usedOn);
   return row;
+}
+
+/**
+ * Review 29.5 — request ids being worked on now, per ledger: branches take
+ * separate write locks, so two calls with one id on two branches could both
+ * find no row and both apply. A claim makes the second one fail at once with
+ * `RequestIdReusedError`; calls on the same branch queue on its write lock.
+ */
+const inFlight = new WeakMap<IndexDatabase, Map<string, { branch: string; n: number }>>();
+
+/** Claim `requestId` for this index's branch until the returned release is called. */
+export function claimRequest(idx: IndexDatabase, requestId: string): () => void {
+  const { ledger, branch } = ledgerOf(idx);
+  let m = inFlight.get(ledger);
+  if (!m) {
+    m = new Map();
+    inFlight.set(ledger, m);
+  }
+  const held = m.get(requestId);
+  if (held && held.branch !== branch) throw new RequestIdReusedError(requestId, branch, held.branch);
+  if (held) held.n++;
+  else m.set(requestId, { branch, n: 1 });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const h = m.get(requestId);
+    if (h && --h.n <= 0) m.delete(requestId);
+  };
+}
+
+/**
+ * Review 29.5 — a discarded branch's request ids are forgotten, so a new
+ * branch that reuses the name does not answer them with results it never had.
+ */
+export function forgetBranchRequests(mainIndex: IndexDatabase, branch: string): number {
+  if (branch === MAIN) return 0;
+  return mainIndex.db.prepare('DELETE FROM processed_requests WHERE branch = ?').run(branch).changes;
 }
 
 /**
@@ -111,9 +159,14 @@ export function recordProcessedRequest(
   const processedAt = opts.now ?? new Date().toISOString();
   const { ledger, branch } = ledgerOf(idx);
 
+  // Review 29.5 — never overwrite a row another branch recorded (one id, one
+  // branch). `claimRequest` refuses such a call before it applies, so this is
+  // only a guard: the write is committed by now and is not undone here.
   ledger.db
     .prepare(
-      'INSERT OR REPLACE INTO processed_requests (request_id, processed_at, result_json, branch) VALUES (?, ?, ?, ?)',
+      `INSERT INTO processed_requests (request_id, processed_at, result_json, branch) VALUES (?, ?, ?, ?)
+       ON CONFLICT(request_id) DO UPDATE SET processed_at = excluded.processed_at, result_json = excluded.result_json
+       WHERE processed_requests.branch = excluded.branch`,
     )
     .run(requestId, processedAt, JSON.stringify(response), branch);
 

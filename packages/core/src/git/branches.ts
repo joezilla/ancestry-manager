@@ -55,16 +55,25 @@ export async function currentBranch(repo: string): Promise<string | null> {
   }
 }
 
+/**
+ * Review 29.5 — count `git log --format=%s` lines that are not a branch's open
+ * or review commit (spec §11: `branch(open): ` / `branch(review): `).
+ */
+export function countWorkSubjects(subjects: string): number {
+  return subjects.split('\n').filter((s) => s && !s.startsWith('branch(open): ') && !s.startsWith('branch(review): ')).length;
+}
+
 async function counts(repo: string, branch: string): Promise<{ ahead: number; behind: number }> {
   if (branch === MAIN_BRANCH) return { ahead: 0, behind: 0 };
   try {
     // Story 29.5 — `ahead` counts commits that changed something: a branch's
     // open and review commits (empty, spec §11) are left out.
+    // Review 29.5: judged by the subject only (`--grep` matches any body line).
     const [aheadOut, behindOut] = await Promise.all([
-      git(repo, ['rev-list', '--count', '--invert-grep', '--grep=^branch(open): ', '--grep=^branch(review): ', `refs/heads/${MAIN_BRANCH}..refs/heads/${branch}`]),
+      git(repo, ['log', '--format=%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${branch}`]),
       git(repo, ['rev-list', '--count', `refs/heads/${branch}..refs/heads/${MAIN_BRANCH}`]),
     ]);
-    return { ahead: Number.parseInt(aheadOut.trim(), 10) || 0, behind: Number.parseInt(behindOut.trim(), 10) || 0 };
+    return { ahead: countWorkSubjects(aheadOut), behind: Number.parseInt(behindOut.trim(), 10) || 0 };
   } catch {
     return { ahead: 0, behind: 0 };
   }

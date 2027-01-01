@@ -21,6 +21,8 @@ export interface BranchInfo {
   review?: { requested: boolean; summary: string | null; by: string | null; at: string | null } | null;
   /** Proposals made on the branch that still wait for a decision. */
   pending_proposals?: number;
+  /** Review 29.5 — the server's answer: your own branch (discard and review with write). */
+  yours?: boolean;
 }
 export interface BranchList {
   branches: BranchInfo[];

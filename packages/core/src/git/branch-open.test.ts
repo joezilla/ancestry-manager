@@ -7,7 +7,7 @@ import { branchStatus } from './branches.js';
 import { countBranchProposals, openBranch, readBranchMeta, requestBranchReview } from './branch-open.js';
 import { createSnapshot } from './snapshots.js';
 import { commitTestPlace, makeTestRepo, TEST_GIT, testPlaceId, type TestRepo } from './test-repo.js';
-import { getProcessedRequest, RequestIdReusedError, recordProcessedRequest } from '../transaction/idempotency.js';
+import { claimRequest, forgetBranchRequests, getProcessedRequest, RequestIdReusedError, recordProcessedRequest } from '../transaction/idempotency.js';
 import { IndexDatabase } from '../index-db/database.js';
 
 /** Story 29.5 — a branch opened for a piece of work, its review request, what the app reads back. */
@@ -103,6 +103,68 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     pool.closeAll();
   });
 
+  it('review 29.5: the opener is recorded by a stable key, which a repeat compares, and a token names itself', async () => {
+    const tokenId = { ...identity, viaToken: 'Claude (TK-1)' };
+    const a = await openBranch(repo.root, { title: 'Smith', kind: 'ai', principal: 'claude', by: 'claude', byId: 'token:TK-1', provenance: agent, identity: tokenId });
+    const msg = await git(repo.root, ['log', '-1', '--format=%B', a.commit]);
+    expect(msg).toContain('opened_by_id: token:TK-1');
+    expect(msg).toContain('Via-Token: Claude (TK-1)');
+    expect(await readBranchMeta(repo.root, a.name)).toMatchObject({ opened_by: 'claude', opened_by_id: 'token:TK-1' });
+    expect(await openBranch(repo.root, { title: 'Smith', kind: 'ai', principal: 'claude', by: 'claude', byId: 'token:TK-1', provenance: agent, identity })).toMatchObject({ status: 'exists' });
+    // Another token with the same name is someone else.
+    await expect(openBranch(repo.root, { title: 'Smith', kind: 'ai', principal: 'claude', by: 'claude', byId: 'token:TK-2', provenance: agent, identity })).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
+  });
+
+  it('review 29.5: a repeat that asks for another starting snapshot is 409, not the old branch', async () => {
+    await createSnapshot(repo.root, { title: 'Earlier', reasoning: 'r', by: 'owner', provenance: { kind: 'human' }, identity });
+    await repo.write(testPlaceId(5), 'Moved on');
+    await openBranch(repo.root, { title: 'Import', kind: 'ai', principal: 'c', by: 'c', provenance: agent, identity });
+    await expect(openBranch(repo.root, { title: 'Import', kind: 'ai', principal: 'c', by: 'c', from: 'snap/earlier', provenance: agent, identity })).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
+    const fromSnap = await openBranch(repo.root, { title: 'From earlier', kind: 'ai', principal: 'c', by: 'c', from: 'snap/earlier', provenance: agent, identity });
+    expect(await openBranch(repo.root, { title: 'From earlier', kind: 'ai', principal: 'c', by: 'c', from: 'snap/earlier', provenance: agent, identity })).toMatchObject({ status: 'exists', name: fromSnap.name });
+  });
+
+  it('review 29.5: a title in another script gets a hashed slug; a title without letters is refused also with a name', async () => {
+    const b = await openBranch(repo.root, { title: 'Семья Иванова', kind: 'ai', principal: 'c', by: 'c', provenance: agent, identity });
+    expect(b.name).toMatch(/^ai\/c\/branch-[0-9a-f]{8}$/);
+    expect(await openBranch(repo.root, { title: 'Семья Иванова', kind: 'ai', principal: 'c', by: 'c', provenance: agent, identity })).toMatchObject({ status: 'exists', name: b.name });
+    await expect(openBranch(repo.root, { title: '???', name: 'dev', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_title' });
+  });
+
+  it('review 29.5: a branch opened from a snapshot taken on another branch reads its own open commit', async () => {
+    const a = await openBranch(repo.root, { title: 'First', kind: 'plain', by: 'anna', provenance: { kind: 'human' }, identity });
+    await createSnapshot(repo.root, { title: 'On first', reasoning: 'r', at: a.name, by: 'anna', provenance: { kind: 'human' }, identity });
+    const b = await openBranch(repo.root, { title: 'Second', kind: 'plain', from: 'snap/on-first', by: 'bert', provenance: { kind: 'human' }, identity });
+    expect(await readBranchMeta(repo.root, b.name)).toMatchObject({ title: 'Second', opened_by: 'bert', open_commit: b.commit });
+  });
+
+  it('review 29.5: a commit whose body has a bookkeeping line still counts as a change', async () => {
+    const b = await openBranch(repo.root, { title: 'Body', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity });
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const ctx = await pool.open(b.name);
+    await git(ctx.root, [...TEST_GIT, 'commit', '-q', '--allow-empty', '-m', 'create_note: x', '-m', 'branch(open): quoted in the reasoning\nbranch(review): also']);
+    expect((await branchStatus(repo.root)).branches.find((x) => x.name === b.name)?.ahead).toBe(1);
+    expect((await readBranchMeta(repo.root, b.name)).changes).toBe(1);
+    pool.closeAll();
+  });
+
+  it('review 29.5: a repeated review request adds no second commit; a long subject is cut on a whole character; a token names itself', async () => {
+    const b = await openBranch(repo.root, { title: 'Rev', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity });
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const ctx = await pool.open(b.name);
+    await commitTestPlace(ctx.root, testPlaceId(6), 'Lindau');
+    const summary = `${'a'.repeat(116)}😀 and more\nsecond line`;
+    const first = await requestBranchReview(ctx.root, b.name, { summary, by: 'claude', identity: { ...identity, viaToken: 'Claude (TK-1)' } });
+    const again = await requestBranchReview(ctx.root, b.name, { summary, by: 'claude', identity });
+    expect(again.commit).toBe(first.commit);
+    const msg = await git(repo.root, ['log', '-1', '--format=%B', first.commit]);
+    expect(msg.split('\n')[0]).toBe(`branch(review): ${'a'.repeat(116)}😀…`);
+    expect(msg).toContain('Via-Token: Claude (TK-1)');
+    // Another summary is a new request.
+    expect((await requestBranchReview(ctx.root, b.name, { summary: 'changed my mind', by: 'claude', identity })).commit).not.toBe(first.commit);
+    pool.closeAll();
+  });
+
   it('a branch made before 29.5 has no open commit: kind from its name, no title', async () => {
     await git(repo.root, ['branch', 'hypo/bremen']);
     expect(await readBranchMeta(repo.root, 'hypo/bremen')).toMatchObject({ title: null, kind: 'hypo', opened_by: null, changes: 0 });
@@ -162,6 +224,40 @@ describe('one retry ledger for every branch (Story 29.5)', () => {
     } catch (err) {
       expect(err).toMatchObject({ code: 'request_id_reused', status: 409, usedOn: 'main', branch: 'dev' });
     }
+    pool.closeAll();
+  });
+
+  it('review 29.5: an id in flight on one branch is refused on another; a row is never overwritten by another branch', async () => {
+    await git(repo.root, ['branch', 'dev']);
+    await git(repo.root, ['branch', 'exp']);
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const dev = await pool.open('dev');
+    const exp = await pool.open('exp');
+    const id = '01JDDDDDDDDDDDDDDDDDDDDDDD';
+    const release = claimRequest(dev.index, id);
+    expect(() => claimRequest(exp.index, id)).toThrow(RequestIdReusedError);
+    const again = claimRequest(dev.index, id); // the same branch queues on its own lock
+    again();
+    release();
+    expect(() => claimRequest(exp.index, id)()).not.toThrow();
+    recordProcessedRequest(dev.index, id, { on: 'dev' });
+    recordProcessedRequest(exp.index, id, { on: 'exp' });
+    expect(getProcessedRequest(dev.index, id)).toEqual({ on: 'dev' });
+    pool.closeAll();
+  });
+
+  it('review 29.5: a branch’s own rows from before 29.5 still answer there; a discarded branch’s rows are forgotten', async () => {
+    await git(repo.root, ['branch', 'old']);
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const old = await pool.open('old');
+    const legacy = '01JEEEEEEEEEEEEEEEEEEEEEEE';
+    old.index.db.prepare("INSERT INTO processed_requests (request_id, processed_at, result_json) VALUES (?, '2026', '{\"staged\":1}')").run(legacy);
+    expect(getProcessedRequest(old.index, legacy)).toEqual({ staged: 1 });
+    const id = '01JFFFFFFFFFFFFFFFFFFFFFFF';
+    recordProcessedRequest(old.index, id, { ok: true });
+    expect(forgetBranchRequests(repo.index, 'old')).toBe(1);
+    expect(getProcessedRequest(old.index, id)).toBeNull();
+    expect(forgetBranchRequests(repo.index, 'main')).toBe(0);
     pool.closeAll();
   });
 

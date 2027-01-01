@@ -668,3 +668,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 ## Deferred from: code review of 29-2-snapshots (2026-12-31)
 
 - The shared `ConfirmDeleteDialog` (packages/web/src/ui/ConfirmDeleteDialog.tsx) is never full screen on phones (ui-rules §4.4); pre-existing, used by many screens.
+
+## Deferred from: code review of 29-5-ai-works-on-a-branch (2027-01-01)
+
+- A crash between a transaction's git commit and its `processed_requests` insert loses the ledger row, so a retry with the same `_request_id` applies the write again (packages/core/src/transaction/with-transaction.ts:596). The same on main for every `withTransaction` write; not caused by this change.
+- History panel rows (branches, snapshots) have no `IdCopy` (UI rule 3.2): the shared `PanelRow` has no slot for one, and album and collection rows are the same (packages/web/src/features/history/HistoryPage.tsx:161).
+- The web's `direct_execute` path (Epic 24) records whoever calls it, a personal token too, as the person (`actingHumanProvenance`), whatever `x-ai-*` headers say (packages/server/src/routes/write-route-helper.ts:84). Routing on branches (29.5) now honours `human-ui` only for sessions; the direct path could do the same.

@@ -15,7 +15,7 @@ export {
 } from './commit.js';
 export { gitLog, gitRevert, RevertRefusedError, type GitLogEntry } from './log.js';
 export { upstreamStatus, upstreamName, aheadBehind, notLevelMessage, noUpstreamMessage, UpstreamFetchError, UPSTREAM_FETCH_TIMEOUT_MS, type UpstreamStatus } from './upstream.js';
-export { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';
+export { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 export { syncWithRemote, SYNC_OPERATION, type IndexRefreshResult, refreshIndexForPaths, catchUpIndex, readIndexHead, writeIndexHead, clearIndexHead, classifyGitNetworkError, isGitWorkTree, type StateFolderOption, type SyncOutcome, type SyncResult, type SyncOptions } from './sync.js';
 export { prepareDataRepo, testRemoteAccess, validateRemoteUrl, isEmptyFolder, PrepareRepoError, type PrepareRepoOptions, type PrepareProgress, type RemoteAccess } from './prepare.js';
 export { MAIN_BRANCH, BRANCH_OPERATION, BranchError, branchStatus, currentBranch, validBranchName, createBranch, discardBranch, ensureMainCheckout, migrateDiscardedRefs, workingTreeProblem, catchUpLocalIndex, notOnMainReason, type BranchInfo, type BranchStatus, type DiscardOptions } from './branches.js';

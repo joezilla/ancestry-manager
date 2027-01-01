@@ -1,6 +1,8 @@
 import {
   BlobUnavailableError,
   getBatch,
+  getProcessedRequest,
+  MAIN_BRANCH,
   getStagedWriteRow,
   gitAdd,
   git,
@@ -30,6 +32,7 @@ import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } fr
 import { batchBranchOf, flushBatch } from './flush-batch.js';
 import { actingBranchName, actingBranchOf } from '../branch/acting-branch.js';
 import { applyOnBranch } from './apply-on-branch.js';
+import { branchWriteRefusal } from '../routes/branches.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
@@ -60,6 +63,12 @@ export interface StageOperationOptions {
   provenance: ProvenanceEnvelope;
   rawArgs: unknown;
   batchId?: string;
+  /**
+   * Review 29.5 — the call came from the web app over HTTP with a session (not
+   * a token, not MCP), so its `human-ui` provenance shim may stand for the
+   * person. Anyone else sending `human-ui` is recorded as the agent it is.
+   */
+  humanShim?: boolean;
 }
 
 export interface StageOperationSuccess {
@@ -91,13 +100,28 @@ export async function stageOperation(
   const proposer = actingUsername();
   const agentProvenance = { ...envelopeToAgentProvenance(provenance), ...(proposer ? { user: proposer } : {}) };
   const batchId = options.batchId ?? defaultBatchId(ctx);
+  // Story 29.5 (git-refs-spec §4) — on a branch nothing is staged: the write
+  // applies at once with its provenance, and the branch is reviewed as a whole.
+  const branch = actingBranchOf(ctx);
+
+  // Review 29.5 (ADR-P6 §2: `ai/<principal>/` is that agent's working branch) —
+  // writes on another principal's ai/ branch need `approve`.
+  if (branch !== undefined) {
+    const refused = branchWriteRefusal(branch.name, requestId);
+    if (refused) return refused;
+  }
 
   // Story 7.1 AC5: if `batchId` matches an existing row in the `batches`
   // table AND that row is closed, reject with 409. If the id is unknown
   // (free-form / legacy `_batch_id` from F6/F8 / Story 6.3 bulk-tag flow),
   // ACCEPT — the batches table is opt-in, not gating.
   // Story 29.4 — a batch takes writes only on the branch it was started on.
-  const batchBranch = batchBranchOf(ctx, batchId);
+  let batchBranch = batchBranchOf(ctx, batchId);
+  // Review 29.5 — a batch started on main (not remembered after a restart) is
+  // still main's: its row is in main's index, which a branch never writes.
+  if (batchBranch === undefined && branch !== undefined && options.batchId !== undefined && ctx.main && getBatch(ctx.main.index, batchId)) {
+    batchBranch = MAIN_BRANCH;
+  }
   if (batchBranch !== undefined && batchBranch !== actingBranchName()) {
     return problem({
       type: ERROR_TYPES.conflict,
@@ -159,13 +183,15 @@ export async function stageOperation(
     }
   }
 
-  // Story 29.5 (git-refs-spec §4) — on a branch nothing is staged: the write
-  // applies at once with its provenance, and the branch is reviewed as a whole.
-  const branch = actingBranchOf(ctx);
+  // Review 29.5 — on a branch a retry answers from the ledger (the first
+  // result, or 409 for other arguments or another branch) before `existing`
+  // could answer `exists`/`unchanged` without the ids the first call minted.
+  // A request id used on another branch throws RequestIdReusedError (409).
+  const replaying = branch !== undefined && getProcessedRequest(ctx.index, requestId) !== null;
 
   // A re-run of a change that is already in place (or already waiting for
   // review) answers so instead of staging a duplicate proposal.
-  if (op.existing) {
+  if (op.existing && !replaying) {
     const found = await op.existing(parsed, ectx, { direct: branch !== undefined });
     if (found) {
       ctx.logger.info({ msg: 'stage_skipped', operation: op.name, request_id: requestId, outcome: found.status }, 'stage_skipped');
@@ -201,6 +227,8 @@ export async function stageOperation(
       branchKey: branch.ref,
       ...(options.batchId !== undefined ? { batchId: options.batchId } : {}),
       batchOpen: useBatchedFlush,
+      humanShim: options.humanShim === true,
+      replaying,
     });
   }
 

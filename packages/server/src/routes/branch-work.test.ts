@@ -1,22 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { git, newRequestId, stage, type BranchError, type Principal } from '@ancestry-manager/core';
+import { createBatch, git, newBatchId, newRequestId, stage, type BranchError, type Principal } from '@ancestry-manager/core';
 import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { MCP_SERVER_INSTRUCTIONS } from '../mcp-text-format.js';
 import { runAs } from '../auth/acting.js';
-import { assertNoPendingProposals, executeOpenBranch } from './branches.js';
+import { assertNoPendingProposals, executeOpenBranch, executeRequestReview } from './branches.js';
+import { createdIdOf } from '../operations/apply-on-branch.js';
 
 /** Story 29.5 (git-refs-spec §4, §6, §11, §13) — an agent works on its own branch. */
 type Body = Record<string, unknown>;
 const UI = { 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'spa-test-v1' };
 const AGENT_HEADERS = { 'x-ai-model': PROV.model, 'x-ai-version': PROV.version, 'x-ai-prompt-template-id': PROV.prompt_template_id };
-const token = (scopes: Array<'read' | 'write' | 'approve'>, tokenName = 'Claude Desktop'): Principal => ({
+const token = (scopes: Array<'read' | 'write' | 'approve'>, tokenName = 'Claude Desktop', tokenId = 'TK-1'): Principal => ({
   kind: 'token',
-  tokenId: 'TK-1',
+  tokenId,
   tokenName,
   scopes,
   userId: 'U-1',
@@ -199,11 +200,117 @@ describe('AI works on a branch (Story 29.5)', () => {
     const staged = await stage({ dataRepoRoot: bc.root, index: bc.index, validator: h.ctx.validator, identity: h.ctx.identity!, args: { requestId: rid, batchId: 'batch-old', proposedBy: { kind: 'agent', ...PROV }, targetEntity: null, operation: 'create_album', payload } });
     expect(staged.ok, JSON.stringify(staged.errors)).toBe(true);
     expect(await branchOf('old')).toMatchObject({ pending_proposals: 1 });
-    await expect(assertNoPendingProposals(h.ctx, 'old')).rejects.toMatchObject({ status: 409, code: 'branch_has_pending_proposals' } satisfies Partial<BranchError>);
+    await expect(assertNoPendingProposals(h.ctx.main!.root, 'old')).rejects.toMatchObject({ status: 409, code: 'branch_has_pending_proposals' } satisfies Partial<BranchError>);
     const approved = await h.call('approve_staged_write', { staged_request_id: rid, human_reasoning: 'fine', branch: 'old' });
     expect(approved.ok, JSON.stringify(approved.body)).toBe(true);
     expect(await branchOf('old')).toMatchObject({ pending_proposals: 0 });
-    await expect(assertNoPendingProposals(h.ctx, 'old')).resolves.toBeUndefined();
+    await expect(assertNoPendingProposals(h.ctx.main!.root, 'old')).resolves.toBeUndefined();
+  });
+
+  it('review 29.5: human-ui is the person only for the web app; an MCP caller sending it stays an agent', async () => {
+    const name = String((await h.call('open_branch', { title: 'Shim', _provenance: PROV })).body.name);
+    const w = await h.call('create_person', { display_name: 'H, Hanna', _provenance: { model: 'human-ui', version: '1', prompt_template_id: 'x' }, branch: name });
+    expect(w.body).toMatchObject({ status: 'applied' });
+    const msg = await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%B', `refs/heads/${name}`]);
+    expect(msg).toContain('provenance: agent:human-ui@1/x');
+    expect(msg).not.toContain('provenance: human');
+  });
+
+  it('review 29.5: ownership follows the opener’s id, not a name that looks alike', async () => {
+    const a = token(['read', 'write'], 'Claude', 'TK-A');
+    const b = token(['read', 'write'], 'Claude', 'TK-B');
+    const name = String((await callAs(a, 'open_branch', { title: 'Twins', _provenance: PROV })).body.name);
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%B', `refs/heads/${name}`])).toContain('opened_by_id: token:TK-A');
+    // Same name and slug, another token: not its branch.
+    expect((await callAs(b, 'open_branch', { title: 'Twins', _provenance: PROV })).body).toMatchObject({ status: 409, code: 'branch_exists' });
+    expect((await callAs(b, 'discard_branch', { name, reasoning: 'not mine', _provenance: PROV })).body).toMatchObject({ status: 403, code: 'not_your_branch' });
+    const listed = async (p: Principal) => ((await callAs(p, 'list_branches', {})).body.branches as Body[]).find((x) => x.name === name);
+    expect(await listed(a)).toMatchObject({ yours: true });
+    expect(await listed(b)).toMatchObject({ yours: false });
+    expect((await callAs(a, 'discard_branch', { name, reasoning: 'done', _provenance: PROV })).ok).toBe(true);
+  });
+
+  it('review 29.5: writing on another agent’s ai/ branch needs approve; plain branches stay open to write', async () => {
+    const mine = token(['read', 'write'], 'Claude', 'TK-A');
+    const other = token(['read', 'write'], 'Gemini', 'TK-G');
+    const name = String((await callAs(mine, 'open_branch', { title: 'Own work', _provenance: PROV })).body.name);
+    expect((await callAs(mine, 'create_person', { display_name: 'I, Ida', _provenance: PROV, branch: name })).body).toMatchObject({ status: 'applied' });
+    expect((await callAs(other, 'create_person', { display_name: 'J, Jan', _provenance: PROV, branch: name })).body).toMatchObject({ status: 403, code: 'not_your_branch' });
+    expect((await callAs(token(['read', 'write', 'approve'], 'Gemini', 'TK-G'), 'create_person', { display_name: 'K, Kai', _provenance: PROV, branch: name })).body).toMatchObject({ status: 'applied' });
+    await http('POST', '/api/branches', { name: 'dev' });
+    expect((await callAs(other, 'create_person', { display_name: 'L, Lea', _provenance: PROV, branch: 'dev' })).body).toMatchObject({ status: 'applied' });
+  });
+
+  it('review 29.5: a retry on a branch answers the first result, not unchanged; an id from main is 409 even when nothing would change', async () => {
+    const name = String((await h.call('open_branch', { title: 'Retry update', _provenance: PROV })).body.name);
+    const made = await h.call('create_collection', { title: 'Letters', _provenance: PROV, branch: name });
+    const id = String(made.body.collection_id);
+    const rid = newRequestId();
+    const first = await h.call('update_collection', { collection_id: id, title: 'Smith letters', _provenance: PROV, _request_id: rid, branch: name });
+    expect(first.body).toMatchObject({ status: 'applied', target_entity: id });
+    const again = await h.call('update_collection', { collection_id: id, title: 'Smith letters', _provenance: PROV, _request_id: rid, branch: name });
+    expect(again.body).toEqual(first.body);
+    const mainId = newRequestId();
+    await h.call('create_person', { display_name: 'M, Max', _provenance: PROV, _request_id: mainId });
+    expect((await h.call('update_collection', { collection_id: id, title: 'Smith letters', _provenance: PROV, _request_id: mainId, branch: name })).body).toMatchObject({ status: 409, code: 'request_id_reused' });
+  });
+
+  it('review 29.5: an HTTP call with agent headers opens an agent’s branch, also without a token', async () => {
+    const r = await http('POST', '/api/branches', { title: 'Script import' }, AGENT_HEADERS);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body).toMatchObject({ name: 'ai/owner/script-import', kind: 'ai' });
+    expect((await http('POST', '/api/branches', { name: 'dev2' }, AGENT_HEADERS)).body).toMatchObject({ status: 403, code: 'not_your_branch' });
+    // The web app (human-ui) is a person.
+    expect((await http('POST', '/api/branches', { name: 'dev3' }, UI)).body).toMatchObject({ name: 'dev3', kind: 'plain' });
+  });
+
+  it('review 29.5: a batch of main’s cannot take writes on a branch, also when no longer remembered', async () => {
+    const name = String((await h.call('open_branch', { title: 'Batches', _provenance: PROV })).body.name);
+    const batch = newBatchId();
+    createBatch(h.ctx.main!.index, { batch_id: batch, description: null, started_by_agent: 'claude-test', started_at: h.ctx.now() });
+    expect((await h.call('create_person', { display_name: 'N, Nina', _provenance: PROV, _batch_id: batch, branch: name })).body).toMatchObject({ status: 409 });
+    expect(await people(on(name))).toBe(0);
+  });
+
+  it('review 29.5: a discarded branch’s request ids are forgotten, so a new branch with its name applies them', async () => {
+    const name = String((await h.call('open_branch', { title: 'Again', _provenance: PROV })).body.name);
+    const rid = newRequestId();
+    await h.call('create_person', { display_name: 'O, Olga', _provenance: PROV, _request_id: rid, branch: name });
+    await h.call('discard_branch', { name, reasoning: 'start over', _provenance: PROV });
+    expect((await h.call('open_branch', { title: 'Again', _provenance: PROV })).body).toMatchObject({ status: 'opened', name });
+    expect((await h.call('create_person', { display_name: 'O, Olga', _provenance: PROV, _request_id: rid, branch: name })).body).toMatchObject({ status: 'applied' });
+    expect(await people(on(name))).toBe(1);
+  });
+
+  it('review 29.5: open_branch refuses a branch argument it would ignore; discard_branch one that differs from name', async () => {
+    await http('POST', '/api/branches', { name: 'dev' });
+    expect((await h.call('open_branch', { title: 'X', _provenance: PROV, branch: 'dev' })).body).toMatchObject({ status: 400, code: 'invalid_branch' });
+    expect((await h.call('open_branch', { title: 'X', _provenance: PROV, branch: 'main' })).ok).toBe(true);
+    expect((await h.call('discard_branch', { name: 'ai/owner/x', reasoning: 'r', _provenance: PROV, branch: 'dev' })).body).toMatchObject({ status: 400, code: 'invalid_branch' });
+    expect((await h.call('discard_branch', { name: 'dev', reasoning: 'r', _provenance: PROV, branch: 'dev' })).ok).toBe(true);
+  });
+
+  it('review 29.5: POST /api/branches/review asks for review once per request; refuses main, an empty summary and another’s branch', async () => {
+    const name = String((await h.call('open_branch', { title: 'Http review', _provenance: PROV })).body.name);
+    await h.call('create_person', { display_name: 'P, Paul', _provenance: PROV, branch: name });
+    const first = await http('POST', '/api/branches/review', { name, summary: 'One person' });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toMatchObject({ name, commit: expect.any(String), requested_at: expect.any(String) });
+    const again = await http('POST', '/api/branches/review', { name, summary: 'One person' });
+    expect(again.body.commit).toBe(first.body.commit);
+    expect(await branchOf(name)).toMatchObject({ review: { requested: true, summary: 'One person' } });
+    expect(await http('POST', '/api/branches/review', { name: 'main', summary: 'x' })).toMatchObject({ status: 400, body: { code: 'invalid_branch' } });
+    expect(await http('POST', '/api/branches/review', { name, summary: ' ' })).toMatchObject({ status: 400, body: { code: 'summary_required' } });
+    expect((await http('POST', '/api/branches/review', { name, summary: 'x', extra: 1 })).status).toBe(400);
+    const other = await runAs(token(['read', 'write']), () => executeRequestReview(h.ctx, newRequestId(), { name, summary: 'mine now' }));
+    expect(other).toMatchObject({ status: 403, code: 'not_your_branch' });
+  });
+
+  it('review 29.5: a create’s commit names the record it made, not one it refers to', () => {
+    expect(createdIdOf('create_evidence', { source_id: 'S-01JAAAAAAAAAAAAAAAAAAAAAAA', evidence_id: 'EV-01JBBBBBBBBBBBBBBBBBBBBBBB' })).toBe('EV-01JBBBBBBBBBBBBBBBBBBBBBBB');
+    expect(createdIdOf('create_person', { person_id: 'P-01JCCCCCCCCCCCCCCCCCCCCCCC' })).toBe('P-01JCCCCCCCCCCCCCCCCCCCCCCC');
+    expect(createdIdOf('attach_to_entity', { entity_id: 'P-01JCCCCCCCCCCCCCCCCCCCCCCC' })).toBe('P-01JCCCCCCCCCCCCCCCCCCCCCCC');
+    expect(createdIdOf('update_todo', {})).toBeNull();
   });
 
   it('the MCP instructions say when to open a branch (spec §4)', () => {

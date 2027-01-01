@@ -11,6 +11,8 @@ export {
   useLedger,
   forgetLedger,
   ledgerOf,
+  claimRequest,
+  forgetBranchRequests,
   RequestIdReusedError,
   type ProcessedRequestRow,
 } from './idempotency.js';
