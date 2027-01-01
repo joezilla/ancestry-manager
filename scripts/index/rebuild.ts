@@ -45,12 +45,17 @@ export async function main(argv: readonly string[]): Promise<void> {
             restored: built.attachment_text.restored,
             pruned: built.attachment_text.pruned,
             missing: built.attachment_text.missing,
+            // Review 35.8: text cache files that could not be written (the state folder is full or read-only).
+            cache_failed: built.attachment_text.cache_failed,
           },
           seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
         };
         say(`${result.entities} entities, ${result.staged_writes} staged writes in ${result.seconds} s`);
         if (result.pdf_text.missing > 0) {
           say(`${result.pdf_text.missing} PDFs still need their text read; the server reads them at its next start`);
+        }
+        if (result.pdf_text.cache_failed > 0) {
+          say(`${result.pdf_text.cache_failed} PDF texts could not be saved to the text cache; check that the state folder is writable`);
         }
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
         if (result.errors > 0) process.exitCode = 1;

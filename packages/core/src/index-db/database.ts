@@ -152,9 +152,18 @@ function applyAdditiveMigrations(db: DatabaseType): void {
     `CREATE TABLE IF NOT EXISTS attachment_text_sources (
        attachment_id TEXT PRIMARY KEY,
        extracted_text_sha256 TEXT NOT NULL,
-       restore_failed TEXT
+       restore_failed TEXT,
+       restore_attempts INTEGER NOT NULL DEFAULT 0
      )`,
   );
+  // Review 35.8: attempts of passing failures (a table created before the review lacks it).
+  const textSourceCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(attachment_text_sources)')
+    .all()
+    .map((c) => c.name);
+  if (!textSourceCols.includes('restore_attempts')) {
+    db.exec('ALTER TABLE attachment_text_sources ADD COLUMN restore_attempts INTEGER NOT NULL DEFAULT 0');
+  }
 
   // Story 14.6: idempotent `entity_attachment_refs` table + index on
   // pre-14.6 DBs. Mirrors the attachment_text migration above.

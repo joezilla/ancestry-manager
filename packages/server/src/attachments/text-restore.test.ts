@@ -26,7 +26,8 @@ import type { ServerContext } from '../context.js';
 import { ExtractionQueue } from './extraction-queue.js';
 import { extractPdfText } from './extract-pdf-text.js';
 import { buildMinimalPdf } from './test-pdf-fixture.js';
-import { restoreAttachmentTextOnOpen, type TextRestoreOutcome } from './text-restore.js';
+import { errorCode, isPdfMime, restoreAttachmentTextOnOpen, type TextRestoreOutcome } from './text-restore.js';
+import { ExtractError } from './extract-pdf-text.js';
 
 /**
  * Story 35.8 — the server reads again only the PDFs whose text the rebuilt
@@ -69,6 +70,7 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
   let store: BlobStore;
   let gets: number;
   let unavailable: boolean;
+  let failWith: Error | undefined;
   let lines: string[];
   let ctx: ServerContext;
   let queue: ExtractionQueue;
@@ -81,6 +83,7 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
           return async (...args: Parameters<BlobStore['get']>) => {
             gets++;
             if (unavailable) throw new BlobUnavailableError('store offline (test)');
+            if (failWith) throw failWith;
             return target.get(...args);
           };
         }
@@ -108,6 +111,7 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
     store = await createLocalBlobStore({ dir: path.join(root, 'blobs') });
     gets = 0;
     unavailable = false;
+    failWith = undefined;
     lines = [];
     const textPdf = buildMinimalPdf(['Otto Reppot sold the mill in Wittenhagen']);
     textSha = (await extractPdfText(textPdf)).textSha256;
@@ -134,7 +138,7 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
       now: () => '2026-12-21T00:00:00.000Z',
       blobStore: counting(store),
     };
-    queue = new ExtractionQueue(ctx);
+    queue = new ExtractionQueue(ctx, { textRestoreBackoffMs: 1 });
   });
 
   afterEach(async () => {
@@ -190,6 +194,8 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
     const run = await restoreAttachmentTextOnOpen(ctx, queue);
     await run.done;
     expect(run.tally).toMatchObject({ queued: 1, failed_transient: 1, failed: 0 });
+    // Review 35.8: tried again after a pause within the run (4 tries by default), then left for the next start.
+    expect(gets).toBe(4);
     expect(ctx.index.db.prepare('SELECT restore_failed FROM attachment_text_sources').get()).toEqual({ restore_failed: null });
     unavailable = false;
     const next = await restoreAttachmentTextOnOpen(ctx, queue);
@@ -236,5 +242,129 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
     expect(all).not.toContain('Reppot');
     expect(all).not.toContain('reppot');
     expect(all).not.toContain(root);
+  });
+
+  const addScan = async (id: string, textShaOf: string, opts: { mime?: string } = {}) => {
+    const scan = buildMinimalPdf([`page of ${id.slice(-2)}`]);
+    await putBlob(scan);
+    let rec = record(id, scan, textShaOf);
+    if (opts.mime) rec = rec.replace('mime: application/pdf', `mime: ${opts.mime}`);
+    await writeFile(path.join(repo, 'attachment-records', `${id}.md`), rec);
+  };
+  const reopen = async () => {
+    ctx.index.close();
+    ctx.index = await openIndex();
+  };
+  const sources = (id: string) => ctx.index.db.prepare('SELECT restore_failed, restore_attempts FROM attachment_text_sources WHERE attachment_id = ?').get(id);
+
+  it('review 35.8: when the store stays down, the rest of the run is not fetched (no storm), and nothing is recorded', async () => {
+    await addScan(AT_SCAN, 'f'.repeat(64));
+    await reopen();
+    unavailable = true;
+    const run = await restoreAttachmentTextOnOpen(ctx, queue);
+    await run.done;
+    expect(run.tally).toMatchObject({ queued: 2, failed_transient: 2, failed: 0 });
+    expect(gets).toBe(4); // the first job's tries only
+    expect(sources(AT_SCAN)).toEqual({ restore_failed: null, restore_attempts: 0 });
+  });
+
+  it('review 35.8: an unknown read error (socket reset) is not recorded at once; after three starts it is', async () => {
+    failWith = Object.assign(new Error('read ECONNRESET /somewhere/private'), { code: 'ECONNRESET' });
+    for (let n = 1; n <= 3; n++) {
+      const run = await restoreAttachmentTextOnOpen(ctx, queue);
+      await run.done;
+      expect(run.tally).toMatchObject(n < 3 ? { failed_transient: 1, failed: 0 } : { failed: 1 });
+    }
+    expect(sources(AT_TEXT)).toEqual({ restore_failed: 'read_ECONNRESET', restore_attempts: 3 });
+    const next = await restoreAttachmentTextOnOpen(ctx, queue);
+    await next.done;
+    expect(next.tally).toMatchObject({ queued: 0, failed_before: 1 });
+  });
+
+  it('review 35.8: an extraction timeout counts as an attempt, not a failure for good', async () => {
+    const q = new ExtractionQueue(ctx, { textRestoreBackoffMs: 1, textRestoreDeps: { extract: () => Promise.reject(new ExtractError('TIMEOUT', 'slow')) } });
+    const run = await restoreAttachmentTextOnOpen(ctx, q);
+    await run.done;
+    expect(run.tally).toMatchObject({ failed_transient: 1, failed: 0 });
+    expect(gets).toBe(1);
+    expect(sources(AT_TEXT)).toEqual({ restore_failed: null, restore_attempts: 1 });
+  });
+
+  it('review 35.8: a read that never answers times out and is tried again', async () => {
+    const q = new ExtractionQueue(ctx, { textRestoreBackoffMs: 1, textRestoreMaxTries: 2, textRestoreDeps: { readTimeoutMs: 20 } });
+    ctx.blobStore = new Proxy(store, {
+      get(target, prop, recv) {
+        if (prop === 'get') {
+          return () => {
+            gets++;
+            return new Promise(() => undefined);
+          };
+        }
+        const v = Reflect.get(target, prop, recv) as unknown;
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const run = await restoreAttachmentTextOnOpen(ctx, q);
+    await run.done;
+    expect(run.tally).toMatchObject({ failed_transient: 1 });
+    expect(gets).toBe(2);
+  });
+
+  it('review 35.8: a PDF mime with parameters or capitals is read; the same job is not queued twice', async () => {
+    await addScan(AT_SCAN, 'e'.repeat(64), { mime: "'Application/PDF; charset=binary'" });
+    await reopen();
+    expect(isPdfMime('application/x-pdf')).toBe(true);
+    expect(isPdfMime('image/png')).toBe(false);
+    const item = { attachment_id: AT_SCAN, extracted_text_sha256: 'e'.repeat(64), row_sha256: null };
+    const outcomes: TextRestoreOutcome[] = [];
+    expect(queue.enqueueTextRestore(item, (o) => outcomes.push(o))).toBe(true);
+    expect(queue.enqueueTextRestore(item, (o) => outcomes.push(o))).toBe(false);
+    await queue.drain();
+    expect(outcomes).toEqual(['re_read']);
+    expect(gets).toBe(1);
+  });
+
+  it('review 35.8: restore jobs wait for user extractions queued meanwhile', async () => {
+    await addScan(AT_SCAN, 'f'.repeat(64));
+    await reopen();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const order: string[] = [];
+    const q = new ExtractionQueue(ctx, {
+      textRestoreDeps: {
+        extract: async (b) => {
+          order.push(`restore:${lines.some((l) => l.includes('extraction_queue')) ? 'after-user' : 'before-user'}`);
+          if (order.length === 1) await gate;
+          return extractPdfText(b);
+        },
+      },
+    });
+    const run = await restoreAttachmentTextOnOpen(ctx, q);
+    // While the first restore job runs, a user extraction is queued (for a record that is gone: it logs and skips).
+    await new Promise((r) => setTimeout(r, 20));
+    q.enqueue('AT-01HX5K3J9P0E2VKQ8M2NWNZB1Z');
+    release();
+    await run.done;
+    expect(order).toEqual(['restore:before-user', 'restore:after-user']);
+  });
+
+  it('review 35.8: a cache that cannot be written is counted; the text is still indexed', async () => {
+    const dir = attachmentTextCacheDir(ctx.index)!;
+    await rm(dir, { recursive: true, force: true });
+    await writeFile(dir, 'a file where the cache folder should be');
+    const run = await restoreAttachmentTextOnOpen(ctx, queue);
+    await run.done;
+    expect(run.tally).toMatchObject({ re_read: 1, cache_failed: 1 });
+    expect(searchAttachments(ctx.index, 'Wittenhagen')).toHaveLength(1);
+    const summary = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.msg === 'attachment_text_restore');
+    expect(summary).toMatchObject({ cache_failed: 1 });
+  });
+
+  it('review 35.8: errors are logged by code or class only, never by message', () => {
+    expect(errorCode(Object.assign(new Error("ENOENT: no such file, open '/private/x/AT-01.md'"), { code: 'ENOENT' }))).toBe('ENOENT');
+    expect(errorCode(new TypeError('/private/path'))).toBe('TypeError');
+    expect(errorCode('oops')).toBe('Error');
   });
 });

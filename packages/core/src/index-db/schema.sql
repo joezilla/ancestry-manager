@@ -96,13 +96,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
 -- cleared by `rebuildIndex`, which then restores `attachment_text` from the
 -- text cache in the state folder (`index-db/attachment-text.ts`); the server
 -- reads only the PDFs still missing. `restore_failed` holds the error code of
--- a text the server could not read again (not retried at every start).
+-- a text the server could not read again (not retried at every start);
+-- `restore_attempts` counts failures that may be passing (a timeout, an
+-- unknown error), recorded in `restore_failed` after a few starts.
 -- `attachment_text` itself is never cleared by a rebuild: rows of attachments
 -- still indexed are kept, rows of attachments that are gone are dropped.
 CREATE TABLE IF NOT EXISTS attachment_text_sources (
   attachment_id TEXT PRIMARY KEY,
   extracted_text_sha256 TEXT NOT NULL,
-  restore_failed TEXT
+  restore_failed TEXT,
+  restore_attempts INTEGER NOT NULL DEFAULT 0
 );
 
 -- Story 14.6: parent-entity → Attachment binding table. Populated by

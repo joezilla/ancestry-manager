@@ -21,13 +21,32 @@ import { outsideRequest } from '../auth/acting.js';
 import { actingBranchName, acquireBranch, runInBranch } from '../branch/acting-branch.js';
 import { BranchError } from '@ancestry-manager/core';
 import { MAIN_BRANCH, type MissingAttachmentText } from '@ancestry-manager/core';
-import { restoreOneAttachmentText, type TextRestoreOutcome } from './text-restore.js';
+import { restoreOneAttachmentText, type TextRestoreDeps, type TextRestoreJobResult, type TextRestoreOutcome } from './text-restore.js';
 
 export interface ExtractionQueueStatus {
   pending: number;
   in_flight: boolean;
   succeeded: number;
   failed: number;
+}
+
+export interface ExtractionQueueOptions {
+  /** Story 35.8 review — first pause before a text-only job is tried again when the store did not answer (doubles each try). */
+  textRestoreBackoffMs?: number;
+  /** Tries of a text-only job while the store does not answer, before the run waits for the next start. */
+  textRestoreMaxTries?: number;
+  /** Test seam for text-only jobs. */
+  textRestoreDeps?: TextRestoreDeps;
+}
+
+export type TextRestoreReport = (outcome: TextRestoreOutcome, info?: { cache_failed?: boolean }) => void;
+
+interface TextRestoreJob {
+  item: MissingAttachmentText;
+  report: TextRestoreReport;
+  branch: string;
+  key: string;
+  tries: number;
 }
 
 export class ExtractionQueue {
@@ -38,8 +57,13 @@ export class ExtractionQueue {
   private failedCount = 0;
   private readonly ctx: ServerContext;
 
-  constructor(ctx: ServerContext) {
+  constructor(ctx: ServerContext, opts: ExtractionQueueOptions = {}) {
     this.ctx = ctx;
+    this.restoreOpts = {
+      textRestoreBackoffMs: opts.textRestoreBackoffMs ?? 5_000,
+      textRestoreMaxTries: opts.textRestoreMaxTries ?? 4,
+      textRestoreDeps: opts.textRestoreDeps ?? {},
+    };
   }
 
   enqueue(attachment_id: string): void {
@@ -58,48 +82,103 @@ export class ExtractionQueue {
   private readonly busyRetries = new Map<string, number>();
 
   /**
-   * Story 35.8 — a text-only job: read an attachment's PDF again and index its
-   * text (no record change, no commit). Runs on the branch it was queued on,
-   * in the same sequential chain as extractions. A job that cannot get its
-   * branch counts as skipped (the next start tries again). `report` gets the
-   * outcome; nothing here logs ids.
+   * Story 35.8 — text-only jobs: read an attachment's PDF again and index its
+   * text (no record change, no commit). A lane of its own, behind user work:
+   * one job at a time, started only when no extraction is waiting or running,
+   * so a mass restore never holds a new upload's text back and never sends
+   * more than one request at a time to the blob store. A job already queued
+   * for the same branch and attachment is not queued twice. When the store
+   * does not answer, the job is tried again after a pause that doubles; after
+   * the last try (or with no store configured) the rest of the run waits for
+   * the next start. `report` gets the outcome; nothing here logs ids.
    */
-  enqueueTextRestore(item: MissingAttachmentText, report: (outcome: TextRestoreOutcome) => void = () => undefined): void {
+  private readonly restoreBacklog: TextRestoreJob[] = [];
+  private readonly restoreKeys = new Set<string>();
+  private restoreActive = false;
+  private restoreWaiting = false;
+  private restoreTimer: NodeJS.Timeout | undefined;
+  private readonly restoreOpts: Required<Omit<ExtractionQueueOptions, 'textRestoreDeps'>> & { textRestoreDeps: TextRestoreDeps };
+
+  /** Queue a text-only job; false when the same job is already queued (it is not queued twice). */
+  enqueueTextRestore(item: MissingAttachmentText, report: TextRestoreReport = () => undefined): boolean {
     const branch = actingBranchName();
-    runOutsideWriteLock(() => outsideRequest(() => this.textRestoreStep(item, report, branch)));
+    const key = `${branch}\u0000${item.attachment_id}`;
+    if (this.restoreKeys.has(key)) return false;
+    this.restoreKeys.add(key);
+    this.restoreBacklog.push({ item, report, branch, key, tries: 0 });
+    runOutsideWriteLock(() => outsideRequest(() => this.pumpTextRestore()));
+    return true;
   }
 
-  private textRestoreStep(item: MissingAttachmentText, report: (outcome: TextRestoreOutcome) => void, branch: string): void {
-    this.pendingCount += 1;
+  /** Text-only jobs waiting (not counted in `status().pending`, which is user extractions). */
+  textRestoreBacklog(): number {
+    return this.restoreBacklog.length + (this.restoreActive ? 1 : 0);
+  }
+
+  private finishTextRestore(job: TextRestoreJob, outcome: TextRestoreOutcome, res?: TextRestoreJobResult): void {
+    this.restoreKeys.delete(job.key);
+    try {
+      job.report(outcome, res?.cache_failed ? { cache_failed: true } : undefined);
+    } catch {
+      // a reporter never stops the queue
+    }
+  }
+
+  private pumpTextRestore(): void {
+    if (this.restoreActive || this.restoreTimer || this.restoreWaiting || this.restoreBacklog.length === 0) return;
+    if (this.pendingCount > 0 || this.inFlight) {
+      // User work first: look again once the chain has settled.
+      this.restoreWaiting = true;
+      void this.chain.then(() =>
+        setImmediate(() => {
+          this.restoreWaiting = false;
+          this.pumpTextRestore();
+        }),
+      );
+      return;
+    }
+    const job = this.restoreBacklog.shift()!;
+    this.restoreActive = true;
     this.chain = this.chain.then(async () => {
-      this.pendingCount -= 1;
-      this.inFlight = true;
-      let outcome: TextRestoreOutcome = 'failed_transient';
+      let res: TextRestoreJobResult = { outcome: 'failed_transient' };
       try {
         let lease;
         try {
-          lease = await acquireBranch(this.ctx.branches, branch);
+          lease = await acquireBranch(this.ctx.branches, job.branch);
         } catch {
-          outcome = 'skipped';
-          return;
+          res = { outcome: 'skipped' };
         }
-        try {
-          outcome = lease
-            ? await runInBranch(lease.ctx, () => restoreOneAttachmentText(this.ctx, item))
-            : await restoreOneAttachmentText(this.ctx, item);
-        } finally {
-          lease?.release();
+        if (res.outcome !== 'skipped') {
+          try {
+            res = lease
+              ? await runInBranch(lease.ctx, () => restoreOneAttachmentText(this.ctx, job.item, this.restoreOpts.textRestoreDeps))
+              : await restoreOneAttachmentText(this.ctx, job.item, this.restoreOpts.textRestoreDeps);
+          } finally {
+            lease?.release();
+          }
         }
       } catch {
-        outcome = 'failed_transient';
-      } finally {
-        this.inFlight = false;
-        try {
-          report(outcome);
-        } catch {
-          // a reporter never stops the queue
-        }
+        res = { outcome: 'failed_transient' };
       }
+      this.restoreActive = false;
+      if (res.retry && job.tries + 1 < this.restoreOpts.textRestoreMaxTries) {
+        job.tries += 1;
+        this.restoreBacklog.unshift(job);
+        const delay = this.restoreOpts.textRestoreBackoffMs * 2 ** (job.tries - 1);
+        this.restoreTimer = setTimeout(() => {
+          this.restoreTimer = undefined;
+          this.pumpTextRestore();
+        }, delay);
+        this.restoreTimer.unref?.();
+        return;
+      }
+      this.finishTextRestore(job, res.outcome, res);
+      if (res.retry || res.stopRun) {
+        // The store is not there: the rest waits for the next start (no storm of failing reads).
+        for (const rest of this.restoreBacklog.splice(0)) this.finishTextRestore(rest, 'failed_transient');
+        return;
+      }
+      setImmediate(() => this.pumpTextRestore());
     });
   }
 

@@ -1,6 +1,6 @@
 # Story 35.8: PDF text and the index rebuild
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.8; architecture-review-2027-01-01.md I-9 (just outside the Top 10). Surveyed on dev at 7c91903. -->
 
@@ -46,6 +46,34 @@ so that search never silently loses the text of documents already read, and a re
 - [x] T5 `scripts/index/rebuild.ts` output (AC 8)
 - [x] T6 tests: core (cache round trip, seed, rebuild from a deleted index restores, prune, branch cache dir, sources backfill), server (restore from cache, re-read missing with counted local-blob reads, failure recorded and not retried, counts-only log, skip when present), script output (AC 1-8)
 - [x] T7 docs (AC 9); full verification
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 36 raw findings): 17 patches applied, 3 deferred, 3 dismissed.
+
+- [x] [Review][Patch] Outdated rows counted as `kept` whatever their sha, so a record whose text sha changed (git sync, revert, branch) kept old text for good and a rebuild could not fix it [packages/core/src/index-db/attachment-text.ts] — rows whose sha differs from the record are replaced from the cache under the record's sha, else kept searchable and listed as missing (`row_sha256`) for the server to read again; rows read again under another sha (cached under the record's key) count as current. Tests: core "outdated rows", "read again under another sha".
+- [x] [Review][Patch] Seed and restore ran one full FTS scan per attachment (`attachment_id` is UNINDEXED), at every start and twice per rebuild [attachment-text.ts, rebuild.ts] — one scan collects every attachment's sha and row ids; the cache file is checked before any page is read; pages are fetched and outdated or orphan rows deleted by row id; the redundant seed at the top of `rebuildIndex` is gone. Tests: core seed/restore suite, "large archive in chunks".
+- [x] [Review][Patch] The start awaited the whole restore before the server was ready, and the fill was one in-memory batch in one transaction [packages/server/src/context.ts, attachment-text.ts] — the start runs it in the background; fills go 100 attachments per transaction with a yield between chunks (memory bounded by a chunk). Test: core "large archive in chunks" (250, all restored).
+- [x] [Review][Patch] The fill awaited cache reads between its snapshot and its write, so it could overwrite text written meanwhile [attachment-text.ts, packages/server/src/attachments/text-restore.ts] — each fill is checked again inside its transaction (record sha unchanged; rows unchanged, with a rescan when the FTS row marker moved); a job compares the rows with those it was listed with. Test: core "a fill never overwrites text written while the cache was read".
+- [x] [Review][Patch] Every missing PDF was queued at once in the same FIFO as user extractions (uploads waited behind a mass restore; a branch reopen queued duplicates; the summary waited for unrelated jobs) [packages/server/src/attachments/extraction-queue.ts] — a lane of its own: one job at a time, started only when no user extraction waits or runs, duplicates (branch, attachment) refused, not counted in `status().pending`; the summary waits for its own jobs. Tests: server "wait for user extractions", "not queued twice".
+- [x] [Review][Patch] Any read error other than store-unavailable was recorded for good (socket reset, EMFILE, a truncated download) [text-restore.ts] — positive lists: record problems (`invalid_record`, `not_found`, `unsafe_path`, `too_large`) recorded at once; a blob not found or damaged and unknown errors counted as attempts. Test: server "unknown read error".
+- [x] [Review][Patch] Extraction TIMEOUT/UNKNOWN were retried at every start for ever (a fetch and 30 s each time) [text-restore.ts, schema.sql, database.ts] — new derived column `restore_attempts` (additive migration for indexes made before the review); recorded in `restore_failed` after 3 starts; a record change or rebuild resets it. Tests: core "passing failures", "gains restore_attempts"; server "extraction timeout".
+- [x] [Review][Patch] No blob retries in the run (AC4) and no back-off [extraction-queue.ts] — when the store does not answer, the job is tried again after a pause that doubles (5 s, 4 tries); after the last try, or with no store configured, the rest of the run is left for the next start (no storm of failing reads). Tests: server "unreachable store" (4 tries), "store stays down" (the second job is not fetched).
+- [x] [Review][Patch] A read that never answered stalled the queue for good [text-restore.ts] — 120 s timeout, treated as the store not answering. Test: server "never answers".
+- [x] [Review][Patch] The cache was never pruned: a deleted document's text stayed on disk and the folder only grew; crash leftovers (`.tmp`) too [attachment-text.ts `pruneAttachmentTextCache`, text-restore.ts] — at main's start, entries no index refers to (main's and every branch index's `attachment_text_sources`, read-only) are removed, with a one-hour grace; nothing is removed if any index cannot be read or has not listed its attachments; only names of the cache's own shape, no links followed; counted as `cache_removed`. Test: core "the start removes cache entries".
+- [x] [Review][Patch] Cache files with family text were world-readable (umask) [attachment-text.ts] — folders 0700, files 0600. Test: core "0700 and files 0600".
+- [x] [Review][Patch] A main state folder inside a folder named `worktrees` was taken for a branch index, putting the cache outside the state folder [attachment-text.ts] — only the exact `<state>/worktrees/<12 hex>/index.db` shape counts. Test: core cache-folder test (look-alike path).
+- [x] [Review][Patch] Cache write failures were swallowed (seed, re-read; only withTransaction counted them) [attachment-text.ts, rebuild.ts, text-restore.ts, scripts/index/rebuild.ts] — `cache_failed` in the restore and rebuild results, the summary log, the CLI JSON (with a line when > 0), and a perf event for seeding. Tests: server "cache that cannot be written"; CLI test.
+- [x] [Review][Patch] Warn lines logged `err.message` (fs and SQLite messages carry paths) [context.ts, server-setup.ts] — `err_code` only (code or class). Test: server "logged by code or class only".
+- [x] [Review][Patch] The mime test was an exact string compare (`Application/PDF; charset=binary`, `application/x-pdf` recorded as `not_pdf` for good) [text-restore.ts] — normalised. Test: server "PDF mime with parameters".
+- [x] [Review][Patch] The cache key rule (record's `extracted_text_sha256`, deviation d) contradicted AC1 and the module comment, and seeding then wrote a second file under the body's sha [attachment-text.ts] — documented in the module header ("do not fix the key back"); seeding writes only rows that match their record, under the record's sha. Test: core "read again under another sha" (no second file).
+- [x] [Review][Patch] AC7 untested through a real delete [attachment-text.test.ts] — test through `withTransaction` `tx.deleteEntity` and `searchAttachments`.
+- [x] [Review][Defer] Text of an attachment whose record arrives by a live sync pull is neither restored from the cache nor read until the next start or branch open (deviation (c); `git/sync.ts` catch-up) — deferred, follow-up.
+- [x] [Review][Defer] `pnpm index:rebuild` run as another OS user than the server creates cache folders the server cannot write (now 0700) — deferred, pre-existing state-folder ownership issue (index.db alike); now visible as `cache_failed`.
+- [x] [Review][Defer] Rows of an indexed attachment whose record no longer carries `extracted_text_sha256` are kept — deferred: dropping them would lose searchable text that exists today.
+- [x] [Review][Dismiss] Cache content not verified against its key (poisoning): the state folder is the same trust boundary as index.db, and the text sha covers blank pages the cache does not keep, so pages cannot be re-hashed; key semantics documented instead.
+- [x] [Review][Dismiss] A rebuild clears `restore_failed`, so known-bad PDFs are fetched again: AC5 as specified; now one at a time behind user work, with attempts for passing failures.
+- [x] [Review][Dismiss] Another attachment or branch with the same record text sha restoring "wrong" text: the same record text sha means the same text; the re-read body under that key comes from the same document.
 
 ## Dev Notes
 
@@ -99,6 +127,13 @@ Claude Opus 5.5 (bmad-dev-story, 2027-01-01)
   (d) Re-read text whose sha differs from the record's (e.g. another unpdf version) is indexed with its true sha but cached under the record's sha (the key the next restore looks up), so it is not read again at every rebuild.
   (e) Only `application/pdf` records are read again.
   (f) No route/tool/capability/dependency/schema-field change: `permissions.ts`, `local-mode-routes.txt`, the MCP pin and the 35.3 policy tables unchanged.
+- **Code review 2027-01-01** (17 patches; see Review Findings). Choices made by the binding priorities, no owner question:
+  (g) Outdated rows (a different text sha than the record) with no cache entry stay searchable and are listed for the server to read again, rather than dropped.
+  (h) AC5 "a blob that is not there or damaged" is recorded after 3 starts instead of at once (a pending upload or a truncated download must not lose text for good); record problems, image-only, corrupt and too-many-pages PDFs are still recorded at once.
+  (i) The start no longer waits for the restore (background; chunked, yielding); text-only jobs run in their own lane behind user extractions, one at a time, not counted in `status().pending`.
+  (j) Cache GC runs only at main's start and only when every index (main and each branch) has listed its attachments; deleted text leaves the cache at the next start, not at the delete.
+  (k) New derived column `attachment_text_sources.restore_attempts` (additive migration), CLI `pdf_text.cache_failed`, log fields `cache_failed`, `cache_removed`, `err_code` (instead of `err`).
+  Review verification: `pnpm -s build` 0; `pnpm -s typecheck` 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 483 files passed / 2 skipped, 4526 tests passed / 34 skipped; Playwright (own server :3997) 189 passed, 3 skipped.
 - **Verification**: `pnpm -s build` 0; `pnpm -s typecheck` 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 483 files passed / 2 skipped, 4509 tests passed / 34 skipped; Playwright (own server :3997) 189 passed, 3 skipped.
 
 ### File List
@@ -123,8 +158,10 @@ Claude Opus 5.5 (bmad-dev-story, 2027-01-01)
 - docs/design/blob-storage-spec.md
 - _bmad-output/implementation-artifacts/35-8-pdf-text-index-rebuild.md (new)
 - _bmad-output/implementation-artifacts/sprint-status.yaml (gitignored)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 
 ## Change Log
 
 - 2027-01-01: story created (ready-for-dev).
 - 2027-01-01: implemented (text cache, attachment_text_sources, rebuild restore, server re-read of missing PDFs, CLI counts, docs); status review.
+- 2027-01-01: Code review: 17 patches applied, 3 deferred, 3 dismissed. Status → done.

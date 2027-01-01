@@ -66,7 +66,8 @@ describe('index:rebuild CLI — PDF text (Story 35.8)', () => {
     const all = out.join('');
     const json = JSON.parse(all.slice(all.indexOf('{'), all.lastIndexOf('}') + 1)) as { pdf_text: unknown; entities: number };
     expect(json.entities).toBe(2);
-    expect(json.pdf_text).toEqual({ kept: 0, restored: 1, pruned: 0, missing: 1 });
+    expect(json.pdf_text).toEqual({ kept: 0, restored: 1, pruned: 0, missing: 1, cache_failed: 0 });
+    expect(all).not.toContain('could not be saved to the text cache');
     expect(all).toContain('1 PDFs still need their text read; the server reads them at its next start');
     expect(all).not.toContain('01HX5K3J9P0E2VKQ8M2NWNZC1');
     expect(all).not.toContain('Reppot');

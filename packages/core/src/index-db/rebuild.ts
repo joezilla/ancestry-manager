@@ -7,7 +7,7 @@ import type { IndexDatabase } from './database.js';
 import { deleteEntity, upsertEntity } from './upsert.js';
 import { clearAllCollectionTables, markCollectionBackfillDone } from './collections.js';
 import { markAttachmentNamesBackfillDone } from './attachment-names.js';
-import { markAttachmentTextSourcesBackfillDone, restoreAttachmentText, seedAttachmentTextCache, type MissingAttachmentText } from './attachment-text.js';
+import { markAttachmentTextSourcesBackfillDone, restoreAttachmentText, type MissingAttachmentText } from './attachment-text.js';
 
 /** Story 35.8 — what the rebuild did with the PDF text (counts; the ids are for the server, never logged). */
 export interface RebuildAttachmentTextSummary {
@@ -17,6 +17,8 @@ export interface RebuildAttachmentTextSummary {
   missing: number;
   /** Missing texts the server already failed to read again (retried after this rebuild). */
   failed_before: number;
+  /** Cache files that could not be written (a full or read-only state folder). */
+  cache_failed: number;
   missingIds: MissingAttachmentText[];
 }
 
@@ -24,12 +26,12 @@ export interface RebuildAttachmentTextSummary {
  * Walk the canonical store and rebuild the index from scratch.
  *
  * Strategy:
- *   0. Story 35.8 — save present PDF text rows to the text cache.
  *   1. Clear all entities (and CASCADE clears tags + backlinks + FTS).
  *   2. For each entity type, read every entity file (both folder layouts,
  *      Story 26.6 — `scanEntityFiles`, the same rule `countAtRev` counts by).
  *   3. parseFrontmatter + upsertEntity per file.
- *   4. Story 35.8 — restore `attachment_text` (see attachment-text.ts).
+ *   4. Story 35.8 — restore `attachment_text` (see attachment-text.ts): seed
+ *      the text cache from matching rows, prune, fill from the cache.
  *
  * Used when:
  *   - The index file is lost / corrupted (operator runs rebuild)
@@ -42,9 +44,6 @@ export async function rebuildIndex(
   idx: IndexDatabase,
   dataRepoRoot: string,
 ): Promise<{ indexed: number; errors: Array<{ file: string; error: string }>; warnings: Array<{ file: string; warning: string }>; attachment_text: RebuildAttachmentTextSummary }> {
-  // Story 35.8 — save the PDF text the index holds to the text cache before
-  // anything changes (an index read before 35.8 has it only in its rows).
-  await seedAttachmentTextCache(idx);
   // Wipe everything in one transaction. `attachment_text` is NOT wiped: rows
   // of attachments still on disk are kept; the restore below drops the rest.
   idx.transaction(() => {
@@ -121,6 +120,7 @@ export async function rebuildIndex(
     pruned: text.pruned,
     missing: text.missing.length,
     failed_before: text.failed_before,
+    cache_failed: text.cache_failed,
     missingIds: text.missing,
   };
 

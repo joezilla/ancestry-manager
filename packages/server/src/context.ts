@@ -220,8 +220,12 @@ export function enableBranches(ctx: ServerContext, opts: { maxOpen?: number; idl
         .catch((err: unknown) => ctx.logger.warn({ err }, 'extraction_resume: branch scan failed'));
       // Story 35.8 — the branch index's PDF text (seeded from main's; restored if missing).
       void import('./attachments/text-restore.js')
-        .then(({ restoreAttachmentTextOnOpen }) => runInBranch(bc, () => restoreAttachmentTextOnOpen(ctx, queue, { where: 'branch' })))
-        .catch((err: unknown) => ctx.logger.warn({ err: (err as Error).message }, 'attachment_text_restore: branch restore failed'));
+        .then(({ restoreAttachmentTextOnOpen, errorCode }) =>
+          runInBranch(bc, () => restoreAttachmentTextOnOpen(ctx, queue, { where: 'branch' })).catch((err: unknown) =>
+            ctx.logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: branch restore failed'),
+          ),
+        )
+        .catch(() => undefined);
     },
     log: (msg, fields) => ctx.logger.info(fields, msg),
   });
@@ -459,12 +463,14 @@ export async function buildServerContext(
     logger.warn({ err }, 'extraction_resume: top-level error — continuing startup');
   }
   // Story 35.8 — PDF text of an index built anew: from the text cache, and the
-  // PDFs still missing read again in the background (counts-only log).
-  try {
-    const { restoreAttachmentTextOnOpen } = await import('./attachments/text-restore.js');
-    await restoreAttachmentTextOnOpen(ctx, ctx.extractionQueue, { where: 'start' });
-  } catch (err) {
-    logger.warn({ err: (err as Error).message }, 'attachment_text_restore: failed — continuing startup; run pnpm index:rebuild');
+  // PDFs still missing read again, all in the background (the server does not
+  // wait for it; the restore yields between chunks). Counts-only log; an
+  // error is logged by its code only (a message can carry a path, 35.6).
+  {
+    const { restoreAttachmentTextOnOpen, errorCode } = await import('./attachments/text-restore.js');
+    void restoreAttachmentTextOnOpen(ctx, ctx.extractionQueue, { where: 'start' }).catch((err: unknown) => {
+      logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: failed — continuing; run pnpm index:rebuild');
+    });
   }
 
   // Story 14.4 — one-shot ffprobe-availability probe. Result attached to

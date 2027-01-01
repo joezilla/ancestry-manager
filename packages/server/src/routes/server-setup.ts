@@ -376,9 +376,9 @@ async function finishSetup(ctx: ServerContext): Promise<void> {
     }
     // Story 35.8 — the clone's PDF text: from the text cache, the rest read again in the background.
     {
-      const { restoreAttachmentTextOnOpen } = await import('../attachments/text-restore.js');
+      const { restoreAttachmentTextOnOpen, errorCode } = await import('../attachments/text-restore.js');
       await restoreAttachmentTextOnOpen(ctx, ctx.extractionQueue, { where: 'setup' }).catch((err: unknown) => {
-        ctx.logger.warn({ err: (err as Error).message }, 'attachment_text_restore: failed after setup; run pnpm index:rebuild');
+        ctx.logger.warn({ err_code: errorCode(err) }, 'attachment_text_restore: failed after setup; run pnpm index:rebuild');
       });
     }
     progress({ step: 'sync', message: 'Starting the sync with GitHub' });
