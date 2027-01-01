@@ -395,6 +395,44 @@ describe('personal tokens', () => {
     expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
   });
 
+  // Story 35.7 — an edit of a staged payload is committed and attributed like any change: the person for a
+  // session, the token (agent + user, Via-Token) for a token; a request id is only replayed to its principal.
+  it('35.7: update_staged_payload commits the edit as the person or the token, and replays only to its principal', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const staged = await h.app.inject({ method: 'POST', url: '/api/create_source', headers: bearer(writer.plain), payload: { image_local_path: 'attachments/img/letter.jpg' } });
+    expect(staged.json(), staged.body).toMatchObject({ status: 'staged' });
+    const stagedId = (staged.json() as { request_id: string }).request_id;
+    const rel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(stagedId))!;
+    const atHead = async () => parseStagingFile(await git(h.repo, ['show', `HEAD:${rel}`])).frontmatter as unknown as Record<string, unknown>;
+    const HUMAN_UI = { 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+
+    // a session: the person
+    const olive = await h.login('olive');
+    const os = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, ...HUMAN_UI };
+    const rid = newRequestId();
+    const edit = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: { ...os, 'x-request-id': rid }, payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters'] } } });
+    expect(edit.statusCode, edit.body).toBe(200);
+    expect(await git(h.repo, ['status', '--porcelain'])).toBe('');
+    expect(await lastAuthor(h.repo)).toBe('Olive Owner <olive@example.test>');
+    expect((await atHead()).updated_by).toEqual({ kind: 'human', user: 'olive' });
+    expect((await atHead()).proposed_by).toMatchObject({ kind: 'agent', model: 'claude-test' });
+
+    // another principal retrying that request id: refused, nothing replayed
+    const theirs = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: { ...bearer(trusted.plain), 'x-request-id': rid }, payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters'] } } });
+    expect(theirs.statusCode).toBe(409);
+    expect(theirs.json()).toMatchObject({ code: 'request_id_reused' });
+
+    // a token: the agent provenance with its user, Via-Token
+    const byToken = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: bearer(trusted.plain), payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters', 'family'] } } });
+    expect(byToken.statusCode, byToken.body).toBe(200);
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted (${trusted.row.id})`);
+    expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    expect((await atHead()).updated_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    expect(((await atHead()).payload as { tags: string[] }).tags).toEqual(['letters', 'family']);
+  });
+
   // Story 35.4 — a `_request_id` retry answers what happened the first time; a retry whose write mode
   // changed (the token's approve, here two tokens of one account with one request id) is 409.
   it('35.4: a direct retry answers the first ids; a retry that flips between staged and direct is 409', async () => {

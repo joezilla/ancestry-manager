@@ -31,6 +31,13 @@ export {
   type RejectOptions,
   type RejectResult,
 } from './reject.js';
+// Story 35.7 — edit an open proposal's payload as one committed write.
+export {
+  updateStagedPayload,
+  type UpdateStagedPayloadOptions,
+  type UpdateStagedPayloadResult,
+  type UpdateStagedPayloadErrorCode,
+} from './update-payload.js';
 export { rebuild, resyncStagedWriteRows, refreshStagedWritesForRange, type RebuildOptions, type RebuildResult, type RangeRefreshResult } from './rebuild.js';
 export { list, type ListFilter, type ListResult } from './list.js';
 export {
