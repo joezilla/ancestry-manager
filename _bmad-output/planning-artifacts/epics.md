@@ -2846,3 +2846,89 @@ branches.
 ### Story 34.6: Launch
 Domain live, README trimmed to a pitch plus links, repo homepage and topics on GitHub, sitemap submitted
 to search consoles, CHANGELOG linked, announcement post.
+
+## Epic 35: Harden and simplify (planned 2027-01-01, from the architecture review)
+
+Source: `_bmad-output/implementation-artifacts/architecture-review-2027-01-01.md` (Winston, dev @ c9c3327).
+The foundations stay; this epic closes the security and race findings, removes drift between copies of the
+same rule, and pays down the complexity Epic 29 added. Each story cites the review's finding ids (I-n, C-n,
+Top 10 #n); the review's evidence and file:line references are the starting point. Stories 35.1–35.7 are the
+must set. No new features; behaviour changes only where a finding says the current behaviour is wrong.
+
+### Story 35.1: Local-mode Host/Origin guard
+One global check in local mode refuses requests whose Host or Origin is not the app's own (DNS rebinding,
+cross-site multipart uploads), with tests for both attacks and for the normal browser and MCP clients.
+(Top 10 #1, I-1)
+
+### Story 35.2: Token direct-write policy
+Decide and implement what `direct_execute` means for API tokens (a token with `write` but no `approve` must not
+land on main unreviewed or be recorded as a person), and document it in ADR-P4, IA §6 and CLAUDE.md. (#2, I-2)
+
+### Story 35.3: One branch-write policy
+A single policy function (ai/ ownership by `opened_by_id`, workspace users, read-only refs) used by the HTTP
+write wrapper, the direct routes and the MCP dispatcher; `mcpToolGate` deny-by-default. (#3, I-3, I-17, C-1)
+
+### Story 35.4: Git ref and ledger races
+Sync records the pushed sha, `update_branch_from_main` records its ledger row after the commit, discard blocks
+writes before reading the tip; each with a regression test. (#4, I-4, I-5, I-6)
+
+### Story 35.5: Artifact `AR-` prefix
+New artifacts get `AR-` ids; a check finds and reports (or migrates) `A-` files created since 13.2. (#5, I-10)
+
+### Story 35.6: Log and error redaction
+No query strings in request logs, generic 500 bodies, a git error redactor, validated branch names in bodies.
+(#6, I-7, I-16)
+
+### Story 35.7: `update_staged_payload` through `withTransaction`
+The staging file edit is committed like every other write, so main is never left dirty. (#7, I-8)
+
+### Story 35.8: PDF text index rebuild
+`attachment_text` is rebuilt and backfilled from attachments by the index rebuild. (I-9)
+
+### Story 35.9: Web fixes on the Epic 29 screens
+History cache drop after Update from main, review-queue shortcuts while a dialog is open, focus ring token,
+`apiGetText` auth handling. (#8, I-19, I-20)
+
+### Story 35.10: One direct-write path, dead code out
+create-person and attach-portrait move onto `registerWriteRoute({ allowDirect })`; dead code in core, server and
+web is deleted. (#10)
+
+### Story 35.11: Core git utilities
+One module for the git helpers repeated across `packages/core/src/git/`; `merge.ts` split; "Review 29.x" comment
+archaeology removed repo-wide. (C-3, C-4)
+
+### Story 35.12: MCP tool table
+`mcp-tools/register.ts` becomes a tool table plus a shared problem mapper. (C-2)
+
+### Story 35.13: Shared web building blocks
+Shared reason/confirm/merge dialogs, `relativeTime`, panel toggle; cross-feature components move to `ui/`;
+review-queue URL state through `useUrlState`. (C-5)
+
+### Story 35.14: Smaller web bundle
+Code-split routes, lazy PDF viewer, no source maps in the production image. (C-6)
+
+### Story 35.15: Test reliability
+`vi.waitFor` for the blob-maintenance flake and similar races, fake timers for debounces, unique e2e names per
+retry, an isolated `serve.mjs` environment, a 360 px Playwright project, the unvisited routes, no fixed waits.
+(#9, Tests 1 and 5)
+
+### Story 35.16: Test speed and shape
+Template-repo fixtures, plumbing commits, injectable bulk chunk size; a shared web render helper, typed fetch
+handlers and a few client/server contract tests; tests for `upstream.ts`, `remote-tips.ts`, `gitEnv`.
+(Tests 2–4)
+
+### Story 35.17: Sync and index performance
+`index-head` advances on the app's own commits; branch-list git calls are batched; the blob audit is bounded.
+(I-13, I-14)
+
+### Story 35.18: Documentation refresh
+CLAUDE.md MCP staging wording, the branch-context "as built", architecture.md source tree + write pipeline +
+ADR-P3, project-context stack and paths, spec path fixes, PLAN.md marked historical. (Architecture drift)
+
+### Story 35.19: Dependency hygiene
+Drop `fluent-ffmpeg`, glob/minimatch overrides, Dependabot (npm, Docker, Actions), SHA-pinned third-party actions,
+optional base-image digest pin. (CVEs and dependencies)
+
+### Story 35.20: Fixture surname (owner)
+Waits for the owner: if the fixture surname is a real family name, replace it with an invented one, decide on a
+history rewrite, and add a lint check. (I-21)
