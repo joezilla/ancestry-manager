@@ -331,13 +331,81 @@ describe('personal tokens', () => {
     expect(h.store.getToken(t.row.id)!.revoked_at).not.toBeNull();
   });
 
-  it('a token-authored direct write carries Via-Token; local-mode commits never do', async () => {
+  // Story 35.2 (owner's decision 2027-01-01) — a token's `approve` is the switch for direct writes.
+  // This case replaces the 27.4 pin that let a write-only token change main directly as the person.
+  it('35.2: a write-only token’s direct write is staged for review, attributed to the token', async () => {
     h = await harness();
     const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'direct agent', scopes: ['read', 'write'], expiresDays: 30 });
     const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: bearer(t.plain), payload: { display_name: 'Direct Tok', direct_execute: true } });
     expect(r.statusCode, r.body).toBe(200);
+    const body = r.json() as { status: string; request_id: string; detail?: string; person_id?: string };
+    expect(body).toMatchObject({ status: 'staged', detail: expect.stringMatching(/staged for review/) });
+    expect(body.person_id).toBeUndefined();
     expect(await lastMessage(h.repo)).toContain(`Via-Token: direct agent (${t.row.id})`);
     expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    expect((await git(h.repo, ['ls-files', 'people'])).trim()).toBe(''); // main unchanged
+    const rel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes(body.request_id))!;
+    const fm = parseStagingFile(await readFile(path.join(h.repo, rel), 'utf8')).frontmatter as unknown as { proposed_by: Record<string, unknown> };
+    expect(fm.proposed_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
+    // an `allowDirect` route (registerWriteRoute) and the portrait route follow the same rule
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Picnic 1921', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'staged', detail: expect.stringMatching(/can't approve/) });
+    expect((await git(h.repo, ['ls-files', 'albums'])).trim()).toBe('');
+    const pt = await h.app.inject({ method: 'POST', url: '/api/attach_portrait_to_person', headers: bearer(t.plain), payload: { person_id: 'P-01JAAAAAAAAAAAAAAAAAAAAAAA', attachment_id: 'portrait.jpg', direct_execute: true } });
+    expect(pt.json(), pt.body).toMatchObject({ status: 'staged' });
+    // the same token without direct_execute answers the same way (one rule for HTTP and MCP)
+    const plain = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Harvest 1922' } });
+    expect(plain.json()).toMatchObject({ status: 'staged' });
+    // …and the web app's human-ui shim from a token is still the agent, never the person
+    const shim = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: { authorization: `Bearer ${t.plain}`, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' }, payload: { display_name: 'Shim Tok', direct_execute: true } });
+    expect(shim.json()).toMatchObject({ status: 'staged' });
+    const shimRel = (await git(h.repo, ['ls-files', 'staging'])).split('\n').find((l) => l.includes((shim.json() as { request_id: string }).request_id))!;
+    expect((parseStagingFile(await readFile(path.join(h.repo, shimRel), 'utf8')).frontmatter as unknown as { proposed_by: { kind: string } }).proposed_by.kind).toBe('agent');
+  });
+
+  it('35.2: a token with approve writes main directly, recorded as the token (agent + user, Via-Token), never as a person', async () => {
+    h = await harness();
+    const t = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted agent', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const agentProv = { kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' };
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: bearer(t.plain), payload: { display_name: 'Direct Tok', direct_execute: true } });
+    expect(r.statusCode, r.body).toBe(200);
+    const { person_id, status } = r.json() as { person_id: string; status: string };
+    expect(status).toBe('created');
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
+    expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
+    const person = await readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8');
+    expect(person).not.toMatch(/kind: human/);
+    expect(person).toMatch(/model: claude-test/);
+    // an `allowDirect` route
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: bearer(t.plain), payload: { title: 'Picnic 1921', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'applied', album_id: expect.stringMatching(/^AL-/) });
+    const album = await readFile(path.join(h.repo, 'albums', `${(al.json() as { album_id: string }).album_id}.md`), 'utf8');
+    expect(album).not.toMatch(/kind: human/);
+    // the portrait route: its apply stamps updated_by, which must be the token's too
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(path.join(h.repo, 'attachments', 'img'), { recursive: true });
+    await writeFile(path.join(h.repo, 'attachments', 'img', 'portrait.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const pt = await h.app.inject({ method: 'POST', url: '/api/attach_portrait_to_person', headers: bearer(t.plain), payload: { person_id, attachment_id: 'portrait.jpg', direct_execute: true } });
+    expect(pt.json(), pt.body).toMatchObject({ status: 'attached' });
+    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
+    expect(fm.created_by).toEqual(agentProv);
+    expect(fm.updated_by).toEqual(agentProv);
+    expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
+  });
+
+  it('35.2: a person’s session still applies at once, recorded as the person', async () => {
+    h = await harness();
+    const olive = await h.login('olive');
+    const s = { cookie: `${SESSION_COOKIE}=${olive.cookie}`, origin: ORIGIN, 'x-csrf-token': olive.csrf, 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'web' };
+    const r = await h.app.inject({ method: 'POST', url: '/api/create_person', headers: s, payload: { display_name: 'Session Person', direct_execute: true } });
+    expect(r.json(), r.body).toMatchObject({ status: 'created' });
+    const { parseFrontmatter } = await import('@ancestry-manager/core');
+    const fm = parseFrontmatter(await readFile(path.join(h.repo, 'people', `${(r.json() as { person_id: string }).person_id}.md`), 'utf8')).frontmatter as Record<string, unknown>;
+    expect(fm.created_by).toEqual({ kind: 'human', user: 'olive' });
+    expect(await lastMessage(h.repo)).not.toContain('Via-Token');
+    const al = await h.app.inject({ method: 'POST', url: '/api/create_album', headers: s, payload: { title: 'Session Album', direct_execute: true } });
+    expect(al.json(), al.body).toMatchObject({ status: 'applied' });
   });
 
   it('in auth mode the Settings screen no longer makes or removes the shared token', async () => {

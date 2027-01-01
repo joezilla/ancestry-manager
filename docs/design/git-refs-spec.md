@@ -72,6 +72,7 @@ Rules:
 | Caller | Context | Operation | Result |
 |---|---|---|---|
 | web (`direct_execute: true`) | main or a branch the user may write | any `allowDirect` write | applied at once |
+| personal token (`direct_execute: true`, Story 35.2) | main | any `allowDirect` write | applied at once only with `approve`; with `write` alone **staged**; recorded as the token (IA spec §6.7) |
 | MCP | main | any write tool | **staged**, as today |
 | MCP | a branch the principal may write | any write tool | **applied at once**; the response says `status: "applied"` and names the branch |
 | any | snapshot | any write | `409 read_only_ref` |

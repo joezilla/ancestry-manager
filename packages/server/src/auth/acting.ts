@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { principalUsername, type Principal } from '@ancestry-manager/core';
+import { principalUsername, type AgentProvenance, type Principal } from '@ancestry-manager/core';
 
 /**
  * Story 27.3 — who is acting, for writes: the git author and the `user` in
@@ -18,6 +18,20 @@ import { principalUsername, type Principal } from '@ancestry-manager/core';
  */
 
 const store = new AsyncLocalStorage<Principal>();
+
+/**
+ * Story 35.2 — the provenance of the write in progress when it is not the
+ * person's: a personal token's direct write on main, or an agent's (or
+ * token's) write applied at once on a branch. Operations stamp
+ * `updated_by: actingHumanProvenance()` inside `apply`; within
+ * `runWithWriteProvenance` that answers this agent provenance instead, so a
+ * token write is never recorded as a person. Approvals by a person never set it.
+ */
+const writeProvenance = new AsyncLocalStorage<AgentProvenance>();
+
+export function runWithWriteProvenance<T>(provenance: AgentProvenance, fn: () => T): T {
+  return writeProvenance.run(provenance, fn);
+}
 
 export function runAs<T>(principal: Principal, fn: () => T): T {
   return store.run(principal, fn);
@@ -68,8 +82,12 @@ export function actingIdentity(ctx: { identity?: GitIdentity }): GitIdentity | u
 /**
  * Story 27.3 review (owner's decision) — the provenance of a direct human
  * change: `{ kind: 'human', user }` in auth mode, `{ kind: 'human' }` in local mode.
+ * Story 35.2: inside `runWithWriteProvenance` (a token's direct write, an
+ * agent's branch write) it answers that agent provenance instead.
  */
-export function actingHumanProvenance(): { kind: 'human'; user?: string } {
+export function actingHumanProvenance(): { kind: 'human'; user?: string } | AgentProvenance {
+  const override = writeProvenance.getStore();
+  if (override) return override;
   const u = actingUsername();
   return u ? { kind: 'human', user: u } : { kind: 'human' };
 }

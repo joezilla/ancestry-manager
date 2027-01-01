@@ -1181,6 +1181,12 @@ All four answers are the recommendations, so the ADR text above stands unchanged
    - Limit: 20 active tokens per user. Revocation takes effect immediately.
    - **Sent as** `Authorization: Bearer amt_…` on `/mcp` and `/api/*`. A bearer request does not use cookies and needs no CSRF token.
    - **Provenance:** a token write records `created_by` as today (`kind: 'agent'` with the AI headers, or `kind: 'human'`) **plus `user: <username>`**. The git author is the token's user; the agent stays visible in the commit trailer and provenance (SCP 27.3).
+   - **Direct writes by tokens (Story 35.2, owner's decision 2027-01-01).** No new setting: a token's `approve` capability (scope ∩ the user's current role) is the switch for `direct_execute`.
+     - A token with `write` + `approve` may write straight to main with `direct_execute: true`, as before.
+     - A token with `write` but no `approve` has its direct writes **staged for review**, exactly like its MCP writes; the call answers `{ request_id, status: 'staged', detail }` instead of applying. One rule for HTTP and MCP (MCP has no `direct_execute` and stages on main).
+     - **Every token write is attributed to the token, never recorded as a person:** `kind: 'agent'` with the request's AI envelope plus `user`, the token's user as git author, and the `Via-Token:` trailer. This also holds for the `updated_by` an operation stamps while applying, and for writes applied on a branch (Epic 29 routing is otherwise unchanged). Before 35.2 a token's direct write was recorded as `kind: 'human'` (review finding I-2).
+     - A person's session keeps applying the web app's edits at once as `{ kind: 'human', user }`; local mode is unchanged.
+     - The tokens screen says "Tokens that can approve may also change main directly" and marks each active write-only token ("Writes go to review"). Contract: IA spec §6.7.
    - **Migration from 11.4:**
      - In local mode, `MCP_HTTP_TOKEN` and the Settings-screen token keep working unchanged.
      - When auth mode is first turned on, a Settings-screen token is imported as an owner token named "imported shared token" with all scopes.
@@ -1621,6 +1627,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
    | Caller | Target | Write |
    |---|---|---|
    | web user (`direct_execute`) | any branch they may write | applies at once (as today) |
+   | personal token (`direct_execute`, Story 35.2) | `main` | applies at once only with `approve`; with `write` alone it is **staged** like an MCP write; recorded as the token (agent + user, `Via-Token`) |
    | MCP agent | `main` (the default) | **staged**, as today; agents may approve (decision 12) |
    | MCP agent | a branch it may write | **applies at once**, with full provenance; nothing is staged |
    | anyone | a snapshot | refused, `read_only_ref` |

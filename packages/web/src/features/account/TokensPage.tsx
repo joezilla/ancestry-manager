@@ -27,6 +27,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,6 +49,15 @@ export function grantableScopes(role: Role | undefined): Scope[] {
 const msg = (err: unknown) =>
   err instanceof ApiError && err.problem.detail?.trim() ? err.problem.detail : 'Something went wrong. Try again.';
 const forbidden = (err: unknown) => err instanceof ApiError && err.problem.type === AUTH_ERROR_TYPES.forbidden;
+
+/**
+ * Story 35.2 — a token's `approve` is the switch for direct writes: an active
+ * token that can write but not approve has its direct writes staged for review.
+ * Marked once per token in the list.
+ */
+export function writesGoToReview(t: TokenRecord): boolean {
+  return state(t).label === 'active' && t.effective_scopes.includes('write') && !t.effective_scopes.includes('approve');
+}
 
 function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 'warning' } {
   if (t.revoked_at) return { label: 'revoked', color: 'default' };
@@ -75,6 +85,9 @@ export function TokensPage() {
       </Typography>
       <Typography variant="body2" color="text.secondary">
         A token lets an AI agent or a script use MCP or the API as you, within your role and the scopes you choose. Send it as <code>Authorization: Bearer amt_…</code>.
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Tokens that can approve may also change main directly. A token that can only write proposes its changes for review.
       </Typography>
       {error ? <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert> : null}
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
@@ -111,6 +124,11 @@ export function TokensPage() {
                 <TableCell>
                   {t.effective_scopes.join(', ') || 'none'}
                   {narrowed ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>granted: {t.scopes.join(', ')}</Typography> : null}
+                  {writesGoToReview(t) ? (
+                    <Tooltip title="This token can’t approve, so its changes wait in the review queue, also when a script asks to write directly.">
+                      <Chip size="small" variant="outlined" color="warning" label="Writes go to review" sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }} />
+                    </Tooltip>
+                  ) : null}
                 </TableCell>
                 <TableCell>{new Date(t.created_at).toLocaleDateString()}</TableCell>
                 <TableCell>{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</TableCell>

@@ -17,7 +17,8 @@ import {
   attachPortraitToPersonOperation,
   type AttachPortraitToPersonPayload,
 } from '../operations/attach-portrait-to-person.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
+import { TOKEN_DIRECT_STAGED_DETAIL, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
 
 /**
  * Story 12.7 portrait-fix — POST /api/attach_portrait_to_person with
@@ -68,7 +69,9 @@ export function registerAttachPortraitToPersonRoute(
       }
 
       const body = (request.body as Record<string, unknown> | undefined) ?? {};
-      const directExecute = body.direct_execute === true;
+      // Story 35.2 — a write-only token's direct write is staged for review, like its MCP write.
+      const tokenStaged = body.direct_execute === true && !mayWriteMainDirectly(request.principal);
+      const directExecute = body.direct_execute === true && !tokenStaged;
 
       // Strip route-only and infrastructure fields before parseArgs.
       const {
@@ -88,13 +91,15 @@ export function registerAttachPortraitToPersonRoute(
           sendProblem(reply, parsed);
           return;
         }
+        // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+        const provenance = directWriteProvenance(request.principal, envelope);
         const payload: AttachPortraitToPersonPayload = {
           person_id: parsed.person_id,
           portrait_attachment_id: parsed.attachment_id,
-          proposed_by: actingHumanProvenance(),
+          proposed_by: provenance,
           proposed_at: ctx.now(),
         };
-        const result = await withTransaction(
+        const write = () => withTransaction(
           {
             dataRepoRoot: ctx.dataRepoRoot,
             index: ctx.index,
@@ -102,7 +107,7 @@ export function registerAttachPortraitToPersonRoute(
             ...actingIdentityOpt(ctx),
             meta: {
               requestId: request.requestId,
-              provenance: actingHumanProvenance(),
+              provenance,
               operation: 'attach_portrait_to_person',
               summary: parsed.attachment_id,
             },
@@ -112,6 +117,7 @@ export function registerAttachPortraitToPersonRoute(
             await attachPortraitToPersonOperation.apply(tx, payload, ctx);
           },
         );
+        const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
         if (!result.ok) {
           sendProblem(
             reply,
@@ -166,6 +172,7 @@ export function registerAttachPortraitToPersonRoute(
           'idempotent_replay',
         );
       }
+      if (tokenStaged && result.status === 'staged') return { ...result, detail: TOKEN_DIRECT_STAGED_DETAIL };
       return result;
     },
   );

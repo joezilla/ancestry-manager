@@ -142,7 +142,7 @@ async function checkRefs(
 }
 
 function by(p: Prov): Rec {
-  return p.kind === 'human' ? actingHumanProvenance() : (p as unknown as Rec);
+  return p.kind === 'human' ? { ...actingHumanProvenance() } : (p as unknown as Rec);
 }
 function stamp(fm: Rec, p: Prov, now: string): Rec {
   return { ...fm, updated: now, updated_by: by(p) };

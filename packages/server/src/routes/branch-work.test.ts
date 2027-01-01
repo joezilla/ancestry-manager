@@ -126,6 +126,27 @@ describe('AI works on a branch (Story 29.5)', () => {
     expect((await http('POST', '/api/create_source', { title: 'Main', source_type: 'letter' }, AGENT_HEADERS)).body).toMatchObject({ status: 'staged' });
   });
 
+  it('35.2: an agent’s or token’s write applied on a branch is recorded as the agent in updated_by, the web’s as the person', async () => {
+    const name = String((await h.call('open_branch', { title: 'Attribution', _provenance: PROV })).body.name);
+    const w = await h.call('create_person', { display_name: 'Vogt, Ida', _provenance: PROV, branch: name });
+    const pid = String(w.body.person_id);
+    const fileOn = async () => git(h.ctx.dataRepoRoot, ['show', `refs/heads/${name}:people/${pid}.md`]);
+    // the operation's apply stamps updated_by itself: an MCP agent stays the agent
+    const u = await h.call('update_person_metadata', { entity_id: pid, frontmatter: { tags: ['agent-edit'] }, _provenance: PROV, branch: name });
+    expect(u.body, JSON.stringify(u.body)).toMatchObject({ status: 'applied' });
+    expect(await fileOn()).toMatch(/updated_by:\n\s+kind: agent\n\s+model: claude-test/);
+    // a token over HTTP, too (approve: this ai/ branch is another principal's)
+    const t = await runAs(token(['read', 'write', 'approve']), () => http('POST', '/api/update_person_metadata', { entity_id: pid, frontmatter: { tags: ['token-edit'] } }, { ...AGENT_HEADERS, ...on(name) }));
+    expect(t.body, JSON.stringify(t.body)).toMatchObject({ status: 'applied' });
+    const tf = await fileOn();
+    expect(tf).toMatch(/updated_by:\n\s+kind: agent/);
+    expect(tf).not.toMatch(/updated_by:\n\s+kind: human/);
+    // the web app's human-ui shim (a session) is the person
+    const web = await http('POST', '/api/update_person_metadata', { entity_id: pid, frontmatter: { tags: ['web-edit'] } }, { ...UI, ...on(name) });
+    expect(web.body).toMatchObject({ status: 'applied' });
+    expect(await fileOn()).toMatch(/updated_by:\n\s+kind: human/);
+  });
+
   it('start_batch { branch } groups applied writes on the branch and keeps it open until end_batch', async () => {
     const name = String((await h.call('open_branch', { title: 'Batch', _provenance: PROV })).body.name);
     const started = await h.call('start_batch', { description: 'import', _provenance: PROV, branch: name });

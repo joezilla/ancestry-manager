@@ -15,7 +15,8 @@ import {
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
+import { TOKEN_DIRECT_STAGED_DETAIL, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
 import { actingBranchOf } from '../branch/acting-branch.js';
 import { branchWriteRefusal } from './branches.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
@@ -28,6 +29,10 @@ export interface WriteRouteOptions {
    * MCP callers always stage. Returns `{status: 'applied', ...ids}` where ids
    * are the payload's `*_id` fields (e.g. a created photo_id) and the face
    * ids minted for `people_add`.
+   *
+   * Story 35.2 — a personal token may write directly only with `approve`
+   * (recorded as the token, agent provenance + user); a write-only token's
+   * `direct_execute` call is staged like its MCP write (`mayWriteMainDirectly`).
    */
   allowDirect?: boolean;
 }
@@ -93,13 +98,17 @@ export function registerWriteRoute(
       }
     }
 
-    if (options.allowDirect && body?.direct_execute === true) {
+    const wantsDirect = options.allowDirect === true && body?.direct_execute === true;
+    const principal = request.principal ?? LOCAL_PRINCIPAL;
+    // Story 35.2 — a write-only token's direct write is staged for review (below).
+    const tokenStaged = wantsDirect && !mayWriteMainDirectly(principal);
+    if (wantsDirect && !tokenStaged) {
       const parsed = op.parseArgs(args, request.requestId);
       if (isProblemDetails(parsed)) {
         sendProblem(reply, parsed);
         return;
       }
-      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId, principal: request.principal ?? LOCAL_PRINCIPAL };
+      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId, principal };
       if (op.validateAsync) {
         const bad = await op.validateAsync(parsed, ectx);
         if (bad) {
@@ -111,8 +120,10 @@ export function registerWriteRoute(
         const found = await op.existing(parsed, ectx, { direct: true });
         if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
       }
-      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: actingHumanProvenance() };
-      const result = await withTransaction(
+      // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+      const provenance = directWriteProvenance(principal, envelope);
+      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: provenance };
+      const write = () => withTransaction(
         {
           dataRepoRoot: ctx.dataRepoRoot,
           index: ctx.index,
@@ -120,7 +131,7 @@ export function registerWriteRoute(
           ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
-            provenance: actingHumanProvenance(),
+            provenance,
             operation: opName,
             summary: op.targetEntity(parsed) ?? opName,
           },
@@ -130,6 +141,7 @@ export function registerWriteRoute(
           await op.apply(tx, payload, ctx);
         },
       );
+      const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
       if (!result.ok) {
         const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
         sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
@@ -174,6 +186,7 @@ export function registerWriteRoute(
         'idempotent_replay',
       );
     }
+    if (tokenStaged && result.status === 'staged') return { ...result, detail: TOKEN_DIRECT_STAGED_DETAIL };
     return result;
   });
 }

@@ -442,6 +442,14 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
   - **Git idents:** display names and emails are cleaned the way git requires, with the username and `<username>@users.noreply.invalid` as fallbacks.
   - **`Via-Token` (27.4):** commits made with a personal token add `--trailer "Via-Token: <token name>"` (control characters removed, at most 64 characters), at every commit site that applies an identity (`core/src/git/identity.ts`). Batch entries keep the token name, so a flush groups by author *and* token.
 
+**6.7 Direct writes by tokens (Story 35.2, owner's decision 2027-01-01):**
+- **The switch is `approve`.** No new setting. `mayWriteMainDirectly(principal)` (`server/src/auth/direct-write-policy.ts`) answers yes for a session and for local mode, and for a token only when it holds `approve` (granted scope ∩ the user's current role, §6.3).
+- **Token with `write` + `approve`:** `direct_execute: true` applies at once on main, as before.
+- **Token with `write` only:** `direct_execute: true` is ignored and the call is **staged**, exactly as the same call without it and as the token's MCP write: `{ request_id, status: 'staged', detail: "staged for review: this token can't approve, so it can't change main directly" }` (or `unchanged` / `exists` / `already_proposed`). Scripts that expected `applied` / `created` / `attached` now get `staged` until a reviewer approves.
+- **Attribution:** every token write records `{ kind: 'agent', model, version, prompt_template_id, user }` from the request's `x-ai-*` headers (required, fail-closed), with the token's user as git author and `Via-Token: <name> (<id>)`. It is never `{ kind: 'human' }`, including the `updated_by` an operation stamps during `apply` (`runWithWriteProvenance` in `auth/acting.ts`) and writes applied on a branch. A token sending the web app's `human-ui` shim is recorded as an agent with that model (Review 29.5).
+- **Routes:** every `allowDirect` route (`registerWriteRoute`), `POST /api/create_person` and `POST /api/attach_portrait_to_person`. The always-direct routes that have no staged form (to-dos, saved views, smart groups, record deletes, `upload_attachment`) are not covered by 35.2.
+- **UI:** `/settings/tokens` says "Tokens that can approve may also change main directly." and marks each active token whose effective scopes include `write` but not `approve` with one "Writes go to review" chip.
+
 ## 7. Living rule and share-link redaction (27.5)
 
 **Who is redacted:** only the `share` principal. Every account holder (owner, editor, viewer), every token and the `local` principal sees everything, unfiltered: living people, every visibility class, the review queue and todos. Visibility classes (FR68) stay unenforced, and there is no visibility migration (ADR-P4 correction, 2026-12-25).

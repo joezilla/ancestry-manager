@@ -15,7 +15,8 @@ import {
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { createPersonOperation, type CreatePersonPayload } from '../operations/create-person.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
+import { TOKEN_DIRECT_STAGED_DETAIL, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
 
 /**
  * Story 12.4 Task 4 — POST /api/create_person with dual-mode dispatch.
@@ -60,7 +61,9 @@ export function registerCreatePersonRoute(
     }
 
     const body = (request.body as Record<string, unknown> | undefined) ?? {};
-    const directExecute = body.direct_execute === true;
+    // Story 35.2 — a write-only token's direct write is staged for review, like its MCP write.
+    const tokenStaged = body.direct_execute === true && !mayWriteMainDirectly(request.principal);
+    const directExecute = body.direct_execute === true && !tokenStaged;
 
     // Strip route-only and infrastructure fields before parseArgs.
     const { direct_execute: _ignored, _batch_id: _ignored2, _provenance: _ignored3, ...args } =
@@ -85,6 +88,8 @@ export function registerCreatePersonRoute(
       // `result.data` instead of overwriting it with this call's freshly
       // minted id. On replay, withTransaction short-circuits and the closure
       // never runs.
+      // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+      const provenance = directWriteProvenance(request.principal, envelope);
       const payload: CreatePersonPayload = {
         person_id: newPersonId(),
         display_name: parsed.display_name,
@@ -95,10 +100,10 @@ export function registerCreatePersonRoute(
         ...(parsed.visibility !== undefined ? { visibility: parsed.visibility } : {}),
         ...(parsed.tags !== undefined ? { tags: [...parsed.tags] } : {}),
         ...(parsed.living !== undefined ? { living: parsed.living } : {}),
-        created_by: actingHumanProvenance(),
+        created_by: provenance,
         created_at: ctx.now(),
       };
-      const result = await withTransaction<{ person_id: string }>(
+      const write = () => withTransaction<{ person_id: string }>(
         {
           dataRepoRoot: ctx.dataRepoRoot,
           index: ctx.index,
@@ -106,7 +111,7 @@ export function registerCreatePersonRoute(
           ...actingIdentityOpt(ctx),
           meta: {
             requestId: request.requestId,
-            provenance: actingHumanProvenance(),
+            provenance,
             operation: 'create_person',
             summary: payload.display_name,
           },
@@ -117,6 +122,7 @@ export function registerCreatePersonRoute(
           return { person_id: payload.person_id };
         },
       );
+      const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
       if (!result.ok) {
         sendProblem(
           reply,
@@ -175,6 +181,7 @@ export function registerCreatePersonRoute(
         'idempotent_replay',
       );
     }
+    if (tokenStaged && result.status === 'staged') return { ...result, detail: TOKEN_DIRECT_STAGED_DETAIL };
     return result;
   });
 }

@@ -79,7 +79,7 @@ function parse<T>(op: string, input: unknown, requestId: string, fn: (v: Rec) =>
 }
 const titleKey = (t: string) => t.trim().toLocaleLowerCase();
 const bodyOf = (s: string | undefined) => (s && s.trim() ? `${s.trim()}\n` : '');
-const by = (p: Prov): Rec => (p.kind === 'human' ? actingHumanProvenance() : (p as unknown as Rec));
+const by = (p: Prov): Rec => (p.kind === 'human' ? { ...actingHumanProvenance() } : (p as unknown as Rec));
 const stamp = (fm: Rec, p: Prov, now: string): Rec => ({ ...fm, updated: now, updated_by: by(p) });
 const exists = (ctx: ServerContext, entityId: string, type: string) => getEntityRow(ctx.index, entityId)?.type === type;
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);

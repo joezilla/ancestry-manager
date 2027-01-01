@@ -2,7 +2,7 @@ import { branchKey, incrementBatchWriteCount, withTransaction, type AgentProvena
 import type { ServerContext } from '../context.js';
 import type { ProvenanceEnvelope } from '../provenance/validate.js';
 import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
-import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
+import { actingHumanProvenance, actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import type { StageOperationSuccess } from './execute.js';
 
@@ -73,7 +73,7 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
     }
   }
 
-  const result = await withTransaction(
+  const write = () => withTransaction(
     {
       dataRepoRoot: ctx.dataRepoRoot,
       index: ctx.index,
@@ -93,6 +93,9 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
       return { operation: op.name, fingerprint: o.fingerprint, ids };
     },
   );
+  // Story 35.2 — an agent's (or token's) write is the agent's also where the
+  // operation's apply stamps `updated_by` itself; only the web's session shim is the person.
+  const result = human ? await write() : await runWithWriteProvenance(o.agentProvenance, write);
 
   if (!result.ok) {
     return validationProblem(requestId, result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? `${op.name}: the write was not applied`, { errors: result.errors });
