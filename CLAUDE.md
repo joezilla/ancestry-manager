@@ -46,7 +46,7 @@ CI (`.github/workflows/ci.yml`) runs install, build, typecheck, lint and tests o
 - **Index**: derived tables are rebuilt from the files (`pnpm index:rebuild`); new tables go in `schema.sql` (`CREATE TABLE IF NOT EXISTS`), are filled by `upsert.ts` and cleared in `rebuild.ts`.
 - **Routes and MCP tools** must be listed in `src/auth/permissions.ts`, and (unless they only read) in the branch-write policy's table (`src/auth/branch-write-policy.ts`: which ref they act on and how they change main; the one place branch, workspace and read-only rules are decided); tests pin the full MCP tool list (`server.integration.test.ts`) and the local-mode route list (`auth/local-mode-routes.txt`).
 - **UI**: every screen follows `docs/ui/ui-rules.md` (one menu per destination; URL state through `useUrlState`, push vs replace; names first with the ID behind `IdCopy`; works from 360 px; tokens and Material Symbols only). Lint checks what it can (as errors); Playwright checks phone widths. BMAD story, dev and review runs load the file.
-- **Privacy**: the data repo holds real family data. Never print names, ids or file contents from it in logs, commits or tests; use invented names in fixtures.
+- **Privacy**: the data repo holds real family data. Never print names or file contents from it in logs, commits or tests; ids appear only as short codes (the logger prints `P-#3f9a1c2b`, see `packages/core/src/redact/`), never raw. Use invented names in fixtures.
 
 ## Branches
 
