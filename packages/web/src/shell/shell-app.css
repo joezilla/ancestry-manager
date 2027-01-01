@@ -18,7 +18,7 @@
 .sh-user { position: relative; }
 .sh-user.is-behind::after { content: ""; position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--secondary-60); box-shadow: 0 0 0 2px var(--surface); }
-.sh-menu-i { font-size: 20px; margin-right: var(--space-3); color: var(--fg-2); }
+.sh-menu-i { font-size: 18px; margin-right: var(--space-3); color: var(--fg-2); }
 
 /* Section sub-navigation: the pages inside a tab (Tree: Explorer | People; Sources: Sources | Artifacts). */
 .sh-page.has-subnav { padding-top: 0; }

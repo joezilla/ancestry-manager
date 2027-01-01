@@ -171,6 +171,8 @@ const LIGHT_OPTIONS: ThemeOptions = {
   },
 
   components: {
+    // Menus read at the app's body size (14 px), like the header tabs and lists; MUI's default is body1 (16 px).
+    MuiMenuItem: { styleOverrides: { root: { fontSize: 'var(--text-body)', lineHeight: 1.45 } } },
     MuiButton: {
       styleOverrides: {
         root: {
