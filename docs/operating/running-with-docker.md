@@ -89,6 +89,7 @@ If a folder isn't writable, the container stops with exit code 78 and a `chown` 
 - **Health:** `GET /api/health` answers 200 when the app is ready or waiting for setup. The image's `HEALTHCHECK` uses it.
 - **Stopping:** `docker compose stop` (or Unraid's stop) sends SIGTERM. The app finishes in-flight requests and queued writes and flushes uploads, all bounded, before it exits. The compose file allows 120 s.
 - **Plain http on the LAN** is accepted, and the app warns about it in the log. Remote access with TLS is Epic 30.
+- **No audio/video metadata.** The image ships without `ffprobe`, so audio and video uploads work and play but get no duration, codec, bitrate or dimensions. The startup log says `ffprobe_probe` with `available: false`.
 
 ## Keeping GitHub in sync
 

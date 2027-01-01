@@ -489,18 +489,9 @@ export async function buildServerContext(
       },
       'ffprobe_probe',
     );
-    // Review patch P2 (H1) — pin fluent-ffmpeg's runtime binary to the probed
-    // one. Without this, fluent-ffmpeg re-searches PATH on each invocation;
-    // PATH mutation or FFPROBE_PATH appearing post-probe would resolve to a
-    // DIFFERENT binary than was probed. Also closes the Windows `.bat`-in-
-    // PATHEXT surface (review L12) since we now ignore PATH entirely at
-    // runtime.
-    if (ctx.ffprobeStatus.available) {
-      const ffmpegModule = await import('fluent-ffmpeg');
-      (ffmpegModule.default as unknown as {
-        setFfprobePath: (p: string) => void;
-      }).setFfprobePath(ctx.ffprobeStatus.binary_path);
-    }
+    // Review patch P2 (H1) / Story 35.19 — `create_attachment` runs
+    // `ctx.ffprobeStatus.binary_path` itself, so the binary run is always the
+    // one probed here; PATH is never searched again at run time.
   } catch (err) {
     logger.warn({ err }, 'ffprobe_probe: top-level error — assuming not_in_path');
     ctx.ffprobeStatus = { available: false, reason: 'spawn_error' };

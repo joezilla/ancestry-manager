@@ -1,0 +1,44 @@
+# Story 35.19 — weekly version updates, proposed as pull requests into dev.
+# npm and github-actions: minor and patch updates are grouped into one PR each; majors come
+# one by one (each is its own story). github-actions keeps the SHA pins in ci.yml current.
+# docker: docker/Dockerfile names its base image through `ARG NODE_IMAGE` (`FROM ${NODE_IMAGE}`),
+# which Dependabot may not resolve, so this entry only covers what it can parse; Node majors are
+# ignored (the app is pinned to Node 24). The floating node:24-trixie-slim tag picks up patches.
+# Security updates (if enabled in the repository settings) ignore target-branch and open
+# against main: see docs/operating/ci-cd.md before merging one.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Held at Node 24's types on purpose (root package.json override).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: docker
+    directory: /docker
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      # Node 24 only (.nvmrc, the @types/node override, native better-sqlite3).
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']
+        # Majors (e.g. docker/build-push-action v7) come as their own PRs.
+        update-types: [minor, patch]

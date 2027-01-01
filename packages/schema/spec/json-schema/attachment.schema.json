@@ -52,7 +52,7 @@
         "duration_seconds": {
           "type": "number",
           "minimum": 0,
-          "description": "Duration in seconds. Populated for `kind: audio` and `kind: video` via `fluent-ffmpeg`/`ffprobe` when available (NFR29b — gated on host binary; field stays absent if `ffprobe` not in PATH)."
+          "description": "Duration in seconds. Populated for `kind: audio` and `kind: video` via the system `ffprobe` binary when available (NFR29b — gated on host binary; field stays absent if `ffprobe` not in PATH)."
         },
         "width_px": {
           "type": "integer",

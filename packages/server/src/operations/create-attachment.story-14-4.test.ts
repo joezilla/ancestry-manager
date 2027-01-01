@@ -119,6 +119,8 @@ describe('create_attachment.apply — Story 14.4 ffprobe-gated metadata', () => 
     await createAttachmentOperation.apply(fakeTx(captured) as any, payload, ctx);
 
     expect(vi.mocked(extractAvMetadata)).toHaveBeenCalledTimes(1);
+    // Story 35.19: the binary the startup probe found is the one run.
+    expect(vi.mocked(extractAvMetadata).mock.calls[0]![1]).toMatchObject({ ffprobePath: '/fake/ffprobe' });
     expect(captured).toHaveLength(1);
     const fm = captured[0]!.frontmatter;
     expect(fm['duration_seconds']).toBe(180.5);
