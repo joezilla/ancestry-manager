@@ -1,0 +1,39 @@
+import type { BranchInfo } from '../api/branches';
+import { MAIN_BRANCH } from './branch-store';
+
+/**
+ * Story 29.5, shared since Story 29.7 — the words for a branch, used by
+ * History and the review queue (one source, UX spec §11.10).
+ */
+
+/** A branch's name for people: its title, else the branch name. */
+export const branchTitle = (b: Pick<BranchInfo, 'title' | 'name'>): string => b.title || b.name;
+
+/** Is `by` the person using the app ("owner" in local mode)? */
+export const isMe = (by: string | null | undefined, me: string | null): boolean => !!by && (by === me || (me === null && by === 'owner'));
+
+/** Review 29.5 — your own branch: the server's answer (`yours`), else the opener's name. */
+export const isYours = (b: BranchInfo, me: string | null): boolean => b.yours ?? isMe(b.opened_by, me);
+
+/**
+ * Whose branch it is, in words (ADR-P6 decision 14): "Claude's branch" for an
+ * agent's (an agent in local mode is "an agent"), "opened by you" or "opened by
+ * Anna" for the others; null when nobody is recorded.
+ */
+export function whoseLine(b: BranchInfo, me: string | null): string | null {
+  if (b.name === MAIN_BRANCH || !b.opened_by) return null;
+  if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
+  return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
+}
+
+/**
+ * Story 29.7 (UX §11.10) — a branch as a review item: an agent's branch is
+ * labelled by its principal ("Claude's branch: Smith import"), others by title.
+ */
+export function reviewItemTitle(b: BranchInfo): string {
+  if (b.kind === 'ai' && b.opened_by) {
+    const who = b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
+    return `${who}: ${branchTitle(b)}`;
+  }
+  return branchTitle(b);
+}

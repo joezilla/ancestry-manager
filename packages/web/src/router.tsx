@@ -24,6 +24,7 @@ import { CollectionsPage } from './features/collections/CollectionsPage';
 import { HistoryPage } from './features/history/HistoryPage';
 import { PhotoViewerPage } from './features/photos/PhotoViewerPage';
 import ReviewQueueDetail from './routes/review-queue-detail';
+import ReviewQueueBranch from './routes/review-queue-branch';
 import Inbox from './routes/inbox';
 import Disambiguation from './routes/disambiguation';
 import Export from './routes/export';
@@ -95,6 +96,7 @@ const ROUTES: RouteObject[] = [
       { path: 'history', element: <HistoryPage /> }, // Story 29.2: branches and snapshots
       { path: 'collections', element: <CollectionsPage /> },
       { path: 'collections/:collectionId', element: <CollectionsPage /> },
+      { path: 'review-queue/branch', element: <ReviewQueueBranch /> }, // Story 29.7
       { path: 'review-queue/:id', element: <ReviewQueueDetail /> },
       { path: 'inbox', element: <RequireCap cap="write" what="the inbox"><Inbox /></RequireCap> },
       { path: 'disambiguation/:slug', element: <Disambiguation /> },

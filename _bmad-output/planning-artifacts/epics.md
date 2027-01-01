@@ -2600,6 +2600,7 @@ As the owner, I want to merge a branch into main entity by entity, with conflict
 ### Story 29.7: One review surface (spec §11)
 As a reviewer, I want branches waiting for review in the same queue as proposals, so that I review everything in one place with the same keys and reasoning dialog.
 - Branch items after `request_branch_review`; summary by type; per-entity approve or reject with conflicts inline; approve-all with reasoning; j/k, a/r; agents may merge (`approve`).
+- *Built 2027-01-01 (review):* as-built notes in spec §11 "As built (29.7)". A *Branches waiting for review* section on `/review-queue` and a review item at `/review-queue/branch?name=` (summary by type, records with their diff, `MergeConflictField` main / branch / edit for text, a/r with the queue's reasoning dialog, `Shift+A` approve all, the merge through `merge_branch` with `decisions`, `all`, `tip`, `main`); the bell counts waiting branches; `list_branches { review_requested }` for agents; History's merge dialog links conflicts to the queue.
 
 ### Story 29.10: Push branches and snapshots; GC keeps their blobs (spec §10)
 As the owner, I want every branch and snapshot backed up to GitHub and their files kept in the blob store, so that losing a disk never loses an agent's work or a snapshot.

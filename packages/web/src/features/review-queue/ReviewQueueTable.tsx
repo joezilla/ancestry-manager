@@ -38,7 +38,7 @@ const STATUS_COLOR: Record<StagedWriteRowDto['status'], 'default' | 'primary' | 
   rejected: 'error',
 };
 
-function relativeTime(isoString: string): string {
+export function relativeTime(isoString: string): string {
   const t = new Date(isoString).getTime();
   if (Number.isNaN(t)) return isoString;
   const diffMs = Date.now() - t;

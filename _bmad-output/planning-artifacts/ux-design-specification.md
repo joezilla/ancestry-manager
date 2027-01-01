@@ -1259,7 +1259,7 @@ Words: "branch", "main", "snapshot", "Merge into main", "Discard branch", "Updat
 - **Branches list** (Settings → Branches, and the switcher's "All branches"): title, kind, who opened it, ahead of main, review requested. Actions: Open, Request review, Discard branch (reasoning required).
 - **Snapshots list** (`SnapshotList`): title, date, who, reasoning; Open (read only), Compare with main. Delete is owner-only and confirmed.
 - **Entity diff** (`EntityDiff`, generalised from `ProposedDiff`): two columns by field (before, after), names first with `IdCopy`, body as hunks; wide content scrolls inside its frame; on phones the columns stack.
-- **Review queue:** branches waiting for review appear next to proposals (`BranchReviewItem`): title, counts by type, then entities with approve or reject and conflicts inline (`MergeConflictField`: pick main, branch or edit). Same keys (j/k, a/r) and reasoning dialog. "Merge into main" applies the approved entities as one commit.
+- **Review queue:** branches waiting for review appear next to proposals (`BranchReviewItem`): title, counts by type, then entities with approve or reject and conflicts inline (`MergeConflictField`: pick main, branch or edit). Same keys (j/k, a/r) and reasoning dialog. "Merge into main" applies the approved entities as one commit. *As built (29.7):* a section "Branches waiting for review" above the proposals; the item is its own route (`/review-queue/branch?name=`), records stacked with the focused one open (diff, then conflicts), edit offered for text only, `Shift+A` approves all (opens the merge dialog); see git-refs-spec §11 "As built (29.7)".
 
 ## 12. Responsive Design & Accessibility
 

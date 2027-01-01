@@ -196,6 +196,27 @@ describe('RootlineShell', () => {
     expect(router.state.location.pathname).toBe('/inbox');
   });
 
+  it('Story 29.7: the bell also counts branches waiting for review', async () => {
+    const base = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const inner = base.getMockImplementation()!;
+    base.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/branches') {
+        return Promise.resolve(
+          json({
+            branches: [
+              { name: 'main', ahead: 0, behind: 0, open: true },
+              { name: 'ai/claude/keller', ahead: 2, behind: 0, open: false, title: 'Keller letters', kind: 'ai', review: { requested: true, summary: 's', by: 'Claude', at: null } },
+              { name: 'dev', ahead: 1, behind: 0, open: false, review: { requested: false, summary: null, by: null, at: null } },
+            ],
+          }),
+        );
+      }
+      return inner(url, init);
+    });
+    renderAt('/timeline');
+    expect(await screen.findByRole('button', { name: 'Review queue (4 waiting)' })).toBeDefined();
+  });
+
   it('the user menu holds only what has no other home: data tools, settings, dark mode, About (one menu per destination)', () => {
     const router = renderAt('/timeline');
     fireEvent.click(screen.getByRole('button', { name: 'Account and more pages' }));

@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { Box, FormControlLabel, Radio, RadioGroup, TextField, Typography } from '@mui/material';
+import type { MergeConflict, MergeResolution } from '../../api/branches';
+import { ValueCell } from './EntityDiff';
+import { canEditConflict, conflictLabel, editedResolution, editSeed } from './branch-review';
+
+/**
+ * Story 29.7 (AC4, UX §11.10 `MergeConflictField`) — one field that main and
+ * the branch both changed: what it was, and a choice of main's value, the
+ * branch's, or an edited value where the merge API takes one (notes,
+ * translations and text fields, decision D4).
+ */
+export interface MergeConflictFieldProps {
+  readonly conflict: MergeConflict;
+  readonly names?: Record<string, string>;
+  readonly value: MergeResolution | undefined;
+  readonly disabled?: boolean;
+  /** Record id + index, for ids and test hooks. */
+  readonly idBase: string;
+  readonly onChange: (r: MergeResolution | undefined) => void;
+}
+
+type Choice = 'main' | 'branch' | 'edit' | '';
+
+const choiceOf = (v: MergeResolution | undefined): Choice => (v === undefined ? '' : v === 'main' || v === 'branch' ? v : 'edit');
+
+const asText = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : JSON.stringify(v));
+
+function Shown({ value, path }: { value: unknown; path: string }) {
+  // Notes and translations are text blocks; the whole record is "present" or "deleted".
+  if (path === 'entity') {
+    return (
+      <Typography component="span" variant="body2">
+        {value === null || value === undefined ? 'Deleted' : 'Kept, with its changes'}
+      </Typography>
+    );
+  }
+  if (path === 'body' || path.startsWith('file:')) {
+    const t = asText(value);
+    return (
+      <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--text-body-sm)', maxHeight: 160, overflow: 'auto' }}>
+        {t === '' ? '—' : t}
+      </Box>
+    );
+  }
+  return <ValueCell value={value} />;
+}
+
+export function MergeConflictField({ conflict, names = {}, value, disabled = false, idBase, onChange }: MergeConflictFieldProps) {
+  const editable = canEditConflict(conflict);
+  const choice = choiceOf(value);
+  const [text, setText] = useState(() => (value && typeof value === 'object' ? asText(value.value) : editSeed(conflict)));
+  const label = conflictLabel(conflict.path, names);
+  const multiline = conflict.path === 'body' || conflict.path.startsWith('file:');
+  const groupId = `${idBase}-conflict`;
+  return (
+    <Box
+      role="group"
+      aria-labelledby={`${groupId}-label`}
+      data-testid={`conflict-${conflict.path}`}
+      sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', p: 1.5, minWidth: 0 }}
+    >
+      <Typography id={`${groupId}-label`} sx={{ fontWeight: 600, fontSize: 'var(--text-body)', overflowWrap: 'anywhere' }}>
+        {label}
+      </Typography>
+      <Box sx={{ fontSize: 'var(--text-label)', color: 'var(--fg-3)', mb: 0.5, display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'baseline' }}>
+        <span>Before both changes:</span>
+        <Shown value={conflict.base} path={conflict.path} />
+      </Box>
+      <RadioGroup
+        id={groupId}
+        value={choice}
+        onChange={(_e, v) => {
+          if (v === 'main' || v === 'branch') onChange(v);
+          else if (v === 'edit') onChange(editedResolution(conflict, text));
+        }}
+      >
+        <FormControlLabel
+          value="main"
+          disabled={disabled}
+          control={<Radio slotProps={{ input: { 'data-testid': `${groupId}-main` } as never }} />}
+          sx={{ alignItems: 'flex-start', minHeight: 40, mr: 0, '& .MuiFormControlLabel-label': { pt: 1, minWidth: 0, flex: 1 } }}
+          label={
+            <Box>
+              <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
+                Keep main’s
+              </Typography>
+              <Box sx={{ mt: 0.25 }}>
+                <Shown value={conflict.main} path={conflict.path} />
+              </Box>
+            </Box>
+          }
+        />
+        <FormControlLabel
+          value="branch"
+          disabled={disabled}
+          control={<Radio slotProps={{ input: { 'data-testid': `${groupId}-branch` } as never }} />}
+          sx={{ alignItems: 'flex-start', minHeight: 40, mr: 0, '& .MuiFormControlLabel-label': { pt: 1, minWidth: 0, flex: 1 } }}
+          label={
+            <Box>
+              <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
+                Take the branch’s
+              </Typography>
+              <Box sx={{ mt: 0.25 }}>
+                <Shown value={conflict.branch} path={conflict.path} />
+              </Box>
+            </Box>
+          }
+        />
+        {editable && (
+          <FormControlLabel
+            value="edit"
+            disabled={disabled}
+            control={<Radio slotProps={{ input: { 'data-testid': `${groupId}-edit` } as never }} />}
+            sx={{ alignItems: 'flex-start', minHeight: 40, mr: 0, '& .MuiFormControlLabel-label': { pt: 1, minWidth: 0, flex: 1 } }}
+            label={
+              <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>
+                Edit
+              </Typography>
+            }
+          />
+        )}
+      </RadioGroup>
+      {editable && choice === 'edit' && (
+        <TextField
+          label={multiline ? 'Text to keep' : 'Value to keep'}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(editedResolution(conflict, e.target.value));
+          }}
+          fullWidth
+          multiline={multiline}
+          minRows={multiline ? 3 : undefined}
+          disabled={disabled}
+          helperText={multiline ? undefined : 'Leave it empty to remove the field.'}
+          sx={{ mt: 1 }}
+          slotProps={{ htmlInput: { 'data-testid': `${groupId}-text` } }}
+        />
+      )}
+      {choice !== '' && !disabled && (
+        <Box sx={{ mt: 0.5 }}>
+          <Typography
+            component="button"
+            type="button"
+            onClick={() => onChange(undefined)}
+            sx={{ border: 0, background: 'none', p: 0, minHeight: 40, color: 'var(--accent)', cursor: 'pointer', fontSize: 'var(--text-body-sm)' }}
+          >
+            Clear choice
+          </Typography>
+        </Box>
+      )}
+    </Box>
+  );
+}

@@ -1,10 +1,11 @@
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Skeleton, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Link as MuiLink, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Skeleton, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../../api';
 import { mergeBranch, planBranchMerge, type MergePlanEntry, type MergeResult } from '../../api/branches';
 import { previewSnapshotSlug } from '../../api/snapshots';
 import { IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
+import { Link as RouterLink } from '../../ui/Link';
 
 const problemText = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || fallback;
 
@@ -179,8 +180,8 @@ function PlanRecord({ e, note }: { e: MergePlanEntry; note: string }) {
  * Story 29.6 (AC12) — *Merge into main…*: the dry run first (what the branch
  * changed, and the records main changed in the same fields), then the
  * reasoning and *Merge*, which approves every record listed. Records with
- * conflicts are named; they are decided per field in the review queue (29.7),
- * so the dialog does not merge while there are any. Review 29.6: the records
+ * conflicts are named; they are decided per field in the review queue (Story
+ * 29.7, linked from here), so the dialog does not merge while there are any. Review 29.6: the records
  * are listed (deletions first), the plan's tip and main's tip go with the
  * merge, and a refusal that makes the plan stale fetches it again.
  */
@@ -235,7 +236,10 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
             )}
             {conflicted.length > 0 && (
               <Alert severity="warning" data-testid="merge-conflicts">
-                {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main too, in the same place. Each needs a decision field by field, which comes with the branch review queue; until then this branch can’t be merged here.
+                {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main too, in the same place. Each needs a decision field by field, so this branch is merged from its review in the queue.{' '}
+                <MuiLink component={RouterLink} to={`/review-queue/branch?name=${encodeURIComponent(name)}`} data-testid="merge-review-link">
+                  Review in the queue
+                </MuiLink>
                 <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 1, p: 0 }}>
                   {conflicted.slice(0, 20).map((c) => (
                     <PlanRecord key={c.id} e={c} note={`${c.conflicts.length} conflict${c.conflicts.length === 1 ? '' : 's'}`} />

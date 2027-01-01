@@ -53,7 +53,7 @@ import { SECTIONS, SUBNAV, sectionForPath, type SectionId } from './sections';
 import { ShellSearch } from './ShellSearch';
 import { SyncBanner } from '../features/server/SyncBanner';
 import { BranchBanner } from '../features/settings/BranchBanner';
-import { BranchSwitcher, useSwitcherShown } from './BranchSwitcher';
+import { BranchSwitcher, useBranches, useSwitcherShown } from './BranchSwitcher';
 import { useViewedBranch } from '../branch/branch-store';
 import { NavDrawer } from './NavDrawer';
 import { MAIN_BRANCH } from '../api/branches';
@@ -102,7 +102,11 @@ function useReviewCount(): number | null {
     refetchInterval: 5 * 60_000,
     staleTime: 30_000,
   });
-  return typeof q.data === 'number' ? q.data : null;
+  // Story 29.7 — branches waiting for review are in the same queue, so in the same count.
+  const branches = useBranches();
+  const waiting = branches ? branches.branches.filter((b) => b.review?.requested === true).length : 0;
+  if (typeof q.data !== 'number') return waiting > 0 ? waiting : null;
+  return q.data + waiting;
 }
 
 const isTreePath = (p: string) => /^\/tree(\/|$)/.test(p);

@@ -131,3 +131,88 @@ test('Story 29.6: merge a branch into main from History; the merge is listed on 
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
 });
+
+test('Story 29.7: a branch waiting for review is decided record by record in the queue and merged, without sideways scroll', async ({ page, request }, info) => {
+  const p = info.project.name;
+  const name = `e2e/review-${p}`;
+  const onMain = await request.post('/api/create_person', { headers: UI, data: { display_name: `Keller, Anna ${p}`, direct_execute: true } });
+  expect(onMain.ok(), await onMain.text()).toBe(true);
+  const shared = ((await onMain.json()) as { person_id: string }).person_id;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E review ${p}` } });
+  expect([200, 201]).toContain(made.status());
+  const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
+  for (const n of [`Keller, Emil ${p}`, `Keller, Unsure ${p}`]) {
+    const r = await request.post('/api/create_person', { headers: onBranch, data: { display_name: n, direct_execute: true } });
+    expect(r.ok(), await r.text()).toBe(true);
+  }
+  // the same field changed on the branch and on main: a conflict
+  const rb = await request.post('/api/update_person_metadata', { headers: onBranch, data: { entity_id: shared, frontmatter: { display_name: `Keller, Anna (letters) ${p}` }, direct_execute: true } });
+  expect(rb.ok(), await rb.text()).toBe(true);
+  const rm = await request.post('/api/update_person_metadata', { headers: UI, data: { entity_id: shared, frontmatter: { display_name: `Keller, Anna (main) ${p}` }, direct_execute: true } });
+  expect(rm.ok(), await rm.text()).toBe(true);
+  const staged = (await rm.json()) as { status: string; request_id: string };
+  if (staged.status === 'staged') {
+    const ok = await request.post('/api/approve_staged_write', { headers: UI, data: { staged_request_id: staged.request_id, human_reasoning: 'e2e' } });
+    expect(ok.ok(), await ok.text()).toBe(true);
+  }
+  const asked = await request.post('/api/branches/review', { headers: UI, data: { name, summary: `Three Keller records ${p}` } });
+  expect(asked.ok(), await asked.text()).toBe(true);
+
+  await open(page, '/review-queue');
+  const item = page.getByTestId(`branch-review-item-${name}`);
+  await expect(item).toContainText(`E2E review ${p}`);
+  await expect(item).toContainText(`Three Keller records ${p}`);
+  const wq = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(wq.doc, 'the queue is wider than the window').toBeLessThanOrEqual(wq.win);
+  await item.getByRole('link').click();
+  await expect(page).toHaveURL(/\/review-queue\/branch\?name=/);
+  await expect(page.getByTestId('branch-review-types')).toContainText('People: 2 added, 1 changed');
+  const wb = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(wb.doc, 'the branch review is wider than the window').toBeLessThanOrEqual(wb.win);
+
+  // the conflicted record comes first: keep the branch's name, then approve it with the key
+  const first = page.locator('[data-record]').first();
+  await expect(first).toContainText(`Keller, Anna (letters) ${p}`);
+  await first.getByText('Take the branch’s').click();
+  await page.getByTestId('branch-review-progress').click();
+  await page.keyboard.press('a');
+  await page.getByTestId('record-reason-confirm').click();
+  await expect(page.getByTestId('record-reason')).toHaveCount(0);
+  await expect(page.getByTestId('branch-review-progress')).toHaveText('1 of 3 decided');
+  // the focus moved on; reject the next one with r and a reason
+  await expect(page.locator('[data-record][aria-current="true"]')).not.toContainText(`Keller, Anna`);
+  await page.keyboard.press('r');
+  await page.getByTestId('record-reason-text').fill('Not in the letters');
+  await page.getByTestId('record-reason-confirm').click();
+  await expect(page.getByTestId('branch-review-progress')).toHaveText('2 of 3 decided');
+  // approve the rest and merge (Shift+A)
+  await page.keyboard.press('Shift+A');
+  const dialog = page.getByTestId('branch-merge-dialog');
+  await expect(dialog.getByTestId('branch-merge-counts')).toContainText('2 records approved (1 not decided yet, approved now), 1 rejected.');
+  const wd = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(wd.doc, 'the merge dialog is wider than the window').toBeLessThanOrEqual(wd.win);
+  await dialog.getByTestId('branch-merge-dialog-text').fill('The letters name them');
+  await dialog.getByTestId('branch-merge-dialog-confirm').click();
+  await expect(page).toHaveURL(/\/review-queue$/);
+  await expect(page.getByTestId('merged-toast')).toContainText('2 approved, 1 rejected');
+  await expect(page.getByTestId(`branch-review-item-${name}`)).toHaveCount(0);
+
+  const person = await request.get(`/api/get_entity?id=${shared}`, { headers: UI });
+  expect(person.ok(), await person.text()).toBe(true);
+  expect(await person.text()).toContain(`Keller, Anna (letters) ${p}`);
+});
+
+test('Story 29.7: Back from a branch review returns to the queue', async ({ page, request }, info) => {
+  const name = `e2e/back-${info.project.name}`;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E back ${info.project.name}` } });
+  expect([200, 201]).toContain(made.status());
+  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Holm, Back ${info.project.name}`, direct_execute: true } });
+  expect(r.ok(), await r.text()).toBe(true);
+  expect((await request.post('/api/branches/review', { headers: UI, data: { name, summary: 'One record' } })).ok()).toBe(true);
+  await open(page, '/review-queue');
+  await page.getByTestId(`branch-review-item-${name}`).getByRole('link').click();
+  await expect(page.getByTestId('branch-review')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/review-queue$/);
+  await expect(page.getByTestId(`branch-review-item-${name}`)).toBeVisible();
+});

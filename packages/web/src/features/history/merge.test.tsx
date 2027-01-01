@@ -108,6 +108,9 @@ describe('Merge into main… (Story 29.6)', () => {
     expect(alert).toHaveTextContent('Karl Holm · 1 conflict');
     expect(screen.queryByTestId('merge-reasoning')).toBeNull();
     expect(screen.getByTestId('merge-save')).toBeDisabled();
+    // Story 29.7 — the records are decided field by field in the review queue
+    fireEvent.click(within(alert).getByTestId('merge-review-link'));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/review-queue/branch?name=dev'));
   });
 
   it('shows the problems of a refused merge', async () => {

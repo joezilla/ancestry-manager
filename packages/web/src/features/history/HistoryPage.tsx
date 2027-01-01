@@ -2,6 +2,7 @@ import { Alert, Box, Button, ButtonBase, Drawer, IconButton, Menu, MenuItem, Ske
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { MAIN_BRANCH, branchesKey, createBranch, discardBranch, getBranches, getMerges, mergesKey, undoMerge, updateBranchFromMain, type BranchInfo, type MergeInfo, type MergeResult } from '../../api/branches';
+import { branchTitle, isYours, whoseLine } from '../../branch/branch-words';
 import { ApiError } from '../../api';
 import { dropQueryClient, queryClient as mainQueryClient } from '../../api/query-client';
 import {
@@ -68,15 +69,6 @@ const branchLine = (b: BranchInfo) =>
     ? 'Your research'
     : (b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'} of its own` : 'No changes of its own') + (b.behind ? ` · main has ${b.behind} newer` : '');
 
-/** Story 29.5 — a branch's name for people: its title, else the branch name. */
-const branchTitle = (b: BranchInfo) => b.title || b.name;
-
-/** Is `by` the person using the app ("owner" in local mode)? */
-const isMe = (by: string | null | undefined, me: string | null) => !!by && (by === me || (me === null && by === 'owner'));
-
-/** Review 29.5 — your own branch: the server's answer (`yours`), else the opener's name. */
-const isYours = (b: BranchInfo, me: string | null) => b.yours ?? isMe(b.opened_by, me);
-
 /**
  * Story 29.5 (ADR-P6 decision 7) — Discard is offered with approve, or with
  * write on your own branch (review 29.5: "your own" as the server decided it).
@@ -84,17 +76,6 @@ const isYours = (b: BranchInfo, me: string | null) => b.yours ?? isMe(b.opened_b
  */
 export function mayDiscardBranch(b: BranchInfo, me: string | null, can: { approve: boolean; write: boolean }): boolean {
   return b.name !== MAIN_BRANCH && (can.approve || (can.write && isYours(b, me)));
-}
-
-/**
- * Story 29.5 — whose branch it is, in words (ADR-P6 decision 14): "Claude's
- * branch" for an agent's (an agent in local mode is "an agent"), "opened by
- * you" or "opened by Anna" for the others; null when nobody is recorded.
- */
-function whoseLine(b: BranchInfo, me: string | null): string | null {
-  if (b.name === MAIN_BRANCH || !b.opened_by) return null;
-  if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
-  return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
 }
 
 /** The year it was taken, or null when it has no date (grouped as "No date"). */

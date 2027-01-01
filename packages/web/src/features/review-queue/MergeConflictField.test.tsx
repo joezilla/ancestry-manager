@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { useState } from 'react';
+import type { MergeConflict, MergeResolution } from '../../api/branches';
+import { MergeConflictField } from './MergeConflictField';
+
+/** Story 29.7 — one conflict: keep main's, take the branch's, or edit (invented names). */
+function Harness({ conflict, spy }: { conflict: MergeConflict; spy: (r: MergeResolution | undefined) => void }) {
+  const [v, setV] = useState<MergeResolution | undefined>(undefined);
+  return (
+    <MemoryRouter>
+      <MergeConflictField conflict={conflict} idBase="x" value={v} onChange={(r) => (setV(r), spy(r))} />
+    </MemoryRouter>
+  );
+}
+
+describe('MergeConflictField', () => {
+  it('shows both sides and the base; picks main, the branch or an edited value', () => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} conflict={{ path: '/display_name', base: 'Anna', main: 'Anna K.', branch: 'Anna Keller' }} />);
+    const field = screen.getByTestId('conflict-/display_name');
+    expect(field).toHaveTextContent('display_name');
+    expect(field).toHaveTextContent('Anna K.');
+    expect(field).toHaveTextContent('Anna Keller');
+    fireEvent.click(screen.getByTestId('x-conflict-main'));
+    expect(spy).toHaveBeenLastCalledWith('main');
+    fireEvent.click(screen.getByTestId('x-conflict-branch'));
+    expect(spy).toHaveBeenLastCalledWith('branch');
+    fireEvent.click(screen.getByTestId('x-conflict-edit'));
+    expect(spy).toHaveBeenLastCalledWith({ value: 'Anna Keller' });
+    fireEvent.change(screen.getByTestId('x-conflict-text'), { target: { value: '' } });
+    expect(spy).toHaveBeenLastCalledWith({ value: null });
+    fireEvent.click(screen.getByText('Clear choice'));
+    expect(spy).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('the whole record and lists take main or the branch only', () => {
+    render(<Harness spy={vi.fn()} conflict={{ path: 'entity', base: {}, main: null, branch: { a: 1 } }} />);
+    expect(screen.getByText('The whole record')).toBeInTheDocument();
+    expect(screen.getByText('Deleted')).toBeInTheDocument();
+    expect(screen.queryByTestId('x-conflict-edit')).toBeNull();
+  });
+
+  it('notes are edited as text', () => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} conflict={{ path: 'body', base: 'one', main: 'one two', branch: 'one three' }} />);
+    expect(screen.getByText('Notes')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('x-conflict-edit'));
+    fireEvent.change(screen.getByTestId('x-conflict-text'), { target: { value: 'one two three' } });
+    expect(spy).toHaveBeenLastCalledWith({ value: 'one two three' });
+  });
+});

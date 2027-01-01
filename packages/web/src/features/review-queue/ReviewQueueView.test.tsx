@@ -289,3 +289,36 @@ describe('ReviewQueueView — Story 7.6 SSE auto-refresh', () => {
     await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(initialCalls));
   });
 });
+
+describe('ReviewQueueView: branches waiting for review (Story 29.7)', () => {
+  beforeEach(() => {
+    useReviewQueueFilterStore.getState().reset();
+    globalThis.fetch = vi.fn((url: string) => {
+      if (url === '/api/branches') {
+        return Promise.resolve(
+          jsonResponse({
+            branches: [
+              { name: 'main', ahead: 0, behind: 0, open: true },
+              { name: 'ai/claude/keller', ahead: 2, behind: 0, open: false, title: 'Keller letters', kind: 'ai', opened_by: 'Claude', review: { requested: true, summary: 'Two Keller records', by: 'Claude', at: null }, pending_proposals: 0 },
+            ],
+          }),
+        );
+      }
+      if (url.startsWith('/api/list_batches')) return Promise.resolve(jsonResponse({ batches: [] }));
+      if (url.startsWith('/api/branches/changes')) return Promise.resolve(jsonResponse({ branch: 'x', from_sha: 'a', to_sha: 'b', summary: { total: 2, counts: { person: { added: 2 } }, ids: [] }, changes: [], names: {}, next_cursor: null }));
+      return Promise.resolve(jsonResponse({ rows: [], total: 0, limit: 50, offset: 0 }));
+    }) as unknown as typeof fetch;
+  });
+
+  it('shows them above the proposals', async () => {
+    renderViewAt('/review-queue');
+    expect(await screen.findByTestId('branch-review-list')).toHaveTextContent('Claude’s branch: Keller letters');
+  });
+
+  it('hides them while the queue shows one batch', async () => {
+    renderViewAt('/review-queue?batch_id=01HXBATCH000000000000000000');
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('branch-review-list')).toBeNull();
+  });
+});

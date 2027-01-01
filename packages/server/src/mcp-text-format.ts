@@ -54,7 +54,8 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'ai/<you>/<title>; on it your writes apply at once (status "applied", nothing is staged), main stays untouched, ' +
     'and the researcher reviews and merges it record by record. start_batch with the same branch groups the work; ' +
     'discard_branch throws one of your branches away (its last state is kept as a tag). list_branches lists them, ' +
-    'with who opened each and whether review was requested. get_branch_changes shows what a branch ' +
+    'with who opened each and whether review was requested; branches waiting for review appear in the researcher\'s review queue ' +
+    'beside proposals, and list_branches with review_requested: true lists them. get_branch_changes shows what a branch ' +
     'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
     'The owner (or an agent that may approve) merges a branch into main record by record with merge_branch: first ' +
     'dry_run: true for the plan and its conflicts, then the dry run\'s tip, a decision per record (or all: "approve" for ' +

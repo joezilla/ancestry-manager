@@ -376,8 +376,12 @@ export function registerAllTools(
       {
         name: 'list_branches',
         description:
-          'List the branches of the archive: main (the research) first, then the others, each with its title, purpose, kind (ai, plain…), who opened it, how many changes it has that main lacks (ahead) and main has that it lacks (behind), whether review was requested, proposals still waiting on it, and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it.',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          'List the branches of the archive: main (the research) first, then the others, each with its title, purpose, kind (ai, plain…), who opened it, how many changes it has that main lacks (ahead) and main has that it lacks (behind), whether review was requested, proposals still waiting on it, and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it. review_requested: true lists only the branches waiting for review (they appear in the researcher\'s review queue beside proposals; decide one record by record with merge_branch).',
+        inputSchema: {
+          type: 'object',
+          properties: { review_requested: { type: 'boolean', description: 'true: only branches whose review was requested and that have not changed since; false: the others.' } },
+          additionalProperties: false,
+        },
       },
       // Story 29.3 — per-record diff.
       {
@@ -778,7 +782,7 @@ async function dispatchTool(
     case 'list_staged_writes':
       return executeListStagedWrites(ctx, requestId, args);
     case 'list_branches':
-      return listBranches(ctx);
+      return listBranches(ctx, typeof args.review_requested === 'boolean' ? { reviewRequested: args.review_requested } : {});
     case 'diff_entity':
       return executeDiffEntity(ctx, requestId, args);
     case 'get_branch_changes':

@@ -105,7 +105,22 @@ export interface UpdateResult {
 export const mergesKey = ['branch-merges'] as const;
 
 export const planBranchMerge = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/merge', { name, dry_run: true });
-export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: { id: string; decision: 'approve' | 'reject'; reasoning?: string }[]; reasoning: string; keep_branch?: boolean; tip: string; main?: string }) =>
+/** Story 29.7 — how one conflict is settled: main's value, the branch's, or an edited value (`{ value: null }` removes the field). */
+export type MergeResolution = 'main' | 'branch' | { value: unknown };
+export interface MergeDecisionInput {
+  id: string;
+  decision: 'approve' | 'reject';
+  reasoning?: string;
+  /** Conflict path → resolution; approved records only (the server refuses them on a rejection). */
+  resolutions?: Record<string, MergeResolution>;
+}
+/** Story 29.7 — a `422 merge_invalid` problem: what the merged archive would get wrong, per record. */
+export interface MergeProblem {
+  id: string;
+  code: string;
+  detail: string;
+}
+export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: MergeDecisionInput[]; reasoning: string; keep_branch?: boolean; tip: string; main?: string }) =>
   apiPost<typeof body, MergeResult>('/api/branches/merge', body);
 export const updateBranchFromMain = (name: string) => apiPost<{ name: string }, UpdateResult>('/api/branches/update', { name });
 export const undoMerge = (commit: string, reasoning: string, id?: string) =>

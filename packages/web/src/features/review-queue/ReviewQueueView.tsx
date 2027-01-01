@@ -34,6 +34,7 @@ import { BulkApproveDialog } from './BulkApproveDialog';
 import { BulkRejectDialog } from './BulkRejectDialog';
 import { SpotCheckModal } from './SpotCheckModal';
 import { BatchHeader } from './BatchHeader';
+import { BranchReviewList } from './BranchReviewList';
 import {
   parsePageFromSearchParams,
   useReviewQueueFilterStore,
@@ -44,6 +45,7 @@ import { useReviewQueueSelectionStore } from './use-review-queue-selection-store
 import { useStagedWritesStream } from './use-staged-writes-stream';
 import { useCan } from '../../auth/use-can';
 import { useUrlParams } from '../../ui/useUrlState';
+import { useLocation } from 'react-router';
 
 const PAGE_SIZE = 50;
 const MAX_SELECT_ALL = 500;
@@ -107,6 +109,14 @@ export function ReviewQueueView() {
   const selectAllFetched = useReviewQueueSelectionStore((s) => s.selectAllFetched);
 
   const canApprove = useCan('approve'); // Story 27.7
+
+  // Story 29.7 — the branch review page lands here after a merge with what it did.
+  const location = useLocation();
+  const mergedNote = (location.state as { merged?: string } | null)?.merged ?? null;
+  const [mergedToast, setMergedToast] = useState<string | null>(mergedNote);
+  useEffect(() => {
+    if (mergedNote) setMergedToast(mergedNote);
+  }, [mergedNote]);
 
   const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
@@ -244,6 +254,9 @@ export function ReviewQueueView() {
           </Typography>
         )}
       </Stack>
+
+      {/* Story 29.7 — branches waiting for review, beside the proposals (not for one batch). */}
+      {filter.batchId.length === 0 && <BranchReviewList />}
 
       <BatchHeader batchId={filter.batchId} />
 
@@ -416,6 +429,22 @@ export function ReviewQueueView() {
             {bulkToast.kind === 'approve'
               ? `Approved ${bulkToast.response.succeeded} of ${bulkToast.response.total}.${bulkToast.response.failed > 0 ? ` ${bulkToast.response.failed} failed (see review queue).` : ''}`
               : `Rejected ${bulkToast.response.succeeded} of ${bulkToast.response.total}.${bulkToast.response.failed > 0 ? ` ${bulkToast.response.failed} failed (see review queue).` : ''}`}
+          </Alert>
+        ) : (
+          <div />
+        )}
+      </Snackbar>
+
+      {/* Story 29.7 — after a branch merge */}
+      <Snackbar
+        open={mergedToast !== null}
+        autoHideDuration={8000}
+        onClose={() => setMergedToast(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        {mergedToast ? (
+          <Alert severity="success" onClose={() => setMergedToast(null)} data-testid="merged-toast">
+            {mergedToast}
           </Alert>
         ) : (
           <div />

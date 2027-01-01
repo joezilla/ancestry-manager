@@ -237,6 +237,71 @@ describe('merge a branch per record (Story 29.6)', () => {
     expect(own.body).toMatchObject({ status: 'preview', branch: name });
   });
 
+  it('Story 29.7: branches waiting for review are listed (HTTP and MCP) and an agent decides one record by record', async () => {
+    const agent = token(['read', 'write', 'approve']);
+    const shared = await createPerson('Anna Keller');
+    const opened = await callAs(agent, 'open_branch', { title: 'Keller letters', _provenance: PROV });
+    expect(opened.ok, JSON.stringify(opened.body)).toBe(true);
+    const name = opened.body.name as string;
+    const kept = await callAs(agent, 'create_person', { display_name: 'Emil Keller', _provenance: PROV, branch: name });
+    const dropped = await callAs(agent, 'create_person', { display_name: 'Keller, unsure', _provenance: PROV, branch: name });
+    expect(kept.body).toMatchObject({ status: 'applied' });
+    const keptId = kept.body.person_id as string;
+    const droppedId = dropped.body.person_id as string;
+    // the same field changed on both sides: a conflict
+    await rename(shared, 'Anna Keller (main)');
+    const renamed = await callAs(agent, 'update_person_metadata', { entity_id: shared, frontmatter: { display_name: 'Anna Keller (letters)' }, _provenance: PROV, branch: name });
+    expect(renamed.body, JSON.stringify(renamed.body)).toMatchObject({ status: 'applied' });
+
+    // not listed before the review request
+    expect((await http('GET', '/api/branches?review_requested=true')).body).toEqual({ branches: [] });
+    const asked = await callAs(agent, 'request_branch_review', { name, summary: 'Three Keller records from the letters', _provenance: PROV });
+    expect(asked.ok, JSON.stringify(asked.body)).toBe(true);
+
+    const waiting = await http('GET', '/api/branches?review_requested=true');
+    expect((waiting.body.branches as Body[]).map((b) => b.name)).toEqual([name]);
+    expect((waiting.body.branches as Body[])[0]).toMatchObject({ title: 'Keller letters', review: { requested: true, summary: 'Three Keller records from the letters' } });
+    expect(((await http('GET', '/api/branches?review_requested=false')).body.branches as Body[]).map((b) => b.name)).toEqual(['main']);
+    expect((await http('GET', '/api/branches?review_requested=yes')).status).toBe(400);
+    const listed = await callAs(agent, 'list_branches', { review_requested: true });
+    expect(((listed.body.branches as Body[]) ?? []).map((b) => b.name)).toEqual([name]);
+
+    // the agent decides per record: approve with an edited value, approve, reject
+    const plan = await callAs(agent, 'merge_branch', { name, dry_run: true, _provenance: PROV });
+    expect(plan.ok, JSON.stringify(plan.body)).toBe(true);
+    expect(plan.body.counts).toMatchObject({ total: 3, with_conflicts: 1 });
+    const merged = await callAs(agent, 'merge_branch', {
+      name,
+      reasoning: 'Emil is in the letters; the unsure one is not',
+      tip: plan.body.tip,
+      main: plan.body.main,
+      decisions: [
+        { id: shared, decision: 'approve', resolutions: { '/display_name': { value: 'Anna Keller' } } },
+        { id: keptId, decision: 'approve', reasoning: 'Named in the 1921 letter' },
+        { id: droppedId, decision: 'reject', reasoning: 'No source' },
+      ],
+      _provenance: PROV,
+    });
+    expect(merged.ok, JSON.stringify(merged.body)).toBe(true);
+    expect(merged.body).toMatchObject({ status: 'merged', rejected: [droppedId] });
+    expect(await peopleOnMain()).toEqual(['Anna Keller', 'Emil Keller']);
+    // merged and gone: nothing waits any more
+    expect((await http('GET', '/api/branches?review_requested=true')).body).toEqual({ branches: [] });
+  });
+
+  it('a branch written to after its review request is no longer waiting', async () => {
+    expect((await http('POST', '/api/branches', { name: 'dev' })).status).toBe(201);
+    await createPerson('Mia Holm', on('dev'));
+    expect((await http('POST', '/api/branches/review', { name: 'dev', summary: 'One person' })).status).toBe(200);
+    expect(((await http('GET', '/api/branches?review_requested=true')).body.branches as Body[]).map((b) => b.name)).toEqual(['dev']);
+    await createPerson('Jon Holm', on('dev'));
+    expect((await http('GET', '/api/branches?review_requested=true')).body).toEqual({ branches: [] });
+  });
+
+  it('MCP instructions say where branch reviews appear (Story 29.7)', () => {
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("branches waiting for review appear in the researcher's review queue beside proposals, and list_branches with review_requested: true lists them");
+  });
+
   it('MCP instructions say who merges and how (AC11)', () => {
     expect(MCP_SERVER_INSTRUCTIONS).toContain('The owner (or an agent that may approve) merges a branch into main record by record with merge_branch');
     expect(MCP_SERVER_INSTRUCTIONS).toContain("dry_run: true for the plan and its conflicts, then the dry run's tip");

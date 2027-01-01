@@ -67,7 +67,7 @@ const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 const META_READS_AT_ONCE = 4;
 
 /** Branches, main first, for the route and the MCP tool. */
-export async function listBranches(ctx: ServerContext): Promise<{ branches: BranchListEntry[] }> {
+export async function listBranches(ctx: ServerContext, opts: { reviewRequested?: boolean } = {}): Promise<{ branches: BranchListEntry[] }> {
   const root = mainRootOf(ctx);
   const s = await branchStatus(root);
   const entryOf = async (b: BranchInfo): Promise<BranchListEntry> => {
@@ -106,6 +106,8 @@ export async function listBranches(ctx: ServerContext): Promise<{ branches: Bran
       }
     }),
   );
+  // Story 29.7 — the review queue's branch items: the latest review request is newer than the latest write.
+  if (opts.reviewRequested !== undefined) return { branches: branches.filter((b) => (b.review?.requested === true) === opts.reviewRequested) };
   return { branches };
 }
 
@@ -322,7 +324,13 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
     return b && typeof b === 'object' && !Array.isArray(b) ? b : null;
   };
 
-  app.get('/api/branches', async () => listBranches(ctx));
+  app.get('/api/branches', async (request, reply) => {
+    // Story 29.7 — `?review_requested=true` lists the branches waiting for review (the review queue's items).
+    const raw = (request.query as Record<string, unknown> | undefined)?.review_requested;
+    if (raw === undefined) return listBranches(ctx);
+    if (raw !== 'true' && raw !== 'false') return sendProblem(reply, validationProblem(request.requestId, 'branches: review_requested must be true or false'));
+    return listBranches(ctx, { reviewRequested: raw === 'true' });
+  });
 
   app.post('/api/branches', async (request, reply) => {
     const b = objectBody(request);
