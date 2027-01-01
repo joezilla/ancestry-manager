@@ -91,6 +91,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS attachment_text USING fts5 (
   tokenize = "porter unicode61"
 );
 
+-- Story 35.8: the attachments whose record carries `extracted_text_sha256`
+-- (their text should be in `attachment_text`). Filled by `upsertEntity`,
+-- cleared by `rebuildIndex`, which then restores `attachment_text` from the
+-- text cache in the state folder (`index-db/attachment-text.ts`); the server
+-- reads only the PDFs still missing. `restore_failed` holds the error code of
+-- a text the server could not read again (not retried at every start).
+-- `attachment_text` itself is never cleared by a rebuild: rows of attachments
+-- still indexed are kept, rows of attachments that are gone are dropped.
+CREATE TABLE IF NOT EXISTS attachment_text_sources (
+  attachment_id TEXT PRIMARY KEY,
+  extracted_text_sha256 TEXT NOT NULL,
+  restore_failed TEXT
+);
+
 -- Story 14.6: parent-entity → Attachment binding table. Populated by
 -- `upsertEntity` from `frontmatter.attachments[]` (Source/Artifact/Person/
 -- Event). Queried by `findAttachmentParents(attachment_id)` so search-result

@@ -3,6 +3,7 @@ import type { EntityFile, FrontmatterBase, Provenance } from '../types/frontmatt
 import type { EntityType } from '../types/id.js';
 import { clearCollectionRows, upsertCollectionRows, upsertSourceCollectionRows } from './collections.js';
 import { redactText } from '../redact/index.js';
+import { upsertAttachmentTextSource } from './attachment-text.js';
 
 /**
  * Upsert an entity into the derived index. Called as part of the same
@@ -42,6 +43,8 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     if (type === 'source') upsertSourceCollectionRows(idx, fm);
     // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
     replaceAttachmentRefs(idx, fm.id, fm);
+    // Story 35.8 — which attachments should have PDF text (the rebuild restores it).
+    if (type === 'attachment') upsertAttachmentTextSource(idx, fm.id, fm as unknown as Record<string, unknown>);
   });
 }
 
@@ -303,6 +306,9 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
     idx.db.prepare('DELETE FROM todos WHERE id = ?').run(entityId);
     clearPhotoAlbumRows(idx, entityId);
     clearCollectionRows(idx, entityId);
+    // Story 35.8 — a deleted attachment's PDF text leaves search with it.
+    idx.db.prepare('DELETE FROM attachment_text_sources WHERE attachment_id = ?').run(entityId);
+    idx.db.prepare('DELETE FROM attachment_text WHERE attachment_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }

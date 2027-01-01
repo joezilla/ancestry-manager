@@ -143,6 +143,7 @@ The MinIO tests run in CI and in `pnpm test` when `ANCESTRY_TEST_MINIO=1`. The b
 - **`blobs:audit`** (CLI and MCP `audit_blobs`, read-only) reports `{ missing_blobs[], unreferenced_blobs[], size_mismatches[], shared_blobs[] }`.
 - *As built (26.4):*
   - the accessor also offers `readAttachmentBuffer(ctx, fm, { maxBytes })` (PDF text, thumbnails) and `withAttachmentFile(ctx, fm, fn)` (a verified temp copy for tools that need a path: ffprobe, exifr);
+  - *Story 35.8:* PDF text is cached in the state folder (`attachment-text/<aa>/<text sha>.json`) whenever it is indexed, so an index rebuild restores search text without reading blobs; the server reads from the store only PDFs with no cached text (once, at start), and records a PDF it cannot read for good so it is not fetched at every start;
   - `BlobStore.list()` entries carry `modified` (ISO), used by the GC grace period;
   - `audit_blobs` takes `verify: true` to re-hash every stored blob (`corrupt_blobs`);
   - open proposals are read from the staging files on disk, not the index;

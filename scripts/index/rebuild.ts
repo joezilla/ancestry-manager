@@ -6,6 +6,8 @@
  *   pnpm index:rebuild --repo <data repo>
  *
  * Refuses while the app server runs on that repo. Prints counts only.
+ * Story 35.8: PDF text comes back from the text cache in the state folder;
+ * PDFs it has no text for are counted (the server reads them at its start).
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -37,9 +39,19 @@ export async function main(argv: readonly string[]): Promise<void> {
           staged_writes: staging.count,
           staged_from_history: staging.fromHistory ?? 0,
           staging_skipped: staging.skipped.length,
+          // Story 35.8 — PDF text: kept, restored from the text cache, dropped (attachment gone), still missing.
+          pdf_text: {
+            kept: built.attachment_text.kept,
+            restored: built.attachment_text.restored,
+            pruned: built.attachment_text.pruned,
+            missing: built.attachment_text.missing,
+          },
           seconds: Number(((Date.now() - t0) / 1000).toFixed(1)),
         };
         say(`${result.entities} entities, ${result.staged_writes} staged writes in ${result.seconds} s`);
+        if (result.pdf_text.missing > 0) {
+          say(`${result.pdf_text.missing} PDFs still need their text read; the server reads them at its next start`);
+        }
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
         if (result.errors > 0) process.exitCode = 1;
       } finally {

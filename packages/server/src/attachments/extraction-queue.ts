@@ -20,7 +20,8 @@ import { completeAttachmentExtraction } from './complete-attachment-extraction.j
 import { outsideRequest } from '../auth/acting.js';
 import { actingBranchName, acquireBranch, runInBranch } from '../branch/acting-branch.js';
 import { BranchError } from '@ancestry-manager/core';
-import { MAIN_BRANCH } from '@ancestry-manager/core';
+import { MAIN_BRANCH, type MissingAttachmentText } from '@ancestry-manager/core';
+import { restoreOneAttachmentText, type TextRestoreOutcome } from './text-restore.js';
 
 export interface ExtractionQueueStatus {
   pending: number;
@@ -55,6 +56,52 @@ export class ExtractionQueue {
   }
 
   private readonly busyRetries = new Map<string, number>();
+
+  /**
+   * Story 35.8 — a text-only job: read an attachment's PDF again and index its
+   * text (no record change, no commit). Runs on the branch it was queued on,
+   * in the same sequential chain as extractions. A job that cannot get its
+   * branch counts as skipped (the next start tries again). `report` gets the
+   * outcome; nothing here logs ids.
+   */
+  enqueueTextRestore(item: MissingAttachmentText, report: (outcome: TextRestoreOutcome) => void = () => undefined): void {
+    const branch = actingBranchName();
+    runOutsideWriteLock(() => outsideRequest(() => this.textRestoreStep(item, report, branch)));
+  }
+
+  private textRestoreStep(item: MissingAttachmentText, report: (outcome: TextRestoreOutcome) => void, branch: string): void {
+    this.pendingCount += 1;
+    this.chain = this.chain.then(async () => {
+      this.pendingCount -= 1;
+      this.inFlight = true;
+      let outcome: TextRestoreOutcome = 'failed_transient';
+      try {
+        let lease;
+        try {
+          lease = await acquireBranch(this.ctx.branches, branch);
+        } catch {
+          outcome = 'skipped';
+          return;
+        }
+        try {
+          outcome = lease
+            ? await runInBranch(lease.ctx, () => restoreOneAttachmentText(this.ctx, item))
+            : await restoreOneAttachmentText(this.ctx, item);
+        } finally {
+          lease?.release();
+        }
+      } catch {
+        outcome = 'failed_transient';
+      } finally {
+        this.inFlight = false;
+        try {
+          report(outcome);
+        } catch {
+          // a reporter never stops the queue
+        }
+      }
+    });
+  }
 
   private enqueueStep(attachment_id: string, branch: string = MAIN_BRANCH): void {
     this.pendingCount += 1;

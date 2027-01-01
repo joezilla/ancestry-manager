@@ -34,6 +34,7 @@ Moving to a new system: set up the app and its blob store there, run `backup:imp
 
 **`pnpm index:rebuild --repo <data repo>`**
 Rebuilds the local SQLite index from the files: entities, open proposals, and decided proposals from git history. Run it after cloning a data repo, or whenever the index seems out of step with the files. Prints counts only.
+PDF text (what search finds inside PDFs) comes back from the text cache in the state folder (`attachment-text/`, written whenever a PDF's text is read), so a rebuild reads no PDF for it. Text of attachments that no longer exist is dropped. PDFs with no cached text (a fresh clone, a restored backup) are counted as `pdf_text.missing`; the server reads those once at its next start, in the background, and caches them.
 
 **`pnpm staging:archive --repo <data repo> [--dry-run]`**
 Moves every decided proposal out of `staging/` in one commit. Their content stays in git history, and the index recovers them from there.

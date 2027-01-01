@@ -75,14 +75,14 @@ describe('folder readers in both layouts (Story 26.6)', () => {
 
   it('rebuildIndex and countAtRev agree, flat and bucketed', async () => {
     const flat = await facts();
-    expect(flat.built).toEqual({ indexed: 4, errors: [], warnings: [] });
+    expect(flat.built).toMatchObject({ indexed: 4, errors: [], warnings: [] });
     expect(flat.counted.entity_counts).toMatchObject({ person: 3, source: 1 });
 
     expect(await reshardForTests(repo)).toBe(4);
     await commit('reshard');
     expect(await git(repo, ['ls-files', 'people'])).toMatch(/people\/[0-9A-Z]\/P-/);
     const bucketed = await facts();
-    expect(bucketed.built).toEqual({ indexed: 4, errors: [], warnings: [] });
+    expect(bucketed.built).toMatchObject({ indexed: 4, errors: [], warnings: [] });
     expect(bucketed.counted.entity_counts).toEqual(flat.counted.entity_counts);
     for (const id of people) expect((await readEntity(repo, 'person', id)).frontmatter.id).toBe(id);
   });
@@ -137,7 +137,7 @@ describe('folder readers in both layouts (Story 26.6)', () => {
     await writeFile(path.join(repo, 'people', 'README.md'), '# about these files\n');
     await commit('readme');
     const { built, counted } = await facts();
-    expect(built).toEqual({ indexed: 4, errors: [], warnings: [] });
+    expect(built).toMatchObject({ indexed: 4, errors: [], warnings: [] });
     expect(counted.entity_counts.person).toBe(3);
   });
 

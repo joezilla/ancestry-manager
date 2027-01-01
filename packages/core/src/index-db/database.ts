@@ -146,6 +146,16 @@ function applyAdditiveMigrations(db: DatabaseType): void {
      )`,
   );
 
+  // Story 35.8: which attachments should have text (schema.sql declares it;
+  // repeated here only for symmetry with the FTS table above).
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS attachment_text_sources (
+       attachment_id TEXT PRIMARY KEY,
+       extracted_text_sha256 TEXT NOT NULL,
+       restore_failed TEXT
+     )`,
+  );
+
   // Story 14.6: idempotent `entity_attachment_refs` table + index on
   // pre-14.6 DBs. Mirrors the attachment_text migration above.
   db.exec(

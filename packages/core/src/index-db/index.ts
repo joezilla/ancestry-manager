@@ -82,3 +82,23 @@ export {
 
 // Story 32.7 — attachments named by their file name (one-time re-index of older indexes).
 export { backfillAttachmentNames, markAttachmentNamesBackfillDone } from './attachment-names.js';
+
+// Story 35.8 — PDF text survives an index rebuild (text cache + restore).
+export {
+  ATTACHMENT_TEXT_CACHE_DIR,
+  attachmentTextCacheDir,
+  attachmentTextRows,
+  backfillAttachmentTextSources,
+  markAttachmentTextRestoreFailed,
+  readAttachmentTextCache,
+  replaceAttachmentTextRows,
+  restoreAttachmentText,
+  saveAttachmentTextToCache,
+  seedAttachmentTextCache,
+  writeAttachmentTextCache,
+  type AttachmentTextCacheEntry,
+  type AttachmentTextPage,
+  type MissingAttachmentText,
+  type RestoreAttachmentTextResult,
+} from './attachment-text.js';
+export type { RebuildAttachmentTextSummary } from './rebuild.js';

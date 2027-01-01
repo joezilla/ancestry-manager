@@ -28,6 +28,7 @@ import {
 } from '../git/index.js';
 import { type IndexDatabase } from '../index-db/database.js';
 import { deleteEntity as deleteIndexEntity, upsertEntity } from '../index-db/upsert.js';
+import { saveAttachmentTextToCache } from '../index-db/attachment-text.js';
 import {
   deleteStagedWriteRow,
   upsertStagedWriteRow,
@@ -609,6 +610,16 @@ async function runTransaction<T>(
       return { ok: false, errors: [{ path: '/', message: `git commit failed: ${e.message}` }] };
     }
     phase('tx.git');
+  }
+
+  // Story 35.8 — save the PDF text this write indexed to the text cache, so a
+  // rebuild from a new index restores it without reading the PDF again. After
+  // the commit, best effort: a failed cache write never fails the write.
+  const textIds = attachmentTextOps.filter((op) => op.kind === 'upsert').map((op) => (op as { row: AttachmentTextRow }).row.attachment_id);
+  if (textIds.length > 0) {
+    const cached = await saveAttachmentTextToCache(index, textIds);
+    if (cached.failed > 0) countEvent('tx.attachment_text_cache_failed', undefined, cached.failed);
+    phase('tx.text_cache');
   }
 
   // Record idempotency entry. When `skipGitCommit` is true, `commitSha`
