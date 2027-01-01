@@ -117,3 +117,9 @@
 .sh-page.is-flush .sh-subnav { margin: 0; flex-shrink: 0; }
 
 .sh-menu-count { margin-left: auto; padding-left: var(--space-3); color: var(--fg-3); font-size: 12px; }
+
+/* Review 29.2 — the tree screen stacks the branch notice (when off main) above the chart, which fills the rest. */
+.sh-screen.sh-tree-screen { display: flex; flex-direction: column; }
+.sh-screen.sh-tree-screen[hidden] { display: none; }
+.sh-tree-screen > .x4-shell { flex: 1 1 auto; min-height: 0; height: auto; }
+.sh-tree-screen > [data-testid="branch-banner"] { flex-shrink: 0; }

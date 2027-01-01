@@ -1,16 +1,24 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useState } from 'react';
 import { ApiError } from '../../api';
 import { previewSnapshotSlug } from '../../api/snapshots';
 
 const problemText = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || fallback;
 
+/** ui-rules §4.4 — dialogs with a form are full screen below `sm` (review 29.2). */
+function usePhone(): boolean {
+  const theme = useTheme();
+  return useMediaQuery(theme.breakpoints.down('sm'));
+}
+
 /**
- * Story 29.2 (AC24) — take a snapshot of main: a title and why. The name it
- * will get is shown as you type; a name already taken (on another commit) is
- * said under the title.
+ * Story 29.2 (AC24) — take a snapshot of main, or of the branch the tab views
+ * (`at`): a title and why. The name it will get is shown as you type; a name
+ * already taken (on another commit) is said under the title.
  */
-export function NewSnapshotDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (title: string, reasoning: string) => Promise<void> }) {
+export function NewSnapshotDialog({ at = null, onClose, onSubmit }: { at?: string | null; onClose: () => void; onSubmit: (title: string, reasoning: string) => Promise<void> }) {
+  const phone = usePhone();
+  const of = at ?? 'main';
   const [title, setTitle] = useState('');
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,7 +26,7 @@ export function NewSnapshotDialog({ onClose, onSubmit }: { onClose: () => void; 
   const [error, setError] = useState<string | null>(null);
   const slug = previewSnapshotSlug(title);
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-snapshot-title">
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="sm" aria-labelledby="new-snapshot-title" data-testid="new-snapshot-dialog">
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -38,7 +46,9 @@ export function NewSnapshotDialog({ onClose, onSubmit }: { onClose: () => void; 
           }
         }}
       >
-        <DialogTitle id="new-snapshot-title">New snapshot of main</DialogTitle>
+        <DialogTitle id="new-snapshot-title" sx={{ overflowWrap: 'anywhere' }}>
+          New snapshot of {of}
+        </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
@@ -61,7 +71,7 @@ export function NewSnapshotDialog({ onClose, onSubmit }: { onClose: () => void; 
               slotProps={{ htmlInput: { maxLength: 2000, 'data-testid': 'snapshot-reasoning' } }}
             />
             <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-              Keeps main exactly as it is now. You can open it later, read only, and compare any record with today.
+              Keeps {at ? `the branch ${at}` : 'main'} exactly as it is now. You can open it later, read only, and compare any record with main.
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
           </Stack>
@@ -81,11 +91,12 @@ export function NewSnapshotDialog({ onClose, onSubmit }: { onClose: () => void; 
 
 /** Story 29.4's "New branch from main", moved here from Settings. */
 export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (name: string) => Promise<void> }) {
+  const phone = usePhone();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-branch-title">
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="sm" aria-labelledby="new-branch-title" data-testid="new-branch-dialog">
       <form
         onSubmit={async (e) => {
           e.preventDefault();

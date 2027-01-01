@@ -107,3 +107,50 @@ test('a snapshot taken on the History screen opens', async ({ page }, info) => {
   await expect(page).toHaveURL(/\/history\?snapshot=e2e-punkt-/);
   await expect(page.getByTestId('snapshot-detail')).toContainText(title);
 });
+
+/** The switcher: in the header, or in the menu drawer below md. */
+async function openSwitcher(page: Page) {
+  const header = page.getByTestId('branch-switcher').first();
+  if (!(await header.isVisible())) await page.locator('.sh-menu-btn button').click();
+  await page.locator('[data-testid="branch-switcher"]:visible').first().click();
+}
+
+test('review 29.2 (AC26): a snapshot picked in the switcher opens read only; Back returns to main', async ({ page }) => {
+  await open(page, '/albums');
+  await openSwitcher(page);
+  await page.getByTestId(`switcher-snapshot-${SLUG}`).click();
+  await expect(page).toHaveURL(new RegExp(`/albums\\?branch=${enc}$`));
+  await expect(page.getByTestId('branch-banner')).toContainText('Read only: snapshot E2E vor dem Nachtrag');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/albums$/);
+  await expect(page.getByTestId('branch-banner')).toHaveCount(0);
+});
+
+test('review 29.2 (AC21): the tree shows the read-only notice and still fills the screen', async ({ page }) => {
+  await open(page, `/tree?branch=${enc}`);
+  const banner = page.locator('section[aria-label="Tree"] [data-testid="branch-banner"]');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('Read only: snapshot');
+  const m = await page.evaluate(() => {
+    const shell = document.querySelector('section[aria-label="Tree"] .x4-shell')!.getBoundingClientRect();
+    const screen = document.querySelector('section[aria-label="Tree"]')!.getBoundingClientRect();
+    const note = document.querySelector('section[aria-label="Tree"] [data-testid="branch-banner"]')!.getBoundingClientRect();
+    return { shellTop: shell.top, shellBottom: shell.bottom, noteBottom: note.bottom, screenBottom: screen.bottom, doc: document.documentElement.scrollWidth, win: window.innerWidth };
+  });
+  expect(m.shellTop, 'the chart starts under the notice').toBeGreaterThanOrEqual(m.noteBottom - 1);
+  expect(Math.abs(m.shellBottom - m.screenBottom), 'the chart reaches the bottom of the screen').toBeLessThanOrEqual(1);
+  expect(m.doc).toBeLessThanOrEqual(m.win);
+});
+
+test('review 29.2 (ui-rules §4.4): the new snapshot dialog is full screen on a phone', async ({ page }) => {
+  await open(page, '/history');
+  const fab = page.getByTestId('history-fab');
+  await ((await fab.isVisible()) ? fab : page.getByTestId('history-new-snapshot-button')).click();
+  const paper = page.getByTestId('new-snapshot-dialog').locator('.MuiDialog-paper');
+  await expect(paper).toBeVisible();
+  const box = (await paper.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  if (vw < 600) expect(box.width).toBeGreaterThanOrEqual(vw - 1);
+  else expect(box.width).toBeLessThan(vw);
+  await page.keyboard.press('Escape');
+});

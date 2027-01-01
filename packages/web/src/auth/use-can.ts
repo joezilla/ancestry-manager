@@ -23,9 +23,10 @@ export function canRole(role: Role | undefined, mode: Mode, cap: Capability): bo
 /**
  * Story 29.2 — a snapshot (`snap/…`) is read only for everyone, in local mode
  * too: nothing that writes or approves is offered while one is viewed. Checked
- * before `canRole`, which stays pure for its callers.
+ * before `canRole`, which stays pure for its callers. Review 29.2: `export`
+ * too (the server refuses GEDCOM export on a read-only ref, 409 read_only_ref).
  */
-const READ_ONLY_REF_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve']);
+const READ_ONLY_REF_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve', 'export']);
 
 export function canOnBranch(role: Role | undefined, mode: Mode, cap: Capability, branch: string): boolean {
   if (branch.startsWith('snap/') && READ_ONLY_REF_BLOCKS.has(cap)) return false;
@@ -37,4 +38,15 @@ export function useCan(cap: Capability): boolean {
   const role = useSession((s) => s.user?.role);
   const branch = useViewedBranch();
   return canOnBranch(role, mode, cap, branch);
+}
+
+/**
+ * Review 29.2 — what the role may do on main's refs, whatever branch the tab
+ * views: for main-only actions (take a snapshot, make or discard a branch,
+ * delete a snapshot), which work the same while a snapshot is viewed.
+ */
+export function useCanOnMain(cap: Capability): boolean {
+  const mode = useSession((s) => s.mode);
+  const role = useSession((s) => s.user?.role);
+  return canRole(role, mode, cap);
 }

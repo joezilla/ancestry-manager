@@ -184,7 +184,7 @@ describe('unknown API paths need a login (27.3 review)', () => {
 
 describe('matrix (spec §4): one route per capability', () => {
   type Who = 'owner' | 'editor' | 'viewer' | 'anon';
-  const cases: Array<{ cap: string; method: 'GET' | 'POST' | 'PUT' | 'HEAD'; url: string; payload?: unknown; allowed: Who[] }> = [
+  const cases: Array<{ cap: string; method: 'GET' | 'POST' | 'PUT' | 'HEAD' | 'DELETE'; url: string; payload?: unknown; allowed: Who[] }> = [
     { cap: 'public', method: 'GET', url: '/api/health', allowed: ['owner', 'editor', 'viewer', 'anon'] },
     { cap: 'read', method: 'GET', url: '/api/stats', allowed: ['owner', 'editor', 'viewer'] },
     { cap: 'read (POST)', method: 'POST', url: '/api/search', payload: { q: 'x' }, allowed: ['owner', 'editor', 'viewer'] },
@@ -198,6 +198,10 @@ describe('matrix (spec §4): one route per capability', () => {
     { cap: 'settings (PUT)', method: 'PUT', url: '/api/settings/mcp', payload: {}, allowed: ['owner'] },
     { cap: 'users', method: 'GET', url: '/api/users', allowed: ['owner'] },
     { cap: 'self', method: 'POST', url: '/api/auth/password', payload: { current_password: 'wrong wrong wrong', new_password: 'x' }, allowed: ['owner', 'editor', 'viewer'] },
+    // Story 29.2 review (AC28): snapshots — anyone who reads lists them, a viewer can't take one, only the owner deletes.
+    { cap: 'read (snapshots)', method: 'GET', url: '/api/snapshots', allowed: ['owner', 'editor', 'viewer'] },
+    { cap: 'write (snapshots)', method: 'POST', url: '/api/snapshots', payload: { title: '!!!', reasoning: 'x' }, allowed: ['owner', 'editor'] },
+    { cap: 'settings (snapshots)', method: 'DELETE', url: '/api/snapshots/gibt-es-nicht', allowed: ['owner'] },
   ];
   for (const c of cases) {
     for (const who of ['owner', 'editor', 'viewer', 'anon'] as const) {

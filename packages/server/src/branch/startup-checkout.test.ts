@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git, gitInit } from '@ancestry-manager/core';
 import { buildServerContext } from '../context.js';
@@ -37,6 +39,22 @@ describe('start-up checkout check', () => {
     try {
       expect((await git(repo, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('main');
       expect((await git(repo, ['branch', '--list', 'test'])).trim()).not.toBe('');
+    } finally {
+      ctx.branches?.closeAll();
+      ctx.index.close();
+      ctx.releaseLock?.();
+    }
+  });
+  it('review 29.2: logs how many local branches are named snap/… (shadowed by snapshots), without names', async () => {
+    await git(repo, ['checkout', '-q', 'main']);
+    await git(repo, ['branch', 'snap/alt-brandt']);
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, new Writable({ write: (c, _e, cb) => { lines.push(String(c)); cb(); } }));
+    const ctx = await buildServerContext({ dataRepoRoot: repo, blobStoreConfig: null, port: 0, logger });
+    try {
+      const line = lines.map((l) => JSON.parse(l) as { msg: string; count?: number }).find((l) => l.msg.includes('named snap/'));
+      expect(line?.count).toBe(1);
+      expect(lines.join('\n')).not.toContain('alt-brandt');
     } finally {
       ctx.branches?.closeAll();
       ctx.index.close();

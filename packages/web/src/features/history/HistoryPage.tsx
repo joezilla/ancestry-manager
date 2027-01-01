@@ -8,18 +8,20 @@ import {
   deleteSnapshot,
   getSnapshotChanges,
   snapshotDate,
+  isSnapshotName,
   snapshotsKey,
-  useSnapshots,
+  useSnapshotsResult,
   type SnapshotChanges,
   type SnapshotInfo,
 } from '../../api/snapshots';
 import { getBranchChanges, type BranchChanges, type EntityChange } from '../../api/diff';
-import { useCan } from '../../auth/use-can';
+import { useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
 import { ConfirmDeleteDialog, Icon, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
+import { copyText } from '../../ui/copy-text';
 import { useToastStore } from '../smart-groups';
 import { LibIcon, PanelRow } from '../albums/AlbumsPanel';
 import { SheetHandle } from '../albums/FilterPopover';
@@ -45,19 +47,31 @@ export const HISTORY_PANEL_WIDTH = 280;
 
 type View = { kind: 'all' } | { kind: 'snapshot'; slug: string } | { kind: 'branch'; name: string };
 
-/** "by you", "by Claude": who took it, in words. */
-function byLine(s: SnapshotInfo, me: string | null): string {
-  if (s.provenance_kind === 'agent') return `by ${s.created_by ?? 'an agent'}`;
-  if (!s.created_by || s.created_by === 'owner' || s.created_by === me) return 'by you';
+/**
+ * "by you", "by Claude": who took it, in words; null when nobody is recorded
+ * (a tag made by hand). An agent is never "you": in local mode its
+ * `created_by` is `owner`, so it reads "by an agent" (review 29.2).
+ */
+function byLine(s: SnapshotInfo, me: string | null): string | null {
+  if (s.provenance_kind === 'agent') return s.created_by && s.created_by !== 'owner' ? `by ${s.created_by}` : 'by an agent';
+  if (!s.created_by) return null;
+  if (s.created_by === me || (me === null && s.created_by === 'owner')) return 'by you';
   return `by ${s.created_by}`;
 }
+
+/** The parts that are there, joined with a middle dot. */
+const dotted = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
 
 const branchLine = (b: BranchInfo) =>
   b.name === MAIN_BRANCH
     ? 'Your research'
     : (b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'} of its own` : 'No changes of its own') + (b.behind ? ` · main has ${b.behind} newer` : '');
 
-const yearOf = (iso: string) => new Date(iso).getFullYear();
+/** The year it was taken, or null when it has no date (grouped as "No date"). */
+const yearOf = (iso: string): number | null => {
+  const y = iso ? new Date(iso).getFullYear() : Number.NaN;
+  return Number.isNaN(y) ? null : y;
+};
 const dayOf = (iso: string) => snapshotDate(iso).replace(/\s\d{4}$/, '');
 
 export function HistoryPage() {
@@ -65,13 +79,16 @@ export function HistoryPage() {
   const wide = useMediaQuery(theme.breakpoints.up('sm'));
   const url = useUrlParams();
   const qc = useQueryClient();
-  const canWrite = useCan('write');
+  // Review 29.2 — main-only actions: the role decides, not the viewed branch (they work while a snapshot is viewed).
+  const canWrite = useCanOnMain('write');
   const me = useSession((s) => s.user?.username ?? null);
-  const snapshots = useSnapshots();
+  const { list: snapshots, error: snapshotsError } = useSnapshotsResult();
   const branchesQ = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false, staleTime: 30_000 });
   const branches = branchesQ.data?.data?.branches ?? [];
   const viewed = useViewedBranch();
   const goTo = useGoToBranch();
+  // Review 29.2 — a new snapshot is of what the tab views: a branch, else main (never of a snapshot).
+  const snapshotAt = viewed !== MAIN_BRANCH && !isSnapshotName(viewed) ? viewed : null;
 
   const snapParam = url.get('snapshot');
   const branchParam = url.get('branch_name');
@@ -143,7 +160,7 @@ export function HistoryPage() {
           selected={view.kind === 'snapshot' && view.slug === s.slug}
           thumb={<DateTile iso={s.created_at} />}
           title={s.title}
-          sub={`${snapshotDate(s.created_at)} · ${byLine(s, me)}`}
+          sub={dotted(snapshotDate(s.created_at) || 'No date', byLine(s, me))}
           onClick={() => !wide && setSheetOpen(false)}
           testId={`history-snapshot-${s.slug}`}
         />
@@ -153,7 +170,14 @@ export function HistoryPage() {
   );
 
   let content: ReactNode;
-  if (!snapshots && !branchesQ.isError) {
+  if (!snapshots && snapshotsError != null && view.kind !== 'branch') {
+    // Review 29.2 — the list failed: say so (no endless skeleton, no false "No snapshots yet").
+    content = (
+      <Box sx={{ p: 2.5 }} data-testid="history-snapshots-error">
+        <ProblemDetailsDisplay error={snapshotsError} />
+      </Box>
+    );
+  } else if (!snapshots && !branchesQ.isError && view.kind !== 'branch') {
     content = <Skeleton variant="rectangular" height={320} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} />;
   } else if (view.kind === 'snapshot') {
     const list = snapshots ?? [];
@@ -167,6 +191,8 @@ export function HistoryPage() {
           s={list[at]!}
           me={me}
           pos={`${at + 1} of ${list.length}`}
+          newer={at > 0}
+          older={at < list.length - 1}
           onStep={(d) => {
             const next = list[at + d];
             if (next) url.set({ snapshot: next.slug }, 'replace');
@@ -256,10 +282,14 @@ export function HistoryPage() {
       {making === 'snapshot' && (
         <NewSnapshotDialog
           onClose={() => setMaking(null)}
+          at={snapshotAt}
           onSubmit={async (title, reasoning) => {
-            const res = await createSnapshot(title, reasoning);
+            const res = await createSnapshot(title, reasoning, snapshotAt ?? undefined);
             await qc.invalidateQueries({ queryKey: snapshotsKey });
-            useToastStore.getState().push(res.data.status === 'exists' ? `“${res.data.title}” already keeps this point` : `Snapshot “${res.data.title}” taken`);
+            // Review 29.2 — a repeat keeps the first snapshot and its reason: say so.
+            useToastStore
+              .getState()
+              .push(res.data.status === 'exists' ? `“${res.data.title}” already keeps this point; its first reason was kept` : `Snapshot “${res.data.title}” taken`);
             url.set({ snapshot: res.data.slug, branch_name: null }, 'push');
           }}
         />
@@ -313,11 +343,18 @@ function TileIcon({ name, tone }: { name: string; tone: 'primary' }) {
   );
 }
 
-/** The snapshot's day as its tile ("31\nDec"), amber like the switcher off main. */
+/** The snapshot's day as its tile ("31\nDec"), amber like the switcher off main (semantic tokens, patterns.md); no date: the history icon. */
 function DateTile({ iso }: { iso: string }) {
   const [day, month] = dayOf(iso).split(' ');
+  if (!day) {
+    return (
+      <Box aria-hidden="true" sx={{ width: '100%', height: '100%', backgroundColor: 'var(--warning-container)', color: 'var(--fg-2)', display: 'grid', placeItems: 'center' }}>
+        <Icon name="history" />
+      </Box>
+    );
+  }
   return (
-    <Box aria-hidden="true" sx={{ width: '100%', height: '100%', backgroundColor: 'var(--secondary-95)', color: 'var(--secondary-40)', fontFamily: 'var(--font-mono)', fontSize: 11, lineHeight: 1.15, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+    <Box aria-hidden="true" sx={{ width: '100%', height: '100%', backgroundColor: 'var(--warning-container)', color: 'var(--fg-1)', fontFamily: 'var(--font-mono)', fontSize: 11, lineHeight: 1.15, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
       <span>{day}</span>
       <span>{month}</span>
     </Box>
@@ -336,21 +373,21 @@ function NotFound({ what, onBack }: { what: string; onBack: () => void }) {
 }
 
 function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: SnapshotInfo[]; me: string | null; head: Head; canWrite: boolean; onNew: () => void; onOpen: (slug: string) => void }) {
-  const years: { year: number; items: SnapshotInfo[] }[] = [];
+  const years: { year: number | null; items: SnapshotInfo[] }[] = [];
   for (const s of list) {
     const y = yearOf(s.created_at);
-    const last = years[years.length - 1];
-    if (last && last.year === y) last.items.push(s);
+    const have = years.find((g) => g.year === y);
+    if (have) have.items.push(s);
     else years.push({ year: y, items: [s] });
   }
-  const newest = list[0];
+  const newestDate = list[0] ? snapshotDate(list[0].created_at) : '';
   return (
     <>
       <TitleBar
         head={head}
         title="All snapshots"
         titleTestId="history-title-button"
-        meta={list.length ? `${snapshotCount(list.length)} of main · newest ${snapshotDate(newest!.created_at)}` : 'No snapshots of main yet'}
+        meta={list.length ? dotted(`${snapshotCount(list.length)} of main`, newestDate && `newest ${newestDate}`) : 'No snapshots of main yet'}
         filterButton={null}
         actions={
           canWrite && !head.phone ? (
@@ -371,10 +408,10 @@ function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: Snaps
       ) : (
         <Box sx={{ px: { xs: 0.5, sm: 1 }, pb: head.phone ? 12 : 5 }} data-testid="snapshot-list">
           {years.map((g) => (
-            <Box component="section" key={g.year} aria-label={String(g.year)}>
+            <Box component="section" key={g.year ?? 'none'} aria-label={g.year === null ? 'No date' : String(g.year)}>
               <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, px: 1.5, pt: 1.75, pb: 0.75, borderBottom: '1px solid var(--border-2)' }}>
                 <Typography component="h2" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 28, lineHeight: 1.15 }}>
-                  {g.year}
+                  {g.year ?? 'No date'}
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
                   {snapshotCount(g.items.length)}
@@ -395,8 +432,7 @@ function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: Snaps
                       {s.title}
                     </Box>
                     <Box component="span" sx={{ fontSize: 14, lineHeight: 1.5, color: 'var(--fg-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {byLine(s, me)}
-                      {s.reasoning ? ` · ${s.reasoning.split('\n')[0]}` : ''}
+                      {dotted(byLine(s, me), s.reasoning?.split('\n')[0])}
                     </Box>
                   </Box>
                   {s.provenance_kind === 'agent' && (
@@ -416,7 +452,7 @@ function AllSnapshots({ list, me, head, canWrite, onNew, onOpen }: { list: Snaps
 }
 
 /** The reader's top line: back, n of m, earlier and later, more. */
-function ReaderBar({ backLabel, onBack, pos, onStep, more }: { backLabel: string; onBack: () => void; pos?: string; onStep?: (d: number) => void; more?: ReactNode }) {
+function ReaderBar({ backLabel, onBack, pos, onStep, newer = true, older = true, more }: { backLabel: string; onBack: () => void; pos?: string; onStep?: (d: number) => void; newer?: boolean; older?: boolean; more?: ReactNode }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
       <Button onClick={onBack} startIcon={<Icon name="chevron_left" />} sx={{ minWidth: 0, pl: 0.5 }} data-testid="history-back">
@@ -430,15 +466,20 @@ function ReaderBar({ backLabel, onBack, pos, onStep, more }: { backLabel: string
       )}
       {onStep && (
         <>
+          {/* The span keeps the tooltip working on a disabled button. */}
           <Tooltip title="Newer snapshot">
-            <IconButton aria-label="Newer snapshot" onClick={() => onStep(-1)}>
-              <Icon name="chevron_left" />
-            </IconButton>
+            <span>
+              <IconButton aria-label="Newer snapshot" onClick={() => onStep(-1)} disabled={!newer} data-testid="history-newer">
+                <Icon name="chevron_left" />
+              </IconButton>
+            </span>
           </Tooltip>
           <Tooltip title="Older snapshot">
-            <IconButton aria-label="Older snapshot" onClick={() => onStep(1)}>
-              <Icon name="chevron_right" />
-            </IconButton>
+            <span>
+              <IconButton aria-label="Older snapshot" onClick={() => onStep(1)} disabled={!older} data-testid="history-older">
+                <Icon name="chevron_right" />
+              </IconButton>
+            </span>
           </Tooltip>
         </>
       )}
@@ -467,9 +508,7 @@ function MoreMenu({ label, items }: { label: string; items: { label: string; ico
             }}
             data-testid={it.testId}
           >
-            <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-              {it.icon}
-            </span>
+            <Icon name={it.icon} className="sh-menu-i" />
             {it.label}
           </MenuItem>
         ))}
@@ -501,9 +540,13 @@ function ChangeList({
   empty: string;
   onCompare: (c: EntityChange, name: string) => void;
 }) {
-  const [pages, setPages] = useState<(SnapshotChanges | BranchChanges)[]>([]);
   const first = useQuery({ queryKey, queryFn: ({ signal }) => load(undefined, signal), retry: false });
-  const [more, setMore] = useState<{ busy: boolean; error: unknown }>({ busy: false, error: null });
+  // Review 29.2 — "Show more" pages belong to one first page: a refetch or another key starts over.
+  const stamp = `${JSON.stringify(queryKey)}@${first.dataUpdatedAt}`;
+  const [extra, setExtra] = useState<{ stamp: string; pages: (SnapshotChanges | BranchChanges)[] }>({ stamp: '', pages: [] });
+  const [moreState, setMore] = useState<{ stamp: string; busy: boolean; error: unknown }>({ stamp: '', busy: false, error: null });
+  const pages = extra.stamp === stamp ? extra.pages : [];
+  const more = moreState.stamp === stamp ? moreState : { busy: false, error: null };
   const all = first.data ? [first.data, ...pages] : [];
   const changes = all.flatMap((p) => p.changes);
   const names = Object.assign({}, ...all.map((p) => p.names)) as Record<string, string>;
@@ -557,13 +600,14 @@ function ChangeList({
             variant="outlined"
             disabled={more.busy}
             onClick={async () => {
-              setMore({ busy: true, error: null });
+              const at = stamp;
+              setMore({ stamp: at, busy: true, error: null });
               try {
                 const page = await load(next, new AbortController().signal);
-                setPages((p) => [...p, page]);
-                setMore({ busy: false, error: null });
+                setExtra((e) => (e.stamp === at ? { stamp: at, pages: [...e.pages, page] } : { stamp: at, pages: [page] }));
+                setMore({ stamp: at, busy: false, error: null });
               } catch (e) {
-                setMore({ busy: false, error: e });
+                setMore({ stamp: at, busy: false, error: e });
               }
             }}
           >
@@ -575,23 +619,52 @@ function ChangeList({
   );
 }
 
-function SnapshotDetail({ s, me, pos, onStep, onBack, onView, onDeleted }: { s: SnapshotInfo; me: string | null; pos: string; onStep: (d: number) => void; onBack: () => void; onView: () => void; onDeleted: () => Promise<void> }) {
-  const canSettings = useCan('settings');
+function SnapshotDetail({
+  s,
+  me,
+  pos,
+  newer,
+  older,
+  onStep,
+  onBack,
+  onView,
+  onDeleted,
+}: {
+  s: SnapshotInfo;
+  me: string | null;
+  pos: string;
+  newer: boolean;
+  older: boolean;
+  onStep: (d: number) => void;
+  onBack: () => void;
+  onView: () => void;
+  onDeleted: () => Promise<void>;
+}) {
+  const canSettings = useCanOnMain('settings');
   const [deleting, setDeleting] = useState(false);
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const items = [
-    { label: 'Copy name', icon: 'content_copy', testId: 'snapshot-copy-name', run: () => void navigator.clipboard?.writeText(s.name).then(() => useToastStore.getState().push(`Copied ${s.name}`), () => undefined) },
+    {
+      label: 'Copy name',
+      icon: 'content_copy',
+      testId: 'snapshot-copy-name',
+      // Review 29.2 — works over plain http too (copyText), says when the browser refused, and names the snapshot by title.
+      run: () =>
+        void copyText(s.name).then((ok) =>
+          useToastStore.getState().push(ok ? `Copied the name of “${s.title}”` : `Could not copy; the name is ${s.name}`),
+        ),
+    },
     ...(canSettings ? [{ label: 'Delete snapshot', icon: 'delete', testId: 'snapshot-delete', run: () => setDeleting(true) }] : []),
   ];
   return (
     <Box component="article" sx={{ px: { xs: 2, sm: 3 }, pt: 1.5, pb: 6, display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 860 }} data-testid="snapshot-detail">
-      <ReaderBar backLabel="All snapshots" onBack={onBack} pos={pos} onStep={onStep} more={<MoreMenu label="More snapshot actions" items={items} />} />
+      <ReaderBar backLabel="All snapshots" onBack={onBack} pos={pos} onStep={onStep} newer={newer} older={older} more={<MoreMenu label="More snapshot actions" items={items} />} />
       <Box>
         <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere' }}>
           {s.title}
         </Typography>
         <Typography variant="body2" sx={{ mt: 0.75, color: 'var(--fg-3)', overflowWrap: 'anywhere' }}>
-          {snapshotDate(s.created_at)} · {byLine(s, me)} · {s.name}
+          {dotted(snapshotDate(s.created_at) || 'No date', byLine(s, me), s.name)}
         </Typography>
       </Box>
       {s.reasoning && <Typography sx={{ maxWidth: 600, fontSize: 17, lineHeight: 1.65, whiteSpace: 'pre-line' }}>{s.reasoning}</Typography>}
@@ -620,7 +693,7 @@ function SnapshotDetail({ s, me, pos, onStep, onBack, onView, onDeleted }: { s: 
             await onDeleted();
           }}
         >
-          This can’t be undone here; the snapshot’s files stay in git history only if it was pushed. Main is not touched.
+          The snapshot and its reason are removed; this can’t be undone here. Main and every record in it stay exactly as they are.
         </ConfirmDeleteDialog>
       )}
     </Box>
@@ -628,7 +701,7 @@ function SnapshotDetail({ s, me, pos, onStep, onBack, onView, onDeleted }: { s: 
 }
 
 function BranchDetail({ b, viewing, onBack, onView, onDiscarded }: { b: BranchInfo; viewing: boolean; onBack: () => void; onView: () => void; onDiscarded: () => Promise<void> }) {
-  const canApprove = useCan('approve');
+  const canApprove = useCanOnMain('approve');
   const [discarding, setDiscarding] = useState(false);
   const [reasoning, setReasoning] = useState('');
   const [comparing, setComparing] = useState<{ id: string } | null>(null);

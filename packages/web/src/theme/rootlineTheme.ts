@@ -196,11 +196,15 @@ const LIGHT_OPTIONS: ThemeOptions = {
     MuiDialog: {
       styleOverrides: {
         // Rootline 2.0, Story 32.5: 16px from the screen edge on phones (docs/ui/ui-rules.md §4).
-        paper: {
-          borderRadius: 24,
-          boxShadow: 'var(--elev-4)',
-          '@media (max-width: 599.98px)': { margin: 16, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
-        },
+        // Review 29.2: not for a full-screen dialog (ui-rules §4.4), which the margin used to shrink.
+        paper: ({ ownerState }) =>
+          ownerState.fullScreen
+            ? { borderRadius: 0, boxShadow: 'none' }
+            : {
+                borderRadius: 24,
+                boxShadow: 'var(--elev-4)',
+                '@media (max-width: 599.98px)': { margin: 16, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
+              },
       },
     },
     MuiDrawer: {

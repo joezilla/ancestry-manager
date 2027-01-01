@@ -8,10 +8,10 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 
 1. There is one header and no app-wide sidebar. A screen may have its own left column or toolbar.
 2. Every destination appears in exactly one menu: a section tab, a section's sub-navigation, a header action, or the avatar menu. Don't add a second way in.
-3. The avatar menu holds only account, data (export, storage maintenance), app (settings, users), dark mode and About.
+3. The avatar menu holds only account, data (export, storage maintenance), app (settings, users, and *Branches and snapshots* while the branch switcher is hidden, see 6), dark mode and About.
 4. The header never overflows or overlaps. As width shrinks, items collapse in this order: tab icons, then the search box (becomes an icon that opens `⌘K`), then tabs and actions (move into the menu drawer, below `md`, 900 px).
 5. No controls that do nothing. A feature that isn't built yet has no button, tab or menu entry (e.g. Places stays out of the menus until its overview page exists).
-6. The branch switcher sits after the logo (local and server mode; anyone who can read). It sets the viewed branch (`?branch=`, push). It also lists snapshots (the five newest, read only; Story 29.2) and shows whenever there is more than one branch, any snapshot, or a branch other than main is viewed. Its last item, *Branches and snapshots…*, opens `/history`.
+6. The branch switcher sits after the logo (local and server mode; anyone who can read). It sets the viewed branch (`?branch=`, push). It also lists snapshots (the five newest, read only; Story 29.2) and shows whenever there is more than one branch, any snapshot, or a branch other than main is viewed. Its last item, *Branches and snapshots…*, opens `/history`. While the switcher is hidden (main is the only branch, no snapshot exists and main is viewed), the avatar menu's App group lists *Branches and snapshots* instead, so `/history` always has exactly one way in (rule 2); the two never show at the same time.
 
 ## 2. URL state
 

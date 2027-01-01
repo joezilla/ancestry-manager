@@ -9,7 +9,7 @@ import { newFrontmatterBase, newRequestId } from '../index.js';
 import { onCommitted, type CommitInfo } from '../transaction/commit-listeners.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { withTransaction } from '../transaction/with-transaction.js';
-import { BranchPool, branchKey } from './branch-context.js';
+import { BranchPool, branchKey, refOf } from './branch-context.js';
 import { createBranch } from './branches.js';
 import { git } from './exec.js';
 import { readIndexHead } from './sync.js';
@@ -403,5 +403,50 @@ describe('BranchPool: snapshots', () => {
     lease.release();
     await pool.forget('snap/weg');
     expect(existsSync(pool.folderOf('refs/tags/snap/weg'))).toBe(false);
+  });
+  it('review 29.2: a snap/ name that is not snap/ + a slug is 400 invalid_ref and never reaches git', async () => {
+    for (const bad of ['snap/x~1', 'snap/x@{1}', 'snap/x^2', 'snap/Gross', 'snap/a/b', 'snap/']) {
+      await expect(pool.open(bad), bad).rejects.toMatchObject({ status: 400, code: 'invalid_ref' });
+      await expect(pool.acquire(bad), bad).rejects.toMatchObject({ status: 400, code: 'invalid_ref' });
+      expect(() => refOf(bad), bad).toThrow(expect.objectContaining({ code: 'invalid_ref' }));
+    }
+    expect(refOf('snap/vorher')).toBe('refs/tags/snap/vorher');
+    expect(refOf('dev')).toBe('refs/heads/dev');
+    expect(pool.openNames()).toEqual([]);
+  });
+
+  it('review 29.2 (deviates from AC10 on purpose): a stale snapshot folder on another commit is checked out again, not 409', async () => {
+    const { createSnapshot } = await import('./snapshots.js');
+    const snap = await createSnapshot(repo.root, { title: 'Vorher', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    const later = await commitTestPlace(repo.root, testPlaceId(4), 'Brandt, Karl');
+    const ctx = await pool.open('snap/vorher');
+    // the folder ends up on another commit (a crash, a hand edit); closeAll keeps worktrees
+    await git(ctx.root, ['checkout', '-q', '--detach', later]);
+    pool.closeAll();
+    const again = await pool.open('snap/vorher');
+    expect(again.root).toBe(ctx.root);
+    expect((await git(again.root, ['rev-parse', 'HEAD'])).trim()).toBe(snap.commit);
+    expect(again.readOnly).toBe(true);
+  });
+
+  it('review 29.2: deleting a snapshot while it is being opened never deadlocks', async () => {
+    const { createSnapshot, deleteSnapshot } = await import('./snapshots.js');
+    await createSnapshot(repo.root, { title: 'Weg', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    // With `settled`: the delete waits for the open, then closes and deletes it.
+    const opening = pool.open('snap/weg');
+    const started = Date.now();
+    await expect(deleteSnapshot(repo.root, 'weg', { settled: (n) => pool.settled(n), forget: (n) => pool.forget(n) })).resolves.toEqual({ deleted: 'snap/weg' });
+    await opening;
+    expect(pool.isOpen('snap/weg')).toBe(false);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    // Without it, an open queued behind a caller holding main's lock is refused (409), not waited for.
+    await createSnapshot(repo.root, { title: 'Noch', reasoning: 'Test.', by: 'owner', provenance: { kind: 'human' } });
+    let queued: Promise<unknown> | undefined;
+    await withRepoWriteLock(repo.root, 'refs', async () => {
+      queued = pool.open('snap/noch');
+      await expect(pool.forget('snap/noch')).rejects.toMatchObject({ status: 409, code: 'branch_busy' });
+    });
+    await queued;
+    expect(pool.isOpen('snap/noch')).toBe(true);
   });
 });

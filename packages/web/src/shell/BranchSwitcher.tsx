@@ -6,6 +6,7 @@ import { MAIN_BRANCH, branchesKey, getBranches, type BranchInfo } from '../api/b
 import { useViewedBranch } from '../branch/branch-store';
 import { useGoToBranch } from '../branch/use-branch-navigation';
 import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../api/snapshots';
+import { Icon } from '../ui';
 
 /** The branch's line in the menu: main holds the research; others say how far they've moved from it. */
 function branchMeta(b: BranchInfo): string {
@@ -77,7 +78,7 @@ export function BranchSwitcher({
   const label = onMain
     ? `Branch main (your research). Switch branch or snapshot`
     : onSnapshot
-      ? `Snapshot ${shownName}${snap ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
+      ? `Snapshot ${shownName}${snap && snapshotDate(snap.created_at) ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
       : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`;
   return (
     <>
@@ -97,14 +98,12 @@ export function BranchSwitcher({
         data-testid="branch-switcher"
         onClick={(e) => setAnchor(e.currentTarget)}
       >
-        <span className="material-symbols-rounded" aria-hidden="true">
-          {onSnapshot ? 'history' : 'call_split'}
-        </span>
+        <Icon name={onSnapshot ? 'history' : 'call_split'} />
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>
               {onSnapshot ? 'Snapshot' : 'Branch'} <b>{shownName}</b>
-              {onSnapshot && snap ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
+              {onSnapshot && snap && snapshotDate(snap.created_at) ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
             </>
           ) : (
             shownName
@@ -148,13 +147,11 @@ export function BranchSwitcher({
             onClick={() => pick(x.name)}
             data-testid={`switcher-snapshot-${x.slug}`}
           >
-            <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-              {x.name === current ? 'radio_button_checked' : 'radio_button_unchecked'}
-            </span>
+            <Icon name={x.name === current ? 'radio_button_checked' : 'radio_button_unchecked'} className="sh-menu-i" />
             <span className="sh-menu-snap" style={{ flex: 1, fontWeight: x.name === current ? 600 : undefined }}>
               {x.title}
             </span>
-            <span className="sh-branch-meta">{snapshotDate(x.created_at)}</span>
+            <span className="sh-branch-meta">{snapshotDate(x.created_at) || 'no date'}</span>
           </MenuItem>
         ))}
         <Divider />
@@ -165,9 +162,7 @@ export function BranchSwitcher({
             navigate('/history');
           }}
         >
-          <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-            history
-          </span>
+          <Icon name="history" className="sh-menu-i" />
           Branches and snapshots…
         </MenuItem>
       </Menu>

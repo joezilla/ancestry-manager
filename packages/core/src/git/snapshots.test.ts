@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
 import { createBranch } from './branches.js';
-import { createSnapshot, deleteSnapshot, listSnapshots, snapshotSlug } from './snapshots.js';
+import { assertSnapshotName, countShadowedSnapshotBranches, createSnapshot, deleteSnapshot, listSnapshots, snapshotSlug } from './snapshots.js';
 import { commitTestPlace, makeTestRepo, testPlaceId, TEST_GIT, type TestRepo } from './test-repo.js';
 
 /** Story 29.2 — snapshots as annotated tags. Invented names only. */
@@ -120,5 +120,52 @@ describe('snapshots', () => {
     const later = await commitTestPlace(repo.root, testPlaceId(3), 'Neu, Hans');
     expect(s.commit).not.toBe(later);
     expect(await rev('refs/tags/snap/vorher^{commit}')).toBe(s.commit);
+  });
+  it('review 29.2: `at` is main, an existing branch or a commit SHA; never a tag, a ref path, a revision expression or an option', async () => {
+    const first = await repo.head();
+    await make('Erst');
+    await git(repo.root, ['tag', 'v1', first]);
+    await repo.write(testPlaceId(2), 'Vogel, Emil');
+    expect((await make('Kurz', { at: first.slice(0, 7) })).commit).toBe(first);
+    expect((await make('Haupt', { at: 'main' })).commit).toBe(await repo.head());
+    for (const at of ['refs/tags/snap/erst', 'refs/heads/main', 'tags/snap/erst', 'snap/erst^{}', 'main~1', 'main^', 'HEAD@{1}', 'a:b', '-x', '--all', 'snap/erst', 'discarded/x', 'merged/y']) {
+      await expect(make('Nein', { at }), at).rejects.toMatchObject({ status: 400, code: 'invalid_ref' });
+    }
+    // a tag's name is never resolved as a tag: no branch of that name → unknown
+    await expect(make('Nein', { at: 'v1' })).rejects.toMatchObject({ status: 404, code: 'unknown_ref' });
+    expect((await listSnapshots(repo.root)).map((s) => s.slug).sort()).toEqual(['erst', 'haupt', 'kurz']);
+  });
+
+  it('review 29.2: control characters are refused in the title and the reasoning (newline and tab allowed in the reasoning)', async () => {
+    await expect(make('Vor\u0001her')).rejects.toMatchObject({ status: 400, code: 'invalid_title' });
+    await expect(make('Vor\u0000her')).rejects.toMatchObject({ status: 400, code: 'invalid_title' });
+    await expect(make('Vorher', { reasoning: 'a\u0001b' })).rejects.toMatchObject({ status: 400, code: 'invalid_reasoning' });
+    await expect(make('Vorher', { reasoning: 'a\u0000b' })).rejects.toMatchObject({ status: 400, code: 'invalid_reasoning' });
+    const ok = await make('Vorher', { reasoning: 'Zeile\teins\r\nZeile zwei' });
+    expect(ok.reasoning).toBe('Zeile\teins\nZeile zwei');
+    expect(await listSnapshots(repo.root)).toHaveLength(1);
+  });
+
+  it('review 29.2: tags under snap/ with a name that is not a slug are not listed', async () => {
+    await make('Gut');
+    await git(repo.root, ['tag', 'snap/Gross_Name', 'HEAD']);
+    await git(repo.root, ['tag', 'snap/a/b', 'HEAD']);
+    expect((await listSnapshots(repo.root)).map((s) => s.slug)).toEqual(['gut']);
+  });
+
+  it('review 29.2: `now` sets the tagger date', async () => {
+    const s = await make('Datiert', { now: () => new Date('2020-05-04T03:02:01Z') });
+    expect(new Date(s.created_at).toISOString()).toBe('2020-05-04T03:02:01.000Z');
+  });
+
+  it('review 29.2: counts leftover snap/ branches (shadowed names) and checks view names', async () => {
+    expect(await countShadowedSnapshotBranches(repo.root)).toBe(0);
+    await git(repo.root, ['branch', 'snap/alt']);
+    await git(repo.root, ['branch', 'snap/noch-einer']);
+    expect(await countShadowedSnapshotBranches(repo.root)).toBe(2);
+    expect(() => assertSnapshotName('snap/vorher-1')).not.toThrow();
+    for (const bad of ['snap/x~1', 'snap/x@{1}', 'snap/x^2', 'snap/A', 'snap/', 'snap/a/b', 'snap/-x', 'dev']) {
+      expect(() => assertSnapshotName(bad), bad).toThrow(expect.objectContaining({ status: 400, code: 'invalid_ref' }));
+    }
   });
 });

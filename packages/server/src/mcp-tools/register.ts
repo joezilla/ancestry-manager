@@ -23,7 +23,7 @@ import type { ServerContext } from '../context.js';
 import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
 import { allowed, capabilityForTool } from '../auth/permissions.js';
 import { runAs } from '../auth/acting.js';
-import { stageOperation } from '../operations/execute.js';
+import { requestFingerprint, stageOperation } from '../operations/execute.js';
 import {
   validateProvenanceEnvelope,
   envelopeToAgentProvenance,
@@ -65,7 +65,7 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { BranchError, DIFF_ENTITY_TYPES } from '@ancestry-manager/core';
+import { BranchError, DIFF_ENTITY_TYPES, getProcessedRequest, recordProcessedRequest } from '@ancestry-manager/core';
 import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
 import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
@@ -424,9 +424,8 @@ export function registerAllTools(
           properties: {
             title: { type: 'string', minLength: 1, maxLength: 200, description: 'One line, e.g. "Before the DNA results".' },
             reasoning: { type: 'string', minLength: 1, maxLength: 2000, description: 'Why this point matters.' },
-            at: { type: 'string', maxLength: 250, description: 'main (default), a branch name or a commit SHA.' },
+            at: { type: 'string', maxLength: 250, description: 'main, a branch name or a commit SHA (7–40 hex). Default: the branch you work on (`branch`), else main. Tags are refused.' },
             _provenance: PROVENANCE_SCHEMA,
-            // A retry is safe without a ledger: the same title on the same point answers `exists`.
             _request_id: REQUEST_ID_SCHEMA,
           },
           required: ['title', 'reasoning', '_provenance'],
@@ -487,8 +486,14 @@ export function registerAllTools(
     let lease;
     try {
       const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
+      const named = () => parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
+      // Review 29.2 — create_snapshot takes the branch it is called on as `at` when `at` is absent.
+      if (name === 'create_snapshot' && toolArgs.at === undefined) {
+        const at = named();
+        if (at !== null) toolArgs.at = at;
+      }
       // Story 29.3 — main-only tools take refs explicitly; a branch never opens for them.
-      const wanted = MAIN_ONLY_TOOLS.has(name) ? null : parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
+      const wanted = MAIN_ONLY_TOOLS.has(name) ? null : named();
       lease = await acquireBranch(ctx.branches, wanted);
     } catch (err) {
       if (err instanceof BranchError) {
@@ -589,10 +594,10 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
 }
 
 /** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
-const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot']);
+export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot']);
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
-const READ_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
+export const READ_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
 
 const BRANCH_ARG_SCHEMA = {
   type: 'string',
@@ -629,7 +634,22 @@ async function dispatchTool(
       const envelope = validateProvenanceEnvelope(args._provenance, requestId);
       if (isProblemDetails(envelope)) return envelope;
       const { _provenance: _ignored, _request_id: _rid, ...rest } = args;
-      return executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...(envelope as ProvenanceEnvelope) });
+      // Review 29.2 — applied at once, so the retry ledger (processed_requests,
+      // as bulk approve uses it) keeps the result: the same call with the same
+      // _request_id answers it again; other arguments are 409 request_id_reused.
+      const ledger = ctx.main?.index ?? ctx.index;
+      const fingerprint = requestFingerprint('create_snapshot', rest);
+      const prior = getProcessedRequest(ledger, requestId) as { operation?: string; fingerprint?: string; result?: unknown } | null;
+      if (prior !== null) {
+        if (prior.operation === 'create_snapshot' && prior.fingerprint === fingerprint) return prior.result;
+        return {
+          ...problem({ type: ERROR_TYPES.conflict, title: 'Request id reused', status: 409, detail: `request_id_reused: _request_id ${requestId} was already used for another call; reuse a request id only to retry the identical call`, requestId }),
+          code: 'request_id_reused',
+        };
+      }
+      const made = await executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...(envelope as ProvenanceEnvelope) });
+      if (!isProblemDetails(made)) recordProcessedRequest(ledger, requestId, { operation: 'create_snapshot', fingerprint, result: made });
+      return made;
     }
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.

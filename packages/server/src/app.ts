@@ -22,7 +22,7 @@ import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch
 import { branchProblem } from './routes/branches.js';
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
-const READ_ONLY_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
+export const READ_ONLY_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
 
 /**
  * Story 29.4 — routes about the app or the repo as a whole, not one branch's

@@ -234,6 +234,20 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(untagged.deletable.map((x) => x.sha256)).toContain(sha(b));
   });
 
+  it('review 29.2: a snap/ tag that names no commit is skipped; the audit still keeps the other snapshots’ files', async () => {
+    const b = PNG(23);
+    const id = await record(b, 'odd.png');
+    await git(h.ctx.dataRepoRoot, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'tag', '-a', 'snap/vorher', '-m', 'Vorher']);
+    const blob = (await git(h.ctx.dataRepoRoot, ['hash-object', '-w', '--stdin'], { input: 'kein Commit\n' })).trim();
+    await git(h.ctx.dataRepoRoot, ['tag', 'snap/odd', blob]);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const later = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(later.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
   it('grace protects a deduplicated re-upload of an old blob (the window before create_attachment)', async () => {
     const b = PNG(21);
     await store.put({ sha256: sha(b), size: b.length }, Readable.from([b])); // an old orphan, stored long ago

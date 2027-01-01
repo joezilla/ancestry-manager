@@ -36,6 +36,7 @@ import {
   repoLayout,
   StagedWritesEventHub,
   BranchPool,
+  countShadowedSnapshotBranches,
   ensureMainCheckout,
   migrateDiscardedRefs,
   isGitWorkTree,
@@ -327,6 +328,9 @@ export async function buildServerContext(
       if (moved.action === 'moved-to-main') logger.warn({ previous_branch_key: moved.previous_branch_key }, 'branches: the data repo was on another branch and is now on main; open that branch from the branch switcher');
       const migrated = await migrateDiscardedRefs(dataRepoRoot);
       if (migrated > 0) logger.info({ count: migrated }, 'branches: kept discarded branch tips as tags');
+      // Review 29.2 — `snap/…` always means a snapshot: older branches of that name are shadowed (count only, no names).
+      const shadowed = await countShadowedSnapshotBranches(dataRepoRoot);
+      if (shadowed > 0) logger.warn({ count: shadowed }, 'branches: some local branches are named snap/… and cannot be opened (the name means a snapshot); rename them with git');
     } catch (err) {
       releaseLock();
       throw err;

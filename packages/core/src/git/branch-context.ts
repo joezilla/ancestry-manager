@@ -5,10 +5,11 @@ import path from 'node:path';
 import { stateDir } from '../config/paths.js';
 import { IndexDatabase, STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { registerBranchRoot, unregisterBranchRoot } from '../config/branch-roots.js';
-import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { holdsRepoWriteLock, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BranchError, MAIN_BRANCH, currentBranch } from './branches.js';
 import { git } from './exec.js';
 import { catchUpIndex, revParse, writeIndexHead } from './sync.js';
+import { assertSnapshotName, isSnapshotName } from './snapshots.js';
 
 /**
  * Story 29.4 (ADR-P6 decision 1, git-refs-spec §3) — branches open beside main.
@@ -94,10 +95,16 @@ export function branchKey(ref: string): string {
 
 /**
  * Story 29.2 — the full ref for a context name: `snap/<slug>` is the snapshot
- * tag (branch names can't start with `snap/`), anything else a branch.
+ * tag (branch names can't start with `snap/`), anything else a branch. A
+ * `snap/` name that is not `snap/` + a slug throws `400 invalid_ref` (review
+ * 29.2: `snap/x~1` must never reach git).
  */
 export function refOf(name: string): string {
-  return name.startsWith('snap/') ? `refs/tags/${name}` : `refs/heads/${name}`;
+  if (isSnapshotName(name)) {
+    assertSnapshotName(name);
+    return `refs/tags/${name}`;
+  }
+  return `refs/heads/${name}`;
 }
 
 export class BranchPool {
@@ -154,6 +161,7 @@ export class BranchPool {
   /** Open (or return) the context for a branch. Concurrent calls share one open. */
   async open(name: string): Promise<BranchContext> {
     if (name === MAIN_BRANCH) return this.main;
+    refOf(name); // refuses a bad snapshot name before anything else
     const have = this.get(name);
     if (have) return have;
     const pending = this.opening.get(name);
@@ -222,7 +230,15 @@ export class BranchPool {
           if (readOnly) await git(mainRoot, ['worktree', 'add', '--quiet', '--detach', tree, commit!]);
           // The local branch exists (checked above, under this lock), so git never guesses one from a remote.
           else await git(mainRoot, ['worktree', 'add', '--quiet', tree, name]);
-        } else if (readOnly ? (await revParse(tree, 'HEAD')) !== commit : (await currentBranch(tree)) !== name) {
+        } else if (readOnly && (await revParse(tree, 'HEAD').catch(() => null)) !== commit) {
+          // Review 29.2 — a read-only folder holds nothing that can be lost:
+          // a stale one (another commit) is removed and checked out again.
+          await git(mainRoot, ['worktree', 'remove', '--force', tree]).catch(() => undefined);
+          await rm(tree, { recursive: true, force: true });
+          await git(mainRoot, ['worktree', 'prune']);
+          await git(mainRoot, ['worktree', 'add', '--quiet', '--detach', tree, commit!]);
+          this.log('branch: replaced a stale snapshot folder', { key: branchKey(ref) });
+        } else if (!readOnly && (await currentBranch(tree)) !== name) {
           throw new BranchError(`the folder for branch "${name}" holds another checkout; remove it and try again`, 409, 'branch_folder_conflict');
         }
         if (!existsSync(dbPath)) await this.seedIndex(dbPath, folder);
@@ -371,6 +387,11 @@ export class BranchPool {
    */
   async forget(name: string): Promise<void> {
     const ref = refOf(name);
+    // Review 29.2 — an open in progress waits for main's `refs` lock: a caller
+    // already holding it (a delete) would wait for it forever. Refuse instead.
+    if (this.opening.has(name) && holdsRepoWriteLock(this.opts.mainRoot)) {
+      throw new BranchError(`branch "${name}" is being opened right now; try again shortly (nothing was changed)`, 409, 'branch_busy');
+    }
     await this.opening.get(name)?.catch(() => undefined);
     await withRepoWriteLock(this.opts.mainRoot, 'refs', async () => {
       const e = this.open_.get(name);
@@ -389,6 +410,11 @@ export class BranchPool {
       await rm(folder, { recursive: true, force: true });
       await git(this.opts.mainRoot, ['worktree', 'prune']);
     });
+  }
+
+  /** Resolves once an open of `name` in progress has finished (either way). */
+  async settled(name: string): Promise<void> {
+    await this.opening.get(name)?.catch(() => undefined);
   }
 
   /** Shutdown: close every index handle; worktrees stay for the next start. */

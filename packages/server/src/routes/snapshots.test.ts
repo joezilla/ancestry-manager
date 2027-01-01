@@ -3,16 +3,17 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { git, rebuildIndex } from '@ancestry-manager/core';
-import { buildApp, isMainOnlyRoute } from '../app.js';
+import { buildApp, isMainOnlyRoute, READ_ONLY_CAPS } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
-import { capabilityForTool, HTTP_PERMISSIONS, MCP_PERMISSIONS } from '../auth/permissions.js';
+import { allowed, capabilityFor, capabilityForTool, HTTP_PERMISSIONS, MCP_PERMISSIONS } from '../auth/permissions.js';
+import { mcpToolGate, READ_CAPS } from '../mcp-tools/register.js';
+import type { Principal } from '@ancestry-manager/core';
 
 /** Story 29.2 — snapshots over HTTP and MCP; viewing one is read-only. Invented names only. */
 const G = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 const P1 = 'P-01AAAAAAAAAAAAAAAAAAAAAA01';
 const P2 = 'P-01AAAAAAAAAAAAAAAAAAAAAA02';
-const READ = new Set(['read', 'public', 'share_read', 'review']);
 
 const person = (id: string, name: string) =>
   `---\nid: ${id}\ntype: person\nschema_version: 1\ncreated: "2026-01-01T00:00:00Z"\nupdated: "2026-01-01T00:00:00Z"\nvisibility: private\ncreated_by:\n  kind: human\nupdated_by:\n  kind: human\ndisplay_name: ${name}\n---\n\nNotes.\n`;
@@ -40,6 +41,8 @@ describe('snapshots: routes and tools', () => {
     await git(root, [...G, 'commit', '-q', '-m', `person ${name}`]);
     await rebuildIndex(h.ctx.index, root);
   };
+
+  const listNames = async () => ((await req('GET', '/api/snapshots')).body.snapshots as Body[]).map((x) => x.slug as string);
 
   beforeEach(async () => {
     h = await makeHarness();
@@ -136,7 +139,8 @@ describe('snapshots: routes and tools', () => {
     const mainHead = (await git(root, ['rev-parse', 'main'])).trim();
     const tagCommit = (await git(root, ['rev-parse', 'snap/fest^{commit}'])).trim();
 
-    const writeTools = Object.keys(MCP_PERMISSIONS).filter((t) => !READ.has(capabilityForTool(t) ?? 'write'));
+    // The read capabilities come from the checks themselves (review 29.2), not a copy.
+    const writeTools = Object.keys(MCP_PERMISSIONS).filter((t) => !READ_CAPS.has(capabilityForTool(t) ?? 'write'));
     expect(writeTools.length).toBeGreaterThan(30);
     const listed = (await h.client.listTools()).tools.map((t) => t.name);
     const notRefused: string[] = [];
@@ -151,7 +155,7 @@ describe('snapshots: routes and tools', () => {
     const httpNotRefused: string[] = [];
     for (const [key, cap] of Object.entries(HTTP_PERMISSIONS)) {
       const [method, pattern] = key.split(' ') as [string, string];
-      if (READ.has(cap) || !pattern.startsWith('/api/') || isMainOnlyRoute(pattern)) continue;
+      if (READ_ONLY_CAPS.has(cap) || !pattern.startsWith('/api/') || isMainOnlyRoute(pattern)) continue;
       const url = pattern.replace(/:[a-z_]+/gi, P1);
       const r = await app.inject({ method: method as 'POST', url, headers: { 'x-rootline-branch': 'snap%2Ffest', 'content-type': 'application/json' }, payload: '{}' });
       let code: unknown;
@@ -170,5 +174,97 @@ describe('snapshots: routes and tools', () => {
     expect((await git(bc.root, ['rev-parse', 'HEAD'])).trim()).toBe(tagCommit);
     expect((await git(root, ['rev-parse', 'main'])).trim()).toBe(mainHead);
     expect((await git(root, ['rev-parse', 'snap/fest^{commit}'])).trim()).toBe(tagCommit);
+  });
+  it('review 29.2: query and search on a snapshot answer from its index', async () => {
+    await req('POST', '/api/snapshots', { title: 'Vorher', reasoning: 'x' });
+    await commitPerson(P2, 'Vogel, Emil');
+    const ids = (body: Body) => JSON.stringify(body);
+    const qNow = await h.call('query', { type: 'person' });
+    expect(ids(qNow.body)).toContain(P2);
+    const qThen = await h.call('query', { type: 'person', branch: 'snap/vorher' });
+    expect(qThen.ok, ids(qThen.body)).toBe(true);
+    expect(ids(qThen.body)).toContain(P1);
+    expect(ids(qThen.body)).not.toContain(P2);
+    const sNow = await h.call('search', { text: 'Vogel' });
+    expect(ids(sNow.body)).toContain(P2);
+    const sThen = await h.call('search', { text: 'Vogel', branch: 'snap/vorher' });
+    expect(sThen.ok, ids(sThen.body)).toBe(true);
+    expect(ids(sThen.body)).not.toContain(P2);
+    expect(ids((await h.call('search', { text: 'Brandt', branch: 'snap/vorher' })).body)).toContain(P1);
+  });
+
+  it('review 29.2: a snap/ name that is not snap/ + a slug is 400 invalid_ref (header, query, MCP) and opens nothing', async () => {
+    await req('POST', '/api/snapshots', { title: 'Vorher', reasoning: 'x' });
+    for (const bad of ['snap/vorher~1', 'snap/vorher@{1}', 'snap/vorher^2', 'snap/Vorher']) {
+      const viaHeader = await req('GET', `/api/get_entity?id=${P1}`, undefined, { 'x-rootline-branch': encodeURIComponent(bad) });
+      expect(viaHeader.status, bad).toBe(400);
+      expect(viaHeader.body.code, bad).toBe('invalid_ref');
+      const viaQuery = await req('GET', `/api/get_entity?id=${P1}&branch=${encodeURIComponent(bad)}`);
+      expect(viaQuery.body.code, bad).toBe('invalid_ref');
+      const viaMcp = await h.call('get_entity', { id: P1, branch: bad });
+      expect(viaMcp.body.code, bad).toBe('invalid_ref');
+    }
+    expect(h.ctx.branches!.openNames()).toEqual([]);
+  });
+
+  it('review 29.2: HTTP create records an agent from the x-ai headers; the web app’s human-ui and no headers are the human', async () => {
+    const agent = await req('POST', '/api/snapshots', { title: 'Vom Agenten', reasoning: 'x' }, { 'x-ai-model': 'claude', 'x-ai-version': '5', 'x-ai-prompt-template-id': 'import-v1' });
+    expect(agent.status, JSON.stringify(agent.body)).toBe(201);
+    expect(agent.body.provenance_kind).toBe('agent');
+    expect(await git(root, ['tag', '-l', '--format=%(contents)', 'snap/vom-agenten'])).toContain('  model: claude\n  version: 5\n  prompt_template_id: import-v1\n');
+    const half = await req('POST', '/api/snapshots', { title: 'Halb', reasoning: 'x' }, { 'x-ai-model': 'claude' });
+    expect(half.status).toBe(400);
+    const ui = await req('POST', '/api/snapshots', { title: 'Von Hand', reasoning: 'x' }, { 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'ui' });
+    expect(ui.body.provenance_kind).toBe('human');
+  });
+
+  it('review 29.2: MCP create_snapshot takes `branch` as `at` when `at` is absent', async () => {
+    const onMain = (await git(root, ['rev-parse', 'main'])).trim();
+    expect((await req('POST', '/api/branches', { name: 'hypo' })).status).toBeLessThan(300);
+    const wt = path.join(root, '..', `wt-${Date.now()}`);
+    await git(root, ['worktree', 'add', '-q', wt, 'hypo']);
+    await writeFile(path.join(wt, 'notiz.md'), 'Brandt, Karl\n');
+    await git(wt, ['add', '-A']);
+    await git(wt, [...G, 'commit', '-q', '-m', 'on hypo']);
+    await git(root, ['worktree', 'remove', '--force', wt]);
+    const tip = (await git(root, ['rev-parse', 'hypo'])).trim();
+    const made = await h.call('create_snapshot', { title: 'Zweig', reasoning: 'x', _provenance: PROV, branch: 'hypo' });
+    expect(made.ok, JSON.stringify(made.body)).toBe(true);
+    expect(made.body.commit).toBe(tip);
+    const explicit = await h.call('create_snapshot', { title: 'Haupt', reasoning: 'x', at: 'main', _provenance: PROV, branch: 'hypo' });
+    expect(explicit.body.commit).toBe(onMain);
+  });
+
+  it('review 29.2: MCP create_snapshot replays the same _request_id and refuses it with other arguments (409 request_id_reused)', async () => {
+    const rid = '01JZZZZZZZZZZZZZZZZZZZZZZ1';
+    const first = await h.call('create_snapshot', { title: 'Einmal', reasoning: 'x', _provenance: PROV, _request_id: rid });
+    expect(first.ok, JSON.stringify(first.body)).toBe(true);
+    expect(first.body.status).toBe('created');
+    const replay = await h.call('create_snapshot', { title: 'Einmal', reasoning: 'x', _provenance: PROV, _request_id: rid });
+    expect(replay.body).toEqual(first.body);
+    const reused = await h.call('create_snapshot', { title: 'Anders', reasoning: 'x', _provenance: PROV, _request_id: rid });
+    expect(reused.ok).toBe(false);
+    expect(reused.body).toMatchObject({ status: 409, code: 'request_id_reused' });
+    expect((await listNames()).sort()).toEqual(['einmal']);
+  });
+
+  it('review 29.2 (AC28): a viewer can’t take a snapshot, only the owner deletes, and a share link reaches none of them', () => {
+    const viewer: Principal = { kind: 'user', userId: 'U-1', username: 'v', role: 'viewer', commitEmail: 'v@x.test', displayName: 'V' };
+    const editor: Principal = { ...viewer, role: 'editor' };
+    const owner: Principal = { ...viewer, role: 'owner' };
+    const share = { kind: 'share' } as unknown as Principal;
+    const cap = (m: string, u: string) => capabilityFor(m, u)!;
+    expect(allowed(viewer, cap('GET', '/api/snapshots'))).toBe(true);
+    expect(allowed(viewer, cap('POST', '/api/snapshots'))).toBe(false);
+    expect(allowed(editor, cap('POST', '/api/snapshots'))).toBe(true);
+    expect(allowed(editor, cap('DELETE', '/api/snapshots/:slug'))).toBe(false);
+    expect(allowed(owner, cap('DELETE', '/api/snapshots/:slug'))).toBe(true);
+    for (const [m, u] of [['GET', '/api/snapshots'], ['GET', '/api/snapshots/changes'], ['POST', '/api/snapshots'], ['DELETE', '/api/snapshots/:slug']] as const) {
+      expect(allowed(share, cap(m, u)), `${m} ${u}`).toBe(false);
+    }
+    expect(mcpToolGate(viewer, 'create_snapshot')).toBe('not allowed: write');
+    expect(mcpToolGate(viewer, 'list_snapshots')).toBeNull();
+    expect(mcpToolGate(share, 'list_snapshots')).not.toBeNull();
+    expect(MCP_PERMISSIONS).not.toHaveProperty('delete_snapshot');
   });
 });

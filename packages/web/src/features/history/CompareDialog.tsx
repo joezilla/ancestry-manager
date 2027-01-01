@@ -49,7 +49,7 @@ export function CompareDialog({
             {name && <IdCopy id={id} />}
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, mt: 0.75, fontSize: 13, fontWeight: 400 }}>
-            <Box component="span" sx={{ px: 1.25, py: 0.25, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--secondary-95)', color: 'var(--fg-1)' }}>
+            <Box component="span" sx={{ px: 1.25, py: 0.25, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--warning-container)', color: 'var(--fg-1)' }}>
               {fromLabel}
             </Box>
             <Icon name="arrow_forward" style={{ fontSize: 16, color: 'var(--fg-3)' }} />

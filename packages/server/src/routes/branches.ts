@@ -13,7 +13,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { BranchError, branchStatus, createBranch, discardBranch, type BranchInfo } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { ERROR_TYPES, problem, validationProblem } from '../problem-details.js';
+import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentity, actingUsername } from '../auth/acting.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
@@ -34,9 +34,13 @@ export function branchErrorType(err: BranchError): string {
   return err.status === 400 ? ERROR_TYPES.validation : err.status === 404 ? ERROR_TYPES.not_found : err.status === 503 ? ERROR_TYPES.busy : ERROR_TYPES.conflict;
 }
 
+/** The Problem Details for a BranchError (with `code`); shared by routes and MCP tools. */
+export function branchProblemDetails(err: BranchError, requestId: string, title = 'Branch not changed'): ProblemDetails {
+  return { ...problem({ type: branchErrorType(err), title, status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
+}
+
 export function branchProblem(request: FastifyRequest, reply: FastifyReply, err: BranchError, title = 'Branch not changed') {
-  const type = branchErrorType(err);
-  return sendProblem(reply, { ...problem({ type, title, status: err.status, detail: `${err.code}: ${err.message}`, requestId: request.requestId }), code: err.code } as never);
+  return sendProblem(reply, branchProblemDetails(err, request.requestId, title) as never);
 }
 
 export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): void {

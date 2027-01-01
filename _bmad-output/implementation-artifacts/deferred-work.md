@@ -664,3 +664,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - One record held both flat and bucketed (a half-done layout migration): `diffRefs` picks whichever path git lists first, and `diffEntity` prefers flat. It is rare half-migrated data and not caused by this change.
 - An ambiguous short SHA answers 404 `unknown_ref` instead of saying it is ambiguous. It is rare, and a longer SHA works.
 - A diff page whose blobs total over 100 MB hits `gitBytes`' output buffer (500). It is the same limit as every other git call.
+
+## Deferred from: code review of 29-2-snapshots (2026-12-31)
+
+- The shared `ConfirmDeleteDialog` (packages/web/src/ui/ConfirmDeleteDialog.tsx) is never full screen on phones (ui-rules §4.4); pre-existing, used by many screens.

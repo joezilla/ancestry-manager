@@ -15,19 +15,17 @@
 import type { FastifyInstance } from 'fastify';
 import { BranchError, diffBranch, diffEntity, diffRefs, MAIN_BRANCH, DIFF_ENTITY_TYPES, DIFF_PAGE_MAX, SNAPSHOT_SLUG_PATTERN, type DiffPage, type EntityType } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
+import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { idsIn, namesFor } from '../names.js';
-import { branchErrorType } from './branches.js';
+import { branchProblemDetails } from './branches.js';
 
 const ENTITY_TYPES: ReadonlySet<string> = new Set(DIFF_ENTITY_TYPES);
 
 const mainRoot = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 
 function branchFail(err: unknown, requestId: string): ProblemDetails {
-  if (err instanceof BranchError) {
-    return { ...problem({ type: branchErrorType(err), title: 'No diff', status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
-  }
+  if (err instanceof BranchError) return branchProblemDetails(err, requestId, 'No diff');
   throw err;
 }
 
@@ -126,9 +124,7 @@ export async function executeGetSnapshotChanges(ctx: ServerContext, requestId: s
     const page: DiffPage = await diffRefs(mainRoot(ctx), name, MAIN_BRANCH, opts);
     return { snapshot: name, ...page, names: namesOf(ctx, page.names, page.changes.map((c) => c.fields), [MAIN_BRANCH]) };
   } catch (err) {
-    if (err instanceof BranchError && err.code === 'unknown_ref') {
-      return { ...problem({ type: branchErrorType(err), title: 'No diff', status: 404, detail: 'snapshot_not_found: no such snapshot', requestId }), code: 'snapshot_not_found' } as ProblemDetails;
-    }
+    if (err instanceof BranchError && err.code === 'unknown_ref') return branchFail(new BranchError(`there is no snapshot named "${slug}"`, 404, 'snapshot_not_found'), requestId);
     return branchFail(err, requestId);
   }
 }

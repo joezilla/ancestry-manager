@@ -164,6 +164,13 @@ export async function withRepoWriteLock<T>(
   }
 }
 
+/** True when the current async context holds the repo's lock (a nested call would run at once). */
+export function holdsRepoWriteLock(dataRepoRoot: string): boolean {
+  const key = keyOf(dataRepoRoot);
+  const token = heldInContext.getStore()?.get(key);
+  return token !== undefined && queues.get(key)?.holder === token;
+}
+
 /** True while some writer holds (or waits for) the repo's lock. */
 export function isRepoWriteLocked(dataRepoRoot: string): boolean {
   const q = queues.get(keyOf(dataRepoRoot));

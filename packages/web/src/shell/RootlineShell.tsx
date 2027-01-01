@@ -453,7 +453,9 @@ export function RootlineShell() {
       <div className="sh-body">
         {/* Tree stays mounted once visited, so switching tabs keeps your place. */}
         {treeVisited && (
-          <section className="sh-screen" hidden={!onTree} aria-label="Tree">
+          <section className="sh-screen sh-tree-screen" hidden={!onTree} aria-label="Tree">
+            {/* Review 29.2 (AC21) — the read-only / branch notice on the tree too, as a thin strip above the chart. */}
+            <BranchBanner compact />
             <ErrorBoundary>
               <TreeExplorer embedded />
             </ErrorBoundary>

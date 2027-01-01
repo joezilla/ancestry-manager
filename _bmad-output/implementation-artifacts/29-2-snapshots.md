@@ -1,6 +1,6 @@
 # Story 29.2: Snapshots — `create_snapshot`, `list_snapshots`, read-only viewing, compare
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29, third build story (after 29.4, merged into dev at 80c1def, and 29.3, done at 497e7d5). Contract: docs/design/git-refs-spec.md §2 (row refs/tags/snap/<slug>), §3 (read-only contexts, pool), §6 (rows list_snapshots, create_snapshot, DELETE /api/snapshots/:slug), §7, §13 (29.2 row); ADR-P6 decision 7 (architecture.md ~l.1655); UX spec §11.10; PRD FR77. Surveyed on dev at 497e7d5. Next in the build order: 29.5 (AI works on a branch). -->
 
@@ -111,6 +111,49 @@ so that I can always see what I knew and when, and compare any record with that 
 - [x] **Task 7: Docs** (AC 30)
 - [x] **Task 8: Full verification** — `pnpm build`, `pnpm typecheck` (check the exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright (`packages/web`, port 3997, never touch :3000).
 
+### Review Findings
+
+Code review 2026-12-31 (Blind Hunter, Edge Case Hunter, Acceptance Auditor + ui-rules check). Owner pre-approved "apply every patch"; choices resolved conservatively and noted.
+
+- [x] [Review][Patch] `snap/` view names are not checked against the slug pattern, so `snap/x~1`, `snap/x@{1}`, `snap/x^2` open worktrees of arbitrary history and fill the disk (a reader can do it) — validate with `SNAPSHOT_SLUG_PATTERN` before `refOf`/`doOpen`; 400 `invalid_ref` [packages/core/src/git/branch-context.ts:350]
+- [x] [Review][Patch] Delete of a snapshot that is being opened deadlocks until the 30 s lock timeout (delete holds `refs`, `forget` waits on an open that waits for `refs`) — wait for a pending open before taking the lock, or answer 409 `snapshot_busy` [packages/core/src/git/snapshots.ts:196]
+- [x] [Review][Patch] HTTP `POST /api/snapshots` always records `provenance: human`, even for an agent token with `x-ai-model` headers — derive provenance like other routes [packages/server/src/routes/snapshots.ts]
+- [x] [Review][Patch] `at` refuses tags by a prefix blacklist (`refs/tags/snap/x`, `tags/snap/x`, `snap/x^{}`, `v1` pass; no leading `-` check) — accept only main, an existing branch name, or a commit SHA [packages/core/src/git/snapshots.ts:734]
+- [x] [Review][Patch] Control characters in title/reasoning break the NUL/SOH-separated list parsing and can forge list entries — refuse C0 controls (except newline/tab in reasoning) [packages/core/src/git/snapshots.ts:136]
+- [x] [Review][Patch] Tags under `snap/` with a non-standard slug are listed but can't be viewed, diffed or deleted — skip them in `listSnapshots` [packages/core/src/git/snapshots.ts:187]
+- [x] [Review][Patch] A stale read-only snapshot folder on another commit gives a permanent 409 that says "branch" — remove and recreate it (nothing in a read-only folder can be lost); deviates from AC10's 409 on purpose [packages/core/src/git/branch-context.ts:226]
+- [x] [Review][Patch] One odd `snap/` tag (not a commit) breaks the whole blob audit — skip per tag [packages/core/src/attachments/audit.ts:191]
+- [x] [Review][Patch] AC1 `now?` option missing in `createSnapshot` [packages/core/src/git/snapshots.ts]
+- [x] [Review][Patch] Dev Notes: log the count of leftover `refs/heads/snap/*` branches at start (shadowed names) — not implemented
+- [x] [Review][Patch] AC14: POST and `/api/snapshots/changes` use their own error mappers — go through `branchProblem` [packages/server/src/routes/snapshots.ts, routes/diff.ts]
+- [x] [Review][Patch] MCP `create_snapshot` drops `branch` silently — use it as `at` when `at` is absent [packages/server/src/mcp-tools/register.ts:491]
+- [x] [Review][Patch] MCP `_request_id` is accepted and ignored on `create_snapshot` (instructions promise replay / 409 `request_id_reused`) — use the existing processed-requests ledger for directly applied tools [packages/server/src/mcp-tools/register.ts:929]
+- [x] [Review][Patch] AC28 permission tests missing (viewer 403 on create, non-owner refused on delete, share_read can't reach them) [packages/server/src/routes/snapshots.test.ts]
+- [x] [Review][Patch] AC18 table test hand-copies the read-capability set — import it from the registries [packages/server/src/routes/snapshots.test.ts]
+- [x] [Review][Patch] AC17 viewing tested only through `get_entity` — add `query` and `search` on a snapshot [packages/server/src/routes/snapshots.test.ts]
+- [x] [Review][Patch] History shows a skeleton forever (or false empty states) when `GET /api/snapshots` fails — expose the error and show it [packages/web/src/features/history/HistoryPage.tsx:156]
+- [x] [Review][Patch] ChangeList keeps "Show more" pages after the first page refetches or its key changes — reset them [packages/web/src/features/history/HistoryPage.tsx:504]
+- [x] [Review][Patch] History hides create snapshot / new branch / discard / delete while a snapshot is viewed, though these main-only routes would work — check the role, not the viewed branch [packages/web/src/features/history/HistoryPage.tsx:68]
+- [x] [Review][Patch] The create dialog always snapshots main; Dev Notes say it snapshots what the tab is viewing — on a branch, send `at` and title the dialog with the branch [packages/web/src/api/snapshots.ts, HistoryDialogs.tsx]
+- [x] [Review][Patch] A tab viewing a snapshot deleted elsewhere is stuck on 404s — banner says it no longer exists and offers Back to main [packages/web/src/features/settings/BranchBanner.tsx]
+- [x] [Review][Patch] Snapshot list cached 60 s; creates and deletes elsewhere (MCP, other tabs) stay invisible — shorter stale time and refetch on focus [packages/web/src/api/snapshots.ts:61]
+- [x] [Review][Patch] Banner: `decodeURIComponent` throws on a malformed path; the first record id is compared (album, not the photo); ids outside AC23's types get Compare — try/catch, last id, AC23 types only [packages/web/src/features/settings/BranchBanner.tsx:14]
+- [x] [Review][Patch] The tree screen shows no read-only banner on a snapshot (AC21) — render the banner on the tree too [packages/web/src/shell/RootlineShell.tsx]
+- [x] [Review][Patch] Export GEDCOM is offered on a snapshot but the server refuses it (409 `read_only_ref`) — block `export` on `snap/` in the web [packages/web/src/auth/use-can.ts:28]
+- [x] [Review][Patch] "by you" for tags with no `created_by`; an agent in local mode reads "by owner" [packages/web/src/features/history/HistoryPage.tsx:49]
+- [x] [Review][Patch] Snapshot with no date: year heading "NaN" and empty date tile — group as "No date" [packages/web/src/features/history/HistoryPage.tsx]
+- [x] [Review][Patch] Newer/Older stay enabled at the ends of the list [packages/web/src/features/history/HistoryPage.tsx:170]
+- [x] [Review][Patch] "Copy name" does nothing over plain HTTP (no `navigator.clipboard`) and swallows the failure; toast main text is the slug [packages/web/src/features/history/HistoryPage.tsx:561]
+- [x] [Review][Patch] Delete confirm text is misleading ("files stay in git history only if it was pushed") [packages/web/src/features/history/HistoryPage.tsx:601]
+- [x] [Review][Patch] A repeat create answers `exists` and silently keeps the old reason — say so in the toast [packages/web/src/features/history/HistoryPage.tsx:240]
+- [x] [Review][Patch] ui-rules §4.4: the new snapshot and new branch dialogs are not full screen on phones [packages/web/src/features/history/HistoryDialogs.tsx:21,88]
+- [x] [Review][Patch] ui-rules §2.7: no Back test for the new `snapshot` and `branch_name` parameters [packages/web/src/features/settings/branches.test.tsx]
+- [x] [Review][Patch] AC26: no e2e for picking a snapshot in the switcher and Back to main [packages/web/e2e/snapshots.spec.ts]
+- [x] [Review][Patch] ui-rules §5: new code renders `material-symbols-rounded` spans instead of `<Icon>`; DateTile and compare chip use palette steps where patterns.md asks for semantic tokens [HistoryPage.tsx:470, BranchSwitcher.tsx, CompareDialog.tsx:52]
+- [x] [Review][Patch] ui-rules §1.3/§1.6 not amended for the avatar-menu fallback ("Branches and snapshots" while the switcher is hidden) [docs/ui/ui-rules.md]
+- [x] [Review][Patch] ui-rules §4.3 (sheet below `md`): History switches at `sm` like Albums and Sources — record the written reason in the story [story Completion Notes]
+- [x] [Review][Defer] The shared `ConfirmDeleteDialog` is never full screen on phones (ui-rules §4.4) [packages/web/src/ui/ConfirmDeleteDialog.tsx] — deferred, pre-existing
+
 ## Dev Notes
 
 ### Guardrails
@@ -202,6 +245,10 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Shared layout:** `TitleBar`, `AddFab` and `Head` exported from `CollectionsPage.tsx` (TitleBar gains an optional `titleTestId`); `PanelRow`, `LibIcon`, `SheetHandle` reused; `/history` added to `isFlushPath`.
 - **Design system (Sally):** the Rootline Design System artifact gained 8 pattern cards (AppHeader, LibraryPanel, PageTitleRow, YearList, ReaderView, BranchMenu, OffMainBanner, DarkTheme) and `docs/ui/patterns.md` was written; its switcher and banner sections were updated here to what 29.2 built. Open design-vs-code differences for the owner are listed at the end of `patterns.md` (title sizes, icon button size, column width and tint, logo colour in dark, bell badge contrast in dark).
 - **Verification:** `pnpm build` 0; `pnpm typecheck` exit 0; `pnpm lint` 0 errors (4 old `no-console` warnings in scripts); `npx vitest --run --maxWorkers=4` 445 files / 3967 tests passed; Playwright 153 passed, 3 skipped (the existing phone-drawer switcher skips) at 390/600/768/1280 on port 3997 with scratch data. Known flake not from this story: `blob-maintenance.test.ts` "the delete waits for an upload holding the gate".
+- **Code review patches (2026-12-31, all 37 applied):** core refuses `snap/` view names that are not `snap/` + a slug (`assertSnapshotName`, in `refOf`, the pool and `parseBranchName`: 400 `invalid_ref`); `at` accepts only main, an existing local branch or a 7–40 hex SHA (tags, `refs/…`, `tags/…`, `~^@:`, leading `-` → 400 `invalid_ref`; an unknown name stays 404 `unknown_ref`); control characters refused in title and reasoning; non-slug `snap/` tags not listed; `createSnapshot` takes `now`; delete waits for an open in progress (`BranchPool.settled`), and `forget` answers 409 instead of deadlocking when its caller holds main's lock; the blob audit skips a `snap/` tag that names no commit; start-up logs the count of `refs/heads/snap/*`. Server: HTTP create reads agent provenance from `x-ai-*` (the web's `human-ui` stays human); POST and `/api/snapshots/changes` map errors through `branchProblemDetails` (shared with `branchProblem`); MCP `create_snapshot` takes `branch` as `at` and keeps its result in the existing `processed_requests` ledger (replay answers the stored result, other arguments 409 `request_id_reused`). Web: History shows a list error, resets "Show more" pages on refetch, keeps main-only actions on a snapshot (`useCanOnMain`), snapshots the viewed branch ("New snapshot of <branch>", `at`), names no one for a hand-made tag and "an agent" for an agent in local mode, groups undated snapshots as "No date", disables Newer/Older at the ends, copies the name over plain http (`copyText`) with a title toast, says a repeat kept the first reason, and corrects the delete text; dialogs are full screen on phones (the theme's phone margin no longer shrinks full-screen dialogs, which also fixes `CompareDialog` and `UnusedFileDialog`); the banner survives malformed paths, compares the last AC23 record id, says when the snapshot was deleted elsewhere, and shows (compact) on the tree; `export` is blocked on `snap/`; the snapshot list refetches on focus (10 s stale); `<Icon>` and semantic tokens in the new code; ui-rules §1.3/§1.6 describe the avatar-menu fallback.
+- **Deviation from AC10 (review patch, on purpose):** a snapshot's folder whose worktree HEAD is not the tag's commit is removed and checked out again (a read-only folder holds nothing that can be lost) instead of answering `409 branch_folder_conflict`; branches keep the 409. Test: `branch-context.test.ts` "a stale snapshot folder on another commit is checked out again, not 409".
+- **History switches at `sm`, not `md` (ui-rules §4.3, written reason):** the History screen uses the same breakpoint as Albums and Sources (Collections), so the three Library screens switch between the side column and the phone sheet together at the same width.
+- **Review verification:** `pnpm build` 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 old `no-console` warnings in scripts); `npx vitest --run --maxWorkers=4` 446 files passed (2 skipped) / 4011 tests passed (34 skipped); Playwright 165 passed, 3 skipped (the existing phone-drawer switcher skips) on port 3997 with scratch data.
 
 ### File List
 
@@ -226,3 +273,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2026-12-31: Story created (bmad-create-story), ready-for-dev.
 - 2026-12-31: Implemented (bmad-dev-story): core snapshots, read-only contexts, routes and MCP tools, snapshot changes route, History screen (replaces the Settings Branches card), switcher and banner for snapshots, read-only `useCan`, tests and docs; mockup redesign approved by the owner. Status → review.
+- 2027-01-01: Code review (3 layers + ui-rules): 37 patches applied, 1 deferred (shared ConfirmDeleteDialog full screen, pre-existing), 3 dismissed. Status → done.

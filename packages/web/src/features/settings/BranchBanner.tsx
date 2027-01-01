@@ -3,42 +3,40 @@ import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
-import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshot } from '../../api/snapshots';
+import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
 import { Icon } from '../../ui';
-import { isRecordId } from '../review-queue/is-person-id';
 import { CompareDialog } from '../history/CompareDialog';
-
-/** The record a page shows, when its path names one (/people/P-…, /sources/S-…, /albums/AL-…). */
-export function recordIdOfPath(pathname: string): string | null {
-  const parts = pathname.split('/').filter(Boolean);
-  const hit = parts.find((p, i) => i > 0 && isRecordId(decodeURIComponent(p)));
-  return hit ? decodeURIComponent(hit) : null;
-}
 
 /**
  * Story 31.2, Story 29.4 — on every page while this tab views a branch other
  * than main, so experiments are never mistaken for the research. Story 29.2:
  * on a snapshot it says so (read only, by title and date) and, on a record
  * page, offers "Compare with main". The actions never wrap; on a phone they
- * drop under the text.
+ * drop under the text. Review 29.2: a snapshot deleted elsewhere says so (with
+ * Back to main); `compact` is the tree screen's thin strip above the chart.
  */
-export function BranchBanner() {
+export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branch = useViewedBranch();
   const goTo = useGoToBranch();
   const location = useLocation();
-  const snap = useSnapshot(branch);
+  const snapshots = useSnapshots();
   const [comparing, setComparing] = useState<string | null>(null);
   if (branch === MAIN_BRANCH) return null;
   const onSnapshot = isSnapshotName(branch);
+  const snap = onSnapshot ? snapshots?.find((x) => x.name === branch) : undefined;
+  // Review 29.2 — the list is loaded and the snapshot is not in it: deleted elsewhere.
+  const gone = onSnapshot && snapshots !== undefined && !snap;
   const title = snap?.title ?? snapshotSlugOf(branch);
-  const recordId = onSnapshot ? recordIdOfPath(location.pathname) : null;
+  const date = snap ? snapshotDate(snap.created_at) : '';
+  const recordId = onSnapshot && !gone ? comparableIdOfPath(location.pathname) : null;
   return (
     <>
       <Alert
         severity="warning"
         icon={onSnapshot ? <Icon name="lock" /> : undefined}
         sx={{
-          mb: 2,
+          mb: compact ? 0 : 2,
+          ...(compact ? { borderRadius: 0, py: 0 } : {}),
           flexWrap: { xs: 'wrap', sm: 'nowrap' },
           '& .MuiAlert-message': { flex: '1 1 0', minWidth: 0 },
           // Phones: icon and text on one row, the buttons under them at the right (never wrapped).
@@ -58,10 +56,14 @@ export function BranchBanner() {
           </Box>
         }
       >
-        {onSnapshot ? (
+        {gone ? (
+          <>
+            The snapshot <b>{title}</b> no longer exists. It was deleted.
+          </>
+        ) : onSnapshot ? (
           <>
             Read only: snapshot <b>{title}</b>
-            {snap ? ` of ${snapshotDate(snap.created_at)}` : ''}. Nothing here can be changed.
+            {date ? ` of ${date}` : ''}. Nothing here can be changed.
           </>
         ) : (
           <>

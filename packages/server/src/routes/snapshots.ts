@@ -14,10 +14,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { BranchError, createSnapshot, deleteSnapshot, listSnapshots, SNAPSHOT_SLUG_PATTERN, type SnapshotInfo, type SnapshotProvenance } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { problem, validationProblem, type ProblemDetails } from '../problem-details.js';
+import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
-import { branchErrorType, branchProblem } from './branches.js';
+import { envelopeFromHeaders, validateProvenanceEnvelope } from '../provenance/validate.js';
+import { branchProblem, branchProblemDetails } from './branches.js';
 
 const mainRoot = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 
@@ -34,10 +35,23 @@ export async function executeListSnapshots(ctx: ServerContext): Promise<{ snapsh
 }
 
 function snapshotFail(err: unknown, requestId: string): ProblemDetails {
-  if (err instanceof BranchError) {
-    return { ...problem({ type: branchErrorType(err), title: 'Snapshot not taken', status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
-  }
+  if (err instanceof BranchError) return branchProblemDetails(err, requestId, 'Snapshot not taken');
   throw err;
+}
+
+/**
+ * Review 29.2 — provenance of an HTTP create, as other routes read it: the
+ * `x-ai-*` headers name an agent (validated, 400 when incomplete); none, or
+ * the web app's `x-ai-model: human-ui`, is the human.
+ */
+export function snapshotProvenanceFromHeaders(headers: Record<string, string | string[] | undefined>, requestId: string): SnapshotProvenance | ProblemDetails {
+  const model = headers['x-ai-model'];
+  if (model === undefined || model === '' || model === 'human-ui') return { kind: 'human' };
+  const raw = envelopeFromHeaders(headers, requestId);
+  if (isProblemDetails(raw)) return raw;
+  const env = validateProvenanceEnvelope(raw, requestId);
+  if (isProblemDetails(env)) return env;
+  return { kind: 'agent', model: env.model, version: env.version, prompt_template_id: env.prompt_template_id };
 }
 
 /** Shared by the route and the MCP tool. */
@@ -68,15 +82,15 @@ export async function executeCreateSnapshot(
 }
 
 export function registerSnapshotRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const isProblem = (r: unknown): r is ProblemDetails => !!r && typeof r === 'object' && 'status' in r && 'type' in r && 'title' in r;
-
   app.get('/api/snapshots', async () => executeListSnapshots(ctx));
 
   app.post('/api/snapshots', async (request: FastifyRequest, reply: FastifyReply) => {
     const b = request.body as Record<string, unknown> | null;
     if (!b || typeof b !== 'object' || Array.isArray(b)) return sendProblem(reply, validationProblem(request.requestId, 'snapshots: body must be an object'));
-    const result = await executeCreateSnapshot(ctx, request.requestId, b, { kind: 'human' });
-    if (isProblem(result)) return sendProblem(reply, result);
+    const provenance = snapshotProvenanceFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId);
+    if (isProblemDetails(provenance)) return sendProblem(reply, provenance);
+    const result = await executeCreateSnapshot(ctx, request.requestId, b, provenance);
+    if (isProblemDetails(result)) return sendProblem(reply, result);
     if (result.status === 'created') request.log.info({ msg: 'snapshot_created' }, 'snapshot_created');
     return reply.code(result.status === 'created' ? 201 : 200).send(result);
   });
@@ -86,6 +100,9 @@ export function registerSnapshotRoutes(app: FastifyInstance, ctx: ServerContext)
     if (!SNAPSHOT_SLUG_PATTERN.test(slug)) return sendProblem(reply, validationProblem(request.requestId, 'snapshots: not a snapshot name'));
     try {
       const res = await deleteSnapshot(mainRoot(ctx), slug, {
+        settled: async (name) => {
+          if (ctx.branches) await ctx.branches.settled(name);
+        },
         forget: async (name) => {
           if (ctx.branches) await ctx.branches.forget(name);
         },

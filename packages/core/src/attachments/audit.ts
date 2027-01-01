@@ -188,7 +188,12 @@ async function taggedReferences(dataRepoRoot: string): Promise<Set<string>> {
   }
   const blobs = new Set<string>();
   for (const tag of tags) {
-    const listing = await git(dataRepoRoot, ['ls-tree', '-r', `${tag}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`]);
+    let listing: string;
+    try {
+      listing = await git(dataRepoRoot, ['ls-tree', '-r', `${tag}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`]);
+    } catch {
+      continue; // review 29.2: a tag that names no commit (made by hand) can't hold attachments; the audit goes on
+    }
     for (const line of listing.split('\n')) {
       const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
       if (m) blobs.add(m[1]!);
