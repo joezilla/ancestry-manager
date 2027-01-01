@@ -52,10 +52,14 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'above. For bulk or coherent work (an import, a family line, more than about 20 writes), open a branch first ' +
     '(`open_branch`), pass `branch` on every call, and call `request_branch_review` when done. Your branch is named ' +
     'ai/<you>/<title>; on it your writes apply at once (status "applied", nothing is staged), main stays untouched, ' +
-    'and the researcher reviews and merges the branch as a whole. start_batch with the same branch groups the work; ' +
+    'and the researcher reviews and merges it record by record. start_batch with the same branch groups the work; ' +
     'discard_branch throws one of your branches away (its last state is kept as a tag). list_branches lists them, ' +
     'with who opened each and whether review was requested. get_branch_changes shows what a branch ' +
     'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
+    'merge_branch merges a branch into main record by record: first dry_run: true for the plan and its conflicts, then ' +
+    'a decision per record (or all: "approve") with reasoning and resolutions per conflict path; it needs approve, so ' +
+    'merge only when the researcher asks. update_branch_from_main brings main\'s newer changes into your branch; ' +
+    'list_merges lists the merges and undo_merge puts one back (or one record of it). ' +
     'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
     'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +

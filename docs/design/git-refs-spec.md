@@ -121,8 +121,10 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 | `POST /api/branches/:name/review` / `request_branch_review` | `summary` | `write` | adds a `review_requested:` commit line (an empty commit) |
 | `GET /api/branches/changes?name=` / `get_branch_changes` | `name` (a branch, not main, a tag or a SHA), `types?` (comma list; an array over MCP), `cursor?`, `limit?` (≤ 200) | `read` | §8 summary and page against the merge base |
 | `GET /api/diff` / `diff_entity` | `id`, `from`, `to` (refs or SHAs) | `read` | §8 for one entity |
-| `POST /api/branches/:name/merge` / `merge_branch` | `decisions[] { id, decision, reasoning?, resolutions? }` or `all: approve`, `reasoning`, `keep_branch?` | `approve` | §9 |
-| `POST /api/branches/:name/update` / `update_branch_from_main` | `resolutions?` | `write` | §9 |
+| `POST /api/branches/merge` / `merge_branch` | `name`, `decisions[] { id, decision, reasoning?, resolutions? }` or `all: approve`, `reasoning`, `keep_branch?`, `dry_run?`, `tip?` | `approve` | §9 (as built 29.6: name in the body, `dry_run` answers the plan, `tip` refuses a moved branch with `409 branch_moved`) |
+| `POST /api/branches/update` / `update_branch_from_main` | `name`, `resolutions?` (id → path → side), `dry_run?` | `write` on your own branch, `approve` otherwise | §9 |
+| `POST /api/branches/undo-merge` / `undo_merge` | `commit`, `id?`, `reasoning` | `approve` | §9.7 (added in 29.6) |
+| `GET /api/branches/merges?limit=` / `list_merges` | `limit?` (≤ 50) | `read` | merges on main's first-parent line, with names and undone ids (added in 29.6) |
 | `GET /api/snapshots` / `list_snapshots` | — | `read` | |
 | `POST /api/snapshots` / `create_snapshot` | `title`, `reasoning`, `at?` (ref, default main) | `write` | §7 |
 | `DELETE /api/snapshots/:slug` | — | `settings` (owner) | web only (no deletes over MCP) |
@@ -247,6 +249,18 @@ type EntityChange = {
    - commits with **two parents**, the branch tip and main (`git commit-tree -p <branch> -p <main>`, then `update-ref`), with `merged_from: refs/heads/main@<sha>`;
    - the next merge base is therefore main's tip;
    - only ever on a branch, never on main.
+
+**As built (29.6):**
+
+- Core: `git/merge-engine.ts` (pure three-way merge: objects by key, keyed arrays per item (`id` or `kind:other_id`), schema sets as multisets (never a conflict), album `items` ordered (a different reorder on both sides conflicts), other arrays as a whole, `updated`/`updated_by` from the later side; conflict paths are JSON pointers, `body`, `entity` (deleted on one side, changed on the other) and `file:translations/<AT>/<lang>.md`); `git/merge-graph.ts` (`validateMergeGraph`, codes `missing_ref`, `dangling_ref`, `asymmetric_relation`, `too_many_parents`, `ancestry_cycle`, `schema`; checks only what the merge changes, so a problem already on main never blocks a merge); `git/merge.ts` (`planMerge`, `mergeBranch`, `updateBranchFromMain`, `undoMerge`, `listMerges`, `parseMergeMessage`).
+- Translation files travel with their attachment's decision. Other non-record paths the branch changed are counted (`ignored_paths`) and not merged.
+- Every decision is required: without `all: "approve"` a record left undecided answers `400 decisions_incomplete`; an unknown id `400 invalid_decision`; a resolution that settles no conflict `400 invalid_resolution`.
+- An all-rejected (or already-equal) merge still makes its single-parent commit on main (same tree), so the decisions are history.
+- Decisions above 256 KB: `merge_decisions_json_parts: N`, then N `merge_decisions_json_part:` lines (ASCII-escaped JSON, 64 KB each), read back by `parseMergeMessage`.
+- The `merged/<branch>/<time>` tag is annotated (`branch(merge): <branch>` with `merge_commit` and `decided_by`); the branch ref is deleted with its old value checked (never forced), after its context is closed (`409 branch_dirty` / `branch_busy` refuse before anything is written).
+- `update_branch_from_main` commits `branch(update): main@<short>` with `merged_from: refs/heads/main@<sha>` and `merge_base`; the commit neither counts as a change of the branch nor withdraws a review request.
+- Undo: `undoMerge` restores `<merge>^:<path>` (the version just before the merge) for the whole merge or one record, as one direct write `undo(merge[:<id>]): <branch>` with `undoes_merge` and `undone_ids_json`; a record changed on main since the merge is refused (`409 changed_since_merge`, nothing written).
+- Retries: the request id answers the first result again (main's ledger; the branch's for an update); a dry run uses none.
 
 ## 10. Sync, push, export, blob GC
 

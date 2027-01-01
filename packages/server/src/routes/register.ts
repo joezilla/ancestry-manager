@@ -11,6 +11,7 @@ import { registerAlbumPhotoRoutes } from './albums-photos.js';
 import { registerCollectionRoutes } from './collections.js';
 import { registerResolveNamesRoute } from './resolve-names.js';
 import { registerBranchRoutes } from './branches.js';
+import { registerBranchMergeRoutes } from './branch-merge.js';
 import { registerDiffRoutes } from './diff.js';
 import { registerSnapshotRoutes } from './snapshots.js';
 import { registerAttachmentTranslationRoutes } from './attachment-translations.js';
@@ -80,6 +81,7 @@ export async function registerAllRoutes(
   registerCollectionRoutes(app, ctx); // collections, people on sources
   registerResolveNamesRoute(app, ctx); // Story 32.4: names for record IDs
   registerBranchRoutes(app, ctx); // Story 31.2 — the working branch
+  registerBranchMergeRoutes(app, ctx); // Story 29.6 — merge per record
   registerDiffRoutes(app, ctx); // Story 29.3 — per-record diff
   registerSnapshotRoutes(app, ctx); // Story 29.2 — snapshots
   registerAttachmentTranslationRoutes(app, ctx);

@@ -19,6 +19,8 @@ export * from './perf/index.js';
 export * from './ids/index.js';
 export * from './canonical-store/index.js';
 export * from './git/index.js';
+// Story 29.6 — kept out of git/index.js: merge.ts uses withTransaction, which imports git/index.js.
+export { planMerge, mergeBranch, updateBranchFromMain, undoMerge, listMerges, parseMergeMessage, decisionTrailers, MergeError, MERGE_REASONING_MAX, MERGE_ENTITY_REASONING_MAX, MERGE_DECISIONS_INLINE_MAX, type MergePlan, type MergePlanEntry, type MergePreview, type MergeResult, type MergeBranchOptions, type MergeDecision, type MergeDecisionLine, type UpdateBranchOptions, type UpdateResult, type UndoMergeOptions, type UndoResult, type ParsedMerge, type MergeInfo } from './git/merge.js';
 
 // === Story 1.4 ===
 export * from './schema-validation/index.js';

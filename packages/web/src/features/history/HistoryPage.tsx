@@ -1,7 +1,8 @@
 import { Alert, Box, Button, ButtonBase, Drawer, IconButton, Menu, MenuItem, Skeleton, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { MAIN_BRANCH, branchesKey, createBranch, discardBranch, getBranches, type BranchInfo } from '../../api/branches';
+import { MAIN_BRANCH, branchesKey, createBranch, discardBranch, getBranches, getMerges, mergesKey, undoMerge, updateBranchFromMain, type BranchInfo, type MergeInfo, type MergeResult } from '../../api/branches';
+import { ApiError } from '../../api';
 import { dropQueryClient } from '../../api/query-client';
 import {
   createSnapshot,
@@ -27,7 +28,7 @@ import { LibIcon, PanelRow } from '../albums/AlbumsPanel';
 import { SheetHandle } from '../albums/FilterPopover';
 import { AddFab, TitleBar, type Head } from '../collections/CollectionsPage';
 import { CompareDialog } from './CompareDialog';
-import { NewBranchDialog, NewSnapshotDialog } from './HistoryDialogs';
+import { MergeDialog, NewBranchDialog, NewSnapshotDialog, ReasonDialog } from './HistoryDialogs';
 
 /**
  * Story 29.2 — Branches and snapshots, in the Sources and Albums layout (the
@@ -255,6 +256,15 @@ export function HistoryPage() {
           else open({});
           await qc.invalidateQueries({ queryKey: branchesKey });
           setTimeout(() => dropQueryClient(b.name), 0);
+        }}
+        onMerged={async (res) => {
+          useToastStore.getState().push(`“${branchTitle(b)}” merged into main`);
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey })]);
+          if (res.branch_deleted) {
+            if (viewed === b.name) goTo(MAIN_BRANCH, '/history?branch_name=main');
+            else open({ branch_name: MAIN_BRANCH });
+            setTimeout(() => dropQueryClient(b.name), 0);
+          }
         }}
       />
     );
@@ -730,16 +740,56 @@ function SnapshotDetail({
   );
 }
 
-function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: BranchInfo; me: string | null; viewing: boolean; onBack: () => void; onView: () => void; onDiscarded: () => Promise<void> }) {
+function BranchDetail({
+  b,
+  me,
+  viewing,
+  onBack,
+  onView,
+  onDiscarded,
+  onMerged,
+}: {
+  b: BranchInfo;
+  me: string | null;
+  viewing: boolean;
+  onBack: () => void;
+  onView: () => void;
+  onDiscarded: () => Promise<void>;
+  onMerged: (res: MergeResult) => Promise<void>;
+}) {
   const canApprove = useCanOnMain('approve');
   const canWrite = useCanOnMain('write');
+  const qc = useQueryClient();
   const [discarding, setDiscarding] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [reasoning, setReasoning] = useState('');
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const isMain = b.name === MAIN_BRANCH;
   // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite });
-  const items = mayDiscard ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : [];
+  // Story 29.6 — bring main's newer changes in: like a write on the branch (your own, else approve).
+  const update = async () => {
+    if (updating) return;
+    setUpdating(true);
+    try {
+      const res = await updateBranchFromMain(b.name);
+      useToastStore.getState().push(res.data.status === 'up_to_date' ? 'The branch already has everything on main' : `Brought main’s changes into “${branchTitle(b)}”`);
+      await qc.invalidateQueries({ queryKey: branchesKey });
+      setTimeout(() => dropQueryClient(b.name), 0);
+    } catch (err) {
+      const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
+      useToastStore
+        .getState()
+        .push(code === 'merge_conflicts' ? 'Main and this branch changed the same fields; those records need a decision in the branch review queue first' : err instanceof ApiError ? (err.problem.detail ?? err.message) : 'The branch could not be updated');
+    } finally {
+      setUpdating(false);
+    }
+  };
+  const items = [
+    ...(!isMain && b.behind > 0 && mayDiscard ? [{ label: 'Update from main', icon: 'sync', testId: 'branch-update', run: () => void update() }] : []),
+    ...(mayDiscard ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : []),
+  ];
   const title = branchTitle(b);
   const pending = b.pending_proposals ?? 0;
   return (
@@ -784,13 +834,21 @@ function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: Bran
           {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision. Approve or reject {pending === 1 ? 'it' : 'them'} in the Review queue while viewing this branch; a branch is merged into main only when none wait.
         </Alert>
       )}
-      {!viewing && (
-        <Box>
-          <Button variant="contained" startIcon={<Icon name="visibility" />} onClick={onView} data-testid="branch-view">
-            {isMain ? 'View main' : 'View this branch'}
-          </Button>
+      {(!viewing || (!isMain && canApprove && pending === 0)) && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {!viewing && (
+            <Button variant="contained" startIcon={<Icon name="visibility" />} onClick={onView} data-testid="branch-view">
+              {isMain ? 'View main' : 'View this branch'}
+            </Button>
+          )}
+          {!isMain && canApprove && pending === 0 && (
+            <Button variant={viewing ? 'contained' : 'outlined'} startIcon={<Icon name="merge" />} onClick={() => setMerging(true)} data-testid="branch-merge">
+              Merge into main…
+            </Button>
+          )}
         </Box>
       )}
+      {isMain && <MergesSection />}
       {!isMain && (
         <ChangeList
           heading="What this branch changed"
@@ -830,7 +888,111 @@ function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: Bran
           </Box>
         </ConfirmDeleteDialog>
       )}
-      {b.behind > 0 && !isMain && <Alert severity="info">main has {b.behind} newer change{b.behind === 1 ? '' : 's'} this branch doesn’t have.</Alert>}
+      {merging && <MergeDialog name={b.name} title={title} onClose={() => setMerging(false)} onMerged={onMerged} />}
+      {b.behind > 0 && !isMain && (
+        <Alert
+          severity="info"
+          action={
+            !isMain && mayDiscard ? (
+              <Button color="inherit" size="small" onClick={() => void update()} disabled={updating} data-testid="branch-update-inline">
+                Update from main
+              </Button>
+            ) : undefined
+          }
+        >
+          main has {b.behind} newer change{b.behind === 1 ? '' : 's'} this branch doesn’t have.
+        </Alert>
+      )}
+    </Box>
+  );
+}
+
+/**
+ * Story 29.6 (AC12) — main's page: the recent merges, each with who decided,
+ * why, and its records; *Undo this entity's merge* per approved record and,
+ * in the merge's ⋯ menu, *Revert this merge* (both with a reason).
+ */
+function MergesSection() {
+  const canApprove = useCanOnMain('approve');
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: mergesKey, queryFn: async ({ signal }) => (await getMerges({ signal })).data, retry: false, staleTime: 30_000 });
+  const [undo, setUndo] = useState<{ m: MergeInfo; id?: string } | null>(null);
+  const merges = q.data?.merges ?? [];
+  return (
+    <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }} data-testid="merges-section">
+      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
+        Merges
+      </Typography>
+      {q.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
+      {q.isError && <ProblemDetailsDisplay error={q.error} />}
+      {q.data && merges.length === 0 && (
+        <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+          No branch has been merged into main yet.
+        </Typography>
+      )}
+      {merges.map((m) => {
+        const approved = m.decisions.filter((d) => d.decision === 'approve');
+        const allUndone = approved.length > 0 && approved.every((d) => m.undone_ids.includes(d.id));
+        const items = canApprove && approved.length > 0 && !allUndone ? [{ label: 'Revert this merge', icon: 'undo', testId: `merge-revert-${m.commit.slice(0, 12)}`, run: () => setUndo({ m }) }] : [];
+        return (
+          <Box key={m.commit} sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface)', p: 2, display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`merge-${m.commit.slice(0, 12)}`}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+              <Icon name="merge" style={{ color: 'var(--fg-3)', marginTop: 2 }} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{m.title}</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
+                  <Typography variant="body2" sx={{ color: 'var(--fg-3)', overflowWrap: 'anywhere' }}>
+                    {dotted(snapshotDate(m.merged_at) || null, m.decided_by && `decided by ${m.decided_by}`, `${m.decisions.length} record${m.decisions.length === 1 ? '' : 's'}`)}
+                  </Typography>
+                  <IdCopy id={m.commit} />
+                </Box>
+              </Box>
+              <MoreMenu label="More merge actions" items={items} />
+            </Box>
+            {m.reasoning && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{m.reasoning}</Typography>}
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column' }}>
+              {m.decisions.slice(0, 50).map((d) => {
+                const undone = m.undone_ids.includes(d.id);
+                return (
+                  <Box component="li" key={d.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minHeight: 40, borderTop: '1px solid var(--border-2)' }}>
+                    <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <Box component="span" sx={{ fontSize: 14 }}>
+                        {m.names[d.id] ?? d.id}
+                      </Box>
+                      <Box component="span" sx={{ fontSize: 12, color: 'var(--fg-3)' }}>
+                        {' · '}
+                        {undone ? 'Undone' : d.decision === 'approve' ? 'Approved' : 'Rejected'}
+                      </Box>
+                    </Box>
+                    {canApprove && d.decision === 'approve' && !undone && (
+                      <Button size="small" onClick={() => setUndo({ m, id: d.id })} data-testid={`merge-undo-${d.id}`}>
+                        Undo this entity’s merge
+                      </Button>
+                    )}
+                  </Box>
+                );
+              })}
+            </Box>
+          </Box>
+        );
+      })}
+      {undo && (
+        <ReasonDialog
+          title={undo.id ? `Undo the merge of “${undo.m.names[undo.id] ?? undo.id}”?` : `Revert the merge of “${undo.m.title}”?`}
+          label="Why?"
+          confirmLabel={undo.id ? 'Undo this entity’s merge' : 'Revert this merge'}
+          onClose={() => setUndo(null)}
+          onConfirm={async (reason) => {
+            await undoMerge(undo.m.commit, reason, undo.id);
+            useToastStore.getState().push(undo.id ? 'The record is back as it was before the merge' : 'The merge was reverted');
+            await qc.invalidateQueries({ queryKey: mergesKey });
+          }}
+        >
+          {undo.id
+            ? 'The record goes back to how it was just before the merge, as a new change on main. A record changed on main since is not touched.'
+            : 'Every record the merge changed goes back to how it was just before it, as a new change on main. If any was changed on main since, nothing is changed.'}
+        </ReasonDialog>
+      )}
     </Box>
   );
 }

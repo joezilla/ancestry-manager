@@ -2595,6 +2595,7 @@ As the owner, I want to merge a branch into main entity by entity, with conflict
 - Graph validation before the commit (ids exist, symmetric relations, at most two parents, no cycles, schema).
 - One single-parent commit on main with `merged_from`, `merge_base`, `merge_decisions_json`, `decided_by`; the tip kept as `merged/…`; the branch deleted unless kept.
 - Revert of the merge commit; "Undo this entity's merge"; `update_branch_from_main` (a two-parent commit on the branch only).
+- *Built 2027-01-01 (review):* as-built notes in spec §9 "As built (29.6)". Routes take the name in the body (`POST /api/branches/merge|update|undo-merge`, `GET /api/branches/merges`); MCP `merge_branch`, `update_branch_from_main`, `undo_merge`, `list_merges` (71 tools); a dry run answers the plan and `tip` refuses a moved branch; translation files travel with their attachment; an all-rejected merge still commits its decisions; the web merges only branches without conflicts (per-field decisions come with 29.7) and lists merges on main's page with undo and revert.
 
 ### Story 29.7: One review surface (spec §11)
 As a reviewer, I want branches waiting for review in the same queue as proposals, so that I review everything in one place with the same keys and reasoning dialog.

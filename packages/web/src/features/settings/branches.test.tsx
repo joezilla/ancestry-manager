@@ -9,6 +9,7 @@ vi.mock('../../api/branches', async (orig) => ({
   getBranches: vi.fn(),
   createBranch: vi.fn((name: string) => Promise.resolve({ data: { name }, request_id: 'x' })),
   discardBranch: vi.fn(() => Promise.resolve({ data: { discarded_tag: 'discarded/dev/x' }, request_id: 'x' })),
+  getMerges: vi.fn(() => Promise.resolve({ data: { merges: [] }, request_id: 'x' })),
 }));
 
 vi.mock('../../api/snapshots', async (orig) => {

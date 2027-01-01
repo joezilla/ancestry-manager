@@ -106,7 +106,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     await mcpCleanup();
   });
 
-  it('lists exactly the 67 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit, collections)', async () => {
+  it('lists exactly the 71 expected tools via MCP tools/list (20.3 bulk, 20.4 upload, 21.6 gallery, 21.7 delete fact, 22.1 to-dos, 23 quality, 24 photos, transcriptions, 26.4 blob audit, collections)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -151,6 +151,10 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
         'open_branch', // Story 29.5
         'request_branch_review', // Story 29.5
         'discard_branch', // Story 29.5
+        'merge_branch', // Story 29.6
+        'update_branch_from_main', // Story 29.6
+        'undo_merge', // Story 29.6
+        'list_merges', // Story 29.6
         'list_staged_writes',
         'list_todos', // Story 22.1
         'mark_disambiguation_relation', // Story 5.3
@@ -267,7 +271,7 @@ describe('server integration: HTTP + MCP convergence (AC10)', () => {
     // 21.6 update_person_attachments; 21.7 delete_conclusion; 22.1 to-dos;
     // 23 get_tree_quality; 24 albums and photos; 26.4 audit_blobs and
     // find_unreferenced_attachments; collections: 4 writes, 3 reads).
-    expect(mcpTools.tools).toHaveLength(67); // 29.5: open_branch, request_branch_review, discard_branch; 29.4: list_branches; 29.3: diff_entity, get_branch_changes; 29.2: list_snapshots, create_snapshot
+    expect(mcpTools.tools).toHaveLength(71); // 29.6: merge_branch, update_branch_from_main, undo_merge, list_merges; 29.5: open_branch, request_branch_review, discard_branch; 29.4: list_branches; 29.3: diff_entity, get_branch_changes; 29.2: list_snapshots, create_snapshot
   });
 
   it('Story 7.7: export_gedcom_7 MCP tool returns a valid GEDCOM 7 result for an empty store', async () => {

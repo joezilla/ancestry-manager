@@ -23,7 +23,7 @@ export const BRANCH_OPERATION = 'branch-switch';
 export class BranchError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 | 503 = 409,
+    readonly status: 400 | 404 | 409 | 422 | 503 = 409,
     /** Problem Details code, e.g. `branch_not_found`. */
     readonly code: string = status === 404 ? 'branch_not_found' : status === 400 ? 'invalid_branch' : status === 503 ? 'branch_pool_full' : 'branch_conflict',
   ) {
@@ -60,7 +60,8 @@ export async function currentBranch(repo: string): Promise<string | null> {
  * or review commit (spec §11: `branch(open): ` / `branch(review): `).
  */
 export function countWorkSubjects(subjects: string): number {
-  return subjects.split('\n').filter((s) => s && !s.startsWith('branch(open): ') && !s.startsWith('branch(review): ')).length;
+  // Story 29.6 — an update from main (`branch(update): `) is bookkeeping too.
+  return subjects.split('\n').filter((s) => s && !s.startsWith('branch(open): ') && !s.startsWith('branch(review): ') && !s.startsWith('branch(update): ')).length;
 }
 
 async function counts(repo: string, branch: string): Promise<{ ahead: number; behind: number }> {

@@ -1,7 +1,10 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { useState } from 'react';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Skeleton, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
 import { ApiError } from '../../api';
+import { mergeBranch, planBranchMerge, type MergeResult } from '../../api/branches';
 import { previewSnapshotSlug } from '../../api/snapshots';
+import { ProblemDetailsDisplay } from '../../ui';
 
 const problemText = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || fallback;
 
@@ -137,6 +140,174 @@ export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; on
           </Button>
           <Button type="submit" variant="contained" disabled={busy || !name.trim()} data-testid="branch-save">
             New branch from main
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Story 29.6 — the problems a refused merge names (graph validation), as short lines. */
+function mergeProblems(e: unknown): string[] {
+  if (!(e instanceof ApiError)) return [];
+  const p = (e.problem as { problems?: { id?: string; code?: string; detail?: string }[] }).problems;
+  return Array.isArray(p) ? p.slice(0, 20).map((x) => x.detail ?? x.code ?? '') : [];
+}
+
+/**
+ * Story 29.6 (AC12) — *Merge into main…*: the dry run first (what the branch
+ * changed, and the records main changed in the same fields), then the
+ * reasoning and *Merge*, which approves every record. Records with conflicts
+ * are named; they are decided per field in the review queue (29.7), so the
+ * dialog does not merge while there are any.
+ */
+export function MergeDialog({ name, title, onClose, onMerged }: { name: string; title: string; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
+  const phone = usePhone();
+  const plan = useQuery({ queryKey: ['merge-plan', name], queryFn: async () => (await planBranchMerge(name)).data, retry: false, gcTime: 0 });
+  const [why, setWhy] = useState('');
+  const [keep, setKeep] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ text: string; lines: string[] } | null>(null);
+  const p = plan.data;
+  const conflicted = p?.entries.filter((e) => e.conflicts.length > 0) ?? [];
+  const canMerge = !!p && p.entries.length > 0 && conflicted.length === 0;
+  const counts = p ? [p.counts.added && `${p.counts.added} added`, p.counts.modified && `${p.counts.modified} changed`, p.counts.deleted && `${p.counts.deleted} deleted`].filter(Boolean).join(', ') : '';
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="sm" aria-labelledby="merge-title" data-testid="merge-dialog">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!p || !canMerge || !why.trim()) return;
+          setBusy(true);
+          setError(null);
+          try {
+            const res = await mergeBranch({ name, all: 'approve', reasoning: why.trim(), keep_branch: keep, tip: p.tip });
+            await onMerged(res.data);
+            onClose();
+          } catch (err) {
+            setError({ text: problemText(err, 'The branch could not be merged'), lines: mergeProblems(err) });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DialogTitle id="merge-title" sx={{ overflowWrap: 'anywhere' }}>
+          Merge “{title}” into main
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {plan.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
+            {plan.isError && <ProblemDetailsDisplay error={plan.error} />}
+            {p && p.entries.length === 0 && <Typography data-testid="merge-nothing">This branch changed no records, so there is nothing to merge.</Typography>}
+            {p && p.entries.length > 0 && (
+              <Typography data-testid="merge-counts">
+                {p.counts.total} record{p.counts.total === 1 ? '' : 's'} changed on this branch: {counts}.
+              </Typography>
+            )}
+            {conflicted.length > 0 && (
+              <Alert severity="warning" data-testid="merge-conflicts">
+                {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main too, in the same place. Each needs a decision field by field, which comes with the branch review queue; until then this branch can’t be merged here.
+                <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                  {conflicted.slice(0, 20).map((c) => (
+                    <li key={c.id} style={{ overflowWrap: 'anywhere' }}>
+                      {c.name ?? c.id} ({c.conflicts.length} conflict{c.conflicts.length === 1 ? '' : 's'})
+                    </li>
+                  ))}
+                </Box>
+              </Alert>
+            )}
+            {p && p.ignored_paths > 0 && (
+              <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+                {p.ignored_paths} other file{p.ignored_paths === 1 ? '' : 's'} changed on the branch {p.ignored_paths === 1 ? 'is' : 'are'} not records and {p.ignored_paths === 1 ? 'is' : 'are'} not merged.
+              </Typography>
+            )}
+            {canMerge && (
+              <>
+                <TextField
+                  label="Why merge?"
+                  value={why}
+                  onChange={(e) => setWhy(e.target.value)}
+                  required
+                  multiline
+                  minRows={2}
+                  autoFocus
+                  slotProps={{ htmlInput: { maxLength: 4000, 'data-testid': 'merge-reasoning' } }}
+                />
+                <FormControlLabel control={<Checkbox checked={keep} onChange={(e) => setKeep(e.target.checked)} slotProps={{ input: { 'data-testid': 'merge-keep' } as never }} />} label="Keep the branch open" />
+                <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+                  Every record above is approved and main gets one change that records your reason. {keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
+                </Typography>
+              </>
+            )}
+            {error && (
+              <Alert severity="error" data-testid="merge-error">
+                {error.text}
+                {error.lines.length > 0 && (
+                  <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                    {error.lines.map((l, i) => (
+                      <li key={i} style={{ overflowWrap: 'anywhere' }}>
+                        {l}
+                      </li>
+                    ))}
+                  </Box>
+                )}
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="contained" disabled={busy || !canMerge || !why.trim()} data-testid="merge-save">
+            Merge
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Story 29.6 — a confirm with a required reason (undo a record's merge, revert a merge). */
+export function ReasonDialog({ title, label, confirmLabel, children, onClose, onConfirm }: { title: string; label: string; confirmLabel: string; children: ReactNode; onClose: () => void; onConfirm: (reason: string) => Promise<void> }) {
+  const phone = usePhone();
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="sm" aria-labelledby="reason-title" data-testid="reason-dialog">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!why.trim()) return;
+          setBusy(true);
+          setError(null);
+          try {
+            await onConfirm(why.trim());
+            onClose();
+          } catch (err) {
+            setError(problemText(err, 'Nothing was changed'));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DialogTitle id="reason-title" sx={{ overflowWrap: 'anywhere' }}>
+          {title}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography>{children}</Typography>
+            <TextField label={label} value={why} onChange={(e) => setWhy(e.target.value)} required multiline minRows={2} autoFocus slotProps={{ htmlInput: { maxLength: 4000, 'data-testid': 'reason-text' } }} />
+            {error && <Alert severity="error">{error}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="contained" disabled={busy || !why.trim()} data-testid="reason-save">
+            {confirmLabel}
           </Button>
         </DialogActions>
       </form>

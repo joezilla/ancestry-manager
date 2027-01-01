@@ -35,3 +35,75 @@ export const getBranches = (opts?: Opts): Promise<ApiResult<BranchList>> => apiG
 export const createBranch = (name: string) => apiPost<{ name: string }, { name: string }>('/api/branches', { name });
 export const discardBranch = (name: string, reasoning: string) =>
   apiPost<{ name: string; reasoning: string }, { discarded_tag: string }>('/api/branches/discard', { name, reasoning });
+
+/** Story 29.6 — merging a branch into main per record (git-refs-spec §9). */
+export interface MergeConflict {
+  path: string;
+  base: unknown;
+  main: unknown;
+  branch: unknown;
+}
+export interface MergePlanEntry {
+  id: string;
+  type: string;
+  name: string | null;
+  change: 'added' | 'deleted' | 'modified';
+  main_changed: boolean;
+  branch_changed: boolean;
+  conflicts: MergeConflict[];
+  files?: string[];
+  decision?: 'approve' | 'reject' | null;
+}
+export interface MergePlan {
+  status: 'preview';
+  branch: string;
+  tip: string;
+  main: string;
+  merge_base: string;
+  entries: MergePlanEntry[];
+  counts: { total: number; with_conflicts: number; added: number; deleted: number; modified: number };
+  ignored_paths: number;
+}
+export interface MergeResult {
+  status: 'merged';
+  branch: string;
+  merge_commit: string;
+  merged_tag: string | null;
+  branch_deleted: boolean;
+  approved: string[];
+  rejected: string[];
+  written: number;
+}
+export interface MergeDecisionLine {
+  id: string;
+  decision: 'approve' | 'reject';
+  reasoning?: string;
+}
+export interface MergeInfo {
+  commit: string;
+  merged_at: string;
+  branch: string;
+  title: string;
+  tip: string | null;
+  decided_by: string | null;
+  reasoning: string | null;
+  decisions: MergeDecisionLine[];
+  undone_ids: string[];
+  names: Record<string, string>;
+}
+export interface UpdateResult {
+  status: 'updated' | 'up_to_date';
+  branch: string;
+  commit?: string;
+  updated?: string[];
+}
+
+export const mergesKey = ['branch-merges'] as const;
+
+export const planBranchMerge = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/merge', { name, dry_run: true });
+export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: { id: string; decision: 'approve' | 'reject'; reasoning?: string }[]; reasoning: string; keep_branch?: boolean; tip?: string }) =>
+  apiPost<typeof body, MergeResult>('/api/branches/merge', body);
+export const updateBranchFromMain = (name: string) => apiPost<{ name: string }, UpdateResult>('/api/branches/update', { name });
+export const undoMerge = (commit: string, reasoning: string, id?: string) =>
+  apiPost<{ commit: string; reasoning: string; id?: string }, { status: 'undone'; commit: string; undone_ids: string[] }>('/api/branches/undo-merge', id ? { commit, reasoning, id } : { commit, reasoning });
+export const getMerges = (opts?: Opts): Promise<ApiResult<{ merges: MergeInfo[] }>> => apiGet('/api/branches/merges', opts);

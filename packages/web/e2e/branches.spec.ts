@@ -108,3 +108,26 @@ test('Story 29.5: a branch opened with a title and purpose shows both on History
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
 });
+
+test('Story 29.6: merge a branch into main from History; the merge is listed on main, without sideways scroll', async ({ page, request }, info) => {
+  const name = `e2e/merge-${info.project.name}`;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E merge ${info.project.name}` } });
+  expect([200, 201]).toContain(made.status());
+  const person = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Lindqvist, Probe ${info.project.name}`, direct_execute: true } });
+  expect(person.ok(), await person.text()).toBe(true);
+
+  await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
+  await page.getByTestId('branch-merge').click();
+  const dialog = page.getByTestId('merge-dialog');
+  await expect(dialog.getByTestId('merge-counts')).toContainText('1 record changed on this branch: 1 added.');
+  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(w.doc, 'the merge dialog is wider than the window').toBeLessThanOrEqual(w.win);
+  await dialog.getByTestId('merge-reasoning').fill('An invented record for the check');
+  await dialog.getByTestId('merge-save').click();
+  await expect(page).toHaveURL(/\/history\?branch_name=main$/);
+  const merges = page.getByTestId('merges-section');
+  await expect(merges).toContainText(`E2E merge ${info.project.name}`);
+  await expect(merges).toContainText(`Lindqvist, Probe ${info.project.name} · Approved`);
+  const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
+});

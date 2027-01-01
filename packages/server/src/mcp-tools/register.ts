@@ -71,6 +71,7 @@ import { branchErrorType } from '../routes/branches.js';
 import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
 import { executeCreateSnapshot, executeListSnapshots } from '../routes/snapshots.js';
 import { executeDiscardBranch, executeOpenBranch, executeRequestReview, listBranches } from '../routes/branches.js';
+import { executeListMerges, executeMergeBranch, executeUndoMerge, executeUpdateBranch } from '../routes/branch-merge.js';
 import { RequestIdReusedError } from '@ancestry-manager/core';
 import { requestIdReusedProblem } from '../plugins/error-handler.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
@@ -460,6 +461,85 @@ export function registerAllTools(
           additionalProperties: false,
         },
       },
+      // Story 29.6 — merge a branch into main per record (git-refs-spec §9).
+      {
+        name: 'merge_branch',
+        description:
+          'Merge a branch into main, record by record, with your reasoning. Call it first with dry_run: true: the answer lists every record the branch changed (added, deleted, modified), whether main changed it too, and its conflicts (field paths such as /display_name, /relations/parent:P-…, body, entity, file:translations/…). Then call it again with a decision per record (approve or reject, with reasoning) or all: "approve" for every record without conflicts, resolutions for each conflict (path → "main", "branch" or {"value": …}), and tip (from the dry run) so a branch that moved since is refused. The result is one commit on main that records every decision; the branch is deleted (its last state kept as a merged/… tag) unless keep_branch. Refused while the branch has proposals waiting, or when the merged archive would break (a missing or dangling reference, a one-sided relation, more than two birth parents, an ancestry cycle, a schema error). Needs approve; approve only when the researcher asked you to.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 200, description: 'The branch to merge (not main).' },
+            dry_run: { type: 'boolean', description: 'Only answer the plan; nothing changes.' },
+            decisions: {
+              type: 'array',
+              maxItems: 5000,
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string', maxLength: 40 },
+                  decision: { type: 'string', enum: ['approve', 'reject'] },
+                  reasoning: { type: 'string', maxLength: 2000 },
+                  resolutions: { type: 'object', description: 'Conflict path → "main", "branch" or {"value": …}.' },
+                },
+                required: ['id', 'decision'],
+                additionalProperties: false,
+              },
+            },
+            all: { type: 'string', enum: ['approve'], description: 'Approve every record without conflicts that has no decision.' },
+            reasoning: { type: 'string', minLength: 1, maxLength: 4000, description: 'Why the merge is right (required unless dry_run).' },
+            keep_branch: { type: 'boolean', description: 'Keep the branch after the merge (default: delete it).' },
+            tip: { type: 'string', maxLength: 40, description: 'The branch tip the dry run answered.' },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['name', '_provenance'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'update_branch_from_main',
+        description:
+          'Bring main\'s newer changes into a branch (your own, unless you may approve), so it is reviewed against today\'s main. dry_run: true answers what would come in and the conflicts; give resolutions per record (record id → path → "main", "branch" or {"value": …}). Main is not touched.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 200, description: 'The branch (not main). Default: the branch argument.' },
+            dry_run: { type: 'boolean' },
+            resolutions: { type: 'object', description: 'Record id → { conflict path → "main" | "branch" | {"value": …} }.' },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['_provenance'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'undo_merge',
+        description:
+          'Undo a merge on main (see list_merges), or only one record of it (id): each record goes back to its version just before the merge, as a new change on main with your reasoning. Refused for a record changed on main since the merge. Needs approve; only when the researcher asked you to.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            commit: { type: 'string', minLength: 7, maxLength: 40, description: 'The merge commit (from list_merges).' },
+            id: { type: 'string', maxLength: 40, description: 'Only this record.' },
+            reasoning: { type: 'string', minLength: 1, maxLength: 4000 },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['commit', 'reasoning', '_provenance'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'list_merges',
+        description: 'The merges into main, newest first: the branch, who decided, the reasoning, each record\'s decision with its reasoning, names, and which records were undone since.',
+        inputSchema: {
+          type: 'object',
+          properties: { limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Default 20.' } },
+          additionalProperties: false,
+        },
+      },
       // Story 29.2 — snapshots.
       {
         name: 'list_snapshots',
@@ -547,20 +627,20 @@ export function registerAllTools(
       // Review 29.5 — open_branch starts from `from` and discard_branch acts on
       // `name`; a `branch` argument naming another branch would be ignored
       // silently, so it is refused with the argument to use instead.
-      if (name === 'open_branch' || name === 'discard_branch') {
+      if (name === 'open_branch' || name === 'discard_branch' || name === 'merge_branch' || name === 'update_branch_from_main') {
         const given = parseBranchName(branchArg);
-        if (given !== null && given !== MAIN_BRANCH && !(name === 'discard_branch' && given === toolArgs.name)) {
+        if (given !== null && given !== MAIN_BRANCH && !(name !== 'open_branch' && (given === toolArgs.name || (name === 'update_branch_from_main' && toolArgs.name === undefined)))) {
           throw new BranchError(
             name === 'open_branch'
               ? 'open_branch starts from main; to start from a snapshot pass `from: "snap/<slug>"`, not `branch`'
-              : 'discard_branch discards the branch in `name`; leave `branch` out',
+              : `${name} acts on the branch in \`name\`; leave \`branch\` out`,
             400,
             'invalid_branch',
           );
         }
       }
-      // Story 29.5 — request_branch_review reviews the branch it is called on when `name` is absent.
-      if (name === 'request_branch_review' && toolArgs.name === undefined) {
+      // Story 29.5 — request_branch_review (29.6: and update_branch_from_main) acts on the branch it is called on when `name` is absent.
+      if ((name === 'request_branch_review' || name === 'update_branch_from_main') && toolArgs.name === undefined) {
         const on = named();
         if (on !== null) toolArgs.name = on;
       }
@@ -668,7 +748,7 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
 }
 
 /** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
-export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot', 'list_branches', 'open_branch', 'request_branch_review', 'discard_branch']);
+export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot', 'list_branches', 'open_branch', 'request_branch_review', 'discard_branch', 'merge_branch', 'update_branch_from_main', 'undo_merge', 'list_merges']);
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 export const READ_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
@@ -714,6 +794,16 @@ async function dispatchTool(
       return withToolLedger(ctx, requestId, name, args, (rest) => executeRequestReview(ctx, requestId, rest));
     case 'discard_branch':
       return withToolLedger(ctx, requestId, name, args, (rest) => executeDiscardBranch(ctx, requestId, rest));
+    // Story 29.6 — merge per record. The core keeps each result in the retry
+    // ledger itself (a dry run uses none), so no withToolLedger here.
+    case 'merge_branch':
+      return withProvenance(requestId, args, (rest, envelope) => executeMergeBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+    case 'update_branch_from_main':
+      return withProvenance(requestId, args, (rest, envelope) => executeUpdateBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+    case 'undo_merge':
+      return withProvenance(requestId, args, (rest, envelope) => executeUndoMerge(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+    case 'list_merges':
+      return executeListMerges(ctx, requestId, args);
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.
       const parsed = parseListBatchesArgs(args, requestId);
@@ -845,6 +935,18 @@ async function dispatchTool(
     rawArgs,
     ...(batchId !== undefined ? { batchId } : {}),
   });
+}
+
+/** Story 29.6 — provenance required; the rest of the arguments without the MCP extensions. */
+async function withProvenance(
+  requestId: string,
+  args: Record<string, unknown>,
+  run: (rest: Record<string, unknown>, envelope: ProvenanceEnvelope) => Promise<unknown>,
+): Promise<unknown> {
+  const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+  if (isProblemDetails(envelope)) return envelope;
+  const { _provenance: _ignored, _request_id: _rid, ...rest } = args;
+  return run(rest, envelope as ProvenanceEnvelope);
 }
 
 /**

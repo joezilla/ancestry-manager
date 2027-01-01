@@ -167,6 +167,12 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   // Story 29.5 — your own branch with write; anyone else's needs approve (checked in the handler).
   'POST /api/branches/discard': 'write',
   'POST /api/branches/review': 'write',
+  // Story 29.6 — merging into main and undoing a merge need approve; updating a branch from main is
+  // like a write on it (your own branch, else approve: checked in the handler).
+  'POST /api/branches/merge': 'approve',
+  'POST /api/branches/update': 'write',
+  'POST /api/branches/undo-merge': 'approve',
+  'GET /api/branches/merges': 'read',
   // Story 29.3 — per-record diff (main-only: refs are explicit).
   'GET /api/branches/changes': 'read',
   'GET /api/diff': 'read',
@@ -221,6 +227,11 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'open_branch': 'write',
   'request_branch_review': 'write',
   'discard_branch': 'write',
+  // Story 29.6 — merge per record (approve), bring main into a branch (own branch), undo, list.
+  'merge_branch': 'approve',
+  'update_branch_from_main': 'write',
+  'undo_merge': 'approve',
+  'list_merges': 'read',
   'diff_entity': 'read',
   'get_branch_changes': 'read',
   'list_snapshots': 'read',

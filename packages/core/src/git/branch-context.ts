@@ -155,6 +155,11 @@ export class BranchPool {
     this.open_.get(name)?.pins.add(reason);
   }
 
+  /** Story 29.6 — whether something keeps the branch open (an open batch). */
+  isPinned(name: string): boolean {
+    return (this.open_.get(name)?.pins.size ?? 0) > 0;
+  }
+
   unpin(name: string, reason: string): void {
     this.open_.get(name)?.pins.delete(reason);
   }

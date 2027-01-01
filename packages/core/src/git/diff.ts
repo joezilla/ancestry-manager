@@ -103,7 +103,7 @@ const TAG_PREFIXES = ['snap/', 'discarded/', 'merged/'];
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-async function revParseCommit(mainRoot: string, rev: string): Promise<string | null> {
+export async function revParseCommit(mainRoot: string, rev: string): Promise<string | null> {
   try {
     const out = (await git(mainRoot, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`])).trim();
     return FULL_SHA.test(out) ? out : null;
@@ -159,7 +159,7 @@ export async function resolveBranchTip(mainRoot: string, name: string): Promise<
 }
 
 /** `git merge-base` of two commits; 409 `no_merge_base` only when git says there is none (exit 1). */
-async function mergeBaseOf(mainRoot: string, a: string, b: string): Promise<string> {
+export async function mergeBaseOf(mainRoot: string, a: string, b: string): Promise<string> {
   try {
     return (await git(mainRoot, ['merge-base', a, b])).trim();
   } catch (err) {
@@ -178,7 +178,7 @@ export async function mergeBase(mainRoot: string, branch: string): Promise<strin
 // ─── Schema-derived array rules ────────────────────────────────────────────
 
 /** Path patterns (segments joined by `/`, `*` for array items) per type. */
-interface ArrayRules {
+export interface ArrayRules {
   sets: Set<string>;
   ordered: Set<string>;
 }
@@ -207,7 +207,7 @@ function atPointer(doc: SchemaNode, fragment: string): SchemaNode | undefined {
   return cur && typeof cur === 'object' ? (cur as SchemaNode) : undefined;
 }
 
-function loadRules(): Map<EntityType, ArrayRules> {
+export function loadRules(): Map<EntityType, ArrayRules> {
   if (rulesCache) return rulesCache;
   const dir = defaultSchemaDir();
   const byId = new Map<string, SchemaNode>();
@@ -285,10 +285,10 @@ function loadRules(): Map<EntityType, ArrayRules> {
 // ─── Frontmatter diff ──────────────────────────────────────────────────────
 
 /** Changed on every write; listing them would hide the real change. */
-const IGNORED_TOP_LEVEL = new Set(['updated', 'updated_by']);
+export const IGNORED_TOP_LEVEL = new Set(['updated', 'updated_by']);
 
 /** A plain object: not an array, not a Date (gray-matter parses YAML dates into Dates). */
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+export const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 
 /** Order-insensitive for object keys, order-sensitive for arrays; Dates by time. */
@@ -309,19 +309,19 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /** RFC 6901 escaping of one pointer segment. */
-const seg = (s: string) => s.replace(/~/g, '~0').replace(/\//g, '~1');
+export const seg = (s: string) => s.replace(/~/g, '~0').replace(/\//g, '~1');
 
 const orNull = (v: unknown) => (v === undefined ? null : v);
 
 /** Stable key of an array item: its `id`, or `kind:other_id` for relations. */
-function itemKey(item: unknown): string | null {
+export function itemKey(item: unknown): string | null {
   if (!isPlainObject(item)) return null;
   if (typeof item.id === 'string' && item.id) return item.id;
   if (typeof item.kind === 'string' && typeof item.other_id === 'string') return `${item.kind}:${item.other_id}`;
   return null;
 }
 
-function keyedItems(arr: unknown[]): Map<string, unknown> | null {
+export function keyedItems(arr: unknown[]): Map<string, unknown> | null {
   const m = new Map<string, unknown>();
   for (const x of arr) {
     const k = itemKey(x);
@@ -332,7 +332,7 @@ function keyedItems(arr: unknown[]): Map<string, unknown> | null {
 }
 
 /** A typed key for a set member (`1` and `"1"` differ). */
-const memberKey = (v: unknown) => JSON.stringify(v instanceof Date ? v.toISOString() : v) ?? 'undefined';
+export const memberKey = (v: unknown) => JSON.stringify(v instanceof Date ? v.toISOString() : v) ?? 'undefined';
 /** The pointer segment for a set member: strings as written, anything else as JSON. */
 const memberSeg = (v: unknown) => seg(typeof v === 'string' ? v : memberKey(v));
 
@@ -437,7 +437,7 @@ function itemLabels(fields: FieldChange[], ...sides: (Record<string, unknown> | 
 const ZERO_SHA = /^0+$/;
 
 /** Blobs by object name (a SHA or `<rev>:<path>`), through one `cat-file --batch`. Missing names are absent. */
-async function readObjects(mainRoot: string, names: string[]): Promise<Map<string, Buffer>> {
+export async function readObjects(mainRoot: string, names: string[]): Promise<Map<string, Buffer>> {
   const out = new Map<string, Buffer>();
   if (names.length === 0) return out;
   const buf = await gitBytes(mainRoot, ['cat-file', '--batch'], { input: names.join('\n') + '\n' });
@@ -460,13 +460,13 @@ async function readObjects(mainRoot: string, names: string[]): Promise<Map<strin
   return out;
 }
 
-interface Side {
+export interface Side {
   fm: Record<string, unknown> | null;
   body: string;
   error: boolean;
 }
 
-function parseSide(bytes: Buffer | undefined): Side {
+export function parseSide(bytes: Buffer | undefined): Side {
   if (!bytes) return { fm: null, body: '', error: false };
   try {
     const f = parseFrontmatter(bytes.toString('utf8'));

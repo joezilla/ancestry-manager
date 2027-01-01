@@ -26,6 +26,8 @@ export const BRANCH_PURPOSE_MAX = 2000;
 export const BRANCH_SUMMARY_MAX = 2000;
 export const OPEN_SUBJECT = 'branch(open): ';
 export const REVIEW_SUBJECT = 'branch(review): ';
+/** Story 29.6 — the two-parent commit `update_branch_from_main` makes on a branch. */
+export const UPDATE_SUBJECT = 'branch(update): ';
 
 // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
 const CONTROL = /[\x00-\x1F\x7F]/;
@@ -342,7 +344,8 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
       break;
     }
   }
-  const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT));
+  // Story 29.6 — an update from main is bookkeeping: it neither counts as a change nor withdraws a review request.
+  const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT) && !c.subject.startsWith(UPDATE_SUBJECT));
   meta.changes = work.filter((c) => !c.subject.startsWith(REVIEW_SUBJECT)).length;
   const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
   const bodies = await commitBodies(mainRoot, [open?.sha, lastReview?.sha].filter((x): x is string => !!x));
