@@ -116,11 +116,9 @@ export type Principal =
   | { kind: 'token'; tokenId: string; userId: string; username: string; role: Role; scopes: Scope[]; commitEmail: string; displayName: string }
   | { kind: 'share'; shareId: string; scope: ShareScope };
 
-/** Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). */
-export function readLevel(p: Principal): 'full' | 'redacted' {
-  return p.kind === 'share' ? 'redacted' : 'full';
-}
 ```
+
+*Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). The `readLevel(p)` helper sketched here was never called and was removed in Story 35.10.*
 
 - A Fastify `onRequest` hook (`server/src/auth/hook.ts`) resolves the principal once and sets `request.principal`: a session cookie, then a bearer token, then a share token (only on `/s/*` and share-scoped API calls with `X-Share-Token`).
 - With auth off, every request is `{ kind: 'local' }`, with no lookup.
@@ -447,7 +445,7 @@ Any token with `read` can call `read` and `review` capabilities, whatever its us
 - **Token with `write` + `approve`:** `direct_execute: true` applies at once on main, as before.
 - **Token with `write` only:** `direct_execute: true` is ignored and the call is **staged**, exactly as the same call without it and as the token's MCP write: `{ request_id, status: 'staged', detail: "staged for review: this token can't approve, so it can't change main directly" }` (or `unchanged` / `exists` / `already_proposed`). Scripts that expected `applied` / `created` / `attached` now get `staged` until a reviewer approves.
 - **Attribution:** every token write records `{ kind: 'agent', model, version, prompt_template_id, user }` from the call's AI envelope (`x-ai-*` headers, required fail-closed on write routes; MCP `_provenance`), with the token's user as git author and `Via-Token: <name> (<id>)`. It is never `{ kind: 'human' }`: every HTTP request and MCP tool call a token makes runs inside `runAsTokenWrite` (`auth/direct-write-policy.ts`, wired once in `app.ts` and `mcp-tools/register.ts`), so the `updated_by` an operation stamps during `apply`, a token's approvals and payload edits, to-dos, saved views, smart groups and deletes, and writes applied on a branch are all the token's. A call with no envelope (to-dos, deletes, approvals) or with the web app's `human-ui` shim records the token's own provenance: `{ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user }`.
-- **Routes:** every `allowDirect` route (`registerWriteRoute`), `POST /api/create_person` and `POST /api/attach_portrait_to_person` follow the switch above.
+- **Routes:** every `allowDirect` route follows the switch above. Since Story 35.10 there is one direct-write path, `registerWriteRoute` (`server/src/routes/write-route-helper.ts`); `POST /api/create_person` and `POST /api/attach_portrait_to_person` use it too, with a per-route `direct` shape (answer `{ person_id, status: 'created' }` / `{ status: 'attached' }`, create_person's provenance on `created_by`).
 - **Routes with no staged form (code review 35.2, the owner's rule applied as MCP already does):**
   - **Record deletes** (`DELETE /api/{albums,collections,photos}/:id`, and any later `DELETE` route with the `write` capability): deleting is web-only by design (no delete tools over MCP), so a token needs `approve`; a write-only token gets `403` "This token can't approve, so it can't delete records. Delete in the app, or use a token that can approve." (since Story 35.3 the branch-write policy, `server/src/auth/branch-write-policy.ts`: a `DELETE` route is listed there with action `delete`, or as a list delete like saved views and smart groups).
   - **To-dos, saved views, smart groups (including their deletes) and `upload_attachment`:** agents write these directly over MCP, so tokens keep doing so over HTTP, recorded as the token.

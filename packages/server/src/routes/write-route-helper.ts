@@ -46,11 +46,18 @@ export interface WriteRouteOptions {
 
 /** Story 35.10 — the per-route shape of a direct write (see `WriteRouteOptions.direct`). */
 export interface DirectWriteShape {
-  /** The payload field the direct write's provenance is stamped on (default `proposed_by`). */
+  /**
+   * The payload field the direct write's provenance is stamped on (default `proposed_by`).
+   * Review 35.10: also the field a person's staged call applied on a branch is stamped on.
+   */
   provenanceField?: 'proposed_by' | 'created_by';
   /** The commit summary (default: the operation's target entity, else its name). */
   summary?: (payload: Record<string, unknown>) => string;
-  /** The answer, stored in the ledger and replayed on a retry (default `{status: 'applied', ...ids}`). */
+  /**
+   * The answer, stored in the ledger and replayed on a retry (default `{status: 'applied', ...ids}`).
+   * Not used when the operation's `existing` check short-circuits (`{status, detail, ...ids}`);
+   * neither create_person nor attach_portrait_to_person defines one (deferred-work, review 35.10).
+   */
   answer?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
@@ -207,6 +214,8 @@ export function registerWriteRoute(
       ...(batchId !== undefined ? { batchId } : {}),
       // Review 29.5 — the web app's `human-ui` shim is the person only for a session, not a token.
       humanShim: request.principal?.kind !== 'token',
+      // Review 35.10 — on a branch a person's create_person stamps `created_by`, as its direct write does.
+      ...(options.direct?.provenanceField !== undefined ? { humanProvenanceField: options.direct.provenanceField } : {}),
     });
     if (isProblemDetails(result)) {
       sendProblem(reply, result);

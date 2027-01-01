@@ -1,6 +1,6 @@
 # Story 35.10: One direct-write path, dead code out
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story, authorised by the owner; conservative choices recorded instead of stopping to ask). Built in the lane worktree ~/src/am-lane-a (branch lane/a from dev at 42247f4) while lanes B (35.13, web), C (35.11, core git) and 35.19 (deps) run in parallel. Source: epics.md Story 35.10; architecture-review-2027-01-01.md Top 10 #10 (and #2/#3 context), "Direct-write logic exists three times", C-7; deferred-work.md; stories 35.2–35.9. Surveyed at 42247f4. -->
 
@@ -44,6 +44,21 @@ so that the next security rule is written once and reaches every write, and nobo
 - [x] T5 Server dead code (AC4): `SERVER_VERSION`, `mintRequestId` (+ `newRequestId` import if unused), `UPLOAD_ATTACHMENT_MAX_BYTES`.
 - [x] T6 Web dead files (AC4): delete the listed files and tests; trim `placeholders.test.tsx` to the two re-export checks; second import scan; delete newly orphaned files (and `api/` functions only they used).
 - [x] T7 Verify (AC5, AC6).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 11, Edge Case Hunter 4, Acceptance Auditor 4; 19 raw findings, deduplicated to 16): 5 patches applied, 4 deferred, 7 dismissed. Would-be decisions resolved by the binding priorities (no change for existing clients): the branch `created_by` fix is limited to create_person (its AC3) instead of every `created_by` operation; web code comments are left to 35.13/35.18 (lane B works there).
+
+- [x] [Review][Patch] A session's staged create_person on a branch still wrote `created_by`/`updated_by: agent human-ui` into the person file; only the commit trailer said human (AC3) [packages/server/src/operations/apply-on-branch.ts, execute.ts, routes/write-route-helper.ts] — `DirectWriteShape.provenanceField` now also reaches `applyOnBranch` (`humanProvenanceField`), so create_person stamps the person on `created_by` there too (no `proposed_by`); the 35.10 branch test reads both files (person: human, agent: claude-test). Red without the fix.
+- [x] [Review][Patch] The routes' `summary`/`answer` read payload fields by string key (`String(payload['portrait_attachment_id'])`), unchecked by the compiler, and the portrait route's direct shape had no test [routes/create-person.ts, routes/attach-portrait-to-person.ts] — typed through `CreatePersonPayload` / `AttachPortraitToPersonPayload`; new portrait test pins exactly `{status:'attached'}`, the commit summary (attachment id, `provenance: human`), `updated_by: human`, and the ledger replay (`x-replayed`, same answer).
+- [x] [Review][Patch] The portrait route comment said GalleryUploadModal uses the direct path; it sends no `direct_execute` (staged) [routes/attach-portrait-to-person.ts] — comment names PhotoUploadModal only. Comment-only.
+- [x] [Review][Patch] Server comments still described the deleted hand-written direct route (`CreatePersonPayload.created_by`, `AttachPortraitToPersonPayload.proposed_by`) [operations/create-person.ts, operations/attach-portrait-to-person.ts] — reworded for the one path; `DirectWriteShape` docs note the branch use and the `existing` caveat. Comment-only.
+- [x] [Review][Patch] Docs named removed code: identity-access-spec §6.7 listed the two routes beside `registerWriteRoute`, §3 sketched `readLevel`; component-naming.md had rows for EvidenceClaim/FactsPanel/ReasoningEditor [docs/design/identity-access-spec.md, docs/ui/component-naming.md] — updated. Docs-only.
+- [x] [Review][Defer] `existing` short-circuit on a direct call bypasses `direct.answer` and the ledger (latent: neither operation defines `existing`/`validateAsync`) — deferred-work.
+- [x] [Review][Defer] A valid `_batch_id` on a direct call is checked, then ignored (not counted, no batch in the commit) — pre-existing for every `allowDirect` route; deferred-work.
+- [x] [Review][Defer] Other `created_by` operations (create_source, create_note, …) by a session on a branch still record `created_by: agent human-ui` — pre-existing since 29.5; changing them alters existing branch writes; deferred-work.
+- [x] [Review][Defer] Web code comments and `PLAN.md` still name deleted components — comment-only, lane B reshapes `packages/web`; deferred-work (35.13/35.18).
+- Dismissed (7): branch-forced direct call answers `{status:'applied', branch}` (identical before: same `writeModeOf`, same `applyOnBranch`); replay of a direct create_person returning a new `person_id` (the helper's `result.replayed` branch answers the ledger's stored answer; existing H7 test green); fingerprint drift across the upgrade (same stripped keys `_batch_id`, `_provenance`, `direct_execute`); `buildPayload` extras on the person (it sets only `created_by`/`created_at`, same as the old hand-built payload); `clearBatches` used by rebuild (no caller before the change, rebuild never cleared batches through it); `SERVER_VERSION` / `UPLOAD_ATTACHMENT_MAX_BYTES` read by scripts (grep over packages, scripts, docker, `.github`, docs: none); deleted web routes referenced lazily (grep: none; Vite build green).
 
 ## Dev Notes
 
@@ -107,6 +122,7 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane worktree ~/src/am-lane-a
 - **Lanes:** `packages/web` touched only by whole-file deletions plus one block in `api/entities.ts` and `routes/placeholders.test.tsx` (story scope says "dead code in web"); a modify/delete conflict with lane B resolves as delete. `packages/core/src/git` untouched.
 - **Surface:** `permissions.ts`, `auth/local-mode-routes.txt`, MCP pins, `HTTP_WRITE_POLICY` / `MCP_WRITE_POLICY` unchanged. No new dependency.
 - **Verification (worktree, Node 24):** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors, 4 warnings (pre-existing `no-console` in `scripts/`); `npx vitest --run --maxWorkers=2` 480 files passed / 2 skipped, 4,510 tests passed / 38 skipped; Playwright `E2E_PORT=3996` 193 passed, 3 skipped, 0 failed (no flakes this run).
+- **Code review 2027-01-01:** 5 patches (see Review Findings): create_person's `created_by` is the person on a branch too (`humanProvenanceField` threaded from `DirectWriteShape.provenanceField` through `stageOperation` to `applyOnBranch`; only create_person, other `created_by` operations deferred); typed `summary`/`answer` accessors + a portrait direct-shape test (answer, summary, `updated_by`, replay); stale route/operation comments; identity-access-spec §3/§6.7 and component-naming.md. Re-verification (worktree, Node 24): `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors, 4 warnings (pre-existing `no-console` in `scripts/`); `npx vitest --run --maxWorkers=2` 479 files passed / 2 skipped, 4,510 tests passed / 38 skipped, 1 failed = the known blob-maintenance timing flake ("the delete waits for an upload holding the gate"), which passes alone (18/18); Playwright `E2E_PORT=3996` 193 passed, 3 skipped, 0 failed.
 - Sprint status went backlog → in-progress directly (the story file recorded ready-for-dev in between), then review.
 
 ### File List
@@ -127,6 +143,14 @@ Modified:
 - packages/core/src/index-db/todos.ts
 - packages/web/src/api/entities.ts
 - packages/web/src/routes/placeholders.test.tsx
+- packages/server/src/operations/apply-on-branch.ts (code review)
+- packages/server/src/operations/execute.ts (code review)
+- packages/server/src/operations/create-person.ts (code review, comment)
+- packages/server/src/operations/attach-portrait-to-person.ts (code review, comment)
+- packages/server/src/routes/attach-portrait-to-person.test.ts (code review)
+- docs/design/identity-access-spec.md (code review)
+- docs/ui/component-naming.md (code review)
+- _bmad-output/implementation-artifacts/deferred-work.md (code review)
 
 Deleted:
 - packages/web/src/features/disambiguation/PersonDisambiguationLink.tsx
@@ -151,3 +175,4 @@ Added:
 - 2027-01-01: story created (ready-for-dev).
 - 2027-01-01: status review.
 - 2027-01-01: implemented — create_person and attach_portrait_to_person on `registerWriteRoute` (`direct` shape option); dead code deleted in core (5 exports), server (3) and web (26 files); 2 new server tests. Diff: server +96/−409, core +1/−27, web +3/−3,253.
+- 2027-01-01: Code review: 5 patches applied, 4 deferred, 7 dismissed. Status → done.

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
+import type { CreatePersonPayload } from '../operations/create-person.js';
 import { registerWriteRoute } from './write-route-helper.js';
 
 /**
@@ -25,8 +26,9 @@ export function registerCreatePersonRoute(
     allowDirect: true,
     direct: {
       provenanceField: 'created_by',
-      summary: (payload) => String(payload['display_name']),
-      answer: (payload) => ({ person_id: payload['person_id'], status: 'created' }),
+      // Review 35.10 — typed, so a renamed payload field fails the build instead of answering "undefined".
+      summary: (payload) => (payload as unknown as CreatePersonPayload).display_name,
+      answer: (payload) => ({ person_id: (payload as unknown as CreatePersonPayload).person_id, status: 'created' }),
     },
   });
 }

@@ -70,6 +70,11 @@ export interface StageOperationOptions {
    * person. Anyone else sending `human-ui` is recorded as the agent it is.
    */
   humanShim?: boolean;
+  /**
+   * Review 35.10 — the payload field a person's write on a branch is stamped on
+   * (default `proposed_by`); create_person's is `created_by`, as on its direct path.
+   */
+  humanProvenanceField?: 'proposed_by' | 'created_by';
 }
 
 export interface StageOperationSuccess {
@@ -237,6 +242,7 @@ export async function stageOperation(
       ...(options.batchId !== undefined ? { batchId: options.batchId } : {}),
       batchOpen: useBatchedFlush,
       humanShim: options.humanShim === true,
+      ...(options.humanProvenanceField !== undefined ? { humanProvenanceField: options.humanProvenanceField } : {}),
       replaying,
       principal: ledgerPrincipalOf(ectx.principal),
     });
