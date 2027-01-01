@@ -2835,6 +2835,13 @@ Use: first steps, people, sources and evidence, photos, collections, tree, revie
 (Epic 29). Self-host: Docker, Unraid, blob store/R2, backup and restore, auth and tokens, upgrades. AI &
 MCP: the Claude plugin (Epic 33), tokens, the research method. Contribute: architecture, how changes are
 made. Screenshots from 34.2 only.
+Epic 29 must-cover list (owner, 2027-01-01): the kinds of branch and how they differ — plain branch,
+AI branch (`ai/…`), hypothesis (`hypo/…`: promote vs merge, abandon with a required reason, the abandoned
+page and why ruled-out lines stay visible, compare a person), workspace (`work/<user>/main`: owner-only
+merge, main read-only for its user), snapshot (`snap/…`, read-only); Update from main (and how to settle
+conflicts); merge per record and undo; the review queue for branches; what sync pushes to GitHub
+(branches and tags, when, conflicts) and the sync schedule (server vs local mode); storage clean-up and
+branches.
 
 ### Story 34.6: Launch
 Domain live, README trimmed to a pitch plus links, repo homepage and topics on GitHub, sitemap submitted
