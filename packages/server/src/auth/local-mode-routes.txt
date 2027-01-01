@@ -8,6 +8,7 @@
 ├── /api/branches (GET, HEAD, POST)
 │   ├── /discard (POST)
 │   │   └── ed (GET, HEAD)
+│   ├── /workspace (POST)
 │   ├── /review (POST)
 │   ├── /merge (POST)
 │   │   ├── -plan (GET, HEAD)

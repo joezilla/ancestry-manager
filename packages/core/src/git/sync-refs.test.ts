@@ -178,6 +178,19 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect([...there.keys()].some((k) => k.startsWith('refs/tags/discarded/hypo/bremen-hartmut-line/'))).toBe(true);
   });
 
+  it('Story 29.9: a workspace (work/<user>/main) is pushed like any branch; after a discard its tag goes up and the remote branch is deleted', async () => {
+    const w = await openBranch(server, { title: 'Anna Keller’s workspace', kind: 'work', name: 'work/anna/main', principal: 'anna', by: 'anna', provenance: { kind: 'human' }, identity: ID });
+    expect(w.name).toBe('work/anna/main');
+    const tip = await commitOn(server, w.name, 'Greta added');
+    expect((await sync()).refs).toMatchObject({ failed: 0 });
+    expect((await remoteRefs()).get('refs/heads/work/anna/main')).toBe(tip);
+    await discardBranch(server, w.name, { reasoning: 'Started over', by: 'owner', identity: ID, forget: async () => undefined });
+    expect((await sync()).refs).toMatchObject({ deleted: 1, failed: 0 });
+    const there = await remoteRefs();
+    expect(there.has('refs/heads/work/anna/main')).toBe(false);
+    expect([...there.keys()].some((k) => k.startsWith('refs/tags/discarded/work/anna/main/'))).toBe(true);
+  });
+
   it('a branch deleted by hand without a kept tip stays on the remote (kept)', async () => {
     const tip = await commitOn(server, 'experiment', 'only copy');
     await sync();

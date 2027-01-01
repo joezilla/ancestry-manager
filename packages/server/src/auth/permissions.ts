@@ -169,6 +169,8 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   // Story 29.8 — discarded tips (abandoned hypotheses) with their reasoning.
   'GET /api/branches/discarded': 'read',
   'POST /api/branches/review': 'write',
+  // Story 29.9 — open the caller's workspace (work/<username>/main) when it is missing
+  'POST /api/branches/workspace': 'write',
   // Story 29.6 — merging into main and undoing a merge need approve; updating a branch from main is
   // like a write on it (your own branch, else approve: checked in the handler).
   'POST /api/branches/merge': 'approve',

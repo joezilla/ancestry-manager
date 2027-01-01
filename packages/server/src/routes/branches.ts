@@ -10,6 +10,7 @@
  *                                           ask for review of a branch (write: your own branch, else approve)
  *   GET  /api/branches/discarded?kind=&limit=
  *                                           (29.8) discarded tips (abandoned hypotheses) with their reasoning (read)
+ *   POST /api/branches/workspace {}      (29.9) open the caller's workspace work/<username>/main when missing (write)
  *   POST /api/branches/discard {name, reasoning}
  *                                           throw a branch away; its tip is kept as a tag
  *                                           (write: your own branch, else approve).
@@ -39,6 +40,10 @@ import {
   type BranchMeta,
   type OpenedBranch,
   type SnapshotProvenance,
+  USERNAME_RE,
+  usernameFitsRef,
+  workspaceUserOf,
+  revParse,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import { ERROR_TYPES, isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
@@ -48,6 +53,7 @@ import { allowed } from '../auth/permissions.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
 import { withBranch } from '../branch/acting-branch.js';
 import { snapshotProvenanceFromHeaders } from './snapshots.js';
+import { isOwnerPrincipal, isOwnWorkspaceBranch, mayChangeWorkspaceBranch, notYourWorkspaceProblem } from '../branch/workspace.js';
 
 export interface BranchListEntry extends BranchInfo {
   open: boolean;
@@ -172,6 +178,8 @@ export function actingIsAgent(provenance: SnapshotProvenance): boolean {
  * it is under your `ai/<principal>/`.
  */
 export function ownsBranch(name: string, meta: BranchMeta): boolean {
+  // Story 29.9 — a workspace belongs to the account its name says (`work/<username>/…`).
+  if (workspaceUserOf(name) !== null) return isOwnWorkspaceBranch(name, actingPrincipal());
   if (meta.opened_by_id) return meta.opened_by_id === actingPrincipalKey();
   if (meta.opened_by) return meta.opened_by === actingPrincipalName();
   return meta.open_commit === null && name.startsWith(agentBranchPrefix(actingPrincipalName()));
@@ -183,6 +191,11 @@ export function ownsBranch(name: string, meta: BranchMeta): boolean {
  */
 export async function assertMayChangeBranch(ctx: ServerContext, name: string, what: string): Promise<void> {
   const principal = actingPrincipal() ?? LOCAL_PRINCIPAL;
+  // Story 29.9 (spec §2, §6) — a workspace: that person or the owner; approve is not enough.
+  if (workspaceUserOf(name) !== null) {
+    if (mayChangeWorkspaceBranch(name, principal)) return;
+    throw new BranchError(`branch "${name}" is someone else’s workspace; only they and the owner can ${what} it`, 409, 'not_your_branch');
+  }
   if (allowed(principal, 'approve')) return;
   const meta = await readBranchMeta(mainRootOf(ctx), name);
   if (ownsBranch(name, meta)) return;
@@ -197,6 +210,8 @@ export async function assertMayChangeBranch(ctx: ServerContext, name: string, wh
  * Decided by the name (cheap, once per write), like the branch it opens.
  */
 export function branchWriteRefusal(name: string, requestId: string): ProblemDetails | null {
+  // Story 29.9 — someone else's workspace (also checked by the request wrappers).
+  if (!mayChangeWorkspaceBranch(name, actingPrincipal())) return notYourWorkspaceProblem(name, requestId);
   if (kindOfName(name) !== 'ai') return null;
   if (allowed(actingPrincipal() ?? LOCAL_PRINCIPAL, 'approve')) return null;
   if (name.startsWith(agentBranchPrefix(actingPrincipalName()))) return null;
@@ -246,18 +261,20 @@ export async function executeOpenBranch(
     if (opts.agent) {
       if (name) throw new BranchError(`an agent's branch is always named ${agentBranchPrefix(by)}<title>; give a title, not a name`, 409, 'not_your_branch');
       if (kind !== undefined && kind !== 'ai') throw new BranchError('an agent opens only its own ai/ branches', 409, 'not_your_branch');
-    } else if (kind !== undefined && kind !== 'plain' && kind !== 'hypo') {
-      // Story 29.8 — hypotheses open for people; `work` comes with 29.9.
-      throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not available yet (plain or hypo)`, 400, 'invalid_kind');
+    } else if (kind !== undefined && kind !== 'plain' && kind !== 'hypo' && kind !== 'work') {
+      // Story 29.8 — hypotheses open for people; Story 29.9 — workspaces too.
+      throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not a branch kind (plain, hypo or work)`, 400, 'invalid_kind');
     }
+    let principal = by;
+    if (!opts.agent && kind === 'work') principal = workspacePrefixUser(name);
     const identity = actingIdentity(ctx);
     return await openBranch(mainRootOf(ctx), {
       byId: actingPrincipalKey(),
       title: title || name,
       ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
-      kind: opts.agent ? 'ai' : kind === 'hypo' ? 'hypo' : 'plain',
+      kind: opts.agent ? 'ai' : kind === 'hypo' ? 'hypo' : kind === 'work' ? 'work' : 'plain',
       ...(name ? { name } : {}),
-      principal: by,
+      principal,
       ...(typeof args.from === 'string' && args.from.trim() ? { from: args.from.trim() } : {}),
       by,
       provenance,
@@ -265,6 +282,70 @@ export async function executeOpenBranch(
     });
   } catch (err) {
     if (err instanceof BranchError) return branchProblemDetails(err, requestId, 'Branch not opened');
+    throw err;
+  }
+}
+
+/**
+ * Story 29.9 (spec §2: a workspace is created by that user or the owner) —
+ * whose `work/<user>/` a person may open under: their own username; the owner
+ * any valid username (given in `name`). Local mode has no accounts.
+ */
+function workspacePrefixUser(name: string): string {
+  const p = actingPrincipal();
+  if (!p || (p.kind !== 'user' && p.kind !== 'token')) {
+    throw new BranchError('workspaces belong to accounts; turn on sign-in (server mode) to use them', 400, 'invalid_kind');
+  }
+  const user = name ? workspaceUserOf(name) : p.username;
+  if (user === null) throw new BranchError('a workspace is named work/<user>/<name>', 400, 'invalid_branch');
+  if (user !== p.username && !isOwnerPrincipal(p)) throw new BranchError(`work/${user}/ is someone else’s workspace; open yours under work/${p.username}/`, 409, 'not_your_branch');
+  if (!USERNAME_RE.test(user) || !usernameFitsRef(user)) throw new BranchError('that username can’t name a workspace', 400, 'invalid_branch');
+  return user;
+}
+
+export interface EnsuredWorkspace {
+  name: string;
+  status: 'opened' | 'exists';
+  commit?: string;
+}
+
+/**
+ * Story 29.9 (spec §11) — open the caller's workspace (`work/<username>/main`)
+ * from main's tip when it is missing: the web calls it after sign-in, and after
+ * a merge closed the workspace a fresh one starts. Session users only.
+ */
+export async function executeEnsureWorkspace(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<EnsuredWorkspace | ProblemDetails> {
+  const extra = Object.keys(args).find(() => true);
+  if (extra) return validationProblem(requestId, `branches: unexpected property '${extra.slice(0, 40)}' (none allowed)`);
+  const p = actingPrincipal();
+  if (p?.kind === 'token') {
+    return branchProblemDetails(new BranchError('a workspace is opened by its person in the web app, not with a token', 409, 'not_your_branch'), requestId, 'Workspace not opened');
+  }
+  const name = p?.kind === 'user' && p.role !== 'owner' && p.workspace ? p.workspace : null;
+  if (!p || p.kind !== 'user' || !name) {
+    return branchProblemDetails(new BranchError('you have no workspace; your changes go to the branch you view', 404, 'no_workspace'), requestId, 'No workspace');
+  }
+  const root = mainRootOf(ctx);
+  if ((await revParse(root, `refs/heads/${name}`)) !== null) return { name, status: 'exists' };
+  try {
+    const identity = actingIdentity(ctx);
+    const made = await openBranch(root, {
+      title: `${p.displayName.trim() || p.username}’s workspace`.slice(0, 200),
+      kind: 'work',
+      name,
+      principal: p.username,
+      by: p.username,
+      byId: actingPrincipalKey(),
+      provenance: { kind: 'human' },
+      ...(identity ? { identity } : {}),
+    });
+    return { name: made.name, status: made.status, commit: made.commit };
+  } catch (err) {
+    if (err instanceof BranchError) {
+      // Two tabs at once: the other one made it.
+      if (err.code === 'branch_exists' && (await revParse(root, `refs/heads/${name}`)) !== null) return { name, status: 'exists' };
+      return branchProblemDetails(err, requestId, 'Workspace not opened');
+    }
     throw err;
   }
 }
@@ -369,6 +450,16 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (isProblemDetails(made)) return sendProblem(reply, made);
     if (made.status === 'opened') request.log.info({ msg: 'branch_created' }, 'branch_created');
     return reply.code(made.status === 'opened' ? 201 : 200).send(made);
+  });
+
+  // Story 29.9 — open my workspace if it is missing (session users with a workspace).
+  app.post('/api/branches/workspace', async (request, reply) => {
+    const b = request.body === undefined || request.body === null ? {} : objectBody(request);
+    if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
+    const res = await executeEnsureWorkspace(ctx, request.requestId, b);
+    if (isProblemDetails(res)) return sendProblem(reply, res);
+    if (res.status === 'opened') request.log.info({ msg: 'workspace_opened' }, 'workspace_opened');
+    return reply.code(res.status === 'opened' ? 201 : 200).send(res);
   });
 
   app.post('/api/branches/review', async (request, reply) => {

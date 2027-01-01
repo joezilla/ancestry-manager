@@ -22,7 +22,7 @@ Terms:
 | `refs/heads/main` | research | — | every write | never | yes, as today | yes | permanent |
 | `refs/heads/ai/<principal>/<slug>` | an agent's branch | `open_branch` (`write`); an agent only under its own principal | writes, `update_branch_from_main` | discard or merge | yes, force-with-lease | yes | until merged or discarded |
 | `refs/heads/hypo/<slug>` | hypothesis (§11) | `write`, a person only (29.8: agents work on it but don't open one, §11 as built) | as above | discard, or merge with "keep open" off | yes | yes | until promoted or abandoned |
-| `refs/heads/work/<user>/<slug>` | workspace (§11) | that user, or the owner | that user only (owner may) | owner, or that user | yes | yes | while in use |
+| `refs/heads/work/<user>/<slug>` | workspace (§11) | that user, or the owner (29.9: `kind: work`, people in server mode only; the default one by `POST /api/branches/workspace`) | that user only (owner may) | owner, or that user | yes | yes | while in use (29.9: the default one is opened again from main after a merge closed it) |
 | `refs/heads/<name>` | user-named branch (31.2) | `write` | writes | discard or merge | yes | yes | until merged or discarded |
 | `refs/tags/snap/<slug>` | snapshot | `create_snapshot` (`write`) | **never** | owner only | yes | yes | permanent |
 | `refs/tags/discarded/<branch>/<time>` | discarded tip | the app, on discard | never | owner only (Settings, later) | yes | yes | permanent |
@@ -133,7 +133,10 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 
 - **Branch selection:** every existing route accepts `X-Rootline-Branch`, and every existing MCP tool gains an optional `branch` string.
 - **31.2's routes:** `POST /api/branches/switch` is removed. `POST /api/branches/reset` becomes `discard`.
+| `POST /api/branches/workspace` (29.9) | — | `write` | HTTP only, people only (a token gets 403): opens the caller's workspace `work/<username>/main` if it is missing (201 `opened`, 200 `exists`); 404 `no_workspace` when the owner hasn't turned one on |
+
 - **Writing to another user's `work/` branch:** `403 not_your_branch` unless owner.
+- **A workspace user on main (29.9):** direct writes and approvals on main, to-dos over MCP, `merge_branch` and `undo_merge` answer `403 workspace_only`; their MCP writes on main still stage.
 - **Test pins:** the MCP tool list (`server.integration.test.ts`) and `auth/local-mode-routes.txt` are updated in each story that adds an entry.
 
 ## 7. Snapshots
@@ -316,7 +319,7 @@ type EntityChange = {
 - **Blob GC and the remote:** before a delete (route and `blobs:gc`), every branch and tag tip on the upstream's remote is listed; tips missing here are fetched into `refs/rootline-gc/*` (removed after the delete) and read like local branches (`extraTips`; one that can't be read fails the audit); if any stays unreadable the delete is refused. Remote-tracking refs (`refs/remotes/*`) count as well. The delete holds the write lock of every open branch worktree (after main's) from the re-check to the last delete.
 - `git()` errors carry `stdout` as a non-enumerable property (never in a logged error object).
 
-## 11. Review surface, hypotheses, workspaces (contract only)
+## 11. Review surface, hypotheses, workspaces
 
 - **Open commit:** every `open_branch` makes an empty commit on the new branch:
 
@@ -378,6 +381,19 @@ type EntityChange = {
   - **Names:** plain branch names are refused under `ai/` and `hypo/` in any letter case (a case-insensitive file system shares the folder), and the bare `ai` and `hypo` (git can't keep `hypo` beside `hypo/x`). `work/` is left to 29.9.
   - **Web:** the banner never shows a branch name as text: an untitled branch says "Untitled branch" / "Untitled hypothesis", the name is behind `IdCopy`, and a branch gone from the loaded list says so (promoted/abandoned, merged/discarded) without *Compare with main*. The review item promotes a hypothesis in the promote words. The panel shows loading and errors of the abandoned list instead of "No hypotheses yet".
 
+**As built (29.9):**
+
+- **The setting:** `users.default_branch` in `auth.db` (migration 3, additive, nullable). It is `null` or `work/<username>/main`; only editors can have one (an owner's changes aren't reviewed, a viewer changes nothing) and it acts only while the user is an editor. The owner sets it on *Users and activity* (a *Workspace* switch per editor) or with `PATCH /api/users/:id { default_branch }`; audited `user.workspace_on` / `user.workspace_off`; sessions stay signed in. The session's user carries the effective value.
+- **Routing in the browser (D2):** the web opens the workspace after sign-in (`POST /api/branches/workspace`) and views it when the URL names no branch; main is then `?branch=main`. The server still treats "no branch" as main (a silent reroute would break per-branch query keys and live events). A workspace gone from the list (merged) is opened afresh from main.
+- **Main is closed to a workspace user's direct changes (D3, server-enforced):** they write their workspace and any branch they may write; direct writes, approvals, to-dos, merges and undos on main answer `403 workspace_only`; MCP writes on main still stage. Without this an editor, who holds `approve`, could bypass the review the owner asked for.
+- **Ownership by name (D4):** `work/<username>/…` belongs to that account (session or its own tokens). Others get `403 not_your_branch` for writes, discard and update; the owner (role owner, or local mode) may do all of it. Merge stays `approve`, but never by the workspace's own user unless an owner.
+- **Opening (D5):** `kind: work` for people in server mode; a user under their own prefix, the owner under any valid username; local mode answers `400 invalid_kind`; agents don't open workspaces. Plain branch names under `work/`, and the bare `work`, are refused in any letter case.
+- **Who opens the default one (D6):** its user (the web after sign-in), so `opened_by` is the user; its title is "<display name>’s workspace".
+- **Usernames (D7):** a username git can't use as a path part (`..`, ending `.lock` or `.`) can't get a workspace (`400`).
+- **Known limit (D8):** a deleted account's `work/<username>/…` branches would belong to a new account given the same username: discard or merge a user's workspaces before deleting the account.
+- **Web:** the switcher calls it *Your workspace* (`person` icon, "where your changes go"; main "read only for you"); the banner says "Viewing your workspace…" and on main "Main is read only for you…" with *Go to your workspace*; History has a *Workspaces* group (only when one exists); the review queue titles it by its title. `useCan` mirrors the server rules.
+- **MCP:** no new tool (71); the instructions say what `work/<user>/…` is and what `workspace_only` means. 29.10: workspaces are pushed and GC keeps their blobs (tests).
+
 ## 12. Migration from 31.2 (29.4)
 
 *Built in Story 29.4 (2026-12-31). Deviations, on purpose: discard is `POST /api/branches/discard {name, reasoning}` (branch names contain slashes); `stateDir()` maps an open worktree to main's state folder (so app state can never land in a worktree); routes about the app or repo as a whole (auth, settings, sync, blobs, health, branches, the live stream) always run on main; the MCP HTTP endpoint takes the branch from the `branch` argument only; blob clean-up refuses while other branches exist (until 29.10) and always keeps files used by `discarded/*` and `merged/*` tag tips. Review of 29.4: at the limit the pool closes the least recently used context that no request holds and no batch pins (requests hold a lease), rather than only contexts idle for `branch_idle_minutes`, so a busy owner gets a 503 only when every slot is in use; a new branch index is recorded at main's HEAD, not main's `index-head` (the app updates main's index on every write without moving `index-head`, so HEAD is what the copy matches); the pool limits are read from `ANCESTRY_MAX_OPEN_BRANCHES` / `ANCESTRY_BRANCH_IDLE_MINUTES` or the toml, not from the app-written settings file; the switcher is hidden while main is the only branch.*
@@ -407,4 +423,4 @@ All core tests use real ephemeral git repos (never mocks), with a worktree fixtu
 | 29.7 Review surface (built) | branches listed after `request_branch_review`; per-entity and approve-all; keyboard flow; agent approval via `merge_branch` |
 | 29.10 Push and GC (built) | against a temp bare remote: branches pushed with lease; a discarded branch deleted remotely; tags pushed; a non-main push failure doesn't block main; GC keeps a blob referenced only on a branch or a tag |
 | 29.8 Hypotheses (built) | open with `hypo`, promote, abandon (tag message holds the reasoning), side-by-side compare; the discarded list; push and GC of `hypo/` |
-| 29.9 Workspaces | `default_branch` routes a user's web writes; `not_your_branch`; owner review |
+| 29.9 Workspaces (built) | `default_branch` routes a user's web writes; `not_your_branch`; `workspace_only`; owner review |

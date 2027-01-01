@@ -39,7 +39,8 @@ import {
 import type { ServerContext } from '../context.js';
 import { isProblemDetails, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingIdentity, actingUsername } from '../auth/acting.js';
+import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
+import { isOwnerPrincipal, isOwnWorkspaceBranch, workspaceOfPrincipal, workspaceOnlyProblem } from '../branch/workspace.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
 import { requestFingerprint } from '../operations/execute.js';
 import { withBranch } from '../branch/acting-branch.js';
@@ -84,6 +85,16 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
   for (const k of ['keep_branch', 'dry_run']) if (args[k] !== undefined && typeof args[k] !== 'boolean') return validationProblem(requestId, `merge: ${k} must be true or false`);
   for (const k of ['tip', 'main']) {
     if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `merge: ${k} must be the commit id the dry run answered`);
+  }
+  // Story 29.9 — nothing of a workspace user reaches main without someone else's review:
+  // they can't merge (dry runs are fine), and nobody but an owner merges their own workspace.
+  if (args.dry_run !== true) {
+    const p = actingPrincipal();
+    const ws = workspaceOfPrincipal(p);
+    if (ws) return workspaceOnlyProblem(ws, requestId, 'Not merged');
+    if (isOwnWorkspaceBranch(name, p) && !isOwnerPrincipal(p)) {
+      return mergeProblemDetails(new BranchError(`"${name}" is your own workspace; someone else (the owner) reviews and merges it`, 409, 'not_your_branch'), requestId, 'Not merged');
+    }
   }
   const mainRoot = mainRootOf(ctx);
   const pool = ctx.branches;
@@ -165,6 +176,9 @@ export async function executeUndoMerge(ctx: ServerContext, requestId: string, ar
   const bad = unexpected(args, ['commit', 'id', 'reasoning'], requestId, 'undo');
   if (bad) return bad;
   if (typeof args.commit !== 'string') return validationProblem(requestId, 'undo: commit must be the merge commit id');
+  // Story 29.9 — an undo changes main.
+  const ws = workspaceOfPrincipal(actingPrincipal());
+  if (ws) return workspaceOnlyProblem(ws, requestId, 'Not undone');
   const identity = actingIdentity(ctx);
   try {
     return await undoMerge(mainRootOf(ctx), args.commit.trim(), {

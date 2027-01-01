@@ -20,6 +20,7 @@ import { assertRouteListed, capabilityFor } from './auth/permissions.js';
 import { BranchError } from '@ancestry-manager/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
+import { workspaceRefusal } from './branch/workspace.js';
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 export const READ_ONLY_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
@@ -170,6 +171,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           return branchProblem(request, reply, new BranchError(`${bc.name} can be read, not changed`, 409, 'read_only_ref'), 'Read-only');
         }
         const p = auth ? request.principal : null;
+        // Story 29.9 — another person's workspace is theirs and the owner's; a workspace user doesn't change main.
+        const refused = workspaceRefusal(p ?? undefined, bc && !bc.isMain ? bc.name : null, cap ?? 'write', request.requestId, { transport: 'http' });
+        if (refused) return sendProblem(reply, refused);
         const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
         return await (bc ? runInBranch(bc, run) : run());
       } finally {

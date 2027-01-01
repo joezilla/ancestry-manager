@@ -1,4 +1,4 @@
-import { AuthStore, AuthStoreError, effectiveScopes, sha256Hex, type Principal } from '@ancestry-manager/core';
+import { AuthStore, AuthStoreError, effectiveScopes, effectiveWorkspace, sha256Hex, type Principal } from '@ancestry-manager/core';
 
 /**
  * Story 27.4 — server side of personal tokens: reading the bearer header,
@@ -42,6 +42,8 @@ export function tokenPrincipal(store: AuthStore, value: string): Principal | nul
     role: hit.user.role,
     commitEmail: hit.user.commit_email,
     displayName: hit.user.display_name,
+    // Story 29.9 — a workspace user's tokens are held to the same review as the user.
+    workspace: effectiveWorkspace(hit.user),
   };
 }
 

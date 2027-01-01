@@ -2617,6 +2617,7 @@ As a researcher, I want to try a hypothesis ("Johann's father is the Bremen Joha
 ### Story 29.9: Per-person workspaces (spec §11)
 As the owner, I want a family member's edits to go to their own branch by default, so that I review their work before it reaches main.
 - Per-user `default_branch` (off by default, owner-managed); `work/<user>/…` writable by that user and the owner only (`not_your_branch`); reviewed like any branch.
+- *Built 2027-01-01 (review, unattended):* as-built notes in spec §11 "As built (29.9)". `users.default_branch` (auth.db migration 3; editors only; a *Workspace* switch on Users and activity, audited); the web opens `work/<username>/main` after sign-in (`POST /api/branches/workspace`) and views it by default (main is `?branch=main`); main is closed to a workspace user's direct changes (`403 workspace_only`: writes, approvals, to-dos, merges, undos; MCP writes on main still stage); `work/<user>/…` belongs to that user and the owner (`not_your_branch`), merged by the owner (never by its own user); `kind: work` for people in server mode; History has a *Workspaces* group; 71 MCP tools (instructions updated); 29.10 push and GC cover `work/` (tests).
 
 ## Epic 31: Collections & People on Documents (owner request 2026-12-29)
 

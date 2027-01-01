@@ -23,6 +23,11 @@ export const isYours = (b: BranchInfo, me: string | null): boolean => b.yours ??
 export function whoseLine(b: BranchInfo, me: string | null): string | null {
   if (b.name === MAIN_BRANCH || !b.opened_by) return null;
   if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
+  // Story 29.9 — a workspace belongs to the person its name says.
+  if (b.kind === 'work') {
+    const who = /^work\/([^/]+)\//.exec(b.name)?.[1];
+    return isYours(b, me) ? 'Your workspace' : who ? `Workspace of ${who}` : 'A workspace';
+  }
   return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
 }
 
@@ -30,6 +35,12 @@ export function whoseLine(b: BranchInfo, me: string | null): string | null {
 export const UNTITLED_BRANCH = 'Untitled branch';
 /** Story 29.8 — the same for a hypothesis. */
 export const UNTITLED_HYPOTHESIS = 'Untitled hypothesis';
+
+/** Story 29.9 — the same for a workspace. */
+export const UNTITLED_WORKSPACE = 'Untitled workspace';
+
+/** Story 29.9 — a workspace branch (kind from the open commit, else the `work/` name). */
+export const isWorkspace = (b: Pick<BranchInfo, 'kind' | 'name'>): boolean => b.kind === 'work' || (!b.kind && b.name.startsWith('work/'));
 
 /** Story 29.8 — a hypothesis branch (kind from the open commit, else the `hypo/` name). */
 export const isHypothesis = (b: Pick<BranchInfo, 'kind' | 'name'>): boolean => b.kind === 'hypo' || (!b.kind && b.name.startsWith('hypo/'));
@@ -42,6 +53,8 @@ export function reviewItemTitle(b: Pick<BranchInfo, 'title' | 'kind' | 'opened_b
   // Review 29.7 — the branch name is never the text (ui-rules §3.7): an untitled branch says so, its name sits behind IdCopy.
   // Story 29.8 — a hypothesis says so.
   if (b.kind === 'hypo') return `Hypothesis: ${b.title || UNTITLED_HYPOTHESIS}`;
+  // Story 29.9 — a workspace is titled by its person ("Anna Keller’s workspace").
+  if (b.kind === 'work') return b.title || UNTITLED_WORKSPACE;
   const title = b.title || UNTITLED_BRANCH;
   if (b.kind === 'ai' && b.opened_by) {
     const who = b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;

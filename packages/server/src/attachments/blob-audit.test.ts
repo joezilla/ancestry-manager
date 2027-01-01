@@ -266,6 +266,18 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(abandoned.deletable.map((x) => x.sha256)).not.toContain(sha(b));
   });
 
+  it('Story 29.9: a blob used only on a workspace (work/<user>/main) is never unreferenced', async () => {
+    const b = PNG(26);
+    const id = await record(b, 'workspace.png');
+    await git(h.ctx.dataRepoRoot, ['branch', 'work/anna/main']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const onWorkspace = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(onWorkspace.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
   it('Story 29.10: an uncommitted record in an open branch worktree keeps its blob', async () => {
     const root = h.ctx.dataRepoRoot;
     const wt = await mkdtemp(path.join(tmpdir(), 'ancestry-audit-wt-'));

@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
 import { useLocation } from 'react-router';
 import { useNavigate } from '../ui/useAppNavigate';
-import { BRANCH_PARAM, MAIN_BRANCH } from './branch-store';
+import { BRANCH_PARAM, defaultBranch } from './branch-store';
 
 /**
  * Story 29.4 — view another branch: the same page with `?branch=` (push, so
- * Back returns to the branch before; ui-rules §2.3). main removes the param.
+ * Back returns to the branch before; ui-rules §2.3). The default branch (main,
+ * or since Story 29.9 the user's workspace) removes the param.
  */
 export function useGoToBranch(): (branch: string, path?: string) => void {
   const navigate = useNavigate();
@@ -21,7 +22,8 @@ export function useGoToBranch(): (branch: string, path?: string) => void {
       const at = rest?.indexOf('?') ?? -1;
       const pathname = rest === undefined ? location.pathname : (at >= 0 ? rest.slice(0, at) : rest) || location.pathname;
       const params = new URLSearchParams(rest === undefined ? location.search : at >= 0 ? rest.slice(at + 1) : '');
-      if (branch === MAIN_BRANCH) params.delete(BRANCH_PARAM);
+      // Story 29.9 — the default branch (main, or the user's workspace) has no parameter; main is then `branch=main`.
+      if (branch === defaultBranch()) params.delete(BRANCH_PARAM);
       else params.set(BRANCH_PARAM, branch);
       const search = params.toString();
       void navigate({ pathname, search: search ? `?${search}` : '', ...(hash && hash !== '#' ? { hash } : {}) }, { keepBranch: false });

@@ -14,6 +14,8 @@ export interface SessionUser {
   display_name: string;
   role: Role;
   must_change_password: boolean;
+  /** Story 29.9 — the user's workspace (`work/<username>/main`), viewed by default; null or absent: main. */
+  default_branch?: string | null;
 }
 
 export interface SessionInfo {
@@ -48,6 +50,8 @@ export interface PublicUser {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Story 29.9 — the workspace the owner turned on (`work/<username>/main`), else null. Acts for editors only. */
+  default_branch?: string | null;
 }
 
 export function login(username: string, password: string): Promise<ApiResult<{ user: PublicUser; csrf_token: string; must_change_password: boolean }>> {
@@ -73,7 +77,7 @@ export function listUsers(): Promise<ApiResult<{ users: PublicUser[] }>> {
 export function createUser(args: { username: string; display_name: string; role: Role; email?: string; commit_email?: string }): Promise<ApiResult<{ user: PublicUser; temporary_password: string }>> {
   return apiPost('/api/users', args);
 }
-export function updateUser(id: string, patch: { display_name?: string; role?: Role; status?: 'active' | 'disabled'; email?: string | null; commit_email?: string }): Promise<ApiResult<{ user: PublicUser }>> {
+export function updateUser(id: string, patch: { display_name?: string; role?: Role; status?: 'active' | 'disabled'; email?: string | null; commit_email?: string; default_branch?: string | null }): Promise<ApiResult<{ user: PublicUser }>> {
   return apiPatch(`/api/users/${encodeURIComponent(id)}`, patch);
 }
 export function deleteUser(id: string): Promise<ApiResult<{ ok: true }>> {

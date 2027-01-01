@@ -14,6 +14,12 @@ export interface UserIdentityFields {
   role: Role;
   commitEmail: string;
   displayName: string;
+  /**
+   * Story 29.9 — the user's effective workspace (`work/<username>/main`, an
+   * editor with the owner's setting on), or absent. Their changes reach main
+   * only through review.
+   */
+  workspace?: string | null;
 }
 
 /**

@@ -28,16 +28,44 @@ export function canRole(role: Role | undefined, mode: Mode, cap: Capability): bo
  */
 const READ_ONLY_REF_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve', 'export']);
 
-export function canOnBranch(role: Role | undefined, mode: Mode, cap: Capability, branch: string): boolean {
+/** Story 29.9 — who is looking, for workspace rules: their username and effective workspace. */
+export interface Viewer {
+  username?: string | null;
+  workspace?: string | null;
+}
+
+const WORKSPACE_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve']);
+
+/** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null. */
+export function workspaceUserOf(branch: string): string | null {
+  const m = /^work\/([^/]+)\/./.exec(branch);
+  return m ? m[1]! : null;
+}
+
+/** Story 29.9 — a non-owner's effective workspace (editors only), else null. */
+export function effectiveWorkspace(user: { role?: Role; default_branch?: string | null } | null | undefined): string | null {
+  return user && user.role === 'editor' && user.default_branch ? user.default_branch : null;
+}
+
+export function canOnBranch(role: Role | undefined, mode: Mode, cap: Capability, branch: string, viewer: Viewer = {}): boolean {
   if (branch.startsWith('snap/') && READ_ONLY_REF_BLOCKS.has(cap)) return false;
+  // Story 29.9 (mirrors the server): someone else's workspace is theirs and the owner's;
+  // a workspace user doesn't change main directly.
+  if (mode === 'auth' && role !== 'owner' && WORKSPACE_BLOCKS.has(cap)) {
+    const owner = workspaceUserOf(branch);
+    if (owner !== null && owner !== viewer.username) return false;
+    if (branch === 'main' && viewer.workspace) return false;
+  }
   return canRole(role, mode, cap);
 }
 
 export function useCan(cap: Capability): boolean {
   const mode = useSession((s) => s.mode);
   const role = useSession((s) => s.user?.role);
+  const username = useSession((s) => s.user?.username ?? null);
+  const workspace = useSession((s) => effectiveWorkspace(s.user));
   const branch = useViewedBranch();
-  return canOnBranch(role, mode, cap, branch);
+  return canOnBranch(role, mode, cap, branch, { username, workspace });
 }
 
 /**
@@ -48,5 +76,13 @@ export function useCan(cap: Capability): boolean {
 export function useCanOnMain(cap: Capability): boolean {
   const mode = useSession((s) => s.mode);
   const role = useSession((s) => s.user?.role);
+  const workspace = useSession((s) => effectiveWorkspace(s.user));
+  // Story 29.9 — a workspace user can't merge or undo merges (the server answers workspace_only).
+  if (cap === 'approve' && mode === 'auth' && workspace) return false;
   return canRole(role, mode, cap);
+}
+
+/** Story 29.9 — the signed-in user's effective workspace (null: main is theirs to change). */
+export function useMyWorkspace(): string | null {
+  return useSession((s) => (s.mode === 'auth' ? effectiveWorkspace(s.user) : null));
 }

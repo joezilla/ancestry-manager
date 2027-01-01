@@ -74,6 +74,7 @@ import { executeDiscardBranch, executeOpenBranch, executeRequestReview, listBran
 import { executeListMerges, executeMergeBranch, executeUndoMerge, executeUpdateBranch } from '../routes/branch-merge.js';
 import { RequestIdReusedError } from '@ancestry-manager/core';
 import { requestIdReusedProblem } from '../plugins/error-handler.js';
+import { workspaceRefusal } from '../branch/workspace.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
@@ -662,6 +663,15 @@ export function registerAllTools(
     if (branchCtx?.readOnly && !READ_CAPS.has(capabilityForTool(name) ?? 'write')) {
       lease?.release();
       return formatToolError({ ...problem({ type: ERROR_TYPES.conflict, title: 'Read-only', status: 409, detail: `read_only_ref: ${branchCtx.name} can be read, not changed`, requestId }), code: 'read_only_ref' } as never);
+    }
+    // Story 29.9 — workspaces: another person's is refused (not_your_branch); a workspace user's
+    // approvals and direct to-dos on main too (workspace_only). Main-only branch tools check the branch they name.
+    if (!MAIN_ONLY_TOOLS.has(name)) {
+      const refused = workspaceRefusal(principal, branchCtx && !branchCtx.isMain ? branchCtx.name : null, capabilityForTool(name) ?? 'write', requestId, { transport: 'mcp', tool: name });
+      if (refused) {
+        lease?.release();
+        return formatToolError(refused as never);
+      }
     }
 
     // Story 25.1 — per-tool timing for every transport (perf mode only).

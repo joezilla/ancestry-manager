@@ -3,14 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from '../ui/useAppNavigate';
 import { MAIN_BRANCH, branchesKey, getBranches, type BranchInfo } from '../api/branches';
-import { useViewedBranch } from '../branch/branch-store';
+import { useDefaultBranch, useViewedBranch } from '../branch/branch-store';
 import { useGoToBranch } from '../branch/use-branch-navigation';
 import { isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../api/snapshots';
 import { Icon } from '../ui';
 
 /** The branch's line in the menu: main holds the research; others say how far they've moved from it. */
-function branchMeta(b: BranchInfo): string {
-  if (b.name === MAIN_BRANCH) return 'your research';
+function branchMeta(b: BranchInfo, workspace: string | null = null): string {
+  if (b.name === MAIN_BRANCH) return workspace ? 'read only for you' : 'your research';
+  // Story 29.9 — the signed-in user's workspace.
+  if (workspace !== null && b.name === workspace) return 'where your changes go';
   return b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'}` : 'no changes';
 }
 
@@ -59,6 +61,9 @@ export function BranchSwitcher({
   const navigate = useNavigate();
   const goTo = useGoToBranch();
   const current = useViewedBranch();
+  const fallback = useDefaultBranch();
+  // Story 29.9 — a user with a workspace views it by default; main is read only for them.
+  const workspace = fallback !== MAIN_BRANCH ? fallback : null;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!shown || !Array.isArray(s?.branches)) return null;
   const onMain = current === MAIN_BRANCH;
@@ -73,13 +78,17 @@ export function BranchSwitcher({
   };
   // The five newest, and the one viewed if it is older.
   const listed = (snapshots ?? []).filter((x, i) => i < 5 || x.name === current);
-  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : current;
+  const onWorkspace = workspace !== null && current === workspace;
+  const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : onWorkspace ? 'Your workspace' : current;
 
   const label = onMain
-    ? `Branch main (your research). Switch branch or snapshot`
+    ? `Branch main (${workspace ? 'read only for you' : 'your research'}). Switch branch or snapshot`
+    : onWorkspace
+      ? `Your workspace, ${info ? branchMeta(info) : 'where your changes go'}: reviewed before it reaches main. Switch branch or snapshot`
     : onSnapshot
       ? `Snapshot ${shownName}${snap && snapshotDate(snap.created_at) ? ` of ${snapshotDate(snap.created_at)}` : ''}: read only. Switch branch or snapshot`
       : `Branch ${current}${info ? `, ${branchMeta(info)}` : ''}: changes here don’t affect main. Switch branch or snapshot`;
+  const rowLabel = (b: BranchInfo) => (workspace !== null && b.name === workspace ? 'Your workspace' : b.name);
   return (
     <>
       <button
@@ -89,7 +98,9 @@ export function BranchSwitcher({
         title={
           onMain
             ? 'Viewing main, your research'
-            : onSnapshot
+            : onWorkspace
+              ? 'Viewing your workspace: the owner reviews it before it reaches main'
+              : onSnapshot
               ? `Viewing snapshot ${shownName}: read only`
               : `Viewing branch ${current}: changes here don’t affect main`
         }
@@ -98,11 +109,12 @@ export function BranchSwitcher({
         data-testid="branch-switcher"
         onClick={(e) => setAnchor(e.currentTarget)}
       >
-        <Icon name={onSnapshot ? 'history' : info?.kind === 'hypo' ? 'lightbulb' : 'call_split'} />
+        <Icon name={onSnapshot ? 'history' : info?.kind === 'hypo' ? 'lightbulb' : info?.kind === 'work' || onWorkspace ? 'person' : 'call_split'} />
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>
-              {onSnapshot ? 'Snapshot' : 'Branch'} <b>{shownName}</b>
+              {onSnapshot ? 'Snapshot ' : onWorkspace ? '' : 'Branch '}
+              <b>{shownName}</b>
               {onSnapshot && snap && snapshotDate(snap.created_at) ? ` · ${snapshotDate(snap.created_at)}` : info && !onMain ? ` · ${branchMeta(info)}` : ''}
             </>
           ) : (
@@ -132,9 +144,9 @@ export function BranchSwitcher({
               {b.name === current ? 'radio_button_checked' : 'radio_button_unchecked'}
             </span>
             <span style={{ flex: 1, fontWeight: b.name === current ? 600 : undefined }}>
-              {b.name}
+              {rowLabel(b)}
             </span>
-            <span className="sh-branch-meta">{branchMeta(b)}</span>
+            <span className="sh-branch-meta">{branchMeta(b, workspace)}</span>
           </MenuItem>
         ))}
         {listed.length > 0 && <ListSubheader className="sh-menu-h">Snapshot</ListSubheader>}

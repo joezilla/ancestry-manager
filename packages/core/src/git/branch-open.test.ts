@@ -83,6 +83,23 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     expect((await openBranch(repo.root, { title: 'x', name: 'hypothesen-notizen', kind: 'plain', by: 'owner', provenance: human, identity })).name).toBe('hypothesen-notizen');
   });
 
+  it('Story 29.9: a workspace is work/<user>/<slug> (or a given work/<user>/… name); plain names under work/ are refused in any case', async () => {
+    const human = { kind: 'human' } as const;
+    const w = await openBranch(repo.root, { title: 'Anna’s workspace', kind: 'work', principal: 'anna', by: 'anna', byId: 'user:U-1', provenance: human, identity });
+    expect(w).toMatchObject({ name: 'work/anna/anna-s-workspace', kind: 'work', status: 'opened' });
+    expect(await git(repo.root, ['log', '-1', '--format=%B', w.name])).toContain('branch_kind: work');
+    expect((await readBranchMeta(repo.root, w.name)).kind).toBe('work');
+    expect((await openBranch(repo.root, { title: 'Main', name: 'work/anna/main', kind: 'work', principal: 'anna', by: 'anna', provenance: human, identity })).name).toBe('work/anna/main');
+    for (const name of ['work/x', 'work/', 'work//x', 'dev/x', 'work']) {
+      await expect(openBranch(repo.root, { title: 'x', name, kind: 'work', principal: 'anna', by: 'anna', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    }
+    for (const name of ['work/anna/y', 'Work/x/y', 'WORK', 'work']) {
+      await expect(openBranch(repo.root, { title: 'x', name, kind: 'plain', by: 'owner', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    }
+    await expect(openBranch(repo.root, { title: 'Work', kind: 'plain', by: 'owner', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    await expect(openBranch(repo.root, { title: 'x', kind: 'work', by: 'anna', provenance: human, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+  });
+
   it('opens from a snapshot', async () => {
     const before = await repo.head();
     await createSnapshot(repo.root, { title: 'Before', reasoning: 'r', by: 'owner', provenance: { kind: 'human' }, identity });
@@ -208,7 +225,7 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     await writeFile(path.join(repo.root, 'staging', 'b1', 'R1.md'), '---\nstatus: proposed\n---\n');
     await git(repo.root, ['add', '-A']);
     await git(repo.root, [...TEST_GIT, 'commit', '-q', '-m', 'stage']);
-    const b = await openBranch(repo.root, { title: 'Work', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity });
+    const b = await openBranch(repo.root, { title: 'Arbeit', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity });
     expect(await countBranchProposals(repo.root, b.name)).toBe(0);
     const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
     const ctx = await pool.open(b.name);

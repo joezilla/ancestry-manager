@@ -57,7 +57,7 @@ describe('hypotheses (Story 29.8)', () => {
     // hypo/ names are for hypotheses; a hypothesis' name is under hypo/
     expect((await http('POST', '/api/branches', { name: 'hypo/x' })).body).toMatchObject({ code: 'invalid_branch' });
     expect((await http('POST', '/api/branches', { title: 'x', name: 'x', kind: 'hypo' })).body).toMatchObject({ code: 'invalid_branch' });
-    // work comes with 29.9; ai is for agents
+    // work needs accounts (local mode: invalid_kind, Story 29.9); ai is for agents
     expect((await http('POST', '/api/branches', { title: 'x', kind: 'work' })).body).toMatchObject({ code: 'invalid_kind' });
     expect((await http('POST', '/api/branches', { title: 'x', kind: 'ai' })).body).toMatchObject({ code: 'invalid_kind' });
     // an agent doesn't open hypotheses (D1)

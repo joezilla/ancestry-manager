@@ -22,10 +22,13 @@ import { useColorMode, watchSystemColorScheme } from './theme/color-mode';
 import { allQueryClients, getQueryClient } from './api/query-client';
 import { installAuthHooks, onUserReset, useSession } from './auth/session-store';
 import { useViewedBranch } from './branch/branch-store';
+import { installWorkspaceDefault } from './branch/workspace-default';
 
 // Story 27.7 — find out whether the server runs in auth mode (404 → local
 // mode: nothing changes). Doesn't block the first render.
 installAuthHooks();
+// Story 29.9 — a user with a workspace views it by default.
+installWorkspaceDefault();
 void useSession.getState().load();
 watchSystemColorScheme();
 // Story 29.4 — a new user starts with empty caches on every branch.

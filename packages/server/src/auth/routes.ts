@@ -124,6 +124,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
     return true;
   };
 
+  const workspaceOfSession = (request: FastifyRequest): string | null => {
+    const p = request.principal;
+    return p && (p.kind === 'user' || p.kind === 'token') ? (p.workspace ?? null) : null;
+  };
+
   app.get('/api/auth/session', async (request) => {
     const u = request.authUser;
     return {
@@ -131,7 +136,8 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       setup_required: setupRequired(),
       ...(u
         ? {
-            user: { id: u.id, username: u.username, display_name: u.displayName, role: u.role, must_change_password: u.mustChangePassword },
+            // Story 29.9 — the workspace the web views by default (null: main).
+            user: { id: u.id, username: u.username, display_name: u.displayName, role: u.role, must_change_password: u.mustChangePassword, default_branch: workspaceOfSession(request) },
             csrf_token: request.authSession?.csrfToken,
           }
         : {}),
@@ -294,7 +300,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
   app.patch<{ Params: { id: string } }>('/api/users/:id', async (request, reply) => {
     const { id } = request.params;
     if (!USER_ID_RE.test(id)) return bad(request, reply, 'id must be a user id (U-…)');
-    const b = readBody(request, ['display_name', 'role', 'email', 'commit_email', 'status'], []);
+    const b = readBody(request, ['display_name', 'role', 'email', 'commit_email', 'status', 'default_branch'], []);
     if (typeof b === 'string') return bad(request, reply, b);
     const patch: UserPatch = {};
     if (b.display_name !== undefined) {
@@ -317,6 +323,11 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (typeof b.commit_email !== 'string' || !EMAIL_RE.test(b.commit_email)) return bad(request, reply, '"commit_email" is not an email address');
       patch.commit_email = b.commit_email;
     }
+    // Story 29.9 — the user's workspace: `work/<username>/main` or null (the store checks the rest).
+    if (b.default_branch !== undefined) {
+      if (b.default_branch !== null && typeof b.default_branch !== 'string') return bad(request, reply, '"default_branch" must be work/<username>/main or null');
+      patch.default_branch = b.default_branch as string | null;
+    }
     const before = store.getUser(id);
     if (!before) {
       sendProblem(reply, notFoundProblem(request.requestId, 'no such user'));
@@ -328,6 +339,7 @@ export function registerAuthRoutes(app: FastifyInstance, rt: AuthRuntime): void 
       if (after.role !== before.role) audit(rt, request, 'user.role_changed', { actor, target: id, detail: { from: before.role, to: after.role } });
       if (after.status !== before.status) audit(rt, request, after.status === 'disabled' ? 'user.disabled' : 'user.enabled', { actor, target: id });
       if (after.display_name !== before.display_name || after.email !== before.email || after.commit_email !== before.commit_email) audit(rt, request, 'user.updated', { actor, target: id });
+      if ((after.default_branch ?? null) !== (before.default_branch ?? null)) audit(rt, request, after.default_branch ? 'user.workspace_on' : 'user.workspace_off', { actor, target: id });
       if (after.role !== before.role || after.status !== before.status) store.deleteSessionsForUser(id);
       // 27.4 review: an owner becoming active (re-enabled or promoted) may make
       // the pending 11.4 token import possible.

@@ -15,24 +15,51 @@ import { create } from 'zustand';
 export const MAIN_BRANCH = 'main';
 export const BRANCH_PARAM = 'branch';
 
-export function branchFromSearch(search: string): string {
+/**
+ * The branch a URL's query names; absent means the default branch: main, or
+ * (Story 29.9) the signed-in user's workspace.
+ */
+export function branchFromSearch(search: string, fallback: string = defaultBranch()): string {
   let v = new URLSearchParams(search).get(BRANCH_PARAM)?.trim() ?? '';
   if (v.startsWith('refs/heads/')) v = v.slice('refs/heads/'.length); // as the server reads it
-  return v ? v : MAIN_BRANCH;
+  return v ? v : fallback || MAIN_BRANCH;
 }
 
 interface BranchState {
   viewed: string;
+  /**
+   * Story 29.9 — what a URL without `branch` views: main, or the signed-in
+   * user's workspace (`work/<username>/main`, set by the session). The server
+   * never reroutes: the browser sends the workspace like any branch.
+   */
+  defaultBranch: string;
   setViewed: (branch: string) => void;
+  setDefault: (branch: string | null) => void;
 }
 
 export const useBranchStore = create<BranchState>((set) => ({
-  viewed: typeof window === 'undefined' ? MAIN_BRANCH : branchFromSearch(window.location.search),
-  setViewed: (branch) => set((s) => (s.viewed === (branch || MAIN_BRANCH) ? s : { viewed: branch || MAIN_BRANCH })),
+  viewed: typeof window === 'undefined' ? MAIN_BRANCH : branchFromSearch(window.location.search, MAIN_BRANCH),
+  defaultBranch: MAIN_BRANCH,
+  setViewed: (branch) => set((s) => (s.viewed === (branch || s.defaultBranch) ? s : { viewed: branch || s.defaultBranch })),
+  setDefault: (branch) =>
+    set((s) => {
+      const d = branch || MAIN_BRANCH;
+      if (d === s.defaultBranch) return s;
+      const viewed = typeof window === 'undefined' ? d : branchFromSearch(window.location.search, d);
+      return { defaultBranch: d, viewed };
+    }),
 }));
 
 /** The viewed branch now (outside React). */
 export const viewedBranch = (): string => useBranchStore.getState().viewed;
+
+/** Story 29.9 — the default branch now: main, or the signed-in user's workspace. */
+export function defaultBranch(): string {
+  return useBranchStore.getState().defaultBranch;
+}
+
+/** Story 29.9 — the default branch (in React). */
+export const useDefaultBranch = (): string => useBranchStore((s) => s.defaultBranch);
 
 /** The viewed branch (in React). */
 export const useViewedBranch = (): string => useBranchStore((s) => s.viewed);
@@ -50,7 +77,24 @@ export function withBranchParam(url: string, branch: string = viewedBranch()): s
   return `${q === -1 ? base : base.slice(0, q)}?${params.toString()}${frag}`;
 }
 
+/**
+ * Story 29.9 — an in-app URL that views `branch`: no parameter for the default
+ * branch, else `branch=<name>` (an explicit `branch=main` when a workspace is
+ * the default). The URL's own `branch` wins. Server URLs use `withBranchParam`.
+ */
+export function withViewParam(url: string, branch: string = viewedBranch()): string {
+  if (branch === defaultBranch()) return url;
+  const hash = url.indexOf('#');
+  const base = hash === -1 ? url : url.slice(0, hash);
+  const frag = hash === -1 ? '' : url.slice(hash);
+  const q = base.indexOf('?');
+  const params = new URLSearchParams(q === -1 ? '' : base.slice(q + 1));
+  if (params.has(BRANCH_PARAM)) return url;
+  params.set(BRANCH_PARAM, branch);
+  return `${q === -1 ? base : base.slice(0, q)}?${params.toString()}${frag}`;
+}
+
 /** An in-app href (starting with '/') that keeps the viewed branch. */
 export function hrefWithBranch(href: string, branch: string = viewedBranch()): string {
-  return href.startsWith('/') && !href.startsWith('//') ? withBranchParam(href, branch) : href;
+  return href.startsWith('/') && !href.startsWith('//') ? withViewParam(href, branch) : href;
 }

@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { sha256Hex, type AuthStore, type Principal, type Role } from '@ancestry-manager/core';
+import { effectiveWorkspace, sha256Hex, type AuthStore, type Principal, type Role } from '@ancestry-manager/core';
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { MCP_HTTP_PATH } from '../transport/streamable-http.js';
@@ -308,7 +308,7 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
       const user = s ? rt.store.getUser(s.user_id) : undefined;
       if (s && user && user.status === 'active' && s.expires_at > now.toISOString()) {
         request.authUser = { id: user.id, username: user.username, displayName: user.display_name, role: user.role, mustChangePassword: user.must_change_password === 1 };
-        request.principal = { kind: 'user', userId: user.id, username: user.username, role: user.role, commitEmail: user.commit_email, displayName: user.display_name };
+        request.principal = { kind: 'user', userId: user.id, username: user.username, role: user.role, commitEmail: user.commit_email, displayName: user.display_name, workspace: effectiveWorkspace(user) };
         request.authSession = { idSha256, csrfToken: s.csrf_token };
         if (now.getTime() - Date.parse(s.last_seen_at) > RENEW_AFTER_MS) renew = { idSha256, raw };
       } else {

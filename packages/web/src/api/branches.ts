@@ -72,6 +72,9 @@ export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?
   return apiGet(`/api/branches/discarded${qs ? `?${qs}` : ''}`, opts);
 };
 
+/** Story 29.9 — open my workspace (`work/<username>/main`) if it is missing; 404 `no_workspace` without one. */
+export const ensureWorkspace = () => apiPost<Record<string, never>, { name: string; status: 'opened' | 'exists' }>('/api/branches/workspace', {});
+
 export const discardBranch = (name: string, reasoning: string) =>
   apiPost<{ name: string; reasoning: string }, { discarded_tag: string }>('/api/branches/discard', { name, reasoning });
 

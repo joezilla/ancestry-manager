@@ -36,6 +36,8 @@ export interface UserRow {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Story 29.9 — the user's workspace (`work/<username>/main`), or null (off, the default). */
+  default_branch: string | null;
 }
 
 /** A user without secrets, safe to return from the API. */
@@ -52,6 +54,8 @@ export interface PublicUser {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Story 29.9 — the stored workspace branch (acts only for editors; see `effectiveWorkspace`). */
+  default_branch: string | null;
 }
 
 export interface SessionRow {
@@ -191,7 +195,32 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, addr)
   );
   `,
+  /* 3 (Story 29.9) — a per-user workspace: that user's web writes go to
+     work/<username>/main. Nullable, no default: off for everyone. */ `
+  ALTER TABLE users ADD COLUMN default_branch TEXT;
+  `,
 ];
+
+/** Story 29.9 — the one workspace branch a user may be given: `work/<username>/main`. */
+export function workspaceBranchName(username: string): string {
+  return `work/${username}/main`;
+}
+
+/**
+ * Story 29.9 — can git use this username as one path part of a ref? Usernames
+ * are lower case `[a-z0-9._-]`; git refuses `..` and a part ending `.lock`.
+ */
+export function usernameFitsRef(username: string): boolean {
+  return !username.includes('..') && !username.endsWith('.lock') && !username.endsWith('.');
+}
+
+/**
+ * Story 29.9 — the workspace that acts for a user: the stored one, for editors
+ * only (an owner's changes are not reviewed; a viewer changes nothing).
+ */
+export function effectiveWorkspace(u: { role: Role; default_branch?: string | null }): string | null {
+  return u.role === 'editor' && typeof u.default_branch === 'string' && u.default_branch ? u.default_branch : null;
+}
 
 export interface AuthStoreOptions {
   /** Clock, for tests. */
@@ -214,6 +243,8 @@ export interface UserPatch {
   commit_email?: string;
   role?: Role;
   status?: UserStatus;
+  /** Story 29.9 — `work/<username>/main` (only for an editor) or null. */
+  default_branch?: string | null;
 }
 
 export class AuthStore {
@@ -316,6 +347,7 @@ export class AuthStore {
       last_login_at: u.last_login_at,
       created_at: u.created_at,
       updated_at: u.updated_at,
+      default_branch: u.default_branch ?? null,
     };
   }
   publicUser(u: UserRow): PublicUser {
@@ -396,10 +428,17 @@ export class AuthStore {
         commit_email: patch.commit_email ?? u.commit_email,
         role: patch.role ?? u.role,
         status: patch.status ?? u.status,
+        default_branch: patch.default_branch !== undefined ? patch.default_branch : (u.default_branch ?? null),
       };
+      // Story 29.9 — a workspace is `work/<username>/main`, given to an editor only.
+      if (patch.default_branch !== undefined && patch.default_branch !== null) {
+        if (patch.default_branch !== workspaceBranchName(u.username)) throw new AuthStoreError(`the workspace must be ${workspaceBranchName(u.username)}`, 'invalid');
+        if (next.role !== 'editor') throw new AuthStoreError('workspaces are for editors: an owner’s changes are not reviewed, a viewer changes nothing', 'invalid');
+        if (!usernameFitsRef(u.username)) throw new AuthStoreError('this username can’t name a branch (it holds “..” or ends with “.lock”); this user can’t have a workspace', 'invalid');
+      }
       this.db
-        .prepare('UPDATE users SET display_name = ?, email = ?, commit_email = ?, role = ?, status = ?, updated_at = ? WHERE id = ?')
-        .run(next.display_name, next.email, next.commit_email, next.role, next.status, this.iso(), id);
+        .prepare('UPDATE users SET display_name = ?, email = ?, commit_email = ?, role = ?, status = ?, default_branch = ?, updated_at = ? WHERE id = ?')
+        .run(next.display_name, next.email, next.commit_email, next.role, next.status, next.default_branch, this.iso(), id);
       if (ownersBefore > 0 && this.activeOwnerCount() === 0) throw new AuthStoreError('there must always be at least one active owner', 'last_owner');
       return this.getUser(id)!;
     }).immediate();

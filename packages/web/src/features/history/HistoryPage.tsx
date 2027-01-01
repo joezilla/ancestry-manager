@@ -19,7 +19,7 @@ import {
   type MergeInfo,
   type MergeResult,
 } from '../../api/branches';
-import { branchTitle, isHypothesis, isYours, UNTITLED_HYPOTHESIS, whoseLine } from '../../branch/branch-words';
+import { branchTitle, isHypothesis, isWorkspace, isYours, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE, whoseLine } from '../../branch/branch-words';
 import { PersonPicker } from '../../ui/PersonPicker';
 import { ApiError } from '../../api';
 import { dropQueryClient, queryClient as mainQueryClient } from '../../api/query-client';
@@ -100,8 +100,11 @@ const branchLine = (b: BranchInfo) =>
  * write on your own branch (review 29.5: "your own" as the server decided it).
  * No web role has write without approve today; tokens and later roles may.
  */
-export function mayDiscardBranch(b: BranchInfo, me: string | null, can: { approve: boolean; write: boolean }): boolean {
-  return b.name !== MAIN_BRANCH && (can.approve || (can.write && isYours(b, me)));
+export function mayDiscardBranch(b: BranchInfo, me: string | null, can: { approve: boolean; write: boolean; owner?: boolean }): boolean {
+  if (b.name === MAIN_BRANCH) return false;
+  // Story 29.9 — a workspace: its person or the owner (approve is not enough).
+  if (isWorkspace(b)) return !!can.owner || (can.write && isYours(b, me));
+  return can.approve || (can.write && isYours(b, me));
 }
 
 /** The year it was taken, or null when it has no date (grouped as "No date"). */
@@ -126,6 +129,7 @@ export function HistoryPage() {
   const abandonedQ = useQuery({ queryKey: discardedKey('hypo'), queryFn: ({ signal }) => getDiscardedBranches({ kind: 'hypo', limit: 200 }, { signal }), retry: false, staleTime: 30_000 });
   const abandoned = abandonedQ.data?.data?.discarded ?? [];
   const hypotheses = branches.filter((b) => b.name !== MAIN_BRANCH && isHypothesis(b));
+  const workspaces = branches.filter((b) => b.name !== MAIN_BRANCH && !isHypothesis(b) && isWorkspace(b));
   const viewed = useViewedBranch();
   const goTo = useGoToBranch();
   // Review 29.2 — a new snapshot is of what the tab views: a branch, else main (never of a snapshot).
@@ -196,7 +200,7 @@ export function HistoryPage() {
       <PanelRow to="/history" selected={view.kind === 'all'} thumb={<LibIcon name="history" on={view.kind === 'all'} />} title="All snapshots" sub={snapshotCount(snapshots?.length ?? 0)} onClick={() => !wide && setSheetOpen(false)} testId="history-all" />
       <GroupHead title="Branches" addLabel={canWrite ? 'New branch' : null} onAdd={() => setMaking('branch')} testId="history-new-branch" />
       {branches
-        .filter((b) => b.name !== MAIN_BRANCH && !isHypothesis(b))
+        .filter((b) => b.name !== MAIN_BRANCH && !isHypothesis(b) && !isWorkspace(b))
         .map((b) => (
           <PanelRow
             key={b.name}
@@ -209,7 +213,21 @@ export function HistoryPage() {
             testId={`history-branch-${b.name}`}
           />
         ))}
-      {branches.length - hypotheses.length <= 1 && <Empty>No other branches.</Empty>}
+      {branches.length - hypotheses.length - workspaces.length <= 1 && <Empty>No other branches.</Empty>}
+      {/* Story 29.9 — people's workspaces, only when there is one (opened by the owner's setting, not from here). */}
+      {workspaces.length > 0 && <GroupHead title="Workspaces" addLabel={null} onAdd={() => undefined} testId="history-workspaces" />}
+      {workspaces.map((b) => (
+        <PanelRow
+          key={b.name}
+          to={`/history?branch_name=${encodeURIComponent(b.name)}`}
+          selected={view.kind === 'branch' && view.name === b.name}
+          thumb={<TileIcon name="person" tone="primary" />}
+          title={b.title || UNTITLED_WORKSPACE}
+          sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
+          onClick={() => !wide && setSheetOpen(false)}
+          testId={`history-branch-${b.name}`}
+        />
+      ))}
       <GroupHead title="Hypotheses" addLabel={canWrite ? 'New hypothesis' : null} onAdd={() => setMaking('hypothesis')} testId="history-new-hypothesis" />
       {hypotheses.map((b) => (
         <PanelRow
@@ -867,6 +885,10 @@ function BranchDetail({
   const canApprove = useCanOnMain('approve');
   // Story 29.8 — a hypothesis: promote and abandon in its words, compare a person.
   const hypo = isHypothesis(b);
+  // Story 29.9 — a workspace: its person's; the owner (or another reviewer) merges it, never its own person.
+  const work = !hypo && isWorkspace(b);
+  const isOwner = useCanOnMain('users');
+  const mayMerge = canApprove && !(work && isYours(b, me) && !isOwner);
   const [person, setPerson] = useState<string | null>(null);
   const canWrite = useCanOnMain('write');
   const qc = useQueryClient();
@@ -877,7 +899,7 @@ function BranchDetail({
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const isMain = b.name === MAIN_BRANCH;
   // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
-  const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite });
+  const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
   // Story 29.6 — bring main's newer changes in: like a write on the branch (your own, else approve).
   const update = async () => {
     if (updating) return;
@@ -900,8 +922,8 @@ function BranchDetail({
     ...(!isMain && b.behind > 0 && mayDiscard ? [{ label: 'Update from main', icon: 'sync', testId: 'branch-update', run: () => void update() }] : []),
     ...(mayDiscard && !hypo ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : []),
   ];
-  const title = hypo ? b.title || UNTITLED_HYPOTHESIS : branchTitle(b);
-  const columns = { before: 'Main', after: hypo ? 'Hypothesis' : 'Branch' };
+  const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
+  const columns = { before: 'Main', after: hypo ? 'Hypothesis' : work ? 'Workspace' : 'Branch' };
   const pending = b.pending_proposals ?? 0;
   return (
     <Box component="article" sx={{ px: { xs: 2, sm: 3 }, pt: 1.5, pb: 6, display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 860 }} data-testid="branch-detail">
@@ -939,7 +961,9 @@ function BranchDetail({
             ? 'main holds your research. Use a branch to try things out or to keep an import apart, and a snapshot to keep a point you may want to return to.'
             : hypo
               ? 'Changes on this hypothesis stay here; main is not touched. Promote it into main when it holds, or abandon it with your reasons.'
-              : 'Changes on this branch stay here; main is not touched. Discarding it keeps its last state as a tag, so git can bring it back.'}
+              : work
+                ? 'Changes in this workspace stay here until they are reviewed and merged into main. Only its person and the owner change it.'
+                : 'Changes on this branch stay here; main is not touched. Discarding it keeps its last state as a tag, so git can bring it back.'}
         </Typography>
       )}
       {pending > 0 && (
@@ -947,14 +971,14 @@ function BranchDetail({
           {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision. Approve or reject {pending === 1 ? 'it' : 'them'} in the Review queue while viewing this branch; a branch is merged into main only when none wait.
         </Alert>
       )}
-      {(!viewing || (!isMain && canApprove && pending === 0) || (hypo && mayDiscard)) && (
+      {(!viewing || (!isMain && mayMerge && pending === 0) || (hypo && mayDiscard)) && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {!viewing && (
             <Button variant="contained" startIcon={<Icon name="visibility" />} onClick={onView} data-testid="branch-view">
-              {isMain ? 'View main' : hypo ? 'View this hypothesis' : 'View this branch'}
+              {isMain ? 'View main' : hypo ? 'View this hypothesis' : work ? 'View this workspace' : 'View this branch'}
             </Button>
           )}
-          {!isMain && canApprove && pending === 0 && (
+          {!isMain && mayMerge && pending === 0 && (
             <Button variant={viewing ? 'contained' : 'outlined'} startIcon={<Icon name="merge" />} onClick={() => setMerging(true)} data-testid="branch-merge">
               {hypo ? 'Promote into main…' : 'Merge into main…'}
             </Button>

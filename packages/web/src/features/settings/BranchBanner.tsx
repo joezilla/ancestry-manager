@@ -1,5 +1,5 @@
 import { Alert, Box, Button } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
@@ -7,7 +7,10 @@ import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSn
 import { Icon, IdCopy } from '../../ui';
 import { CompareDialog } from '../history/CompareDialog';
 import { useBranches } from '../../shell/BranchSwitcher';
-import { isHypothesis, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS } from '../../branch/branch-words';
+import { isHypothesis, isWorkspace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE } from '../../branch/branch-words';
+import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';
+import { useSession } from '../../auth/session-store';
+import { reopenWorkspace } from '../../branch/workspace-default';
 
 /**
  * Story 31.2, Story 29.4 — on every page while this tab views a branch other
@@ -21,6 +24,9 @@ import { isHypothesis, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS } from '../../branch
  * Review 29.8: the branch name is never the text (ui-rules §3.3): an untitled
  * branch says so, the name sits behind IdCopy; a branch missing from the
  * loaded list (merged or discarded elsewhere) says so, without Compare.
+ * Story 29.9: on your workspace it says where your changes go; on main, a
+ * workspace user is told main is read only for them (with the way back); a
+ * workspace gone from the list (merged) is opened afresh.
  */
 export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branch = useViewedBranch();
@@ -29,7 +35,30 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const snapshots = useSnapshots();
   const branches = useBranches();
   const [comparing, setComparing] = useState<string | null>(null);
-  if (branch === MAIN_BRANCH) return null;
+  const mine = useMyWorkspace();
+  const me = useSession((s) => s.user?.username ?? null);
+  const myWorkspaceGone = mine !== null && branch === mine && branches !== null && !branches.branches.some((b) => b.name === mine);
+  // Story 29.9 — after a merge closed it, a fresh workspace starts from main.
+  useEffect(() => {
+    if (myWorkspaceGone) void reopenWorkspace();
+  }, [myWorkspaceGone]);
+  if (branch === MAIN_BRANCH) {
+    if (!mine) return null;
+    return (
+      <Alert
+        severity="info"
+        sx={{ mb: compact ? 0 : 2, ...(compact ? { borderRadius: 0, py: 0 } : {}), flexWrap: { xs: 'wrap', sm: 'nowrap' }, '& .MuiAlert-message': { flex: '1 1 0', minWidth: 0 }, '& .MuiAlert-action': { pl: { xs: 0, sm: 2 }, ml: 'auto', mr: 0, alignItems: 'center', pt: 0, flexBasis: { xs: '100%', sm: 'auto' }, justifyContent: 'flex-end' } }}
+        data-testid="branch-banner"
+        action={
+          <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: 40 }} onClick={() => goTo(mine)}>
+            Go to your workspace
+          </Button>
+        }
+      >
+        Main is read only for you; your changes go to your workspace.
+      </Alert>
+    );
+  }
   const onSnapshot = isSnapshotName(branch);
   const snap = onSnapshot ? snapshots?.find((x) => x.name === branch) : undefined;
   // Review 29.2 — the list is loaded and the snapshot is not in it: deleted elsewhere.
@@ -38,8 +67,10 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const date = snap ? snapshotDate(snap.created_at) : '';
   const info = !onSnapshot ? branches?.branches.find((b) => b.name === branch) : undefined;
   const hypothesis = !onSnapshot && isHypothesis(info ?? { name: branch });
+  const workspace = !onSnapshot && !hypothesis && isWorkspace(info ?? { name: branch });
+  const yourWorkspace = workspace && workspaceUserOf(branch) === me;
   const branchGone = !onSnapshot && branches !== null && !info;
-  const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : UNTITLED_BRANCH);
+  const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : workspace ? UNTITLED_WORKSPACE : UNTITLED_BRANCH);
   const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
   const nameCopy = <IdCopy id={branch} />;
   return (
@@ -78,6 +109,10 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Read only: snapshot <b>{title}</b>
             {date ? ` of ${date}` : ''}. Nothing here can be changed.
           </>
+        ) : myWorkspaceGone ? (
+          <>
+            Your workspace was reviewed and closed. A fresh one is being opened from main. {nameCopy}
+          </>
         ) : branchGone ? (
           <>
             This {hypothesis ? 'hypothesis' : 'branch'} no longer exists. {hypothesis ? 'It was promoted or abandoned.' : 'It was merged or discarded.'} {nameCopy}
@@ -86,6 +121,14 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
           // The list is still loading (or failed): no title yet.
           <>
             Viewing {hypothesis ? 'a hypothesis' : 'a branch'}. Changes here stay on it. {nameCopy}
+          </>
+        ) : yourWorkspace ? (
+          <>
+            Viewing <b>your workspace</b>. Your changes stay here until they are reviewed and merged into main. {nameCopy}
+          </>
+        ) : workspace ? (
+          <>
+            Viewing <b>{branchTitle}</b>, a workspace. Changes here stay on it until it is merged into main. {nameCopy}
           </>
         ) : hypothesis ? (
           <>
@@ -101,7 +144,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         (onSnapshot ? (
           <CompareDialog id={comparing} from={branch} to={MAIN_BRANCH} fromLabel={title} toLabel="main now" columns={{ before: 'Snapshot', after: 'Main now' }} onClose={() => setComparing(null)} />
         ) : (
-          <CompareDialog id={comparing} from={MAIN_BRANCH} to={branch} fromLabel="main" toLabel={branchTitle} columns={{ before: 'Main', after: hypothesis ? 'Hypothesis' : 'Branch' }} unchangedText={hypothesis ? 'The same on main and on this hypothesis.' : 'The same on main and on this branch.'} onClose={() => setComparing(null)} />
+          <CompareDialog id={comparing} from={MAIN_BRANCH} to={branch} fromLabel="main" toLabel={branchTitle} columns={{ before: 'Main', after: hypothesis ? 'Hypothesis' : workspace ? 'Workspace' : 'Branch' }} unchangedText={hypothesis ? 'The same on main and on this hypothesis.' : workspace ? 'The same on main and in this workspace.' : 'The same on main and on this branch.'} onClose={() => setComparing(null)} />
         ))}
     </>
   );

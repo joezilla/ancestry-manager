@@ -38,6 +38,14 @@ const CONTROL_BUT_NEWLINE_TAB = /[\x00-\x08\x0B-\x1F\x7F]/;
 const AGENT_PREFIX = 'ai/';
 /** Story 29.8 — names under `hypo/` are hypotheses (D2). */
 export const HYPOTHESIS_PREFIX = 'hypo/';
+/** Story 29.9 — names under `work/<user>/` are that user's workspaces. */
+export const WORK_PREFIX = 'work/';
+
+/** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null. */
+export function workspaceUserOf(name: string): string | null {
+  const m = /^work\/([^/]+)\/./.exec(name);
+  return m ? m[1]! : null;
+}
 
 export interface OpenBranchOptions {
   title: string;
@@ -45,11 +53,13 @@ export interface OpenBranchOptions {
   /**
    * `ai`: the name is `ai/<slug(principal)>/<slug(title)>`; `hypo` (Story 29.8):
    * `name` (which must be under `hypo/`), else `hypo/<slug(title)>`; `plain`:
-   * `name`, else `slug(title)`.
+   * `name`, else `slug(title)`; `work` (Story 29.9): `name` (which must be
+   * `work/<user>/<…>`), else `work/<principal>/<slug(title)>` — the server
+   * decides whose prefix the caller may use.
    */
-  kind: 'ai' | 'hypo' | 'plain';
+  kind: 'ai' | 'hypo' | 'work' | 'plain';
   name?: string;
-  /** For `kind: 'ai'`: the token name or username the branch belongs to. */
+  /** For `kind: 'ai'`: the token name or username the branch belongs to; for `kind: 'work'`: the username. */
   principal?: string;
   /** `main` (default) or `snap/<slug>`. */
   from?: string;
@@ -89,7 +99,7 @@ function provenanceLines(p: SnapshotProvenance): string {
 export function kindOfName(name: string): BranchKind {
   if (name.startsWith(AGENT_PREFIX)) return 'ai';
   if (name.startsWith(HYPOTHESIS_PREFIX)) return 'hypo';
-  if (name.startsWith('work/')) return 'work';
+  if (name.startsWith(WORK_PREFIX)) return 'work';
   return 'plain';
 }
 
@@ -194,6 +204,11 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || `${HYPOTHESIS_PREFIX}${slug}`;
     if (!name.startsWith(HYPOTHESIS_PREFIX)) throw new BranchError('a hypothesis is named hypo/<name>', 400, 'invalid_branch');
+  } else if (opts.kind === 'work') {
+    const given = typeof opts.name === 'string' ? opts.name.trim() : '';
+    const user = typeof opts.principal === 'string' ? opts.principal.trim() : '';
+    name = given || (user ? `${WORK_PREFIX}${user}/${slug}` : '');
+    if (workspaceUserOf(name) === null) throw new BranchError('a workspace is named work/<user>/<name>', 400, 'invalid_branch');
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || slug;
@@ -203,6 +218,8 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     if (lower.startsWith(AGENT_PREFIX) || lower === AGENT_PREFIX.slice(0, -1)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
     // Story 29.8 (D2) — a plain branch under hypo/ would list as a hypothesis by its name.
     if (lower.startsWith(HYPOTHESIS_PREFIX) || lower === HYPOTHESIS_PREFIX.slice(0, -1)) throw new BranchError('names under hypo/ are for hypotheses (kind hypo)', 400, 'invalid_branch');
+    // Story 29.9 — names under work/ are workspaces (kind work), in any letter case too.
+    if (lower.startsWith(WORK_PREFIX) || lower === WORK_PREFIX.slice(0, -1)) throw new BranchError('names under work/ are for workspaces (kind work)', 400, 'invalid_branch');
   }
   if (name === MAIN_BRANCH || /^(snap|discarded|merged)\//.test(name) || !(await validBranchName(mainRoot, name))) {
     throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');

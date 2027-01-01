@@ -15,6 +15,7 @@ import {
   DialogTitle,
   MenuItem,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -137,12 +138,15 @@ export function UsersTable() {
           Add user
         </Button>
       </Box>
+      {/* Story 29.9 — the wider table scrolls inside its frame on phones (ui-rules §4.1). */}
+      <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}>
       <Table size="small" aria-label="Users">
         <TableHead>
           <TableRow>
             <TableCell>User</TableCell>
             <TableCell>Role</TableCell>
             <TableCell>Status</TableCell>
+            <TableCell>Workspace</TableCell>
             <TableCell>Last login</TableCell>
             <TableCell align="right">Actions</TableCell>
           </TableRow>
@@ -178,6 +182,19 @@ export function UsersTable() {
                   {u.must_change_password ? <Chip size="small" label="temporary password" /> : null}
                 </Stack>
               </TableCell>
+              <TableCell>
+                {/* Story 29.9 — an editor's changes can go to their own workspace, reviewed before main. */}
+                {u.role === 'editor' ? (
+                  <Switch
+                    checked={!!u.default_branch}
+                    onChange={(e) => void run(() => updateUser(u.id, { default_branch: e.target.checked ? `work/${u.username}/main` : null }))}
+                    slotProps={{ input: { 'aria-label': `Workspace for ${u.username}` } }}
+                    data-testid={`workspace-${u.username}`}
+                  />
+                ) : (
+                  <Typography variant="body2" color="text.secondary">—</Typography>
+                )}
+              </TableCell>
               <TableCell>{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never'}</TableCell>
               <TableCell align="right">
                 {u.id === me?.id ? (
@@ -200,6 +217,10 @@ export function UsersTable() {
           ))}
         </TableBody>
       </Table>
+      </Box>
+      <Typography variant="body2" color="text.secondary">
+        With a workspace, an editor’s changes go to their own branch; you review them and merge them into main. Main is read only for them.
+      </Typography>
 
       <AddUserDialog
         open={adding}
