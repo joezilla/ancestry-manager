@@ -30,7 +30,7 @@ export interface StageArgs {
   /** ISO 8601 — defaults to the option's `now()` if absent. */
   proposedAt?: string;
   /**
-   * Story 20.1 — opaque digest of the caller's request (operation + args).
+   * Opaque digest of the caller's request (operation + args).
    * Stored with the idempotency record so a replay that reuses a request_id
    * for DIFFERENT arguments can be told apart from a genuine retry.
    */
@@ -45,7 +45,7 @@ export interface StageOptions {
   now?: () => string;
   args: StageArgs;
   /**
-   * Story 7.2: control git-commit timing.
+   * Control git-commit timing.
    *   - 'immediate' (default): commit the staging file in its own git
    *     commit immediately. Backward compatible with v0.1 callers.
    *   - 'batched': write the file + index row, but SKIP the git commit.
@@ -65,7 +65,7 @@ export interface StageResult {
   requestId: string;
   filePath: string; // relative to data repo root
   status: 'staged';
-  /** Story 20.1 — echo of `StageArgs.fingerprint`, when one was given. */
+  /** Echo of `StageArgs.fingerprint`, when one was given. */
   fingerprint?: string;
 }
 
@@ -133,7 +133,7 @@ export async function stage(
       },
       ...(opts.identity ? { identity: opts.identity } : {}),
       ...(opts.now ? { now: opts.now } : {}),
-      // Story 7.2: when flushStrategy is 'batched', defer the git commit
+      // When flushStrategy is 'batched', defer the git commit
       // to a later `flushBatchCommits` call. The staging file is written
       // and indexed normally; only the git step is skipped.
       ...(opts.flushStrategy === 'batched' ? { skipGitCommit: true } : {}),
@@ -149,7 +149,7 @@ export async function stage(
         target_entity: args.targetEntity,
         operation: args.operation,
         file_path: filePath,
-        // Story 7.3: denormalize `surety` from the payload when present.
+        // Denormalize `surety` from the payload when present.
         // Enables the review-queue surety filter without O(N) file reads.
         surety: extractSuretyFromPayload(args.payload),
       });
@@ -170,12 +170,12 @@ export async function stage(
 }
 
 /**
- * Story 7.3: shared helper for extracting `surety` from a staged-write
+ * Shared helper for extracting `surety` from a staged-write
  * payload. Used by `stage()` (fresh writes), `approve` / `reject` (status
  * flips preserve surety from the loaded staging file's payload), and
  * `rebuild` (reconstructs `staged_writes` rows from disk).
  *
- * Story 7.3 review patch P3: `'certain'` is REJECTED at this boundary per
+ * `'certain'` is REJECTED at this boundary per
  * FR44 — Conclusion-level surety can't surface on AI-staged writes. If a
  * payload sneaks `surety: 'certain'` past upstream validation, the staged
  * write is indexed with NULL surety rather than persisting an unfilterable

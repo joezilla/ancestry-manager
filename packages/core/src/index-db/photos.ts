@@ -1,6 +1,6 @@
 import type { IndexDatabase } from './database.js';
 
-/** Story 24.1 — read helpers over the derived album/photo tables. */
+/** Read helpers over the derived album/photo tables. */
 
 export interface AlbumTreeRow {
   album_id: string;

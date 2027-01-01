@@ -11,7 +11,7 @@ import type { IndexDatabase } from '../index-db/database.js';
  * older entries age out. Older retries are extremely unlikely in practice
  * (AI clients don't replay days-old requests).
  *
- * Story 29.5 (git-refs-spec §4) — one ledger for every branch: a branch
+ * git-refs-spec §4 — one ledger for every branch: a branch
  * context's index is registered with `useLedger(branchIndex, mainIndex,
  * branch)`, and every lookup and record on it goes to main's
  * `processed_requests` with the branch. A request id already used on another
@@ -26,11 +26,11 @@ export interface ProcessedRequestRow {
   request_id: string;
   processed_at: string;
   result_json: string;
-  /** Story 29.5 — the branch the request ran on ('main' for rows before 29.5). */
+  /** The branch the request ran on ('main' for rows before 29.5). */
   branch?: string;
 }
 
-/** Story 29.5 — a request id used on one branch, replayed on another. */
+/** A request id used on one branch, replayed on another. */
 export class RequestIdReusedError extends Error {
   readonly code = 'request_id_reused';
   readonly status = 409;
@@ -46,7 +46,7 @@ export class RequestIdReusedError extends Error {
 
 const ledgers = new WeakMap<IndexDatabase, { ledger: IndexDatabase; branch: string }>();
 
-/** Story 29.5 — route a branch index's ledger to main's index, recorded with the branch. */
+/** Route a branch index's ledger to main's index, recorded with the branch. */
 export function useLedger(branchIndex: IndexDatabase, mainIndex: IndexDatabase, branch: string): void {
   if (branchIndex === mainIndex) return;
   ledgers.set(branchIndex, { ledger: mainIndex, branch });
@@ -67,7 +67,7 @@ function rowOf(idx: IndexDatabase, requestId: string): ProcessedRequestRow | nul
     .prepare<[string], ProcessedRequestRow>('SELECT * FROM processed_requests WHERE request_id = ?')
     .get(requestId);
   if (!row) {
-    // Review 29.5 — rows a branch recorded in its own index before 29.5 (its
+    // Rows a branch recorded in its own index before 29.5 (its
     // staged proposals) still answer a retry there: they are that branch's.
     if (ledger !== idx) {
       const legacy = idx.db
@@ -83,7 +83,7 @@ function rowOf(idx: IndexDatabase, requestId: string): ProcessedRequestRow | nul
 }
 
 /**
- * Review 29.5 — request ids being worked on now, per ledger: branches take
+ * Request ids being worked on now, per ledger: branches take
  * separate write locks, so two calls with one id on two branches could both
  * find no row and both apply. A claim makes the second one fail at once with
  * `RequestIdReusedError`; calls on the same branch queue on its write lock.
@@ -112,7 +112,7 @@ export function claimRequest(idx: IndexDatabase, requestId: string): () => void 
 }
 
 /**
- * Review 29.5 — a discarded branch's request ids are forgotten, so a new
+ * A discarded branch's request ids are forgotten, so a new
  * branch that reuses the name does not answer them with results it never had.
  */
 export function forgetBranchRequests(mainIndex: IndexDatabase, branch: string): number {
@@ -121,7 +121,7 @@ export function forgetBranchRequests(mainIndex: IndexDatabase, branch: string): 
 }
 
 /**
- * Story 35.4 (I-5) — drop this branch's row for `requestId` (and a pre-29.5
+ * I-5 — drop this branch's row for `requestId` (and a pre-29.5
  * row in a branch's own index): a row that records a result which never
  * reached git, so a retry runs the call again instead of replaying it.
  */
@@ -145,7 +145,7 @@ export function getProcessedRequest(
 }
 
 /**
- * Story 7.2: same lookup but returns the row metadata too (no JSON parse).
+ * Same lookup but returns the row metadata too (no JSON parse).
  * Used by the `onReplay` observability hook in `withTransaction` to
  * surface `processed_at` to the caller without doing a second SELECT.
  */
@@ -170,7 +170,7 @@ export function recordProcessedRequest(
   const processedAt = opts.now ?? new Date().toISOString();
   const { ledger, branch } = ledgerOf(idx);
 
-  // Review 29.5 — never overwrite a row another branch recorded (one id, one
+  // Never overwrite a row another branch recorded (one id, one
   // branch). `claimRequest` refuses such a call before it applies, so this is
   // only a guard: the write is committed by now and is not undone here.
   ledger.db

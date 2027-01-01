@@ -5,7 +5,7 @@ import { gitAdd } from '../git/commit.js';
 import { identityConfigArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
- * Story 26.9 — commit staging files that git has not recorded yet (an
+ * Commit staging files that git has not recorded yet (an
  * unflushed batched proposal, or a modified one) BEFORE their decision
  * deletes them. Otherwise the proposal would never appear in history and an
  * index rebuild could not recover the decided row.

@@ -5,8 +5,7 @@
  * needed. Arrays are not supported: list settings are comma-separated strings.
  *
  * Errors name the table, line number and key, never the line's content (it
- * may hold a secret). Story 26.2 wrote this for `[blob_store]`; Story 27.2
- * made it generic for `[auth]`.
+ * may hold a secret). Used for `[blob_store]` and `[auth]`.
  */
 
 export type MakeConfigError = (message: string) => Error;

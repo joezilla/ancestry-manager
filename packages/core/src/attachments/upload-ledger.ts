@@ -4,7 +4,7 @@ import { isSha256 } from '../blobs/keys.js';
 import { stateDir } from '../config/paths.js';
 
 /**
- * Story 26.4 review — the blob upload ledger: one line per upload to the blob
+ * The blob upload ledger: one line per upload to the blob
  * store (`<ISO time> <sha256>`), deduplicated re-uploads included. GC treats a
  * blob uploaded within the grace period as recently used, even when the blob
  * itself is older (a re-upload of an old orphan does not change its stored

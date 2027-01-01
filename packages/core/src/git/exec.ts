@@ -7,7 +7,7 @@ import { redactSecrets } from '../redact/secrets.js';
 const execFileAsync = promisify(execFile);
 
 /**
- * Story 25.3 — optional per-command git settings for speed. Applied with
+ * Optional per-command git settings for speed. Applied with
  * `-c` on every call, so the data repo's `.git/config` is never changed.
  * (`core.untrackedCache` does store a cache extension inside `.git/index`;
  * git manages it and drops it again when the setting is off.)
@@ -45,7 +45,7 @@ export function gitPerformanceArgs(): readonly string[] {
  * @throws Error with stderr appended if git exits non-zero.
  */
 /**
- * Story 26.8 review — git environment variables that redirect a command to
+ * Git environment variables that redirect a command to
  * another repository, index or object store. A hook, IDE task or wrapper can
  * leave them set; every core call means "the repo at `cwd`", so they are
  * removed (otherwise a restore could act on the user's live repo).
@@ -70,7 +70,7 @@ export function gitEnv(): NodeJS.ProcessEnv {
 
 export async function git(cwd: string, args: string[], opts: { input?: string; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<string> {
   if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
-  // Story 25.1 — `git.<subcommand>` span + lock-conflict counter (perf mode).
+  // `git.<subcommand>` span + lock-conflict counter (perf mode).
   const perfOn = perfEnabled();
   const start = perfOn ? performance.now() : 0;
   try {
@@ -79,15 +79,15 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
       // Prevent runaway commands consuming all memory in pathological cases.
       maxBuffer: 1024 * 1024 * 100,
       // Use POSIX line endings on output regardless of platform git config.
-      // Story 25.2 review: GIT_LITERAL_PATHSPECS — paths are always literal
+      // GIT_LITERAL_PATHSPECS — paths are always literal
       // (a file name with `[`, `*` or `?` must never match another file).
       env: opts.env ? { ...gitEnv(), ...opts.env } : gitEnv(),
-      // Story 26.4b review: network commands (fetch) get a bound; SIGTERM on expiry.
+      // Network commands (fetch) get a bound; SIGTERM on expiry.
       ...(opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs, killSignal: 'SIGTERM' as const } : {}),
     });
-    // Story 25.2 review: long path lists go through stdin
+    // Long path lists go through stdin
     // (`--pathspec-from-file=-`) instead of argv, which has a size limit.
-    // Story 26.7: a git that exits before reading its stdin (a bad option, a
+    // A git that exits before reading its stdin (a bad option, a
     // failed command) must surface as that git error, not crash the process
     // with an unhandled EPIPE on the pipe.
     pending.child.stdin?.on('error', () => undefined);
@@ -104,17 +104,17 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
       // paths), which could match by accident.
       if (isLockConflict(e.stderr ?? '')) countEvent('git.lock_conflict');
     }
-    // Story 35.6 — never the argv (commit messages, identities, paths, remote URLs); stderr stays for the matchers.
+    // Never the argv (commit messages, identities, paths, remote URLs); stderr stays for the matchers.
     const error = gitErrorFrom(args, e);
-    // Story 29.10 — stdout kept on the error (`push --porcelain` reports each ref there, also when one is rejected).
-    // Review 29.10: not enumerable, so a logged error object (pino's err serializer) never carries file contents.
+    // Stdout kept on the error (`push --porcelain` reports each ref there, also when one is rejected).
+    // Not enumerable, so a logged error object (pino's err serializer) never carries file contents.
     Object.defineProperty(error, 'stdout', { value: typeof e.stdout === 'string' ? e.stdout : '', enumerable: false, writable: false, configurable: true });
     throw error;
   }
 }
 
 /**
- * Story 29.3 — like {@link git}, but stdout as bytes, untrimmed: for
+ * Like {@link git}, but stdout as bytes, untrimmed: for
  * `cat-file --batch`, whose framing counts bytes (UTF-8 names are multibyte).
  */
 export async function gitBytes(cwd: string, args: string[], opts: { input?: string } = {}): Promise<Buffer> {
@@ -137,7 +137,7 @@ export async function gitBytes(cwd: string, args: string[], opts: { input?: stri
 }
 
 /**
- * Story 35.6 — a failed git command. The message is
+ * A failed git command. The message is
  * `git <subcommand> failed (exit N[, signal S])` plus git's stderr: never the
  * argv, which holds commit messages, author identities, file paths and remote
  * URLs. Callers keep matching on `(exit 1)` and stderr phrases. `stderr` is
@@ -151,7 +151,7 @@ export class GitError extends Error {
   declare readonly stderr: string;
   constructor(subcommand: string, exitCode: number | null, signal: string | null, stderr: string, cause?: string) {
     const how = `exit ${exitCode ?? '?'}${signal ? `, signal ${signal}` : ''}`;
-    // Review 35.6 — URL credentials and tokens never reach the message (4xx bodies and wrapper errors quote it);
+    // URL credentials and tokens never reach the message (4xx bodies and wrapper errors quote it);
     // the matchers' phrases (`already exists`, `CONFLICT`, network errors) are untouched.
     const tail = stderr.trim() ? `\n${redactSecrets(stderr.replace(/\n$/, ''))}` : cause ? `\n${redactSecrets(cause)}` : '';
     super(`git ${subcommand} failed (${how})${tail}`);
@@ -163,13 +163,13 @@ export class GitError extends Error {
   }
 }
 
-/** Story 35.6 — a {@link GitError} from an execFile failure (or a spawn's exit). */
+/** A {@link GitError} from an execFile failure (or a spawn's exit). */
 export function gitErrorFrom(args: readonly string[], e: { stderr?: string | undefined; message?: string; code?: number | string | null; signal?: string | null }): GitError {
   const exit = typeof e.code === 'number' ? e.code : null;
   // A spawn failure (git missing, maxBuffer) has a string code and a message
   // without the command line; "Command failed: …" messages repeat the argv.
   const cause = typeof e.code === 'string' && e.message && !e.message.startsWith('Command failed') ? `${e.code}: ${e.message}` : undefined;
-  // Review 35.6 — the subcommand is a git verb, never an argument the heuristic mistook for one (a path, a value).
+  // The subcommand is a git verb, never an argument the heuristic mistook for one (a path, a value).
   const sub = gitSubcommand(args);
   return new GitError(/^[a-z][a-z0-9-]{0,39}$/.test(sub) ? sub : 'unknown', exit, e.signal ?? null, e.stderr ?? '', cause);
 }

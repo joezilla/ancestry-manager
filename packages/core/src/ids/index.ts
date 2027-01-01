@@ -6,7 +6,7 @@
  * Top-level entity types:
  *   - P  Person
  *   - S  Source
- *   - AR Artifact (Story 35.5; `A` before it, still valid — see ARTIFACT_ID_PREFIXES)
+ *   - AR Artifact (`A` before it, still valid — see ARTIFACT_ID_PREFIXES)
  *   - PL Place
  *   - E  Event
  *
@@ -66,7 +66,7 @@ import type {
 const ulid = monotonicFactory();
 
 /**
- * Story 35.5: every prefix an artifact id may carry — the one new artifacts
+ * Every prefix an artifact id may carry — the one new artifacts
  * get first, then the legacy `A` (minted by `create_artifact` and the web's
  * "New artifact" dialog until 35.5). Both are artifacts everywhere. The
  * first entry is the one minted (`ID_PREFIXES.artifact` is derived from it).
@@ -78,7 +78,7 @@ export const ID_PREFIXES = {
   person: 'P',
   source: 'S',
   /**
-   * Story 35.5: new artifacts get `AR-` (architecture, SPEC.md). Artifacts
+   * New artifacts get `AR-` (architecture, SPEC.md). Artifacts
    * created before it may carry `A-`; those ids stay valid forever and are
    * never renamed (NFR13). Map or match artifact ids through
    * `ARTIFACT_ID_PREFIXES` / `isArtifactId` / `entityTypeFromPrefix`, never
@@ -88,13 +88,13 @@ export const ID_PREFIXES = {
   place: 'PL',
   event: 'E',
   smart_group: 'SG',
-  /** Story 13.1: first-class file-attachment entity. */
+  /** First-class file-attachment entity. */
   attachment: 'AT',
-  /** Story 18.1: saved tree-explorer view. */
+  /** Saved tree-explorer view. */
   saved_view: 'TV',
-  /** Story 22.1: research to-do. */
+  /** Research to-do. */
   todo: 'TD',
-  /** Story 24.1: photo album / photo. */
+  /** Photo album / photo. */
   album: 'AL',
   photo: 'PH',
   /** Collections of sources (e.g. family letters). */
@@ -125,7 +125,7 @@ export function isValidId(id: string, expectedPrefix: string): boolean {
   return prefix === expectedPrefix && ULID_BODY_PATTERN.test(body);
 }
 
-/** Story 35.5: an artifact id with either prefix (`AR-<ULID>` or the legacy `A-<ULID>`). */
+/** An artifact id with either prefix (`AR-<ULID>` or the legacy `A-<ULID>`). */
 export function isArtifactId(id: string): boolean {
   return ARTIFACT_ID_PREFIXES.some((p) => isValidId(id, p));
 }
@@ -173,22 +173,22 @@ export function newSmartGroupId(): SmartGroupId {
   return `${ID_PREFIXES.smart_group}-${ulid()}` as SmartGroupId;
 }
 
-/** Story 18.1: saved tree-explorer view (`TV-<ULID>`). */
+/** Saved tree-explorer view (`TV-<ULID>`). */
 export function newSavedViewId(): SavedViewId {
   return `${ID_PREFIXES.saved_view}-${ulid()}` as SavedViewId;
 }
 
-/** Story 22.1: research to-do (`TD-<ULID>`). */
+/** Research to-do (`TD-<ULID>`). */
 export function newTodoId(): TodoId {
   return `${ID_PREFIXES.todo}-${ulid()}` as TodoId;
 }
 
-/** Story 24.1: photo album (`AL-<ULID>`). */
+/** Photo album (`AL-<ULID>`). */
 export function newAlbumId(): AlbumId {
   return `${ID_PREFIXES.album}-${ulid()}` as AlbumId;
 }
 
-/** Story 24.1: photo (`PH-<ULID>`). */
+/** Photo (`PH-<ULID>`). */
 export function newPhotoId(): PhotoId {
   return `${ID_PREFIXES.photo}-${ulid()}` as PhotoId;
 }
@@ -198,7 +198,7 @@ export function newCollectionId(): CollectionId {
   return `${ID_PREFIXES.collection}-${ulid()}` as CollectionId;
 }
 
-/** Story 13.1: first-class file-attachment entity (`AT-<ULID>`). */
+/** First-class file-attachment entity (`AT-<ULID>`). */
 export function newAttachmentId(): AttachmentId {
   return `${ID_PREFIXES.attachment}-${ulid()}` as AttachmentId;
 }
@@ -286,7 +286,7 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
     case 'S':
       return 'source';
     case 'AR':
-    case 'A': // Story 35.5: legacy artifact prefix, still valid.
+    case 'A': // Legacy artifact prefix, still valid.
       return 'artifact';
     case 'PL':
       return 'place';

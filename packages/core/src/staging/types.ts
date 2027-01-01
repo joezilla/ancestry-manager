@@ -8,7 +8,7 @@ import type { AgentProvenance, Provenance } from '../types/frontmatter.js';
  * - `rejected`: human rejected; the canonical store is unchanged
  *
  * Terminal states (`approved`, `rejected`) are immutable — see AC5 — and
- * archived: Story 26.9 deletes the staged file in the decision commit; the
+ * archived: the decision commit deletes the staged file; the
  * decided proposal lives in git history (see `history.ts`).
  */
 export type StagedWriteStatus = 'proposed' | 'approved' | 'rejected';

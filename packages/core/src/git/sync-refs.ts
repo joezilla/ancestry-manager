@@ -4,15 +4,16 @@ import path from 'node:path';
 import { stateDir } from '../config/paths.js';
 import { writeFileAtomic0600 } from '../config/app-settings.js';
 import { git } from './exec.js';
+import { existingBranchName, RESERVED_BRANCH_PREFIX, SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
 
 /**
- * Story 29.10 — back up every persistent branch and tag to the remote
+ * Back up every persistent branch and tag to the remote
  * (git-refs-spec §10, ADR-P6 decision 10). Runs after main's sync succeeded;
  * it never touches main and never throws.
  *
  * Each run first lists the remote's branches and app tags (one `ls-remote`),
  * so every decision is made against what the remote has now, not only against
- * what this copy remembers (review 29.10):
+ * what this copy remembers:
  *
  * - Branches (`refs/heads/*` but main and the reserved names) are pushed by
  *   SHA. One this copy pushed, still where this copy left it on the remote,
@@ -57,7 +58,7 @@ export interface RefsSyncResult {
   /** Refs that could not be pushed, deleted or fetched for a reason that may clear (the next sync tries again). */
   failed: number;
   /**
-   * Review 29.10 — refs the remote has with other history under the same name
+   * Refs the remote has with other history under the same name
    * (a branch moved there by someone else, a tag of the same name for another
    * object) or branches whose name the app does not accept: never overwritten,
    * reported until the owner renames or removes one side.
@@ -82,17 +83,14 @@ export interface RefsSyncOptions {
 }
 
 export const PUSHED_REFS_FILE = 'pushed-refs.json';
-const RESERVED_BRANCH = /^refs\/heads\/(snap|discarded|merged)\//;
 const TAG_PREFIXES = ['refs/tags/snap/', 'refs/tags/discarded/', 'refs/tags/merged/'];
-/** The snapshot slug rule (snapshots.ts `SNAPSHOT_SLUG_PATTERN`; not imported: snapshots.ts imports sync.ts). */
-const SNAPSHOT_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 /** Refspecs per `git push` / `git fetch` (argv stays small however many tags there are). */
 const CHUNK = 100;
 /** Where fetched snapshots land before they become tags (forced there: never a clash). */
 const FETCH_NS = 'refs/rootline-fetch/';
 
 const CONFLICT_MESSAGE = 'GitHub has a branch or snapshot of the same name with other history; it was not overwritten (rename it on one side, or delete it there)';
-const NAME_MESSAGE = 'a branch whose name the app does not accept (over 100 characters, a leading "-" or spaces) was not sent; rename it';
+const NAME_MESSAGE = 'a branch whose name git does not accept was not sent; rename it';
 
 interface Ledger {
   version: 1;
@@ -125,7 +123,7 @@ export async function readPushedRefs(repo: string): Promise<Ledger> {
 }
 
 /**
- * Review 29.10 — the ledger key of a remote: its name and a fingerprint of its
+ * The ledger key of a remote: its name and a fingerprint of its
  * URL (credentials, a trailing slash and `.git` left out), so a remote pointed
  * at another repository starts a fresh record instead of trusting the old one.
  */
@@ -146,7 +144,7 @@ export async function pushedRefsFor(repo: string, remote: string): Promise<Recor
 }
 
 /**
- * Review 29.10 — a ref this copy has pushed to (or fetched from) any remote,
+ * A ref this copy has pushed to (or fetched from) any remote,
  * for the snapshot rule: a snapshot deleted here but still on GitHub keeps its
  * name there, so a new one of the same name could never be sent.
  */
@@ -245,8 +243,6 @@ async function localRefs(repo: string): Promise<Map<string, string>> {
 }
 
 const isTag = (ref: string): boolean => TAG_PREFIXES.some((p) => ref.startsWith(p));
-/** The branch name rule (branches.ts `validBranchName`, without the git call: the ref exists, so git accepts its format). */
-const acceptedBranchName = (name: string): boolean => name.length > 0 && name.length <= 100 && !name.startsWith('-') && !/\s/.test(name);
 
 /** One refs step per data repo at a time (the scheduler, a shutdown flush and a local sync never interleave their ledger updates). */
 const running = new Map<string, Promise<unknown>>();
@@ -269,7 +265,7 @@ export async function syncRefs(opts: RefsSyncOptions): Promise<RefsSyncResult> {
 async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
   const repo = opts.dataRepoRoot;
   const mainRef = `refs/heads/${opts.mainBranch ?? 'main'}`;
-  const isBranch = (ref: string): boolean => ref.startsWith('refs/heads/') && ref !== mainRef && !RESERVED_BRANCH.test(ref);
+  const isBranch = (ref: string): boolean => ref.startsWith('refs/heads/') && ref !== mainRef && !RESERVED_BRANCH_PREFIX.test(ref.slice('refs/heads/'.length));
   const result: RefsSyncResult = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0, conflicted: 0 };
   const fail = (n: number, error: string | undefined): void => {
     result.failed += n;
@@ -359,7 +355,7 @@ async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
   // 1. Snapshots made on another copy (spec §10 fetch), never one this copy had and deleted.
   if (opts.fetchSnapshots) {
     const wanted = [...there]
-      .filter(([ref]) => ref.startsWith('refs/tags/snap/') && SNAPSHOT_SLUG.test(ref.slice('refs/tags/snap/'.length)) && !local.has(ref) && pushed[ref] === undefined)
+      .filter(([ref]) => ref.startsWith('refs/tags/snap/') && SNAPSHOT_SLUG_PATTERN.test(ref.slice('refs/tags/snap/'.length)) && !local.has(ref) && pushed[ref] === undefined)
       .map(([ref, sha]) => ({ ref, sha }));
     for (let i = 0; i < wanted.length; i += CHUNK) {
       const chunk = wanted.slice(i, i + CHUNK);
@@ -400,7 +396,7 @@ async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
       continue;
     }
     if (!isBranch(ref)) continue;
-    if (!acceptedBranchName(ref.slice('refs/heads/'.length))) {
+    if (!existingBranchName(ref.slice('refs/heads/'.length))) {
       conflict(1, NAME_MESSAGE);
       continue;
     }

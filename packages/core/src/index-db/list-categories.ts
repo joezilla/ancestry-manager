@@ -1,7 +1,7 @@
 import type { IndexDatabase } from './database.js';
 
 /**
- * Story 8.3 — distinct `category:`-prefixed tags currently in use across
+ * Distinct `category:`-prefixed tags currently in use across
  * the corpus, with the count of entities carrying each one.
  *
  * Queries `entity_tags` directly (already indexed by `idx_entity_tags_tag`).

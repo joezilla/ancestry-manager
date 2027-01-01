@@ -8,7 +8,7 @@ import { git, gitEnv, GitError } from './exec.js';
 import { classifyGitNetworkError, isGitWorkTree } from './sync.js';
 
 /**
- * Story 28.5 — get the server's data repo ready (used by the first-run setup,
+ * Get the server's data repo ready (used by the first-run setup,
  * 28.6; server-deployment-spec §6): clone from GitHub, adopt an existing
  * checkout, or start an empty archive. Plus a connection test that proves read
  * AND write access before anything is configured.

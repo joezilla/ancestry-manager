@@ -1,5 +1,5 @@
 /**
- * Attachment entity types (Story 13.1).
+ * Attachment entity types.
  *
  * Hand-written to mirror `packages/schema/spec/json-schema/attachment.schema.json`
  * (the canonical schema) and `attachment-ref.schema.json` (the parent-side ref shape).
@@ -42,7 +42,7 @@ export interface AttachmentFrontmatter extends FrontmatterBase {
   kind: AttachmentKind;
   mime: string;
   /**
-   * Story 26.4 — where the binary lives (schema_version 2): `blob` = in the
+   * Where the binary lives (schema_version 2): `blob` = in the
    * blob store at the key derived from `sha256`; `git` = at `local_path`.
    * Absent on schema_version 1 records (always `local_path`).
    * Read binaries only through `attachments/content.ts`, never via this field.
@@ -73,11 +73,11 @@ export interface AttachmentFrontmatter extends FrontmatterBase {
   /** SHA-256 of extracted text, joining to attachment_text FTS5 table (Epic 14). */
   extracted_text_sha256?: string;
 
-  /** ffprobe primary stream codec (Story 14.4). */
+  /** ffprobe primary stream codec. */
   codec?: string;
-  /** ffprobe overall bitrate in bits per second (Story 14.4). */
+  /** ffprobe overall bitrate in bits per second. */
   bitrate?: number;
-  /** Text-extraction pipeline status (Story 14.3). */
+  /** Text-extraction pipeline status. */
   extraction_status?: 'not_applicable' | 'pending' | 'succeeded' | 'failed';
   extraction_error?: string;
   /** Language of the transcription in the record body. */

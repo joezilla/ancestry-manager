@@ -1,5 +1,5 @@
 /**
- * Story 26.8 / 26.2 — streaming helpers shared by the blob stores and the
+ * Streaming helpers shared by the blob stores and the
  * export/import: hash a file, hash a stream, and a verifying stream that
  * fails before it ends when the bytes don't match.
  */

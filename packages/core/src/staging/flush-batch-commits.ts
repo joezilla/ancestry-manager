@@ -6,7 +6,7 @@ import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buff
 import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
- * Story 7.2 — flushBatchCommits: take the pending staging files for one
+ * FlushBatchCommits: take the pending staging files for one
  * batch and produce ONE chunked git commit with a structured message.
  *
  * Triggered by:
@@ -15,7 +15,7 @@ import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '..
  *   - `end_batch` (final drain).
  *   - Server shutdown (best-effort).
  *
- * Concurrency (Story 25.2): every flush runs under the repo write lock, so
+ * Concurrency: every flush runs under the repo write lock, so
  * flushes — of the same or different batches — and all other writers run
  * one at a time.
  *
@@ -52,13 +52,13 @@ export async function flushBatchCommits(
   opts: FlushBatchCommitsOptions,
   batchId: string,
 ): Promise<FlushSuccessInfo | null> {
-  // Story 25.2 review: the repo write lock serializes flushes (of every
+  // The repo write lock serializes flushes (of every
   // batch) with all other writers; it replaces the old per-batch promise
   // chain, which could stall when a flush was requested from code already
   // holding the lock. A failed flush doesn't poison later ones: each call
-  // re-reads the buffer. Story 25.1 — one span per chunk flush.
+  // re-reads the buffer. One span per chunk flush.
   return withRepoWriteLock(opts.dataRepoRoot, 'flush', async () => {
-    // Story 27.3: one commit per author among the entries pending NOW (usually
+    // One commit per author among the entries pending NOW (usually
     // one author, so one commit as before). Entries appended meanwhile wait for
     // the next flush. `onFlush` reports every commit; the last one is returned.
     const authors = new Set(opts.buffer.pendingFor(batchId).map((e) => identityKey(e.identity ?? opts.identity)));
@@ -83,7 +83,7 @@ async function doFlush(
     // Idempotent no-op — buffer was already drained.
     return { info: null, drained: 0 };
   }
-  // Story 27.3: this commit takes every pending entry of the first entry's
+  // This commit takes every pending entry of the first entry's
   // author (first-seen order); the next round takes the next author.
   const author = all[0]!.identity ?? opts.identity;
   const pending = all.filter((e) => identityKey(e.identity ?? opts.identity) === identityKey(author));
@@ -94,7 +94,7 @@ async function doFlush(
   // in git history.
   const chunkIndex = opts.buffer.peekNextChunkIndex(batchId);
 
-  // Story 26.9: a pending proposal may already be committed and decided
+  // A pending proposal may already be committed and decided
   // (a decision commits unrecorded proposals first, then deletes the file).
   // Add only the paths git can still add.
   const addable = await committablePaths(
@@ -109,7 +109,7 @@ async function doFlush(
   // commit" — leaving the buffer stuck forever. Check `git diff
   // --cached --name-only` and treat zero-staged as "files were
   // already committed by a previous run; drain the buffer and warn."
-  // Story 25.2: look only at THIS flush's paths — another writer's staged
+  // Look only at THIS flush's paths — another writer's staged
   // files must not make an empty flush look non-empty.
   const stagedOutput = addable.length === 0 ? '' : await git(opts.dataRepoRoot, [
     'diff', '--cached', '--name-only', '--', ...addable,
@@ -123,7 +123,7 @@ async function doFlush(
     opts.buffer.drainEntries(batchId, pending);
     return { info: null, drained: pending.length };
   }
-  // Story 26.9: the commit (and its message) covers only what it records.
+  // The commit (and its message) covers only what it records.
   const committing = pending.filter((e) => staged.has(e.relPath));
   const pendingPaths = committing.map((e) => e.relPath);
   const chunkSize = committing.length;
@@ -133,7 +133,7 @@ async function doFlush(
   // here because chunk commits have a different trailer schema (no
   // single request_id; many).
   const args = [...identityConfigArgs(author), 'commit', '-m', message, ...viaTokenTrailerArgs(author)];
-  // Story 25.2: commit only this flush's paths.
+  // Commit only this flush's paths.
   args.push('--', ...pendingPaths);
   await git(opts.dataRepoRoot, args);
   // P6 review patch: trim trailing newline from git rev-parse output.

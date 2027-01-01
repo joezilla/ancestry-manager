@@ -9,11 +9,12 @@ import { forgetLedger, useLedger } from '../transaction/idempotency.js';
 import { holdsRepoWriteLock, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BranchError, MAIN_BRANCH, currentBranch } from './branches.js';
 import { git } from './exec.js';
-import { catchUpIndex, revParse, writeIndexHead } from './sync.js';
+import { catchUpIndex, writeIndexHead } from './sync.js';
+import { revParse } from './refs-util.js';
 import { assertSnapshotName, isSnapshotName } from './snapshots.js';
 
 /**
- * Story 29.4 (ADR-P6 decision 1, git-refs-spec §3) — branches open beside main.
+ * ADR-P6 decision 1, git-refs-spec §3 — branches open beside main.
  *
  * The data repo checkout stays on main. Every other branch that someone works
  * on opens as a git worktree under main's state folder, with its own index
@@ -95,7 +96,7 @@ export function branchKey(ref: string): string {
 }
 
 /**
- * Story 29.2 — the full ref for a context name: `snap/<slug>` is the snapshot
+ * The full ref for a context name: `snap/<slug>` is the snapshot
  * tag (branch names can't start with `snap/`), anything else a branch. A
  * `snap/` name that is not `snap/` + a slug throws `400 invalid_ref` (review
  * 29.2: `snap/x~1` must never reach git).
@@ -155,7 +156,7 @@ export class BranchPool {
     this.open_.get(name)?.pins.add(reason);
   }
 
-  /** Story 29.6 — whether something keeps the branch open (an open batch). */
+  /** Whether something keeps the branch open (an open batch). */
   isPinned(name: string): boolean {
     return (this.open_.get(name)?.pins.size ?? 0) > 0;
   }
@@ -206,7 +207,7 @@ export class BranchPool {
 
   private async doOpen(name: string): Promise<BranchContext> {
     const ref = refOf(name);
-    // Story 29.2 — a snapshot opens read-only, as a detached worktree at its tag's commit.
+    // A snapshot opens read-only, as a detached worktree at its tag's commit.
     const readOnly = ref.startsWith('refs/tags/');
     const mainRoot = this.opts.mainRoot;
     const folder = this.folderOf(ref);
@@ -237,7 +238,7 @@ export class BranchPool {
           // The local branch exists (checked above, under this lock), so git never guesses one from a remote.
           else await git(mainRoot, ['worktree', 'add', '--quiet', tree, name]);
         } else if (readOnly && (await revParse(tree, 'HEAD').catch(() => null)) !== commit) {
-          // Review 29.2 — a read-only folder holds nothing that can be lost:
+          // A read-only folder holds nothing that can be lost:
           // a stale one (another commit) is removed and checked out again.
           await git(mainRoot, ['worktree', 'remove', '--force', tree]).catch(() => undefined);
           await rm(tree, { recursive: true, force: true });
@@ -261,7 +262,7 @@ export class BranchPool {
       throw err;
     }
     const ctx: BranchContext = { ref, name, root: tree, mainRoot, stateFolder: folder, index, readOnly, isMain: false };
-    // Story 29.5 — one retry ledger (main's) for every branch, recovery included.
+    // One retry ledger (main's) for every branch, recovery included.
     useLedger(index, this.opts.mainIndex, name);
     try {
       await withRepoWriteLock(tree, 'catch-up', async () => {
@@ -397,7 +398,7 @@ export class BranchPool {
    */
   async forget(name: string): Promise<void> {
     const ref = refOf(name);
-    // Review 29.2 — an open in progress waits for main's `refs` lock: a caller
+    // An open in progress waits for main's `refs` lock: a caller
     // already holding it (a delete) would wait for it forever. Refuse instead.
     if (this.opening.has(name) && holdsRepoWriteLock(this.opts.mainRoot)) {
       throw new BranchError(`branch "${name}" is being opened right now; try again shortly (nothing was changed)`, 409, 'branch_busy');

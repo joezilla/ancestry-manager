@@ -9,7 +9,7 @@ import { clearAllCollectionTables, markCollectionBackfillDone } from './collecti
 import { markAttachmentNamesBackfillDone } from './attachment-names.js';
 import { markAttachmentTextSourcesBackfillDone, restoreAttachmentText, type MissingAttachmentText } from './attachment-text.js';
 
-/** Story 35.8 — what the rebuild did with the PDF text (counts; the ids are for the server, never logged). */
+/** What the rebuild did with the PDF text (counts; the ids are for the server, never logged). */
 export interface RebuildAttachmentTextSummary {
   kept: number;
   restored: number;
@@ -28,9 +28,9 @@ export interface RebuildAttachmentTextSummary {
  * Strategy:
  *   1. Clear all entities (and CASCADE clears tags + backlinks + FTS).
  *   2. For each entity type, read every entity file (both folder layouts,
- *      Story 26.6 — `scanEntityFiles`, the same rule `countAtRev` counts by).
+ *      `scanEntityFiles`, the same rule `countAtRev` counts by).
  *   3. parseFrontmatter + upsertEntity per file.
- *   4. Story 35.8 — restore `attachment_text` (see attachment-text.ts): seed
+ *   4. Restore `attachment_text` (see attachment-text.ts): seed
  *      the text cache from matching rows, prune, fill from the cache.
  *
  * Used when:
@@ -50,7 +50,7 @@ export async function rebuildIndex(
     idx.db.exec('DELETE FROM entity_fts');
     idx.db.exec('DELETE FROM entity_backlinks');
     idx.db.exec('DELETE FROM entity_tags');
-    // Story 14.6 review patch — wipe `entity_attachment_refs` too.
+    // Wipe `entity_attachment_refs` too.
     // Without this, refs for entities deleted between builds linger as
     // orphans (LEFT JOIN surfaces them as `entity_type: null` in
     // `findAttachmentParents`). upsertEntity per-entity DELETE only
@@ -63,9 +63,9 @@ export async function rebuildIndex(
     idx.db.exec('DELETE FROM entities');
     // The rebuild fills the collection tables itself: the one-time backfill is not needed.
     markCollectionBackfillDone(idx);
-    // Story 32.7 — the rebuild names attachments itself.
+    // The rebuild names attachments itself.
     markAttachmentNamesBackfillDone(idx);
-    // Story 35.8 — the rebuild refills the list of attachments that should have text.
+    // The rebuild refills the list of attachments that should have text.
     idx.db.exec('DELETE FROM attachment_text_sources');
     markAttachmentTextSourcesBackfillDone(idx);
   });
@@ -75,7 +75,7 @@ export async function rebuildIndex(
   const warnings: Array<{ file: string; warning: string }> = [];
 
   for (const [type, dir] of Object.entries(ENTITY_DIRECTORIES) as [EntityType, string][]) {
-    // Story 26.6: both layouts, by THE counting rule (`countAtRev` counts the same files).
+    // Both layouts, by THE counting rule (`countAtRev` counts the same files).
     const scan = await scanEntityFiles(dataRepoRoot, type);
     // 26.6 review (owner): duplicates and misplaced files are warnings, not
     // errors — the index and countAtRev still agree, and a backup of a
@@ -111,7 +111,7 @@ export async function rebuildIndex(
     }
   }
 
-  // Story 35.8 — PDF text: keep, prune, restore from the cache; the rest is
+  // PDF text: keep, prune, restore from the cache; the rest is
   // for the server to read again (only those).
   const text = await restoreAttachmentText(idx);
   const attachment_text: RebuildAttachmentTextSummary = {

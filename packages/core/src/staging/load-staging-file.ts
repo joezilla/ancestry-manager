@@ -6,7 +6,7 @@ import { parseStagingFile } from './serialize.js';
 import type { StagedWriteFrontmatter } from './types.js';
 
 /**
- * Story 26.9 — the staged write is already decided. Its file was deleted by
+ * The staged write is already decided. Its file was deleted by
  * the decision commit (or will be by the archive), so the terminal check
  * comes from the index row, before any disk read. Callers map this to the
  * same "already <status>; terminal" response as before.

@@ -1,5 +1,5 @@
 /**
- * Story 27.4 — a commit's author, and the personal token it was made with.
+ * A commit's author, and the personal token it was made with.
  *
  * `viaToken` — `<token name> (<token id>)`, never the token's value — adds a
  * `Via-Token: …` trailer (spec §6.6), so `git log` shows which of a user's
@@ -24,7 +24,7 @@ export function viaTokenTrailerArgs(identity: CommitIdentity | undefined): strin
 }
 
 /**
- * Review 29.5 — the `Via-Token: <name>` trailer line itself, for messages made
+ * The `Via-Token: <name>` trailer line itself, for messages made
  * without `git commit` (e.g. `commit-tree`), or null when there is no token.
  */
 export function viaTokenTrailerLine(identity: CommitIdentity | undefined): string | null {

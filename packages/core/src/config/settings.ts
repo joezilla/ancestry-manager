@@ -5,7 +5,7 @@ import { configDir, configFilePath } from './paths.js';
 import { parseTomlTable } from './toml-table.js';
 
 /**
- * Story 28.2 — one place that resolves settings from their four sources
+ * One place that resolves settings from their four sources
  * (ADR-P5 decision 4, server-deployment-spec §3):
  *
  *   environment  >  .ancestry-manager.toml  >  server-settings.json / secrets.json  >  default
@@ -119,7 +119,7 @@ export function resolvePushIntervalMinutes(snap: SettingsSnapshot, env: Env = pr
   );
 }
 
-/** Story 29.4 (git-refs-spec §3) — the branch pool's limits. */
+/** git-refs-spec §3 — the branch pool's limits. */
 export const DEFAULT_MAX_OPEN_BRANCHES_SETTING = 8;
 export const DEFAULT_BRANCH_IDLE_MINUTES = 30;
 

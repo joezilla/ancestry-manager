@@ -1,5 +1,5 @@
 /**
- * Story 26.7 — the one-time migration to the blob store and the new layout,
+ * The one-time migration to the blob store and the new layout,
  * in four verified stages (docs/design/blob-storage-spec.md §8):
  *
  *   A  upload every non-text binary to the store, verified against its record

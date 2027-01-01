@@ -1,17 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { notifyRefsChanged } from '../transaction/commit-listeners.js';
-import { BranchError, countWorkSubjects, MAIN_BRANCH, validBranchName } from './branches.js';
+import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
 import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { assertSnapshotName, isSnapshotName, snapshotSlug, type SnapshotProvenance } from './snapshots.js';
-import { revParse } from './sync.js';
+import { RESERVED_BRANCH_PREFIX } from './ref-names.js';
+import { findIndentedBlock, indentBlock, oneLine, provenanceLines, readKeyLine, revParse, withMessageFile } from './refs-util.js';
 
 /**
- * Story 29.5 (git-refs-spec §2, §4, §11) — a branch opened for a piece of
+ * git-refs-spec §2, §4, §11 — a branch opened for a piece of
  * work: the ref and its **open commit** (title, kind, purpose, who opened it,
  * provenance) made in one step, with no checkout; the **review commit** an
  * agent adds when it is done; and what the app reads back from both
@@ -27,7 +25,7 @@ export const BRANCH_PURPOSE_MAX = 2000;
 export const BRANCH_SUMMARY_MAX = 2000;
 export const OPEN_SUBJECT = 'branch(open): ';
 export const REVIEW_SUBJECT = 'branch(review): ';
-/** Story 29.6 — the two-parent commit `update_branch_from_main` makes on a branch. */
+/** The two-parent commit `update_branch_from_main` makes on a branch. */
 export const UPDATE_SUBJECT = 'branch(update): ';
 
 // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
@@ -36,14 +34,14 @@ const CONTROL = /[\x00-\x1F\x7F]/;
 const CONTROL_BUT_NEWLINE_TAB = /[\x00-\x08\x0B-\x1F\x7F]/;
 /** Names kept for later kinds and for agents (ADR-P6 decision 3). */
 const AGENT_PREFIX = 'ai/';
-/** Story 29.8 — names under `hypo/` are hypotheses (D2). */
+/** Names under `hypo/` are hypotheses (D2). */
 export const HYPOTHESIS_PREFIX = 'hypo/';
-/** Story 29.9 — names under `work/<user>/` are that user's workspaces. */
+/** Names under `work/<user>/` are that user's workspaces. */
 export const WORK_PREFIX = 'work/';
 
 /**
- * Story 29.9 — the username a `work/<user>/…` branch belongs to, or null.
- * Review 29.9 — in any letter case and with or without `refs/heads/` (a
+ * The username a `work/<user>/…` branch belongs to, or null.
+ * In any letter case and with or without `refs/heads/` (a
  * case-insensitive file system resolves `Work/anna/main` to anna's loose ref
  * file), lower-cased like every username, so another spelling is still hers.
  */
@@ -56,9 +54,9 @@ export interface OpenBranchOptions {
   title: string;
   purpose?: string;
   /**
-   * `ai`: the name is `ai/<slug(principal)>/<slug(title)>`; `hypo` (Story 29.8):
+   * `ai`: the name is `ai/<slug(principal)>/<slug(title)>`; `hypo`:
    * `name` (which must be under `hypo/`), else `hypo/<slug(title)>`; `plain`:
-   * `name`, else `slug(title)`; `work` (Story 29.9): `name` (which must be
+   * `name`, else `slug(title)`; `work`: `name` (which must be
    * `work/<user>/<…>`), else `work/<principal>/<slug(title)>` — the server
    * decides whose prefix the caller may use.
    */
@@ -71,7 +69,7 @@ export interface OpenBranchOptions {
   /** Who opens it, for `opened_by`. */
   by: string;
   /**
-   * Review 29.5 — a stable key for who opens it (`token:<id>`, `user:<id>`,
+   * A stable key for who opens it (`token:<id>`, `user:<id>`,
    * `owner`), recorded as `opened_by_id` and compared instead of the display
    * name, so two principals whose names look alike never own each other's branch.
    */
@@ -91,14 +89,6 @@ export interface OpenedBranch {
   status: 'opened' | 'exists';
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
-const block = (text: string) => text.split('\n').map((l) => `  ${l.replace(/\s+$/, '')}`).join('\n');
-
-function provenanceLines(p: SnapshotProvenance): string {
-  return p.kind === 'agent'
-    ? `provenance:\n  kind: agent\n  model: ${oneLine(p.model)}\n  version: ${oneLine(p.version)}\n  prompt_template_id: ${oneLine(p.prompt_template_id)}`
-    : 'provenance: human';
-}
 
 /** The kind a branch name implies (branches made before 29.5 have no open commit). */
 export function kindOfName(name: string): BranchKind {
@@ -123,13 +113,13 @@ function checkTitle(raw: unknown): string {
   if (!title || title.length > BRANCH_TITLE_MAX || CONTROL.test(title)) {
     throw new BranchError(`the title must be one line of 1–${BRANCH_TITLE_MAX} characters, without control characters`, 400, 'invalid_title');
   }
-  // Review 29.5 — every kind, also when a name is given (AC1).
+  // Every kind, also when a name is given (AC1).
   if (!/[\p{L}\p{N}]/u.test(title)) throw new BranchError('the title needs letters or digits', 400, 'invalid_title');
   return title;
 }
 
 /**
- * The slug a title gives a branch name. Review 29.5: a title in a script the
+ * The slug a title gives a branch name. A title in a script the
  * slug can't spell (Cyrillic, CJK …) still has letters, so it gets a short
  * stable hash instead of being refused.
  */
@@ -137,7 +127,7 @@ function titleSlug(title: string): string {
   return snapshotSlug(title) || `branch-${createHash('sha256').update(title).digest('hex').slice(0, 8)}`;
 }
 
-/** Over 120 characters: the first 117 and an ellipsis, never splitting a surrogate pair (review 29.5). */
+/** Over 120 characters: the first 117 and an ellipsis, never splitting a surrogate pair. */
 function cutSubject(text: string): string {
   const chars = Array.from(text);
   return chars.length > 120 ? `${chars.slice(0, 117).join('')}…` : text;
@@ -155,25 +145,14 @@ function checkText(raw: unknown, max: number, code: string, what: string): strin
 
 function openMessage(o: { title: string; kind: BranchKind; purpose: string | null; by: string; byId?: string | undefined; provenance: SnapshotProvenance; identity?: CommitIdentity | undefined }): string {
   const lines = [`${OPEN_SUBJECT}${o.title}`, '', `branch_title: ${o.title}`, `branch_kind: ${o.kind}`];
-  if (o.purpose) lines.push('branch_purpose: |', block(o.purpose));
+  if (o.purpose) lines.push('branch_purpose: |', indentBlock(o.purpose));
   lines.push(`opened_by: ${oneLine(o.by) || 'owner'}`);
   if (o.byId) lines.push(`opened_by_id: ${oneLine(o.byId)}`);
   lines.push(provenanceLines(o.provenance));
-  // Review 29.5 — a token's open commit names the token, as its other commits do (27.4).
+  // A token's open commit names the token, as its other commits do (27.4).
   const via = viaTokenTrailerLine(o.identity);
   if (via) lines.push('', via);
   return `${lines.join('\n')}\n`;
-}
-
-async function withMessageFile<T>(text: string, fn: (file: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-branch-'));
-  try {
-    const file = path.join(dir, 'msg');
-    await writeFile(file, text);
-    return await fn(file);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 }
 
 async function resolveFrom(mainRoot: string, from: unknown): Promise<string> {
@@ -213,21 +192,21 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     const user = typeof opts.principal === 'string' ? opts.principal.trim() : '';
     name = given || (user ? `${WORK_PREFIX}${user}/${slug}` : '');
-    // Review 29.9 — written as usernames are: `work/` and the user part in lower case.
+    // Written as usernames are: `work/` and the user part in lower case.
     if (workspaceUserOf(name) === null || !/^work\/[a-z0-9._-]+\/./.test(name)) throw new BranchError('a workspace is named work/<user>/<name>', 400, 'invalid_branch');
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || slug;
-    // Review 29.8 — in any letter case (a case-insensitive file system keeps `Hypo/x` and `hypo/y` in one folder),
+    // In any letter case (a case-insensitive file system keeps `Hypo/x` and `hypo/y` in one folder),
     // and the bare folder names too (git can't have `hypo` beside `hypo/x`).
     const lower = name.toLowerCase();
     if (lower.startsWith(AGENT_PREFIX) || lower === AGENT_PREFIX.slice(0, -1)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
-    // Story 29.8 (D2) — a plain branch under hypo/ would list as a hypothesis by its name.
+    // A plain branch under hypo/ would list as a hypothesis by its name.
     if (lower.startsWith(HYPOTHESIS_PREFIX) || lower === HYPOTHESIS_PREFIX.slice(0, -1)) throw new BranchError('names under hypo/ are for hypotheses (kind hypo)', 400, 'invalid_branch');
-    // Story 29.9 — names under work/ are workspaces (kind work), in any letter case too.
+    // Names under work/ are workspaces (kind work), in any letter case too.
     if (lower.startsWith(WORK_PREFIX) || lower === WORK_PREFIX.slice(0, -1)) throw new BranchError('names under work/ are for workspaces (kind work)', 400, 'invalid_branch');
   }
-  if (name === MAIN_BRANCH || /^(snap|discarded|merged)\//.test(name) || !(await validBranchName(mainRoot, name))) {
+  if (name === MAIN_BRANCH || RESERVED_BRANCH_PREFIX.test(name) || !(await validBranchName(mainRoot, name))) {
     throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');
   }
   const by = oneLine(opts.by) || 'owner';
@@ -236,10 +215,10 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     const existing = await revParse(mainRoot, `refs/heads/${name}`);
     if (existing !== null) {
       const meta = await readBranchMeta(mainRoot, name).catch(() => null);
-      // Review 29.5 — the same opener: its stable key when both sides have one, else the name.
+      // The same opener: its stable key when both sides have one, else the name.
       const sameOpener = meta !== null && (meta.opened_by_id && byId ? meta.opened_by_id === byId : meta.opened_by === by);
       if (meta && meta.title === title && sameOpener) {
-        // Review 29.5 — asked from a snapshot: only the branch that started there is the same one.
+        // Asked from a snapshot: only the branch that started there is the same one.
         if (typeof opts.from === 'string' && isSnapshotName(opts.from) && meta.open_commit) {
           const wanted = await resolveFrom(mainRoot, opts.from);
           const startedAt = await revParse(mainRoot, `${meta.open_commit}^`);
@@ -267,7 +246,7 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     }
     return { name, title, purpose, kind, opened_by: by, commit, status: 'opened' as const };
   });
-  if (opened.status === 'opened') notifyRefsChanged(mainRoot); // review 29.10: backed up soon
+  if (opened.status === 'opened') notifyRefsChanged(mainRoot); // Backed up soon
   return opened;
 }
 
@@ -290,17 +269,17 @@ export async function requestBranchReview(root: string, name: string, opts: Requ
   const first = summary.split('\n')[0]!.trim();
   const subject = cutSubject(first);
   const by = oneLine(opts.by) || 'owner';
-  const msg = `${REVIEW_SUBJECT}${subject}\n\nsummary: |\n${block(summary)}\nreview_requested_by: ${by}\n`;
+  const msg = `${REVIEW_SUBJECT}${subject}\n\nsummary: |\n${indentBlock(summary)}\nreview_requested_by: ${by}\n`;
   const date = opts.now?.() ?? new Date();
   const asked = await withRepoWriteLock(root, 'review', async () => {
     const head = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim();
     if (head !== name) throw new BranchError(`the checkout is not on branch "${name}"`, 409, 'branch_conflict');
-    // Review 29.5 — a retry (the same request while nothing changed since) adds no second review commit.
+    // A retry (the same request while nothing changed since) adds no second review commit.
     const tip = await git(root, ['log', '-1', '--format=%H%x00%cI%x00%s%x00%B']).catch(() => '');
     const [tipSha, tipDate, tipSubject, tipBody] = tip.split(SEP);
     if (tipSha && tipSubject?.startsWith(REVIEW_SUBJECT)) {
       const lines = (tipBody ?? '').replace(/\r/g, '').split('\n');
-      if (readBlock(lines, 'summary') === summary.replace(/[ \t]+$/gm, '').replace(/\n+$/, '') && readLine(lines, 'review_requested_by') === by) {
+      if (findIndentedBlock(lines, 'summary') === summary.replace(/[ \t]+$/gm, '').replace(/\n+$/, '') && readKeyLine(lines, 'review_requested_by') === by) {
         return { name, commit: tipSha.trim(), requested_at: new Date(tipDate!).toISOString() };
       }
     }
@@ -312,7 +291,7 @@ export async function requestBranchReview(root: string, name: string, opts: Requ
     const commit = (await git(root, ['rev-parse', 'HEAD'])).trim();
     return { name, commit, requested_at: date.toISOString() };
   });
-  notifyRefsChanged(root); // review 29.10: a commit on the branch outside a transaction
+  notifyRefsChanged(root); // A commit on the branch outside a transaction
   return asked;
 }
 
@@ -328,7 +307,7 @@ export interface BranchMeta {
   purpose: string | null;
   kind: BranchKind;
   opened_by: string | null;
-  /** Review 29.5 — the opener's stable key (`token:<id>`, `user:<id>`, `owner`); null before it was recorded. */
+  /** The opener's stable key (`token:<id>`, `user:<id>`, `owner`); null before it was recorded. */
   opened_by_id: string | null;
   open_commit: string | null;
   /** The latest review request, or null when none was made. */
@@ -342,19 +321,6 @@ export interface BranchMeta {
 const SEP = '\u0000';
 const REC = '\u0001';
 
-function readBlock(lines: string[], key: string): string | null {
-  const at = lines.indexOf(`${key}: |`);
-  if (at < 0) return null;
-  const out: string[] = [];
-  for (let i = at + 1; i < lines.length && (lines[i]!.startsWith('  ') || lines[i] === ''); i++) out.push(lines[i]!.startsWith('  ') ? lines[i]!.slice(2) : '');
-  return out.join('\n').replace(/\n+$/, '') || null;
-}
-
-function readLine(lines: string[], key: string): string | null {
-  const l = lines.find((x) => x.startsWith(`${key}: `));
-  return l ? l.slice(key.length + 2).trim() || null : null;
-}
-
 /**
  * What the app shows about a branch, read from git: its open commit, the
  * latest review request (requested while no write came after it), the number
@@ -365,7 +331,7 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
   if (name === MAIN_BRANCH) return { ...none, kind: 'plain' };
   const tip = await revParse(mainRoot, `refs/heads/${name}`);
   if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
-  // Review 29.5 — subjects and parents only (one line per commit): a branch
+  // Subjects and parents only (one line per commit): a branch
   // after a large import has thousands of commits, and only two bodies are read.
   const out = await git(mainRoot, ['log', '--format=%H%x00%P%x00%cI%x00%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
   const commits = out
@@ -375,7 +341,7 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
       const [sha, parents, date, subject] = r.split(SEP);
       return { sha: sha ?? '', parent: (parents ?? '').split(' ')[0] ?? '', date: date ?? '', subject: subject ?? '' };
     });
-  // Newest first. Review 29.5 — the open commit is the newest `branch(open):`
+  // Newest first. The open commit is the newest `branch(open):`
   // one on the branch's first-parent line: a branch opened from a snapshot
   // taken on another branch has that branch's open commit further back.
   const meta: BranchMeta = { ...none };
@@ -387,27 +353,27 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
       break;
     }
   }
-  // Story 29.6 — an update from main is bookkeeping: it neither counts as a change nor withdraws a review request.
+  // An update from main is bookkeeping: it neither counts as a change nor withdraws a review request.
   const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT) && !c.subject.startsWith(UPDATE_SUBJECT));
   meta.changes = work.filter((c) => !c.subject.startsWith(REVIEW_SUBJECT)).length;
   const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
   const bodies = await commitBodies(mainRoot, [open?.sha, lastReview?.sha].filter((x): x is string => !!x));
   if (open) {
     const lines = (bodies.get(open.sha) ?? '').replace(/\r/g, '').split('\n');
-    meta.title = readLine(lines, 'branch_title') ?? (open.subject.slice(OPEN_SUBJECT.length).trim() || null);
-    const k = readLine(lines, 'branch_kind');
+    meta.title = readKeyLine(lines, 'branch_title') ?? (open.subject.slice(OPEN_SUBJECT.length).trim() || null);
+    const k = readKeyLine(lines, 'branch_kind');
     if (k === 'ai' || k === 'hypo' || k === 'work' || k === 'plain') meta.kind = k;
-    meta.purpose = readBlock(lines, 'branch_purpose');
-    meta.opened_by = readLine(lines, 'opened_by');
-    meta.opened_by_id = readLine(lines, 'opened_by_id');
+    meta.purpose = findIndentedBlock(lines, 'branch_purpose');
+    meta.opened_by = readKeyLine(lines, 'opened_by');
+    meta.opened_by_id = readKeyLine(lines, 'opened_by_id');
     meta.open_commit = open.sha;
   }
   if (lastReview) {
     const lines = (bodies.get(lastReview.sha) ?? '').replace(/\r/g, '').split('\n');
     meta.review = {
       requested: work[0]?.sha === lastReview.sha,
-      summary: readBlock(lines, 'summary') ?? (lastReview.subject.slice(REVIEW_SUBJECT.length).trim() || null),
-      by: readLine(lines, 'review_requested_by'),
+      summary: findIndentedBlock(lines, 'summary') ?? (lastReview.subject.slice(REVIEW_SUBJECT.length).trim() || null),
+      by: readKeyLine(lines, 'review_requested_by'),
       at: lastReview.date || null,
     };
   }
@@ -430,7 +396,7 @@ async function commitBodies(repo: string, shas: string[]): Promise<Map<string, s
 
 /**
  * Proposals made on a branch and not decided: staging files added between the
- * merge base and the tip (a decision deletes its file, Story 26.9). Main's own
+ * merge base and the tip (a decision deletes its file). Main's own
  * proposals, copied when the branch left main, never count.
  */
 export async function countBranchProposals(mainRoot: string, name: string): Promise<number> {
@@ -444,19 +410,4 @@ export async function countBranchProposals(mainRoot: string, name: string): Prom
   if (!base) return 0;
   const out = await git(mainRoot, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', base, `refs/heads/${name}`, '--', 'staging/']);
   return out.split('\0').filter((p) => p.endsWith('.md')).length;
-}
-
-/**
- * The commits ahead of main that changed something (open and review commits
- * left out). Review 29.5: judged by the subject only, as `readBranchMeta`
- * does; `--grep` would match a line anywhere in a commit's body.
- */
-export async function changesAhead(mainRoot: string, name: string): Promise<number> {
-  if (name === MAIN_BRANCH) return 0;
-  try {
-    const out = await git(mainRoot, ['log', '--format=%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
-    return countWorkSubjects(out);
-  } catch {
-    return 0;
-  }
 }

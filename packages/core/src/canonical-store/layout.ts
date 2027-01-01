@@ -5,12 +5,12 @@ import { git } from '../git/exec.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 
 /**
- * Story 26.6 — which entity-folder layout a data repo uses (ADR-P2).
+ * Which entity-folder layout a data repo uses (ADR-P2).
  *
  * Recorded in a TRACKED file at the data repo root, `.ancestry-layout.json`,
  * so it travels with clones and exports and can be read at any revision.
  * Absent means `flat` (`<dir>/<ID>.md`); `bucketed-v1` means
- * `<dir>/<c>/<ID>.md`. Story 26.7 writes it in the same commit that moves
+ * `<dir>/<c>/<ID>.md`. The blob migration writes it in the same commit that moves
  * the files (stage C). An unknown value is an error, never a guess.
  */
 export type EntityLayout = 'flat' | 'bucketed-v1';

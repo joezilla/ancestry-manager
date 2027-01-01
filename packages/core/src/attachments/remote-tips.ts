@@ -2,7 +2,7 @@ import { git } from '../git/exec.js';
 import { upstreamName, UPSTREAM_FETCH_TIMEOUT_MS } from '../git/upstream.js';
 
 /**
- * Review 29.10 — blob GC and branches that exist only on the remote.
+ * Blob GC and branches that exist only on the remote.
  *
  * Since 29.10 every copy pushes its branches and snapshot/discarded/merged
  * tags, and the blob store is shared. A file used only on another copy's

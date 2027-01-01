@@ -1,5 +1,5 @@
 /**
- * Story 25.3 — run `fn` over `items` with at most `limit` in flight, keeping
+ * Run `fn` over `items` with at most `limit` in flight, keeping
  * result order. File I/O done one await at a time is slow under concurrent
  * request load (each await waits for its turn on the event loop); a bounded
  * pool keeps it fast without opening thousands of files at once.

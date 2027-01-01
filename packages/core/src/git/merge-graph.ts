@@ -1,5 +1,5 @@
 /**
- * Story 29.6 (git-refs-spec §9.4) — graph validation of a merge's result,
+ * git-refs-spec §9.4 — graph validation of a merge's result,
  * before anything is written: the would-be archive is main's tree with the
  * approved records written or deleted.
  *
@@ -24,7 +24,7 @@ export interface GraphItem {
   before: MergeDoc | null;
 }
 
-/** Review 29.6 — a translation file the merge writes (`result` text) or removes (null), with its attachment's id. */
+/** A translation file the merge writes (`result` text) or removes (null), with its attachment's id. */
 export interface GraphFile {
   path: string;
   id: string;
@@ -127,7 +127,7 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
   for (const d of deletes) exists.delete(d);
   for (const w of writes) exists.add(w.id);
   for (const w of writes) {
-    // Review 29.6 — a reference main's version already had to a record that isn't
+    // A reference main's version already had to a record that isn't
     // there is a problem already on main: it never blocks a merge.
     const hadBefore = w.before ? referencedIds(w.before.fm) : new Set<string>();
     for (const ref of referencedIds(w.result!.fm)) {
@@ -137,7 +137,7 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
     }
   }
 
-  // Review 29.6 — translation files: never one for an attachment that won't exist,
+  // Translation files: never one for an attachment that won't exist,
   // and an attachment the merge deletes takes its translation files on main along.
   const fileResult = new Map(files.map((f) => [f.path, f]));
   for (const f of files) {
@@ -249,7 +249,7 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
     }
 
     // Cycles: strongly connected components of the parent graph that hold a
-    // person whose parents the merge changes (review 29.6: an old cycle through
+    // person whose parents the merge changes (an old cycle through
     // someone whose name changed is a problem already on main).
     const parentsIn = (g: Map<string, Rel[]>, rev: Map<string, Set<string>>, x: string): string[] => {
       const out = new Set<string>();

@@ -7,7 +7,7 @@ import { git } from './exec.js';
 import { writeIndexHead } from './sync.js';
 
 /**
- * Story 29.4 — test helper (tests only): a throwaway data repo on main with
+ * Test helper (tests only): a throwaway data repo on main with
  * invented people, an index and a recorded index-head. Real git, never mocked.
  */
 export const TEST_GIT = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];

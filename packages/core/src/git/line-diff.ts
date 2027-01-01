@@ -1,5 +1,5 @@
 /**
- * Story 29.3 — a small line diff (Myers, O((N+M)·D)) producing unified hunks
+ * A small line diff (Myers, O((N+M)·D)) producing unified hunks
  * for record bodies. No dependency: bodies are short Markdown texts.
  *
  * Lines are split on `\n` only, so a `\r` stays part of its line (CRLF files

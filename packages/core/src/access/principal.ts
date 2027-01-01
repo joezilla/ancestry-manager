@@ -1,6 +1,6 @@
 import type { Role, Scope } from '../auth/store.js';
 
-/** Placeholder until Story 27.6 defines share scopes. */
+/** Placeholder until share scopes are defined. */
 export interface ShareScope {
   kind: 'person' | 'branch' | 'saved_view';
   target: string;
@@ -15,7 +15,7 @@ export interface UserIdentityFields {
   commitEmail: string;
   displayName: string;
   /**
-   * Story 29.9 — the user's effective workspace (`work/<username>/main`, an
+   * The user's effective workspace (`work/<username>/main`, an
    * editor with the owner's setting on), or absent. Their changes reach main
    * only through review.
    */
@@ -23,9 +23,9 @@ export interface UserIdentityFields {
 }
 
 /**
- * Story 27.3 — who a request acts as (ADR-P4 decision 3, spec §3).
+ * Who a request acts as (ADR-P4 decision 3, spec §3).
  *
- *   local  auth off, or MCP over stdio (and /mcp with the Story 11.4 shared
+ *   local  auth off, or MCP over stdio (and /mcp with the shared
  *          token in local mode): everything an owner can do, as before
  *   user   a logged-in person (session cookie)
  *   token  a user's personal token (27.4); `scopes` are the EFFECTIVE scopes

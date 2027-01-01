@@ -7,7 +7,7 @@ import { repoLayout, type EntityLayout } from './layout.js';
 /**
  * Directory-per-entity-type layout. See SPEC.md §2.
  *
- * Story 26.6 — the ONLY entity path logic (spec §6, ADR-P2). Two layouts:
+ * The ONLY entity path logic (spec §6, ADR-P2). Two layouts:
  * `flat` (`<dir>/<ID>.md`, today) and `bucketed-v1` (`<dir>/<c>/<ID>.md`, with
  * `<c>` = the last character of the ID, uppercase Crockford base32). Reads find
  * either; writes use the repo's layout (`.ancestry-layout.json`, see layout.ts).
@@ -20,13 +20,13 @@ export const ENTITY_DIRECTORIES: Record<EntityType, string> = {
   place: 'places',
   event: 'events',
   smart_group: 'smart-groups',
-  /** Story 13.1: first-class Attachment entity files (`AT-<ULID>.md`). */
+  /** First-class Attachment entity files (`AT-<ULID>.md`). */
   attachment: 'attachment-records',
-  /** Story 18.1: saved tree-explorer views (`TV-<ULID>.md`). */
+  /** Saved tree-explorer views (`TV-<ULID>.md`). */
   saved_view: 'saved-views',
-  /** Story 22.1: research to-dos (`TD-<ULID>.md`). */
+  /** Research to-dos (`TD-<ULID>.md`). */
   todo: 'todos',
-  /** Story 24.1: photo albums and photos. */
+  /** Photo albums and photos. */
   album: 'albums',
   photo: 'photos',
   /** Collections of sources. */

@@ -1,5 +1,5 @@
 /**
- * Story 35.8 — PDF text survives an index rebuild.
+ * PDF text survives an index rebuild.
  *
  * `attachment_text` (FTS5) holds the text of every PDF that was read. The text
  * comes only from the PDF bytes (in git, or in the blob store — network for

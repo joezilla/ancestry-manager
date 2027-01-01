@@ -15,7 +15,7 @@ import { pendingEntity } from '../transaction/pending-overlay.js';
  *
  * Throws if the file does not exist or has no/invalid YAML frontmatter.
  * Does NOT validate the frontmatter against the JSON Schema — that is the
- * schema-validation layer's job (Story 1.4). Callers requiring validation
+ * schema-validation layer's job. Callers requiring validation
  * must call into withTransaction() which composes them.
  */
 export async function readEntity(
@@ -27,7 +27,7 @@ export async function readEntity(
   // id can only be flat), so a missing entity is always ENOENT.
   const candidates = entityPathCandidates(dataRepoRoot, type, id);
   const filePath = candidates[0]!;
-  // Story 20.3: inside a transaction, see its own queued writes first.
+  // Inside a transaction, see its own queued writes first.
   const pending = pendingEntity(dataRepoRoot, type, id);
   if (pending !== undefined) {
     if (pending === null) {
@@ -38,7 +38,7 @@ export async function readEntity(
     }
     return pending;
   }
-  // Story 26.6: wherever it is — the repo's layout first, then the other one
+  // Wherever it is — the repo's layout first, then the other one
   // (one read on a hit, as before).
   let raw: string | null = null;
   let miss: unknown = null;

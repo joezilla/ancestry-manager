@@ -3,7 +3,7 @@ import type { FidelityCategory, FidelityRecord } from './fidelity-report.js';
 /**
  * v0.1 acceptance-gate material-loss calculator.
  *
- * Story 1.10 AC2: computes a defensible "material loss %" from a fidelity
+ * Computes a defensible "material loss %" from a fidelity
  * record set so the acceptance script can produce a deterministic PASS/FAIL
  * verdict against the < 30% threshold.
  *

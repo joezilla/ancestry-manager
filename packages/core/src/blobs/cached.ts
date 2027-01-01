@@ -9,7 +9,7 @@ import { createLocalBlobStore } from './local.js';
 import type { BlobListing, BlobRef, BlobStore } from './types.js';
 
 /**
- * Story 26.3 — the read-through cache and offline outbox around a remote
+ * The read-through cache and offline outbox around a remote
  * blob store (spec `docs/design/blob-storage-spec.md` §3, ADR-P1).
  *
  * - Reads: outbox, then cache, then the remote (a verified fill into the
@@ -80,11 +80,11 @@ export interface CachedBlobStore extends BlobStore {
   close(): Promise<void>;
   /** Run one drain pass now and wait for it (tests, ops). */
   drainNow(): Promise<void>;
-  /** Story 26.4 — the blobs waiting in the outbox (GC treats them as referenced; they exist only here). */
+  /** The blobs waiting in the outbox (GC treats them as referenced; they exist only here). */
   listQueued(): AsyncIterable<BlobListing>;
-  /** Story 26.4 review — read a blob without filling the read cache (outbox copy, else the remote), for `blobs:audit --verify`. */
+  /** Read a blob without filling the read cache (outbox copy, else the remote), for `blobs:audit --verify`. */
   getUncached(sha256: string): Promise<Readable>;
-  /** Story 26.5 review — the last known reachability of the remote (no network call). */
+  /** The last known reachability of the remote (no network call). */
   reachable(): boolean;
 }
 
@@ -295,7 +295,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
   const fills = new Map<string, Promise<void>>();
 
   /**
-   * Download a blob into the cache. Story 26.5 review — a `background` fill
+   * Download a blob into the cache. A `background` fill
    * (started by a ranged read on a miss): skipped for blobs larger than the
    * cache cap (they could never stay, and would be fetched again on every
    * seek), not started once the store is closing, and never changes the
@@ -597,7 +597,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
         if (!(err instanceof BlobNotFoundError)) throw err; // promoted meanwhile: fall through
       }
       if (!caching) return viaRemote(() => remote.get(sha256, range));
-      // Story 26.5: a byte range (a video seek, a pdf.js page) must not wait for
+      // A byte range (a video seek, a pdf.js page) must not wait for
       // the whole blob to download. Read the range from the remote and fill the
       // cache in the background (deduplicated; nobody awaits it).
       if (range && !(await cacheHit(sha256))) {
@@ -710,7 +710,7 @@ export async function createCachedBlobStore(remote: BlobStore, opts: CachedBlobS
       assertSha256(sha256);
       // Not uploaded yet: only this machine has it, so it must be served locally.
       if (await outbox.stat(sha256)) return null;
-      // Story 26.5 review: presigning is a local computation, not a sign of reachability.
+      // Presigning is a local computation, not a sign of reachability.
       return remote.signedUrl(sha256, o);
     },
 

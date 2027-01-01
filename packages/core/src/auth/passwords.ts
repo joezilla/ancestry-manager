@@ -3,7 +3,7 @@ import { hash, verify } from '@node-rs/argon2';
 import { COMMON_PASSWORDS } from './common-passwords.js';
 
 /**
- * Story 27.2 — password hashing and policy (ADR-P4 decision 5, spec §5).
+ * Password hashing and policy (ADR-P4 decision 5, spec §5).
  *
  * argon2id at the OWASP Password Storage minimum (19 MiB, 2 iterations,
  * parallelism 1), sized for a small host. The parameters are stored in each

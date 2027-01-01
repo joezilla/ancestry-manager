@@ -6,7 +6,7 @@ import { computeMaterialLoss, MATERIAL_LOSS_THRESHOLD, type MaterialLossResult }
  *
  * Composes an Import + Export fidelity-record set into a single markdown
  * document with a unified header carrying the PASS/FAIL verdict against the
- * < 30% material-loss threshold (Story 1.10 AC1, AC3).
+ * < 30% material-loss threshold.
  *
  * Output structure:
  *   - H1 title + key/value metadata

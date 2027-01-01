@@ -1,8 +1,8 @@
 /**
- * Story 13.6 — staged-write lookup helpers for the upload → create_attachment
+ * Staged-write lookup helpers for the upload → create_attachment
  * → attach_to_entity chain.
  *
- * `attach_to_entity.validateAsync` (Story 13.5) checks for an Attachment in
+ * `attach_to_entity.validateAsync` checks for an Attachment in
  * the canonical store. When the chain is being staged within a single
  * `_batch_id`, the Attachment does NOT yet exist in the canonical store at
  * propose time — it's a sibling staged `create_attachment` proposal.
@@ -20,7 +20,7 @@ import { getStagedWritesByBatchAndOperation } from '../index-db/staged-writes.js
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
 
 /**
- * Optional logger sink for find-staged diagnostics. Story 13.6 review P13
+ * Optional logger sink for find-staged diagnostics. It
  * surfaces malformed-payload skips so an operator debugging a chained-batch
  * 404 has a forensic trail. Callers pass `ctx.logger` (or any Pino-like
  * `warn(obj, msg)` signature); omit for silent operation.
@@ -40,7 +40,7 @@ export interface FindStagedLogger {
  *
  * On any per-row read error (missing file, malformed YAML, malformed payload
  * shape), that row is skipped. With an optional `logger`, skips are surfaced
- * as `warn` log lines (Story 13.6 review P13) so an operator debugging a
+ * as `warn` log lines so an operator debugging a
  * chained-batch 404 has visibility into WHY no sibling was found.
  */
 export async function findStagedAttachmentInBatch(
@@ -61,7 +61,7 @@ export async function findStagedAttachmentInBatch(
 }
 
 /**
- * Story 20.5 — is there a still-proposed `attach_to_entity` in `batchId` that
+ * Is there a still-proposed `attach_to_entity` in `batchId` that
  * binds `attachmentId` to `targetEntity`? Lets evidence and regions cite a
  * scan that is attached to their Source in the same batch.
  */
@@ -96,7 +96,7 @@ export async function findStagedPayloadInBatch(
   predicate: (payload: Record<string, unknown>) => boolean,
   logger?: FindStagedLogger,
 ): Promise<boolean> {
-  // Story 13.6 review P8: push the proposed-status filter into SQL so we don't
+  // Push the proposed-status filter into SQL so we don't
   // pay for reads of approved/rejected rows.
   const candidates = getStagedWritesByBatchAndOperation(idx, batchId, operation, 'proposed');
   for (const row of candidates) {

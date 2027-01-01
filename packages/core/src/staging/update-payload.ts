@@ -13,7 +13,7 @@ import { extractSuretyFromPayload } from './stage.js';
 import { proposedByAgentString, validateRequestId } from './types.js';
 
 /**
- * Story 35.7 (review 2027-01-01 Top 10 #7) — edit the payload of a still-open
+ * Architecture review 2027-01-01, Top 10 #7 — edit the payload of a still-open
  * proposal as one committed write: the staging file and its `staged_writes`
  * row change inside `withTransaction`, in one git commit, like every other
  * write (project-context Top-10 #1). Before 35.7 the server wrote the file
@@ -28,7 +28,7 @@ import { proposedByAgentString, validateRequestId } from './types.js';
  * proposal was decided since. What the stored result holds is the caller's
  * (`ledgerData`); the server stores the 35.4 direct-ledger shape.
  *
- * Review 35.7: a stored result is replayed only when `replayMatches` says it
+ * A stored result is replayed only when `replayMatches` says it
  * is the identical call (else `request_id_reused`); the patch may change only
  * `fields`; a patch that changes nothing answers `unchanged` without a commit;
  * a thrown patch is `invalid`; the commit subject is kept to one line.
@@ -41,7 +41,7 @@ export type UpdateStagedPayloadErrorCode =
   | 'operation_mismatch'
   | 'not_object'
   | 'failed'
-  /** Review 35.7 — the request id is in the ledger for another call (`stored` is what it holds). */
+  /** The request id is in the ledger for another call (`stored` is what it holds). */
   | 'request_id_reused';
 
 export interface UpdateStagedPayloadOptions<T> {
@@ -61,14 +61,14 @@ export interface UpdateStagedPayloadOptions<T> {
   /** The new payload from the current one (a fresh object; the input is not changed). */
   patch: (payload: Record<string, unknown>) => Record<string, unknown>;
   /**
-   * Review 35.7 — the payload keys the patch may change. Any other key the
+   * The payload keys the patch may change. Any other key the
    * patch adds, removes or changes (the record id, the target, relations) is
    * refused (`invalid`) and nothing is written: the queue row keeps showing
    * what will be applied. The caller validates the values of these keys.
    */
   fields: readonly string[];
   /**
-   * Review 35.7 — true when a stored ledger result under `requestId` is the
+   * True when a stored ledger result under `requestId` is the
    * identical call by the same principal (the caller's fingerprint and
    * principal check). Otherwise the answer is `request_id_reused` with the
    * stored result, never a replay of someone else's answer.
@@ -83,7 +83,7 @@ export interface UpdateStagedPayloadOptions<T> {
 
 export type UpdateStagedPayloadResult<T> =
   | (TransactionResult<T> & { ok: true; unchanged?: false })
-  /** Review 35.7 — the patch left the payload as it was: nothing written, no commit, no ledger row. */
+  /** The patch left the payload as it was: nothing written, no commit, no ledger row. */
   | { ok: true; unchanged: true; replayed?: false }
   | {
       ok: false;
@@ -116,7 +116,7 @@ function sameValue(a: unknown, b: unknown): boolean {
   return false;
 }
 
-/** Review 35.7 — the commit subject is one line: control characters (newlines) become spaces. */
+/** The commit subject is one line: control characters (newlines) become spaces. */
 // eslint-disable-next-line no-control-regex
 const oneLine = (s: string): string => s.replace(/[\x00-\x1F\x7F]+/g, ' ').trim();
 
@@ -181,7 +181,7 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
   const patched = nextPayload;
 
   // An unflushed (untracked) or modified proposal is committed first, so the
-  // edit's commit changes only the edit (as before a decision, Story 26.9).
+  // edit's commit changes only the edit (as before a decision).
   try {
     await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
   } catch (err) {

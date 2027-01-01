@@ -29,7 +29,7 @@ export interface RejectOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: CommitIdentity;
-  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
   args: RejectArgs;
@@ -48,7 +48,7 @@ export interface RejectResult {
  * `rejectionRequestId`. Terminal-state guard reads the staging file (AC5).
  */
 export function reject(opts: RejectOptions): Promise<TransactionResult<RejectResult>> {
-  // Story 25.2 review: the status check and the write run under the repo
+  // The status check and the write run under the repo
   // write lock (see approve).
   return withRepoWriteLock(opts.dataRepoRoot, 'reject', () => rejectLocked(opts));
 }
@@ -93,7 +93,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
     loaded = await loadStagingFile(opts.index, opts.dataRepoRoot, args.stagedRequestId);
   } catch (err) {
     const e = err as Error;
-    // Story 26.9: the terminal check comes from the index row (the decided
+    // The terminal check comes from the index row (the decided
     // file is gone); same response as before.
     if (e instanceof StagedWriteDecidedError) {
       return { ok: false, errors: [{ path: '/status', message: e.message }] };
@@ -115,12 +115,12 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
   const operation = loaded.rowOperation;
   const target = loaded.rowTargetEntity;
   const decidedAt = opts.now?.() ?? new Date().toISOString();
-  // Story 26.9 review: the terminal check reads the row, so a decision that
+  // The terminal check reads the row, so a decision that
   // fails after the index update (e.g. the git commit) must put the row back,
   // or every retry would answer "already decided".
   const originalRow = getStagedWriteRow(opts.index, args.stagedRequestId);
 
-  // Story 26.9: commit an unrecorded proposal before its decision (see approve).
+  // Commit an unrecorded proposal before its decision (see approve).
   try {
     await commitUntrackedProposals(opts.dataRepoRoot, [loaded.relativePath], opts.identity);
   } catch (err) {
@@ -145,7 +145,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
           ['staged_request_id', args.stagedRequestId],
           ['decided_at', decidedAt],
           ...(opts.decidedBy && USERNAME_RE.test(opts.decidedBy) ? ([['decided_by', opts.decidedBy]] as const) : []),
-          // Story 26.9 review: the exact reasoning (git's message cleanup
+          // The exact reasoning (git's message cleanup
           // trims whitespace in the readable `reasoning:` block).
           ['reasoning_json', encodeTrailerJson(args.humanReasoning)],
         ],
@@ -154,7 +154,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
       ...(opts.now ? { now: opts.now } : {}),
     },
     (tx) => {
-      // Story 26.9: the decision commit deletes the staged file.
+      // The decision commit deletes the staged file.
       tx.deleteFile(loaded.relativePath);
       tx.upsertStagedWrite({
         request_id: args.stagedRequestId,
@@ -165,7 +165,7 @@ async function rejectLocked(opts: RejectOptions): Promise<TransactionResult<Reje
         target_entity: target,
         operation,
         file_path: loaded.relativePath,
-        // Story 7.3: preserve surety across status flips.
+        // Preserve surety across status flips.
         surety: extractSuretyFromPayload(loaded.frontmatter.payload),
       });
       return {

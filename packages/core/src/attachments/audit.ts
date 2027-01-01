@@ -17,7 +17,7 @@ import { pruneBlobUploads, recentBlobUploads } from './upload-ledger.js';
 import { stateDir } from '../config/paths.js';
 
 /**
- * Story 26.4 — blob audit and garbage collection (spec §4, ADR-P1 h; absorbs
+ * Blob audit and garbage collection (spec §4, ADR-P1 h; absorbs
  * 15-4 and 15-5). Audit and listing are read-only. Deletion is explicit,
  * confirmed, re-checked at deletion time, and leaves a committed report.
  *
@@ -87,7 +87,7 @@ async function attachmentRecords(dataRepoRoot: string): Promise<{ records: Recor
   /** Blob references from a second copy of an id already listed (protect the blob; not a separate record). */
   const extraRefs: RecordRef[] = [];
   const invalid: BlobAuditReport['invalid_records'] = [];
-  // Story 26.6: both folder layouts (the resolver's scan). A record in the
+  // Both folder layouts (the resolver's scan). A record in the
   // wrong bucket folder, or the ignored copy of an id found in both layouts,
   // can't be opened by id, but its file still references a blob: it is read
   // directly, kept as a reference (so GC never deletes its blob) and
@@ -169,7 +169,7 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
   } catch {
     return out; // no commits yet
   }
-  // Story 29.10 — every local branch's recent history, not only main's.
+  // Every local branch's recent history, not only main's.
   const log = await git(dataRepoRoot, [
     'log',
     '--branches',
@@ -186,10 +186,10 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
 }
 
 /**
- * Story 29.4 review — sha256s that Attachment records use in the tips kept as
+ * Sha256s that Attachment records use in the tips kept as
  * `discarded/*` and `merged/*` tags: bringing such a branch back with git must
- * find its files, so GC treats them as referenced. Story 29.2: snapshots
- * (`snap/*`) too, so viewing one never finds its files gone. Story 29.10
+ * find its files, so GC treats them as referenced. Snapshots
+ * (`snap/*`) too, so viewing one never finds its files gone. Also
  * (spec §10): the tip of every local branch as well, and staging files at
  * those tips (a branch's open `create_attachment` proposal from 31.2). One
  * `ls-tree` per ref, one `cat-file --batch` for the distinct blobs.
@@ -197,7 +197,7 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
 async function refReferences(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
   const out = new Set<string>();
   if (!(await isGitRepo(dataRepoRoot))) return out; // not a git repo: nothing tagged
-  // Review 29.10: remote-tracking refs too (another copy's branches, fetched by the upstream check).
+  // Remote-tracking refs too (another copy's branches, fetched by the upstream check).
   // Storage review (2027-01-01): main's tip too. The checkout on disk may be on
   // another branch, and then files used only on main would look unused. A git
   // error here fails the audit: skipping the refs would make their files look unused.
@@ -218,13 +218,13 @@ async function refReferences(dataRepoRoot: string, extraTips: readonly string[] 
     try {
       await list(ref);
     } catch (err) {
-      // Review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on.
+      // A ref that names no commit (made by hand) can't hold attachments; the audit goes on.
       // Storage review: a commit that can't be listed is an error, never skipped.
       const isCommit = await git(dataRepoRoot, ['cat-file', '-e', `${ref}^{commit}`]).then(() => true, () => false);
       if (isCommit) throw new Error(`blob audit: cannot read a branch or tag tip (${(err as Error).message.split('\n')[0]})`, { cause: err });
     }
   }
-  // Review 29.10 — the remote's tips (read by the caller): one that can't be read is fatal, never skipped.
+  // The remote's tips (read by the caller): one that can't be read is fatal, never skipped.
   for (const tip of new Set(extraTips)) {
     await list(tip).catch((err: unknown) => {
       throw new Error(`blob audit: cannot read a branch or tag tip from the remote (${(err as Error).message.split('\n')[0]})`, { cause: err });
@@ -237,7 +237,7 @@ async function refReferences(dataRepoRoot: string, extraTips: readonly string[] 
 }
 
 /**
- * Story 29.10 — attachment records and open proposals on disk in every open
+ * Attachment records and open proposals on disk in every open
  * branch worktree other than main's checkout: a worktree left dirty (a crash
  * before the commit) still holds records that use blobs.
  */
@@ -269,7 +269,7 @@ async function otherWorktrees(dataRepoRoot: string): Promise<string[]> {
 }
 
 /**
- * Review 29.10 — hold the write lock of every open branch worktree (after
+ * Hold the write lock of every open branch worktree (after
  * main's, the order branch close and merge use): a branch write that adds a
  * record using a blob can't land between the re-check and the delete.
  */
@@ -423,7 +423,7 @@ export async function deleteUnreferencedBlobs(
     confirmed: boolean;
     graceDays?: number;
     now?: () => number;
-    /** Review 29.10 — tips of the remote's branches and tags (`remoteTipsForGc`): their files count as used. */
+    /** Tips of the remote's branches and tags (`remoteTipsForGc`): their files count as used. */
     extraTips?: readonly string[];
   },
 ): Promise<DeleteUnreferencedResult> {
@@ -518,7 +518,7 @@ export async function deleteUnreferencedBlobs(
 }
 
 /**
- * Story 32.7 — read one stored file back and hash it (the maintenance
+ * Read one stored file back and hash it (the maintenance
  * screen's "check this file"). Reads past a read cache like the full verify.
  */
 export async function verifyStoredBlob(

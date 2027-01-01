@@ -3,7 +3,7 @@ import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * Story 28.2 — the settings files the app writes (ADR-P5 decision 4,
+ * The settings files the app writes (ADR-P5 decision 4,
  * server-deployment-spec §4). The hand-edited `.ancestry-manager.toml` is
  * never written; the wizard and Settings → Server write only these two files
  * in the config folder, atomically and at mode 0600. Secrets live only in

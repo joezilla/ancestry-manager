@@ -1,5 +1,5 @@
 /**
- * Story 20.2 — one boundary validator for DateValue (date-value.schema.json).
+ * One boundary validator for DateValue (date-value.schema.json).
  *
  * The schema only checks the SHAPE of a date (`^\d{4}(-\d{2}(-\d{2})?)?$`), so
  * `1850-13-45` passed, and exact dates were only calendar-checked by Ajv at

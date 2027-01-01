@@ -69,9 +69,9 @@ export function search(idx: IndexDatabase, query: string, opts: SearchOptions = 
 }
 
 /**
- * Story 14.3 — full-text search over the `attachment_text` FTS5 virtual
+ * Full-text search over the `attachment_text` FTS5 virtual
  * table. Returns one hit per matching PAGE (not per attachment), enabling
- * page-deep-linked results in Story 14.6's search UI.
+ * page-deep-linked results in the search UI.
  *
  * `snippet()` arguments mirror entity_fts: column index 2 is `content` (the
  * only indexed column), 16-token context around the match, `<mark>` markers.
@@ -95,8 +95,8 @@ export interface SearchAttachmentsOptions {
 }
 
 /**
- * Full-text search across `attachment_text`. Story 14.6 wires this into the
- * `/api/search` route + UI; until then it's a library-only function.
+ * Full-text search across `attachment_text`, used by the
+ * `/api/search` route and UI.
  *
  * The query string is passed through to FTS5's query syntax — supports
  * phrase matching `"exact phrase"`, boolean operators (AND, OR, NOT), and
@@ -104,8 +104,8 @@ export interface SearchAttachmentsOptions {
  *
  * Caller is responsible for sanitizing user input. Unbalanced quotes, lone
  * `*`, dangling `OR` / `NEAR` throw SQLite syntax errors that surface to
- * the user as a 500. Story 14.6's route layer should re-use whatever
- * sanitization `/api/search` (Story 8.1) applies.
+ * the user as a 500. The route layer re-uses the sanitization
+ * `/api/search` applies.
  */
 export function searchAttachments(
   idx: IndexDatabase,

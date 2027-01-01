@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { AuthStore, sha256Hex, type Role, type Scope, type TokenRow } from './store.js';
 
 /**
- * Story 27.4 — personal tokens: format, scopes, expiry, issuing (ADR-P4
+ * Personal tokens: format, scopes, expiry, issuing (ADR-P4
  * decision 6, spec §6). In core so the server and the `auth:*` CLI share it.
  * A token is `amt_` + 43 base64url characters; only its SHA-256 is stored,
  * with the last 4 characters as a hint.

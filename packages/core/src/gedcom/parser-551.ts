@@ -52,7 +52,7 @@ export interface ParseResult {
   replayed?: boolean | undefined;
   /**
    * Full FidelityRecord set produced by this parse, surfaced so callers can
-   * compute aggregate metrics (e.g., Story 1.10's material-loss roundtrip
+   * compute aggregate metrics (e.g., the material-loss roundtrip
    * report). Identical to the records written into the import fidelity report.
    */
   fidelityRecords: FidelityRecord[];

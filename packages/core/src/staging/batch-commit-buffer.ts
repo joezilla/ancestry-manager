@@ -1,5 +1,5 @@
 /**
- * Story 7.2 — per-batch in-memory buffer of pending staging files awaiting
+ * Per-batch in-memory buffer of pending staging files awaiting
  * a chunked git commit.
  *
  * The buffer is owned by `ServerContext` (one instance per server process)
@@ -30,7 +30,7 @@ export interface PendingStagingEntry {
   requestId: string;
   operation: string;
   /**
-   * Story 27.3 — the git identity of whoever staged this write (auth mode).
+   * The git identity of whoever staged this write (auth mode).
    * A flush commits each run of entries with the same identity separately, so
    * every write is authored by the person (or agent's user) who made it.
    * Absent: the flush's own identity (the configured one).

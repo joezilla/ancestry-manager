@@ -7,7 +7,7 @@ import type { StagedWriteFrontmatter } from './types.js';
 import { USERNAME_RE } from '../auth/store.js';
 
 /**
- * Story 26.9 — decided proposals live in git history, not in `staging/`.
+ * Decided proposals live in git history, not in `staging/`.
  *
  * The commit that records a decision deletes the staging file and carries
  * machine-readable trailers (`staged_decision`, `staged_request_id` or
@@ -31,7 +31,7 @@ export interface DecisionTrailer {
   editedPayload?: unknown;
   /** When the decision was made (absent in older commits: use the author date). */
   decidedAt?: string;
-  /** Story 27.3 — who decided (auth mode only; absent in local mode and older commits). */
+  /** Who decided (auth mode only; absent in local mode and older commits). */
   decidedBy?: string;
 }
 
