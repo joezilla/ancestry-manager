@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import type { BranchList } from '../../api/branches';
@@ -256,6 +256,44 @@ describe('useCan on a snapshot (Story 29.2, AC22)', () => {
     }
     renderAt(<Probe />, '/people?branch=snap/vorher');
     expect(screen.getByTestId('can')).toHaveTextContent('false');
+  });
+});
+
+describe('useCan on someone else’s ai/ branch (review 35.3, mirrors the server)', () => {
+  it('only its opener, or someone who may approve without a workspace, is offered changes', () => {
+    const ai = 'ai/claude/census';
+    // a workspace user (approve is no override): only when the server said the branch is theirs
+    for (const cap of ['write', 'approve', 'export'] as const) {
+      expect(canOnBranch('editor', 'auth', cap, ai, { username: 'anna', workspace: 'work/anna/main' }), cap).toBe(false);
+      expect(canOnBranch('editor', 'auth', cap, ai, { username: 'anna', workspace: 'work/anna/main', yours: false }), cap).toBe(false);
+      expect(canOnBranch('editor', 'auth', cap, ai, { username: 'anna', workspace: 'work/anna/main', yours: true }), cap).toBe(true);
+    }
+    expect(canOnBranch('editor', 'auth', 'read', ai, { username: 'anna', workspace: 'work/anna/main', yours: false })).toBe(true);
+    // the override: approve and no workspace (an editor, the owner), and local mode
+    expect(canOnBranch('editor', 'auth', 'write', ai, { username: 'eddie', yours: false })).toBe(true);
+    expect(canOnBranch('owner', 'auth', 'write', ai, { username: 'olive', yours: false })).toBe(true);
+    expect(canOnBranch(undefined, 'local', 'write', ai)).toBe(true);
+    // other branches are not affected
+    expect(canOnBranch('editor', 'auth', 'write', 'hypo/born-in-bremen', { username: 'anna', workspace: 'work/anna/main', yours: false })).toBe(true);
+  });
+
+  it('the hook reads the branch list’s answer (yours)', () => {
+    const before = useSession.getState();
+    useSession.setState({ mode: 'auth', user: { username: 'anna', role: 'editor', default_branch: 'work/anna/main' } as never });
+    useBranchStore.getState().setYours([{ name: 'ai/claude/census', yours: false }, { name: 'ai/anna-helper/notes', yours: true }]);
+    function Probe() {
+      return <span data-testid="can">{String(useCan('write'))}</span>;
+    }
+    try {
+      renderAt(<Probe />, '/people?branch=ai/claude/census');
+      expect(screen.getByTestId('can')).toHaveTextContent('false');
+      cleanup();
+      renderAt(<Probe />, '/people?branch=ai/anna-helper/notes');
+      expect(screen.getByTestId('can')).toHaveTextContent('true');
+    } finally {
+      useSession.setState(before, true);
+      useBranchStore.setState({ yours: {} });
+    }
   });
 });
 

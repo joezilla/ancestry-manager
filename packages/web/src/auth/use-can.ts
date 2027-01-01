@@ -1,6 +1,6 @@
 import { useSession, type Mode } from './session-store';
 import type { Role } from '../api/auth';
-import { useViewedBranch } from '../branch/branch-store';
+import { useBranchIsYours, useViewedBranch } from '../branch/branch-store';
 
 /**
  * Story 27.7 — what the signed-in role may do, mirroring the server's
@@ -32,9 +32,26 @@ const READ_ONLY_REF_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve
 export interface Viewer {
   username?: string | null;
   workspace?: string | null;
+  /** Review 35.3 — the viewed branch is theirs (the server's `yours`); null or absent: not known. */
+  yours?: boolean | null;
 }
 
 const WORKSPACE_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve']);
+
+/** Review 35.3 — what someone else's `ai/` branch refuses (the server treats export as a write there). */
+const AGENT_BRANCH_BLOCKS: ReadonlySet<Capability> = new Set(['write', 'approve', 'export']);
+
+/**
+ * Review 35.3 (mirrors the server's branch-write policy, `ai/…`) — an agent's
+ * branch takes changes from its opener, or from someone who may approve and
+ * has no workspace of their own. Until the branch list says it is yours, a
+ * principal without that override is not offered changes there.
+ */
+export function mayChangeAgentBranch(role: Role | undefined, mode: Mode, viewer: Viewer): boolean {
+  if (mode !== 'auth') return true; // local mode: the owner
+  if (canRole(role, mode, 'approve') && !viewer.workspace) return true;
+  return viewer.yours === true;
+}
 
 /** Story 29.9 — the username a `work/<user>/…` branch belongs to, or null (review 29.9: any letter case, as the server). */
 export function workspaceUserOf(branch: string): string | null {
@@ -65,6 +82,7 @@ export function canOnBranch(role: Role | undefined, mode: Mode, cap: Capability,
     if (owner !== null && owner !== viewer.username) return false;
     if (branch === 'main' && viewer.workspace) return false;
   }
+  if (branch.startsWith('ai/') && AGENT_BRANCH_BLOCKS.has(cap) && !mayChangeAgentBranch(role, mode, viewer)) return false;
   return canRole(role, mode, cap);
 }
 
@@ -74,7 +92,8 @@ export function useCan(cap: Capability): boolean {
   const username = useSession((s) => s.user?.username ?? null);
   const workspace = useSession((s) => effectiveWorkspace(s.user));
   const branch = useViewedBranch();
-  return canOnBranch(role, mode, cap, branch, { username, workspace });
+  const yours = useBranchIsYours(branch);
+  return canOnBranch(role, mode, cap, branch, { username, workspace, yours });
 }
 
 /**

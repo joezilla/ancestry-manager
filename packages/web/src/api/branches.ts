@@ -1,4 +1,5 @@
 import { apiGet, apiPost, type ApiResult } from './client';
+import { useBranchStore } from '../branch/branch-store';
 
 /** Story 31.2, reworked by Story 29.4 — branches of the archive, viewed beside main. */
 export { MAIN_BRANCH } from '../branch/branch-store';
@@ -31,7 +32,12 @@ export interface BranchList {
 export const branchesKey = ['branches'] as const;
 
 type Opts = { signal?: AbortSignal };
-export const getBranches = (opts?: Opts): Promise<ApiResult<BranchList>> => apiGet('/api/branches', opts);
+/** Review 35.3 — every read of the list also tells the branch store which branches are yours (use-can). */
+export const getBranches = async (opts?: Opts): Promise<ApiResult<BranchList>> => {
+  const r = await apiGet<BranchList>('/api/branches', opts);
+  if (Array.isArray(r?.data?.branches)) useBranchStore.getState().setYours(r.data.branches);
+  return r;
+};
 export const createBranch = (name: string) => apiPost<{ name: string }, { name: string }>('/api/branches', { name });
 /** Story 29.8 — what opening a branch answers. */
 export interface OpenedBranch {

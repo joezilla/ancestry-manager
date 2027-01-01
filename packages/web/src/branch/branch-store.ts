@@ -35,6 +35,13 @@ interface BranchState {
   defaultBranch: string;
   setViewed: (branch: string) => void;
   setDefault: (branch: string | null) => void;
+  /**
+   * Review 35.3 — which branches are the signed-in principal's own, as the
+   * server answered in the branch list (`yours`, by the opener's id): the web
+   * hides writes on someone else's `ai/` branch, which the server refuses.
+   */
+  yours: Readonly<Record<string, boolean>>;
+  setYours: (branches: ReadonlyArray<{ name: string; yours?: boolean }>) => void;
 }
 
 export const useBranchStore = create<BranchState>((set) => ({
@@ -48,7 +55,12 @@ export const useBranchStore = create<BranchState>((set) => ({
       const viewed = typeof window === 'undefined' ? d : branchFromSearch(window.location.search, d);
       return { defaultBranch: d, viewed };
     }),
+  yours: {},
+  setYours: (branches) => set({ yours: Object.fromEntries(branches.filter((b) => typeof b.yours === 'boolean').map((b) => [b.name, b.yours === true])) }),
 }));
+
+/** Review 35.3 — is `branch` the signed-in principal's own (null: not known yet)? */
+export const useBranchIsYours = (branch: string): boolean | null => useBranchStore((s) => (Object.hasOwn(s.yours, branch) ? s.yours[branch]! : null));
 
 /** The viewed branch now (outside React). */
 export const viewedBranch = (): string => useBranchStore.getState().viewed;

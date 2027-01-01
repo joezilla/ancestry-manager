@@ -1,6 +1,6 @@
 # Story 35.3: One branch-write policy
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.3; architecture-review-2027-01-01.md Top 10 #3, I-3, I-17, C-1; deferred-work.md "Deferred from: code review of 35-2" (items 2, 3, 4). Surveyed on dev at de99308. -->
 
@@ -64,6 +64,29 @@ so that the HTTP wrapper, the branch routes and the MCP dispatcher can no longer
 - [x] T9 Docs + deferred-work (AC 9)
 - [x] T10 Full verification: build, typecheck (exit code), lint, vitest, Playwright on 3997
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 25 raw findings → 23 after dedup): 10 patch, 8 defer, 5 dismissed (pool contexts are never reused after a discard or merge, which refuses while leases are held; every `stageOperation` caller sits behind a `ref` entry, now enforced at startup, and a batch refuses another branch; `open_branch` and the workspace route keep their own opening rules; MCP writes never apply direct, so `allow` and `direct` are the same there; export on someone else's `ai/` branch was a recorded decision, export commits its file on the ref).
+
+- [x] [Review][Patch] A failed read of an `ai/` branch's open commit fell back to the `ai/<principal>/` name prefix (fail open) and the failure was cached for the context's life — now owns nothing (override still applies) and is not cached [packages/server/src/auth/branch-write-policy.ts `metaOf`, `ownsBranch`] (blind+edge+auditor)
+- [x] [Review][Patch] The route's capability replaced the action's own instead of adding to it (an `approve` entry on a `write` route would check `write` only) — non-write actions now need both [packages/server/src/auth/branch-write-policy.ts `decideBranchWrite`]
+- [x] [Review][Patch] Record-delete protection was no longer automatic for new `DELETE` routes (the old `tokenDeleteRefusal` caught every `DELETE` + `write` outside an allowlist) — startup now refuses a `DELETE` + `write` route not listed as `del` unless it is in `LIST_DELETE_ROUTES` [packages/server/src/auth/branch-write-policy.ts `checkWriteEntry`] (blind+edge)
+- [x] [Review][Patch] The wrapper read the capability and policy entry of the first method only — `routeWritePolicy` requires every method of a route to agree, else startup stops [packages/server/src/app.ts onRoute]
+- [x] [Review][Patch] A wrong scope in the table (`named`/`app` for a route on the request's ref) silently skipped every branch check; only a unit test compared scopes — startup now checks the scope against `isMainOnlyRoute` / `MAIN_ONLY_TOOLS` [packages/server/src/auth/branch-write-policy.ts `checkWriteEntry`; app.ts; mcp-tools/register.ts]
+- [x] [Review][Patch] Workspace users could now upload and start/end batches on main over HTTP (refused by 29.9's allowlist before; no spec allowed it) — HTTP entries are `direct` again (refused for them on main), MCP unchanged [packages/server/src/auth/branch-write-policy.ts HTTP_WRITE_POLICY]
+- [x] [Review][Patch] AC8 coverage: only four routes were shown to refuse someone else's `ai/` branch — a test now loops every HTTP `ref` route and every MCP `ref` tool (a workspace user's approve token, same token name) [packages/server/src/routes/workspaces.test.ts]
+- [x] [Review][Patch] The web still offered write controls on someone else's `ai/` branch that the server refuses — `canOnBranch` asks the same rule (`mayChangeAgentBranch`: opener by the server's `yours`, or approve without a workspace), fed by the branch list [packages/web/src/auth/use-can.ts; branch/branch-store.ts; api/branches.ts]
+- [x] [Review][Patch] Deferred 35.2 item #2 was marked resolved although its tokens-screen half was not done — split: server half resolved, web copy left open [_bmad-output/implementation-artifacts/deferred-work.md] (auditor)
+- [x] [Review][Patch] AC9: git-refs-spec §6 had no 35.3 as-built note — added (and the §4 note updated for this review's changes) [docs/design/git-refs-spec.md] (auditor)
+- [x] [Review][Defer] Ownership still falls back to `opened_by` / the name prefix for open commits without `opened_by_id` [packages/server/src/auth/branch-write-policy.ts `ownsBranch`] — deferred, pre-existing (29.5 rule kept by AC2)
+- [x] [Review][Defer] No principal in auth mode is decided as the local owner [packages/server/src/auth/branch-write-policy.ts; app.ts] — deferred, pre-existing mapping (the auth plugin refuses first today)
+- [x] [Review][Defer] A retry whose decision flips staged → direct answers `applied` with fresh ids [packages/server/src/routes/write-route-helper.ts] — deferred, pre-existing (35.2 deferral; Story 35.4)
+- [x] [Review][Defer] A person's session and their own token are different owners of a branch [packages/server/src/auth/branch-write-policy.ts `principalKey`] — deferred, by design of AC2; spec question
+- [x] [Review][Defer] Branch-kind checks are letter-case sensitive (`AI/…`) while `work/` is not [core `kindOfName`] — deferred, pre-existing
+- [x] [Review][Defer] An approver's batch on someone else's `ai/` branch can't be ended by them once their workspace is turned on [packages/server/src/auth/branch-write-policy.ts] — deferred, rare; the owner or opener ends it
+- [x] [Review][Defer] Discard of main answers 409 `branch_conflict`, update/review of main 400 `invalid_branch` [packages/server/src/routes/branches.ts] — deferred, pre-existing codes
+- [x] [Review][Defer] A token's ref changes record `personal-token` without `user` [packages/server/src/auth/direct-write-policy.ts `refProvenance`] — deferred, `SnapshotProvenance` has no `user` field (core change)
+
 ## Dev Notes
 
 ### Decisions (recorded, conservative)
@@ -119,12 +142,14 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, 2027-01-0
   - Unchanged: session direct writes, 35.2 token rules, MCP staging on main, branch writes applying, all refusal codes/statuses/titles, owner-only workspace merge, `branch_not_found` for an approver naming a missing branch.
 - **Decisions / deviations:** one new module beside `direct-write-policy.ts` (attribution stays there) rather than a merged file; export and the read-only maintenance tools are ref writes with main effect `support` (kept open for workspace users on main as 29.9's allowlist did; export now also needs ownership on someone else's `ai/` branch); uploads and batches `support` (HTTP now agrees with MCP for workspace users); a session workspace user's `direct_execute` stays 403 (the web re-reads the session on it) while their token's is staged; a read of an `ai/` branch's open commit that fails counts as not owned (override still applies). No web change: `useCanOnMain('approve')` already hides approve-overrides for workspace users; the web does not yet hide writes on someone else's `ai/` branch (server refuses).
 - **Verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); vitest 466 files passed / 2 skipped, 4356 tests passed / 34 skipped (the known blob-maintenance flake did not fail); Playwright (own server on 3997) 189 passed / 3 skipped.
+- **Code review (2027-01-01), deviations from the notes above:** a failed read of an `ai/` branch's open commit now really fails closed (it fell back to the name prefix and was cached; it is no longer cached); over HTTP a workspace user's `upload_attachment`, `start_batch` and `end_batch` on main stay `403 workspace_only` as 29.9's allowlist had them (the build had opened them as `support`; MCP keeps them open, as before), so "HTTP agrees with MCP" holds for calls with a staged form only; non-write actions need their own capability as well as the route's; startup also checks each entry's scope, that a `DELETE` + `write` route is a record delete unless listed in `LIST_DELETE_ROUTES`, and that a multi-method route has one entry; the web hides write, approve and export on someone else's `ai/` branch from the branch list's `yours` (`mayChangeAgentBranch`), so "No web change" no longer holds. Review verification: `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); vitest 468 files passed / 2 skipped, 4367 tests passed / 34 skipped; Playwright (own server on 3997) 189 passed / 3 skipped.
 - **Docs (T9):** git-refs-spec "As built (35.3)" after §4; IA §6.7 workspace tokens and ref metadata lines, delete rule pointer; architecture.md ADR-P4 pointer and ADR-P6 "One branch-write policy" bullet; CLAUDE.md routes bullet; deferred-work items marked resolved.
 
 ### File List
 
 - packages/server/src/auth/branch-write-policy.ts (new)
 - packages/server/src/auth/branch-write-policy.test.ts (new)
+- packages/server/src/auth/branch-write-policy.meta.test.ts (new, code review)
 - packages/server/src/app.ts
 - packages/server/src/auth/direct-write-policy.ts
 - packages/server/src/auth/direct-write-policy.test.ts
@@ -140,6 +165,11 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, 2027-01-0
 - packages/server/src/routes/snapshots.test.ts
 - packages/server/src/routes/workspaces.test.ts
 - packages/server/src/routes/write-route-helper.ts
+- packages/web/src/auth/use-can.ts (code review)
+- packages/web/src/branch/branch-store.ts (code review)
+- packages/web/src/api/branches.ts (code review)
+- packages/web/src/api/branches.test.ts (new, code review)
+- packages/web/src/features/settings/branches.test.tsx (code review)
 - docs/design/git-refs-spec.md
 - docs/design/identity-access-spec.md
 - _bmad-output/planning-artifacts/architecture.md
@@ -151,3 +181,4 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, 2027-01-0
 ### Change Log
 
 - 2027-01-01: Story 35.3 built: one branch-write policy module used by the HTTP wrapper, the write routes, the MCP dispatcher and the branch executors; write tables deny by default; `mcpToolGate` deny-by-default; the three deferred 35.2 items. Status → review.
+- 2027-01-01: Code review: 10 patches applied, 8 deferred, 5 dismissed. Status → done.

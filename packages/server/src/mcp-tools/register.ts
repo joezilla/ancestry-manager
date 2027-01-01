@@ -580,7 +580,7 @@ export function registerAllTools(
     tools[i] = { ...t, inputSchema: { ...schema, properties: { ...(schema.properties ?? {}), branch: BRANCH_ARG_SCHEMA } } as typeof t.inputSchema };
   }
   // Story 35.3 — every tool that isn't a read has an entry in the branch-write policy's table.
-  for (const t of tools) assertToolWritePolicyListed(t.name, capabilityForTool(t.name));
+  for (const t of tools) assertToolWritePolicyListed(t.name, capabilityForTool(t.name), !MAIN_ONLY_TOOLS.has(t.name));
   // Story 25.1 — per-tool spans use only published names, so a client can't
   // grow the stats with arbitrary tool names.
   const knownToolNames = new Set(tools.map((t) => t.name));

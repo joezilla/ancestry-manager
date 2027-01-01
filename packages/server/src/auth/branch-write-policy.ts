@@ -40,8 +40,9 @@ export type PolicyAction = 'write' | 'approve' | 'delete' | 'merge' | 'discard' 
  * How a ref write changes main when it lands there:
  *   - `stage`: it has a staged form (a proposal for review) — registry writes;
  *   - `direct`: it changes main at once (to-dos, saved views, smart groups, approvals);
- *   - `support`: it changes no record by itself, or only adds a file (uploads,
- *     batches, the GEDCOM export, read-only maintenance tools).
+ *   - `support`: it changes no record by itself, or only adds a file (the GEDCOM
+ *     export, read-only maintenance tools; uploads and batches over MCP — over
+ *     HTTP they are `direct`, as 29.9's allowlist had them, review 35.3).
  */
 export type MainEffect = 'stage' | 'direct' | 'support';
 
@@ -128,14 +129,17 @@ export function isOwnWorkspaceBranch(name: string, p: Principal | null | undefin
 /**
  * Is branch `name` the principal's own? A workspace belongs to the account its
  * name says; otherwise the open commit's `opened_by_id` decides (review 29.5);
- * an open commit without it compares `opened_by`; a branch with no open commit
- * (made before 29.5, or unread) is yours under your `ai/<principal>/`.
+ * an open commit without it compares `opened_by`; a branch read with no open
+ * commit (made before 29.5) is yours under your `ai/<principal>/`. Facts that
+ * were not read (`meta` null: the read failed) own nothing — fail closed
+ * (review 35.3), never the name-prefix rule.
  */
 export function ownsBranch(p: Principal | null | undefined, name: string, meta: PolicyTarget['meta']): boolean {
   if (workspaceUserOf(name) !== null) return isOwnWorkspaceBranch(name, p);
-  if (meta?.opened_by_id) return meta.opened_by_id === principalKey(p);
-  if (meta?.opened_by) return meta.opened_by === principalName(p);
-  return (meta?.open_commit ?? null) === null && name.startsWith(agentBranchPrefix(principalName(p)));
+  if (!meta) return false;
+  if (meta.opened_by_id) return meta.opened_by_id === principalKey(p);
+  if (meta.opened_by) return meta.opened_by === principalName(p);
+  return meta.open_commit === null && name.startsWith(agentBranchPrefix(principalName(p)));
 }
 
 /** May `p` act on anyone's branch (`approve`, and no workspace of their own: review I-3)? */
@@ -219,8 +223,12 @@ export function decideBranchWrite(input: PolicyInput): PolicyDecision {
   const refuse = (pd: ProblemDetails): PolicyDecision => ({ outcome: 'refuse', problem: pd });
   const name = target.name;
 
-  const cap = input.capability ?? BASE_CAPABILITY[action];
-  if (!allowed(p, cap)) return refuse(problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `not allowed: ${cap}`, requestId }));
+  // A write takes the route's or tool's capability (export, maintenance); every other action
+  // needs its own capability as well (review 35.3: an `approve` entry on a `write` route still needs approve).
+  const base = BASE_CAPABILITY[action];
+  const caps = action === 'write' ? [input.capability ?? base] : input.capability && input.capability !== base ? [base, input.capability] : [base];
+  const missing = caps.find((c) => !allowed(p, c));
+  if (missing) return refuse(problem({ type: ERROR_TYPES.forbidden, title: 'Forbidden', status: 403, detail: `not allowed: ${missing}`, requestId }));
   if (target.readOnly) return refuse(readOnlyRefProblem(name, requestId));
 
   const ws = workspaceOfPrincipal(p);
@@ -326,9 +334,12 @@ const STAGED_OPERATIONS = [
 
 export const HTTP_WRITE_POLICY: Readonly<Record<string, WriteEntry>> = {
   ...Object.fromEntries(STAGED_OPERATIONS.map((op) => [`POST /api/${op}`, stage])),
-  'POST /api/upload_attachment': support,
-  'POST /api/start_batch': support,
-  'POST /api/end_batch': support,
+  // Review 35.3 — over HTTP a workspace user's uploads and batches on main stay refused, as
+  // 29.9's allowlist had it (`direct`: refused for them on main, open to everyone else and on branches);
+  // over MCP they stay open (MCP_WRITE_POLICY), as before.
+  'POST /api/upload_attachment': direct,
+  'POST /api/start_batch': direct,
+  'POST /api/end_batch': direct,
   'POST /api/export_gedcom_7': support,
   'POST /api/todos': direct,
   'PATCH /api/todos/:id': direct,
@@ -432,20 +443,61 @@ export function writePolicyForTool(name: string): WriteEntry | undefined {
   return Object.hasOwn(MCP_WRITE_POLICY, name) ? MCP_WRITE_POLICY[name] : undefined;
 }
 
-/** Startup rule (app.ts onRoute): a route that isn't a read needs an entry. */
-export function assertWritePolicyListed(method: string, pattern: string, capability: string | undefined): void {
-  if (isReadCapability(capability)) return;
-  if (writePolicyForRoute(method, pattern) === undefined) {
-    throw new Error(`route ${method} ${pattern} has no entry in HTTP_WRITE_POLICY (server/src/auth/branch-write-policy.ts)`);
+/**
+ * Review 35.2 — `DELETE` routes with the `write` capability that delete a list
+ * (saved views, smart groups), not records: open to `write` like their create
+ * and update routes. Every other one is a record delete (`del`).
+ */
+export const LIST_DELETE_ROUTES: ReadonlySet<string> = new Set(['DELETE /api/saved_views/:id', 'DELETE /api/smart_groups/:id']);
+
+/**
+ * Review 35.3 — what an entry must be, checked at startup (not only by a test):
+ * `ref` exactly when the route or tool acts on the call's ref (`refScoped`), so
+ * a wrong scope can't skip the policy; a `DELETE` with `write` is a record
+ * delete (`del`) unless it is a list delete (`LIST_DELETE_ROUTES`).
+ */
+export function checkWriteEntry(key: string, entry: WriteEntry, opts: { capability: string | undefined; refScoped: boolean; method?: string }): void {
+  if (opts.refScoped !== (entry.scope === 'ref')) {
+    throw new Error(`${key} is listed as '${entry.scope}' but ${opts.refScoped ? 'acts on the call’s ref (needs a ref entry)' : 'does not act on the call’s ref (not a ref entry)'} (server/src/auth/branch-write-policy.ts)`);
+  }
+  if (opts.method === 'DELETE' && opts.capability === 'write' && !LIST_DELETE_ROUTES.has(key) && !(entry.scope === 'ref' && entry.action === 'delete')) {
+    throw new Error(`${key} deletes with the write capability: list it as a record delete (del), or add it to LIST_DELETE_ROUTES (server/src/auth/branch-write-policy.ts)`);
   }
 }
 
-/** Startup rule (MCP server): a tool that isn't a read needs an entry. */
-export function assertToolWritePolicyListed(name: string, capability: string | undefined): void {
+/** Startup rule (app.ts onRoute): a route that isn't a read needs an entry, of the right kind. */
+export function assertWritePolicyListed(method: string, pattern: string, capability: string | undefined, refScoped: boolean): void {
   if (isReadCapability(capability)) return;
-  if (writePolicyForTool(name) === undefined) {
+  const entry = writePolicyForRoute(method, pattern);
+  if (entry === undefined) {
+    throw new Error(`route ${method} ${pattern} has no entry in HTTP_WRITE_POLICY (server/src/auth/branch-write-policy.ts)`);
+  }
+  checkWriteEntry(`${method === 'HEAD' ? 'GET' : method} ${pattern}`, entry, { capability, refScoped, method });
+}
+
+/** Startup rule (MCP server): a tool that isn't a read needs an entry, of the right kind. */
+export function assertToolWritePolicyListed(name: string, capability: string | undefined, refScoped: boolean): void {
+  if (isReadCapability(capability)) return;
+  const entry = writePolicyForTool(name);
+  if (entry === undefined) {
     throw new Error(`MCP tool ${name} has no entry in MCP_WRITE_POLICY (server/src/auth/branch-write-policy.ts)`);
   }
+  checkWriteEntry(`MCP tool ${name}`, entry, { capability, refScoped });
+}
+
+/**
+ * Review 35.3 — the capability and entry of a route registered for several
+ * methods: the wrapper decides once per route, so every method must agree
+ * (else startup stops), never the first method's answer for all of them.
+ */
+export function routeWritePolicy(methods: readonly string[], pattern: string, capabilityOf: (method: string, pattern: string) => Capability | undefined): { capability: Capability | undefined; entry: WriteEntry | undefined } {
+  const answers = methods.map((m) => ({ capability: capabilityOf(m, pattern), entry: writePolicyForRoute(m, pattern) }));
+  const first = answers[0] ?? { capability: undefined, entry: undefined };
+  const same = (a: typeof first) => a.capability === first.capability && JSON.stringify(a.entry ?? null) === JSON.stringify(first.entry ?? null);
+  if (!answers.every(same)) {
+    throw new Error(`route ${methods.join('/')} ${pattern} has methods with different capabilities or write-policy entries; register them as separate routes (server/src/auth/branch-write-policy.ts)`);
+  }
+  return first;
 }
 
 /* ------------------------------------------------------- transport helpers */
@@ -459,17 +511,21 @@ export interface RefContext {
 
 // Review 29.5 ownership is read once per open branch context: the open commit never
 // changes, and a discard or merge closes the context (a new branch of that name gets a new one).
-const metaCache = new WeakMap<object, Promise<PolicyTarget['meta']>>();
+// Review 35.3 — a failed read is not kept (the next call reads again) and owns nothing (fail closed).
+const metaCache = new WeakMap<object, Promise<BranchMeta>>();
 
 async function metaOf(mainRoot: string, name: string, cacheKey?: object): Promise<PolicyTarget['meta']> {
-  const read = () => readBranchMeta(mainRoot, name).catch(() => null);
-  if (!cacheKey) return read();
+  if (!cacheKey) return readBranchMeta(mainRoot, name).catch(() => null);
   let m = metaCache.get(cacheKey);
   if (!m) {
-    m = read();
-    metaCache.set(cacheKey, m);
+    const read = readBranchMeta(mainRoot, name);
+    m = read;
+    metaCache.set(cacheKey, read);
+    read.catch(() => {
+      if (metaCache.get(cacheKey) === read) metaCache.delete(cacheKey);
+    });
   }
-  return m;
+  return m.catch(() => null);
 }
 
 /**

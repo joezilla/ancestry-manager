@@ -27,7 +27,8 @@ import { createAuthRuntime, SESSION_COOKIE } from '../auth/plugin.js';
 import { resolveAuthMode } from '../auth/mode.js';
 import { resolveHttpExposure } from '../transport/http-exposure.js';
 import { McpHttpSettings } from '../settings/mcp-http-settings.js';
-import { HTTP_PERMISSIONS } from '../auth/permissions.js';
+import { capabilityForTool, HTTP_PERMISSIONS } from '../auth/permissions.js';
+import { HTTP_WRITE_POLICY, MCP_WRITE_POLICY } from '../auth/branch-write-policy.js';
 
 /**
  * Story 29.9 — per-person workspaces (git-refs-spec §2, §6, §11): the owner
@@ -424,6 +425,51 @@ describe('workspaces (Story 29.9)', () => {
     const annas = await as('anna', 'POST', '/api/branches', { name: 'annas-notes' });
     expect(annas.status).toBe(201);
     expect((await as('eddie', 'POST', '/api/branches/discard', { name: 'annas-notes', reasoning: 'done' })).status).toBe(200);
+  });
+
+  it('review 35.3: every ref route and tool refuses someone else’s ai/ branch (a workspace user’s token, approve is no override)', async () => {
+    const eddieTok = tokenFor('eddie', 'Claude', ['read', 'write']);
+    const opened = await viaToken(eddieTok, 'POST', '/api/branches', { title: 'Census 1900' });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+    const ai = opened.body.name as string;
+    await enableWorkspace('anna');
+    const annaTok = tokenFor('anna', 'Claude', ['read', 'write', 'approve']);
+    const notRefused: string[] = [];
+    for (const [key, entry] of Object.entries(HTTP_WRITE_POLICY)) {
+      if (entry.scope !== 'ref' || HTTP_PERMISSIONS[key] === 'export') continue; // tokens don't export; her session below
+      const [method, pattern] = key.split(' ') as [string, string];
+      const r = await app.inject({
+        method: method as 'POST',
+        url: pattern.replace(/:[a-z_]+/g, 'X-1'),
+        headers: { authorization: `Bearer ${annaTok}`, 'x-request-id': newRequestId(), 'x-ai-model': PROV.model, 'x-ai-version': PROV.version, 'x-ai-prompt-template-id': PROV.prompt_template_id, 'x-rootline-branch': encodeURIComponent(ai) },
+        ...(method === 'DELETE' ? {} : { payload: {} }),
+      });
+      const body = (r.body ? r.json() : {}) as Body;
+      if (r.statusCode !== 403 || body.code !== 'not_your_branch') notRefused.push(`${key}: ${r.statusCode} ${String(body.code ?? body.detail)}`);
+    }
+    expect(notRefused).toEqual([]);
+    expect((await as('anna', 'POST', '/api/export_gedcom_7', {}, ai)).body).toMatchObject({ code: 'not_your_branch' });
+    // over MCP, the same for every ref tool the token's capabilities reach
+    const client = new Client({ name: 'ws-test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${annaTok}` } } }));
+    clients.push(client);
+    const mcpNotRefused: string[] = [];
+    for (const [tool, entry] of Object.entries(MCP_WRITE_POLICY)) {
+      if (entry.scope !== 'ref' || !['write', 'approve'].includes(capabilityForTool(tool) ?? '')) continue;
+      const res = (await client.callTool({ name: tool, arguments: { branch: ai, _provenance: PROV } })) as { content: Array<{ text: string }> };
+      const body = JSON.parse(res.content[0]!.text) as Body;
+      if (body.code !== 'not_your_branch') mcpNotRefused.push(`${tool}: ${String(body.code ?? body.detail)}`);
+    }
+    expect(mcpNotRefused).toEqual([]);
+  });
+
+  it('review 35.3: over HTTP a workspace user’s uploads and batches on main stay refused (29.9), as before', async () => {
+    await enableWorkspace('anna');
+    expect((await as('anna', 'POST', '/api/start_batch', { title: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+    expect((await as('anna', 'POST', '/api/end_batch', { batch_id: 'x' })).body).toMatchObject({ code: 'workspace_only' });
+    expect((await as('anna', 'POST', '/api/upload_attachment', { filename: 'a.txt', content_base64: 'eA==' })).body).toMatchObject({ code: 'workspace_only' });
+    // on her workspace they are hers
+    expect((await as('anna', 'POST', '/api/start_batch', { title: 'x' }, 'work/anna/main')).body).not.toMatchObject({ code: 'workspace_only' });
   });
 
   it('35.3: a token’s proposals, branch writes and ref changes are the token’s, also with the human-ui shim or no AI headers', async () => {

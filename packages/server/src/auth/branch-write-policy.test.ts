@@ -4,11 +4,13 @@ import type { Principal } from '@ancestry-manager/core';
 import {
   assertToolWritePolicyListed,
   assertWritePolicyListed,
+  checkWriteEntry,
   decideBranchWrite,
   HTTP_WRITE_POLICY,
   isReadCapability,
   MCP_WRITE_POLICY,
   principalKey,
+  routeWritePolicy,
   WORKSPACE_DIRECT_STAGED_DETAIL,
   type PolicyAction,
   type PolicyDecision,
@@ -140,6 +142,23 @@ describe('branch-write policy (Story 35.3): principals × refs × actions', () =
     expect(w({ opened_by_id: null, opened_by: null, open_commit: null })).toBe('A');
     expect(w({ opened_by_id: null, opened_by: null, open_commit: null }, 'ai/someone-else/x')).toBe('N');
     expect(w(null, 'ai/someone-else/x')).toBe('N');
+    // review 35.3: facts that could not be read own nothing, even under your own ai/<principal>/ (fail closed)
+    expect(w(null)).toBe('N');
+    expect(w(undefined)).toBe('N');
+    expect(code(decideBranchWrite({ principal: PRINCIPALS['token with approve'], target: { name: 'ai/claude/letters', meta: null }, action: 'write', requestId: 'r' }))).toBe('A'); // the override still holds
+  });
+
+  it('review 35.3: an action needs its own capability as well as the route’s', () => {
+    const t = PRINCIPALS['token write-only'];
+    const d = (action: PolicyAction, capability: 'write' | 'approve' | 'export', target: PolicyTarget = { name: 'main' }) => code(decideBranchWrite({ principal: t, target, action, capability, requestId: 'r' }));
+    expect(d('approve', 'write')).toBe('F'); // an approve entry on a route whose table capability is write
+    expect(d('approve', 'write', TARGETS['own ai/']!(t))).toBe('F');
+    expect(d('delete', 'write')).toBe('T');
+    expect(d('write', 'write')).toBe('A');
+    // a write takes the route's capability alone (export needs export, not write)
+    const viewer = PRINCIPALS['session viewer'];
+    expect(code(decideBranchWrite({ principal: viewer, target: { name: 'main' }, action: 'write', main: 'support', capability: 'export', requestId: 'r' }))).toBe('F');
+    expect(code(decideBranchWrite({ principal: PRINCIPALS['session editor'], target: { name: 'main' }, action: 'write', main: 'support', capability: 'export', requestId: 'r' }))).toBe('A');
   });
 
   it('refusal titles and shapes match the earlier checks', () => {
@@ -191,12 +210,53 @@ describe('branch-write policy tables (Story 35.3): every write goes through it',
 
   it('a write route or tool with no entry stops the server at startup (deny by default)', async () => {
     const bare = Fastify();
-    bare.addHook('onRoute', (r) => assertWritePolicyListed(String(r.method), r.url, 'write'));
+    bare.addHook('onRoute', (r) => assertWritePolicyListed(String(r.method), r.url, 'write', true));
     expect(() => bare.post('/api/not_in_the_table', async () => ({}))).toThrow(/has no entry in HTTP_WRITE_POLICY/);
     await bare.close();
-    expect(() => assertWritePolicyListed('GET', '/api/anything', 'read')).not.toThrow();
-    expect(() => assertToolWritePolicyListed('not_a_tool', 'write')).toThrow(/has no entry in MCP_WRITE_POLICY/);
-    expect(() => assertToolWritePolicyListed('search', capabilityForTool('search'))).not.toThrow();
+    expect(() => assertWritePolicyListed('GET', '/api/anything', 'read', true)).not.toThrow();
+    expect(() => assertToolWritePolicyListed('not_a_tool', 'write', true)).toThrow(/has no entry in MCP_WRITE_POLICY/);
+    expect(() => assertToolWritePolicyListed('search', capabilityForTool('search'), true)).not.toThrow();
     expect(capabilityFor('POST', '/api/todos')).toBe('write');
+  });
+
+  it('review 35.3: startup also checks the kind of entry — scope, and record deletes', () => {
+    // a wrong scope would skip the policy: refused at startup, not only by the completeness test
+    expect(() => assertWritePolicyListed('POST', '/api/todos', 'write', false)).toThrow(/listed as 'ref' but does not act/);
+    expect(() => assertWritePolicyListed('POST', '/api/branches', 'write', true)).toThrow(/listed as 'named' but acts on the call’s ref/);
+    expect(() => assertToolWritePolicyListed('add_todo', 'write', false)).toThrow(/listed as 'ref'/);
+    expect(() => assertToolWritePolicyListed('open_branch', 'write', true)).toThrow(/listed as 'named'/);
+    // a DELETE with write is a record delete unless it deletes a list
+    const direct = { scope: 'ref', action: 'write', main: 'direct' } as const;
+    const del = { scope: 'ref', action: 'delete', main: 'direct' } as const;
+    expect(() => checkWriteEntry('DELETE /api/sources/:id', direct, { capability: 'write', refScoped: true, method: 'DELETE' })).toThrow(/record delete \(del\)/);
+    expect(() => checkWriteEntry('DELETE /api/sources/:id', del, { capability: 'write', refScoped: true, method: 'DELETE' })).not.toThrow();
+    expect(() => checkWriteEntry('DELETE /api/saved_views/:id', direct, { capability: 'write', refScoped: true, method: 'DELETE' })).not.toThrow();
+    expect(() => checkWriteEntry('DELETE /api/snapshots/:slug', { scope: 'app' }, { capability: 'settings', refScoped: false, method: 'DELETE' })).not.toThrow();
+    // every entry in the tables passes its own startup check
+    for (const [key, cap] of Object.entries(HTTP_PERMISSIONS)) {
+      const [method, pattern] = key.split(' ') as [string, string];
+      expect(() => assertWritePolicyListed(method, pattern, cap, pattern.startsWith('/api/') && !isMainOnlyRoute(pattern))).not.toThrow();
+    }
+    for (const [tool, cap] of Object.entries(MCP_PERMISSIONS)) expect(() => assertToolWritePolicyListed(tool, cap, !MAIN_ONLY_TOOLS.has(tool))).not.toThrow();
+  });
+
+  it('review 35.3: a route with several methods gets one answer for all of them, or startup stops', () => {
+    expect(routeWritePolicy(['POST', 'GET', 'DELETE'], '/mcp', capabilityFor)).toEqual({ capability: 'token', entry: { scope: 'app' } });
+    expect(() => routeWritePolicy(['GET', 'DELETE'], '/api/albums/:id', capabilityFor)).toThrow(/different capabilities or write-policy entries/);
+    expect(routeWritePolicy(['DELETE'], '/api/albums/:id', capabilityFor)).toMatchObject({ capability: 'write', entry: { scope: 'ref', action: 'delete' } });
+  });
+
+  it('review 35.3: over HTTP a workspace user’s uploads and batches on main stay refused (29.9); over MCP open, as before', () => {
+    const ws = PRINCIPALS['workspace user'];
+    const onMain = (entry: (typeof HTTP_WRITE_POLICY)[string] | undefined, principal = ws) => {
+      if (entry?.scope !== 'ref') throw new Error('not a ref entry');
+      return code(decideBranchWrite({ principal, target: { name: 'main' }, action: entry.action, main: entry.main, requestId: 'r' }));
+    };
+    for (const r of ['upload_attachment', 'start_batch', 'end_batch']) {
+      expect(onMain(HTTP_WRITE_POLICY[`POST /api/${r}`]), r).toBe('W');
+      expect(onMain(HTTP_WRITE_POLICY[`POST /api/${r}`], PRINCIPALS['token write-only']), r).toBe('A');
+      expect(onMain(MCP_WRITE_POLICY[r]), r).toBe('A');
+    }
+    expect(onMain(HTTP_WRITE_POLICY['POST /api/export_gedcom_7'])).toBe('A');
   });
 });

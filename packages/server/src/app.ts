@@ -22,7 +22,7 @@ import { BranchError } from '@ancestry-manager/core';
 import { acquireBranch, requestedBranch, runInBranch, runInMain } from './branch/acting-branch.js';
 import { branchProblem } from './routes/branches.js';
 import { countWorkspaceBranches } from './branch/workspace.js';
-import { assertWritePolicyListed, decideRefWrite, isReadCapability, writePolicyForRoute } from './auth/branch-write-policy.js';
+import { assertWritePolicyListed, decideRefWrite, isReadCapability, routeWritePolicy } from './auth/branch-write-policy.js';
 
 /**
  * Story 29.4 — routes about the app or the repo as a whole, not one branch's
@@ -134,14 +134,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.decorateRequest('writeDecision', null);
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
+    // Story 35.3 — a route acts on the request's ref unless it is about the app or main's refs.
+    const refScoped = route.url.startsWith('/api/') && !isMainOnlyRoute(route.url);
     for (const m of methods) {
       assertRouteListed(m, route.url);
-      // Story 35.3 — every route that isn't a read has an entry in the branch-write policy's table.
-      assertWritePolicyListed(m, route.url, capabilityFor(m, route.url));
+      // Story 35.3 — every route that isn't a read has an entry of the right kind in the branch-write policy's table.
+      assertWritePolicyListed(m, route.url, capabilityFor(m, route.url), refScoped);
     }
     const handler = route.handler;
-    const cap = capabilityFor(methods[0]!, route.url);
-    const policy = writePolicyForRoute(methods[0]!, route.url);
+    // Review 35.3 — one capability and entry for every method of the route (startup stops otherwise).
+    const { capability: cap, entry: policy } = routeWritePolicy(methods, route.url, capabilityFor);
     const allowDirect = route.config?.allowDirect === true;
     if (allowDirect && !(policy?.scope === 'ref' && policy.main === 'stage')) {
       throw new Error(`route ${methods[0]} ${route.url} allows direct_execute but has no staged form in HTTP_WRITE_POLICY`);
