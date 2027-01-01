@@ -165,6 +165,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/branches': 'read',
   'POST /api/branches': 'write',
   'POST /api/branches/discard': 'approve',
+  // Story 29.3 — per-record diff (main-only: refs are explicit).
+  'GET /api/branches/changes': 'read',
+  'GET /api/diff': 'read',
   'GET /api/server/setup': 'settings',
   'POST /api/server/deploy-key': 'settings',
   'POST /api/server/test/git': 'settings',
@@ -207,6 +210,8 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'get_photo': 'read',
   'list_albums': 'read',
   'list_branches': 'read',
+  'diff_entity': 'read',
+  'get_branch_changes': 'read',
   'query': 'read',
   'search': 'read',
   // review

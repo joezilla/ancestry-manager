@@ -658,3 +658,9 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 
 - `-c core.sshCommand` loses to `GIT_SSH_COMMAND` / `GIT_SSH` in the server's environment (not set in the image). Strip them for sync commands if needed.
 - The setup API lets the owner probe or clone local paths (`file://`, absolute). Owner-only; revisit with remote access (Epic 30).
+
+## Deferred from: code review of 29-3-entity-level-diff (2026-12-31)
+
+- One record held both flat and bucketed (a half-done layout migration): `diffRefs` picks whichever path git lists first, and `diffEntity` prefers flat. It is rare half-migrated data and not caused by this change.
+- An ambiguous short SHA answers 404 `unknown_ref` instead of saying it is ambiguous. It is rare, and a longer SHA works.
+- A diff page whose blobs total over 100 MB hits `gitBytes`' output buffer (500). It is the same limit as every other git call.

@@ -20,3 +20,5 @@ export { syncWithRemote, SYNC_OPERATION, type IndexRefreshResult, refreshIndexFo
 export { prepareDataRepo, testRemoteAccess, validateRemoteUrl, isEmptyFolder, PrepareRepoError, type PrepareRepoOptions, type PrepareProgress, type RemoteAccess } from './prepare.js';
 export { MAIN_BRANCH, BRANCH_OPERATION, BranchError, branchStatus, currentBranch, validBranchName, createBranch, discardBranch, ensureMainCheckout, migrateDiscardedRefs, workingTreeProblem, catchUpLocalIndex, notOnMainReason, type BranchInfo, type BranchStatus, type DiscardOptions } from './branches.js';
 export { BranchPool, branchKey, DEFAULT_MAX_OPEN_BRANCHES, DEFAULT_BRANCH_IDLE_MS, type BranchContext, type BranchLease, type BranchPoolOptions } from './branch-context.js';
+export { diffRefs, diffBranch, diffEntity, diffFrontmatter, resolveDiffRef, resolveBranchTip, mergeBase, entityTypeOfId, DIFF_PAGE_DEFAULT, DIFF_PAGE_MAX, DIFF_ENTITY_TYPES, type ChangeKind, type FieldChange, type EntityChange, type UnchangedEntity, type DiffCounts, type DiffSummary, type DiffPage, type DiffRefsOptions } from './diff.js';
+export { unifiedLineDiff, LINE_DIFF_MAX_LINES, type LineDiff } from './line-diff.js';

@@ -305,7 +305,8 @@ export function deleteEntity(idx: IndexDatabase, entityId: string): void {
   });
 }
 
-function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
+/** The display name the index records for a file (Story 29.3: exported so a diff names records the same way). */
+export function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
   if (typeof fm.display_name === 'string') return fm.display_name;
   if (typeof fm.title === 'string' && fm.title.trim()) return fm.title;
   // Story 24.1 — an untitled photo is named by its date.

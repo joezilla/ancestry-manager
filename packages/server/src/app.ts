@@ -30,7 +30,7 @@ const READ_ONLY_CAPS = new Set<string>(['read', 'public', 'share_read', 'review'
  * (accounts, settings, sync with GitHub, blob maintenance, the live stream,
  * the branch list itself).
  */
-const MAIN_ONLY = /^\/api\/(auth|users|tokens|settings|server|sync|blobs|blob_queue|branches|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
+const MAIN_ONLY = /^\/api\/(auth|users|tokens|settings|server|sync|blobs|blob_queue|branches|diff|health|events|audit|perf_stats|perf_reset|staged-writes\/stream)(\/|$)/;
 export function isMainOnlyRoute(url: string): boolean {
   return MAIN_ONLY.test(url);
 }

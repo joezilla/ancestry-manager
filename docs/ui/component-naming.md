@@ -45,6 +45,7 @@ These appear in the UX spec but do not yet exist as shipped components. They wil
 | `<DisambiguationList>` | Story 5.3 |
 | `<CustodyChainTimeline>`, `<AcquisitionRecordCard>` | Stories 4.1–4.3 |
 | `<InboxDropZone>`, `<InboxGrid>`, `<BulkTagDialog>` | Stories 6.1–6.4 |
+| `<EntityDiff>` (one record's changes, field by field; `ProposedDiff` renders through it) | Story 29.3 |
 | `<ReviewQueueList>`, `<ReviewQueueFilters>`, `<BatchHeader>`, `<ProposedDiff>`, `<ApproveDialog>`, `<EditApproveDialog>`, `<RejectDialog>`, `<BulkActionBar>`, `<SpotCheckModal>` | Epic 7 (Stories 7.1–7.6) |
 | `<TranscriptionEditor>`, `<RegionList>` | Stories 3.3, 3.4 |
 | `<CommandPalette>`, `<GlobalSearchBar>`, `<SmartGroupSidebarItem>`, `<SmartGroupResultsView>`, `<EmbeddedQuery>` | Epic 8 (v1.0) |

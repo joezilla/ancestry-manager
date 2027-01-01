@@ -53,7 +53,7 @@ export interface ValidationResult<T = unknown> {
 }
 
 /** Names of every per-entity-type schema we expect to register. */
-const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
+export const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   person: 'person.schema.json',
   source: 'source.schema.json',
   artifact: 'artifact.schema.json',
@@ -77,7 +77,7 @@ const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
  * root and then to packages/schema/spec/json-schema. Caller may override via
  * the constructor arg.
  */
-function defaultSchemaDir(): string {
+export function defaultSchemaDir(): string {
   // import.meta.url is .../packages/core/dist/schema-validation/validator.js
   // or .../packages/core/src/schema-validation/validator.ts during tsx/vitest.
   // Either way, ../../../schema/spec/json-schema is the right relative path

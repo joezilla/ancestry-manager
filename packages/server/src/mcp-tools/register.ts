@@ -65,9 +65,10 @@ import {
   executeExportGedcom7,
   parseExportGedcom7Args,
 } from '../operations/export-gedcom-7.js';
-import { BranchError } from '@ancestry-manager/core';
+import { BranchError, DIFF_ENTITY_TYPES } from '@ancestry-manager/core';
 import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-branch.js';
 import { branchErrorType } from '../routes/branches.js';
+import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
 import { listBranches } from '../routes/branches.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
@@ -374,6 +375,38 @@ export function registerAllTools(
           'List the branches of the archive: main (the research) first, then the others, each with how many commits it is ahead of and behind main and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       },
+      // Story 29.3 — per-record diff.
+      {
+        name: 'diff_entity',
+        description:
+          'Compare one record (person, source, place…) between two points of the archive, field by field, with the notes as line changes. `from` and `to` each take main, a branch name, a snapshot tag (snap/…) or a commit SHA. The answer is added, deleted, modified, moved (same content, new folder) or unchanged, with `names` for the records it mentions. The branch argument is not used here; pass refs.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', maxLength: 40, description: 'Record id, e.g. P-…' },
+            from: { type: 'string', maxLength: 250, description: 'main, a branch, snap/<slug>, or a commit SHA.' },
+            to: { type: 'string', maxLength: 250, description: 'main, a branch, snap/<slug>, or a commit SHA.' },
+          },
+          required: ['id', 'from', 'to'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'get_branch_changes',
+        description:
+          'What a branch changed, compared with where it left main: counts per record type and all changed ids (first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. The branch argument is not used here; pass the branch as `name`.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', maxLength: 200, description: 'The branch (not main).' },
+            types: { type: 'array', items: { type: 'string', enum: [...DIFF_ENTITY_TYPES] }, maxItems: DIFF_ENTITY_TYPES.length, description: 'Only these record types (person, source, place…).' },
+            cursor: { type: 'string', maxLength: 1000, description: 'next_cursor from the previous page.' },
+            limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Changes per page (default 50).' },
+          },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
   ];
   // Story 29.4 — every tool takes an optional `branch` (default main).
   // Copies: the schema objects may be shared with other callers.
@@ -428,7 +461,8 @@ export function registerAllTools(
     let lease;
     try {
       const header = extra?.requestInfo?.headers?.['x-rootline-branch'];
-      const wanted = parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
+      // Story 29.3 — main-only tools take refs explicitly; a branch never opens for them.
+      const wanted = MAIN_ONLY_TOOLS.has(name) ? null : parseBranchName(branchArg) ?? parseBranchName(header, { encoded: true });
       lease = await acquireBranch(ctx.branches, wanted);
     } catch (err) {
       if (err instanceof BranchError) {
@@ -528,6 +562,9 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
   };
 }
 
+/** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
+const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes']);
+
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 const READ_CAPS = new Set<string>(['read', 'public', 'share_read', 'review']);
 
@@ -556,6 +593,10 @@ async function dispatchTool(
       return executeListStagedWrites(ctx, requestId, args);
     case 'list_branches':
       return listBranches(ctx);
+    case 'diff_entity':
+      return executeDiffEntity(ctx, requestId, args);
+    case 'get_branch_changes':
+      return executeGetBranchChanges(ctx, requestId, args);
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.
       const parsed = parseListBatchesArgs(args, requestId);

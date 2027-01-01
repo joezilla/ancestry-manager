@@ -1,5 +1,5 @@
 export { IndexDatabase, STATE_DIR_GITIGNORE, indexDatabasePath } from './database.js';
-export { upsertEntity, deleteEntity, type UpsertArgs } from './upsert.js';
+export { upsertEntity, deleteEntity, pickDisplayName, type UpsertArgs } from './upsert.js';
 export {
   countByType,
   countEntities,

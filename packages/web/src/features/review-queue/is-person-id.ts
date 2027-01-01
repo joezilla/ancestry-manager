@@ -15,12 +15,26 @@
 
 const ULID_BODY = '[0-9A-HJKMNP-TV-Z]{26}';
 
-export const ENTITY_ID_PATTERN = new RegExp(
-  `^(P|S|A|E|PL|EV|CO|N|REG|REL|ACQ)-${ULID_BODY}$`,
-);
+/** Records with files of their own (core `ID_PREFIXES`, plus `AR` for artifacts). */
+const RECORD_PREFIXES = 'P|S|A|AR|E|PL|SG|AT|TV|TD|AL|PH|CL';
+/** Items inside a record (core `ID_PREFIXES`, plus a photo's `FACE`). */
+const ITEM_PREFIXES = 'EV|CO|N|REG|REL|ACQ|FACE';
+
+export const RECORD_ID_PATTERN = new RegExp(`^(${RECORD_PREFIXES})-${ULID_BODY}$`);
+export const ITEM_ID_PATTERN = new RegExp(`^(${ITEM_PREFIXES})-${ULID_BODY}$`);
+/** Any record or item id. */
+export const ENTITY_ID_PATTERN = new RegExp(`^(${RECORD_PREFIXES}|${ITEM_PREFIXES})-${ULID_BODY}$`);
 
 export function isEntityId(value: unknown): value is string {
   return typeof value === 'string' && ENTITY_ID_PATTERN.test(value);
+}
+
+export function isRecordId(value: unknown): value is string {
+  return typeof value === 'string' && RECORD_ID_PATTERN.test(value);
+}
+
+export function isItemId(value: unknown): value is string {
+  return typeof value === 'string' && ITEM_ID_PATTERN.test(value);
 }
 
 export function isPersonId(id: string | null): id is string {

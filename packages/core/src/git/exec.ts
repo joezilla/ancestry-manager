@@ -111,6 +111,30 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
 }
 
 /**
+ * Story 29.3 — like {@link git}, but stdout as bytes, untrimmed: for
+ * `cat-file --batch`, whose framing counts bytes (UTF-8 names are multibyte).
+ */
+export async function gitBytes(cwd: string, args: string[], opts: { input?: string } = {}): Promise<Buffer> {
+  if (perfConfigArgs.length > 0) args = [...perfConfigArgs, ...args];
+  const perfOn = perfEnabled();
+  const start = perfOn ? performance.now() : 0;
+  try {
+    const pending = execFileAsync('git', args, { cwd, maxBuffer: 1024 * 1024 * 100, env: gitEnv(), encoding: 'buffer' });
+    pending.child.stdin?.on('error', () => undefined);
+    if (opts.input !== undefined) pending.child.stdin?.end(opts.input);
+    else pending.child.stdin?.end();
+    const { stdout } = await pending;
+    if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start);
+    return stdout;
+  } catch (err) {
+    const e = err as { stderr?: Buffer | string; message?: string; code?: number };
+    if (perfOn) recordSpan(`git.${gitSubcommand(args)}`, performance.now() - start, { outcome: 'error' });
+    const stderr = e.stderr ? `\n${e.stderr.toString()}` : '';
+    throw new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`);
+  }
+}
+
+/**
  * The git subcommand for timing labels: the first argument after any leading
  * global options (`-c key=value` and `-C dir` take a value; `--no-pager`,
  * `--git-dir=…` and the like don't).

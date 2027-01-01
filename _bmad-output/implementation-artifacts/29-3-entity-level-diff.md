@@ -1,6 +1,6 @@
 # Story 29.3: Diff per entity — `diffRefs`, `diff_entity`, `get_branch_changes`, `EntityDiff`
 
-Status: ready-for-dev
+Status: done
 
 <!-- Created 2026-12-31 by bmad-create-story. Epic 29, second build story (after 29.4, merged into dev at 80c1def). Contract: docs/design/git-refs-spec.md §6 (rows get_branch_changes, diff_entity), §8, §13 (29.3 row). Surveyed on dev at 80c1def. Next in the build order after this: 29.2 snapshots (uses diff_entity to compare with a snapshot), then 29.5. -->
 
@@ -193,28 +193,83 @@ This story ships the engine, the API and the component. No new screen is require
 
 ## Tasks / Subtasks
 
-- [ ] **Task 1: core diff engine** (AC1–5, 8)
-  - [ ] `core/src/git/line-diff.ts` (Myers/LCS, unified hunks, cap) + tests
-  - [ ] Export `pickDisplayName` from `index-db/upsert.ts` (and through `core/src/index.ts`)
-  - [ ] Set/ordered-array paths derived from the schemas (helper in `diff.ts`, built once); override table for album `items`
-  - [ ] `core/src/git/diff.ts`: `resolveDiffRef`, `mergeBase`, `diffRefs` (raw -z parse, move collapse, counts, cursor), page reader over one `cat-file --batch`, `diffFrontmatter`, `diffEntity`
-  - [ ] Export from `core/src/git/index.ts` (and types `EntityChange`, `DiffSummary`)
-  - [ ] `core/src/git/diff.test.ts` incl. budget test; rebuild core (`npx tsc -b`)
-- [ ] **Task 2: HTTP routes** (AC6)
-  - [ ] `server/src/routes/diff.ts` (`GET /api/diff`, `GET /api/branches/changes`), registered in `routes/register.ts`
-  - [ ] `MAIN_ONLY` gains `diff`; names map per AC4 (files → main index → open branch index)
-  - [ ] `permissions.ts`, `local-mode-routes.txt`
-- [ ] **Task 3: MCP tools** (AC7)
-  - [ ] `diff_entity`, `get_branch_changes` defs + dispatch; main-only (no lease, no worktree)
-  - [ ] `permissions.ts`, pinned tool list, `mcp-text-format.ts` sentence
-  - [ ] `server/src/routes/diff.test.ts` (HTTP + MCP)
-- [ ] **Task 4: web** (AC9)
-  - [ ] API client functions + mirrored types
-  - [ ] `EntityDiff.tsx` (+ test); `ProposedDiff` update branch renders through it; existing tests green
-  - [ ] `component-naming.md`
-- [ ] **Task 5: docs** (AC11)
-- [ ] **Task 6: verification** (AC10): build, typecheck (exit code), lint, full Vitest, Playwright
+- [x] **Task 1: core diff engine** (AC1–5, 8)
+  - [x] `core/src/git/line-diff.ts` (Myers/LCS, unified hunks, cap) + tests
+  - [x] Export `pickDisplayName` from `index-db/upsert.ts` (and through `core/src/index.ts`)
+  - [x] Set/ordered-array paths derived from the schemas (helper in `diff.ts`, built once); override table for album `items`
+  - [x] `core/src/git/diff.ts`: `resolveDiffRef`, `mergeBase`, `diffRefs` (raw -z parse, move collapse, counts, cursor), page reader over one `cat-file --batch`, `diffFrontmatter`, `diffEntity`
+  - [x] Export from `core/src/git/index.ts` (and types `EntityChange`, `DiffSummary`)
+  - [x] `core/src/git/diff.test.ts` incl. budget test; rebuild core (`npx tsc -b`)
+- [x] **Task 2: HTTP routes** (AC6)
+  - [x] `server/src/routes/diff.ts` (`GET /api/diff`, `GET /api/branches/changes`), registered in `routes/register.ts`
+  - [x] `MAIN_ONLY` gains `diff`; names map per AC4 (files → main index → open branch index)
+  - [x] `permissions.ts`, `local-mode-routes.txt`
+- [x] **Task 3: MCP tools** (AC7)
+  - [x] `diff_entity`, `get_branch_changes` defs + dispatch; main-only (no lease, no worktree)
+  - [x] `permissions.ts`, pinned tool list, `mcp-text-format.ts` sentence
+  - [x] `server/src/routes/diff.test.ts` (HTTP + MCP)
+- [x] **Task 4: web** (AC9)
+  - [x] API client functions + mirrored types
+  - [x] `EntityDiff.tsx` (+ test); `ProposedDiff` update branch renders through it; existing tests green
+  - [x] `component-naming.md`
+- [x] **Task 5: docs** (AC11)
+- [x] **Task 6: verification** (AC10): build, typecheck (exit code), lint, full Vitest, Playwright
   - Don't add a branch-changes screen or menu entry: 29.7 owns it (mockup first, ui-rules §1).
+
+### Review Findings
+
+Code review 2026-12-31 (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 0 decision-needed, 30 patch, 3 defer, 5 dismissed.
+
+**Core engine**
+- [x] [Review][Patch] Line diff memory: the Myers trace grows with D·(N+M) (≈800 MB for two unrelated 5,000-line bodies, up to 200× a page); cap the work and answer `too_large` past it [packages/core/src/git/line-diff.ts:27]
+- [x] [Review][Patch] A change between YAML dates (gray-matter Date objects) is dropped: `isPlainObject` accepts Date, so the walk finds no keys; `deepEqual(Date, {})` is true [packages/core/src/git/diff.ts:235,284]
+- [x] [Review][Patch] `null` ↔ missing field reports a no-op row (`before: null, after: null`, shown as "added") [packages/core/src/git/diff.ts:282,325]
+- [x] [Review][Patch] Set arrays: `scalarKey(1) === scalarKey('1')` and duplicates collapse, so real differences report nothing [packages/core/src/git/diff.ts:293]
+- [x] [Review][Patch] Parse error on both sides is reported as `from` only; add `both` [packages/core/src/git/diff.ts:392]
+- [x] [Review][Patch] Mode-only change (same blob, same path) counts as an empty `modified`; skip it [packages/core/src/git/diff.ts:441]
+- [x] [Review][Patch] Misplaced bucket files and ID-shaped files in the wrong type folder are listed, but `diffEntity` can't open them; skip them as every other reader does [packages/core/src/git/diff.ts:425]
+- [x] [Review][Patch] `diffEntity`'s strict id shape refuses ids the summary lists (`people/P-test.md`); use the store's ID-shape rule [packages/core/src/git/diff.ts:587]
+- [x] [Review][Patch] `loadRules` recursion guard doesn't stop `$ref`/`allOf` cycles (depth never grows); fragment and local `$ref`s and `items.$ref` aren't resolved [packages/core/src/git/diff.ts:loadRules]
+- [x] [Review][Patch] Ref validation lets `~ ^ * ? [ \` through for tag names (`snap/x~3` resolves to an ancestor) [packages/core/src/git/diff.ts:resolveDiffRef]
+- [x] [Review][Patch] `diffRefs` treats any 40-hex string as a SHA without resolving it (a 40-hex branch name, or a nonexistent SHA → 500) [packages/core/src/git/diff.ts:diffRefs]
+- [x] [Review][Patch] A forged or stale cursor (SHAs not in the repo, e.g. after gc) gives a 500 with git's stderr; answer 400 `invalid_cursor` [packages/core/src/git/diff.ts:diffRefs]
+- [x] [Review][Patch] `mergeBase` reports any git failure as 409 `no_merge_base`; only exit 1 means no shared history [packages/core/src/git/diff.ts:mergeBase]
+- [x] [Review][Patch] Line diff loses the final-newline change when other lines also changed; the synthetic `@@ -2,0 +2,0 @@` header isn't valid unified diff [packages/core/src/git/line-diff.ts:91]
+- [x] [Review][Patch] AC9 conclusion label: changes carry labels for keyed items (a conclusion's `fact`), so the UI can say `Conclusion "born" › value` [packages/core/src/git/diff.ts:buildChange]
+
+**Server**
+- [x] [Review][Patch] `get_branch_changes` accepts tags and SHAs as `name`; accept branches only [packages/server/src/routes/diff.ts:executeGetBranchChanges]
+- [x] [Review][Patch] The cursor isn't tied to the branch name (A's cursor with `name=B` answers A's changes labelled B; an unknown name passes with a cursor) [packages/server/src/routes/diff.ts:94]
+- [x] [Review][Patch] The merge base and the `to` side are resolved separately (a moving branch can mix tips); resolve the tip once [packages/server/src/routes/diff.ts:executeGetBranchChanges]
+- [x] [Review][Patch] Names only look in the `to` branch's index; look at both sides, and prepare the statement once [packages/server/src/routes/diff.ts:namesOf]
+- [x] [Review][Patch] Record types are hard-coded in the server (`ENTITY_TYPES`, `maxItems: 12`); derive them from core [packages/server/src/routes/diff.ts:22]
+
+**Web (ui-rules)**
+- [x] [Review][Patch] AC9 / §3.1 / §3.7: the web `isEntityId` misses PH, AL, CL, AT, TD, TV, SG, AR (and item ids like FACE, ACQ), so those ids render as bare text or chips [packages/web/src/features/review-queue/is-person-id.ts:18]
+- [x] [Review][Patch] §3.1 / §3.7: whole added or removed items (a conclusion, a relation) render as one-line JSON with bare ids; render them field by field with links [packages/web/src/features/review-queue/EntityDiff.tsx:64]
+- [x] [Review][Patch] AC4 / §3.3: an unknown id in a field label becomes "record" or "person" with no IdCopy; show a type label plus IdCopy [packages/web/src/features/review-queue/EntityDiff.tsx:108]
+- [x] [Review][Patch] §3.2: the default heading has no IdCopy for the record [packages/web/src/features/review-queue/EntityDiff.tsx:217]
+- [x] [Review][Patch] Built-in keys (`constructor`, `toString`) leak into labels through `names[s]`; use an own-property check [packages/web/src/features/review-queue/EntityDiff.tsx:106]
+- [x] [Review][Patch] §4: `flex: '0 0 160px'` sets a fixed 160 px height in the phone column layout; §5: raw `fontSize: 13` [packages/web/src/features/review-queue/EntityDiff.tsx:127,170]
+
+**Tests and docs**
+- [x] [Review][Patch] Tests that pass for the wrong reason or assert too little: `/api/diff?id=x&from=-x` stops at the id check; the one-process test only spies on `gitBytes`; MCP vs HTTP `get_branch_changes` compares different filters and only `summary` [packages/server/src/routes/diff.test.ts, packages/core/src/git/diff.test.ts]
+- [x] [Review][Patch] AC10 gaps: an `updated`-only change and `too_large` through `diffRefs`; the `branch` argument ignored on `get_branch_changes`; an album reorder with real photo ids in `EntityDiff` [tests]
+- [x] [Review][Patch] Spec §6 row still says `GET /api/branches/:name/changes`; the as-built block misses the `summary` nesting, the `branch` field, the `409 no_merge_base`, the error codes `invalid_id`/`invalid_cursor`/`invalid_limit`, MCP `types` as an array, and the heading wording [docs/design/git-refs-spec.md]
+- [x] [Review][Patch] The Completion Notes claim the heading wording is written in spec §8; correct them once the spec has it [_bmad-output/implementation-artifacts/29-3-entity-level-diff.md]
+
+**Deferred**
+- [x] [Review][Defer] One record held both flat and bucketed (a half-done migration): the diff picks whichever path git lists first, and `diffEntity` prefers flat [packages/core/src/git/diff.ts:435] — deferred, rare half-migrated data; not caused by this change
+- [x] [Review][Defer] An ambiguous short SHA answers 404 `unknown_ref` instead of saying it is ambiguous [packages/core/src/git/diff.ts:revParseCommit] — deferred, rare; a longer SHA works
+- [x] [Review][Defer] A page whose blobs total over 100 MB hits `gitBytes`' output buffer (500) [packages/core/src/git/exec.ts:gitBytes] — deferred, same limit as every other git call
+
+**Dismissed (5):**
+- the diff routes skip visibility redaction: only share links are redacted, and they have `share_read`, not `read`;
+- `isMainOnlyRoute` and query strings: the hook matches the route pattern, and the header test proves it;
+- `branchFail` copies `branchProblem`: it uses the same `branchErrorType` mapping;
+- every page re-runs the summary, and `ids` is uncapped: a stateless design the spec chose, within budget;
+- `gitBytes` has no timeout: local `cat-file`, same as `git()` without a network timeout.
+
 
 ## Dev Notes
 
@@ -341,14 +396,72 @@ This story ships the engine, the API and the component. No new screen is require
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed: a comprehensive developer guide has been created.
+- 2026-12-31 implementation (on dev, uncommitted for review):
+  - **Core** `git/diff.ts`:
+    - `resolveDiffRef` (refuses unsafe refs before git runs; qualified refs; `--end-of-options`) and `mergeBase`.
+    - `diffRefs`: one `git diff --raw -z --no-renames`. A delete plus an add of the same id collapses into `moved` (same blob) or `modified`. Pages read through one `cat-file --batch` with byte-exact framing (new `gitBytes` in `exec.ts`; names like "Müller" tested). The cursor carries both SHAs and a filter key.
+    - `diffFrontmatter` is pure and exported for 29.6. Array items match by `id`, or by `kind:other_id` for relations. Sets are read from schema `uniqueItems` at first use. Album `items` also reports `reordered`. `updated*` is ignored.
+    - `diffEntity` checks both layouts and answers `unchanged` when equal.
+    - `git/line-diff.ts`: Myers diff, unified hunks, 3 lines of context, cap of 5,000 lines.
+    - Exported `pickDisplayName` (index), `defaultSchemaDir` and `ENTITY_SCHEMA_NAMES` (validator).
+  - **Server** `routes/diff.ts`:
+    - `GET /api/diff` and `GET /api/branches/changes` (name in the query string).
+    - MCP `diff_entity` and `get_branch_changes`: main-only (`MAIN_ONLY` gains `diff`; the MCP `MAIN_ONLY_TOOLS` skip the branch lease, so no worktree ever opens for them).
+    - Names come from the page's files, then main's index, then the branch's index if it is already open.
+    - Permissions, route pin, tool pins (60 → 62, in two tests) and an MCP instructions sentence updated.
+  - **Web:**
+    - `api/diff.ts` (client and mirrored types).
+    - `EntityDiff.tsx`: field rows with readable labels (names for ids, "item" for facts, "parent Anna" for relations), chips for added/removed/changed/reordered/unchanged, note hunks marked with theme tokens in a self-scrolling block, and notices for moved / too long / unreadable.
+    - `ValueCell` and `DiffNames` moved into `EntityDiff`. `ProposedDiff`'s update branch now renders through `EntityDiff` (Current/Proposed labels, unchanged rows kept dimmed). Its existing tests pass unchanged.
+  - **Deviations (written into spec §8 "as built"):**
+    - `tags` compares by position: the schema doesn't mark it `uniqueItems`. The story's example was wrong.
+    - The record heading says "modified" (the chip says "changed").
+    - No new screen, as planned (29.7).
+  - **Speed:** the summary for 2,000 changed records takes about 12 ms, and a page of 50 about 14 ms. The test asserts 1 s and 500 ms (×3 on CI).
+  - **Tests added:** core `diff.test.ts` (14) and `line-diff.test.ts` (9); server `routes/diff.test.ts` (5); web `EntityDiff.test.tsx` (6).
+  - **Full run:** build ok, typecheck exit 0, lint 0 errors (the 4 warnings that were already there), Vitest 445 files with 3,923 passed and 34 skipped, Playwright 129 passed and 3 skipped.
+  - **Not part of this story:** the dev worktree also has owner or other-session changes (`epics.md`; new `33-0-rename-to-otlet.md`; research folders). I left them untouched.
 
 ### File List
+
+- `packages/core/src/git/diff.ts` (new)
+- `packages/core/src/git/diff.test.ts` (new)
+- `packages/core/src/git/line-diff.ts` (new)
+- `packages/core/src/git/line-diff.test.ts` (new)
+- `packages/core/src/git/exec.ts` (`gitBytes`)
+- `packages/core/src/git/index.ts`
+- `packages/core/src/index-db/upsert.ts`, `packages/core/src/index-db/index.ts` (export `pickDisplayName`)
+- `packages/core/src/schema-validation/validator.ts` (export `defaultSchemaDir`, `ENTITY_SCHEMA_NAMES`)
+- `packages/server/src/routes/diff.ts` (new)
+- `packages/server/src/routes/diff.test.ts` (new)
+- `packages/server/src/routes/register.ts`
+- `packages/server/src/app.ts`
+- `packages/server/src/auth/permissions.ts`
+- `packages/server/src/auth/local-mode-routes.txt`
+- `packages/server/src/mcp-tools/register.ts`
+- `packages/server/src/mcp-text-format.ts`
+- `packages/server/src/server.integration.test.ts`
+- `packages/server/src/routes/blob-maintenance.test.ts`
+- `packages/web/src/api/diff.ts` (new)
+- `packages/web/src/api/index.ts`
+- `packages/web/src/features/review-queue/EntityDiff.tsx` (new)
+- `packages/web/src/features/review-queue/EntityDiff.test.tsx` (new)
+- `packages/web/src/features/review-queue/is-person-id.ts` (review: record and item id patterns)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review: 3 deferred)
+- `packages/web/src/features/review-queue/ProposedDiff.tsx`
+- `docs/design/git-refs-spec.md`
+- `docs/operating/running-natively.md`
+- `docs/ui/component-naming.md`
 
 ## Change Log
 
 - 2026-12-31: Story created (bmad-create-story), ready-for-dev.
+- 2026-12-31: Implemented (bmad-dev-story) on dev: core diff engine, HTTP + MCP, `EntityDiff`, docs, tests. Status → review.
+- 2026-12-31: Code review: 30 patches applied (line-diff work cap, YAML dates, typed set members, branch-only `get_branch_changes` with cursors tied to the branch, misplaced files skipped, record/item id patterns and IdCopy in the web diff, items field by field, spec as-built). 3 deferred, 5 dismissed. Status done.

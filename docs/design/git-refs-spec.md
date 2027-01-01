@@ -103,7 +103,7 @@ All errors are Problem Details. Capabilities refer to `server/src/auth/permissio
 | `POST /api/branches` / `open_branch` | `title`, `purpose?`, `kind?`, `from?` (main or a snapshot) | `write` | creates the ref and the open commit (§11); agents get `ai/<principal>/<slug>` |
 | `POST /api/branches/:name/discard` / `discard_branch` | `reasoning` | `write` on your own branch, `approve` otherwise | tags the tip `discarded/…`, deletes the branch, closes the context |
 | `POST /api/branches/:name/review` / `request_branch_review` | `summary` | `write` | adds a `review_requested:` commit line (an empty commit) |
-| `GET /api/branches/:name/changes` / `get_branch_changes` | `types?`, `cursor?`, `limit?` (≤ 200) | `read` | §8 summary and page against the merge base |
+| `GET /api/branches/changes?name=` / `get_branch_changes` | `name` (a branch, not main, a tag or a SHA), `types?` (comma list; an array over MCP), `cursor?`, `limit?` (≤ 200) | `read` | §8 summary and page against the merge base |
 | `GET /api/diff` / `diff_entity` | `id`, `from`, `to` (refs or SHAs) | `read` | §8 for one entity |
 | `POST /api/branches/:name/merge` / `merge_branch` | `decisions[] { id, decision, reasoning?, resolutions? }` or `all: approve`, `reasoning`, `keep_branch?` | `approve` | §9 |
 | `POST /api/branches/:name/update` / `update_branch_from_main` | `resolutions?` | `write` | §9 |
@@ -156,6 +156,21 @@ type EntityChange = {
 
 - **Web:** `ProposedDiff` is generalised into `EntityDiff` (the same two-column field view), used by the staged-write detail, branch review and snapshot compare.
 - **Budget:** the summary for 2,000 changed entities in under 1 s; a page of 50 in under 500 ms on the owner's Mac.
+
+*As built (29.3):*
+- **Summary:** `git diff --raw -z --no-renames`, not `--name-status`. Its blob SHAs tell `moved` (same content) from `modified` without reading files. Only files the store reads count: ID-shaped, in their own type's folder, not misplaced in a bucket. A change to the file mode alone is not a change.
+- **Pointer segments:** an array item matched by `id` uses the id as its segment (`/conclusions/CO-…/value`). Relations, which have no id, use `kind:other_id` (`/relations/parent:P-…/surety`). These segments stay stable across reorders; 29.6 resolves conflicts by them.
+- **Sets:** arrays of scalars marked `uniqueItems` in the schemas (following `$ref`s, cycles stopped), read at start-up. Members are typed (`1` is not `"1"`) and counted. Album `items` is ordered: besides membership entries it reports one `{change: 'reordered'}` entry. Other arrays, `tags` included, compare by position.
+- **Values:** a field that is `null` on one side and missing on the other is no change. YAML dates compare by value.
+- **Ignored fields:** `updated` and `updated_by` are left out of `fields`, so a change that touches only them has `fields: []`.
+- **Extra fields on a change:** `from_path`/`to_path` (both, when the file moved); `parse_error: 'from' | 'to' | 'both'` for a side that doesn't parse (no raw text returned); `item_labels` (a conclusion's `fact`, else an item's `title`, by item id) so the UI can say *conclusion “born” › value*; `body: { too_large: true }` past 5,000 lines, or when two bodies share so little that the line diff would need too much memory. A final-newline change is one `\ No newline at end of file (before|after)` line after the hunks.
+- **`diff_entity`** also answers `change: 'unchanged'`.
+- **Responses:** a page is `{from_sha, to_sha, summary?, changes, names, next_cursor}`; `summary` (`{total, counts, ids}`) comes on the first page only. `get_branch_changes` adds `branch`. `diff_entity` answers `{from_sha, to_sha, change, names}`.
+- **Errors** (problem details with a `code`): 400 `invalid_ref`, `invalid_id`, `invalid_cursor`, `invalid_limit`; 404 `unknown_ref`, `not_found`; 409 `no_merge_base` (only when git finds none).
+- **Paging:** `limit` runs 1–200 (default 50). The cursor carries both commits and a key of the request (the branch name and the filters), so later pages compare the same commits even if the branch moves, and a cursor sent with another branch or filter is `invalid_cursor`. The branch name is still checked on every page; a cursor whose commits no longer exist is `invalid_cursor`.
+- **Routes:** the HTTP route is `GET /api/branches/changes?name=…`: the name goes in the query string because branch names contain slashes. Both routes and both tools are main-only: they read git in main's root and never open a worktree.
+- **Speed:** the summary for 2,000 changes takes about 12 ms on the owner's Mac.
+- **UI:** `<EntityDiff>` heads a change with the record's name, its IdCopy and the kind (*added*, *deleted*, *modified*, *moved*). “Modified”, not “changed”, because each row's chip already says *changed*.
 
 ## 9. Merge
 
@@ -269,7 +284,7 @@ All core tests use real ephemeral git repos (never mocks), with a worktree fixtu
 | Story | Tests |
 |---|---|
 | 29.4 Branch model | open, seed, catch up and close a context; pool limit, LRU and idle close; a dirty worktree is never removed; parallel writes on two branches (no lock wait); a merge-lock order test; resolver (header, argument, default main, 404 and 400); every existing route and tool accepts a branch (a table test over `permissions.ts`); start-up with HEAD off main (clean → main; dirty → refuse); `refs/discarded` migration; SSE `branch` field; web query keys per branch; Playwright Back for the `branch` param |
-| 29.3 Entity diff | both layouts (a flat-to-bucket move is `moved`); arrays by id and as sets; body hunks; attachment by sha256; 2,000-entity summary within budget; names map; `EntityDiff` component tests |
+| 29.3 Entity diff (built) | both layouts (a flat-to-bucket move is `moved`); arrays by id and as sets; body hunks; attachment by sha256; 2,000-entity summary within budget; names map; `EntityDiff` component tests |
 | 29.2 Snapshots | annotated tag content; move refused; delete owner-only; read-only context refuses every write tool (table test); compare an entity with a snapshot |
 | 29.5 AI on a branch | `open_branch` names (`ai/<principal>/…`; an agent can't create elsewhere); writes apply with provenance; `start_batch { branch }`; `processed_requests` branch rule; MCP instructions text; pending-proposal guard on merge |
 | 29.6 Merge | each three-way case in §9.2; conflicts need resolutions; graph validation failures (third parent, cycle, missing id, asymmetric relation); one single-parent commit with the decision lines; `merged/` tag; revert of the merge commit; undo of one entity; `update_branch_from_main` makes a two-parent commit on the branch and the next merge base is main |
