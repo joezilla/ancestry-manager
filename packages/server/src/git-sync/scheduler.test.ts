@@ -132,6 +132,53 @@ describe('GitSyncScheduler', () => {
     s.stop();
   });
 
+  it('review 29.10: conflicts are reported but never back off; kept counts shown; a manual run ignores the back-off', async () => {
+    const now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 1, deleted: 0, fetched: 0, kept: 2, failed: 0, conflicted: 1, error: 'same name' };
+    const sync = vi.fn(async (o: { refs?: boolean }) => (o.refs === false ? ok() : ok({ outcome: 'pushed', pushed: true, refs })));
+    const s = make(sync as never, { now: () => new Date(now) });
+    let st = await s.runNow();
+    expect(st).toMatchObject({ refs_failed: 0, refs_conflicted: 1, refs_kept: 2, refs_retry_at: null });
+    expect(logger.warn).toHaveBeenCalledWith({ refs_conflicted: 1 }, expect.any(String));
+    // A failure starts the back-off; "Sync now" still runs the refs step.
+    Object.assign(refs, { failed: 1, conflicted: 0 });
+    st = await s.runNow();
+    expect(st.refs_retry_at).not.toBeNull();
+    await s.runNow();
+    expect(sync.mock.calls[2]![0].refs).toBe(false);
+    await s.runNow({ manual: true });
+    expect(sync.mock.calls[3]![0].refs).toBeUndefined();
+    s.stop();
+  });
+
+  it('review 29.10: the refs back-off carries on after a restart', async () => {
+    const now = Date.parse('2027-01-01T10:00:00Z');
+    const refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 1, conflicted: 0 };
+    const sync = vi.fn(async () => ok({ outcome: 'pushed', pushed: true, refs }));
+    const s = make(sync as never, { now: () => new Date(now) });
+    await s.runNow(); // 1 minute
+    await s.runNow({ manual: true }); // 2 minutes
+    await s.runNow({ manual: true }); // 4 minutes
+    s.stop();
+    const s2 = make(sync as never, { now: () => new Date(now) });
+    await s2.start();
+    s2.stop();
+    const st = await s2.runNow({ manual: true });
+    expect(st.refs_retry_at).toBe('2027-01-01T10:08:00.000Z'); // the 4th failure: 8 minutes, not 1
+    expect('refs_failures' in st).toBe(false);
+  });
+
+  it('review 29.10: a branch or snapshot change without a transaction commit schedules a run', async () => {
+    const { notifyRefsChanged } = await import('@ancestry-manager/core');
+    const sync = vi.fn(async () => ok());
+    const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
+    await s.start();
+    sync.mockClear();
+    notifyRefsChanged(repo);
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    s.stop();
+  });
+
   it('a saved conflict survives a restart', async () => {
     const sync = vi.fn(async () => ok({ outcome: 'conflict' }));
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });

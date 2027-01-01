@@ -365,9 +365,9 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
   // Story 29.10 — after main, and never blocking it: a failure here is counted, not thrown.
   let refs: RefsSyncResult;
   try {
-    refs = await syncRefs({ dataRepoRoot: repo, remote, sshArgs: ssh, networkTimeoutMs: net.timeoutMs, fetchSnapshots: !opts.pushOnly, classify: classifyGitNetworkError });
+    refs = await syncRefs({ dataRepoRoot: repo, remote, sshArgs: ssh, networkTimeoutMs: net.timeoutMs, fetchSnapshots: !opts.pushOnly, classify: classifyGitNetworkError, mainBranch: branch });
   } catch {
-    refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 1, error: 'branches and snapshots could not be sent (unexpected error)' };
+    refs = { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 1, conflicted: 0, error: 'branches and snapshots could not be sent (unexpected error)' };
   }
   return { ...result, refs };
 }

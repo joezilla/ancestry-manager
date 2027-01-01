@@ -1,4 +1,8 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stateDir } from '../config/paths.js';
+import { onRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { createBranch } from './branches.js';
 import { assertSnapshotName, countShadowedSnapshotBranches, createSnapshot, deleteSnapshot, listSnapshots, snapshotSlug } from './snapshots.js';
@@ -28,6 +32,25 @@ describe('snapshots', () => {
     expect(long.length).toBeLessThanOrEqual(60);
     expect(long).toMatch(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
     expect(long.endsWith('titel') || long.endsWith('langer') || long.endsWith('sehr') || long.endsWith('ein')).toBe(true);
+  });
+
+  it('review 29.10: a name deleted here but still on GitHub is refused; a new snapshot tells the sync scheduler', async () => {
+    let told = 0;
+    const off = onRefsChanged(repo.root, () => (told += 1));
+    try {
+      await make('Frühling');
+      expect(told).toBe(1);
+      await make('Frühling'); // the same again: exists, nothing new
+      expect(told).toBe(1);
+    } finally {
+      off();
+    }
+    await deleteSnapshot(repo.root, 'fruhling', { forget: async () => undefined });
+    await mkdir(stateDir(repo.root), { recursive: true });
+    await writeFile(path.join(stateDir(repo.root), 'pushed-refs.json'), JSON.stringify({ version: 1, remotes: { 'origin@0123456789abcdef': { 'refs/tags/snap/fruhling': 'a'.repeat(40) } } }));
+    await expect(make('Frühling')).rejects.toMatchObject({ status: 409, code: 'snapshot_exists' });
+    await expect(make('Frühling')).rejects.toThrow(/still on GitHub/);
+    expect((await make('Sommer')).status).toBe('created');
   });
 
   it('creates an annotated tag with the message, tagger and commit', async () => {

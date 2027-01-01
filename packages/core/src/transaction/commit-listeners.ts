@@ -82,4 +82,44 @@ export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
   }
 }
 
+/**
+ * Review 29.10 — a signal that branches or tags changed without a
+ * transaction commit (a branch opened, created or discarded, a review asked
+ * on a branch, a snapshot taken), so the sync scheduler backs them up soon.
+ * Separate from `onCommitted`: no entity changed, so nothing is refreshed.
+ */
+export type RefsListener = () => void;
+
+const refsListeners = new Map<string, Set<RefsListener>>();
+
+export function onRefsChanged(dataRepoRoot: string, listener: RefsListener): () => void {
+  const key = keyOf(dataRepoRoot);
+  let set = refsListeners.get(key);
+  if (!set) {
+    set = new Set();
+    refsListeners.set(key, set);
+  }
+  set.add(listener);
+  return () => {
+    const s = refsListeners.get(key);
+    if (!s) return;
+    s.delete(listener);
+    if (s.size === 0) refsListeners.delete(key);
+  };
+}
+
+/** Tell the listeners of the data repo (main's root, also when given a branch worktree) that refs changed. Never throws. */
+export function notifyRefsChanged(dataRepoRoot: string): void {
+  const branchOf = branchOfRoot(dataRepoRoot);
+  const set = refsListeners.get(branchOf ? branchOf.mainRoot : keyOf(dataRepoRoot));
+  if (!set || set.size === 0) return;
+  for (const l of [...set]) {
+    try {
+      l();
+    } catch {
+      // Observability must never break a write.
+    }
+  }
+}
+
 export { registerBranchRoot, unregisterBranchRoot } from '../config/branch-roots.js';

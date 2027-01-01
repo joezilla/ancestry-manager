@@ -19,6 +19,9 @@ export {
 export {
   onCommitted,
   notifyCommitted,
+  onRefsChanged,
+  notifyRefsChanged,
+  type RefsListener,
   registerBranchRoot,
   unregisterBranchRoot,
   type CommitInfo,

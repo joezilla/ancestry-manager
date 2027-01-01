@@ -40,6 +40,10 @@ export interface SyncStatus {
   /** Story 29.10 — branches and tags the last sync could not send (absent from older servers). */
   refs_failed?: number;
   refs_retry_at?: string | null;
+  /** Review 29.10 — the same name on GitHub with other history: not sent, not retried with back-off. */
+  refs_conflicted?: number;
+  /** Review 29.10 — branches deleted here that stay on GitHub. */
+  refs_kept?: number;
 }
 
 export interface SetupProgress {

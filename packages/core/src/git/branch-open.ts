@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { BranchError, countWorkSubjects, MAIN_BRANCH, validBranchName } from './branches.js';
 import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
@@ -193,7 +194,7 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
   }
   const by = oneLine(opts.by) || 'owner';
   const byId = opts.byId ? oneLine(opts.byId) : undefined;
-  return withRepoWriteLock(mainRoot, 'refs', async () => {
+  const opened = await withRepoWriteLock(mainRoot, 'refs', async () => {
     const existing = await revParse(mainRoot, `refs/heads/${name}`);
     if (existing !== null) {
       const meta = await readBranchMeta(mainRoot, name).catch(() => null);
@@ -228,6 +229,8 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
     }
     return { name, title, purpose, kind, opened_by: by, commit, status: 'opened' as const };
   });
+  if (opened.status === 'opened') notifyRefsChanged(mainRoot); // review 29.10: backed up soon
+  return opened;
 }
 
 export interface RequestReviewOptions {
@@ -251,7 +254,7 @@ export async function requestBranchReview(root: string, name: string, opts: Requ
   const by = oneLine(opts.by) || 'owner';
   const msg = `${REVIEW_SUBJECT}${subject}\n\nsummary: |\n${block(summary)}\nreview_requested_by: ${by}\n`;
   const date = opts.now?.() ?? new Date();
-  return withRepoWriteLock(root, 'review', async () => {
+  const asked = await withRepoWriteLock(root, 'review', async () => {
     const head = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')).trim();
     if (head !== name) throw new BranchError(`the checkout is not on branch "${name}"`, 409, 'branch_conflict');
     // Review 29.5 — a retry (the same request while nothing changed since) adds no second review commit.
@@ -271,6 +274,8 @@ export async function requestBranchReview(root: string, name: string, opts: Requ
     const commit = (await git(root, ['rev-parse', 'HEAD'])).trim();
     return { name, commit, requested_at: date.toISOString() };
   });
+  notifyRefsChanged(root); // review 29.10: a commit on the branch outside a transaction
+  return asked;
 }
 
 export interface BranchReview {

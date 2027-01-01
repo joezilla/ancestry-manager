@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
+import { onRefsChanged } from '../transaction/commit-listeners.js';
 import { readIndexHead, writeIndexHead } from './sync.js';
 import { BranchPool } from './branch-context.js';
 import { branchStatus, catchUpLocalIndex, createBranch, discardBranch, ensureMainCheckout, migrateDiscardedRefs, notOnMainReason } from './branches.js';
@@ -22,6 +23,21 @@ describe('branches', () => {
   });
   afterEach(async () => {
     await repo.cleanup();
+  });
+
+  it('review 29.10: creating and discarding a branch tell the sync scheduler (no transaction commit)', async () => {
+    let told = 0;
+    const off = onRefsChanged(repo.root, () => (told += 1));
+    try {
+      await createBranch(repo.root, 'brandt-letters');
+      expect(told).toBe(1);
+      await discardBranch(repo.root, 'brandt-letters', { reasoning: 'not needed', by: 'owner', identity: { name: 'T', email: 't@example.invalid' }, forget: async () => undefined });
+      expect(told).toBe(2);
+      await expect(createBranch(repo.root, 'main')).rejects.toMatchObject({ status: 400 });
+      expect(told).toBe(2);
+    } finally {
+      off();
+    }
   });
 
   it('creates a branch from main without touching the checkout', async () => {

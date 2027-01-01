@@ -105,7 +105,10 @@ export async function git(cwd: string, args: string[], opts: { input?: string; t
     }
     const stderr = e.stderr ? `\n${e.stderr}` : '';
     // Story 29.10 — stdout kept on the error (`push --porcelain` reports each ref there, also when one is rejected).
-    throw Object.assign(new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`), { stdout: typeof e.stdout === 'string' ? e.stdout : '' });
+    // Review 29.10: not enumerable, so a logged error object (pino's err serializer) never carries file contents.
+    const error = new Error(`git ${args.join(' ')} failed (exit ${e.code ?? '?'}): ${e.message ?? 'unknown'}${stderr}`);
+    Object.defineProperty(error, 'stdout', { value: typeof e.stdout === 'string' ? e.stdout : '', enumerable: false, writable: false, configurable: true });
+    throw error;
   }
 }
 

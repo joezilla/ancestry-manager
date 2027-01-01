@@ -1,6 +1,6 @@
 # Story 29.10: Push branches and snapshots; GC keeps their blobs
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, seventh build story after 29.4 (80c1def), 29.3 (497e7d5), 29.2 (d0c3dff + 8157e08), 29.5 (1837c30 + 5d1d301), 29.6 (724d06c + 2ba6b91) and 29.7 (37eb7d4 + 5f31c7a). Contract: docs/design/git-refs-spec.md §10 (sync, push, export, blob GC), §2 (ref table: what is persistent and pushed), §3 (checkout stays on main; background work names main), §7 (snapshots), §9 as built (merged/ tags), §13 row 29.10; ADR-P6 decisions 10 and 11 (architecture.md). Surveyed on dev at 5f31c7a. Next in the build order: 29.8. -->
 
@@ -51,6 +51,33 @@ so that losing a disk never loses an agent's work or a snapshot.
 - [x] **T5 Blob GC** (AC10, AC11): `audit.ts` refs + worktrees + `--branches`; route refusal and `other_branches` removed; web banner removed; tests.
 - [x] **T6 Docs** (AC14).
 - [x] **T7 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint` (0 errors), `npx vitest --run --maxWorkers=4`, Playwright (own server on 3997).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; reviewed commit 94011be): 22 patch, 0 defer, 3 dismissed (ref tips scanning only `attachment-records/` and `staging/` — only attachment records carry a `sha256`, the "extra refs" are duplicate copies in that same folder; first-push timeout on long branch history — speculative, a branch's history is mostly main's, pushed just before; snapshots pushed by hand before 29.10 and deleted since coming back on the first sync — it restores data, never loses it). Would-be decisions were resolved with the conservative option (noted inline). Left open for the owner, unchanged: deleting a snapshot in the app does not delete it on GitHub.
+
+- [x] [Review][Patch] Blob GC deleted files used only by refs on the remote (another copy's branches and `discarded/`/`merged/` tags, branches deleted here but kept on GitHub); the removed 29.4 guard made it reachable — decision: before a delete (route and `blobs:gc`) list every branch and tag on the upstream's remote, fetch missing tips into `refs/rootline-gc/*` (removed after), read them as references (unreadable → fatal), refuse when any stays unreadable; remote-tracking refs count too [packages/core/src/attachments/audit.ts:186, packages/server/src/routes/blob-maintenance.ts:231]
+- [x] [Review][Patch] Ledger keyed by remote name only: a repointed remote (or a branch deleted on GitHub by hand) never got unchanged refs again, and leases ran against the wrong remote — decision: key `<remote>@<URL fingerprint>` plus one `ls-remote` per run that drops entries the remote no longer has; pre-review entries adopted only where the remote has that very SHA [packages/core/src/git/sync-refs.ts:165]
+- [x] [Review][Patch] Ledger written once at the end: a crash after a push lost ownership; a push the remote took but the ledger missed made the next lease stale forever [packages/core/src/git/sync-refs.ts:268]
+- [x] [Review][Patch] Concurrent refs runs clobbered the ledger (read, network, whole-file write) [packages/core/src/git/sync-refs.ts:164]
+- [x] [Review][Patch] Permanent refusals (same name with other history, moved by someone else, tag clash) retried forever on the back-off, holding up every other ref, with no remedy shown — decision: a separate `conflicted` count (never overwritten, not on the back-off), `refs_conflicted` in the status, a remedy line in Settings → Server and the local sync text [packages/core/src/git/sync-refs.ts:205, packages/server/src/git-sync/scheduler.ts:274, packages/web/src/features/server/ServerForms.tsx:337]
+- [x] [Review][Patch] An identical remote branch this copy never pushed (porcelain `=`) was claimed as "ours", so it could later be forced or deleted — decision: not claimed [packages/core/src/git/sync-refs.ts:103]
+- [x] [Review][Patch] `git()` errors attached `stdout` as an enumerable property: a logged error object could carry file contents (NFR21) [packages/core/src/git/exec.ts:108]
+- [x] [Review][Patch] Remote deletes trusted the ledger and the local `refs/remotes/origin/main`, not what the remote has now — now the keeping tag must be on the remote (same object) or the tip in the remote's main per the run's `ls-remote` [packages/core/src/git/sync-refs.ts:229]
+- [x] [Review][Patch] Snapshot fetch was one all-or-nothing, unchunked fetch (one clash or race failed every snapshot, every run) — now via `refs/rootline-fetch/*`, create-only `update-ref`, chunks of 100 [packages/core/src/git/sync-refs.ts:192]
+- [x] [Review][Patch] Refs back-off step not persisted (restart → 1 minute again); a past retry time shown as "Trying again after <past>"; `kept` never shown [packages/server/src/git-sync/scheduler.ts:59, packages/web/src/api/data-sync.ts:45]
+- [x] [Review][Patch] "Sync now" could not retry the refs step during its back-off (up to 60 minutes after the owner fixed the cause) [packages/server/src/git-sync/scheduler.ts:208]
+- [x] [Review][Patch] Branch backups pause while main is in conflict or blocked, and nothing said so — decision: keep D5 (refs only after a successful main run), say it in the paused panel [packages/web/src/features/server/ServerForms.tsx:322]
+- [x] [Review][Patch] A branch write in an open worktree was not serialised with the GC delete (main's lock only) — the delete now holds every open worktree's write lock, after main's, from the re-check to the last delete [packages/core/src/attachments/audit.ts:403]
+- [x] [Review][Patch] A snapshot name deleted here but kept on GitHub could be reused and then never pushed — decision: refuse creating it (409 `snapshot_exists`, "still on GitHub"); deleting on GitHub stays the owner's call [packages/core/src/git/snapshots.ts:211]
+- [x] [Review][Patch] An unreadable ledger was silently treated as empty and overwritten — now renamed `pushed-refs.json.unreadable-<ms>` and reported once (nothing is deleted on the remote that run) [packages/core/src/git/sync-refs.ts:77]
+- [x] [Review][Patch] Offline partway: every chunk and every failed delete waited out the network timeout (one `ls-remote` per delete) — the rest is skipped after a network failure, deletes use the run's single listing [packages/core/src/git/sync-refs.ts:124]
+- [x] [Review][Patch] `SyncOptions.branch` other than main was ignored by the refs step (main pushed as an ordinary branch) [packages/core/src/git/sync-refs.ts:58]
+- [x] [Review][Patch] Branch name rule not applied before pushing (AC1) — decision: names outside the rule are not sent and counted as `conflicted` with a "rename it" message (visible, not silent) [packages/core/src/git/sync-refs.ts:154]
+- [x] [Review][Patch] Failures over-counted when the remote was unreachable (a failed `ls-remote` counted 1 even with nothing to send) [packages/core/src/git/sync-refs.ts:176]
+- [x] [Review][Patch] Branch open/create/discard, review requests and snapshot creation (no transaction commit) did not schedule a backup — `notifyRefsChanged` / `onRefsChanged` in core, heard by the scheduler [packages/core/src/git/branch-open.ts:267]
+- [x] [Review][Patch] "Removed … (their last state is kept as a tag)" was wrong when main keeps the tip — "kept on GitHub" [packages/web/src/api/data-sync.ts:51]
+- [x] [Review][Patch] No test for a remote tag with the same name and another object, nor for an identical remote tag counting as pushed (AC2) [packages/core/src/git/sync-refs.test.ts]
 
 ## Dev Notes
 
@@ -117,6 +144,10 @@ Claude Opus 5.5 (claude-opus-5-5)
 - First start after the upgrade on a copy with a remote: the first successful sync pushes every local non-main branch (non-force) and every `snap/`, `discarded/`, `merged/` tag (non-force). Nothing is deleted on the remote on that run (the ledger is empty, so no remote ref counts as the app's). A same-named remote branch with other history is refused and reported as `refs_failed` (retries with back-off), never overwritten.
 - Verification (final run): `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 456 files passed / 2 skipped, 4196 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997, after `npx vite build`) 181 passed / 3 skipped.
 
+- Review verification: `pnpm build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); `npx vitest --run --maxWorkers=4` 456 files passed / 2 skipped, 4220 tests passed / 34 skipped, exit 0; Playwright (own server, port 3997, after `npx vite build`) 181 passed / 3 skipped.
+- Code review 2027-01-01 (22 patches applied, 0 deferred, 3 dismissed). Deviations introduced by the review: (1) `RefsSyncResult.conflicted` (new count; same name with other history, or a branch name outside the rule: never overwritten, not on the back-off) and the scheduler status fields `refs_conflicted` / `refs_kept` (additive; web types optional); (2) each refs run starts with one `ls-remote` of the remote's branches and the three tag kinds and decides against it (creates with `--force-with-lease=<ref>:`, drops ledger entries the remote no longer has, records pushes the remote took, never claims an identical branch it didn't push, deletes only while the keeping tag is on the remote now or the tip is in the remote's main); (3) ledger key `<remote>@<URL fingerprint>` instead of the bare remote name (AC4's shape otherwise), saved per push chunk and merged into the file as it is then; pre-review entries adopted only where the remote has that very SHA; an unreadable ledger renamed `pushed-refs.json.unreadable-<ms>`; one refs run per repo at a time; (4) private ref namespaces `refs/rootline-fetch/*` (snapshot fetch) and `refs/rootline-gc/*` (GC, removed after the delete); (5) blob GC delete (route and `blobs:gc`) lists the upstream remote's branches and tags, fetches missing tips and counts them (`extraTips`), refuses when any stays unreadable; `refs/remotes/*` count; the delete holds every open worktree's write lock; (6) `GitSyncScheduler.runNow({ manual })` — "Sync now" (server and local routes) runs the refs step during its back-off; the back-off step is persisted in `git-sync.json` (`refs_failures`, not in the API status); (7) core `onRefsChanged` / `notifyRefsChanged` (branch create/open/discard, review request, snapshot creation) schedule a run; (8) creating a snapshot whose name this copy pushed and deleted (still on GitHub) is refused with 409 `snapshot_exists`; (9) `git()` error `stdout` is non-enumerable; (10) `SyncOptions.branch` passed to the refs step as `mainBranch`. D5 kept (refs only after a successful main run); the paused panel now says branches wait too. Owner decision left open, unchanged: deleting a snapshot in the app does not delete it on GitHub. No new route, tool, dependency or schema field; permissions, `local-mode-routes.txt` and MCP pins unchanged.
+- First sync after the upgrade, as reviewed: one extra `ls-remote` per sync; every local non-main branch missing on GitHub is created (create-only lease), a tag missing there is pushed; an identical branch is left alone (not claimed), an identical tag recorded; a branch or tag of the same name with other history is reported as `conflicted` and never overwritten; a remote branch is deleted only if this copy's ledger (or an adopted pre-review entry whose SHA the remote still has) says this copy pushed it, it is gone here, and its tip is in a tag on the remote or in the remote's main; snapshots on GitHub missing here are fetched unless the ledger knows them. A blob clean-up now lists the remote and may fetch objects of branch/tag tips it lacks (temporary `refs/rootline-gc/*`).
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/29-10-push-branches-and-snapshots-gc.md` (new)
@@ -130,6 +161,15 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `docs/operating/running-with-docker.md`
 - `docs/operating/unraid.md`
 - `packages/core/src/attachments/audit.ts`
+- `packages/core/src/attachments/index.ts` (review)
+- `packages/core/src/attachments/remote-tips.ts` (new, review)
+- `packages/core/src/git/branch-open.ts` (review)
+- `packages/core/src/git/branches.ts` (review)
+- `packages/core/src/git/branches.test.ts` (review)
+- `packages/core/src/git/snapshots.ts` (review)
+- `packages/core/src/git/snapshots.test.ts` (review)
+- `packages/core/src/transaction/commit-listeners.ts` (review)
+- `packages/core/src/transaction/index.ts` (review)
 - `packages/core/src/git/exec.ts`
 - `packages/core/src/git/index.ts`
 - `packages/core/src/git/sync.ts`
@@ -142,6 +182,9 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/server/src/routes/blob-maintenance.test.ts`
 - `packages/server/src/routes/data-sync.ts`
 - `packages/server/src/routes/data-sync.test.ts`
+- `packages/server/src/routes/server-sync.ts` (review)
+- `scripts/blobs/gc.ts` (review)
+- `scripts/blobs/store-cli.ts` (review)
 - `packages/web/src/api/blob-maintenance.ts`
 - `packages/web/src/api/data-sync.ts`
 - `packages/web/src/api/server-setup.ts`
@@ -154,3 +197,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 - 2027-01-01: Story created (ready-for-dev).
 - 2027-01-01: Implemented — branches and tags pushed after main with a per-copy ledger, remote deletes only for the app's own preserved branches, snapshot fetch, scheduler refs back-off and status, blob GC over every branch/tag tip and open worktree; docs updated. Status → review.
+- 2027-01-01: Code review: 22 patches applied, 0 deferred, 3 dismissed. Status → done.

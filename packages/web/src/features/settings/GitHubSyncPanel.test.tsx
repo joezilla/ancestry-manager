@@ -63,7 +63,7 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
     const last = { at: '2027-01-01T10:00:00Z', outcome: 'up-to-date' as const, pulled: 0, pushed: false };
     expect(syncOutcomeText({ ...last, refs: { pushed: 3, deleted: 1, fetched: 1, kept: 0, failed: 0 } })).toEqual({
       severity: 'success',
-      text: 'Already up to date with GitHub. Sent 3 branches and snapshots to GitHub. Got 1 snapshot from GitHub. Removed 1 closed branch from GitHub (their last state is kept as a tag).',
+      text: 'Already up to date with GitHub. Sent 3 branches and snapshots to GitHub. Got 1 snapshot from GitHub. Removed 1 closed branch from GitHub (their last state is kept on GitHub).',
     });
     expect(syncOutcomeText({ ...last, refs: { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 2 } })).toEqual({
       severity: 'warning',
@@ -72,11 +72,27 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
     expect(syncOutcomeText({ ...last, refs: { pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0 } }).text).toBe('Already up to date with GitHub.');
   });
 
+  it('review 29.10: conflicts and kept branches are said; a conflict makes it a warning', () => {
+    const last = { at: '2027-01-01T10:00:00Z', outcome: 'up-to-date' as const, pulled: 0, pushed: false };
+    const r = syncOutcomeText({ ...last, refs: { pushed: 0, deleted: 0, fetched: 0, kept: 1, failed: 0, conflicted: 2 } });
+    expect(r.severity).toBe('warning');
+    expect(r.text).toContain('1 branch deleted here is still on GitHub');
+    expect(r.text).toContain('2 branches and snapshots were not sent: GitHub has the same name with other history');
+  });
+
   it('Story 29.10: Settings → Server warns when branches or snapshots could not be sent', () => {
     const st: SyncStatus = { state: 'ok', last_success_at: null, last_attempt_at: null, last_outcome: 'pushed', ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null, refs_failed: 0, refs_retry_at: null };
     const { rerender } = render(<SyncPanel sync={st} onChanged={() => undefined} />);
     expect(screen.queryByTestId('sync-refs-failed')).toBeNull();
-    rerender(<SyncPanel sync={{ ...st, refs_failed: 2, refs_retry_at: '2027-01-01T10:02:00Z' }} onChanged={() => undefined} />);
+    rerender(<SyncPanel sync={{ ...st, refs_failed: 2, refs_retry_at: '2020-01-01T10:02:00Z' }} onChanged={() => undefined} />);
     expect(screen.getByTestId('sync-refs-failed')).toHaveTextContent('2 branches and snapshots could not be sent to GitHub');
+    // Review 29.10: a retry time already past reads "with the next sync"; conflicts and kept branches get their own lines.
+    expect(screen.getByTestId('sync-refs-failed')).toHaveTextContent('Trying again with the next sync');
+    rerender(<SyncPanel sync={{ ...st, refs_conflicted: 1, refs_kept: 2 }} onChanged={() => undefined} />);
+    expect(screen.queryByTestId('sync-refs-failed')).toBeNull();
+    expect(screen.getByTestId('sync-refs-conflicted')).toHaveTextContent('1 branch or snapshot was not sent');
+    expect(screen.getByTestId('sync-refs-kept')).toHaveTextContent('2 branches deleted here are still on GitHub');
+    rerender(<SyncPanel sync={{ ...st, state: 'conflict' }} onChanged={() => undefined} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Branches and snapshots are not sent to GitHub either');
   });
 });

@@ -110,7 +110,7 @@ export function registerDataSyncRoutes(app: FastifyInstance, ctx: ServerContext)
         sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'a sync is already running', requestId: request.requestId }));
         return reply;
       }
-      await ctx.gitSync.runNow();
+      await ctx.gitSync.runNow({ manual: true });
       return serverStatus(ctx);
     }
     const st = stateFor(ctx.dataRepoRoot);

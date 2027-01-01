@@ -1,11 +1,13 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stateDir } from '../config/paths.js';
 import { IndexDatabase } from '../index-db/database.js';
 import { git } from './exec.js';
 import { syncWithRemote } from './sync.js';
-import { parsePushPorcelain, readPushedRefs } from './sync-refs.js';
+import { parsePushPorcelain, pushedRefsFor, pushedRefsKey, readPushedRefs, syncRefs } from './sync-refs.js';
+import { classifyGitNetworkError } from './sync.js';
 import { prepareDataRepo } from './prepare.js';
 
 /** Story 29.10 — branches, snapshots and kept tips pushed with main (temp bare remotes only). */
@@ -68,6 +70,7 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
   });
   afterEach(async () => {
     index.close();
+    await chmod(remote, 0o755).catch(() => undefined);
     await chmod(path.join(remote, 'hooks'), 0o755).catch(() => undefined);
     await rm(base, { recursive: true, force: true });
   });
@@ -89,8 +92,8 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect(there.has('refs/tags/other-tag')).toBe(false);
     // The remote-tracking ref follows for people using git; the ledger holds the lease.
     expect((await git(server, ['rev-parse', 'refs/remotes/origin/ai/claude/anna-keller-letters'])).trim()).toBe(tip);
-    expect((await readPushedRefs(server)).remotes['origin']?.['refs/heads/ai/claude/anna-keller-letters']).toBe(tip);
-    expect((await sync()).refs).toEqual({ pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0 });
+    expect((await pushedRefsFor(server, 'origin'))['refs/heads/ai/claude/anna-keller-letters']).toBe(tip);
+    expect((await sync()).refs).toEqual({ pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0, conflicted: 0 });
   });
 
   it('a branch moved backwards (discard and reopen) is force-pushed with the lease', async () => {
@@ -118,8 +121,10 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     await git(server, [...C, 'commit', '-q', '-m', 'main change']);
     const r = await sync();
     expect(r).toMatchObject({ outcome: 'pushed', pushed: true });
-    expect(r.refs?.failed).toBe(1);
-    expect(r.refs?.error).toMatch(/refused/);
+    // Review 29.10: seen before the push (ls-remote), reported as a conflict for the owner, not retried with back-off.
+    expect(r.refs).toMatchObject({ conflicted: 1, failed: 0 });
+    expect(r.refs?.error).toMatch(/same name with other history/);
+    expect(r.refs?.error).not.toMatch(/lindqvist/);
     const there = await remoteRefs();
     expect(there.get('refs/heads/lindqvist')).toBe(theirs);
     expect(there.has('refs/heads/main-side')).toBe(true);
@@ -136,11 +141,11 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     const reopened = await commitOn(server, 'leased', 'two');
     await commitOn(server, 'dev', 'server dev');
     const r = await sync();
-    expect(r.refs).toMatchObject({ pushed: 2, failed: 1 });
+    expect(r.refs).toMatchObject({ pushed: 2, conflicted: 1, failed: 0 });
     expect((await remoteRefs()).get('refs/heads/leased')).toBe(reopened);
     expect((await remoteRefs()).get('refs/heads/dev')).toBe(theirs);
     // A later run tries again, and still refuses.
-    expect((await sync()).refs?.failed).toBe(1);
+    expect((await sync()).refs).toMatchObject({ conflicted: 1, failed: 0 });
   });
 
   it('a discarded branch is deleted on the remote once its tag is there', async () => {
@@ -153,7 +158,7 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect(there.has('refs/heads/ai/claude/keller')).toBe(false);
     expect([...there.keys()].some((k) => k.startsWith('refs/tags/discarded/ai/claude/keller/'))).toBe(true);
     expect(await git(server, ['for-each-ref', 'refs/remotes/origin/ai/'])).toBe('');
-    expect((await readPushedRefs(server)).remotes['origin']?.['refs/heads/ai/claude/keller']).toBeUndefined();
+    expect((await pushedRefsFor(server, 'origin'))['refs/heads/ai/claude/keller']).toBeUndefined();
   });
 
   it('a branch deleted by hand without a kept tip stays on the remote (kept)', async () => {
@@ -229,16 +234,195 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect(off.outcome).toBe('offline');
     expect(off.refs).toBeUndefined();
   });
+
+  // ─── Review 29.10 ───────────────────────────────────────────────────────────
+
+  const refsOnly = (opts: { fetchSnapshots?: boolean; mainBranch?: string } = {}) =>
+    syncRefs({ dataRepoRoot: server, remote: 'origin', sshArgs: [], networkTimeoutMs: 20_000, fetchSnapshots: opts.fetchSnapshots ?? true, classify: classifyGitNetworkError, ...(opts.mainBranch ? { mainBranch: opts.mainBranch } : {}) });
+  const ledgerPath = () => path.join(stateDir(server), 'pushed-refs.json');
+
+  it('an identical remote tag counts as pushed; a remote tag of the same name for another object is a conflict', async () => {
+    await git(mac, [...C, 'tag', '-a', 'merged/x/2027-01-01T00-00-00-000Z', '-m', 'theirs', 'main']);
+    await git(mac, ['push', '-q', 'origin', 'refs/tags/merged/x/2027-01-01T00-00-00-000Z']);
+    await git(server, ['fetch', '-q', 'origin', 'refs/tags/merged/x/2027-01-01T00-00-00-000Z:refs/tags/merged/x/2027-01-01T00-00-00-000Z']);
+    await git(mac, [...C, 'tag', '-a', 'discarded/y/2027-01-01T00-00-00-000Z', '-m', 'theirs', 'main']);
+    await git(mac, ['push', '-q', 'origin', 'refs/tags/discarded/y/2027-01-01T00-00-00-000Z']);
+    await git(server, [...C, 'tag', '-a', 'discarded/y/2027-01-01T00-00-00-000Z', '-m', 'ours, another object', 'main']);
+    const theirs = (await remoteRefs()).get('refs/tags/discarded/y/2027-01-01T00-00-00-000Z');
+    const r = await sync();
+    expect(r.refs).toMatchObject({ pushed: 1, conflicted: 1, failed: 0 });
+    expect((await remoteRefs()).get('refs/tags/discarded/y/2027-01-01T00-00-00-000Z')).toBe(theirs);
+    expect((await pushedRefsFor(server, 'origin'))['refs/tags/merged/x/2027-01-01T00-00-00-000Z']).toBeDefined();
+  });
+
+  it('a remote pointed at another repository gets every branch and tag again', async () => {
+    const tip = await commitOn(server, 'kessler', 'k');
+    await git(server, [...C, 'tag', '-a', 'snap/spring', '-m', 'Spring', 'main']);
+    await sync();
+    const fresh = path.join(base, 'fresh.git');
+    await git(base, ['init', '-q', '--bare', '-b', 'main', fresh]);
+    await git(server, ['remote', 'set-url', 'origin', fresh]);
+    const r = await sync();
+    expect(r.outcome).toBe('pushed');
+    expect(r.refs).toMatchObject({ pushed: 2, failed: 0, conflicted: 0 });
+    expect((await git(fresh, ['rev-parse', 'refs/heads/kessler'])).trim()).toBe(tip);
+    expect((await git(fresh, ['for-each-ref', '--format=%(refname)', 'refs/tags/'])).trim()).toBe('refs/tags/snap/spring');
+  });
+
+  it('a branch deleted on the remote by hand is sent again, then leased as before', async () => {
+    const tip = await commitOn(server, 'brandt', 'b');
+    await sync();
+    await git(remote, ['update-ref', '-d', 'refs/heads/brandt']);
+    const r = await sync();
+    expect(r.refs).toMatchObject({ pushed: 1, failed: 0, conflicted: 0 });
+    expect((await remoteRefs()).get('refs/heads/brandt')).toBe(tip);
+    await discard(server, 'brandt');
+    const again = await commitOn(server, 'brandt', 'reopened');
+    expect((await sync()).refs).toMatchObject({ failed: 0, conflicted: 0 });
+    expect((await remoteRefs()).get('refs/heads/brandt')).toBe(again);
+  });
+
+  it('a push the remote took but the ledger missed is recorded from the remote, so the next lease holds', async () => {
+    await commitOn(server, 'vogel', 'one');
+    await sync();
+    const two = await commitOn(server, 'vogel', 'two');
+    await git(server, ['push', '-q', 'origin', `${two}:refs/heads/vogel`]); // a crash after the push, before the ledger write
+    expect((await sync()).refs).toMatchObject({ pushed: 0, failed: 0, conflicted: 0 });
+    expect((await pushedRefsFor(server, 'origin'))['refs/heads/vogel']).toBe(two);
+    await discard(server, 'vogel');
+    const three = await commitOn(server, 'vogel', 'three');
+    expect((await sync()).refs).toMatchObject({ failed: 0, conflicted: 0 });
+    expect((await remoteRefs()).get('refs/heads/vogel')).toBe(three);
+  });
+
+  it('a remote branch identical to a local one this copy never pushed is not claimed (never deleted later)', async () => {
+    const tip = await commitOn(server, 'shared', 's');
+    await git(server, ['push', '-q', 'origin', 'shared']); // already there, pushed by hand
+    expect((await sync()).refs).toMatchObject({ pushed: 0, failed: 0 });
+    expect((await pushedRefsFor(server, 'origin'))['refs/heads/shared']).toBeUndefined();
+    await discard(server, 'shared');
+    const r = await sync();
+    expect(r.refs).toMatchObject({ deleted: 0, failed: 0 });
+    expect((await remoteRefs()).get('refs/heads/shared')).toBe(tip);
+  });
+
+  it('deletes a branch only while the kept tag is on the remote now, not because the ledger once said so', async () => {
+    await commitOn(server, 'roth', 'r');
+    const tag = 'discarded/roth/2027-01-01T00-00-00-000Z';
+    await git(server, ['tag', tag, 'refs/heads/roth']);
+    await sync(); // branch and tag pushed
+    await git(remote, ['tag', '-d', tag]); // someone removes the tag on the remote
+    const hook = path.join(remote, 'hooks', 'pre-receive');
+    await writeFile(hook, '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/tags/*) echo "no" >&2; exit 1 ;; esac; done\nexit 0\n');
+    await chmod(hook, 0o755);
+    await git(server, ['branch', '-D', 'roth']);
+    const r = await sync();
+    expect(r.refs).toMatchObject({ deleted: 0, kept: 1, failed: 1 });
+    expect((await remoteRefs()).has('refs/heads/roth')).toBe(true);
+  });
+
+  it('an unreadable ledger is kept aside and reported; nothing is deleted on the remote', async () => {
+    await commitOn(server, 'falk', 'f');
+    await sync();
+    await discard(server, 'falk');
+    await writeFile(ledgerPath(), '{ not json');
+    const r = await sync();
+    expect(r.refs?.failed).toBe(1);
+    expect(r.refs?.error).toMatch(/could not be read/);
+    expect(r.refs?.deleted).toBe(0);
+    expect((await remoteRefs()).has('refs/heads/falk')).toBe(true);
+    expect((await readdir(path.dirname(ledgerPath()))).some((f) => f.startsWith('pushed-refs.json.unreadable-'))).toBe(true);
+    expect((await sync()).refs).toMatchObject({ failed: 0 });
+  });
+
+  it('adopts an entry of the pre-review ledger only where the remote has that very SHA', async () => {
+    const a = await commitOn(server, 'alpha', 'a');
+    const b = await commitOn(server, 'beta', 'b');
+    await git(server, ['push', '-q', 'origin', 'alpha', 'beta']);
+    await mkdir(path.dirname(ledgerPath()), { recursive: true });
+    await writeFile(ledgerPath(), JSON.stringify({ version: 1, remotes: { origin: { 'refs/heads/alpha': a, 'refs/heads/beta': a } } }));
+    await sync();
+    const now = await readPushedRefs(server);
+    expect(now.remotes['origin']).toBeUndefined();
+    const mine = now.remotes[await pushedRefsKey(server, 'origin')] ?? {};
+    expect(mine['refs/heads/alpha']).toBe(a);
+    expect(mine['refs/heads/beta']).toBeUndefined();
+    expect(b).not.toBe(a);
+  });
+
+  it('a remote snapshot clashing with a local tag is a conflict; the other snapshots still come in', async () => {
+    await git(mac, [...C, 'tag', '-a', 'snap/harvest', '-m', 'Harvest', 'main']);
+    await git(mac, [...C, 'tag', '-a', 'snap/winter', '-m', 'Winter', 'main']);
+    await git(mac, ['push', '-q', 'origin', 'refs/tags/snap/harvest', 'refs/tags/snap/winter']);
+    await git(server, [...C, 'tag', '-a', 'snap/harvest', '-m', 'Our own harvest', 'main']);
+    const r = await sync();
+    expect(r.refs).toMatchObject({ fetched: 1, conflicted: 1, failed: 0 });
+    expect(await git(server, ['for-each-ref', '--format=%(refname)', 'refs/tags/snap/winter'])).toBe('refs/tags/snap/winter');
+    expect(await git(server, ['for-each-ref', 'refs/rootline-fetch/'])).toBe('');
+  });
+
+  it('a branch name the app does not accept is not sent, and is reported', async () => {
+    const long = `a${'b'.repeat(100)}`;
+    await commitOn(server, long, 'too long');
+    const r = await sync();
+    expect(r.refs).toMatchObject({ conflicted: 1, pushed: 0 });
+    expect((await remoteRefs()).has(`refs/heads/${long}`)).toBe(false);
+  });
+
+  it('the branch main syncs on is never pushed as an ordinary branch', async () => {
+    await commitOn(server, 'trunk', 't');
+    const r = await refsOnly({ mainBranch: 'trunk' });
+    expect(r).toMatchObject({ pushed: 0, failed: 0 });
+    expect((await remoteRefs()).has('refs/heads/trunk')).toBe(false);
+  });
+
+  it('offline: only what was to be sent counts; nothing to send is no failure; shutdown with nothing new does not touch the network', async () => {
+    await commitOn(server, 'offline-one', 'o');
+    await sync();
+    await chmod(remote, 0o000);
+    expect(await refsOnly()).toMatchObject({ failed: 0 });
+    expect(await refsOnly({ fetchSnapshots: false })).toEqual({ pushed: 0, deleted: 0, fetched: 0, kept: 0, failed: 0, conflicted: 0 });
+    await commitOn(server, 'offline-two', 'o2');
+    expect(await refsOnly()).toMatchObject({ failed: 1 });
+  });
+
+  it('two runs at once keep both sets of entries', async () => {
+    await commitOn(server, 'one', '1');
+    await commitOn(server, 'two', '2');
+    const [a, b] = await Promise.all([refsOnly(), refsOnly()]);
+    expect(a.pushed + b.pushed).toBe(2);
+    const mine = await pushedRefsFor(server, 'origin');
+    expect(Object.keys(mine).sort()).toEqual(['refs/heads/one', 'refs/heads/two']);
+  });
+
+  it('a git error keeps stdout for the caller but never as an enumerable property (review 29.10, NFR21)', async () => {
+    const err = await git(server, ['show', 'no-such-rev']).then(() => null, (e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(Object.keys(err!)).not.toContain('stdout');
+    expect(typeof (err as unknown as { stdout: unknown }).stdout).toBe('string');
+  });
 });
 
 describe('parsePushPorcelain', () => {
   it('reads each ref and whether the remote took it', () => {
     const out = parsePushPorcelain(['To /tmp/r.git', '*\trefs/heads/a:refs/heads/a\t[new branch]', '!\tabc123:refs/heads/b\t[rejected] (stale info)', '-\t:refs/heads/c\t[deleted]', '=\trefs/tags/snap/x:refs/tags/snap/x\t[up to date]', 'Done'].join('\n'));
     expect([...out]).toEqual([
-      ['refs/heads/a', true],
-      ['refs/heads/b', false],
-      ['refs/heads/c', true],
-      ['refs/tags/snap/x', true],
+      ['refs/heads/a', 'ok'],
+      ['refs/heads/b', 'conflict'],
+      ['refs/heads/c', 'ok'],
+      ['refs/tags/snap/x', 'ok'],
     ]);
+  });
+
+  it('tells a refusal for other history from any other refusal (review 29.10)', () => {
+    const out = parsePushPorcelain(
+      [
+        '!\tabc:refs/heads/a\t[rejected] (non-fast-forward)',
+        '!\trefs/tags/snap/x:refs/tags/snap/x\t[rejected] (already exists)',
+        '!\tabc:refs/heads/b\t[remote rejected] (pre-receive hook declined)',
+        '!\tabc:refs/heads/c\t[rejected] (fetch first)',
+      ].join('\n'),
+    );
+    expect(Object.fromEntries(out)).toEqual({ 'refs/heads/a': 'conflict', 'refs/tags/snap/x': 'conflict', 'refs/heads/b': 'failed', 'refs/heads/c': 'conflict' });
   });
 });

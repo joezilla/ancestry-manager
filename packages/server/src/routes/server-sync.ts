@@ -33,7 +33,7 @@ export function registerServerSyncRoutes(app: FastifyInstance, ctx: ServerContex
       sendProblem(reply, problem({ type: ERROR_TYPES.conflict, title: 'Conflict', status: 409, detail: 'a sync is already running', requestId: request.requestId }));
       return reply;
     }
-    void s.runNow().catch(() => undefined);
+    void s.runNow({ manual: true }).catch(() => undefined);
     reply.code(202);
     return s.getStatus();
   });

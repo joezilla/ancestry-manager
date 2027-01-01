@@ -12,6 +12,7 @@ import { newRequestId } from '../ids/index.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
 import { parseStagingFile } from '../staging/serialize.js';
 import { withTransaction } from '../transaction/with-transaction.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { pruneBlobUploads, recentBlobUploads } from './upload-ledger.js';
 import { stateDir } from '../config/paths.js';
 
@@ -183,11 +184,12 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
  * those tips (a branch's open `create_attachment` proposal from 31.2). One
  * `ls-tree` per ref, one `cat-file --batch` for the distinct blobs.
  */
-async function refReferences(dataRepoRoot: string): Promise<Set<string>> {
+async function refReferences(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
   const out = new Set<string>();
   let refs: string[];
   try {
-    refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/']))
+    // Review 29.10: remote-tracking refs too (another copy's branches, fetched by the upstream check).
+    refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
       .split('\n')
       .map((t) => t.trim())
       .filter((t) => t && !t.startsWith('refs/heads/main '))
@@ -196,17 +198,25 @@ async function refReferences(dataRepoRoot: string): Promise<Set<string>> {
     return out; // not a git repo: nothing tagged
   }
   const blobs = new Set<string>();
-  for (const ref of new Set(refs)) {
-    let listing: string;
-    try {
-      listing = await git(dataRepoRoot, ['ls-tree', '-r', `${ref}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/']);
-    } catch {
-      continue; // review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on
-    }
+  const list = async (ref: string): Promise<void> => {
+    const listing = await git(dataRepoRoot, ['ls-tree', '-r', `${ref}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/']);
     for (const line of listing.split('\n')) {
       const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
       if (m) blobs.add(m[1]!);
     }
+  };
+  for (const ref of new Set(refs)) {
+    try {
+      await list(ref);
+    } catch {
+      continue; // review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on
+    }
+  }
+  // Review 29.10 — the remote's tips (read by the caller): one that can't be read is fatal, never skipped.
+  for (const tip of new Set(extraTips)) {
+    await list(tip).catch((err: unknown) => {
+      throw new Error(`blob audit: cannot read a branch or tag tip from the remote (${(err as Error).message.split('\n')[0]})`, { cause: err });
+    });
   }
   if (blobs.size === 0) return out;
   const text = await git(dataRepoRoot, ['cat-file', '--batch'], { input: [...blobs].join('\n') + '\n' });
@@ -221,25 +231,43 @@ async function refReferences(dataRepoRoot: string): Promise<Set<string>> {
  */
 async function worktreeReferences(dataRepoRoot: string): Promise<Set<string>> {
   const out = new Set<string>();
-  let listing: string;
-  try {
-    listing = await git(dataRepoRoot, ['worktree', 'list', '--porcelain']);
-  } catch {
-    return out; // not a git repo
-  }
-  const { realpath, stat } = await import('node:fs/promises');
-  const main = await realpath(dataRepoRoot).catch(() => dataRepoRoot);
-  for (const line of listing.split('\n')) {
-    if (!line.startsWith('worktree ')) continue;
-    const dir = line.slice('worktree '.length);
-    const real = await realpath(dir).catch(() => null);
-    if (real === null || real === main) continue; // gone (prunable), or main's own checkout
-    if (!(await stat(real).then((st) => st.isDirectory(), () => false))) continue;
+  for (const real of await otherWorktrees(dataRepoRoot)) {
     const { records, extraRefs } = await attachmentRecords(real);
     for (const r of [...records, ...extraRefs]) out.add(r.sha256);
     for (const sha of await stagedReferences(real)) out.add(sha);
   }
   return out;
+}
+
+/** Every registered worktree other than main's checkout that exists on disk (real paths, sorted). */
+async function otherWorktrees(dataRepoRoot: string): Promise<string[]> {
+  let listing: string;
+  try {
+    listing = await git(dataRepoRoot, ['worktree', 'list', '--porcelain']);
+  } catch {
+    return []; // not a git repo
+  }
+  const { realpath, stat } = await import('node:fs/promises');
+  const main = await realpath(dataRepoRoot).catch(() => dataRepoRoot);
+  const out: string[] = [];
+  for (const line of listing.split('\n')) {
+    if (!line.startsWith('worktree ')) continue;
+    const real = await realpath(line.slice('worktree '.length)).catch(() => null);
+    if (real === null || real === main) continue; // gone (prunable), or main's own checkout
+    if (await stat(real).then((st) => st.isDirectory(), () => false)) out.push(real);
+  }
+  return out.sort();
+}
+
+/**
+ * Review 29.10 — hold the write lock of every open branch worktree (after
+ * main's, the order branch close and merge use): a branch write that adds a
+ * record using a blob can't land between the re-check and the delete.
+ */
+async function withWorktreeLocks<T>(dataRepoRoot: string, fn: () => Promise<T>): Promise<T> {
+  const dirs = await otherWorktrees(dataRepoRoot);
+  const run = (i: number): Promise<T> => (i >= dirs.length ? fn() : withRepoWriteLock(dirs[i]!, 'blob-gc', () => run(i + 1)));
+  return run(0);
 }
 
 async function queuedReferences(store: BlobStore): Promise<Set<string>> {
@@ -256,13 +284,13 @@ async function storedBlobs(store: BlobStore): Promise<Map<string, BlobListing>> 
 }
 
 /** Read-only audit of records against the store. */
-export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } = {}): Promise<BlobAuditReport> {
+export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean; extraTips?: readonly string[] } = {}): Promise<BlobAuditReport> {
   const [{ records, invalid, extraRefs }, staged, queued, stored, onRefs, inWorktrees] = await Promise.all([
     attachmentRecords(ctx.dataRepoRoot),
     stagedReferences(ctx.dataRepoRoot),
     queuedReferences(ctx.blobStore),
     storedBlobs(ctx.blobStore),
-    refReferences(ctx.dataRepoRoot),
+    refReferences(ctx.dataRepoRoot, opts.extraTips),
     worktreeReferences(ctx.dataRepoRoot),
   ]);
   const tagged = new Set([...onRefs, ...inWorktrees]);
@@ -342,9 +370,9 @@ function checkGraceDays(graceDays: number): number {
 }
 
 /** Unreferenced blobs, split by the grace period: by stored age, and never deletable when used recently. */
-async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs: number): Promise<UnreferencedReport> {
+async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs: number, extraTips?: readonly string[]): Promise<UnreferencedReport> {
   const since = nowMs - graceDays * DAY_MS;
-  const [report, history, uploads] = await Promise.all([auditBlobs(ctx), recentlyReferenced(ctx.dataRepoRoot, since), recentBlobUploads(ctx.dataRepoRoot, since)]);
+  const [report, history, uploads] = await Promise.all([auditBlobs(ctx, extraTips ? { extraTips } : {}), recentlyReferenced(ctx.dataRepoRoot, since), recentBlobUploads(ctx.dataRepoRoot, since)]);
   const out: UnreferencedReport = { deletable: [], within_grace: [], age_unknown: [], grace_days: graceDays };
   for (const b of report.unreferenced_blobs) {
     const t = b.modified ? Date.parse(b.modified) : Number.NaN;
@@ -360,8 +388,8 @@ async function classifyUnreferenced(ctx: AuditContext, graceDays: number, nowMs:
 }
 
 /** Read-only: unreferenced blobs, split by the grace period (default 7 days). */
-export async function findUnreferencedBlobs(ctx: AuditContext, opts: { graceDays?: number; now?: () => number } = {}): Promise<UnreferencedReport> {
-  return classifyUnreferenced(ctx, checkGraceDays(opts.graceDays ?? 7), (opts.now ?? Date.now)());
+export async function findUnreferencedBlobs(ctx: AuditContext, opts: { graceDays?: number; now?: () => number; extraTips?: readonly string[] } = {}): Promise<UnreferencedReport> {
+  return classifyUnreferenced(ctx, checkGraceDays(opts.graceDays ?? 7), (opts.now ?? Date.now)(), opts.extraTips);
 }
 
 export interface DeleteUnreferencedResult {
@@ -381,39 +409,48 @@ export interface DeleteUnreferencedResult {
  */
 export async function deleteUnreferencedBlobs(
   ctx: AuditContext & { index: IndexDatabase; validator: SchemaValidator; identity?: { name: string; email: string } | undefined },
-  opts: { sha256s: string[]; confirmed: boolean; graceDays?: number; now?: () => number },
+  opts: {
+    sha256s: string[];
+    confirmed: boolean;
+    graceDays?: number;
+    now?: () => number;
+    /** Review 29.10 — tips of the remote's branches and tags (`remoteTipsForGc`): their files count as used. */
+    extraTips?: readonly string[];
+  },
 ): Promise<DeleteUnreferencedResult> {
   if (opts.confirmed !== true) throw new Error('deleteUnreferencedBlobs: refused — deletion needs confirmed: true');
   const graceDays = checkGraceDays(opts.graceDays ?? 7);
   const now = opts.now ?? Date.now;
-  const fresh = await classifyUnreferenced(ctx, graceDays, now());
-  const deletable = new Map(fresh.deletable.map((b) => [b.sha256, b]));
-  const young = new Set(fresh.within_grace.map((b) => b.sha256));
-  const unknown = new Set(fresh.age_unknown.map((b) => b.sha256));
-  const stored = await storedBlobs(ctx.blobStore);
-
   const result: DeleteUnreferencedResult = { deleted: [], skipped: [], reclaimed_bytes: 0 };
   // Stop at the first failed delete, but still commit a report of what was deleted.
   let failure: unknown;
-  for (const sha256 of [...new Set(opts.sha256s)]) {
-    if (failure !== undefined) result.skipped.push({ sha256, reason: 'not_attempted' });
-    else if (!/^[0-9a-f]{64}$/.test(sha256)) result.skipped.push({ sha256, reason: 'invalid' });
-    else if (deletable.has(sha256)) {
-      const size = deletable.get(sha256)!.size;
-      try {
-        await ctx.blobStore.delete(sha256);
-      } catch (err) {
-        failure = err;
-        result.skipped.push({ sha256, reason: 'delete_failed' });
-        continue;
-      }
-      result.deleted.push({ sha256, size });
-      result.reclaimed_bytes += size;
-    } else if (young.has(sha256)) result.skipped.push({ sha256, reason: 'within_grace' });
-    else if (unknown.has(sha256)) result.skipped.push({ sha256, reason: 'age_unknown' });
-    else if (!stored.has(sha256)) result.skipped.push({ sha256, reason: 'not_stored' });
-    else result.skipped.push({ sha256, reason: 'referenced' });
-  }
+  await withWorktreeLocks(ctx.dataRepoRoot, async () => {
+    const fresh = await classifyUnreferenced(ctx, graceDays, now(), opts.extraTips);
+    const deletable = new Map(fresh.deletable.map((b) => [b.sha256, b]));
+    const young = new Set(fresh.within_grace.map((b) => b.sha256));
+    const unknown = new Set(fresh.age_unknown.map((b) => b.sha256));
+    const stored = await storedBlobs(ctx.blobStore);
+
+    for (const sha256 of [...new Set(opts.sha256s)]) {
+      if (failure !== undefined) result.skipped.push({ sha256, reason: 'not_attempted' });
+      else if (!/^[0-9a-f]{64}$/.test(sha256)) result.skipped.push({ sha256, reason: 'invalid' });
+      else if (deletable.has(sha256)) {
+        const size = deletable.get(sha256)!.size;
+        try {
+          await ctx.blobStore.delete(sha256);
+        } catch (err) {
+          failure = err;
+          result.skipped.push({ sha256, reason: 'delete_failed' });
+          continue;
+        }
+        result.deleted.push({ sha256, size });
+        result.reclaimed_bytes += size;
+      } else if (young.has(sha256)) result.skipped.push({ sha256, reason: 'within_grace' });
+      else if (unknown.has(sha256)) result.skipped.push({ sha256, reason: 'age_unknown' });
+      else if (!stored.has(sha256)) result.skipped.push({ sha256, reason: 'not_stored' });
+      else result.skipped.push({ sha256, reason: 'referenced' });
+    }
+  });
 
   if (result.deleted.length > 0) {
     const iso = new Date(now()).toISOString();

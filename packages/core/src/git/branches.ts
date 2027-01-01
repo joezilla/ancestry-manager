@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { IndexDatabase } from '../index-db/database.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
 import { changedPaths, readIndexHead, refreshIndexForPaths, revParse, writeIndexHead } from './sync.js';
@@ -152,7 +153,7 @@ const RESERVED = /^(snap|discarded|merged)\//;
 export async function createBranch(mainRoot: string, name: string, opts: { from?: string } = {}): Promise<{ name: string }> {
   const from = opts.from ?? MAIN_BRANCH;
   if (name === MAIN_BRANCH || RESERVED.test(name) || !(await validBranchName(mainRoot, name))) throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');
-  return withRepoWriteLock(mainRoot, 'refs', async () => {
+  const made = await withRepoWriteLock(mainRoot, 'refs', async () => {
     if (!(await revParse(mainRoot, `refs/heads/${from}`))) {
       throw from === MAIN_BRANCH ? new BranchError('the data repo has no main branch to start from') : new BranchError(`there is no branch named "${from}"`, 404, 'branch_not_found');
     }
@@ -166,6 +167,8 @@ export async function createBranch(mainRoot: string, name: string, opts: { from?
     }
     return { name };
   });
+  notifyRefsChanged(mainRoot); // review 29.10: backed up soon
+  return made;
 }
 
 export interface DiscardOptions {
@@ -187,7 +190,7 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
   if (name === MAIN_BRANCH) throw new BranchError('main is never discarded', 409, 'branch_conflict');
   const reasoning = opts.reasoning.trim();
   if (!reasoning) throw new BranchError('say why the branch is discarded', 400, 'reasoning_required');
-  return withRepoWriteLock(mainRoot, 'refs', async () => {
+  const done = await withRepoWriteLock(mainRoot, 'refs', async () => {
     const tip = await revParse(mainRoot, `refs/heads/${name}`);
     if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
     await opts.forget(name);
@@ -205,6 +208,8 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
     await git(mainRoot, ['branch', '-D', name]);
     return { discarded_tag: tag };
   });
+  notifyRefsChanged(mainRoot); // review 29.10: the tag is pushed and the remote branch removed soon
+  return done;
 }
 
 /**

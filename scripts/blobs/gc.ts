@@ -46,19 +46,23 @@ export async function main(argv: readonly string[]): Promise<void> {
       }
       const release = await holdServerLock(repo);
       try {
-        await assertLevelWithUpstream(repo);
+        const remoteTips = await assertLevelWithUpstream(repo);
+        try {
         const index = await IndexDatabase.open(indexDatabasePath(repo));
         try {
         const validator = new SchemaValidator();
         await validator.init();
         const result = await deleteUnreferencedBlobs(
           { dataRepoRoot: repo, blobStore: configured.store, index, validator },
-          { sha256s: found.deletable.map((b) => b.sha256), confirmed: true, graceDays },
+          { sha256s: found.deletable.map((b) => b.sha256), confirmed: true, graceDays, extraTips: remoteTips.tips },
         );
         say(`deleted ${result.deleted.length} blob(s), reclaimed ${result.reclaimed_bytes} bytes; skipped ${result.skipped.length}${result.report_path ? `; report: ${result.report_path}` : ''}`);
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
         } finally {
           index.close();
+        }
+        } finally {
+          await remoteTips.release();
         }
       } finally {
         await release();

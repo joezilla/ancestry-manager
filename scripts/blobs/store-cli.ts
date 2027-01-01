@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, upstreamStatus, type ConfiguredBlobStore } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, STATE_DIR_GITIGNORE, UpstreamFetchError, notOnMainReason, loadBlobStoreConfigFromSettings, noUpstreamMessage, serverLockPath, notLevelMessage, openConfiguredBlobStore, remoteTipsForGc, remoteTipsUnreadMessage, upstreamStatus, type ConfiguredBlobStore, type RemoteTips } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { APP_ROOT, UsageError, fail as failBase, say as sayBase } from '../backup/cli.js';
 
@@ -84,7 +84,12 @@ export async function holdServerLock(repo: string): Promise<() => Promise<void>>
  * upstream, so at least everything pushed is known here. No upstream: warn.
  * (The check itself lives in core, shared with the web maintenance screen.)
  */
-export async function assertLevelWithUpstream(repo: string): Promise<void> {
+/**
+ * Level with the upstream, or throw. Review 29.10: answers the remote's branch
+ * and tag tips (their files count as used; release the private refs after the
+ * delete); refuses when some can't be read.
+ */
+export async function assertLevelWithUpstream(repo: string): Promise<RemoteTips> {
   // Story 31.2: another branch hides the records used only on main.
   const offMain = await notOnMainReason(repo);
   if (offMain) throw new UsageError(offMain);
@@ -98,8 +103,20 @@ export async function assertLevelWithUpstream(repo: string): Promise<void> {
   if (status.upstream === null) {
     if (status.remotes) throw new UsageError(noUpstreamMessage(status.reason));
     say('this data repo has no remotes: the clean-up assumes this is the only clone that uses this blob store');
-    return;
+    return { tips: [], unread: 0, remote: null, release: async () => undefined };
   }
   if (!status.level) throw new UsageError(notLevelMessage(status));
   say(`level with ${status.upstream}. Note: proposals and queued uploads that exist only in other clones are invisible here`);
+  let tips: RemoteTips;
+  try {
+    tips = await remoteTipsForGc(repo);
+  } catch (err) {
+    throw new UsageError(`could not list or fetch the remote's branches and tags (${(err as Error).message.split('\n')[0]}); nothing was deleted`);
+  }
+  if (tips.unread > 0) {
+    await tips.release();
+    throw new UsageError(remoteTipsUnreadMessage(tips.unread, tips.remote));
+  }
+  say(`read ${tips.tips.length} branch and tag tip(s) on the remote: files used there count as used`);
+  return tips;
 }

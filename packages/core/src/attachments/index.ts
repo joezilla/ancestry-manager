@@ -51,6 +51,8 @@ export {
   type UnreferencedReport,
   type DeleteUnreferencedResult,
 } from './audit.js';
+// Review 29.10 — the remote's branch and tag tips, read before a blob delete.
+export { remoteTipsForGc, remoteTipsUnreadMessage, type RemoteTips } from './remote-tips.js';
 export { recordBlobUpload, recentBlobUploads, pruneBlobUploads } from './upload-ledger.js';
 // Story 32.7 — names and last use of unused stored files, from git history.
 export { describeBlobsFromHistory, type BlobLastKnown } from './blob-history.js';

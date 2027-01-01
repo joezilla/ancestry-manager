@@ -39,6 +39,8 @@ import {
   notOnMainReason,
   upstreamName,
   upstreamStatus,
+  remoteTipsForGc,
+  remoteTipsUnreadMessage,
   verifyStoredBlob,
   withRepoWriteLock,
 } from '@ancestry-manager/core';
@@ -251,6 +253,19 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // every other write. Inside both, re-check the local ahead/behind count:
     // a commit may have landed since the fetch. The gated upload section
     // never takes the repo write lock (so this order cannot deadlock).
+    // Review 29.10 — every branch and tag on the remote (another copy's, or one deleted
+    // here but kept there) counts: its tips are read, fetched if missing; unreadable ones refuse.
+    let remoteTips: Awaited<ReturnType<typeof remoteTipsForGc>>;
+    try {
+      remoteTips = await remoteTipsForGc(ctx.dataRepoRoot);
+    } catch (err) {
+      if (err instanceof UpstreamFetchError) return refuse('Could not check this copy is up to date', `${err.message}; nothing was deleted`);
+      return refuse('Could not read the branches and tags on GitHub', 'the remote could not be listed or fetched, so files used only on its branches or snapshots could look unused (nothing was deleted)');
+    }
+    if (remoteTips.unread > 0) {
+      await remoteTips.release();
+      return refuse('Could not read the branches and tags on GitHub', remoteTipsUnreadMessage(remoteTips.unread, remoteTips.remote));
+    }
     let result;
     try {
       result = await blobGcGate(ctx).exclusive(
@@ -262,7 +277,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
             }
             return deleteUnreferencedBlobs(
               { ...actx(), index: ctx.index, validator: ctx.validator, ...actingIdentityOpt(ctx) },
-              { sha256s: shas, confirmed: true },
+              { sha256s: shas, confirmed: true, extraTips: remoteTips.tips },
             );
           }),
         { timeoutMs: GC_GATE_WAIT_MS },
@@ -275,6 +290,8 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       }
       if (err instanceof UpstreamFetchError) return refuse('Could not check this copy is up to date', `${err.message}; nothing was deleted`);
       throw err;
+    } finally {
+      await remoteTips.release();
     }
     if ('refused' in result) return refuse('This copy is not up to date', result.refused);
     request.log.info({ request_id: request.requestId, deleted: result.deleted.length, skipped: result.skipped.length, reclaimed_bytes: result.reclaimed_bytes }, 'blob clean-up from the maintenance screen');

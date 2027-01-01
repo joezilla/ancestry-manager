@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -90,6 +90,93 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     const res = await del({ sha256s: [sha(orphan)], confirmed: true });
     expect(res.statusCode, res.body).toBe(200);
     expect(await store.has(sha(orphan))).toBe(false);
+  });
+
+  /** A level clone with a bare remote, and a second clone ("the Mac") that can push branches and tags to it. */
+  const withRemote = async (root: string): Promise<{ other: string; branch: string }> => {
+    const repo = h.ctx.dataRepoRoot;
+    if (!(await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false))) await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+    const branch = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    const remote = path.join(root, 'remote.git');
+    await git(root, ['init', '-q', '--bare', remote]);
+    await git(repo, ['remote', 'add', 'origin', remote]);
+    await git(repo, ['push', '-q', '-u', 'origin', branch]);
+    const other = path.join(root, 'other');
+    await git(root, ['clone', '-q', '-b', branch, remote, other]);
+    return { other, branch };
+  };
+  /** On the Mac: a branch (or only a tag, when `tagOnly`) whose attachment record uses the orphan blob. */
+  const macRecordOn = async (other: string, name: string, tagOnly = false): Promise<void> => {
+    await git(other, ['checkout', '-q', '-b', name]);
+    await mkdir(path.join(other, 'attachment-records'), { recursive: true });
+    await writeFile(path.join(other, 'attachment-records', 'AT-01JZ0000000000000000000000.md'), `---\nid: AT-01JZ0000000000000000000000\ntype: attachment\nstorage: blob\nsha256: ${sha(orphan)}\nsize_bytes: ${orphan.length}\n---\n`);
+    await git(other, ['add', '-A']);
+    await git(other, ['-c', 'user.name=Other', '-c', 'user.email=other@example.com', 'commit', '-q', '-m', 'test: a record on the Mac']);
+    if (tagOnly) {
+      await git(other, ['tag', `discarded/${name}/2027-01-01T00-00-00-000Z`]);
+      await git(other, ['push', '-q', 'origin', `refs/tags/discarded/${name}/2027-01-01T00-00-00-000Z`]);
+    } else {
+      await git(other, ['push', '-q', 'origin', name]);
+    }
+  };
+
+  it('review 29.10: a file used only on a branch another copy pushed is kept', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-remote-'));
+    try {
+      const { other } = await withRemote(root);
+      await macRecordOn(other, 'mac-letters');
+      const res = await del({ sha256s: [sha(orphan)], confirmed: true });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { deleted: unknown[]; skipped: Array<{ reason: string }> }).skipped).toEqual([{ sha256: sha(orphan), reason: 'referenced' }]);
+      expect(await store.has(sha(orphan))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('review 29.10: a file used only in a tag another copy pushed (never fetched here) is kept; no private refs are left', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-remote-'));
+    try {
+      const { other } = await withRemote(root);
+      await macRecordOn(other, 'mac-discarded', true); // only the tag is on the remote
+      await git(h.ctx.dataRepoRoot, ['config', 'remote.origin.tagOpt', '--no-tags']); // as the server's clone
+      const res = await del({ sha256s: [sha(orphan)], confirmed: true });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { deleted: unknown[] }).deleted).toEqual([]);
+      expect(await store.has(sha(orphan))).toBe(true);
+      expect(await git(h.ctx.dataRepoRoot, ['for-each-ref', 'refs/rootline-gc/'])).toBe('');
+      // Once the tag is gone on the remote, the file may go.
+      await git(path.join(root, 'remote.git'), ['tag', '-d', 'discarded/mac-discarded/2027-01-01T00-00-00-000Z']);
+      const again = await del({ sha256s: [sha(orphan)], confirmed: true });
+      expect((again.json() as { deleted: unknown[] }).deleted).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('review 29.10: the delete waits for a write in an open branch worktree', async () => {
+    const repo = h.ctx.dataRepoRoot;
+    if (!(await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false))) await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+    const wtRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-wt-'));
+    const wt = path.join(wtRoot, 'tree');
+    try {
+      await git(repo, ['worktree', 'add', '-q', '-b', 'falk-letters', wt]);
+      let release!: () => void;
+      const holder = withRepoWriteLock(wt, 'branch-write', () => new Promise<void>((r) => (release = r)));
+      let done = false;
+      const deleting = del({ sha256s: [sha(orphan)], confirmed: true }).then((r) => {
+        done = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      expect(done).toBe(false);
+      release();
+      await holder;
+      expect((await deleting).statusCode).toBe(200);
+    } finally {
+      await git(repo, ['worktree', 'remove', '--force', wt]).catch(() => '');
+      await rm(wtRoot, { recursive: true, force: true });
+    }
   });
 
   it('refuses (409) when the clone is behind its upstream', async () => {

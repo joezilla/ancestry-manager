@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { SYNC_OPERATION, onCommitted, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
+import { SYNC_OPERATION, onCommitted, onRefsChanged, stateDir, syncWithRemote, writeFileAtomic0600, type IndexDatabase, type SyncResult } from '@ancestry-manager/core';
 
 /**
  * Story 28.5 — the server's push scheduler (ADR-P5 decision 7,
@@ -29,6 +29,10 @@ export interface SyncStatus {
   refs_failed: number;
   /** Story 29.10 — while the refs step backs off: when it runs again (with the next sync after it). */
   refs_retry_at: string | null;
+  /** Review 29.10 — refs GitHub has with other history under the same name (never overwritten; the owner resolves them). Not retried with back-off. */
+  refs_conflicted: number;
+  /** Review 29.10 — branches deleted here that stay on GitHub (their last state is kept nowhere else there). */
+  refs_kept: number;
 }
 
 export interface SchedulerDeps {
@@ -50,7 +54,7 @@ export interface SchedulerDeps {
 const BACKOFF_MINUTES = [1, 2, 4, 8, 16, 32, 60];
 
 export class GitSyncScheduler {
-  private status: SyncStatus = { state: 'idle', last_success_at: null, last_attempt_at: null, last_outcome: null, ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null, refs_failed: 0, refs_retry_at: null };
+  private status: SyncStatus = { state: 'idle', last_success_at: null, last_attempt_at: null, last_outcome: null, ahead: 0, behind: 0, last_error: null, conflict_since: null, next_run_at: null, refs_failed: 0, refs_retry_at: null, refs_conflicted: 0, refs_kept: 0 };
   private timer: NodeJS.Timeout | null = null;
   private debounce: NodeJS.Timeout | null = null;
   private running: Promise<SyncStatus> | null = null;
@@ -60,6 +64,7 @@ export class GitSyncScheduler {
   private authWarned = false;
   private stopped = true;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeRefs: (() => void) | null = null;
   /** A commit landed during a run: run again when it ends (28.5 review). */
   private dirty = false;
   private readonly now: () => Date;
@@ -91,8 +96,10 @@ export class GitSyncScheduler {
   /** Load the saved status (a stopped conflict survives a restart), subscribe to commits, schedule the first run. */
   async start(): Promise<void> {
     try {
-      const saved = JSON.parse(await readFile(this.file, 'utf8')) as Partial<SyncStatus>;
+      const { refs_failures, ...saved } = JSON.parse(await readFile(this.file, 'utf8')) as Partial<SyncStatus> & { refs_failures?: unknown };
       this.status = { ...this.status, ...saved, state: saved.state === 'running' ? 'idle' : (saved.state ?? 'idle'), next_run_at: null };
+      // Review 29.10 — the refs back-off carries on after a restart (1 … 60 minutes), not from 1 again.
+      if (typeof refs_failures === 'number' && Number.isSafeInteger(refs_failures) && refs_failures >= 0) this.refsFailures = refs_failures;
     } catch {
       // no saved status yet
     }
@@ -101,6 +108,8 @@ export class GitSyncScheduler {
       // Story 29.10 — commits on any branch schedule a run: branches are pushed too.
       if (info.operation !== SYNC_OPERATION) this.onCommit(); // a pull's own notification never schedules a sync
     });
+    // Review 29.10 — a branch opened, discarded or asked for review, or a snapshot taken (no transaction commit): backed up soon too.
+    this.unsubscribeRefs = onRefsChanged(this.deps.dataRepoRoot, () => this.onCommit());
     if (this.status.state === 'conflict' || this.status.state === 'blocked') return; // waits for resume()
     this.schedule(5_000); // soon after start: catch up with GitHub
   }
@@ -113,6 +122,8 @@ export class GitSyncScheduler {
     this.debounce = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeRefs?.();
+    this.unsubscribeRefs = null;
   }
 
   private stoppedForOwner(): boolean {
@@ -151,11 +162,15 @@ export class GitSyncScheduler {
     this.timer.unref();
   }
 
-  /** Run once now (or join the run in progress). */
-  runNow(): Promise<SyncStatus> {
+  /**
+   * Run once now (or join the run in progress). `manual` (the owner's "Sync
+   * now"): the branches and snapshots step runs even while it backs off
+   * (review 29.10 — after fixing the cause, the owner need not wait an hour).
+   */
+  runNow(opts: { manual?: boolean } = {}): Promise<SyncStatus> {
     if (this.running) return this.running;
     if (this.shuttingDown) return Promise.resolve(this.getStatus()); // no new runs once the final push started
-    this.running = this.runOnce().finally(() => {
+    this.running = this.runOnce(opts.manual ? { refsNow: true } : {}).finally(() => {
       this.running = null;
       if (this.dirty && !this.stopped && !this.stoppedForOwner()) {
         this.dirty = false;
@@ -200,12 +215,13 @@ export class GitSyncScheduler {
     await Promise.race([work, aborted]);
   }
 
-  private async runOnce(overrides: { networkTimeoutMs?: number; lockTimeoutMs?: number; pushOnly?: boolean } = {}): Promise<SyncStatus> {
+  private async runOnce(opts: { networkTimeoutMs?: number; lockTimeoutMs?: number; pushOnly?: boolean; refsNow?: boolean } = {}): Promise<SyncStatus> {
+    const { refsNow, ...overrides } = opts;
     const prevState = this.status.state;
     this.status.state = 'running';
     this.status.last_attempt_at = this.now().toISOString();
     let result: SyncResult;
-    const refsDue = this.status.refs_retry_at === null || Date.parse(this.status.refs_retry_at) <= this.now().getTime();
+    const refsDue = refsNow === true || this.status.refs_retry_at === null || Date.parse(this.status.refs_retry_at) <= this.now().getTime();
     try {
       result = await (this.deps.sync ?? syncWithRemote)({
         dataRepoRoot: this.deps.dataRepoRoot,
@@ -273,6 +289,11 @@ export class GitSyncScheduler {
   /** Story 29.10 — a refs failure backs off 1, 2, 4 … 60 minutes, separately from main; a clean step resets it. */
   private recordRefs(refs: NonNullable<SyncResult['refs']>): void {
     this.status.refs_failed = refs.failed;
+    this.status.refs_kept = refs.kept;
+    // Review 29.10 — a conflict needs the owner, so it is not retried with back-off; logged when the count changes (counts only).
+    const conflicted = refs.conflicted ?? 0;
+    if (conflicted !== this.status.refs_conflicted && conflicted > 0) this.deps.logger.warn({ refs_conflicted: conflicted }, 'git sync: some branches or snapshots have other history on GitHub under the same name; not overwritten');
+    this.status.refs_conflicted = conflicted;
     if (refs.failed === 0) {
       this.refsFailures = 0;
       this.status.refs_retry_at = null;
@@ -288,7 +309,7 @@ export class GitSyncScheduler {
 
   private async persist(): Promise<void> {
     try {
-      await writeFileAtomic0600(this.file, `${JSON.stringify(this.status, null, 2)}\n`);
+      await writeFileAtomic0600(this.file, `${JSON.stringify({ ...this.status, refs_failures: this.refsFailures }, null, 2)}\n`);
     } catch (err) {
       this.deps.logger.warn({ err: (err as Error).message }, 'git sync: could not save its status');
     }

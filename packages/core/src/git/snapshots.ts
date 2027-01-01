@@ -2,6 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { notifyRefsChanged } from '../transaction/commit-listeners.js';
+import { pushedRefKnown } from './sync-refs.js';
 import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
@@ -208,12 +210,16 @@ export async function createSnapshot(mainRoot: string, opts: CreateSnapshotOptio
   } catch {
     throw new BranchError('the title makes no usable snapshot name', 400, 'invalid_title');
   }
-  return withRepoWriteLock(mainRoot, 'refs', async () => {
+  const made = await withRepoWriteLock(mainRoot, 'refs', async () => {
     const sha = await resolveAt(mainRoot, at);
     const have = await snapshotBySlug(mainRoot, slug);
     if (have) {
       if (have.commit === sha && have.title === title) return { ...have, status: 'exists' as const };
       throw new BranchError(`a snapshot named "${slug}" already exists`, 409, 'snapshot_exists');
+    }
+    // Review 29.10 — deleted here, but its copy stays on GitHub: a new one of that name could never be sent.
+    if (await pushedRefKnown(mainRoot, `refs/tags/${tag}`)) {
+      throw new BranchError(`a snapshot named "${slug}" was deleted here but is still on GitHub; give this one another title (or delete the old one on GitHub and sync first)`, 409, 'snapshot_exists');
     }
     const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-snap-'));
     try {
@@ -229,10 +235,12 @@ export async function createSnapshot(mainRoot: string, opts: CreateSnapshotOptio
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-    const made = await snapshotBySlug(mainRoot, slug);
-    if (!made) throw new Error('the snapshot tag was not found after creating it');
-    return { ...made, status: 'created' as const };
+    const created = await snapshotBySlug(mainRoot, slug);
+    if (!created) throw new Error('the snapshot tag was not found after creating it');
+    return { ...created, status: 'created' as const };
   });
+  if (made.status === 'created') notifyRefsChanged(mainRoot); // review 29.10: backed up soon
+  return made;
 }
 
 export interface DeleteSnapshotOptions {
