@@ -8,7 +8,7 @@
  * the Source and `portrait` on a Person depicted in it).
  *
  * Args (v0.5 / Story 13.5 shape — REPLACES the v0.1 inline-binary shape):
- *   - target_entity: a P-/S-/AR-/E-/PL- ULID
+ *   - target_entity: a P-/S-/AR- (or older A-)/E-/PL- ULID
  *   - attachment_id: an AT-ULID (Story 13.4's create_attachment registered it)
  *   - role?: one of the AttachmentRole enum, validated against the target type
  *   - caption?: free-text caption (length-capped + control-char-filtered)
@@ -54,8 +54,11 @@ import type {
 } from './types.js';
 import { actingHumanProvenance } from '../auth/acting.js';
 
-/** Story 13.5: post-Story-13.2 prefix set. `A-` artifact prefix migrated to `AR-`. */
-const TARGET_ENTITY_PATTERN = /^(P|S|AR|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/**
+ * Story 13.5 / 35.5: artifacts are `AR-`, or `A-` when created before Story
+ * 35.5 (those ids stay valid; `create_artifact` minted `A-` until then).
+ */
+const TARGET_ENTITY_PATTERN = /^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const CAPTION_MAX_LENGTH = 500;
 /** ASCII control chars (\x00-\x1f) + Unicode format/control category code points. */
@@ -67,6 +70,7 @@ const PREFIX_TO_TYPE: Record<string, TargetEntityType> = {
   P: 'person',
   S: 'source',
   AR: 'artifact',
+  A: 'artifact',
   E: 'event',
   PL: 'place',
 };
@@ -133,10 +137,9 @@ const argsSchema: JsonSchemaFragment = {
 };
 
 function targetTypeFromId(id: string): TargetEntityType | null {
-  // Match the two-char `AR-` prefix first; otherwise the leading char.
-  if (id.startsWith('AR-')) return PREFIX_TO_TYPE['AR'] ?? null;
-  const ch = id[0];
-  return ch ? (PREFIX_TO_TYPE[ch] ?? null) : null;
+  // The whole prefix before the dash (`AR`, `A`, `PL`, `P`, …).
+  const dash = id.indexOf('-');
+  return dash > 0 ? (PREFIX_TO_TYPE[id.slice(0, dash)] ?? null) : null;
 }
 
 export const attachToEntityOperation: OperationDefinition<
@@ -178,7 +181,7 @@ export const attachToEntityOperation: OperationDefinition<
     if (typeof v.target_entity !== 'string' || !TARGET_ENTITY_PATTERN.test(v.target_entity)) {
       return validationProblem(
         requestId,
-        "attach_to_entity: target_entity must match a known entity ID pattern (P-, S-, AR-, E-, PL- followed by a 26-char ULID). Legacy 'A-' Artifact IDs were renamed to 'AR-' by Story 13.2's migration.",
+        "attach_to_entity: target_entity must match a known entity ID pattern (P-, S-, AR- or the older A- for artifacts, E-, PL- followed by a 26-char ULID).",
       );
     }
     const targetType = targetTypeFromId(v.target_entity);

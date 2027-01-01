@@ -21,6 +21,7 @@
     "migrate:blobs": "tsx migrate/blobs.ts",
     "migrate:verify-rewrite": "tsx migrate/verify-rewrite.ts",
     "index:rebuild": "tsx index/rebuild.ts",
+    "artifacts:prefix-check": "tsx artifacts/prefix-check.ts",
     "blobs:smoke": "tsx blobs/smoke.ts",
     "blobs:audit": "tsx blobs/audit.ts",
     "blobs:gc": "tsx blobs/gc.ts",

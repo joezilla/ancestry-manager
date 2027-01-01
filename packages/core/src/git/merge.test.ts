@@ -287,6 +287,26 @@ describe('mergeBranch (spec §9)', () => {
     });
   });
 
+  it('Story 35.5: artifacts with the AR- and the older A- prefix both merge into main', async () => {
+    const artifact = (id: string, name: string) => ({
+      frontmatter: { ...newFrontmatterBase({ id, type: 'artifact', schemaVersion: 1, now: NOW, by: HUMAN }), display_name: name } as never,
+      body: '',
+    });
+    const AR1 = 'AR-01AAAAAAAAAAAAAAAAAAAAAA01';
+    const A2 = 'A-01AAAAAAAAAAAAAAAAAAAAAA02';
+    await onBranch((tx) => {
+      tx.writeEntity('artifact', artifact(AR1, 'Pocket watch'));
+      tx.writeEntity('artifact', artifact(A2, 'Reppot family bible'));
+    });
+    const preview = (await merge({ dryRun: true })) as unknown as MergePreview;
+    expect(preview.entries.map((e) => [e.id, e.type]).sort()).toEqual([[A2, 'artifact'], [AR1, 'artifact']]);
+    expect(preview.ignored_paths).toBe(0);
+    const res = await merge({ decisions: [{ id: AR1, decision: 'approve' }, { id: A2, decision: 'approve' }] });
+    expect(res).toMatchObject({ status: 'merged', written: 2 });
+    expect((await readEntity(root, 'artifact', AR1)).frontmatter.display_name).toBe('Pocket watch');
+    expect((await readEntity(root, 'artifact', A2)).frontmatter.display_name).toBe('Reppot family bible');
+  });
+
   it('the merge commit reverts with plain git revert (one parent, FR55)', async () => {
     await onBranch((tx) => tx.writeEntity('person', person(P(1), 'Anna Maria Keller')));
     const res = await merge();

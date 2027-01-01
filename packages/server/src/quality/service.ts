@@ -225,7 +225,7 @@ export async function createTodosFromIssues(
   const todos = openTodoIndex(ctx.index);
   const created: Array<{ person_id: string; todo_id: string }> = [];
   const skipped: Array<{ person_id: string; reason: string }> = [];
-  const REF = /^(P|S|AR|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+  const REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
   for (const [n, pid] of [...new Set(args.person_ids)].entries()) {
     const p = result.persons.get(pid);
     const issues = p?.issues.filter((i) => i.check === args.check) ?? [];

@@ -104,8 +104,8 @@ export function previewSnapshotSlug(title: string): string {
   return (dash >= 20 ? cut.slice(0, dash) : cut).replace(/-+$/g, '');
 }
 
-/** Record types with a page that can be compared with main (AC23), by id prefix. */
-const COMPARABLE_ID = /^(P|S|PL|AR|AL|PH|CL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/** Record types with a page that can be compared with main (AC23), by id prefix (artifacts: AR-, or A- from before Story 35.5). */
+const COMPARABLE_ID = /^(P|S|PL|AR|A|AL|PH|CL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
  * The record a page shows, when its path names one that can be compared

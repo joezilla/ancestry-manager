@@ -16,7 +16,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { ENTITY_DIRECTORIES, entityRelPath, InvalidEntityIdError, isEntityRelPath } from '../canonical-store/paths.js';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
-import { ID_PREFIXES } from '../ids/index.js';
+import { entityTypeFromPrefix } from '../ids/index.js';
 import { pickDisplayName } from '../index-db/upsert.js';
 import { defaultSchemaDir, ENTITY_SCHEMA_NAMES } from '../schema-validation/validator.js';
 import type { FrontmatterBase } from '../types/frontmatter.js';
@@ -705,15 +705,16 @@ export async function diffDiscarded(mainRoot: string, tag: string, opts: DiffRef
 
 // ─── One entity ────────────────────────────────────────────────────────────
 
-const TYPE_BY_PREFIX = new Map<string, EntityType>(
-  (Object.keys(ENTITY_DIRECTORIES) as EntityType[]).map((t) => [(ID_PREFIXES as Record<string, string>)[t]!, t]),
-);
-
-/** The record type of an id, by its prefix; null for anything else. */
+/**
+ * The record type of an id, by its prefix; null for anything else. Story 35.5:
+ * through `entityTypeFromPrefix`, so an artifact is one with either prefix
+ * (`AR-`, or `A-` from before 35.5) — deriving it from `ID_PREFIXES` alone
+ * left every `AR-` artifact out of diffs and merges.
+ */
 export function entityTypeOfId(id: string): EntityType | null {
   const dash = id.indexOf('-');
   if (dash <= 0) return null;
-  return TYPE_BY_PREFIX.get(id.slice(0, dash)) ?? null;
+  return entityTypeFromPrefix(id.slice(0, dash));
 }
 
 function candidatePaths(type: EntityType, id: string): string[] {

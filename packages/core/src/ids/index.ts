@@ -6,7 +6,7 @@
  * Top-level entity types:
  *   - P  Person
  *   - S  Source
- *   - A  Artifact
+ *   - AR Artifact (Story 35.5; `A` before it, still valid — see ARTIFACT_ID_PREFIXES)
  *   - PL Place
  *   - E  Event
  *
@@ -69,7 +69,14 @@ const ulid = monotonicFactory();
 export const ID_PREFIXES = {
   person: 'P',
   source: 'S',
-  artifact: 'A',
+  /**
+   * Story 35.5: new artifacts get `AR-` (architecture, SPEC.md). Artifacts
+   * created before it may carry `A-`; those ids stay valid forever and are
+   * never renamed (NFR13). Map or match artifact ids through
+   * `ARTIFACT_ID_PREFIXES` / `isArtifactId` / `entityTypeFromPrefix`, never
+   * through this table alone.
+   */
+  artifact: 'AR',
   place: 'PL',
   event: 'E',
   smart_group: 'SG',
@@ -94,6 +101,13 @@ export const ID_PREFIXES = {
   batch: 'batch',
 } as const;
 
+/**
+ * Story 35.5: every prefix an artifact id may carry — the one new artifacts
+ * get first, then the legacy `A` (minted by `create_artifact` and the web's
+ * "New artifact" dialog until 35.5). Both are artifacts everywhere.
+ */
+export const ARTIFACT_ID_PREFIXES = ['AR', 'A'] as const;
+
 /** Regex matching a valid ULID body (26-char Crockford-base32). */
 const ULID_BODY_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -108,6 +122,11 @@ export function isValidId(id: string, expectedPrefix: string): boolean {
   const prefix = id.slice(0, dashIdx);
   const body = id.slice(dashIdx + 1);
   return prefix === expectedPrefix && ULID_BODY_PATTERN.test(body);
+}
+
+/** Story 35.5: an artifact id with either prefix (`AR-<ULID>` or the legacy `A-<ULID>`). */
+export function isArtifactId(id: string): boolean {
+  return ARTIFACT_ID_PREFIXES.some((p) => isValidId(id, p));
 }
 
 /** Extract the ULID body (without prefix) from a typed ID. */
@@ -265,7 +284,8 @@ export function entityTypeFromPrefix(prefix: string): EntityType | null {
       return 'person';
     case 'S':
       return 'source';
-    case 'A':
+    case 'AR':
+    case 'A': // Story 35.5: legacy artifact prefix, still valid.
       return 'artifact';
     case 'PL':
       return 'place';

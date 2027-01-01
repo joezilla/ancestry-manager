@@ -32,8 +32,8 @@ export type TodoPriority = (typeof TODO_PRIORITIES)[number];
 export type TodoStatus = (typeof TODO_STATUSES)[number];
 
 export const TODO_ID = /^TD-[0-9A-HJKMNP-TV-Z]{26}$/;
-const SUBJECT_ID = /^(P|S|AR|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$/;
-const REF = /^(P|S|AR|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+const SUBJECT_ID = /^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$/;
+const REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
 const TITLE_MAX = 200;
 const DETAILS_MAX = 20_000;
 const RESOLUTION_MAX = 2000;
@@ -122,7 +122,7 @@ export const TODO_TOOL_DEFS = [
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string', pattern: SUBJECT_ID.source, description: 'The record it is about: P-… (person), S-…, AR-…, PL-…, E-….' },
+        subject: { type: 'string', pattern: SUBJECT_ID.source, description: 'The record it is about: P-… (person), S-…, AR-… (or an older A-…), PL-…, E-….' },
         ...prop,
         check: {
           type: 'string',
@@ -235,7 +235,7 @@ export function parseCreateTodoArgs(input: unknown, requestId: string): CreateTo
     if (!['subject', 'title', 'kind', 'priority', 'details', 'refs', 'check'].includes(k)) return validationProblem(requestId, `add_todo: unexpected property '${k}'`);
   }
   if (typeof v.subject !== 'string' || !SUBJECT_ID.test(v.subject)) {
-    return validationProblem(requestId, 'add_todo: subject must be a record id (P-…, S-…, AR-…, PL-…, E-…)');
+    return validationProblem(requestId, 'add_todo: subject must be a record id (P-…, S-…, AR-… or A-…, PL-…, E-…)');
   }
   if (v.title === undefined) return validationProblem(requestId, 'add_todo: title is required');
   if (v.kind === undefined) return validationProblem(requestId, `add_todo: kind is required (${TODO_KINDS.join(', ')})`);

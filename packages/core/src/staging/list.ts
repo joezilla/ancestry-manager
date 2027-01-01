@@ -1,6 +1,7 @@
 import type { IndexDatabase } from '../index-db/database.js';
 import type { StagedWriteRow } from '../index-db/staged-writes.js';
 import type { StagedWriteStatus } from './types.js';
+import { ARTIFACT_ID_PREFIXES } from '../ids/index.js';
 
 export interface ListFilter {
   /** Match one status or any of several. */
@@ -32,12 +33,13 @@ export interface ListFilter {
   offset?: number;
 }
 
-const ENTITY_TYPE_PREFIX: Record<NonNullable<ListFilter['entityType']>, string> = {
-  person: 'P',
-  source: 'S',
-  artifact: 'A',
-  place: 'PL',
-  event: 'E',
+/** Story 35.5: an artifact is `AR-` or the legacy `A-`; both are matched. */
+const ENTITY_TYPE_PREFIXES: Record<NonNullable<ListFilter['entityType']>, readonly string[]> = {
+  person: ['P'],
+  source: ['S'],
+  artifact: ARTIFACT_ID_PREFIXES,
+  place: ['PL'],
+  event: ['E'],
 };
 
 export interface ListResult {
@@ -85,12 +87,12 @@ export function list(index: IndexDatabase, filter: ListFilter = {}): ListResult 
     params.push(escaped);
   }
   if (filter.entityType) {
-    const prefix = ENTITY_TYPE_PREFIX[filter.entityType];
+    const prefixes = ENTITY_TYPE_PREFIXES[filter.entityType];
     // Story 7.3 review patch P6: GLOB is case-sensitive in SQLite; LIKE is
     // case-insensitive by default. Using GLOB protects against any
     // lowercase ULIDs ever leaking in via import/migration.
-    clauses.push("target_entity GLOB ? || '-*'");
-    params.push(prefix);
+    clauses.push(`(${prefixes.map(() => "target_entity GLOB ? || '-*'").join(' OR ')})`);
+    params.push(...prefixes);
   }
   if (filter.surety) {
     clauses.push('surety = ?');

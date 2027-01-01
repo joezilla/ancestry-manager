@@ -38,6 +38,9 @@ Rebuilds the local SQLite index from the files: entities, open proposals, and de
 **`pnpm staging:archive --repo <data repo> [--dry-run]`**
 Moves every decided proposal out of `staging/` in one commit. Their content stays in git history, and the index recovers them from there.
 
+**`pnpm artifacts:prefix-check --repo <data repo>`**
+Counts the artifact files by id prefix: `AR-` (what new artifacts get) and the older `A-` (artifacts created by version 2.1 and earlier). Both are valid for good and are never renamed; the check only reads files, so it can run while the server is up. Prints counts only.
+
 ## Users and login (auth mode)
 
 **`pnpm auth:add-user --repo <data repo> --username <name> --role owner|editor|viewer [--display-name <name>]`**

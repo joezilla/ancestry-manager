@@ -9,12 +9,13 @@ import type {
 } from './types.js';
 import { actingHumanProvenance } from '../auth/acting.js';
 
-const ENTITY_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+const ENTITY_ID_PATTERN = /^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 const PREFIX_TO_TYPE: Record<string, 'person' | 'source' | 'artifact' | 'event' | 'place'> = {
   P: 'person',
   S: 'source',
-  A: 'artifact',
+  AR: 'artifact',
+  A: 'artifact', // Story 35.5: artifacts created before it carry A-; still valid.
   E: 'event',
   PL: 'place',
 };
@@ -60,7 +61,7 @@ export const createNoteOperation: OperationDefinition<CreateNoteArgs, CreateNote
     if (typeof v.target_id !== 'string' || !ENTITY_ID_PATTERN.test(v.target_id)) {
       return validationProblem(
         requestId,
-        'create_note: target_id must be a valid entity ID (P-, S-, A-, E-, PL- prefix)',
+        'create_note: target_id must be a valid entity ID (P-, S-, AR- or A-, E-, PL- prefix)',
       );
     }
     if (typeof v.body !== 'string' || v.body.length === 0) {

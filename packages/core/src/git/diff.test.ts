@@ -209,6 +209,24 @@ describe('diffRefs summary and pages', () => {
   }, 60_000);
 });
 
+describe('Story 35.5 — artifact ids with either prefix', () => {
+  it('an AR- artifact and an A- artifact changed on a branch both show in the branch diff', async () => {
+    const artifact = (i: string, name: string) => base(i, 'artifact', `display_name: ${name}\n`);
+    const [ar, a] = [id('AR', 1), id('A', 2)];
+    await put(`artifacts/${ar}.md`, artifact(ar, 'Pocket watch'));
+    await put(`artifacts/${a}.md`, artifact(a, 'Family bible'));
+    await commit();
+    await git(root, ['checkout', '-q', '-b', 'b']);
+    await put(`artifacts/${ar}.md`, artifact(ar, 'Silver pocket watch'));
+    await put(`artifacts/${a}.md`, artifact(a, 'Reppot family bible'));
+    await commit();
+    await git(root, ['checkout', '-q', 'main']);
+    const page = await diffBranch(root, 'b');
+    expect(page.summary.counts).toEqual({ artifact: { added: 0, deleted: 0, modified: 2, moved: 0 } });
+    expect(page.summary.ids).toEqual([a, ar].sort());
+  });
+});
+
 describe('diffRefs review fixes', () => {
   it('skips mode-only changes, misplaced bucket files and files in another type\'s folder', async () => {
     const a = id('P', 1);
@@ -405,6 +423,9 @@ describe('diffEntity', () => {
 
   it('types from id prefixes', () => {
     expect(entityTypeOfId(id('PL', 1))).toBe('place');
+    // Story 35.5: artifacts carry AR- (new) or A- (created before 35.5); both are artifacts.
+    expect(entityTypeOfId(id('AR', 1))).toBe('artifact');
+    expect(entityTypeOfId(id('A', 1))).toBe('artifact');
     expect(entityTypeOfId(id('AT', 1))).toBe('attachment');
     expect(entityTypeOfId(id('CO', 1))).toBeNull();
   });

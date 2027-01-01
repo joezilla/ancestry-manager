@@ -16,7 +16,7 @@ import { actingHumanProvenance } from '../auth/acting.js';
 const SURETY_VALUES = ['negligible', 'low', 'medium', 'high', 'certain'] as const;
 type SuretyLevel = (typeof SURETY_VALUES)[number];
 const SOURCE_ID_PATTERN = /^S-[0-9A-HJKMNP-TV-Z]{26}$/;
-const SUBJECT_ID_PATTERN = /^(P|S|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
+const SUBJECT_ID_PATTERN = /^(P|S|AR|A|E|PL)-[0-9A-HJKMNP-TV-Z]{26}$/;
 const EVIDENCE_ID_PATTERN = /^EV-[0-9A-HJKMNP-TV-Z]{26}$/;
 const ATTACHMENT_ID_PATTERN = /^AT-[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX_ATTACHMENT_IDS = 50;

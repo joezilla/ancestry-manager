@@ -95,7 +95,7 @@ export const createArtifactOperation: OperationDefinition<
 > = {
   name: 'create_artifact',
   description:
-    'Propose a new Artifact entity (medal, bible, photograph, letter, etc.). Mints an A-<ULID> accession id; per FR60 the write is staged.',
+    'Propose a new Artifact entity (medal, bible, photograph, letter, etc.). Mints an AR-<ULID> accession id; per FR60 the write is staged.',
   argsSchema,
   parseArgs(input, requestId): CreateArtifactArgs | ProblemDetails {
     if (!isPlainObject(input)) {
@@ -199,7 +199,7 @@ export const createArtifactOperation: OperationDefinition<
       if (typeof v.artifact_id !== 'string' || !ARTIFACT_ID_PATTERN.test(v.artifact_id)) {
         return validationProblem(
           requestId,
-          'create_artifact: artifact_id must match A-<ULID> or AR-<ULID>',
+          'create_artifact: artifact_id must match AR-<ULID> (or the older A-<ULID>)',
         );
       }
       artifact_id = v.artifact_id;

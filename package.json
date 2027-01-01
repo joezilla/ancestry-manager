@@ -31,6 +31,7 @@
     "migrate:blobs": "pnpm --filter @ancestry-manager/scripts migrate:blobs",
     "migrate:verify-rewrite": "pnpm --filter @ancestry-manager/scripts migrate:verify-rewrite",
     "index:rebuild": "pnpm --filter @ancestry-manager/scripts index:rebuild",
+    "artifacts:prefix-check": "pnpm --filter @ancestry-manager/scripts artifacts:prefix-check",
     "auth:add-user": "pnpm --filter @ancestry-manager/scripts auth:add-user",
     "auth:set-password": "pnpm --filter @ancestry-manager/scripts auth:set-password",
     "auth:list-users": "pnpm --filter @ancestry-manager/scripts auth:list-users",

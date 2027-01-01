@@ -20,7 +20,7 @@ describe('comparableIdOfPath', () => {
     expect(comparableIdOfPath(`/albums/${AL}`)).toBe(AL);
   });
   it('only the record types of AC23 (person, source, place, artifact, album, photo, collection)', () => {
-    for (const p of ['S', 'PL', 'AR', 'CL']) expect(comparableIdOfPath(`/x/${p}-01AAAAAAAAAAAAAAAAAAAAAA01`)).toBe(`${p}-01AAAAAAAAAAAAAAAAAAAAAA01`);
+    for (const p of ['S', 'PL', 'AR', 'A', 'CL']) expect(comparableIdOfPath(`/x/${p}-01AAAAAAAAAAAAAAAAAAAAAA01`)).toBe(`${p}-01AAAAAAAAAAAAAAAAAAAAAA01`);
     expect(comparableIdOfPath('/x/AT-01AAAAAAAAAAAAAAAAAAAAAA01')).toBeNull();
     expect(comparableIdOfPath('/x/TD-01AAAAAAAAAAAAAAAAAAAAAA01')).toBeNull();
     expect(comparableIdOfPath('/people')).toBeNull();

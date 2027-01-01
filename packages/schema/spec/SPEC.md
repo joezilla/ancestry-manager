@@ -34,7 +34,7 @@ Every entity is one file. Files are plain-text markdown with YAML frontmatter at
 ├── people/              (P-<ULID>.md)
 ├── sources/             (S-<ULID>.md)
 ├── places/              (PL-<ULID>.md)
-├── artifacts/           (AR-<ULID>.md; A-<ULID>.md before Story 13.2's migration)
+├── artifacts/           (AR-<ULID>.md; older artifacts may be A-<ULID>.md, still valid)
 ├── events/              (E-<ULID>.md)
 ├── smart-groups/        (SG-<ULID>.md)
 ├── attachment-records/  (AT-<ULID>.md)
@@ -101,7 +101,7 @@ Six top-level entity types are recognized (eight counting `SmartGroup` and `Save
 | **Person** | `P-` | `people/` | `person.schema.json` | A human; the primary unit of genealogy. |
 | **Source** | `S-` | `sources/` | `source.schema.json` | A photographed or scanned document, or a digital citation. First-class. |
 | **Place** | `PL-` | `places/` | `place.schema.json` | A location with temporal validity (names + borders change over history). |
-| **Artifact** | `A-` | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. Story 13.2 migrates this prefix to `AR-`. |
+| **Artifact** | `AR-` (legacy `A-`) | `artifacts/` | `artifact.schema.json` | A physical family object (medal, bible, photograph, letter, etc.). First-class. New artifacts get `AR-` (Story 35.5). Story 13.2's migration renamed the artifacts that existed then from `A-` to `AR-`, but artifacts created between Story 13.2 and Story 35.5 carry `A-`: ids are stable forever, so `A-` stays a valid artifact prefix in every reference and those files are never renamed. `pnpm artifacts:prefix-check --repo <data repo>` counts both (read-only). |
 | **Event** | `E-` | `events/` | `event.schema.json` | A discrete historical occurrence (marriage, baptism, census enumeration, etc.). Optional pattern — many workflows put the equivalent data in per-Person Conclusions instead. Both patterns are supported. |
 | **Attachment** | `AT-` | `attachment-records/` | `attachment.schema.json` | A file attachment (image / PDF / audio / video / transcript / GEDCOM / binary). First-class entity referenced by Source / Artifact / Person / Event via the `attachments[]` array. Binary lives at `attachments/<kind>/<basename>` (schema_version 1, or 2 with `storage: git`) or in the blob store keyed by `sha256` (schema_version 2, `storage: blob`, Story 26.4); the entity record lives at `attachment-records/AT-<ULID>.md` (or `attachment-records/<c>/AT-<ULID>.md` in the bucketed layout, §2.1). Story 13.1. |
 | **SavedView** | `TV-` | `saved-views/` | `saved-view.schema.json` | A saved tree-explorer research view (metadata-only): its `name`, and a `view` recording *what* is shown — center Person, visible Persons, parent-set choices, sideways-nudged cards, zoom — never computed coordinates. Research notes are the markdown body. Story 18.1. |
@@ -221,7 +221,7 @@ Cross-references within markdown bodies and within structured text fields use wi
 | `[[person:P-01HX...]]` | A Person detail page. Renders as the person's display name. |
 | `[[source:S-01HX...]]` | A Source detail page. |
 | `[[place:PL-01HX...]]` | A Place detail page. |
-| `[[artifact:A-01HX...]]` | An Artifact detail page. |
+| `[[artifact:AR-01HX...]]` | An Artifact detail page (an older `[[artifact:A-01HX...]]` works the same). |
 | `[[event:E-01HX...]]` | An Event detail page. |
 | `[[source:S-01HX...|the 1900 census]]` | Display alias. The text after `|` is the rendered display; the ID after `:` is the link target. |
 

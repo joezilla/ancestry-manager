@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeIdTime,
   entityTypeFromPrefix,
+  ARTIFACT_ID_PREFIXES,
+  isArtifactId,
   isValidId,
   newAcquisitionRecordId,
   newArtifactId,
@@ -33,9 +35,20 @@ describe('ULID stable ID generation', () => {
     expect(id).toMatch(/^S-[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 
-  it('newArtifactId produces A-prefixed ULID', () => {
+  it('newArtifactId produces AR-prefixed ULID (Story 35.5)', () => {
     const id = newArtifactId();
-    expect(id).toMatch(/^A-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(id).toMatch(/^AR-[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(newEntityId('artifact')).toMatch(/^AR-/);
+  });
+
+  it('Story 35.5: artifact ids with either prefix are artifacts; the legacy A- stays valid', () => {
+    expect(ARTIFACT_ID_PREFIXES).toEqual(['AR', 'A']);
+    expect(isArtifactId('AR-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(true);
+    expect(isArtifactId('A-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(true);
+    expect(isArtifactId('AT-01HX5K3J9P0E2VKQ8M2NWNZA0X')).toBe(false);
+    expect(isArtifactId('AR-short')).toBe(false);
+    expect(entityTypeFromPrefix('AR')).toBe('artifact');
+    expect(entityTypeFromPrefix(prefixOf(newArtifactId()))).toBe('artifact');
   });
 
   it('newPlaceId produces PL-prefixed ULID', () => {
@@ -97,7 +110,7 @@ describe('ULID stable ID generation', () => {
   it('newEntityId routes to the correct generator by discriminator', () => {
     expect(newEntityId('person')).toMatch(/^P-/);
     expect(newEntityId('source')).toMatch(/^S-/);
-    expect(newEntityId('artifact')).toMatch(/^A-/);
+    expect(newEntityId('artifact')).toMatch(/^AR-/);
     expect(newEntityId('place')).toMatch(/^PL-/);
     expect(newEntityId('event')).toMatch(/^E-/);
   });

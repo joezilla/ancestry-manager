@@ -21,3 +21,4 @@ export {
   type EntityScan,
 } from './paths.js';
 export { LAYOUT_FILE, RepoLayoutError, layoutAtRev, refreshRepoLayout, repoLayout, writeRepoLayout, type EntityLayout } from './layout.js';
+export { countArtifactIdPrefixes, type ArtifactPrefixCounts } from './artifact-prefixes.js';

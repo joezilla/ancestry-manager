@@ -23,7 +23,8 @@ import { PersonPicker } from './PersonPicker';
  * `display_name` (falls back to "Untitled artifact" server-side),
  * `artifact_type`.
  *
- * Mints `A-<ULID>` client-side via ulid() so the post-save navigation can
+ * Mints `AR-<ULID>` client-side via ulid() (Story 35.5: the artifact prefix;
+ * earlier versions minted `A-`, which stays valid) so the post-save navigation can
  * route directly to the new artifact's detail page without waiting for the
  * server to settle and return the id. Server validates the EV-ish prefix
  * pattern and rejects malformed inputs (same P3 lesson as Story 3.3).
@@ -39,7 +40,7 @@ export interface CreateArtifactDialogProps {
 }
 
 function newArtifactIdClientSide(): string {
-  return `A-${ulid()}`;
+  return `AR-${ulid()}`;
 }
 
 export function CreateArtifactDialog({ open, onClose, onCreated }: CreateArtifactDialogProps) {

@@ -369,6 +369,8 @@ visibility: private                       # private | family-only | public (FR68
 
 **Note on prefix collision.** The 2026-05-18 attachment-architecture edit pass introduced the `Attachment` entity and renamed the `Artifact` prefix from `A-` to `AR-` to avoid collision. Pre-2026-05-18 Artifact IDs (`A-<ULID>`) must migrate to `AR-<ULID>` as part of the schema migration that introduces Attachments — bundled into a single forward-only migration in `packages/core/src/migrations/`. The original brainstorming-session-2026-05-10 used `A-` for Artifact; this rename is the only break-glass move in the attachment work and is contained inside the migration boundary.
 
+**As built (Story 35.5, 2027-01-01).** The id generators kept minting `A-` after the 13.2 migration (`create_artifact` and the web's create dialog), so real archives hold artifacts with both prefixes. New artifacts now get `AR-`; `A-` stays a valid artifact prefix permanently (NFR13: ids never change) and no file is renamed. Code maps artifact ids through `ARTIFACT_ID_PREFIXES` / `isArtifactId` / `entityTypeFromPrefix` in `packages/core/src/ids/`, never `ID_PREFIXES.artifact` alone. `pnpm artifacts:prefix-check --repo <data repo>` counts both (read-only).
+
 **Rationale.**
 
 - **Collision-safe across writers.** Multi-user collaborative editing is post-MVP year 1–2 per the PRD; ULIDs ensure no migration is needed when that ships. Writers in different replicas never collide.
@@ -387,7 +389,7 @@ visibility: private                       # private | family-only | public (FR68
 
 #### Inline citation syntax
 
-**Decision:** Wiki-style double-bracket links with type-qualified prefix: `[[source:S-<ULID>]]`, `[[person:P-<ULID>]]`, `[[artifact:A-<ULID>]]`, `[[place:PL-<ULID>]]`. Optional display alias: `[[source:S-<ULID>|the 1900 census]]`.
+**Decision:** Wiki-style double-bracket links with type-qualified prefix: `[[source:S-<ULID>]]`, `[[person:P-<ULID>]]`, `[[artifact:AR-<ULID>]]`, `[[place:PL-<ULID>]]`. Optional display alias: `[[source:S-<ULID>|the 1900 census]]`.
 
 **Rationale.** Matches the brainstorm's named convention; parseable with a simple regex; resolves stable-ID-stable across renames; supports backlink indexing via simple grep/index pass.
 

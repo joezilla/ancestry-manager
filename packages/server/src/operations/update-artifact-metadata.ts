@@ -632,7 +632,7 @@ export const updateArtifactMetadataOperation: OperationDefinition<
     if (typeof v.artifact_id !== 'string' || !ARTIFACT_ID_PATTERN.test(v.artifact_id)) {
       return validationProblem(
         requestId,
-        'update_artifact_metadata: artifact_id must be an Artifact ID (A-<ULID>)',
+        'update_artifact_metadata: artifact_id must be an Artifact ID (AR-<ULID>, or the older A-<ULID>)',
       );
     }
     const patch = validatePatch(v.frontmatter, requestId);
