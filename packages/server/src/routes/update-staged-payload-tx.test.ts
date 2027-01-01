@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   getStagedWriteRow,
@@ -76,6 +76,10 @@ describe('update_staged_payload through withTransaction (Story 35.7)', () => {
     expect(msg).toMatch(/^update_staged_payload\(create_source\): edit proposed create_source \(tags\)/);
     expect(msg).toContain(`request_id: ${rid}`);
     expect(msg).toContain(`staged_request_id: ${id}`);
+    // Review 35.7 — the editor's provenance line and the proposal's batch.
+    expect(msg).toMatch(/^provenance: human$/m);
+    const batchId = getStagedWriteRow(h.ctx.index, id)!.batch_id;
+    if (batchId) expect(msg).toContain(`batch_id: ${batchId}\n`);
     expect((await git(repo, ['show', '--name-only', '--format=', 'HEAD'])).trim()).toBe(rel);
     const fm = parseStagingFile(await git(repo, ['show', `HEAD:${rel}`])).frontmatter as unknown as Record<string, unknown>;
     expect((fm.payload as { tags: string[] }).tags).toEqual(['letters']);
@@ -215,5 +219,75 @@ describe('update_staged_payload through withTransaction (Story 35.7)', () => {
     expect(await git(bc.root, ['status', '--porcelain'])).toBe('');
     // on main the proposal does not exist
     expect((await edit(rid, ['x'])).statusCode).toBe(404);
+  });
+
+  // ── Review 35.7 ─────────────────────────────────────────────────────────
+
+  it('an edit that changes nothing answers unchanged and commits nothing', async () => {
+    const id = await stageSource();
+    expect((await edit(id, ['letters'])).statusCode).toBe(200);
+    const c = await commits();
+    const rid = newRequestId();
+    const same = await edit(id, ['letters'], { requestId: rid });
+    expect(same.statusCode, same.body).toBe(200);
+    expect(same.json()).toEqual({ request_id: rid, staged_request_id: id, status: 'unchanged' });
+    expect(await commits()).toBe(c);
+    expect(await git(repo, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('a refused edit (other operation) does not flush the open batch it is in', async () => {
+    const batch = await h.call('start_batch', { purpose: 'people', _provenance: PROV });
+    expect(batch.ok, JSON.stringify(batch.body)).toBe(true);
+    const batchId = String(batch.body.batch_id);
+    const staged = await h.call('create_person', { display_name: 'Reppot, Alma', _batch_id: batchId, _provenance: PROV });
+    expect(staged.ok, JSON.stringify(staged.body)).toBe(true);
+    const id = String(staged.body.request_id);
+    const rel = relOf(id);
+    expect(await git(repo, ['status', '--porcelain', '--untracked-files=all', '--', rel])).toMatch(/^\?\?/);
+    const before = await commits();
+    const r = await edit(id, ['x']);
+    expect(r.statusCode, r.body).toBe(400);
+    expect(await commits()).toBe(before);
+    expect(await git(repo, ['status', '--porcelain', '--untracked-files=all', '--', rel])).toMatch(/^\?\?/);
+  });
+
+  it('a failed commit is a generic 500 whose cause is logged; file, row and git stay as before', async () => {
+    const id = await stageSource();
+    const rel = relOf(id);
+    const raw = await readFile(path.join(repo, rel), 'utf8');
+    const row = getStagedWriteRow(h.ctx.index, id);
+    const head = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
+    await writeFile(hook, '#!/bin/sh\necho hook-refused-the-commit >&2\nexit 1\n', 'utf8');
+    await chmod(hook, 0o755);
+    // The harness logs nothing; this app logs at info (to stderr, captured below).
+    await app.close();
+    const level = h.ctx.logger.level;
+    h.ctx.logger.level = 'info';
+    app = await buildApp({ ctx: h.ctx, registry });
+    h.ctx.logger.level = level;
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    let r;
+    try {
+      r = await edit(id, ['letters']);
+    } finally {
+      spy.mockRestore();
+      await rm(hook);
+    }
+    expect(r.statusCode, r.body).toBe(500);
+    expect(r.body).not.toContain('hook-refused');
+    const failed = lines.filter((l) => l.includes('"msg":"update_staged_payload_failed"'));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain('git commit failed');
+    // markLogged: no second generic server_error_response line
+    expect(lines.filter((l) => l.includes('server_error_response'))).toHaveLength(0);
+    expect((await git(repo, ['rev-parse', 'HEAD'])).trim()).toBe(head);
+    expect(await readFile(path.join(repo, rel), 'utf8')).toBe(raw);
+    expect(getStagedWriteRow(h.ctx.index, id)).toEqual(row);
+    expect(await git(repo, ['status', '--porcelain'])).toBe('');
   });
 });

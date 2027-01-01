@@ -11,6 +11,7 @@ import type { ServerContext } from '../context.js';
 import {
   ERROR_TYPES,
   isProblemDetails,
+  markLogged,
   problem,
   validationProblem,
   type ProblemDetails,
@@ -51,6 +52,8 @@ import { flushBatchesOf } from '../operations/flush-batch.js';
  *   - Only `create_source` writes are patchable.
  *   - Only `tags` is whitelisted in the patch.
  *   - The target must be in `proposed` state — approved/rejected → HTTP 409.
+ *   - Review 35.7: a patch that leaves the payload as it was answers
+ *     `status: 'unchanged'` and commits nothing.
  *   - An approval and an edit of the same proposal run one after the other
  *     (repo write lock): the approval applies the edit, or the edit is 409.
  */
@@ -205,12 +208,13 @@ export function registerUpdateStagedPayloadRoute(
         op: parsed.op,
         patch: parsed.patch,
       });
-      const answer: Record<string, unknown> = {
+      const answerWith = (status: 'updated' | 'unchanged'): Record<string, unknown> => ({
         request_id: requestId,
         staged_request_id: parsed.staged_request_id,
-        status: 'updated',
+        status,
         ...(parsed.batch_id !== undefined ? { batch_id: parsed.batch_id } : {}),
-      };
+      });
+      const answer = answerWith('updated');
       const sendReplay = (prior: unknown): void => {
         const replay = directReplay(ctx.index, requestId, OPERATION, fingerprint, principal, prior);
         if (isProblemDetails(replay)) {
@@ -230,8 +234,11 @@ export function registerUpdateStagedPayloadRoute(
           return;
         }
         // Commit the proposal's waiting batch as its proposer first (27.3
-        // review), so the edit's commit holds only the edit.
-        await flushBatchesOf(ctx, [getStagedWriteRow(ctx.index, parsed.staged_request_id)?.batch_id]);
+        // review), so the edit's commit holds only the edit. Review 35.7: only
+        // for an open proposal of this operation — a refused edit (unknown,
+        // decided, other op) must not commit someone's open batch early.
+        const row = getStagedWriteRow(ctx.index, parsed.staged_request_id);
+        if (row && row.status === 'proposed' && row.operation === parsed.op) await flushBatchesOf(ctx, [row.batch_id]);
 
         // Story 35.7 — one write, one commit, through withTransaction (core).
         // Story 35.2: the person, or the token's agent provenance for a token.
@@ -247,6 +254,9 @@ export function registerUpdateStagedPayloadRoute(
           operation: parsed.op,
           provenance,
           summary: Object.keys(parsed.patch).join(', '),
+          fields: [...PATCH_WHITELIST[parsed.op]!],
+          // Review 35.7 — core replays only the identical call of this principal.
+          replayMatches: (stored) => !isProblemDetails(directReplay(ctx.index, requestId, OPERATION, fingerprint, principal, stored)),
           patch: (payload) => {
             const next = { ...payload };
             // Replace tags entirely with the supplied array (including [] to
@@ -258,7 +268,26 @@ export function registerUpdateStagedPayloadRoute(
         });
 
         if (!result.ok) {
+          if (result.code === 'request_id_reused' && result.stored) {
+            sendReplay(result.stored);
+            return;
+          }
+          if (result.code === 'failed') {
+            // Review 35.7 — the body stays generic (35.6); the cause goes to
+            // the log (redacted by the logger) under this request id.
+            request.log.error(
+              { msg: 'update_staged_payload_failed', request_id: requestId, staged_request_id: parsed.staged_request_id, err: result.message },
+              'update_staged_payload_failed',
+            );
+            sendProblem(reply, markLogged(problemFor(result, parsed, requestId)));
+            return;
+          }
           sendProblem(reply, problemFor(result, parsed, requestId));
+          return;
+        }
+        if (result.unchanged) {
+          // Review 35.7 — the patch changes nothing: no commit, answered as other writes do.
+          void reply.code(200).header('content-type', 'application/json; charset=utf-8').send(answerWith('unchanged'));
           return;
         }
         if (result.replayed) {

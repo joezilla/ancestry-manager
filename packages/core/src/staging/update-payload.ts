@@ -27,9 +27,22 @@ import { proposedByAgentString, validateRequestId } from './types.js';
  * stored result (`replayed: true`) before anything is read, even after the
  * proposal was decided since. What the stored result holds is the caller's
  * (`ledgerData`); the server stores the 35.4 direct-ledger shape.
+ *
+ * Review 35.7: a stored result is replayed only when `replayMatches` says it
+ * is the identical call (else `request_id_reused`); the patch may change only
+ * `fields`; a patch that changes nothing answers `unchanged` without a commit;
+ * a thrown patch is `invalid`; the commit subject is kept to one line.
  */
 
-export type UpdateStagedPayloadErrorCode = 'invalid' | 'not_found' | 'decided' | 'operation_mismatch' | 'not_object' | 'failed';
+export type UpdateStagedPayloadErrorCode =
+  | 'invalid'
+  | 'not_found'
+  | 'decided'
+  | 'operation_mismatch'
+  | 'not_object'
+  | 'failed'
+  /** Review 35.7 — the request id is in the ledger for another call (`stored` is what it holds). */
+  | 'request_id_reused';
 
 export interface UpdateStagedPayloadOptions<T> {
   dataRepoRoot: string;
@@ -47,6 +60,20 @@ export interface UpdateStagedPayloadOptions<T> {
   provenance: Provenance;
   /** The new payload from the current one (a fresh object; the input is not changed). */
   patch: (payload: Record<string, unknown>) => Record<string, unknown>;
+  /**
+   * Review 35.7 — the payload keys the patch may change. Any other key the
+   * patch adds, removes or changes (the record id, the target, relations) is
+   * refused (`invalid`) and nothing is written: the queue row keeps showing
+   * what will be applied. The caller validates the values of these keys.
+   */
+  fields: readonly string[];
+  /**
+   * Review 35.7 — true when a stored ledger result under `requestId` is the
+   * identical call by the same principal (the caller's fingerprint and
+   * principal check). Otherwise the answer is `request_id_reused` with the
+   * stored result, never a replay of someone else's answer.
+   */
+  replayMatches: (stored: TransactionResult<unknown>) => boolean;
   /** What the ledger stores as this edit's result (`data`), and a replay answers. */
   ledgerData: T;
   /** Short description of the change for the commit summary, e.g. `tags`. */
@@ -55,8 +82,17 @@ export interface UpdateStagedPayloadOptions<T> {
 }
 
 export type UpdateStagedPayloadResult<T> =
-  | (TransactionResult<T> & { ok: true })
-  | { ok: false; code: UpdateStagedPayloadErrorCode; message: string; status?: string; actualOperation?: string };
+  | (TransactionResult<T> & { ok: true; unchanged?: false })
+  /** Review 35.7 — the patch left the payload as it was: nothing written, no commit, no ledger row. */
+  | { ok: true; unchanged: true; replayed?: false }
+  | {
+      ok: false;
+      code: UpdateStagedPayloadErrorCode;
+      message: string;
+      status?: string;
+      actualOperation?: string;
+      stored?: TransactionResult<unknown>;
+    };
 
 export function updateStagedPayload<T>(opts: UpdateStagedPayloadOptions<T>): Promise<UpdateStagedPayloadResult<T>> {
   return withRepoWriteLock(opts.dataRepoRoot, 'staged_payload', () => updateLocked(opts));
@@ -65,6 +101,24 @@ export function updateStagedPayload<T>(opts: UpdateStagedPayloadOptions<T>): Pro
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
+
+/** Structural equality of YAML/JSON values (key order ignored). */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
+  }
+  return false;
+}
+
+/** Review 35.7 — the commit subject is one line: control characters (newlines) become spaces. */
+// eslint-disable-next-line no-control-regex
+const oneLine = (s: string): string => s.replace(/[\x00-\x1F\x7F]+/g, ' ').trim();
 
 async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<UpdateStagedPayloadResult<T>> {
   const reqErr = validateRequestId(opts.requestId);
@@ -76,6 +130,10 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
   // (it may have been approved or rejected since).
   const stored = getProcessedRequest(opts.index, opts.requestId);
   if (stored !== null) {
+    const storedResult = stored as TransactionResult<unknown>;
+    if (!opts.replayMatches(storedResult)) {
+      return { ok: false, code: 'request_id_reused', stored: storedResult, message: `request_id ${opts.requestId} was already used for another call` };
+    }
     if (opts.onReplay) {
       try {
         opts.onReplay({ requestId: opts.requestId, originalProcessedAt: getProcessedRequestRow(opts.index, opts.requestId)?.processed_at ?? '' });
@@ -103,7 +161,24 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
   if (!isPlainObject(original)) {
     return { ok: false, code: 'not_object', message: `staged write ${opts.stagedRequestId} has a non-object payload; cannot patch` };
   }
-  const nextPayload = opts.patch({ ...original });
+  let nextPayload: unknown;
+  try {
+    nextPayload = opts.patch(structuredClone(original));
+  } catch (err) {
+    return { ok: false, code: 'invalid', message: `patch refused: ${(err as Error).message}` };
+  }
+  if (!isPlainObject(nextPayload)) {
+    return { ok: false, code: 'invalid', message: 'the patched payload is not an object' };
+  }
+  const allowed = new Set(opts.fields);
+  for (const k of new Set([...Object.keys(original), ...Object.keys(nextPayload)])) {
+    if (!allowed.has(k) && !sameValue(original[k], nextPayload[k])) {
+      return { ok: false, code: 'invalid', message: `payload field '${k}' may not be edited (editable: ${[...allowed].join(', ') || 'none'})` };
+    }
+  }
+  // Nothing to change: no commit, no ledger row (a retry computes the same answer).
+  if (sameValue(original, nextPayload)) return { ok: true, unchanged: true };
+  const patched = nextPayload;
 
   // An unflushed (untracked) or modified proposal is committed first, so the
   // edit's commit changes only the edit (as before a decision, Story 26.9).
@@ -115,7 +190,7 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
 
   const nowIso = opts.now?.() ?? new Date().toISOString();
   const nextRaw = serializeStagingFile(
-    { ...loaded.frontmatter, payload: nextPayload, updated: nowIso, updated_by: { ...opts.provenance } },
+    { ...loaded.frontmatter, payload: patched, updated: nowIso, updated_by: { ...opts.provenance } },
     loaded.body,
   );
   const originalRow = getStagedWriteRow(opts.index, opts.stagedRequestId);
@@ -128,7 +203,7 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
       meta: {
         operation: 'update_staged_payload',
         scope: loaded.rowOperation,
-        summary: `edit proposed ${loaded.rowOperation}${opts.summary ? ` (${opts.summary})` : ''}${target ? ' on ' + target : ''}`,
+        summary: oneLine(`edit proposed ${loaded.rowOperation}${opts.summary ? ` (${opts.summary})` : ''}${target ? ' on ' + target : ''}`),
         requestId: opts.requestId,
         batchId: loaded.rowBatchId,
         provenance: opts.provenance,
@@ -150,7 +225,7 @@ async function updateLocked<T>(opts: UpdateStagedPayloadOptions<T>): Promise<Upd
         target_entity: target,
         operation: loaded.rowOperation,
         file_path: loaded.relativePath,
-        surety: extractSuretyFromPayload(nextPayload),
+        surety: extractSuretyFromPayload(patched),
       });
       return opts.ledgerData;
     },

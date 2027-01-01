@@ -417,6 +417,7 @@ describe('personal tokens', () => {
     expect(await git(h.repo, ['status', '--porcelain'])).toBe('');
     expect(await lastAuthor(h.repo)).toBe('Olive Owner <olive@example.test>');
     expect((await atHead()).updated_by).toEqual({ kind: 'human', user: 'olive' });
+    expect(await lastMessage(h.repo)).toMatch(/^provenance: human$/m);
     expect((await atHead()).proposed_by).toMatchObject({ kind: 'agent', model: 'claude-test' });
 
     // another principal retrying that request id: refused, nothing replayed
@@ -428,6 +429,7 @@ describe('personal tokens', () => {
     const byToken = await h.app.inject({ method: 'POST', url: '/api/update_staged_payload', headers: bearer(trusted.plain), payload: { staged_request_id: stagedId, op: 'create_source', patch: { tags: ['letters', 'family'] } } });
     expect(byToken.statusCode, byToken.body).toBe(200);
     expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted (${trusted.row.id})`);
+    expect(await lastMessage(h.repo)).toMatch(/^provenance: agent:claude-test@2026-12-25\/tok-v1$/m);
     expect(await lastAuthor(h.repo)).toBe('Eddie Editor <eddie@example.test>');
     expect((await atHead()).updated_by).toEqual({ kind: 'agent', model: 'claude-test', version: '2026-12-25', prompt_template_id: 'tok-v1', user: 'eddie' });
     expect(((await atHead()).payload as { tags: string[] }).tags).toEqual(['letters', 'family']);

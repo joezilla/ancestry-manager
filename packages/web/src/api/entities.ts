@@ -1066,7 +1066,8 @@ export interface UpdateStagedPayloadArgs {
 export interface UpdateStagedPayloadResponse {
   request_id: string;
   staged_request_id: string;
-  status: 'updated';
+  /** Review 35.7 — `unchanged` when the patch left the payload as it was (no commit). */
+  status: 'updated' | 'unchanged';
   batch_id?: string;
 }
 

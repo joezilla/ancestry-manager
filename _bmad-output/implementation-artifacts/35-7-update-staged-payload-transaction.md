@@ -1,6 +1,6 @@
 # Story 35.7: `update_staged_payload` through `withTransaction`
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.7; architecture-review-2027-01-01.md Top 10 #7, I-8. Surveyed on dev at 31604c2. -->
 
@@ -45,6 +45,28 @@ so that main is never left dirty, sync is never blocked by it, the edit survives
 - [x] T4 server tests: clean tree, replay + `x-replayed`, other args 409, approve/edit both orders, auth-mode attribution (person and token), branch (AC 4-7)
 - [x] T5 update the old "last-writer-wins" test; full verification
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 11 patches applied, 5 deferred, 4 dismissed.
+
+- [x] [Review][Patch] Core replay answered any ledger row under the request id (no operation, fingerprint or principal check): a second core caller could get another call's answer and lose its edit [packages/core/src/staging/update-payload.ts] — required `replayMatches`; a mismatch is `request_id_reused` with the stored row (the route turns it into the 35.4 409). Test: core "not the identical call".
+- [x] [Review][Patch] The patch could change any payload key (id, target, relations) while the queue row kept the old target, and the patched payload was never checked [update-payload.ts] — required `fields` (route: the whitelist); any other key that changes is `invalid`, nothing written; the route still validates the `tags` values. Test: core "outside `fields`".
+- [x] [Review][Patch] A throwing or non-object patch escaped as an unhandled 500 [update-payload.ts] — `invalid` (400), nothing written. Same test.
+- [x] [Review][Patch] An edit that changes nothing still made a timestamp-only commit [update-payload.ts, routes/update-staged-payload.ts] — `{ ok: true, unchanged: true }` without commit or ledger row; the route answers `status: 'unchanged'` (web type widened). Tests: core + server "changes nothing".
+- [x] [Review][Patch] The proposal's open batch was flushed before anything was checked, also for edits then refused [routes/update-staged-payload.ts] — flush only for an open proposal of the requested operation. Test: server "refused edit does not flush".
+- [x] [Review][Patch] A failed commit's cause was never logged (the generic 35.6 body points at the log) [routes/update-staged-payload.ts] — `update_staged_payload_failed` at error level with the cause (redacted by the logger), Problem `markLogged`. Test: server "failed commit is a generic 500".
+- [x] [Review][Patch] AC8 rollback untested [update-payload.test.ts, update-staged-payload-tx.test.ts] — pre-commit hook refuses the commit: file, row, HEAD and tree as before, the proposal still editable.
+- [x] [Review][Patch] AC4 "both orders started concurrently" not proven (the race loop accepts either winner) [update-payload.test.ts] — both calls queued on the held write lock in each order: edit first → approval applies the edit; approve first → edit `decided`, approval stands.
+- [x] [Review][Patch] AC1/AC6 commit `provenance:` and `batch_id:` lines not asserted [update-payload.test.ts, update-staged-payload-tx.test.ts, auth/tokens.test.ts] — asserted for a person (`human`) and a token (`agent:…/tok-v1`).
+- [x] [Review][Patch] T3 listed core rebuild and clone cases that were only in the server test [update-payload.test.ts] — core "survives an index rebuild (equal row) and a fresh clone".
+- [x] [Review][Patch] Commit subject built from file- and caller-derived strings without stripping newlines (trailer forgery) [update-payload.ts] — control characters become spaces. Test: core "subject stays one line".
+- [x] [Review][Defer] Pre-commit of an unbuffered proposal attributed to the editor, and kept after a failed edit — deferred, pre-existing (Story 26.9 decisions)
+- [x] [Review][Defer] Row without its staging file answers 404 and stays queued — deferred, pre-existing (`loadStagingFile`)
+- [x] [Review][Defer] Edited open proposals look unedited on the Review screen — deferred, UI story
+- [x] [Review][Defer] Proposal on another branch than the acting one answers 404 without naming it — deferred, pre-existing (approve/reject too)
+- [x] [Review][Defer] Approve/reject subjects interpolate `target_entity` unsanitised — deferred, pre-existing
+- Dismissed: lock-order deadlock (the repo lock is re-entrant; nothing holds it while waiting on `oneDirectCallAtATime`; only the edited file is committed); replay after a later edit/decision answers "updated" (35.4 replay semantics); branch-scoped ledger (one ledger across branches since 29.5, `RequestIdReusedError`); AC1 "exactly one commit" wording vs. the pre-edit commit (recorded as behaviour change 4).
+
 ## Dev Notes
 
 ### Current state / what changes / must preserve
@@ -85,6 +107,7 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Behaviour changes:** (1) every edit is a git commit; (2) a repeated `x-request-id` with the same arguments answers the first answer with `x-replayed: true` (was: applied again); with other arguments, or from another principal, `409 request_id_reused`; (3) `updated_by` / commit provenance are the acting person (`user` in auth mode) or the token; (4) an unflushed batch is committed before the edit; (5) 500 on a failed commit is a generic "could not be committed" (no raw error text, in line with 35.6).
 - **Deviations (conservative):** (a) request id is the existing `x-request-id` header (the web client already sends a fresh one per call); no body `_request_id` added, since there is no MCP tool and no new field; (b) the `staged_writes` row keeps the proposal's `proposed_at` (it used to be set to the edit time, which a rebuild from the files undid — the row must equal what a rebuild gives); an edited proposal no longer jumps in the queue's time order; (c) the ledger row uses the 35.4 direct shape (`mode: 'direct'`) so the existing replay/409 rules apply unchanged; (d) no doc change beyond code comments: no route, tool, capability or policy changed (`permissions.ts`, `local-mode-routes.txt`, MCP pin, `HTTP_WRITE_POLICY` untouched).
 - **Tests:** core `staging/update-payload.test.ts` (4: one commit + clean tree + attribution + `proposed_at` kept; replay without a second commit; decided/unknown/other op refused with nothing changed; untracked proposal committed first). Server `routes/update-staged-payload-tx.test.ts` (6: structured commit with only the staging file; rebuild row equals live + fresh clone has the edit; replay, 409 on other args, replay after approval, concurrent retries one commit; approve vs edit both orders and 4 races; buffered batch flushed first; branch commit lands on `dev`, main untouched, 404 on main). `auth/tokens.test.ts` 35.7 case (session = person with `user`, author; token = agent + user, Via-Token; other principal's id 409). The Story 6.3 "last-writer-wins" test now passes as a true replay (unchanged).
+- **Code review (2027-01-01):** decisions, conservative: (1) core only edits the caller's `fields` and replays only what `replayMatches` accepts, so the 35.3 policy plus the route stay the one place for who may edit what; (2) value validation stays in the route (`validateTagsArray`, as before) — core refuses any other key changing, so nothing unvalidated is committed; (3) a no-op edit answers `status: 'unchanged'` (new response value, as other writes answer) with no commit and no ledger row; (4) a refused edit no longer flushes the proposal's open batch; (5) a failed commit logs its cause (`update_staged_payload_failed`) and keeps the generic 35.6 body. Review verification: build 0, typecheck 0, lint 0 errors (4 pre-existing warnings), vitest 479 files passed + known blob-maintenance flake (passes alone) / 4493 tests passed, 34 skipped; Playwright 189 passed / 3 skipped.
 - **Verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 480 files passed / 2 skipped, 4483 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped.
 
 ### File List
@@ -95,9 +118,12 @@ Claude Opus 5.5 (claude-opus-5-5)
 - packages/server/src/routes/update-staged-payload.ts
 - packages/server/src/routes/update-staged-payload-tx.test.ts (new)
 - packages/server/src/auth/tokens.test.ts
+- packages/web/src/api/entities.ts (review: `status: 'unchanged'`)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 - _bmad-output/implementation-artifacts/35-7-update-staged-payload-transaction.md (new)
 - _bmad-output/implementation-artifacts/sprint-status.yaml (gitignored)
 
 ## Change Log
 
 - 2027-01-01: Story 35.7 implemented — `update_staged_payload` is one committed write through core `updateStagedPayload`/`withTransaction`, replayed by request id (35.4 ledger), attributed per 35.2, proposal batches flushed first; works on branches. Status → review.
+- 2027-01-01: Code review: 11 patches applied, 5 deferred, 4 dismissed. Status → done.
