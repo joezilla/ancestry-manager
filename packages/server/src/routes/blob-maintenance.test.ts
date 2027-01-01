@@ -259,6 +259,33 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     expect((await del(ok, { ...JSON_HEADERS, origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' })).statusCode).toBe(200);
   });
 
+  it('storage review: the list does not show a file used only on a branch that exists only on the remote', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ancestry-maint-remote-'));
+    try {
+      const { other } = await withRemote(root);
+      await macRecordOn(other, 'mac-only-letters'); // never fetched here
+      await git(h.ctx.dataRepoRoot, ['config', 'remote.origin.tagOpt', '--no-tags']);
+      const unref = (await app.inject({ method: 'GET', url: '/api/blobs/unreferenced' })).json() as { deletable: Array<{ sha256: string }>; remote_unchecked: string | null };
+      expect(unref.deletable.map((b) => b.sha256)).not.toContain(sha(orphan));
+      expect(unref.remote_unchecked).toBeNull();
+      expect(await git(h.ctx.dataRepoRoot, ['for-each-ref', 'refs/rootline-gc/'])).toBe('');
+      expect(await git(h.ctx.dataRepoRoot, ['for-each-ref', 'refs/heads/mac-only-letters'])).toBe('');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('storage review: the list says so when the remote cannot be read', async () => {
+    const repo = h.ctx.dataRepoRoot;
+    await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);
+    await git(repo, ['remote', 'add', 'origin', path.join(blobDir, 'no-such-remote.git')]);
+    const branch = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    await git(repo, ['config', `branch.${branch}.remote`, 'origin']);
+    await git(repo, ['config', `branch.${branch}.merge`, `refs/heads/${branch}`]);
+    const unref = (await app.inject({ method: 'GET', url: '/api/blobs/unreferenced' })).json() as { remote_unchecked: string | null };
+    expect(unref.remote_unchecked).toEqual(expect.stringContaining('could not be read'));
+  });
+
   it('refuses when the clone has remotes but no upstream (detached or untracked), and when the fetch fails', async () => {
     const repo = h.ctx.dataRepoRoot;
     await git(repo, ['commit', '-q', '--allow-empty', '-m', 'test: base']);

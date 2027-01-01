@@ -185,7 +185,24 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       }
       graceDays = Number(raw);
     }
-    const report = await findUnreferencedBlobs(actx(), graceDays !== undefined ? { graceDays } : {});
+    // Storage review (2027-01-01): the list is checked against the remote's branches
+    // and tags, as the delete is, so a file used only on GitHub is never shown as unused.
+    // When the remote can't be read the list says so (and the delete refuses anyway).
+    let remote_unchecked: string | null = null;
+    let tips: Awaited<ReturnType<typeof remoteTipsForGc>> | null = null;
+    try {
+      tips = await remoteTipsForGc(ctx.dataRepoRoot);
+      if (tips.unread > 0) remote_unchecked = remoteTipsUnreadMessage(tips.unread, tips.remote);
+    } catch (err) {
+      remote_unchecked = 'the branches and tags on GitHub could not be read, so files used only there may be listed here';
+      request.log.warn({ request_id: request.requestId, err: (err as Error).message.split('\n')[0] }, 'blobs/unreferenced: could not read the remote tips');
+    }
+    let report: Awaited<ReturnType<typeof findUnreferencedBlobs>>;
+    try {
+      report = await findUnreferencedBlobs(actx(), { ...(graceDays !== undefined ? { graceDays } : {}), ...(tips && tips.tips.length ? { extraTips: tips.tips } : {}) });
+    } finally {
+      await tips?.release();
+    }
     // What a delete would be checked against (local lookup, no fetch), so the screen can say so beforehand.
     let upstream: { name: string | null; remotes: boolean; problem?: string };
     try {
@@ -210,7 +227,7 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
       // unknown: the delete re-checks
     }
     // Story 29.10 — files used on other branches count as used (core audit), so other branches no longer block a delete.
-    return { ...report, upstream, last_known, off_main_branch: branch };
+    return { ...report, upstream, last_known, off_main_branch: branch, remote_unchecked };
   });
 
   app.post('/api/blobs/delete_unreferenced', async (request, reply) => {

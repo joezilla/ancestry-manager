@@ -278,6 +278,34 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(onWorkspace.deletable.map((x) => x.sha256)).not.toContain(sha(b));
   });
 
+  it('storage review: with the checkout on another branch, a blob used only on main is never unreferenced', async () => {
+    const root = h.ctx.dataRepoRoot;
+    const b = PNG(41);
+    const id = await record(b, 'main-only.png');
+    await git(root, ['checkout', '-q', '-b', 'side']);
+    await unlink(path.join(root, 'attachment-records', `${id}.md`));
+    await git(root, ['add', '-A', 'attachment-records']);
+    await git(root, ['commit', '-q', '-m', 'test: delete on side']);
+    await age(b, 30);
+    const r = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(r.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
+  it('storage review: a branch tip that git cannot read fails the audit instead of being skipped', async () => {
+    const root = h.ctx.dataRepoRoot;
+    const b = PNG(42);
+    await record(b, 'branch-only.png');
+    await git(root, ['branch', 'broken-tip']);
+    // Point the branch at a commit whose tree object is missing.
+    const tree = (await git(root, ['rev-parse', 'broken-tip^{tree}'])).trim();
+    const commit = (await git(root, ['commit-tree', tree, '-m', 'test: dangling'])).trim();
+    await git(root, ['update-ref', 'refs/heads/broken-tip', commit]);
+    const gitDir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trim();
+    // Remove the loose commit object so the tip names a commit git can't read.
+    await unlink(path.join(gitDir, 'objects', commit.slice(0, 2), commit.slice(2)));
+    await expect(findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY })).rejects.toThrow();
+  });
+
   it('Story 29.10: an uncommitted record in an open branch worktree keeps its blob', async () => {
     const root = h.ctx.dataRepoRoot;
     const wt = await mkdtemp(path.join(tmpdir(), 'ancestry-audit-wt-'));

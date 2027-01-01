@@ -82,8 +82,10 @@ export function FreeUpSpace({
   // Why nothing can be deleted now (the server refuses too), or null.
   // Story 29.10: files used on other branches, snapshots and kept tips count as used, so branches no longer block.
   const blocked = report.off_main_branch
-    ? `The data repo’s checkout is on “${report.off_main_branch}”, not main. Files used only on main look unused here, so nothing can be deleted until the checkout is back on main. Viewing and reattaching still work.`
-    : null;
+    ? `The data repo’s checkout is on “${report.off_main_branch}”, not main, so nothing can be deleted until the checkout is back on main. Viewing and reattaching still work.`
+    : report.remote_unchecked
+      ? `Couldn’t read the branches and snapshots on GitHub, so some of these files may still be used there. Nothing can be deleted until GitHub can be read. Viewing and reattaching still work. (${report.remote_unchecked})`
+      : null;
   const kept = rows.filter((r) => r.state === 'kept').length;
   const unknown = rows.filter((r) => r.state === 'unknown_age').length;
   const [selected, setSelected] = useState<Set<string>>(new Set());

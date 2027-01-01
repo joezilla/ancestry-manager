@@ -71,6 +71,16 @@ function withFile<T>(rel: string, fn: () => Promise<T>): Promise<T> {
   });
 }
 
+/**
+ * True when `dir` is a git checkout (a plain folder has no refs or worktrees
+ * to read). Decided by the `.git` entry on disk, not by running git, so a
+ * failing git command is never mistaken for "no repository".
+ */
+async function isGitRepo(dir: string): Promise<boolean> {
+  const { stat } = await import('node:fs/promises');
+  return stat(path.join(dir, '.git')).then(() => true, () => false);
+}
+
 /** Every Attachment record's content reference. A sha256 alone makes a reference. */
 async function attachmentRecords(dataRepoRoot: string): Promise<{ records: RecordRef[]; invalid: BlobAuditReport['invalid_records']; extraRefs: RecordRef[] }> {
   const records: RecordRef[] = [];
@@ -186,17 +196,16 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
  */
 async function refReferences(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
   const out = new Set<string>();
-  let refs: string[];
-  try {
-    // Review 29.10: remote-tracking refs too (another copy's branches, fetched by the upstream check).
-    refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
-      .split('\n')
-      .map((t) => t.trim())
-      .filter((t) => t && !t.startsWith('refs/heads/main '))
-      .map((t) => t.slice(t.lastIndexOf(' ') + 1));
-  } catch {
-    return out; // not a git repo: nothing tagged
-  }
+  if (!(await isGitRepo(dataRepoRoot))) return out; // not a git repo: nothing tagged
+  // Review 29.10: remote-tracking refs too (another copy's branches, fetched by the upstream check).
+  // Storage review (2027-01-01): main's tip too. The checkout on disk may be on
+  // another branch, and then files used only on main would look unused. A git
+  // error here fails the audit: skipping the refs would make their files look unused.
+  const refs = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => t.slice(t.lastIndexOf(' ') + 1));
   const blobs = new Set<string>();
   const list = async (ref: string): Promise<void> => {
     const listing = await git(dataRepoRoot, ['ls-tree', '-r', `${ref}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/']);
@@ -208,8 +217,11 @@ async function refReferences(dataRepoRoot: string, extraTips: readonly string[] 
   for (const ref of new Set(refs)) {
     try {
       await list(ref);
-    } catch {
-      continue; // review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on
+    } catch (err) {
+      // Review 29.2: a ref that names no commit (made by hand) can't hold attachments; the audit goes on.
+      // Storage review: a commit that can't be listed is an error, never skipped.
+      const isCommit = await git(dataRepoRoot, ['cat-file', '-e', `${ref}^{commit}`]).then(() => true, () => false);
+      if (isCommit) throw new Error(`blob audit: cannot read a branch or tag tip (${(err as Error).message.split('\n')[0]})`, { cause: err });
     }
   }
   // Review 29.10 — the remote's tips (read by the caller): one that can't be read is fatal, never skipped.
@@ -241,12 +253,9 @@ async function worktreeReferences(dataRepoRoot: string): Promise<Set<string>> {
 
 /** Every registered worktree other than main's checkout that exists on disk (real paths, sorted). */
 async function otherWorktrees(dataRepoRoot: string): Promise<string[]> {
-  let listing: string;
-  try {
-    listing = await git(dataRepoRoot, ['worktree', 'list', '--porcelain']);
-  } catch {
-    return []; // not a git repo
-  }
+  if (!(await isGitRepo(dataRepoRoot))) return []; // not a git repo
+  // Storage review: a git error fails the audit (an open branch folder skipped would make its files look unused).
+  const listing = await git(dataRepoRoot, ['worktree', 'list', '--porcelain']);
   const { realpath, stat } = await import('node:fs/promises');
   const main = await realpath(dataRepoRoot).catch(() => dataRepoRoot);
   const out: string[] = [];

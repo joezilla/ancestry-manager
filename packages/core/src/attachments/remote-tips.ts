@@ -63,11 +63,14 @@ export async function remoteTipsForGc(repo: string, opts: { timeoutMs?: number }
     for (const t of temp) await git(repo, ['update-ref', '-d', t]).catch(() => '');
   };
   const want = refs.filter((r) => lacking.has(r.sha));
+  // Storage review: a namespace of its own per call, so the screen's listing and
+  // a delete running at the same time never remove each other's private refs.
+  const ns = `${GC_NS}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}/`;
   try {
     for (let i = 0; i < want.length; i += CHUNK) {
       const chunk = want.slice(i, i + CHUNK);
       const specs = chunk.map((r, j) => {
-        const t = `${GC_NS}${i + j}`;
+        const t = `${ns}${i + j}`;
         temp.push(t);
         return `+${r.ref}:${t}`;
       });
