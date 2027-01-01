@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { merge3, mergeFile, sameDoc, type MergeConflict, type MergeDoc } from './merge-engine.js';
+import { canonicalMemberKey, merge3, mergeFile, sameDoc, type MergeConflict, type MergeDoc } from './merge-engine.js';
 
 /** Story 29.6 — the three-way merge of one record (spec §9.2). Invented names only. */
 const base: MergeDoc = {
@@ -192,6 +192,57 @@ describe('merge3 (spec §9.2)', () => {
   it('sameDoc ignores updated and set order', () => {
     expect(sameDoc('person', base, edit(base, (fm) => (fm.updated = '2027-01-01T00:00:00Z')))).toBe(true);
     expect(sameDoc('person', base, null)).toBe(false);
+  });
+
+  // Review 29.6 — a member both sides added is kept once (was ours + theirs - base).
+  it('keeps a set member both sides added once, and keeps removals from either side', () => {
+    const A = 'AT-01AAAAAAAAAAAAAAAAAAAAAA01';
+    const B = 'AT-01AAAAAAAAAAAAAAAAAAAAAA02';
+    const C = 'AT-01AAAAAAAAAAAAAAAAAAAAAA03';
+    const at = (ids: string[]) => edit(base, (fm) => (conclusions(fm)[0]!.attachment_ids = ids));
+    const r = merge3('person', at([]), at([A, B]), at([A]), into);
+    expect(r.conflicts).toEqual([]);
+    expect(conclusions(r.result!.fm)[0]!.attachment_ids).toEqual([A, B]);
+    const both = merge3('person', at([A]), at([A, C]), at([C, A]), into);
+    expect(conclusions(both.result!.fm)[0]!.attachment_ids).toEqual([A, C]);
+    const removed = merge3('person', at([A, B]), at([B]), at([A, B, C]), into);
+    expect(conclusions(removed.result!.fm)[0]!.attachment_ids).toEqual([B, C]);
+  });
+
+  it('keeps an album photo both sides added once', () => {
+    const album = (items: string[]): MergeDoc => ({ fm: { id: 'AL-01AAAAAAAAAAAAAAAAAAAAAA01', type: 'album', title: 'Summer', items }, body: '' });
+    const P = (n: number) => `PH-01AAAAAAAAAAAAAAAAAAAAAA0${n}`;
+    const r = merge3('album', album([P(1)]), album([P(1), P(2), P(3)]), album([P(1), P(2)]), into);
+    expect(r.conflicts).toEqual([]);
+    expect(r.result!.fm.items).toEqual([P(1), P(2), P(3)]);
+  });
+
+  it('keys set members regardless of object key order', () => {
+    expect(canonicalMemberKey({ a: 1, b: { c: 2, d: 3 } })).toBe(canonicalMemberKey({ b: { d: 3, c: 2 }, a: 1 }));
+    expect(canonicalMemberKey(1)).not.toBe(canonicalMemberKey('1'));
+  });
+
+  // Review 29.6 — a {value} may not move a keyed item to another key (it would duplicate or move it).
+  it('refuses a keyed-item value that changes the item key: the resolution settles nothing and main keeps its item', () => {
+    const P2 = 'P-01AAAAAAAAAAAAAAAAAAAAAA02';
+    const P3 = 'P-01AAAAAAAAAAAAAAAAAAAAAA03';
+    const rels = (fm: Record<string, unknown>) => fm.relations as Record<string, unknown>[];
+    const main = edit(base, (fm) => (rels(fm)[0]!.surety = 'certain'));
+    const branch = edit(base, (fm) => (rels(fm)[0]!.surety = 'possible'));
+    const path = `/relations/parent:${P2}`;
+    // main removed the relation, the branch changed it: a conflict at the item's path
+    const mainDel = edit(base, (fm) => (fm.relations = []));
+    const moved = merge3('person', base, mainDel, branch, { ...into, resolutions: { [path]: { value: { kind: 'parent', other_id: P3, surety: 'high' } } } });
+    expect(moved.used.has(path)).toBe(false);
+    expect(rels(moved.result!.fm)).toEqual([]);
+    const kept = merge3('person', base, mainDel, branch, { ...into, resolutions: { [path]: { value: { kind: 'parent', other_id: P2, surety: 'high' } } } });
+    expect(kept.used.has(path)).toBe(true);
+    expect(rels(kept.result!.fm)).toEqual([{ kind: 'parent', other_id: P2, surety: 'high' }]);
+    const sub = merge3('person', base, main, branch, { ...into, resolutions: { [`${path}/surety`]: { value: 'high' } } });
+    expect(sub.used.has(`${path}/surety`)).toBe(true);
+    expect(rels(sub.result!.fm)).toEqual([{ kind: 'parent', other_id: P2, surety: 'high' }]);
+    const bad = merge3('person', base, main, edit(base, (fm) => (rels(fm)[0]!.surety = 'possible')), { ...into, resolutions: { [`${path}/surety`]: 'branch' } });
+    expect(rels(bad.result!.fm)[0]!.surety).toBe('possible');
   });
 });
 

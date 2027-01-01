@@ -2,8 +2,9 @@
  * Story 29.6 (ADR-P6 decision 9, git-refs-spec §9) — merging a branch into main
  * record by record, bringing main into a branch, and undoing a merge.
  *
- *   POST /api/branches/merge {name, decisions?, all?, reasoning, keep_branch?, dry_run?, tip?}
- *                            dry run: the plan; else one single-parent commit on main (approve)
+ *   POST /api/branches/merge {name, decisions?, all?, reasoning, keep_branch?, dry_run?, tip, main?}
+ *                            dry run: the plan; else one single-parent commit on main (approve);
+ *                            `tip` (from the dry run) is required, `main` refuses a moved main
  *   POST /api/branches/update {name, resolutions?, dry_run?}
  *                            main's newer changes into the branch, a two-parent commit on the
  *                            branch (write: your own branch, else approve)
@@ -69,7 +70,7 @@ function branchName(args: Record<string, unknown>, requestId: string): string | 
   return name;
 }
 
-const MERGE_ARGS = ['name', 'decisions', 'all', 'reasoning', 'keep_branch', 'dry_run', 'tip'];
+const MERGE_ARGS = ['name', 'decisions', 'all', 'reasoning', 'keep_branch', 'dry_run', 'tip', 'main'];
 
 /** Story 29.6 — merge a branch into main (HTTP and MCP); `approve` is checked by the caller's permission table. */
 export async function executeMergeBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>, provenance: SnapshotProvenance): Promise<unknown> {
@@ -78,7 +79,9 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
   const name = branchName(args, requestId);
   if (typeof name !== 'string') return name;
   for (const k of ['keep_branch', 'dry_run']) if (args[k] !== undefined && typeof args[k] !== 'boolean') return validationProblem(requestId, `merge: ${k} must be true or false`);
-  if (args.tip !== undefined && (typeof args.tip !== 'string' || !/^[0-9a-f]{7,40}$/i.test(args.tip))) return validationProblem(requestId, 'merge: tip must be the commit id the dry run answered');
+  for (const k of ['tip', 'main']) {
+    if (args[k] !== undefined && (typeof args[k] !== 'string' || !/^[0-9a-f]{7,64}$/i.test(args[k] as string))) return validationProblem(requestId, `merge: ${k} must be the commit id the dry run answered`);
+  }
   const mainRoot = mainRootOf(ctx);
   const pool = ctx.branches;
   const identity = actingIdentity(ctx);
@@ -90,6 +93,7 @@ export async function executeMergeBranch(ctx: ServerContext, requestId: string, 
       keepBranch: args.keep_branch === true,
       dryRun: args.dry_run === true,
       ...(typeof args.tip === 'string' ? { expectedTip: args.tip.toLowerCase() } : {}),
+      ...(typeof args.main === 'string' ? { expectedMain: args.main.toLowerCase() } : {}),
       requestId,
       fingerprint: requestFingerprint('merge_branch', args),
       provenance: commitProvenance(provenance),
@@ -126,7 +130,13 @@ export async function executeUpdateBranch(ctx: ServerContext, requestId: string,
   if (args.dry_run !== undefined && typeof args.dry_run !== 'boolean') return validationProblem(requestId, 'update: dry_run must be true or false');
   const identity = actingIdentity(ctx);
   try {
-    if (args.dry_run !== true) await assertMayChangeBranch(ctx, name, 'update');
+    if (args.dry_run !== true) {
+      await assertMayChangeBranch(ctx, name, 'update');
+      // Review 29.6 — as for a merge: main's versions must not land under proposals
+      // built on the older records, nor under an agent's open batch.
+      await assertNoPendingProposals(mainRootOf(ctx), name);
+      if (ctx.branches?.isPinned(name)) throw new BranchError(`branch "${name}" has an open batch; end it first (nothing was changed)`, 409, 'branch_busy');
+    }
     return await withBranch(ctx.branches, name, async (bc) => {
       if (!bc || bc.isMain || bc.readOnly) throw new BranchError(`"${name}" is not a branch that can be updated`, 409, 'branch_conflict');
       return updateBranchFromMain(mainRootOf(ctx), name, {

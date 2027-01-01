@@ -53,6 +53,7 @@ export interface MergePlanEntry {
   conflicts: MergeConflict[];
   files?: string[];
   decision?: 'approve' | 'reject' | null;
+  merged?: { frontmatter: Record<string, unknown>; body: string } | null;
 }
 export interface MergePlan {
   status: 'preview';
@@ -63,6 +64,7 @@ export interface MergePlan {
   entries: MergePlanEntry[];
   counts: { total: number; with_conflicts: number; added: number; deleted: number; modified: number };
   ignored_paths: number;
+  merged_since?: string;
 }
 export interface MergeResult {
   status: 'merged';
@@ -78,6 +80,8 @@ export interface MergeDecisionLine {
   id: string;
   decision: 'approve' | 'reject';
   reasoning?: string;
+  /** Review 29.6 — approved, but main already had it (nothing to undo). */
+  unchanged?: boolean;
 }
 export interface MergeInfo {
   commit: string;
@@ -101,7 +105,7 @@ export interface UpdateResult {
 export const mergesKey = ['branch-merges'] as const;
 
 export const planBranchMerge = (name: string) => apiPost<{ name: string; dry_run: true }, MergePlan>('/api/branches/merge', { name, dry_run: true });
-export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: { id: string; decision: 'approve' | 'reject'; reasoning?: string }[]; reasoning: string; keep_branch?: boolean; tip?: string }) =>
+export const mergeBranch = (body: { name: string; all?: 'approve'; decisions?: { id: string; decision: 'approve' | 'reject'; reasoning?: string }[]; reasoning: string; keep_branch?: boolean; tip: string; main?: string }) =>
   apiPost<typeof body, MergeResult>('/api/branches/merge', body);
 export const updateBranchFromMain = (name: string) => apiPost<{ name: string }, UpdateResult>('/api/branches/update', { name });
 export const undoMerge = (commit: string, reasoning: string, id?: string) =>

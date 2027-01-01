@@ -12,7 +12,7 @@
  * text) and `entity` (deleted on one side, changed on the other).
  */
 import type { EntityType } from '../types/id.js';
-import { deepEqual, diffFrontmatter, IGNORED_TOP_LEVEL, isPlainObject, keyedItems, loadRules, memberKey, seg } from './diff.js';
+import { deepEqual, diffFrontmatter, IGNORED_TOP_LEVEL, isPlainObject, itemKey, keyedItems, loadRules, seg } from './diff.js';
 
 export type Resolution = 'main' | 'branch' | { value: unknown };
 export type Resolutions = Record<string, Resolution>;
@@ -52,6 +52,20 @@ export const FILE_PATH_PREFIX = 'file:';
 const isNil = (v: unknown) => v === undefined || v === null;
 const same = (a: unknown, b: unknown) => (isNil(a) && isNil(b)) || deepEqual(a, b);
 const orNull = (v: unknown) => (v === undefined ? null : v);
+
+/**
+ * Review 29.6 — a set member's key that ignores object key order (`{a,b}` and
+ * `{b,a}` are one member); Dates by their ISO text, as the diff shows them.
+ */
+export function canonicalMemberKey(v: unknown): string {
+  const norm = (x: unknown): unknown => {
+    if (x instanceof Date) return x.toISOString();
+    if (Array.isArray(x)) return x.map(norm);
+    if (isPlainObject(x)) return Object.fromEntries(Object.keys(x).sort().map((k) => [k, norm(x[k])]));
+    return x;
+  };
+  return JSON.stringify(norm(v)) ?? 'undefined';
+}
 
 /** Two versions of a record are the same (the diff's view: `updated*` ignored, sets unordered, null = missing). */
 export function sameDoc(type: EntityType, a: MergeDoc | null, b: MergeDoc | null): boolean {
@@ -123,7 +137,15 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
         const keys = [...ko.keys(), ...[...kt.keys()].filter((k) => !ko.has(k))];
         const out: unknown[] = [];
         for (const k of keys) {
-          const v = mergeValue(`${ptr}/${seg(k)}`, [...pattern, '*'], kb.get(k), ko.get(k), kt.get(k));
+          const itemPtr = `${ptr}/${seg(k)}`;
+          let v = mergeValue(itemPtr, [...pattern, '*'], kb.get(k), ko.get(k), kt.get(k));
+          // Review 29.6 — a resolution may not change an item's key (its `id` or
+          // `kind:other_id`): that would move or duplicate the item. Such a
+          // resolution settles nothing (400 invalid_resolution) and main's item stays.
+          if (v !== undefined && v !== null && itemKey(v) !== k) {
+            for (const u of [...used]) if (u === itemPtr || u.startsWith(`${itemPtr}/`)) used.delete(u);
+            v = ko.get(k);
+          }
           if (v !== undefined && v !== null) out.push(v);
         }
         return out;
@@ -134,6 +156,7 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
 
   /** Sets (and the ordered album `items`): membership from both sides, counted. */
   const mergeMembers = (ptr: string, b: unknown[], o: unknown[], t: unknown[], ordered: boolean, rawBase: unknown): unknown => {
+    const memberKey = canonicalMemberKey;
     const count = (xs: unknown[]) => {
       const m = new Map<string, number>();
       for (const x of xs) m.set(memberKey(x), (m.get(memberKey(x)) ?? 0) + 1);
@@ -144,7 +167,13 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
     const ct = count(t);
     const want = new Map<string, number>();
     for (const k of new Set([...cb.keys(), ...co.keys(), ...ct.keys()])) {
-      const n = (co.get(k) ?? 0) + (ct.get(k) ?? 0) - (cb.get(k) ?? 0);
+      // Review 29.6 — three-way per member: the side that changed its count wins;
+      // added on both sides is added once (never `ours + theirs - base`, which
+      // doubled a member both sides added).
+      const nb = cb.get(k) ?? 0;
+      const no = co.get(k) ?? 0;
+      const nt = ct.get(k) ?? 0;
+      const n = no === nt ? no : no === nb ? nt : nt === nb ? no : Math.max(no, nt);
       if (n > 0) want.set(k, n);
     }
     let primary = o;

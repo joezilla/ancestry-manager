@@ -5,6 +5,7 @@ export {
   gitInit,
   gitAdd,
   gitCommit,
+  gitCommitEmpty,
   gitResetHard,
   committablePaths,
   snapshotPaths,

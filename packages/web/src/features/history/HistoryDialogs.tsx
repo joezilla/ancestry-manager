@@ -2,9 +2,9 @@ import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, Dia
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../../api';
-import { mergeBranch, planBranchMerge, type MergeResult } from '../../api/branches';
+import { mergeBranch, planBranchMerge, type MergePlanEntry, type MergeResult } from '../../api/branches';
 import { previewSnapshotSlug } from '../../api/snapshots';
-import { ProblemDetailsDisplay } from '../../ui';
+import { IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 
 const problemText = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || fallback;
 
@@ -154,12 +154,35 @@ function mergeProblems(e: unknown): string[] {
   return Array.isArray(p) ? p.slice(0, 20).map((x) => x.detail ?? x.code ?? '') : [];
 }
 
+const CHANGE_WORD: Record<MergePlanEntry['change'], string> = { added: 'Added', deleted: 'Deleted', modified: 'Changed' };
+/** Codes after which the reviewed plan is out of date: it is fetched again. */
+const STALE_PLAN = new Set(['branch_moved', 'main_moved', 'merge_conflicts', 'decisions_incomplete']);
+const RECORDS_SHOWN = 50;
+
+/** A record of the plan: its name (or "Unknown person"), then the ID behind a copy icon (ui-rules §3). */
+function PlanRecord({ e, note }: { e: MergePlanEntry; note: string }) {
+  return (
+    <Box component="li" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5, minHeight: 32, overflowWrap: 'anywhere' }}>
+      <Box component="span" sx={{ fontSize: 'var(--text-body)' }}>
+        {e.name ?? unknownLabel(e.id)}
+      </Box>
+      <Box component="span" sx={{ fontSize: 'var(--text-label)', color: 'var(--fg-3)' }}>
+        {' · '}
+        {note}
+      </Box>
+      <IdCopy id={e.id} />
+    </Box>
+  );
+}
+
 /**
  * Story 29.6 (AC12) — *Merge into main…*: the dry run first (what the branch
  * changed, and the records main changed in the same fields), then the
- * reasoning and *Merge*, which approves every record. Records with conflicts
- * are named; they are decided per field in the review queue (29.7), so the
- * dialog does not merge while there are any.
+ * reasoning and *Merge*, which approves every record listed. Records with
+ * conflicts are named; they are decided per field in the review queue (29.7),
+ * so the dialog does not merge while there are any. Review 29.6: the records
+ * are listed (deletions first), the plan's tip and main's tip go with the
+ * merge, and a refusal that makes the plan stale fetches it again.
  */
 export function MergeDialog({ name, title, onClose, onMerged }: { name: string; title: string; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
   const phone = usePhone();
@@ -168,8 +191,12 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; lines: string[] } | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const p = plan.data;
   const conflicted = p?.entries.filter((e) => e.conflicts.length > 0) ?? [];
+  const order: Record<MergePlanEntry['change'], number> = { deleted: 0, modified: 1, added: 2 };
+  const listed = [...(p?.entries ?? [])].sort((a, b) => order[a.change] - order[b.change]);
+  const shown = showAll ? listed : listed.slice(0, RECORDS_SHOWN);
   const canMerge = !!p && p.entries.length > 0 && conflicted.length === 0;
   const counts = p ? [p.counts.added && `${p.counts.added} added`, p.counts.modified && `${p.counts.modified} changed`, p.counts.deleted && `${p.counts.deleted} deleted`].filter(Boolean).join(', ') : '';
   return (
@@ -181,11 +208,13 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
           setBusy(true);
           setError(null);
           try {
-            const res = await mergeBranch({ name, all: 'approve', reasoning: why.trim(), keep_branch: keep, tip: p.tip });
+            const res = await mergeBranch({ name, all: 'approve', reasoning: why.trim(), keep_branch: keep, tip: p.tip, main: p.main });
             await onMerged(res.data);
             onClose();
           } catch (err) {
             setError({ text: problemText(err, 'The branch could not be merged'), lines: mergeProblems(err) });
+            const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
+            if (code && STALE_PLAN.has(code)) void plan.refetch();
           } finally {
             setBusy(false);
           }
@@ -207,11 +236,9 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
             {conflicted.length > 0 && (
               <Alert severity="warning" data-testid="merge-conflicts">
                 {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main too, in the same place. Each needs a decision field by field, which comes with the branch review queue; until then this branch can’t be merged here.
-                <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 1, p: 0 }}>
                   {conflicted.slice(0, 20).map((c) => (
-                    <li key={c.id} style={{ overflowWrap: 'anywhere' }}>
-                      {c.name ?? c.id} ({c.conflicts.length} conflict{c.conflicts.length === 1 ? '' : 's'})
-                    </li>
+                    <PlanRecord key={c.id} e={c} note={`${c.conflicts.length} conflict${c.conflicts.length === 1 ? '' : 's'}`} />
                   ))}
                 </Box>
               </Alert>
@@ -223,6 +250,18 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
             )}
             {canMerge && (
               <>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }} data-testid="merge-records">
+                  {shown.map((e) => (
+                    <PlanRecord key={e.id} e={e} note={CHANGE_WORD[e.change]} />
+                  ))}
+                </Box>
+                {listed.length > shown.length && (
+                  <Box>
+                    <Button onClick={() => setShowAll(true)} sx={{ minHeight: 40 }} data-testid="merge-records-all">
+                      Show all {listed.length} records
+                    </Button>
+                  </Box>
+                )}
                 <TextField
                   label="Why merge?"
                   value={why}
@@ -235,7 +274,7 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
                 />
                 <FormControlLabel control={<Checkbox checked={keep} onChange={(e) => setKeep(e.target.checked)} slotProps={{ input: { 'data-testid': 'merge-keep' } as never }} />} label="Keep the branch open" />
                 <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-                  Every record above is approved and main gets one change that records your reason. {keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
+                  Every record listed is approved and main gets one change that records your reason. {keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
                 </Typography>
               </>
             )}

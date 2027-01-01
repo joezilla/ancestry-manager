@@ -465,7 +465,7 @@ export function registerAllTools(
       {
         name: 'merge_branch',
         description:
-          'Merge a branch into main, record by record, with your reasoning. Call it first with dry_run: true: the answer lists every record the branch changed (added, deleted, modified), whether main changed it too, and its conflicts (field paths such as /display_name, /relations/parent:P-…, body, entity, file:translations/…). Then call it again with a decision per record (approve or reject, with reasoning) or all: "approve" for every record without conflicts, resolutions for each conflict (path → "main", "branch" or {"value": …}), and tip (from the dry run) so a branch that moved since is refused. The result is one commit on main that records every decision; the branch is deleted (its last state kept as a merged/… tag) unless keep_branch. Refused while the branch has proposals waiting, or when the merged archive would break (a missing or dangling reference, a one-sided relation, more than two birth parents, an ancestry cycle, a schema error). Needs approve; approve only when the researcher asked you to.',
+          'Merge a branch into main, record by record, with your reasoning. Call it first with dry_run: true: the answer lists every record the branch changed (added, deleted, modified), whether main changed it too, and its conflicts (field paths such as /display_name, /relations/parent:P-…, body, entity, file:translations/…). Then call it again with tip (required: the tip from the dry run, so a branch that moved since is refused; main likewise refuses a moved main), a decision per record (approve or reject, with reasoning) or all: "approve" for every record without conflicts, and resolutions for each conflict you approve (path → "main", "branch" or {"value": …}). The result is one commit on main that records every decision; the branch is deleted (its last state kept as a merged/… tag) unless keep_branch. Refused while the branch has proposals waiting, or when the merged archive would break (a missing or dangling reference, a one-sided relation, more than two birth parents, an ancestry cycle, a schema error). Needs the approve capability; agents that have it may merge.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -489,7 +489,8 @@ export function registerAllTools(
             all: { type: 'string', enum: ['approve'], description: 'Approve every record without conflicts that has no decision.' },
             reasoning: { type: 'string', minLength: 1, maxLength: 4000, description: 'Why the merge is right (required unless dry_run).' },
             keep_branch: { type: 'boolean', description: 'Keep the branch after the merge (default: delete it).' },
-            tip: { type: 'string', maxLength: 40, description: 'The branch tip the dry run answered.' },
+            tip: { type: 'string', maxLength: 64, description: 'The branch tip the dry run answered (required unless dry_run).' },
+            main: { type: 'string', maxLength: 64, description: 'Main\'s tip the dry run answered: a main that moved since is refused (409 main_moved).' },
             _provenance: PROVENANCE_SCHEMA,
             _request_id: REQUEST_ID_SCHEMA,
           },
@@ -517,7 +518,7 @@ export function registerAllTools(
       {
         name: 'undo_merge',
         description:
-          'Undo a merge on main (see list_merges), or only one record of it (id): each record goes back to its version just before the merge, as a new change on main with your reasoning. Refused for a record changed on main since the merge. Needs approve; only when the researcher asked you to.',
+          'Undo a merge on main (see list_merges), or only one record of it (id): each record goes back to its version just before the merge, as a new change on main with your reasoning. Refused for a record changed on main since the merge, or when putting it back would leave a broken reference or a one-sided relation. Needs the approve capability; agents that have it may undo.',
         inputSchema: {
           type: 'object',
           properties: {

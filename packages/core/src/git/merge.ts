@@ -36,7 +36,7 @@ import { entityTypeOfId, mergeBaseOf, parseSide, readObjects, resolveBranchTip, 
 import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { isResolution, merge3, mergeFile, sameDoc, type MergeConflict, type MergeDoc, type Resolutions } from './merge-engine.js';
-import { validateMergeGraph, type GraphProblem } from './merge-graph.js';
+import { validateMergeGraph, type GraphFile, type GraphProblem } from './merge-graph.js';
 
 // ─── Errors ────────────────────────────────────────────────────────────────
 
@@ -166,6 +166,11 @@ export interface MergePlanEntry {
   files?: string[];
   /** Dry run of a merge: the decision that applies (null: none yet). */
   decision?: 'approve' | 'reject' | null;
+  /**
+   * The record as the merge would write it (null: absent or deleted). Where a
+   * conflict is still open it holds the side being written to (spec AC2).
+   */
+  merged: { frontmatter: Record<string, unknown>; body: string } | null;
 }
 
 export interface MergePlan {
@@ -178,6 +183,12 @@ export interface MergePlan {
   counts: { total: number; with_conflicts: number; added: number; deleted: number; modified: number };
   /** Paths the incoming side changed that are not records or their translations (not merged). */
   ignored_paths: number;
+  /**
+   * Review 29.6 — a branch merged before with keep_branch: the tip of that
+   * merge. Records (and translation files) the branch hasn't changed since were
+   * decided then and are left out, so a rejection or an undo stays.
+   */
+  merged_since?: string;
 }
 
 interface PlanItem {
@@ -198,10 +209,18 @@ interface PlanInput {
   theirs: string;
   oursLabel: 'main' | 'branch';
   resolutionsFor: (id: string) => Resolutions | undefined;
+  /** Review 29.6 — only what `theirs` changed since this commit (an earlier merge of the same branch). */
+  since?: string | null;
 }
 
 async function computePlan(root: string, input: PlanInput): Promise<{ items: PlanItem[]; ignored: number }> {
   const theirs = await deltas(root, input.base, input.theirs);
+  if (input.since) {
+    // Review 29.6 — decided in the earlier merge and untouched since: leave out.
+    const since = await deltas(root, input.since, input.theirs);
+    for (const id of [...theirs.entities.keys()]) if (!since.entities.has(id)) theirs.entities.delete(id);
+    for (const p of [...theirs.files.keys()]) if (!since.files.has(p)) theirs.files.delete(p);
+  }
   const oursD = await deltas(root, input.base, input.ours);
   const ids = new Map<string, EntityType>();
   for (const [id, d] of theirs.entities) ids.set(id, d.type);
@@ -260,12 +279,14 @@ async function computePlan(root: string, input: PlanInput): Promise<{ items: Pla
         } else if (pick === 'theirs' && !th.error) {
           used.add('entity');
           result = their;
+          // Review 29.6 — the readable incoming side replaces (or deletes) an
+          // unreadable file on ours; an equal readable one needs no write.
+          writes = ou.error || !sameDoc(type, their, ours);
         } else {
           const label = (e: boolean) => (e ? 'unreadable' : 'readable');
           conflicts.push({ path: 'entity', base: label(b.error), ...(input.oursLabel === 'main' ? { main: label(ou.error), branch: label(th.error) } : { main: label(th.error), branch: label(ou.error) }) });
           result = ours;
         }
-        writes = result !== ours && !ou.error;
       } else {
         const m = merge3(type, base, ours, their, { ours: input.oursLabel, resolutions: res });
         conflicts.push(...m.conflicts);
@@ -298,6 +319,7 @@ async function computePlan(root: string, input: PlanInput): Promise<{ items: Pla
       branch_changed: input.oursLabel === 'branch' ? oursChanged : true,
       conflicts,
       ...(files.length ? { files: files.map((f) => f.path) } : {}),
+      merged: result ? { frontmatter: result.fm, body: result.body } : null,
     };
     items.push({ entry, type, ours, result, writes, files, used, resolutionKeys: Object.keys(res) });
   }
@@ -305,13 +327,14 @@ async function computePlan(root: string, input: PlanInput): Promise<{ items: Pla
   return { items, ignored: theirs.ignored };
 }
 
-function planOf(branch: string, refs: { tip: string; main: string; base: string }, items: PlanItem[], ignored: number): MergePlan {
+function planOf(branch: string, refs: MergeRefs, items: PlanItem[], ignored: number): MergePlan {
   const entries = items.map((i) => i.entry);
   return {
     branch,
     tip: refs.tip,
     main: refs.main,
     merge_base: refs.base,
+    ...(refs.since ? { merged_since: refs.since } : {}),
     entries,
     counts: {
       total: entries.length,
@@ -344,7 +367,15 @@ function checkResolutionShape(res: unknown, where: string): Resolutions {
   return res as Resolutions;
 }
 
-async function refsOf(mainRoot: string, name: string): Promise<{ tip: string; main: string; base: string }> {
+interface MergeRefs {
+  tip: string;
+  main: string;
+  base: string;
+  /** The tip of the latest earlier merge of this branch (kept with keep_branch), when it is in the branch's history. */
+  since?: string | null;
+}
+
+async function refsOf(mainRoot: string, name: string): Promise<MergeRefs> {
   const tip = await resolveBranchTip(mainRoot, name);
   const main = await revParseCommit(mainRoot, `refs/heads/${MAIN_BRANCH}`);
   if (!main) throw new MergeError('the data repo has no main branch', 409, 'branch_conflict');
@@ -352,10 +383,47 @@ async function refsOf(mainRoot: string, name: string): Promise<{ tip: string; ma
   return { tip, main, base };
 }
 
+const isAncestor = (root: string, a: string, b: string) =>
+  git(root, ['merge-base', '--is-ancestor', a, b]).then(
+    () => true,
+    () => false,
+  );
+
+/**
+ * Review 29.6 — main's merge commits are single-parent, so after a merge that
+ * kept the branch, `git merge-base` still points at the fork. The tip that
+ * merge recorded (`merged_from: refs/heads/<name>@<sha>`) marks what was
+ * decided then; the newest one still in the branch's history is returned.
+ */
+async function lastMergedTip(mainRoot: string, name: string, tip: string, main: string): Promise<string | null> {
+  const needle = `merged_from: refs/heads/${name}@`;
+  let out = '';
+  try {
+    out = await git(mainRoot, ['log', '--first-parent', '-n', '200', '-F', `--grep=${needle}`, '--format=%s%x00%B%x01', main]);
+  } catch {
+    return null;
+  }
+  for (const rec of out.split('\u0001')) {
+    const at = rec.indexOf('\u0000');
+    if (at < 0 || !rec.slice(0, at).replace(/^\n/, '').startsWith(MERGE_SUBJECT_PREFIX)) continue;
+    const line = rec.slice(at + 1).split('\n').find((l) => l.startsWith(needle));
+    const sha = line?.slice(needle.length).trim();
+    if (!sha || !/^[0-9a-f]{40,64}$/.test(sha)) continue;
+    if (sha === tip || (await isAncestor(mainRoot, sha, tip))) return sha;
+  }
+  return null;
+}
+
+/** The refs of a merge of `name` into main: tip, main, merge base, and the tip of an earlier merge of the branch. */
+async function mergeRefsOf(mainRoot: string, name: string): Promise<MergeRefs> {
+  const refs = await refsOf(mainRoot, name);
+  return { ...refs, since: await lastMergedTip(mainRoot, name, refs.tip, refs.main) };
+}
+
 /** What merging `name` into main would do (no decisions): read only. */
 export async function planMerge(mainRoot: string, name: string, opts: { resolutions?: Record<string, Resolutions> } = {}): Promise<MergePlan> {
-  const refs = await refsOf(mainRoot, name);
-  const { items, ignored } = await computePlan(mainRoot, { base: refs.base, ours: refs.main, theirs: refs.tip, oursLabel: 'main', resolutionsFor: (id) => opts.resolutions?.[id] });
+  const refs = await mergeRefsOf(mainRoot, name);
+  const { items, ignored } = await computePlan(mainRoot, { base: refs.base, ours: refs.main, theirs: refs.tip, oursLabel: 'main', resolutionsFor: (id) => opts.resolutions?.[id], since: refs.since ?? null });
   return planOf(name, refs, items, ignored);
 }
 
@@ -393,8 +461,14 @@ export interface MergeBranchOptions {
   reasoning: unknown;
   keepBranch?: boolean;
   dryRun?: boolean;
-  /** The tip the caller reviewed (from a dry run): a moved branch is `409 branch_moved`. */
+  /**
+   * The tip the caller reviewed (from a dry run). Required unless `dryRun`
+   * (review 29.6: nothing reaches main unreviewed): a moved branch is
+   * `409 branch_moved`.
+   */
   expectedTip?: string;
+  /** Main's tip the dry run was made against (optional): a moved main is `409 main_moved`. */
+  expectedMain?: string;
   requestId: string;
   /** Of the call's arguments, for retries. */
   fingerprint: string;
@@ -404,7 +478,12 @@ export interface MergeBranchOptions {
   identity?: CommitIdentity;
   mainIndex: IndexDatabase;
   validator: SchemaValidator;
-  /** The branch's worktree root, for its write lock (spec §3: main's lock, then the branch's). */
+  /**
+   * The branch's worktree root, for its write lock (spec §3: main's lock, then
+   * the branch's; the server passes `pool.folderOf(ref)/tree`). Without it
+   * (core callers and tests, where no pool writes to branches) a lock of its
+   * own under `.git/merge-lock/` keeps two merges of one branch apart.
+   */
   branchLockRoot?: string;
   /** Checks run under the locks before anything changes (pending proposals, an open batch). */
   preflight?: () => Promise<void>;
@@ -449,15 +528,17 @@ function parseDecisions(raw: unknown): MergeDecision[] {
     const out: MergeDecision = { id: o.id, decision: o.decision };
     if (o.reasoning !== undefined && o.reasoning !== null && o.reasoning !== '') out.reasoning = checkReasoning(o.reasoning, MERGE_ENTITY_REASONING_MAX, `reasoning for ${o.id}`);
     const res = checkResolutionShape(o.resolutions, `decisions[${i}]`);
+    // Review 29.6 — a rejected record is not written, so a resolution for it would be dropped unseen.
+    if (Object.keys(res).length && o.decision === 'reject') throw new MergeError(`decisions[${i}]: ${o.id} is rejected, so it takes no resolutions`, 400, 'invalid_resolution');
     if (Object.keys(res).length) out.resolutions = res;
     return out;
   });
 }
 
-/** The decision lines: inline up to 256 KB, else parts of ASCII JSON (spec §9.5). */
+/** The decision lines: inline up to 256 KB (of UTF-8), else parts of ASCII JSON (spec §9.5). */
 export function decisionTrailers(decisions: unknown[]): [string, string][] {
   const json = JSON.stringify(decisions);
-  if (json.length <= MERGE_DECISIONS_INLINE_MAX) return [['merge_decisions_json', json]];
+  if (Buffer.byteLength(json, 'utf8') <= MERGE_DECISIONS_INLINE_MAX) return [['merge_decisions_json', json]];
   const ascii = json.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   const parts: [string, string][] = [];
   for (let i = 0; i < ascii.length; i += PART_SIZE) parts.push(['merge_decisions_json_part', ascii.slice(i, i + PART_SIZE)]);
@@ -475,18 +556,14 @@ async function withMessageFile<T>(text: string, fn: (file: string) => Promise<T>
   }
 }
 
-/** Commit `message` on top of `parent` with `parent`'s tree (no file changes), moving `ref` from `parent` only. */
-async function emptyCommit(root: string, ref: string, parent: string, message: string, identity?: CommitIdentity): Promise<string> {
-  const sha = await withMessageFile(message + viaTrailer(identity), async (file) => (await git(root, [...identityConfigArgs(identity), 'commit-tree', `${parent}^{tree}`, '-p', parent, '-F', file])).trim());
-  await git(root, ['update-ref', ref, sha, parent]);
-  return sha;
-}
-
 /** `Via-Token:` as a trailer paragraph for plumbing commits (porcelain commits get it from `--trailer`). */
 function viaTrailer(identity?: CommitIdentity): string {
   const line = viaTokenTrailerLine(identity);
   return line ? `\n\n${line}` : '';
 }
+
+/** Does the item change anything on `ours`' side (the record or one of its files)? */
+const changesOurs = (i: PlanItem) => i.writes || i.files.some((f) => f.result !== f.ours);
 
 /** Apply the merged items on a checkout through one transaction's context. */
 function applyItems(tx: { writeEntity: (t: EntityType, f: EntityFile) => unknown; deleteEntity: (t: EntityType, id: string) => void; writeFile: (p: string, c: string) => void; deleteFile: (p: string) => void }, items: PlanItem[]): number {
@@ -507,6 +584,14 @@ function applyItems(tx: { writeEntity: (t: EntityType, f: EntityFile) => unknown
   return n;
 }
 
+/** Graph validation input for the items a merge (or an update) applies: records written and translation files changed. */
+function graphInput(items: PlanItem[]): { records: { id: string; type: EntityType; result: MergeDoc | null; before: MergeDoc | null }[]; files: GraphFile[] } {
+  return {
+    records: items.filter((i) => i.writes).map((i) => ({ id: i.entry.id, type: i.type, result: i.result, before: i.ours })),
+    files: items.flatMap((i) => i.files.filter((f) => f.result !== f.ours).map((f) => ({ path: f.path, id: i.entry.id, result: f.result }))),
+  };
+}
+
 /**
  * Merge a branch into main (spec §9). Dry run: the plan with the decisions.
  * Otherwise one single-parent commit on main, the `merged/…` tag, and the
@@ -517,16 +602,19 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
   const reasoning = opts.dryRun ? null : checkReasoning(opts.reasoning, MERGE_REASONING_MAX, 'reasoning');
   const decisions = parseDecisions(opts.decisions);
   if (opts.all !== undefined && opts.all !== null && opts.all !== 'approve') throw new MergeError('all may only be "approve"', 400, 'invalid_decision');
+  // Review 29.6 — nothing reaches main unreviewed: the caller names the tip it reviewed.
+  if (!opts.dryRun && !opts.expectedTip) throw new MergeError('pass tip: the branch tip from the dry run you reviewed (dry_run: true answers it)', 400, 'tip_required');
   const all = opts.all === 'approve';
   const byId = new Map(decisions.map((d) => [d.id, d]));
 
-  const decide = async (refs: { tip: string; main: string; base: string }) => {
-    const { items, ignored } = await computePlan(mainRoot, { base: refs.base, ours: refs.main, theirs: refs.tip, oursLabel: 'main', resolutionsFor: (id) => byId.get(id)?.resolutions });
+  const decide = async (refs: MergeRefs) => {
+    const { items, ignored } = await computePlan(mainRoot, { base: refs.base, ours: refs.main, theirs: refs.tip, oursLabel: 'main', resolutionsFor: (id) => byId.get(id)?.resolutions, since: refs.since ?? null });
     const known = new Set(items.map((i) => i.entry.id));
     const unknown = decisions.filter((d) => !known.has(d.id)).map((d) => d.id);
     if (unknown.length) throw new MergeError(`the branch did not change ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? ', …' : ''}`, 400, 'invalid_decision', { ids: unknown });
     const approvedIds = new Set<string>();
     const undecided: string[] = [];
+    const undecidedConflicts: { id: string; paths: string[] }[] = [];
     const unresolved: { id: string; paths: string[] }[] = [];
     for (const i of items) {
       const d = byId.get(i.entry.id);
@@ -536,16 +624,25 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
         approvedIds.add(i.entry.id);
         if (i.entry.conflicts.length) unresolved.push({ id: i.entry.id, paths: i.entry.conflicts.map((c) => c.path) });
       } else if (decision === null) {
-        if (i.entry.conflicts.length && all) unresolved.push({ id: i.entry.id, paths: i.entry.conflicts.map((c) => c.path) });
-        else undecided.push(i.entry.id);
+        // AC3 — `all` covers only records without conflicts; the others still need a decision.
+        undecided.push(i.entry.id);
+        if (i.entry.conflicts.length) undecidedConflicts.push({ id: i.entry.id, paths: i.entry.conflicts.map((c) => c.path) });
       }
     }
     const bad = badResolutions(items, approvedIds);
-    return { items, ignored, approvedIds, undecided, unresolved, bad };
+    return { items, ignored, approvedIds, undecided, undecidedConflicts, unresolved, bad };
   };
 
   const throwIfNotReady = (d: Awaited<ReturnType<typeof decide>>) => {
     if (d.bad.length) throw new MergeError(`these resolutions settle no conflict: ${d.bad.map((b) => `${b.id} ${b.paths.join(', ')}`).slice(0, 5).join('; ')}`, 400, 'invalid_resolution', { resolutions: d.bad });
+    if (d.undecided.length) {
+      throw new MergeError(
+        `decide every record the branch changed (all: "approve" covers only those without conflicts); undecided: ${d.undecided.slice(0, 5).join(', ')}${d.undecided.length > 5 ? ', …' : ''}`,
+        400,
+        'decisions_incomplete',
+        { ids: d.undecided, ...(d.undecidedConflicts.length ? { conflicts: d.undecidedConflicts } : {}) },
+      );
+    }
     if (d.unresolved.length) {
       throw new MergeError(
         `${d.unresolved.length} record${d.unresolved.length === 1 ? ' has' : 's have'} conflicts to resolve (resolutions per path: main, branch or {value}), or reject ${d.unresolved.length === 1 ? 'it' : 'them'}`,
@@ -554,11 +651,10 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
         { conflicts: d.unresolved },
       );
     }
-    if (d.undecided.length) throw new MergeError(`decide every record the branch changed (or pass all: "approve" for those without conflicts); undecided: ${d.undecided.slice(0, 5).join(', ')}${d.undecided.length > 5 ? ', …' : ''}`, 400, 'decisions_incomplete', { ids: d.undecided });
   };
 
   if (opts.dryRun) {
-    const refs = await refsOf(mainRoot, name);
+    const refs = await mergeRefsOf(mainRoot, name);
     const d = await decide(refs);
     return { status: 'preview', ...planOf(name, refs, d.items, d.ignored) };
   }
@@ -566,33 +662,55 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
   const replay = replayOf(opts.mainIndex, opts.requestId, 'merge_branch', opts.fingerprint);
   if (replay) return replay as unknown as MergeResult;
 
-  const meta = await readBranchMeta(mainRoot, name);
-  const title = meta.title ?? name;
   const lockBranch = opts.branchLockRoot ?? path.join(mainRoot, '.git', 'merge-lock', name);
   return withRepoWriteLock(mainRoot, 'merge', () =>
     withRepoWriteLock(lockBranch, 'merge', async () => {
-      const refs = await refsOf(mainRoot, name);
-      if (opts.expectedTip && opts.expectedTip !== refs.tip && !refs.tip.startsWith(opts.expectedTip)) {
+      // Review 29.6 — a retry that waited for the first call's locks answers its result.
+      const again = replayOf(opts.mainIndex, opts.requestId, 'merge_branch', opts.fingerprint);
+      if (again) return again as unknown as MergeResult;
+      const meta = await readBranchMeta(mainRoot, name);
+      const title = meta.title ?? name;
+      const refs = await mergeRefsOf(mainRoot, name);
+      const expected = opts.expectedTip!.toLowerCase();
+      if (expected !== refs.tip && !refs.tip.startsWith(expected)) {
         throw new MergeError(`branch "${name}" changed since it was reviewed; look at it again`, 409, 'branch_moved', { tip: refs.tip });
       }
+      // Review 29.6 — the checkout written to must be main at the tip the plan is made from.
+      const headRef = (await git(mainRoot, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim();
+      const head = (await git(mainRoot, ['rev-parse', 'HEAD'])).trim();
+      if (headRef !== `refs/heads/${MAIN_BRANCH}` || head !== refs.main) throw new MergeError('main moved while the merge was prepared; try again', 409, 'main_moved', { main: refs.main });
       await opts.preflight?.();
       const d = await decide(refs);
+      if (opts.expectedMain) {
+        // Review 29.6 — main moved since the dry run: refused when its new commits touch a record of the plan
+        // (the reviewer saw another merge); commits elsewhere on main don't change what is merged.
+        const em = opts.expectedMain.toLowerCase();
+        if (em !== refs.main && !refs.main.startsWith(em)) {
+          const from = await revParseCommit(mainRoot, em);
+          const moved = from ? await deltas(mainRoot, from, refs.main) : null;
+          const touched = moved ? d.items.filter((i) => moved.entities.has(i.entry.id) || i.files.some((f) => moved.files.has(f.path))).map((i) => i.entry.id) : d.items.map((i) => i.entry.id);
+          if (touched.length) throw new MergeError('main changed records of this merge since it was reviewed; look at it again', 409, 'main_moved', { main: refs.main, ids: touched });
+        }
+      }
       throwIfNotReady(d);
       const approved = d.items.filter((i) => d.approvedIds.has(i.entry.id));
       const rejected = d.items.filter((i) => i.entry.decision === 'reject');
-      const problems: GraphProblem[] = await validateMergeGraph(
-        mainRoot,
-        refs.main,
-        approved.filter((i) => i.writes).map((i) => ({ id: i.entry.id, type: i.type, result: i.result, before: i.ours })),
-        opts.validator,
-      );
+      const graph = graphInput(approved);
+      const problems: GraphProblem[] = await validateMergeGraph(mainRoot, refs.main, graph.records, opts.validator, graph.files);
       if (problems.length) throw new MergeError(`the merged archive would have ${problems.length} problem${problems.length === 1 ? '' : 's'}; reject or fix the records named`, 422, 'merge_invalid', { problems });
 
       const decisionLines = d.items
         .filter((i) => i.entry.decision)
         .map((i) => {
           const dd = byId.get(i.entry.id);
-          return { id: i.entry.id, decision: i.entry.decision, ...(dd?.reasoning ? { reasoning: dd.reasoning } : {}), ...(dd?.resolutions && i.entry.decision === 'approve' ? { resolutions: dd.resolutions } : {}) };
+          return {
+            id: i.entry.id,
+            decision: i.entry.decision,
+            ...(dd?.reasoning ? { reasoning: dd.reasoning } : {}),
+            ...(dd?.resolutions && i.entry.decision === 'approve' ? { resolutions: dd.resolutions } : {}),
+            // Review 29.6 — approved, but main already had it: nothing to undo for it.
+            ...(i.entry.decision === 'approve' && !changesOurs(i) ? { unchanged: true } : {}),
+          };
         });
       const time = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
       const tag = `merged/${name}/${time}`;
@@ -605,6 +723,7 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
         trailers: [
           ['merged_from', `refs/heads/${name}@${refs.tip}`],
           ['merge_base', refs.base],
+          ...(refs.since ? ([['merged_since', refs.since]] as [string, string][]) : []),
           ...decisionTrailers(decisionLines),
           ['decided_by', opts.decidedBy.replace(/\s+/g, ' ').trim() || 'owner'],
         ] as [string, string][],
@@ -614,16 +733,16 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
       if (!opts.keepBranch) await opts.closeBranch?.(name);
       const summary = { branch: name, merged_from: `refs/heads/${name}@${refs.tip}`, merge_base: refs.base, approved: approved.map((i) => i.entry.id), rejected: rejected.map((i) => i.entry.id) };
       let written = 0;
+      // One transaction on main; nothing changed (all rejected, or already equal) still commits: the decisions are history.
       const tx = await withTransaction(
-        { dataRepoRoot: mainRoot, index: opts.mainIndex, validator: opts.validator, meta: commitMeta, ...(opts.identity ? { identity: opts.identity } : {}) },
+        { dataRepoRoot: mainRoot, index: opts.mainIndex, validator: opts.validator, meta: commitMeta, allowEmptyCommit: true, ...(opts.identity ? { identity: opts.identity } : {}) },
         (t) => {
           written = applyItems(t, approved);
           return { operation: 'merge_branch', fingerprint: opts.fingerprint, result: summary };
         },
       );
-      if (!tx.ok) throw new MergeError(`the merge was not written: ${(tx.errors ?? []).map((e) => `${e.path} ${e.message}`).join('; ')}`, 422, 'merge_invalid', { problems: (tx.errors ?? []).map((e) => ({ id: '', code: 'schema', detail: `${e.path} ${e.message}` })) });
-      // Nothing changed main (all rejected, or already equal): the decisions are still history.
-      const commit = tx.commitSha ?? (await emptyCommit(mainRoot, `refs/heads/${MAIN_BRANCH}`, refs.main, formatCommitMessage(commitMeta), opts.identity));
+      if (!tx.ok || !tx.commitSha) throw new MergeError(`the merge was not written: ${(tx.errors ?? []).map((e) => `${e.path} ${e.message}`).join('; ')}`, 422, 'merge_invalid', { problems: (tx.errors ?? []).map((e) => ({ id: '', code: 'schema', detail: `${e.path} ${e.message}` })) });
+      const commit = tx.commitSha;
 
       // The tip is kept as a tag, then the branch goes (its old value checked: never a forced move).
       let mergedTag: string | null = tag;
@@ -639,9 +758,16 @@ export async function mergeBranch(mainRoot: string, name: string, opts: MergeBra
         try {
           await git(mainRoot, ['update-ref', '-d', `refs/heads/${name}`, refs.tip]);
           deleted = true;
-          opts.afterDelete?.(name);
         } catch {
           deleted = false;
+        }
+        // Review 29.6 — the ref is gone either way; a failing clean-up doesn't make it "not deleted".
+        if (deleted) {
+          try {
+            opts.afterDelete?.(name);
+          } catch {
+            /* best effort: batches and request ids of a deleted branch */
+          }
         }
       }
       const result: MergeResult = { status: 'merged', ...summary, merge_commit: commit, merged_tag: mergedTag, branch_deleted: deleted, written };
@@ -706,6 +832,9 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
   if (replay) return replay as unknown as UpdateResult;
 
   return withRepoWriteLock(opts.branchRoot, 'update', async () => {
+    // Review 29.6 — a retry that waited for the first call's lock answers its result.
+    const again = replayOf(opts.branchIndex, opts.requestId, 'update_branch_from_main', opts.fingerprint);
+    if (again) return again as unknown as UpdateResult;
     const refs = await refsOf(mainRoot, name);
     if (refs.base === refs.main) {
       const result: UpdateResult = { status: 'up_to_date', branch: name };
@@ -720,6 +849,10 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
     if (unresolved.length) {
       throw new MergeError(`${unresolved.length} record${unresolved.length === 1 ? '' : 's'} changed on both main and the branch; give resolutions (record id → path → main, branch or {value})`, 409, 'merge_conflicts', { conflicts: unresolved });
     }
+    // Review 29.6 — the updated branch must hold together too (checked on the branch's tree).
+    const graph = graphInput(items);
+    const problems = await validateMergeGraph(mainRoot, refs.tip, graph.records, opts.validator, graph.files);
+    if (problems.length) throw new MergeError(`the updated branch would have ${problems.length} problem${problems.length === 1 ? '' : 's'}; fix the records named on the branch first`, 422, 'merge_invalid', { problems });
     const commitMeta = {
       operation: 'branch',
       scope: 'update',
@@ -732,7 +865,7 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
         ...(byId.size ? ([['update_resolutions_json', JSON.stringify(Object.fromEntries(byId))]] as [string, string][]) : []),
       ] as [string, string][],
     };
-    const changed = items.filter((i) => i.writes || i.files.some((f) => f.result !== f.ours)).map((i) => i.entry.id);
+    const changed = items.filter(changesOurs).map((i) => i.entry.id);
     const summary = { branch: name, merged_from: `refs/heads/${MAIN_BRANCH}@${refs.main}`, merge_base: refs.base, updated: changed };
     const tx = await withTransaction(
       { dataRepoRoot: opts.branchRoot, index: opts.branchIndex, validator: opts.validator, meta: commitMeta, skipGitCommit: true, ...(opts.identity ? { identity: opts.identity } : {}) },
@@ -790,10 +923,14 @@ function trailer(lines: string[], key: string): string | null {
 export function parseMergeMessage(message: string): ParsedMerge | null {
   const lines = message.replace(/\r/g, '').split('\n');
   const subject = lines[0] ?? '';
-  const m = /^merge\((.+)\): (.*)$/.exec(subject);
-  if (!m) return null;
+  if (!subject.startsWith(MERGE_SUBJECT_PREFIX)) return null;
   const mergedFrom = trailer(lines, 'merged_from');
   if (!mergedFrom) return null;
+  // Review 29.6 — the branch comes from `merged_from` (a title may hold "): ").
+  const fromRef = /^refs\/heads\/(.+)@[0-9a-f]+$/.exec(mergedFrom);
+  const lead = fromRef ? `${MERGE_SUBJECT_PREFIX}${fromRef[1]}): ` : null;
+  const m = lead && subject.startsWith(lead) ? [subject, fromRef![1]!, subject.slice(lead.length)] : /^merge\(([^)]+)\): (.*)$/.exec(subject);
+  if (!m) return null;
   let json = trailer(lines, 'merge_decisions_json');
   if (json === null && trailer(lines, 'merge_decisions_json_parts') !== null) {
     json = lines.filter((l) => l.startsWith('merge_decisions_json_part: ')).map((l) => l.slice('merge_decisions_json_part: '.length)).join('');
@@ -833,42 +970,63 @@ const REC = '\u0001';
 /** The merges on main's first-parent line, newest first (at most `limit`, ≤ 50). */
 export async function listMerges(mainRoot: string, opts: { limit?: number } = {}): Promise<MergeInfo[]> {
   const limit = Math.min(50, Math.max(1, opts.limit ?? 20));
-  let out = '';
+  // Review 29.6 — subjects first (cheap), then the full messages of only the
+  // merges shown and the undo commits made since the oldest of them.
+  let heads = '';
   try {
-    out = await git(mainRoot, ['log', '--first-parent', '-n', '2000', '--format=%H%x00%cI%x00%B%x01', '-E', '--grep=^merged_from: ', '--grep=^undoes_merge: ', `refs/heads/${MAIN_BRANCH}`]);
+    heads = await git(mainRoot, ['log', '--first-parent', '-n', '2000', '--format=%H%x00%cI%x00%s', '-E', '--grep=^merged_from: ', '--grep=^undoes_merge: ', `refs/heads/${MAIN_BRANCH}`]);
   } catch {
     return [];
   }
-  const merges: MergeInfo[] = [];
+  const picked: { sha: string; date: string; merge: boolean }[] = [];
+  let merges = 0;
+  for (const line of heads.split('\n')) {
+    const [sha, date, subject] = line.split(SEP);
+    if (!sha || date === undefined || subject === undefined) continue;
+    if (subject.startsWith(MERGE_SUBJECT_PREFIX)) {
+      if (merges >= limit) break;
+      merges++;
+      picked.push({ sha, date, merge: true });
+    } else if (subject.startsWith(UNDO_SUBJECT_PREFIX)) picked.push({ sha, date, merge: false });
+  }
+  if (!picked.length) return [];
+  const bodies = new Map<string, string>();
+  const CHUNK = 200;
+  for (let i = 0; i < picked.length; i += CHUNK) {
+    const out = await git(mainRoot, ['log', '--no-walk=unsorted', '--format=%H%x00%B%x01', ...picked.slice(i, i + CHUNK).map((p) => p.sha)]);
+    for (const rec of out.split(REC)) {
+      const r = rec.replace(/^\n/, '');
+      const a = r.indexOf(SEP);
+      if (a > 0) bodies.set(r.slice(0, a), r.slice(a + 1));
+    }
+  }
+  const list: MergeInfo[] = [];
   const undone = new Map<string, Set<string>>();
-  for (const rec of out.split(REC)) {
-    const r = rec.replace(/^\n/, '');
-    const a = r.indexOf(SEP);
-    const b = r.indexOf(SEP, a + 1);
-    if (a < 0 || b < 0) continue;
-    const sha = r.slice(0, a);
-    const date = r.slice(a + 1, b);
-    const body = r.slice(b + 1);
-    const lines = body.split('\n');
-    const undoes = trailer(lines, 'undoes_merge');
-    if (undoes && (lines[0] ?? '').startsWith(UNDO_SUBJECT_PREFIX)) {
-      let ids: string[] = [];
-      try {
-        const p = JSON.parse(trailer(lines, 'undone_ids_json') ?? '[]') as unknown;
-        if (Array.isArray(p)) ids = p.filter((x): x is string => typeof x === 'string');
-      } catch {
-        ids = [];
-      }
+  for (const p of picked) {
+    const body = bodies.get(p.sha) ?? '';
+    if (!p.merge) {
+      const lines = body.split('\n');
+      const undoes = trailer(lines, 'undoes_merge');
+      if (!undoes) continue;
       const s = undone.get(undoes) ?? new Set<string>();
-      ids.forEach((i) => s.add(i));
+      undoneIdsOf(lines).forEach((i) => s.add(i));
       undone.set(undoes, s);
       continue;
     }
     const parsed = parseMergeMessage(body);
-    if (parsed && merges.length < limit) merges.push({ ...parsed, commit: sha, merged_at: date, undone_ids: [] });
+    if (parsed) list.push({ ...parsed, commit: p.sha, merged_at: p.date, undone_ids: [] });
   }
-  for (const m of merges) m.undone_ids = [...(undone.get(m.commit) ?? [])].sort();
-  return merges;
+  for (const m of list) m.undone_ids = [...(undone.get(m.commit) ?? [])].sort();
+  return list;
+}
+
+function undoneIdsOf(lines: string[]): string[] {
+  try {
+    const p = JSON.parse(trailer(lines, 'undone_ids_json') ?? '[]') as unknown;
+    return Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 // ─── Undo ──────────────────────────────────────────────────────────────────
@@ -907,18 +1065,30 @@ export async function undoMerge(mainRoot: string, commit: string, opts: UndoMerg
   if (replay) return replay as unknown as UndoResult;
 
   return withRepoWriteLock(mainRoot, 'undo_merge', async () => {
+    // Review 29.6 — a retry that waited for the first call's lock answers its result.
+    const again = replayOf(opts.mainIndex, opts.requestId, 'undo_merge', opts.fingerprint);
+    if (again) return again as unknown as UndoResult;
     const sha = await revParseCommit(mainRoot, commit);
     const main = await revParseCommit(mainRoot, `refs/heads/${MAIN_BRANCH}`);
     if (!sha || !main) throw new MergeError('no such merge on main', 404, 'merge_not_found');
-    const onMain = await git(mainRoot, ['merge-base', '--is-ancestor', sha, main]).then(
-      () => true,
-      () => false,
-    );
     const [parents, message] = await Promise.all([git(mainRoot, ['rev-list', '--parents', '-n', '1', sha]), git(mainRoot, ['show', '-s', '--format=%B', sha])]);
     const parsed = parseMergeMessage(message);
     const ps = parents.trim().split(/\s+/);
-    if (!onMain || !parsed || ps.length !== 2) throw new MergeError('no such merge on main', 404, 'merge_not_found');
+    if (!parsed || ps.length !== 2) throw new MergeError('no such merge on main', 404, 'merge_not_found');
+    // AC8 — a merge commit on main's first-parent line (not one reached through a second parent).
+    const firstParent = await git(mainRoot, ['log', '--first-parent', '--format=%H', '-F', '--grep=merged_from: ', `refs/heads/${MAIN_BRANCH}`]);
+    if (!firstParent.split('\n').includes(sha)) throw new MergeError('no such merge on main', 404, 'merge_not_found');
     const parent = ps[1]!;
+
+    // Review 29.6 — records undone since (one by one) are left out: they are back already.
+    const undoLog = sha === main ? '' : await git(mainRoot, ['log', '--format=%s%x00%B%x01', '-F', `--grep=undoes_merge: ${sha}`, `${sha}..${main}`]);
+    const alreadyUndone = new Set<string>();
+    for (const rec of undoLog.split(REC)) {
+      const at = rec.indexOf(SEP);
+      if (at < 0 || !rec.slice(0, at).replace(/^\n/, '').startsWith(UNDO_SUBJECT_PREFIX)) continue;
+      const lines = rec.slice(at + 1).split('\n');
+      if (trailer(lines, 'undoes_merge') === sha) undoneIdsOf(lines).forEach((i) => alreadyUndone.add(i));
+    }
 
     const changed = await deltas(mainRoot, parent, sha, [...ENTITY_DIRS, 'translations']);
     let ids = [...changed.entities.keys()];
@@ -927,8 +1097,12 @@ export async function undoMerge(mainRoot: string, commit: string, opts: UndoMerg
       ids = ids.filter((i) => i === opts.id);
       files = files.filter(([, f]) => f.id === opts.id);
       if (!ids.length && !files.length) throw new MergeError(`the merge did not change ${opts.id}`, 400, 'not_in_merge');
+      if (alreadyUndone.has(opts.id)) throw new MergeError(`the merge of ${opts.id} was undone already`, 409, 'already_undone', { ids: [opts.id] });
     }
     if (!ids.length && !files.length) throw new MergeError('the merge changed no record', 400, 'not_in_merge');
+    ids = ids.filter((i) => !alreadyUndone.has(i));
+    files = files.filter(([, f]) => !alreadyUndone.has(f.id));
+    if (!ids.length && !files.length) throw new MergeError('every record of this merge was undone already', 409, 'already_undone', { ids: [...alreadyUndone].sort() });
 
     // Changed on main since the merge? Then the undo would overwrite newer work.
     const since = await deltas(mainRoot, sha, main, [...ENTITY_DIRS, 'translations']);
@@ -942,9 +1116,39 @@ export async function undoMerge(mainRoot: string, commit: string, opts: UndoMerg
     for (const i of ids) {
       const d = changed.entities.get(i)!;
       if (d.fromBlob) blobNames.add(d.fromBlob);
+      if (d.toBlob) blobNames.add(d.toBlob);
     }
     for (const [, f] of files) if (f.from) blobNames.add(f.from);
     const objects = await readObjects(mainRoot, [...blobNames]);
+    // Review 29.6 — every record must come back readable, and the archive must hold together afterwards.
+    const restored = new Map<string, MergeDoc | null>();
+    const unreadable: string[] = [];
+    for (const i of ids) {
+      const d = changed.entities.get(i)!;
+      if (!d.fromBlob) {
+        restored.set(i, null);
+        continue;
+      }
+      const doc = toDoc(objects.get(d.fromBlob)).doc;
+      if (doc) restored.set(i, doc);
+      else unreadable.push(i);
+    }
+    for (const [, f] of files) if (f.from && !objects.has(f.from)) unreadable.push(f.id);
+    if (unreadable.length) {
+      const u = [...new Set(unreadable)];
+      throw new MergeError(`the version before the merge of ${u.slice(0, 5).join(', ')} can't be read; nothing was changed`, 422, 'merge_invalid', { problems: u.map((id) => ({ id, code: 'schema', detail: `${id}: the version before the merge can't be read` })) });
+    }
+    const problems = await validateMergeGraph(
+      mainRoot,
+      main,
+      ids.map((i) => {
+        const d = changed.entities.get(i)!;
+        return { id: i, type: d.type, result: restored.get(i) ?? null, before: toDoc(d.toBlob ? objects.get(d.toBlob) : undefined).doc };
+      }),
+      opts.validator,
+      files.map(([p, f]) => ({ path: p, id: f.id, result: f.from ? (objects.get(f.from)?.toString('utf8') ?? '') : null })),
+    );
+    if (problems.length) throw new MergeError(`undoing it would leave ${problems.length} problem${problems.length === 1 ? '' : 's'} on main; undo the records named with it, or change them by hand`, 422, 'merge_invalid', { problems });
     const undone = [...new Set([...ids, ...files.map(([, f]) => f.id)])].sort();
     const commitMeta = {
       operation: 'undo',
@@ -964,11 +1168,9 @@ export async function undoMerge(mainRoot: string, commit: string, opts: UndoMerg
       (t) => {
         for (const i of ids) {
           const d = changed.entities.get(i)!;
-          if (!d.fromBlob) t.deleteEntity(d.type, i);
-          else {
-            const doc = toDoc(objects.get(d.fromBlob)).doc;
-            if (doc) t.writeEntity(d.type, { frontmatter: doc.fm as unknown as FrontmatterBase, body: doc.body });
-          }
+          const doc = restored.get(i) ?? null;
+          if (doc === null) t.deleteEntity(d.type, i);
+          else t.writeEntity(d.type, { frontmatter: doc.fm as unknown as FrontmatterBase, body: doc.body });
         }
         for (const [p, f] of files) {
           if (!f.from) t.deleteFile(p);

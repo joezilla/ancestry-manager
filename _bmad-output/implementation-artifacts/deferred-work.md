@@ -674,3 +674,8 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - A crash between a transaction's git commit and its `processed_requests` insert loses the ledger row, so a retry with the same `_request_id` applies the write again (packages/core/src/transaction/with-transaction.ts:596). The same on main for every `withTransaction` write; not caused by this change.
 - History panel rows (branches, snapshots) have no `IdCopy` (UI rule 3.2): the shared `PanelRow` has no slot for one, and album and collection rows are the same (packages/web/src/features/history/HistoryPage.tsx:161).
 - The web's `direct_execute` path (Epic 24) records whoever calls it, a personal token too, as the person (`actingHumanProvenance`), whatever `x-ai-*` headers say (packages/server/src/routes/write-route-helper.ts:84). Routing on branches (29.5) now honours `human-ui` only for sessions; the direct path could do the same.
+
+## Deferred from: code review of 29-6-entity-level-merge-with-recorded-reasoning (2027-01-01)
+
+- The 29.3 diff keys set members with `JSON.stringify` (packages/core/src/git/diff.ts:335), so two equal objects written with a different key order count as different members in `diffFrontmatter` / `sameDoc` (the merge engine now uses an order-free key). Pre-existing in the diff; no schema set holds objects today.
+- The History change list falls back to the bare ID when a record has no name (packages/web/src/features/history/HistoryPage.tsx:612, UI rule 3.1); pre-existing since 29.3. The new merge rows use `unknownLabel` + `IdCopy`; the change list could do the same.

@@ -56,9 +56,9 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'discard_branch throws one of your branches away (its last state is kept as a tag). list_branches lists them, ' +
     'with who opened each and whether review was requested. get_branch_changes shows what a branch ' +
     'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
-    'merge_branch merges a branch into main record by record: first dry_run: true for the plan and its conflicts, then ' +
-    'a decision per record (or all: "approve") with reasoning and resolutions per conflict path; it needs approve, so ' +
-    'merge only when the researcher asks. update_branch_from_main brings main\'s newer changes into your branch; ' +
+    'The owner (or an agent that may approve) merges a branch into main record by record with merge_branch: first ' +
+    'dry_run: true for the plan and its conflicts, then the dry run\'s tip, a decision per record (or all: "approve" for ' +
+    'those without conflicts) with reasoning, and resolutions per conflict path. update_branch_from_main brings main\'s newer changes into your branch; ' +
     'list_merges lists the merges and undo_merge puts one back (or one record of it). ' +
     'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
     'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',

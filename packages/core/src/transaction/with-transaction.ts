@@ -20,6 +20,7 @@ import { refreshRepoLayout } from '../canonical-store/layout.js';
 import {
   gitAdd,
   gitCommit,
+  gitCommitEmpty,
   committablePaths,
   restoreSnapshot,
   snapshotPaths,
@@ -165,6 +166,12 @@ export interface WithTransactionOptions {
    * `flushBatchCommits` for chunked-commit grouping).
    */
   skipGitCommit?: boolean;
+  /**
+   * Review 29.6: when the transaction writes no file, still make a commit
+   * (HEAD's tree, one parent) carrying `meta`: an all-rejected merge records
+   * its decisions. Ignored with `skipGitCommit`.
+   */
+  allowEmptyCommit?: boolean;
   /**
    * Story 7.2: observability hook for idempotent replays. When the
    * request_id has already been processed, this callback fires BEFORE
@@ -579,6 +586,8 @@ async function runTransaction<T>(
         // Story 25.2: commit exactly this transaction's paths.
         relPaths,
       );
+      } else if (opts.allowEmptyCommit) {
+        commitSha = await gitCommitEmpty(dataRepoRoot, { ...meta, requestId: meta.requestId, provenance: meta.provenance }, opts.identity);
       }
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a

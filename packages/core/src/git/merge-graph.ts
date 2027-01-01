@@ -24,6 +24,13 @@ export interface GraphItem {
   before: MergeDoc | null;
 }
 
+/** Review 29.6 — a translation file the merge writes (`result` text) or removes (null), with its attachment's id. */
+export interface GraphFile {
+  path: string;
+  id: string;
+  result: string | null;
+}
+
 export type GraphProblemCode = 'missing_ref' | 'dangling_ref' | 'asymmetric_relation' | 'too_many_parents' | 'ancestry_cycle' | 'schema';
 
 export interface GraphProblem {
@@ -96,7 +103,7 @@ const isBirth = (r: Rel) => r.pedigree === undefined || r.pedigree === null || r
  * The problems a merge would bring in (empty: fine). `items` are the approved
  * records (writes and deletes); `mainSha` is main's tip the merge is based on.
  */
-export async function validateMergeGraph(mainRoot: string, mainSha: string, items: GraphItem[], validator?: SchemaValidator): Promise<GraphProblem[]> {
+export async function validateMergeGraph(mainRoot: string, mainSha: string, items: GraphItem[], validator?: SchemaValidator, files: GraphFile[] = []): Promise<GraphProblem[]> {
   const problems: GraphProblem[] = [];
   const add = (p: GraphProblem) => {
     if (problems.length < GRAPH_PROBLEMS_MAX) problems.push(p);
@@ -115,12 +122,36 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
 
   // References: every id an approved record names exists after the merge.
   const onMain = await treeEntries(mainRoot, mainSha);
-  const exists = new Set(onMain.map((e) => e.id));
+  const existedOnMain = new Set(onMain.map((e) => e.id));
+  const exists = new Set(existedOnMain);
   for (const d of deletes) exists.delete(d);
   for (const w of writes) exists.add(w.id);
   for (const w of writes) {
+    // Review 29.6 — a reference main's version already had to a record that isn't
+    // there is a problem already on main: it never blocks a merge.
+    const hadBefore = w.before ? referencedIds(w.before.fm) : new Set<string>();
     for (const ref of referencedIds(w.result!.fm)) {
-      if (ref !== w.id && !exists.has(ref)) add({ id: w.id, code: 'missing_ref', other_id: ref, detail: deletes.has(ref) ? `refers to ${ref}, which this merge deletes` : `refers to ${ref}, which is neither on main nor approved in this merge` });
+      if (ref === w.id || exists.has(ref)) continue;
+      if (hadBefore.has(ref) && !existedOnMain.has(ref)) continue;
+      add({ id: w.id, code: 'missing_ref', other_id: ref, detail: deletes.has(ref) ? `refers to ${ref}, which this merge deletes` : `refers to ${ref}, which is neither on main nor approved in this merge` });
+    }
+  }
+
+  // Review 29.6 — translation files: never one for an attachment that won't exist,
+  // and an attachment the merge deletes takes its translation files on main along.
+  const fileResult = new Map(files.map((f) => [f.path, f]));
+  for (const f of files) {
+    if (f.result !== null && !exists.has(f.id)) add({ id: f.id, code: 'missing_ref', other_id: f.id, detail: `${f.path} is a translation of ${f.id}, which ${deletes.has(f.id) ? 'this merge deletes' : 'is not on main'}` });
+  }
+  const deletedAttachments = [...deletes].filter((d) => entityTypeOfId(d) === 'attachment');
+  if (deletedAttachments.length > 0) {
+    const out = await git(mainRoot, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', mainSha, '--', ...deletedAttachments.map((d) => `translations/${d}`)]);
+    for (const p of out.split('\0')) {
+      if (!p) continue;
+      const id = p.split('/')[1]!;
+      const f = fileResult.get(p);
+      if (f && f.result === null) continue;
+      add({ id, code: 'dangling_ref', other_id: id, detail: `${p} on main is a translation of ${id}, which this merge deletes` });
     }
   }
 
@@ -217,13 +248,17 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
       add({ id: x, code: 'too_many_parents', detail: `${x} would have ${after.size} birth parents (${[...after].join(', ')})` });
     }
 
-    // Cycles: strongly connected components of the parent graph that hold a person the merge writes.
-    const allParents = (x: string): string[] => {
+    // Cycles: strongly connected components of the parent graph that hold a
+    // person whose parents the merge changes (review 29.6: an old cycle through
+    // someone whose name changed is a problem already on main).
+    const parentsIn = (g: Map<string, Rel[]>, rev: Map<string, Set<string>>, x: string): string[] => {
       const out = new Set<string>();
-      for (const r of finalRel.get(x) ?? []) if (r.kind === 'parent' && r.other_id !== x) out.add(r.other_id);
-      for (const y of revFinal.get(x) ?? []) for (const r of finalRel.get(y) ?? []) if (r.kind === 'child' && r.other_id === x && y !== x) out.add(y);
-      return [...out].filter((p) => finalRel.has(p));
+      for (const r of g.get(x) ?? []) if (r.kind === 'parent' && r.other_id !== x) out.add(r.other_id);
+      for (const y of rev.get(x) ?? []) for (const r of g.get(y) ?? []) if (r.kind === 'child' && r.other_id === x && y !== x) out.add(y);
+      return [...out].filter((p) => g.has(p)).sort();
     };
+    const allParents = (x: string): string[] => parentsIn(finalRel, revFinal, x);
+    const parentsChanged = new Set([...affected].filter((x) => finalRel.has(x) && parentsIn(finalRel, revFinal, x).join() !== parentsIn(mainRel, revMain, x).join()));
     let counter = 0;
     const indexOf = new Map<string, number>();
     const low = new Map<string, number>();
@@ -250,14 +285,14 @@ export async function validateMergeGraph(mainRoot: string, mainSha: string, item
           onStack.delete(w);
           comp.push(w);
         } while (w !== v);
-        const hit = comp.find((c) => changed.has(c));
+        const hit = comp.find((c) => parentsChanged.has(c));
         if (comp.length > 1 && hit && !reported.has(hit)) {
           reported.add(hit);
           add({ id: hit, code: 'ancestry_cycle', detail: `${comp.length} people would be each other's ancestors (${comp.slice(0, 6).join(', ')}${comp.length > 6 ? ', …' : ''})` });
         }
       }
     };
-    for (const p of changed) if (finalRel.has(p) && !indexOf.has(p)) strong(p);
+    for (const p of parentsChanged) if (!indexOf.has(p)) strong(p);
   }
   return problems;
 }

@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { git } from './exec.js';
-import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from './identity.js';
+import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 
 /**
  * Structured commit message inputs. The commit message body encodes:
@@ -152,6 +152,24 @@ export async function gitCommit(
     await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
 
     const sha = await git(cwd, ['rev-parse', 'HEAD']);
+    return sha;
+  });
+}
+
+/**
+ * Review 29.6 — a commit that changes no file (an all-rejected merge: the
+ * decisions are history): `commit-tree` with HEAD's tree on top of HEAD, then
+ * the checked-out branch moves from HEAD only (never a forced move). Nothing
+ * staged by another writer can slip in, unlike `git commit --allow-empty`.
+ */
+export async function gitCommitEmpty(cwd: string, meta: CommitMeta, identity?: CommitIdentity): Promise<string> {
+  const ref = (await git(cwd, ['symbolic-ref', '-q', 'HEAD'])).trim();
+  const head = (await git(cwd, ['rev-parse', 'HEAD'])).trim();
+  const via = viaTokenTrailerLine(identity);
+  const message = formatCommitMessage(meta) + (via ? `\n\n${via}` : '');
+  return withCommitMessageFile(message, async (messageArgs) => {
+    const sha = (await git(cwd, [...identityConfigArgs(identity), 'commit-tree', `${head}^{tree}`, '-p', head, ...messageArgs])).trim();
+    await git(cwd, ['update-ref', ref, sha, head]);
     return sha;
   });
 }

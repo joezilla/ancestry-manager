@@ -88,9 +88,13 @@ describe('Merge into main… (Story 29.6)', () => {
     expect(await within(dialog).findByTestId('merge-counts')).toHaveTextContent('2 records changed on this branch: 1 added, 1 changed.');
     expect(api.planBranchMerge).toHaveBeenCalledWith('dev');
     expect(within(dialog).getByTestId('merge-save')).toBeDisabled();
+    // review 29.6 — the records approved are listed, names first
+    const records = within(dialog).getByTestId('merge-records');
+    expect(records).toHaveTextContent('Karl Holm · Changed');
+    expect(records).toHaveTextContent('Ida Holm · Added');
     fireEvent.change(within(dialog).getByTestId('merge-reasoning'), { target: { value: 'Both sourced' } });
     fireEvent.click(within(dialog).getByTestId('merge-save'));
-    await waitFor(() => expect(api.mergeBranch).toHaveBeenCalledWith({ name: 'dev', all: 'approve', reasoning: 'Both sourced', keep_branch: false, tip: TIP }));
+    await waitFor(() => expect(api.mergeBranch).toHaveBeenCalledWith({ name: 'dev', all: 'approve', reasoning: 'Both sourced', keep_branch: false, tip: TIP, main: 'b'.repeat(40) }));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/history?branch_name=main'));
     expect(useToastStore.getState().message).toBe('“Holm letters” merged into main');
   });
@@ -101,7 +105,7 @@ describe('Merge into main… (Story 29.6)', () => {
     renderAt('/history?branch_name=dev');
     fireEvent.click(await screen.findByTestId('branch-merge'));
     const alert = await screen.findByTestId('merge-conflicts');
-    expect(alert).toHaveTextContent('Karl Holm (1 conflict)');
+    expect(alert).toHaveTextContent('Karl Holm · 1 conflict');
     expect(screen.queryByTestId('merge-reasoning')).toBeNull();
     expect(screen.getByTestId('merge-save')).toBeDisabled();
   });
@@ -116,6 +120,32 @@ describe('Merge into main… (Story 29.6)', () => {
     fireEvent.click(screen.getByTestId('merge-save'));
     const err = await screen.findByTestId('merge-error');
     expect(err).toHaveTextContent('refers to a record that is nowhere');
+  });
+
+  it('fetches the plan again when the branch moved since the dry run', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(branches()));
+    mock(api.planBranchMerge).mockResolvedValue(ok(plan()));
+    mock(api.mergeBranch).mockRejectedValue(new ApiError({ problem: { type: 'x', title: 'Not merged', status: 409, detail: 'branch "dev" changed since it was reviewed', code: 'branch_moved' } as never, request_id: 'x' as never }));
+    renderAt('/history?branch_name=dev');
+    fireEvent.click(await screen.findByTestId('branch-merge'));
+    fireEvent.change(await screen.findByTestId('merge-reasoning'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('merge-save'));
+    await screen.findByTestId('merge-error');
+    await waitFor(() => expect(api.planBranchMerge).toHaveBeenCalledTimes(2));
+  });
+
+  it('lists the first 50 records with a way to show all, and names unknown records by type', async () => {
+    const many = plan();
+    many.entries = Array.from({ length: 60 }, (_, i) => ({ id: `P-01AAAAAAAAAAAAAAAAAAAAA${String(i).padStart(3, '0')}`, type: 'person', name: i === 0 ? null : `Person ${i}`, change: 'added' as const, main_changed: false, branch_changed: true, conflicts: [] }));
+    mock(api.getBranches).mockResolvedValue(ok(branches()));
+    mock(api.planBranchMerge).mockResolvedValue(ok(many));
+    renderAt('/history?branch_name=dev');
+    fireEvent.click(await screen.findByTestId('branch-merge'));
+    const records = await screen.findByTestId('merge-records');
+    expect(records.querySelectorAll('li')).toHaveLength(50);
+    expect(records).toHaveTextContent('Unknown person · Added');
+    fireEvent.click(screen.getByTestId('merge-records-all'));
+    expect(screen.getByTestId('merge-records').querySelectorAll('li')).toHaveLength(60);
   });
 
   it('is not offered without approve, nor while proposals wait', async () => {
@@ -192,5 +222,16 @@ describe('Merges on main (Story 29.6)', () => {
     fireEvent.change(await screen.findByTestId('reason-text'), { target: { value: 'All wrong' } });
     fireEvent.click(screen.getByTestId('reason-save'));
     await waitFor(() => expect(api.undoMerge).toHaveBeenCalledWith('f'.repeat(40), 'All wrong', undefined));
+  });
+
+  it('offers no undo for a record main already had, nor a revert when the merge changed nothing', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(branches()));
+    mock(api.getMerges).mockResolvedValue(ok({ merges: [{ ...merge, decisions: [{ id: P1, decision: 'approve', unchanged: true }, { id: P2, decision: 'reject' }], names: { [P1]: 'Ida Holm' } }] }));
+    renderAt('/history?branch_name=main');
+    const card = await screen.findByTestId(`merge-${'f'.repeat(12)}`);
+    expect(card).toHaveTextContent('Ida Holm · Approved (main had it already)');
+    expect(card).toHaveTextContent('Unknown person · Rejected');
+    expect(within(card).queryByTestId(`merge-undo-${P1}`)).toBeNull();
+    expect(within(card).queryByTestId('history-more')).toBeNull();
   });
 });

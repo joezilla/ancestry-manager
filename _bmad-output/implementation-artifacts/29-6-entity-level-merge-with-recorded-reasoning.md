@@ -1,6 +1,6 @@
 # Story 29.6: Merge per entity with recorded reasoning — `merge_branch`, `update_branch_from_main`, undo
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (unattended Epic 29 build authorised by the owner on 2026-12-31). Epic 29, fifth build story after 29.4 (80c1def), 29.3 (497e7d5), 29.2 (d0c3dff + 8157e08) and 29.5 (1837c30 + review 5d1d301). Contract: docs/design/git-refs-spec.md §9 (merge), §6 (merge_branch / update_branch_from_main rows), §3 (lock order), §4 (pending-proposal guard), §8 as built (pointer segments), §13 (29.6 row); ADR-P6 decision 9 (architecture.md). Surveyed on dev at 5d1d301. Next in the build order: 29.7 (one review surface). -->
 
@@ -88,6 +88,50 @@ so that nothing reaches main unreviewed and every decision stays in the history.
 - [x] **T8 Docs** (AC14).
 - [x] **T9 Full run:** `pnpm build`, `pnpm -s typecheck` (exit code), `pnpm lint`, `npx vitest --run --maxWorkers=4`, Playwright (port 3997, own server).
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; triaged against the code): 35 patches, 2 deferred, 4 dismissed.
+
+- [x] [Review][Patch] Set and album-item merge doubled a member both sides added (`ours + theirs - base`); object members keyed by key order [packages/core/src/git/merge-engine.ts:147] — per-member three-way count, order-free `canonicalMemberKey`; engine tests.
+- [x] [Review][Patch] Re-merging a branch kept with `keep_branch` re-applied rejected and undone records and re-raised merged records as conflicts (merge base never moves past the fork) [packages/core/src/git/merge.ts:351] — decision (conservative, nothing silently re-applied): the plan leaves out records and translation files the branch hasn't changed since the tip the latest earlier merge recorded (`merged_from`); plan `merged_since`, trailer `merged_since`.
+- [x] [Review][Patch] `tip` optional: `all: "approve"` could merge commits nobody reviewed [packages/core/src/git/merge.ts:575] — decision: `tip` required unless `dry_run` (`400 tip_required`), HTTP and MCP.
+- [x] [Review][Patch] Main moving between the dry run and the merge was not checked [packages/server/src/routes/branch-merge.ts:81] — optional `main` (the web sends the dry run's); `409 main_moved` when main's new commits touch a record of the plan (decision: commits elsewhere on main don't refuse, else every busy main would).
+- [x] [Review][Patch] The merge never checked that main's checkout is still at the plan's tip before writing [packages/core/src/git/merge.ts:617] — `409 main_moved` before the branch is closed or anything written.
+- [x] [Review][Patch] The retry check ran outside the write lock, so concurrent identical calls both ran [packages/core/src/git/merge.ts:566] — read again under the locks (merge, update, undo); test with two calls at once.
+- [x] [Review][Patch] Undo did no graph validation (one-sided relations, dangling references) [packages/core/src/git/merge.ts:923] — `validateMergeGraph` on the restored records, `422 merge_invalid`.
+- [x] [Review][Patch] "Revert this merge" always failed after a one-record undo; a repeated undo answered a misleading 409 [packages/core/src/git/merge.ts:934] — records already undone are left out; `409 already_undone`.
+- [x] [Review][Patch] Update from main skipped graph validation [packages/core/src/git/merge.ts:718] — validated on the branch's tree.
+- [x] [Review][Patch] Translation-only items skipped validation: orphan translations written, and an attachment deleted under its translation [packages/core/src/git/merge.ts:276] — `missing_ref` / `dangling_ref` for translation files (`GraphFile`).
+- [x] [Review][Patch] Choosing the readable branch version over an unreadable main file wrote nothing [packages/core/src/git/merge.ts:268] — writes when the incoming side is chosen; test.
+- [x] [Review][Patch] `parseMergeMessage` regex was greedy: a title with `"): "` gave the wrong branch [packages/core/src/git/merge.ts:793] — branch from `merged_from`.
+- [x] [Review][Patch] Graph validation blocked on problems already on main (old dangling reference, old cycle) [packages/core/src/git/merge-graph.ts:122] — skipped when main's version already had them; cycles only through people whose parents change.
+- [x] [Review][Patch] `branch_deleted: false` when the clean-up after the delete threw [packages/core/src/git/merge.ts:640] — clean-up outside the delete's try.
+- [x] [Review][Patch] Branch-lock fallback without a pool was undocumented [packages/core/src/git/merge.ts:571] — documented on `branchLockRoot` (no branch writers exist without a pool).
+- [x] [Review][Patch] Undo reported records as undone that it could not restore (unparsable blob) [packages/core/src/git/merge.ts:969] — `422` naming them, nothing written.
+- [x] [Review][Patch] A keyed-item `{value}` resolution could change the item's key (move or duplicate it) [packages/core/src/git/merge-engine.ts:126] — such a resolution settles nothing (`400 invalid_resolution`); test.
+- [x] [Review][Patch] The 256 KB decisions threshold counted UTF-16 units [packages/core/src/git/merge.ts:460] — UTF-8 bytes; test.
+- [x] [Review][Patch] `listMerges` read up to 2000 full commit bodies per view [packages/core/src/git/merge.ts:838] — subjects first, bodies only of the merges shown and the undo commits since.
+- [x] [Review][Patch] Merges list: records past the 50th hidden; undo/merge left main's record views stale [packages/web/src/features/history/HistoryPage.tsx:955] — "Show all N records"; main's query cache and the branch list invalidated after merge and undo.
+- [x] [Review][Patch] The merge dialog approved records the user never saw ("every record above") [packages/web/src/features/history/HistoryDialogs.tsx:229] — the records are listed (deletions first, 50 then "Show all"), names first with `IdCopy`.
+- [x] [Review][Patch] Update from main ignored pending proposals and open batches [packages/server/src/routes/branch-merge.ts:129] — same preflight as merge (`409 branch_has_pending_proposals` / `branch_busy`); test.
+- [x] [Review][Patch] "Undo this entity's merge" offered for approved records the merge didn't change [packages/web/src/features/history/HistoryPage.tsx:967] — decision lines mark them `"unchanged": true`; no undo, no revert when nothing was written.
+- [x] [Review][Patch] The dialog kept a stale plan after `branch_moved` / `merge_conflicts` [packages/web/src/features/history/HistoryDialogs.tsx:184] — the plan is fetched again after those refusals; test.
+- [x] [Review][Patch] Plan entries had no `merged` field (AC2) [packages/core/src/git/merge.ts:153] — added.
+- [x] [Review][Patch] A conflicted record left undecided under `all` answered `409 merge_conflicts`, not `400 decisions_incomplete` (AC3) [packages/core/src/git/merge.ts:539] — `decisions_incomplete` with `ids` and `conflicts`; tests updated.
+- [x] [Review][Patch] The all-rejected merge committed through plumbing outside `withTransaction` (AC5/AC6) [packages/core/src/git/merge.ts:626] — `withTransaction` `allowEmptyCommit` (core `gitCommitEmpty`: `commit-tree` + `update-ref` from HEAD).
+- [x] [Review][Patch] `undoMerge` accepted any ancestor of main, not only first-parent merges (AC8) [packages/core/src/git/merge.ts:913] — first-parent line only; test.
+- [x] [Review][Patch] Agent wording put back the "only when the researcher asks" gate (AC11, owner decision 2026-12-19) [packages/server/src/mcp-tools/register.ts:469] — descriptions and instructions say agents that may approve may merge.
+- [x] [Review][Patch] No test pinned the MCP instructions text (AC13) [packages/server/src/mcp-text-format.ts:59] — pinned in `branch-merge.test.ts`.
+- [x] [Review][Patch] No server test for an unknown resolution path; resolutions on a rejected record dropped silently (AC1, AC13) [packages/core/src/git/merge.ts:328] — server test; a rejected record with resolutions is `400 invalid_resolution`.
+- [x] [Review][Patch] Bare IDs as the main text when no name is known (ui-rules §3.1/§3.3) [packages/web/src/features/history/HistoryPage.tsx:960] — `unknownLabel` ("Unknown person").
+- [x] [Review][Patch] Merge record rows and the conflict list had no `IdCopy` (ui-rules §3.2) [packages/web/src/features/history/HistoryPage.tsx:954] — added.
+- [x] [Review][Patch] Touch targets under 40 px (ui-rules §4.5) [packages/web/src/features/history/HistoryPage.tsx:968] — `minHeight: 40` on the undo, update and "Show all" buttons.
+- [x] [Review][Patch] Raw font sizes in the Merges section (ui-rules §5) [packages/web/src/features/history/HistoryPage.tsx:921] — `--text-body-sm` / `--text-body` / `--text-label`.
+- [x] [Review][Defer] The 29.3 diff keys set members by key order (`memberKey`) [packages/core/src/git/diff.ts:335] — deferred, pre-existing
+- [x] [Review][Defer] The History change list falls back to the bare ID [packages/web/src/features/history/HistoryPage.tsx:612] — deferred, pre-existing
+
+Dismissed: `update_branch_from_main` not bringing main's non-record files (staging, reports, inbox) into the branch — by design (D9; a branch must never get main's proposals), now written in spec §9; a failed merge commit leaving the branch's worktree closed — the ref is untouched and the pool re-opens the worktree on demand (spec §3); an undo commit can't itself be undone — outside AC8, and the single-parent undo commit reverts with `git revert`; no separate `merge-graph.test.ts` — a documented deviation (d), the cases are in `merge.test.ts`.
+
 ## Dev Notes
 
 ### Guardrails
@@ -169,6 +213,7 @@ Claude Opus 5.5 (claude-opus-5-5), unattended Epic 29 build.
 - Web: `MergeDialog` (dry run first; conflicts named and no merge while any; reasoning; keep branch), `ReasonDialog`, *Update from main* (⋯ menu and the "main has N newer changes" alert), **Merges** section on main's page with *Undo this entity's merge* and *Revert this merge*. 6 component tests; Playwright test at all four widths (merge from History, listed on main, no sideways scroll).
 - Deviations / decisions for the owner: D1–D12 as written; additionally (a) the web merge dialog approves all or nothing (per-record decisions and conflict resolution stay for 29.7's review item, as AC12 says); (b) `merge_branch` takes `tip` (from the dry run) to refuse a moved branch; (c) a retried merge answers the first result even though the branch is gone; (d) no separate `merge-graph.test.ts` (graph cases are in `merge.test.ts`).
 - Verification (final run): `pnpm build` 0, `pnpm -s typecheck` exit 0, `pnpm lint` 0 errors (4 pre-existing warnings), vitest and Playwright numbers in the Change Log.
+- Code review 2027-01-01 (deviations introduced): `tip` is now required for a merge (`400 tip_required`; spec §6 said `tip?`); an optional `main` refuses a merge when main's new commits touch a record of the plan (`409 main_moved`); re-merging a kept branch leaves out what the earlier merge decided (`merged_since` in the plan and the commit); decision lines mark approved records main already had `"unchanged": true`; `withTransaction` gains `allowEmptyCommit` (core `gitCommitEmpty`); `validateMergeGraph` takes translation files (`GraphFile`, 5th parameter) and is run by undo and update too; undo answers `409 already_undone`. Spec §9 "As built (29.6 code review)" lists them. Review final run: build 0, typecheck exit 0, lint 0 errors (4 pre-existing warnings), vitest 452 files / 4127 tests passed (34 skipped), Playwright 173 passed / 3 skipped (port 3997, own server).
 
 ### File List
 
@@ -203,8 +248,13 @@ Claude Opus 5.5 (claude-opus-5-5), unattended Epic 29 build.
 - `packages/web/src/features/history/merge.test.tsx` (new)
 - `packages/web/src/features/settings/branches.test.tsx`
 - `packages/web/e2e/branches.spec.ts`
+- `packages/core/src/git/commit.ts` (review: `gitCommitEmpty`)
+- `packages/core/src/transaction/with-transaction.ts` (review: `allowEmptyCommit`)
+- `packages/server/src/routes/branch-merge.test.ts` (review)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review)
 
 ## Change Log
 
 - 2027-01-01: Story created (ready-for-dev).
 - 2027-01-01: Implemented (core merge engine, graph validation, merge/update/undo/list; routes and MCP tools; History merge dialog, update, merges list; docs). Final run: build 0, typecheck exit 0, lint 0 errors (4 pre-existing warnings), vitest 452 files / 4102 tests passed (34 skipped), Playwright 173 passed / 3 skipped (port 3997, own server). Status: review.
+- 2027-01-01: Code review: 35 patches applied, 2 deferred, 4 dismissed. Status → done.

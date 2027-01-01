@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { MAIN_BRANCH, branchesKey, createBranch, discardBranch, getBranches, getMerges, mergesKey, undoMerge, updateBranchFromMain, type BranchInfo, type MergeInfo, type MergeResult } from '../../api/branches';
 import { ApiError } from '../../api';
-import { dropQueryClient } from '../../api/query-client';
+import { dropQueryClient, queryClient as mainQueryClient } from '../../api/query-client';
 import {
   createSnapshot,
   deleteSnapshot,
@@ -20,7 +20,7 @@ import { useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
-import { ConfirmDeleteDialog, Icon, IdCopy, ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDeleteDialog, Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import { copyText } from '../../ui/copy-text';
 import { useToastStore } from '../smart-groups';
@@ -259,7 +259,8 @@ export function HistoryPage() {
         }}
         onMerged={async (res) => {
           useToastStore.getState().push(`“${branchTitle(b)}” merged into main`);
-          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey })]);
+          // Review 29.6 — main's records changed: every query of main's cache is out of date.
+          await Promise.all([qc.invalidateQueries({ queryKey: branchesKey }), qc.invalidateQueries({ queryKey: mergesKey }), mainQueryClient.invalidateQueries()]);
           if (res.branch_deleted) {
             if (viewed === b.name) goTo(MAIN_BRANCH, '/history?branch_name=main');
             else open({ branch_name: MAIN_BRANCH });
@@ -894,7 +895,7 @@ function BranchDetail({
           severity="info"
           action={
             !isMain && mayDiscard ? (
-              <Button color="inherit" size="small" onClick={() => void update()} disabled={updating} data-testid="branch-update-inline">
+              <Button color="inherit" onClick={() => void update()} disabled={updating} sx={{ minHeight: 40 }} data-testid="branch-update-inline">
                 Update from main
               </Button>
             ) : undefined
@@ -917,10 +918,12 @@ function MergesSection() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: mergesKey, queryFn: async ({ signal }) => (await getMerges({ signal })).data, retry: false, staleTime: 30_000 });
   const [undo, setUndo] = useState<{ m: MergeInfo; id?: string } | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const merges = q.data?.merges ?? [];
+  const nameOf = (m: MergeInfo, id: string) => m.names[id] ?? unknownLabel(id);
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }} data-testid="merges-section">
-      <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
+      <Typography component="h2" sx={{ fontSize: 'var(--text-body-sm)', fontWeight: 600, color: 'var(--fg-2)' }}>
         Merges
       </Typography>
       {q.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
@@ -931,8 +934,11 @@ function MergesSection() {
         </Typography>
       )}
       {merges.map((m) => {
-        const approved = m.decisions.filter((d) => d.decision === 'approve');
+        // Review 29.6 — only records the merge actually changed can be undone.
+        const approved = m.decisions.filter((d) => d.decision === 'approve' && !d.unchanged);
         const allUndone = approved.length > 0 && approved.every((d) => m.undone_ids.includes(d.id));
+        const all = expanded.has(m.commit);
+        const shown = all ? m.decisions : m.decisions.slice(0, 50);
         const items = canApprove && approved.length > 0 && !allUndone ? [{ label: 'Revert this merge', icon: 'undo', testId: `merge-revert-${m.commit.slice(0, 12)}`, run: () => setUndo({ m }) }] : [];
         return (
           <Box key={m.commit} sx={{ border: '1px solid var(--border-2)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--surface)', p: 2, display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`merge-${m.commit.slice(0, 12)}`}>
@@ -951,21 +957,22 @@ function MergesSection() {
             </Box>
             {m.reasoning && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{m.reasoning}</Typography>}
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column' }}>
-              {m.decisions.slice(0, 50).map((d) => {
+              {shown.map((d) => {
                 const undone = m.undone_ids.includes(d.id);
                 return (
                   <Box component="li" key={d.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minHeight: 40, borderTop: '1px solid var(--border-2)' }}>
-                    <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                      <Box component="span" sx={{ fontSize: 14 }}>
-                        {m.names[d.id] ?? d.id}
+                    <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
+                      <Box component="span" sx={{ fontSize: 'var(--text-body)' }}>
+                        {nameOf(m, d.id)}
                       </Box>
-                      <Box component="span" sx={{ fontSize: 12, color: 'var(--fg-3)' }}>
+                      <Box component="span" sx={{ fontSize: 'var(--text-label)', color: 'var(--fg-3)' }}>
                         {' · '}
-                        {undone ? 'Undone' : d.decision === 'approve' ? 'Approved' : 'Rejected'}
+                        {undone ? 'Undone' : d.decision === 'approve' ? (d.unchanged ? 'Approved (main had it already)' : 'Approved') : 'Rejected'}
                       </Box>
+                      <IdCopy id={d.id} />
                     </Box>
-                    {canApprove && d.decision === 'approve' && !undone && (
-                      <Button size="small" onClick={() => setUndo({ m, id: d.id })} data-testid={`merge-undo-${d.id}`}>
+                    {canApprove && d.decision === 'approve' && !d.unchanged && !undone && (
+                      <Button onClick={() => setUndo({ m, id: d.id })} sx={{ minHeight: 40 }} data-testid={`merge-undo-${d.id}`}>
                         Undo this entity’s merge
                       </Button>
                     )}
@@ -973,24 +980,32 @@ function MergesSection() {
                 );
               })}
             </Box>
+            {shown.length < m.decisions.length && (
+              <Box>
+                <Button onClick={() => setExpanded((s) => new Set(s).add(m.commit))} sx={{ minHeight: 40 }} data-testid={`merge-all-${m.commit.slice(0, 12)}`}>
+                  Show all {m.decisions.length} records
+                </Button>
+              </Box>
+            )}
           </Box>
         );
       })}
       {undo && (
         <ReasonDialog
-          title={undo.id ? `Undo the merge of “${undo.m.names[undo.id] ?? undo.id}”?` : `Revert the merge of “${undo.m.title}”?`}
+          title={undo.id ? `Undo the merge of “${nameOf(undo.m, undo.id)}”?` : `Revert the merge of “${undo.m.title}”?`}
           label="Why?"
           confirmLabel={undo.id ? 'Undo this entity’s merge' : 'Revert this merge'}
           onClose={() => setUndo(null)}
           onConfirm={async (reason) => {
             await undoMerge(undo.m.commit, reason, undo.id);
             useToastStore.getState().push(undo.id ? 'The record is back as it was before the merge' : 'The merge was reverted');
-            await qc.invalidateQueries({ queryKey: mergesKey });
+            // Review 29.6 — main's records changed: refresh main's cache, and the branches' behind counts.
+            await Promise.all([qc.invalidateQueries({ queryKey: mergesKey }), qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries()]);
           }}
         >
           {undo.id
-            ? 'The record goes back to how it was just before the merge, as a new change on main. A record changed on main since is not touched.'
-            : 'Every record the merge changed goes back to how it was just before it, as a new change on main. If any was changed on main since, nothing is changed.'}
+            ? 'The record goes back to how it was just before the merge, as a new change on main. If it was changed on main since, or putting it back would break a link to another record, nothing is changed.'
+            : 'Every record the merge changed (and not undone yet) goes back to how it was just before it, as a new change on main. If any was changed on main since, nothing is changed.'}
         </ReasonDialog>
       )}
     </Box>

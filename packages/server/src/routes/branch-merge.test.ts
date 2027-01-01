@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { buildMcpServer } from '../mcp.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
+import { MCP_SERVER_INSTRUCTIONS } from '../mcp-text-format.js';
 
 /** Story 29.6 — merge per record over HTTP and MCP (invented names only). */
 type Body = Record<string, unknown>;
@@ -46,6 +47,7 @@ describe('merge a branch per record (Story 29.6)', () => {
     }
   };
   const peopleOnMain = async () => ((await http('GET', '/api/query?type=person')).body.rows as Body[]).map((r) => r.display_name).sort();
+  const tipOf = async (name: string) => (await git(h.ctx.dataRepoRoot, ['rev-parse', `refs/heads/${name}`])).trim();
   const branchNames = async () => ((await http('GET', '/api/branches')).body.branches as Body[]).map((b) => b.name);
 
   const callAs = async (principal: Principal, name: string, args: Body): Promise<{ ok: boolean; body: Body }> => {
@@ -110,10 +112,20 @@ describe('merge a branch per record (Story 29.6)', () => {
     expect((await http('POST', '/api/branches', { name: 'dev' })).status).toBe(201);
     await rename(id, 'Ole Brandt (main)');
     await rename(id, 'Ole Brandt (dev)', on('dev'));
-    const refused = await http('POST', '/api/branches/merge', { name: 'dev', all: 'approve', reasoning: 'x' });
+    const tip = await tipOf('dev');
+    // all: "approve" covers only records without conflicts (AC3): the conflicted one is undecided
+    const undecided = await http('POST', '/api/branches/merge', { name: 'dev', all: 'approve', reasoning: 'x', tip });
+    expect(undecided.status, JSON.stringify(undecided.body)).toBe(400);
+    expect(undecided.body).toMatchObject({ code: 'decisions_incomplete', ids: [id], conflicts: [{ id, paths: ['/display_name'] }] });
+    const refused = await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'x', tip, decisions: [{ id, decision: 'approve' }] });
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);
     expect(refused.body).toMatchObject({ code: 'merge_conflicts', conflicts: [{ id, paths: ['/display_name'] }] });
-    const ok = await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'dev has the baptism spelling', decisions: [{ id, decision: 'approve', resolutions: { '/display_name': 'branch' } }] });
+    const unknownPath = await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'x', tip, decisions: [{ id, decision: 'approve', resolutions: { '/display_name': 'branch', '/nickname': 'main' } }] });
+    expect(unknownPath.status).toBe(400);
+    expect(unknownPath.body).toMatchObject({ code: 'invalid_resolution', resolutions: [{ id, paths: ['/nickname'] }] });
+    // no tip: refused (nothing reaches main unreviewed)
+    expect((await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'x', decisions: [{ id, decision: 'reject' }] })).body).toMatchObject({ code: 'tip_required' });
+    const ok = await http('POST', '/api/branches/merge', { name: 'dev', reasoning: 'dev has the baptism spelling', tip, decisions: [{ id, decision: 'approve', resolutions: { '/display_name': 'branch' } }] });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(await peopleOnMain()).toEqual(['Ole Brandt (dev)']);
   });
@@ -154,7 +166,7 @@ describe('merge a branch per record (Story 29.6)', () => {
     expect(wrongArg.body.code).toBe('invalid_branch');
 
     const rid = newRequestId();
-    const args = { name, all: 'approve', reasoning: 'Lene is sourced', _provenance: PROV, _request_id: rid };
+    const args = { name, all: 'approve', reasoning: 'Lene is sourced', tip: await tipOf(name), _provenance: PROV, _request_id: rid };
     const first = await callAs(token(['read', 'write', 'approve']), 'merge_branch', args);
     expect(first.ok, JSON.stringify(first.body)).toBe(true);
     expect(first.body).toMatchObject({ status: 'merged', branch_deleted: true });
@@ -178,18 +190,25 @@ describe('merge a branch per record (Story 29.6)', () => {
     const payload = op.buildPayload(op.parseArgs({ title: 'Proposed earlier' }, rid), { ctx: h.ctx, requestId: rid, provenance: { kind: 'agent', ...PROV }, batchId: 'batch-old', principal: { kind: 'local' } });
     const staged = await stage({ dataRepoRoot: bc.root, index: bc.index, validator: h.ctx.validator, identity: h.ctx.identity!, args: { requestId: rid, batchId: 'batch-old', proposedBy: { kind: 'agent', ...PROV }, targetEntity: null, operation: 'create_album', payload } });
     expect(staged.ok).toBe(true);
-    const pending = await http('POST', '/api/branches/merge', { name: 'old', all: 'approve', reasoning: 'x' });
+    const pending = await http('POST', '/api/branches/merge', { name: 'old', all: 'approve', reasoning: 'x', tip: await tipOf('old') });
     expect(pending.status).toBe(409);
     expect(pending.body.code).toBe('branch_has_pending_proposals');
+    // review 29.6 — an update from main refuses the same way
+    const pendingUp = await http('POST', '/api/branches/update', { name: 'old' });
+    expect(pendingUp.status, JSON.stringify(pendingUp.body)).toBe(409);
+    expect(pendingUp.body.code).toBe('branch_has_pending_proposals');
 
     // an open batch on the branch
     expect((await http('POST', '/api/branches', { name: 'batchy' })).status).toBe(201);
     await createPerson('Nils Berg', on('batchy'));
     const batch = await h.call('start_batch', { description: 'x', _provenance: PROV, branch: 'batchy' });
     expect(batch.ok, JSON.stringify(batch.body)).toBe(true);
-    const busy = await http('POST', '/api/branches/merge', { name: 'batchy', all: 'approve', reasoning: 'x', keep_branch: true });
+    const busy = await http('POST', '/api/branches/merge', { name: 'batchy', all: 'approve', reasoning: 'x', keep_branch: true, tip: await tipOf('batchy') });
     expect(busy.status).toBe(409);
     expect(busy.body.code).toBe('branch_busy');
+    const busyUp = await http('POST', '/api/branches/update', { name: 'batchy' });
+    expect(busyUp.status).toBe(409);
+    expect(busyUp.body.code).toBe('branch_busy');
 
     // the branch deletes a person main still refers to
     const a = await createPerson('Anna Berg');
@@ -202,7 +221,7 @@ describe('merge a branch per record (Story 29.6)', () => {
     const bcut = await h.ctx.branches!.open('cut');
     await git(bcut.root, ['rm', '-q', '--', `people/${a}.md`]);
     await git(bcut.root, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'delete by hand']);
-    const invalid = await http('POST', '/api/branches/merge', { name: 'cut', all: 'approve', reasoning: 'x' });
+    const invalid = await http('POST', '/api/branches/merge', { name: 'cut', all: 'approve', reasoning: 'x', tip: await tipOf('cut') });
     expect(invalid.status, JSON.stringify(invalid.body)).toBe(422);
     expect(invalid.body).toMatchObject({ code: 'merge_invalid', problems: [expect.objectContaining({ code: 'dangling_ref', id: a })] });
 
@@ -216,5 +235,13 @@ describe('merge a branch per record (Story 29.6)', () => {
     const own = await callAs(token(['read', 'write']), 'update_branch_from_main', { branch: name, dry_run: true, _provenance: PROV });
     expect(own.ok, JSON.stringify(own.body)).toBe(true);
     expect(own.body).toMatchObject({ status: 'preview', branch: name });
+  });
+
+  it('MCP instructions say who merges and how (AC11)', () => {
+    expect(MCP_SERVER_INSTRUCTIONS).toContain('The owner (or an agent that may approve) merges a branch into main record by record with merge_branch');
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("dry_run: true for the plan and its conflicts, then the dry run's tip");
+    expect(MCP_SERVER_INSTRUCTIONS).toContain("update_branch_from_main brings main's newer changes into your branch");
+    expect(MCP_SERVER_INSTRUCTIONS).toContain('list_merges lists the merges and undo_merge puts one back');
+    expect(MCP_SERVER_INSTRUCTIONS).not.toContain('merge only when the researcher asks');
   });
 });
