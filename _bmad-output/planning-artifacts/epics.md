@@ -2929,6 +2929,6 @@ ADR-P3, project-context stack and paths, spec path fixes, PLAN.md marked histori
 Drop `fluent-ffmpeg`, glob/minimatch overrides, Dependabot (npm, Docker, Actions), SHA-pinned third-party actions,
 optional base-image digest pin. (CVEs and dependencies)
 
-### Story 35.20: Fixture surname (owner)
-Waits for the owner: if the fixture surname is a real family name, replace it with an invented one, decide on a
-history rewrite, and add a lint check. (I-21)
+### Story 35.20: Fixture surname (owner) — closed 2027-01-01
+The fixture surname "Reppot" is an invented stand-in the owner approved for fixtures; not a real family name.
+Nothing to change. (I-21)
