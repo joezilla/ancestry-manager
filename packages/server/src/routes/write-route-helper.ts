@@ -10,13 +10,12 @@ import type { OperationRegistry } from '../operations/registry.js';
 import { stageOperation } from '../operations/execute.js';
 import {
   envelopeFromHeaders,
-  envelopeToAgentProvenance,
   validateProvenanceEnvelope,
 } from '../provenance/validate.js';
 import { isProblemDetails, validationProblem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 import { actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
-import { TOKEN_DIRECT_STAGED_DETAIL, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
+import { TOKEN_DIRECT_STAGED_DETAIL, directExecutionProvenance, directWriteProvenance, mayWriteMainDirectly } from '../auth/direct-write-policy.js';
 import { actingBranchOf } from '../branch/acting-branch.js';
 import { branchWriteRefusal } from './branches.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
@@ -108,7 +107,8 @@ export function registerWriteRoute(
         sendProblem(reply, parsed);
         return;
       }
-      const ectx = { ctx, requestId: request.requestId, provenance: envelopeToAgentProvenance(envelope), batchId: request.requestId, principal };
+      // Review 35.2 — a token's buildPayload provenance (created_by) carries its user, as on the staged path.
+      const ectx = { ctx, requestId: request.requestId, provenance: directExecutionProvenance(principal, envelope), batchId: request.requestId, principal };
       if (op.validateAsync) {
         const bad = await op.validateAsync(parsed, ectx);
         if (bad) {

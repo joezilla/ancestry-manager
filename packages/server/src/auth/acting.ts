@@ -25,7 +25,9 @@ const store = new AsyncLocalStorage<Principal>();
  * token's) write applied at once on a branch. Operations stamp
  * `updated_by: actingHumanProvenance()` inside `apply`; within
  * `runWithWriteProvenance` that answers this agent provenance instead, so a
- * token write is never recorded as a person. Approvals by a person never set it.
+ * token write is never recorded as a person. Review 35.2: every request and
+ * tool call a token makes runs inside it (`runAsTokenWrite` in
+ * direct-write-policy.ts), approvals included; a person's never do.
  */
 const writeProvenance = new AsyncLocalStorage<AgentProvenance>();
 
@@ -45,7 +47,8 @@ export type GitIdentity = { name: string; email: string; viaToken?: string };
 
 /** Run `fn` outside any request context: work it starts is attributed to the configured identity. */
 export function outsideRequest<T>(fn: () => T): T {
-  return store.exit(fn);
+  // Review 35.2 — nor the token's write provenance (work a token's request queues is not the token's).
+  return store.exit(() => writeProvenance.exit(fn));
 }
 
 /**
@@ -87,7 +90,8 @@ export function actingIdentity(ctx: { identity?: GitIdentity }): GitIdentity | u
  */
 export function actingHumanProvenance(): { kind: 'human'; user?: string } | AgentProvenance {
   const override = writeProvenance.getStore();
-  if (override) return override;
+  // Review 35.2 — a fresh object per call: one shared object in two fields would be written as a YAML alias.
+  if (override) return { ...override };
   const u = actingUsername();
   return u ? { kind: 'human', user: u } : { kind: 'human' };
 }

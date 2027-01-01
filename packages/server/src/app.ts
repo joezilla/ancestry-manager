@@ -1,6 +1,6 @@
 import { attachLiveEvents } from './live-events.js';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 import { KIND_RULES, perfEnabled } from '@ancestry-manager/core';
 import { PerfAggregator } from './perf/aggregator.js';
@@ -37,8 +37,9 @@ export function isMainOnlyRoute(url: string): boolean {
   return MAIN_ONLY.test(url);
 }
 import { runAs } from './auth/acting.js';
+import { rawEnvelopeFromHeaders, runAsTokenWrite, tokenDeleteRefusal } from './auth/direct-write-policy.js';
 import { tokenPrincipal } from './auth/tokens.js';
-import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
+import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
 import type { McpHttpSettings } from './settings/mcp-http-settings.js';
 import { registerSettingsMcpRoutes } from './routes/settings-mcp.js';
 import { registerServerSyncRoutes } from './routes/server-sync.js';
@@ -150,10 +151,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       };
       return;
     }
+    // Review 35.2 (direct-write-policy.ts) — a token's request is recorded as the token in every
+    // write it makes, and a token that can't approve can't delete records.
+    const asPrincipal = (p: Principal, request: FastifyRequest, call: () => unknown) =>
+      runAs(p, () => runAsTokenWrite(p, rawEnvelopeFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId), request.requestId, call));
     if (isMainOnlyRoute(route.url) || !route.url.startsWith('/api/')) {
       route.handler = function (this: unknown, request, reply) {
         const p = auth ? request.principal : null;
-        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        const refusedDelete = tokenDeleteRefusal(p, request.method, route.url, cap, request.requestId);
+        if (refusedDelete) return sendProblem(reply, refusedDelete);
+        const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
         return runInMain(run);
       };
       return;
@@ -175,7 +182,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         // Story 29.9 — another person's workspace is theirs and the owner's; a workspace user doesn't change main.
         const refused = workspaceRefusal(p ?? undefined, bc && !bc.isMain ? bc.name : null, cap ?? 'write', request.requestId, { transport: 'http' });
         if (refused) return sendProblem(reply, refused);
-        const run = () => (p ? runAs(p, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
+        const refusedDelete = tokenDeleteRefusal(p, request.method, route.url, cap, request.requestId);
+        if (refusedDelete) return sendProblem(reply, refusedDelete);
+        const run = () => (p ? asPrincipal(p, request, () => handler.call(this as never, request, reply)) : handler.call(this as never, request, reply));
         return await (bc ? runInBranch(bc, run) : run());
       } finally {
         lease?.release();

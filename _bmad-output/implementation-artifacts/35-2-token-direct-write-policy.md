@@ -1,6 +1,6 @@
 # Story 35.2: Token direct-write policy
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.2 (owner decision 2027-01-01), architecture-review-2027-01-01.md Top 10 #2 and finding I-2. Surveyed on dev at 0f3daa0. -->
 
@@ -64,6 +64,31 @@ The web app under a person's session keeps applying edits at once. Branch writes
 - [x] T7 Docs (AC 8)
 - [x] T8 Full verification: build, typecheck (exit code), lint, vitest, Playwright on 3997
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor on 3e6e98f): 11 patches applied, 7 deferred, 8 dismissed. Would-be decisions were resolved with the owner's rule ("approve is the only switch; one rule for HTTP and MCP; never recorded as a person"), applied to the routes with no staged form as MCP already does.
+
+- [x] [Review][Patch] Record deletes: a write-only token deleted albums, collections and photos on main over HTTP. Now 403 "This token can't approve, so it can't delete records…"; an approve token deletes, attributed to the token. Saved views and smart groups stay open to `write` [packages/server/src/auth/direct-write-policy.ts `tokenDeleteRefusal`, wired in app.ts] (blind+edge+auditor, High)
+- [x] [Review][Patch] Always-direct routes (to-dos, quality to-dos, saved views, smart groups, deletes, uploads) recorded a token's write as `kind: human`. Every HTTP request a token makes now runs inside `runAsTokenWrite` (app.ts onRoute hook), so `actingHumanProvenance()` answers the token [app.ts, direct-write-policy.ts] (blind+edge+auditor, High)
+- [x] [Review][Patch] A token's approvals and payload edits (HTTP and MCP) stamped `updated_by` as the person. MCP tool calls by a token also run inside `runAsTokenWrite` with the tool's `_provenance` [mcp-tools/register.ts, app.ts] (blind+edge+auditor, Medium)
+- [x] [Review][Patch] AC2: an approve token's direct `create_attachment` / `attach_to_entity` wrote `created_by` without `user` (`ectx.provenance` was the bare envelope). The direct path's `ectx.provenance` is now `directExecutionProvenance` [routes/write-route-helper.ts] (blind+auditor, Medium)
+- [x] [Review][Patch] One shared provenance object in `created_by` and `updated_by` was written as a YAML anchor/alias (`&ref_0` / `*ref_0`, seen in a token-created album). `actingHumanProvenance()` returns a copy, and the frontmatter serializer dumps with `noRefs` [packages/core/src/canonical-store/parse-frontmatter.ts, auth/acting.ts] (blind, Medium)
+- [x] [Review][Patch] `mayWriteMainDirectly` allowed every non-token principal (share, missing, future kinds); now an allow-list: session and local only [direct-write-policy.ts] (blind, Medium)
+- [x] [Review][Patch] A token sending the web app's `human-ui` shim on a direct write was recorded as `agent:human-ui`, which the activity feed shows as "you"; now recorded with the token's own provenance (`personal-token`) [direct-write-policy.ts `tokenWriteProvenance`] (edge, Medium)
+- [x] [Review][Patch] `outsideRequest` left the write-provenance override in place, so work a token's request queued would be recorded as the token; it now exits both stores [auth/acting.ts] (blind, Low)
+- [x] [Review][Patch] Docs contradicted the rule: ADR-P4's Provenance bullet still allowed `kind: 'human'` for tokens, IA §6 "Direct human changes" had no token qualifier, and §6.7 / CLAUDE.md over-claimed while the gaps existed; the uncovered routes' follow-up had no owner and the I-2 deferral was still open. Updated ADR-P4, IA §6 and §6.7, CLAUDE.md; I-2 deferral marked resolved [architecture.md, identity-access-spec.md, CLAUDE.md, deferred-work.md] (auditor, Medium/Low)
+- [x] [Review][Patch] UI rule 4.5: the "Writes go to review" reason opened on hover only; the chip is focusable and the tooltip opens on tap (`enterTouchDelay={0}`) and focus [TokensPage.tsx] (auditor)
+- [x] [Review][Patch] UI rule 4.1 and copy: the tokens table (widened by the chip) now scrolls in its own frame; the line and tooltip say "changes to main", that a write-only token can't delete records, and that its to-dos and uploads still apply at once [TokensPage.tsx] (auditor+edge, Low)
+- [x] [Review][Defer] Direct-path replay answers fresh ids with no fingerprint check; a retry across an `approve` change crosses ledgers [write-route-helper.ts:150] — pre-existing (edge+blind)
+- [x] [Review][Defer] Workspace user's write-only token refused `workspace_only` over HTTP where MCP stages [branch/workspace.ts:97] — pre-existing 29.9, for 35.3 (edge)
+- [x] [Review][Defer] Staged and branch writes by a token with the `human-ui` shim still read "you" in the activity feed [quality/stats.ts:87] — Review 29.5 behaviour, for 35.3 (edge)
+- [x] [Review][Defer] Snapshots / branch opening by a token without `x-ai-*` headers record `kind: human` in ref metadata [routes/snapshots.ts:49] — for 35.3 (found while verifying)
+- [x] [Review][Defer] A session's direct `create_attachment` / `attach_to_entity` record `created_by` as the `human-ui` envelope without `user` [operations/create-attachment.ts:1008] — pre-existing (found while verifying P4)
+- [x] [Review][Defer] Token state and chip go stale when a token expires while the page is open [TokensPage.tsx:65] — pre-existing (edge)
+- [x] [Review][Defer] Tokens table is not a two-line row list below `sm` [TokensPage.tsx] — pre-existing layout (auditor)
+
+Dismissed (8): a token can't bypass the branch override with the shim (`humanShim` is false for tokens, write-route-helper.ts:170); the branch override already carries `user` (execute.ts:101); a replayed staged response keeps its `detail` (no early return; the replay answers `staged`); no caller narrows `actingHumanProvenance()` on `kind === 'human'`; the chip and the server use the same effective scopes (`allowed` = scope ∩ role); local mode's shared token is the person by design (no tokens in local mode); a session's real `x-ai-*` headers on main are out of scope by the owner's decision; the MCP token staging test (27.4 case) already asserts `proposed_by.user` and `Via-Token`.
+
 ## Dev Notes
 
 ### Decisions (recorded, conservative)
@@ -122,29 +147,10 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, 2027-01-0
 - **Web (T6):** `/settings/tokens` line "Tokens that can approve may also change main directly. A token that can only write proposes its changes for review." and one outlined warning chip "Writes go to review" (tooltip) per active token with effective `write` and no `approve`; unit test in `auth-ui.test.tsx`. Playwright: not added — the e2e server (`e2e/serve.mjs`) runs local mode, where the tokens screen doesn't exist; the full Playwright suite was run for regressions.
 - **Docs (T7):** ADR-P4 decision 6 "Direct writes by tokens (Story 35.2)" and ADR-P6 §4 routing table row; IA spec §6.7; git-refs-spec §4 table row; CLAUDE.md "Writes" bullet.
 - **Recorded decisions / deviations:** no schema field for the token (the `Via-Token` trailer names it; `provenance.schema.json` stays closed); "marked once" read as one chip per affected token, not dismissible; always-direct routes (to-dos, saved views, smart groups, record deletes `DELETE /api/{albums,collections,photos}/:id`, `upload_attachment`) are not `direct_execute` writes and stay as they are — a write-only token can still delete albums/collections/photos over HTTP and those deletes are still recorded `kind: human`: follow-up for 35.3/35.10. `create_person` and `attach_portrait_to_person` staged paths still don't pass `humanShim` for sessions on a branch (pre-existing, not changed).
-
-### File List
-
-- packages/server/src/auth/direct-write-policy.ts (new)
-- packages/server/src/auth/acting.ts
-- packages/server/src/routes/write-route-helper.ts
-- packages/server/src/routes/create-person.ts
-- packages/server/src/routes/attach-portrait-to-person.ts
-- packages/server/src/operations/apply-on-branch.ts
-- packages/server/src/operations/collections.ts
-- packages/server/src/operations/photos.ts
-- packages/server/src/auth/tokens.test.ts
-- packages/server/src/routes/branch-work.test.ts
-- packages/web/src/features/account/TokensPage.tsx
-- packages/web/src/auth/auth-ui.test.tsx
-- _bmad-output/planning-artifacts/architecture.md
-- docs/design/identity-access-spec.md
-- docs/design/git-refs-spec.md
-- CLAUDE.md
-- _bmad-output/implementation-artifacts/35-2-token-direct-write-policy.md
-- _bmad-output/implementation-artifacts/sprint-status.yaml
-
-### Change Log
-
-- 2027-01-01: Story created (ready-for-dev).
-- 2027-01-01: Implemented — token `approve` is the switch for `direct_execute`; write-only tokens' direct writes staged; every token write recorded as the token; branch writes' `updated_by` attribution; tokens screen line and marker; ADR-P4, IA §6.7, git-refs-spec, CLAUDE.md. Status → review.
+- **Code review (2027-01-01), routes with no staged form** — resolved with the owner's rule as MCP already applies it: record deletes (`DELETE /api/{albums,collections,photos}/:id`, and any later `DELETE` with the `write` capability) need `approve` for a token (403 with a plain reason otherwise; deleting is web-only by design); to-dos, saved views and smart groups (deletes included) and `upload_attachment` stay direct for tokens, as for agents over MCP, but are recorded as the token. This supersedes the "out of scope / follow-up" line above. Recorded in ADR-P4 and IA §6.7.
+- **Code review: one wiring point per transport** — instead of per-route wraps, every HTTP request (app.ts onRoute hook) and MCP tool call (mcp-tools/register.ts) by a token runs inside `runAsTokenWrite`; the decision stays in `auth/direct-write-policy.ts` for 35.3. This also records a token's approvals and payload edits as the token (the story had scoped approvals out; the owner's "never recorded as a person" wins).
+- **Code review: the token's own provenance** — a token call with no AI envelope (to-dos, deletes, approvals; MCP approvals carry none) or with the `human-ui` shim records `{ kind: 'agent', model: 'personal-token', version: '1', prompt_template_id: 'personal-token-v1', user }` (`TOKEN_PROVENANCE`), so such calls keep working with no new required header. No schema change.
+- **Code review: YAML aliases** — the frontmatter serializer now dumps with `noRefs` (core), so a shared provenance object is never written as `&ref_0` / `*ref_0`; files that had aliases read the same and are written out plainly on their next write.
+- **What changes for existing tokens and scripts (with the review):** write-only tokens' `DELETE` of albums, collections or photos now answers 403; tokens' to-dos, approvals and other direct-only writes are recorded `kind: agent` (+ `user`) instead of `kind: human`; an approve token's direct `create_attachment` / `attach_to_entity` record `created_by.user`.
+- **Code review verification:** build ok; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); vitest 465 files / 4339 tests passed (34 skipped); Playwright 189 passed, 3 skipped (port 3997). The four new token cases failed on the pre-review code.
+- 2027-01-01: Code review: 11 patches applied, 7 deferred, 8 dismissed. Status → done.

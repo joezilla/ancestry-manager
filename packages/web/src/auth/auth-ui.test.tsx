@@ -383,6 +383,12 @@ describe('users and tokens screens', () => {
     expect(within(await row('Trusted agent')).queryByText('Writes go to review')).toBeNull();
     expect(within(await row('Reader')).queryByText('Writes go to review')).toBeNull();
     expect(within(await row('Old writer')).queryByText('Writes go to review')).toBeNull();
+    // Review 35.2 — the reason opens on keyboard focus too (ui-rules 4.5), not on hover only
+    const chip = within(await row('Writer agent')).getByText('Writes go to review').closest('[tabindex]') as HTMLElement;
+    expect(chip.getAttribute('tabindex')).toBe('0');
+    act(() => chip.focus());
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', expect.stringMatching(/can’t approve, so its changes to main wait in the review queue/));
+    expect(screen.getByLabelText('Tokens').closest('.MuiTableContainer-root')).toBeTruthy();
   });
 
   it('tokens: an owner may choose “never”', async () => {

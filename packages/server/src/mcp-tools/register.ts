@@ -23,6 +23,7 @@ import type { ServerContext } from '../context.js';
 import { LOCAL_PRINCIPAL, type Principal } from '@ancestry-manager/core';
 import { allowed, capabilityForTool } from '../auth/permissions.js';
 import { runAs } from '../auth/acting.js';
+import { runAsTokenWrite } from '../auth/direct-write-policy.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
 import {
   validateProvenanceEnvelope,
@@ -681,7 +682,8 @@ export function registerAllTools(
     try {
       // Every call runs as its own principal (local included), so nothing from an
       // enclosing request context can change who a write is attributed to.
-      const run = () => runAs(principal!, () => dispatchTool(ctx, registry, name, toolArgs, requestId));
+      // Review 35.2 — a token's tool call is recorded as the token in every write it makes (approvals too).
+      const run = () => runAs(principal!, () => runAsTokenWrite(principal, (toolArgs as Record<string, unknown> | undefined)?._provenance, requestId, () => dispatchTool(ctx, registry, name, toolArgs, requestId)));
       const result = await (branchCtx ? runInBranch(branchCtx, run) : run());
       toolOk = !isProblemDetails(result);
       return formatToolResult(result);

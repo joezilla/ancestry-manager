@@ -23,6 +23,7 @@ import {
   Switch,
   Table,
   TableBody,
+  TableContainer,
   TableCell,
   TableHead,
   TableRow,
@@ -59,6 +60,8 @@ export function writesGoToReview(t: TokenRecord): boolean {
   return state(t).label === 'active' && t.effective_scopes.includes('write') && !t.effective_scopes.includes('approve');
 }
 
+const WRITES_GO_TO_REVIEW_WHY = 'This token can’t approve, so its changes to main wait in the review queue, also when a script asks to write directly, and it can’t delete records.';
+
 function state(t: TokenRecord): { label: string; color: 'success' | 'default' | 'warning' } {
   if (t.revoked_at) return { label: 'revoked', color: 'default' };
   if (t.expires_at && Date.parse(t.expires_at) <= Date.now()) return { label: 'expired', color: 'default' };
@@ -87,7 +90,7 @@ export function TokensPage() {
         A token lets an AI agent or a script use MCP or the API as you, within your role and the scopes you choose. Send it as <code>Authorization: Bearer amt_…</code>.
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        Tokens that can approve may also change main directly. A token that can only write proposes its changes for review.
+        Tokens that can approve may also change main directly. A token that can only write proposes its changes to main for review and can’t delete records; its to-dos and uploads still apply at once.
       </Typography>
       {error ? <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert> : null}
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
@@ -97,6 +100,8 @@ export function TokensPage() {
         {isOwner ? <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label="All users" /> : null}
       </Stack>
       {q.isError ? forbidden(q.error) ? <NoAccess /> : <Alert severity="error">{msg(q.error)}</Alert> : null}
+      {/* Review 35.2 — the table scrolls inside its own frame, never the page (ui-rules 4.1). */}
+      <TableContainer sx={{ overflowX: 'auto' }}>
       <Table size="small" aria-label="Tokens">
         <TableHead>
           <TableRow>
@@ -125,8 +130,9 @@ export function TokensPage() {
                   {t.effective_scopes.join(', ') || 'none'}
                   {narrowed ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>granted: {t.scopes.join(', ')}</Typography> : null}
                   {writesGoToReview(t) ? (
-                    <Tooltip title="This token can’t approve, so its changes wait in the review queue, also when a script asks to write directly.">
-                      <Chip size="small" variant="outlined" color="warning" label="Writes go to review" sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }} />
+                    // Review 35.2 — the reason also opens on tap and keyboard focus (ui-rules 4.5).
+                    <Tooltip title={WRITES_GO_TO_REVIEW_WHY} describeChild enterTouchDelay={0} leaveTouchDelay={4000}>
+                      <Chip size="small" variant="outlined" color="warning" label="Writes go to review" tabIndex={0} sx={{ display: 'flex', width: 'fit-content', mt: 0.5 }} />
                     </Tooltip>
                   ) : null}
                 </TableCell>
@@ -143,6 +149,7 @@ export function TokensPage() {
           })}
         </TableBody>
       </Table>
+      </TableContainer>
 
       <CreateTokenDialog
         open={creating}
