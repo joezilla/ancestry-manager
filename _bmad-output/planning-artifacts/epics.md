@@ -2936,3 +2936,195 @@ optional base-image digest pin. (CVEs and dependencies)
 ### Story 35.20: Fixture surname (owner) — closed 2027-01-01
 The fixture surname "Reppot" is an invented stand-in the owner approved for fixtures; not a real family name.
 Nothing to change. (I-21)
+
+## Epic 36: Branch change markers (planned 2027-01-01, owner request; build after Epic 35)
+
+While you view a branch, a hypothesis or a workspace, every screen shows what that branch did: which records are
+new, which it changed and which it deleted, in place and in one "Changed on this branch" view per library. One status
+map per branch drives all of it. Source: Sally's proposal `_bmad-output/planning-artifacts/ux-branch-record-markers.md`
+(recommendation, `ChangeMark`, per-surface table, words, data, branch kinds) with its "Owner decisions (2027-01-01)";
+mockups: the "Branch change markers" canvas. Extends FR78 (work on a branch) and FR79 (review before merge): the
+reviewer sees a branch's work where they are looking, not only in History.
+
+**Dependencies:** Epic 29 built (branches, `diffBranch` / `diffDiscarded`, `GET /api/branches/changes`, CompareDialog,
+BranchBanner, hypotheses, workspaces). **Build after Epic 35**, and reuse Story 35.13's shared web building blocks
+where they apply (shared confirm dialog, side-panel toggle, cross-feature components moved to `ui/`, including the
+Main / Branch compare dialog, and URL state only through `useUrlState`).
+
+**Owner decisions (2027-01-01):** no markers on snapshots in v1; no chip on tree person cards, the tree shows
+outlines only (dashed for new, solid accent for changed); a "Show branch markers" preference, on by default, that
+hides chips, outlines and badges but keeps the banner count line and the Changed views; build after Epic 35.
+
+Cross-cutting ACs, every story:
+- `docs/ui/ui-rules.md`: works from 360 px; URL state only through `useUrlState` (push when moving to a different
+  thing, replace for refinements), with Back cases tested; tokens and Material Symbols only; names first, IDs behind
+  `IdCopy`. Lint clean.
+- Sally's sizes stand: the chip is 20 px tall, fully rounded, 11 px / 600 text, a 14 px filled icon, 4 / 7 px padding;
+  links and touch targets at least 40 px; the photo-wall badge keeps the existing 24 px `Badge`.
+- Colour is never alone: icon shape (`add_circle`, `edit`, `remove_circle`) plus the word, or the word in
+  `aria-label` and tooltip where space is short. Amber stays reserved for "off main".
+- Words follow the branch kind: "on this branch" (`ai/…` and plain), "on this hypothesis" (`hypo/…`), "in your
+  workspace" / "in this workspace" (`work/<user>/main`). "Moved" is never shown.
+- On main and on a snapshot nothing changes and no status request is made.
+- Playwright at 390, 768 and 1280 px on a scratch data repo with invented names and a branch holding each kind
+  (new, changed, deleted): no sideways overflow, markers where the story says, Back cases.
+- No real family data in fixtures, screenshots or logs.
+- The docs site page on branches (Story 34.5) gains the markers, the Changed view and the preference once they ship.
+
+### Story 36.1: Branch status map, banner count, `ChangeMark` and the preference
+
+As the owner viewing a branch,
+I want the banner to tell me how many records this branch added, changed and deleted, and a marker component and
+preference the other screens can use,
+So that I know at once what the branch did, and can turn the markers off when nearly everything is new.
+
+**Before building:** Sally updates the "Branch change markers" mockups to the owner's decisions (no tree chips, the
+outline treatment, the "Show branch markers" preference) and the owner approves them. This gates 36.1–36.3.
+
+**Acceptance Criteria:**
+
+**Given** a branch with added, modified, deleted and moved records
+**When** the first page of `GET /api/branches/changes?name=` or MCP `get_branch_changes` is requested
+**Then** `summary` gains `status: Record<id, 'added' | 'modified' | 'deleted'>`, built in core `diffCommits` from the
+same raw entries as `counts` (so `diffBranch` and `diffDiscarded` both carry it), with `moved` entries left out
+**And** `total`, `counts` and `ids` are unchanged, no route or tool is added (the 71-tool pin and
+`local-mode-routes.txt` stay), and later pages (with `cursor`) still carry no summary
+**And** core and route tests cover each kind, a moved-only file, a change to `updated` only (counted as modified),
+a `types=` filter (the summary covers the filtered types only) and a `discarded/…` name over HTTP.
+
+**Given** the page and tool take `name`, `types`, `cursor` and `limit`
+**When** an optional `kinds` argument (`added`, `modified`, `deleted`, comma list) is given
+**Then** the changes are filtered by kind like `types` (core `DiffRefsOptions.kinds`), a bad value is a 400 naming
+the allowed values, and the MCP tool's description says so (for 36.3's deleted group).
+
+**Given** the web is viewing a non-main branch, hypothesis or workspace
+**When** any screen renders
+**Then** `useBranchStatus()` fetches the first page once with `limit=1` and no filter, keyed by the viewed branch,
+and passes the map down by context
+**And** it refetches on the live `changed` event whose `branch` is the viewed branch (and after Update from main)
+**And** on main or a snapshot it makes no request and the map is empty.
+
+**Given** the status map
+**When** the `BranchBanner` renders off main
+**Then** it shows a second line "12 records changed here: **3 new**, **8 changed**, **1 deleted**." counted from the
+map (moved left out), or "No records changed yet." when the map is empty
+**And** each count is a text link at least 40 px tall to History's branch item filtered to that kind (History gains
+`?kind=` through `useUrlState`: push from the banner, replace when changed on History itself)
+**And** at 390 px the line wraps under the banner text without overflow, and Back from History returns to the page.
+
+**Given** a record id and the map
+**When** `ChangeMark` renders (in `ui/`, per Story 35.13)
+**Then** it shows the kind's Material Symbol and word (New / Changed / Deleted) in the token pairs `--success-container`
+/ `--accent`, `--info-container` / `--info`, `--error-container` / `--error` at Sally's sizes, passing 4.5:1 in light
+and dark (unit test over the token values)
+**And** an icon-only variant keeps `role="img"` with the full phrase for the branch kind ("New on this hypothesis")
+as `aria-label` and tooltip
+**And** it renders nothing for an id not in the map, on main, or while the preference is off.
+
+**Given** the avatar menu
+**When** the person opens it
+**Then** a "Show branch markers" switch sits under Dark mode, **on by default**
+**And** it is stored like the colour mode: a small zustand store beside `packages/web/src/theme/color-mode.ts`,
+remembered in `localStorage` (`rootline.branchMarkers`), not URL state; it works in local mode (no users) and in
+server mode, remembered per browser
+**And** when it is off, chips, tree outlines and photo-wall badges are hidden everywhere, while the banner count line
+and the "Changed on this branch" views stay
+**And** the switch is reachable from the phone menu drawer at 390 px.
+
+### Story 36.2: Markers in place
+
+As the owner reviewing a branch,
+I want new and changed records marked where I already look (the tree, lists, the photo wall, record pages and
+search),
+So that I can see the branch's work without opening History.
+
+**Acceptance Criteria:**
+
+**Given** the tree on a branch with the preference on
+**When** a person card (`x4-card`) renders
+**Then** there is **no chip on the card** (the `.x4-tag` corner tag stays for candidate and adoptive only)
+**And** a new person gets a dashed outline and a changed person a solid accent outline, both token colours that meet
+3:1 non-text contrast against the tree canvas in light and dark
+**And** the card's `aria-label` ends ", new on this branch" / ", changed on this branch" (wording by branch kind) and
+its tooltip says "New on this branch" / "Changed on this branch", so the signal is never line or colour alone
+**And** the outlines fit the 184 px card at 390 px and don't shift the layout
+**And** deleted people do not appear; the banner's deleted count and 36.3's Changed view reach them.
+
+**Given** source rows (`SourceRow`), artifact rows and People list rows
+**When** a row's record is in the map
+**Then** the ChangeMark comes first in the right-hand status area, before `attach_file`
+**And** below 600 px, where the status area is hidden, the chip starts the row's second line ("New · Dear Anna, the
+ship…").
+
+**Given** the photo wall (`PhotoWall`)
+**When** a tile's photo is in the map
+**Then** the ChangeMark joins the top-right badge row first, in the existing 24 px `Badge` look (`--surface` ground)
+with the kind's ink, icon and word, and keeps its `aria-label` when icon-only.
+
+**Given** a record page (person, source, photo, album) on a branch
+**When** the record is in the map
+**Then** a ChangeMark follows the title and `IdCopy` (wrapping under the title on phones)
+**And** for *Changed*, the banner's *Compare with main* becomes its main action, "See what changed"
+**And** for *New*, the page says "Only on this branch. It reaches main when the branch is merged."
+
+**Given** search results (`SearchResultItem`, ⌘K)
+**When** a result's record is in the map
+**Then** the ChangeMark sits at the right of the result, icon-only below 600 px
+**And** deleted records are not found (they are not in the branch index), as expected.
+
+**Given** the preference is off, or the app is on main or a snapshot
+**When** any of these surfaces render
+**Then** none of the chips, outlines or badges appear, and no layout space is reserved for them.
+
+**Given** the Playwright scratch repo with a branch holding a new, a changed and a deleted record of each library type
+**When** the suite runs at 390, 768 and 1280 px
+**Then** each surface shows its marker, the tree shows both outlines and no chip, nothing overflows sideways, and
+turning the preference off hides them all.
+
+### Story 36.3: "Changed on this branch" views and deleted records
+
+As the owner reviewing a branch,
+I want one view per library that lists only what the branch touched, deleted records included, and a page for a
+record the branch deleted,
+So that a branch with hundreds of changes stays reviewable and nothing it removed is invisible.
+
+**Acceptance Criteria:**
+
+**Given** Sources or Albums off main
+**When** the Library column renders
+**Then** a "Changed on this branch" row (`difference` tile, count "12 records", words by branch kind: "Changed on this
+hypothesis", "Changed in your workspace") sits under *Needs a date*, and is absent on main and snapshots
+**And** selecting it opens the year list or wall limited to the branch's records, as URL state through `useUrlState`
+like the other library jobs (push), with Back returning to the previous view
+**And** it shows regardless of the "Show branch markers" preference
+**And** an empty view says "This branch hasn't changed any sources." / "…any photos."
+
+**Given** the Changed view
+**When** the branch deleted records of that library
+**Then** they are listed last under "Deleted on this branch" in `--fg-3`, as rows (or wall tiles at 45 % opacity) with
+the Deleted chip, named from `GET /api/branches/changes?kinds=deleted&types=<library types>&limit=200`
+**And** more than 200 shows "Showing 200 of 340 · see all in History"
+**And** a click opens the Main / Branch compare dialog (the shared one from 35.13).
+
+**Given** album and collection rows off main with the preference on
+**When** the branch added records to them
+**Then** their count line adds "· 2 new".
+
+**Given** the URL of a record the status map marks `deleted`
+**When** it is opened on the branch
+**Then** instead of "not found" the page says "<Name> was deleted on this branch." (invented example: "Anna Keller was
+deleted on this branch."), the name from `GET /api/diff?id=&from=<from_sha>&to=<branch>` where `from_sha` is the merge
+base from the changes response, with *Compare with main* and *Open it on main* (push, `?branch=` dropped), as a
+full-width stack at 390 px
+**And** a record missing on the branch but **not** in the map (main added it after the branch left; `from=main`
+alone would also answer `deleted`) says "Added on main after this branch started." with *Open it on main*
+**And** a truly unknown id still shows "not found".
+
+**Given** a branch that deleted a source, a photo and a person
+**When** the owner starts from any library or from the tree
+**Then** each deleted record is reachable in two taps (library: Changed view, then the row; tree: the banner's
+"deleted" link, then the row), tested in Playwright at 390, 768 and 1280 px with the Back cases.
+
+**Given** an abandoned hypothesis's page in History
+**When** its changed list renders
+**Then** it uses the same status (`discarded/…` over HTTP) and chips, and no markers appear elsewhere for it.
