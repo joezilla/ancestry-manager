@@ -114,10 +114,9 @@ export async function registerAllRoutes(
   registerMarkDisambiguationRelationRoute(app, ctx, registry);
   registerCreateArtifactRoute(app, ctx, registry);
   registerUpdateArtifactMetadataRoute(app, ctx, registry);
-  // Story 12.4 — Person editing routes. create_person has a custom route
-  // wrapper (dual-mode: standard stage + direct-execute). The other 4
-  // Person-editing operations are standard staged routes via
-  // registerWriteRoute (registered below as they're added).
+  // Story 12.4 — Person editing routes. create_person is staged by default and
+  // direct from the web app, with its own direct answer (Story 35.10: through
+  // registerWriteRoute like every other write route).
   registerCreatePersonRoute(app, ctx, registry);
   registerUpdatePersonMetadataRoute(app, ctx, registry);
   registerWriteRoute(app, ctx, registry, 'update_person_attachments', { allowDirect: true }); // Story 21.6

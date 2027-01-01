@@ -39,11 +39,6 @@ export type Principal =
 
 export const LOCAL_PRINCIPAL: Principal = Object.freeze({ kind: 'local' });
 
-/** Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). */
-export function readLevel(p: Principal): 'full' | 'redacted' {
-  return p.kind === 'share' ? 'redacted' : 'full';
-}
-
 /** The username to record in provenance (`user`), or undefined for local and share principals. */
 export function principalUsername(p: Principal | undefined): string | undefined {
   return p && (p.kind === 'user' || p.kind === 'token') ? p.username : undefined;

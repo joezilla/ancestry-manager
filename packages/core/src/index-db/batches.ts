@@ -166,8 +166,3 @@ export function incrementBatchWriteCount(idx: IndexDatabase, batchId: string): n
     .run(batchId);
   return result.changes;
 }
-
-/** Clear all batches rows. Used by index rebuild / tests. */
-export function clearBatches(idx: IndexDatabase): void {
-  idx.db.prepare('DELETE FROM batches').run();
-}

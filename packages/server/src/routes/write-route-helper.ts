@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   getProcessedRequest,
   getProcessedRequestRow,
-  newRequestId,
   validateBatchId,
   withTransaction,
 } from '@ancestry-manager/core';
@@ -36,6 +35,23 @@ export interface WriteRouteOptions {
    * Story 35.3 — the branch-write policy decides (app.ts wrapper, `request.writeDecision`).
    */
   allowDirect?: boolean;
+  /**
+   * Story 35.10 — how a direct write's payload, commit and answer look for
+   * routes whose answer predates the generic one (create_person,
+   * attach_portrait_to_person). Defaults: `proposed_by`, the target entity,
+   * `{status: 'applied', ...ids}`.
+   */
+  direct?: DirectWriteShape;
+}
+
+/** Story 35.10 — the per-route shape of a direct write (see `WriteRouteOptions.direct`). */
+export interface DirectWriteShape {
+  /** The payload field the direct write's provenance is stamped on (default `proposed_by`). */
+  provenanceField?: 'proposed_by' | 'created_by';
+  /** The commit summary (default: the operation's target entity, else its name). */
+  summary?: (payload: Record<string, unknown>) => string;
+  /** The answer, stored in the ledger and replayed on a retry (default `{status: 'applied', ...ids}`). */
+  answer?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /**
@@ -130,8 +146,10 @@ export function registerWriteRoute(
         }
         // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
         const provenance = directWriteProvenance(principal, envelope);
-        const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: provenance };
-        const answer = { status: 'applied' as const, ...directResultIds(payload) };
+        // Story 35.10 — create_person stamps `created_by` (the person, not the web's `human-ui` shim).
+        const shape = options.direct ?? {};
+        const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), [shape.provenanceField ?? 'proposed_by']: provenance };
+        const answer = shape.answer ? shape.answer(payload) : { status: 'applied' as const, ...directResultIds(payload) };
         const write = () => withTransaction(
           {
             dataRepoRoot: ctx.dataRepoRoot,
@@ -142,7 +160,7 @@ export function registerWriteRoute(
               requestId: request.requestId,
               provenance,
               operation: opName,
-              summary: op.targetEntity(parsed) ?? opName,
+              summary: shape.summary ? shape.summary(payload) : (op.targetEntity(parsed) ?? opName),
             },
             now: ctx.now,
           },
@@ -218,9 +236,6 @@ function omit<T extends Record<string, unknown>>(obj: T, keys: string[]): Partia
   }
   return out as Partial<T>;
 }
-
-/** Mint a fresh request_id (used when handlers need a fresh one mid-flow). */
-export const mintRequestId = newRequestId;
 
 /** The ids a direct write minted or touched, for the caller (e.g. a new photo_id). */
 function directResultIds(payload: Record<string, unknown>): Record<string, unknown> {

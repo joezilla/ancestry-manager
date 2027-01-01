@@ -126,6 +126,16 @@ describe('AI works on a branch (Story 29.5)', () => {
     expect((await http('POST', '/api/create_source', { title: 'Main', source_type: 'letter' }, AGENT_HEADERS)).body).toMatchObject({ status: 'staged' });
   });
 
+  it('35.10: the web’s create_person on a branch (no direct_execute) is the person, like every write route', async () => {
+    const name = String((await h.call('open_branch', { title: 'People', _provenance: PROV })).body.name);
+    const web = await http('POST', '/api/create_person', { display_name: 'Brandt, Lotte' }, { ...UI, ...on(name) });
+    expect(web.body, JSON.stringify(web.body)).toMatchObject({ status: 'applied', branch: name });
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%B', `refs/heads/${name}`])).toContain('provenance: human');
+    const agent = await http('POST', '/api/create_person', { display_name: 'Brandt, Paul' }, { ...AGENT_HEADERS, ...on(name) });
+    expect(agent.body).toMatchObject({ status: 'applied' });
+    expect(await git(h.ctx.dataRepoRoot, ['log', '-1', '--format=%B', `refs/heads/${name}`])).toContain('provenance: agent:claude-test@');
+  });
+
   it('35.2: an agent’s or token’s write applied on a branch is recorded as the agent in updated_by, the web’s as the person', async () => {
     const name = String((await h.call('open_branch', { title: 'Attribution', _provenance: PROV })).body.name);
     const w = await h.call('create_person', { display_name: 'Vogt, Ida', _provenance: PROV, branch: name });
