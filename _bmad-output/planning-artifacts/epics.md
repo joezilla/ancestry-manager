@@ -2719,13 +2719,13 @@ region list beside the scan whose rows open the attachment editor, and attachmen
 the region overlays (Material Symbols, not emoji). Retire the "Retained" filter chip from 3.4 AC9 if
 the All Sources filter covers it. Follows docs/ui/ui-rules.md.
 
-## Epic 33: Rootline Claude plugin: MCP wiring and research skills (owner request 2026-12-31)
+## Epic 33: Otlet Claude plugin: MCP wiring and research skills (owner request 2026-12-31)
 
-One install gives Claude a connection to the user's Rootline server and the know-how to research in it
+One install gives Claude a connection to the user's Otlet server and the know-how to research in it
 correctly. That know-how is currently spread across the MCP server's instructions
 (`packages/server/src/mcp-text-format.ts`), `docs/operating/mcp-over-http.md`, the Path B prompts and a
-personal person-review skill. The plugin lives in this repo (`plugins/rootline/`, with a marketplace file at
-`.claude-plugin/marketplace.json`) and is versioned with the app. It targets any Rootline user, through Claude
+personal person-review skill. The plugin lives in this repo (`plugins/otlet/`, with a marketplace file at
+`.claude-plugin/marketplace.json`) and is versioned with the app. It targets any Otlet user, through Claude
 Code first and then Claude Desktop and claude.ai.
 
 Decisions (owner, 2026-12-31): MCP over HTTP with a URL and bearer token the user supplies at install (the
@@ -2739,29 +2739,32 @@ Cross-cutting ACs, every story:
   `references/`.
 - Every tool a skill names exists on the server (drift-guard test, 33.1).
 
-### Story 33.0: Rename the public surface to Rootline (before 33.1; owner 2026-12-31)
-Rename the GitHub repo `ancestry-manager` → `rootline` before the plugin (33) and the docs site (34) build the
-name into install commands and links. First check that the name is free (GitHub, domain, trademark in genealogy
-software). GitHub redirects git and web URLs; **GHCR does not**, so CI publishes the image under both
-`ghcr.io/joezilla/rootline` and the old name for a transition period (at least two releases), and release notes
-tell users to switch. The Unraid template becomes `docker/unraid/rootline.xml` with all six URLs updated
-(Repository, Registry, Support, Project, TemplateURL, Icon). The old XML stays as a pointer for the transition.
-Update `ci.yml`, `docker-compose.yml`, `stack.env.example`, `docs/operating/*`, README badges, CLAUDE.md (release
-flow), the MCP server name in `packages/server/src/mcp.ts` (`rootline`), and the git remotes on the owner's machines.
-Out of scope (keep as they are): the `ANCESTRY_*` env vars (a later story could add `ROOTLINE_*` aliases),
-`.ancestry-manager-state/`, the `@ancestry-manager/*` package scope, the `-archive` repo, the data repos. Never create
-a new repo under the old name (that breaks the redirect).
+### Story 33.0: Rename the app to Otlet: surface, repo and tools (before 33.1; owner 2026-12-31)
+The product is called **Otlet** (owner, 2026-12-31; replaces the earlier plan to rename to Rootline, see
+`research/reports/Product name options round 2.md`). Rename everything a user, operator or agent sees, before the
+plugin (33) and the docs site (34) build the name into install commands and links:
+- **App:** brand in the header, drawer, tree, About and upload dialog; browser tab title; logo wordmark; README, banner and screenshots.
+- **Repo and image:** GitHub repo `ancestry-manager` to `otlet`. GitHub redirects git and web URLs; **GHCR does not**, so CI
+  publishes `ghcr.io/joezilla/otlet` and the old image name for at least two releases. Unraid template becomes
+  `docker/unraid/otlet.xml`; the old XML stays as a pointer.
+- **Tools:** MCP server name and instructions, the client snippets in Settings, GEDCOM source name, export file names, CLI and log messages.
+- **Design system and docs:** theme, shell and CSS alias names, `docs/operating/*`, `docs/ui/*`, CLAUDE.md, BMAD overrides.
+Kept on purpose: `ANCESTRY_*` env vars, `.ancestry-manager-state/`, `.ancestry-manager.toml`, the backup format id, `amt_`
+tokens and cookie, the `@ancestry-manager/*` package scope, the `https://ancestry-manager.dev/` schema and error ids, the
+`-archive` repo, the data repos. Never create a new repo under the old name (that breaks the redirect).
+Domain: getotlet.com (owner registers it at Namecheap; used by 34.1). Full inventory and tasks:
+`implementation-artifacts/33-0-rename-to-otlet.md`.
 
 ### Story 33.1: Plugin skeleton, MCP wiring, core research skill
-`plugins/rootline/.claude-plugin/plugin.json`, a root `.claude-plugin/marketplace.json`, and
-`plugins/rootline/.mcp.json` for HTTP `${url}/mcp` with `Authorization: Bearer ${token}` from plugin user
+`plugins/otlet/.claude-plugin/plugin.json`, a root `.claude-plugin/marketplace.json`, and
+`plugins/otlet/.mcp.json` for HTTP `${url}/mcp` with `Authorization: Bearer ${token}` from plugin user
 config (check the userConfig syntax against the current Claude Code plugin docs). Skill
-`rootline-research` covers the method: evidence vs conclusion, conservative surety, no silent
+`otlet-research` covers the method: evidence vs conclusion, conservative surety, no silent
 autocorrect, provenance, `_request_id` per logical write, batches, people approved before their
 relations, the idempotent answers `unchanged`/`exists`/`already_proposed`, a to-do instead of a guess,
 and approving only when asked. A drift-guard vitest pulls the tool names out of every skill and checks them
 against the server's tool list (the one `server.integration.test.ts` pins), and runs in CI. The plugin
-README covers install (`/plugin marketplace add joezilla/ancestry-manager`) and token setup (Settings → MCP over
+README covers install (`/plugin marketplace add joezilla/otlet`) and token setup (Settings → MCP over
 HTTP). The **root README** gets a setup item, "Agentic research with Claude": turn on MCP and generate a
 token, add the marketplace, install the plugin, enter the URL and token, try a first prompt ("what should
 I fix first?"). It links to `docs/operating/claude-plugin.md`.
@@ -2788,7 +2791,7 @@ root README section gains the Desktop and claude.ai steps.
 
 ## Epic 34: Documentation website (planned 2026-12-31; 34.1–34.4 now, 34.5–34.6 after Epic 33)
 
-A public docs site on its own domain is the main home for Rootline's documentation, for search,
+A public docs site on its own domain (getotlet.com) is the main home for Otlet's documentation, for search,
 credibility and a stable place for the app, the plugin (Epic 33) and agents to link to. The source is Markdown in
 this repo, built as a static site and deployed by CI. The app doesn't hold a copy; it links into the site by
 context. There are four entry points: **Use** (family historians), **Self-host** (operators), **AI & MCP**
@@ -2802,7 +2805,7 @@ Cross-cutting ACs, every story:
 ### Story 34.1: Site skeleton and deploy
 Astro Starlight (static, built-in search, good for SEO) in its own package. Information architecture with the
 four sections, a landing page, a CI build on every PR and a deploy on release tags (GitHub Pages or Vercel),
-a custom domain (owner to choose and register; check the name isn't already used elsewhere), sitemap, OpenGraph,
+the custom domain getotlet.com (owner, 2026-12-31; registered at Namecheap), sitemap, OpenGraph,
 `llms.txt`, and the raw Markdown served so agents can read it. Move `docs/operating/*` and
 `docs/how-it-works.md` in, leaving redirect stubs. Internal specs and ADRs stay out, or go under Contribute.
 
