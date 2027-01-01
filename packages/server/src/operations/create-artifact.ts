@@ -1,7 +1,11 @@
 import { MARKDOWN_SUPPORT } from '../mcp-text-format.js';
 import {
+  ARTIFACT_ID_PREFIXES,
+  getEntityRow,
   newArtifactId,
   newFrontmatterBase,
+  ulidBodyOf,
+  type IndexDatabase,
   type TransactionContext,
 } from '@ancestry-manager/core';
 import { validationProblem, type ProblemDetails } from '../problem-details.js';
@@ -34,6 +38,18 @@ const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 // Story 14.5's chained-pipeline modal that mints AR- artifacts (post-13.2
 // canonical prefix) cannot create them.
 const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
+/**
+ * Story 35.5 review: `A-X` and `AR-X` would be two artifacts with one ULID, so
+ * a client-supplied id is refused when the same body exists under the other
+ * artifact prefix (ids are never renamed, so neither may be "normalised").
+ */
+function twinArtifactIds(id: string): string[] {
+  const body = ulidBodyOf(id);
+  return ARTIFACT_ID_PREFIXES.map((p) => `${p}-${body}`).filter((x) => x !== id);
+}
+const takenBy = (index: IndexDatabase, id: string): string | null =>
+  getEntityRow(index, id) ? id : (twinArtifactIds(id).find((t) => getEntityRow(index, t)) ?? null);
+
 const DISPLAY_NAME_MAX_LENGTH = 1_000;
 const DESCRIPTION_MAX_LENGTH = 10_000;
 const ARTIFACT_TYPE_MAX_LENGTH = 200;
@@ -214,6 +230,18 @@ export const createArtifactOperation: OperationDefinition<
       ...(artifact_id !== undefined ? { artifact_id } : {}),
     };
   },
+  async validateAsync(args, ectx: OperationExecutionCtx): Promise<ProblemDetails | null> {
+    if (args.artifact_id === undefined) return null;
+    const twin = twinArtifactIds(args.artifact_id).find((t) => getEntityRow(ectx.ctx.index, t));
+    return twin
+      ? validationProblem(ectx.requestId, `create_artifact: artifact ${twin} already has this id's ULID; ids are never renamed, so refer to it by that id`)
+      : null;
+  },
+  async existing(args, ectx: OperationExecutionCtx) {
+    const id = args.artifact_id;
+    if (id === undefined || !getEntityRow(ectx.ctx.index, id)) return null;
+    return { status: 'exists', detail: `artifact ${id} already exists`, target_entity: id, ids: { artifact_id: id } };
+  },
   buildPayload(args, ectx: OperationExecutionCtx): CreateArtifactPayload {
     return {
       artifact_id: args.artifact_id ?? newArtifactId(),
@@ -231,6 +259,10 @@ export const createArtifactOperation: OperationDefinition<
     return null;
   },
   apply(tx: TransactionContext, payload: CreateArtifactPayload, ctx: ServerContext): void {
+    // Story 35.5 review: approval may come later (or twice); never overwrite an
+    // existing artifact or make a twin of one.
+    const taken = takenBy(ctx.index, payload.artifact_id);
+    if (taken) throw new Error(`create_artifact.apply: artifact ${taken} already exists`);
     const fm = newFrontmatterBase({
       id: payload.artifact_id,
       type: 'artifact',

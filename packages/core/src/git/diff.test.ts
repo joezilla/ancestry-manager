@@ -6,6 +6,7 @@ import * as exec from './exec.js';
 import { git } from './exec.js';
 import { diffBranch, diffEntity, diffFrontmatter, diffRefs, entityTypeOfId, mergeBase, resolveDiffRef } from './diff.js';
 import { TEST_GIT } from './test-repo.js';
+import { referencedIds } from './merge-graph.js';
 
 /**
  * Story 29.3 — entity diff over real temp repos. Invented names only.
@@ -224,6 +225,12 @@ describe('Story 35.5 — artifact ids with either prefix', () => {
     const page = await diffBranch(root, 'b');
     expect(page.summary.counts).toEqual({ artifact: { added: 0, deleted: 0, modified: 2, moved: 0 } });
     expect(page.summary.ids).toEqual([a, ar].sort());
+  });
+
+  it('Story 35.5 review: referencedIds counts AR- and A- artifact references (the merge graph checks both)', () => {
+    const [ar, a, self] = [id('AR', 1), id('A', 2), id('PH', 3)];
+    const fm = { id: self, original_artifact_id: a, items: [{ ref: ar }], note: 'not an id', other: 'AX-01AAAAAAAAAAAAAAAAAAAAAA04' };
+    expect([...referencedIds(fm)].sort()).toEqual([a, ar].sort());
   });
 });
 

@@ -235,6 +235,36 @@ describe('path-b-verify', () => {
     expect((evidence![0] as { statement: string }).statement).toBe('observed claim');
   });
 
+  it('Story 35.5 review: approved writes on AR- and legacy A- artifacts verify', async () => {
+    const batchId = 'batch-artifacts';
+    await seedHappyPath(batchId);
+    for (const artifactId of ['AR-01KS00000000000000000000A1', 'A-01KS00000000000000000000A2']) {
+      await stageAndApprove({
+        dataRepoRoot,
+        index,
+        validator,
+        batchId,
+        operation: 'create_note',
+        payload: { target_id: artifactId, body: 'a note' },
+        targetEntity: artifactId,
+        now,
+        applyFn: (tx) => {
+          tx.writeEntity('artifact', {
+            frontmatter: {
+              ...newFrontmatterBase({ id: artifactId, type: 'artifact', schemaVersion: 1, now: now(), by: AGENT }),
+              display_name: 'Reppot pocket watch',
+            },
+            body: '# Reppot pocket watch\n\n## Note\n\na note\n',
+          });
+        },
+      });
+    }
+    const result = await runPathBVerify({ batchId, dataRepoRoot, index, log: (l) => logs.push(l), err: (e) => errs.push(e) });
+    expect(result.failures).toEqual([]);
+    expect(result.exit).toBe(0);
+    expect(result.approvedCount).toBe(5);
+  });
+
   it('FAIL: empty batch returns exit 2 with minimum_count assertion', async () => {
     const result = await runPathBVerify({
       batchId: 'batch-empty',

@@ -65,6 +65,14 @@ import type {
  */
 const ulid = monotonicFactory();
 
+/**
+ * Story 35.5: every prefix an artifact id may carry — the one new artifacts
+ * get first, then the legacy `A` (minted by `create_artifact` and the web's
+ * "New artifact" dialog until 35.5). Both are artifacts everywhere. The
+ * first entry is the one minted (`ID_PREFIXES.artifact` is derived from it).
+ */
+export const ARTIFACT_ID_PREFIXES = ['AR', 'A'] as const;
+
 /** ID type prefixes. Order matches enum order on top-level types. */
 export const ID_PREFIXES = {
   person: 'P',
@@ -76,7 +84,7 @@ export const ID_PREFIXES = {
    * `ARTIFACT_ID_PREFIXES` / `isArtifactId` / `entityTypeFromPrefix`, never
    * through this table alone.
    */
-  artifact: 'AR',
+  artifact: ARTIFACT_ID_PREFIXES[0],
   place: 'PL',
   event: 'E',
   smart_group: 'SG',
@@ -100,13 +108,6 @@ export const ID_PREFIXES = {
   request: 'request',
   batch: 'batch',
 } as const;
-
-/**
- * Story 35.5: every prefix an artifact id may carry — the one new artifacts
- * get first, then the legacy `A` (minted by `create_artifact` and the web's
- * "New artifact" dialog until 35.5). Both are artifacts everywhere.
- */
-export const ARTIFACT_ID_PREFIXES = ['AR', 'A'] as const;
 
 /** Regex matching a valid ULID body (26-char Crockford-base32). */
 const ULID_BODY_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;

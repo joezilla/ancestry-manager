@@ -3,6 +3,7 @@ import {
   decodeIdTime,
   entityTypeFromPrefix,
   ARTIFACT_ID_PREFIXES,
+  ID_PREFIXES,
   isArtifactId,
   isValidId,
   newAcquisitionRecordId,
@@ -23,6 +24,7 @@ import {
   prefixOf,
   ulidBodyOf,
 } from './index.js';
+import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
 
 describe('ULID stable ID generation', () => {
   it('newPersonId produces P-prefixed ULID', () => {
@@ -49,6 +51,14 @@ describe('ULID stable ID generation', () => {
     expect(isArtifactId('AR-short')).toBe(false);
     expect(entityTypeFromPrefix('AR')).toBe('artifact');
     expect(entityTypeFromPrefix(prefixOf(newArtifactId()))).toBe('artifact');
+  });
+
+  it('Story 35.5 review: every record type maps back from its prefix; the minted artifact prefix is the first', () => {
+    expect(ID_PREFIXES.artifact).toBe(ARTIFACT_ID_PREFIXES[0]);
+    for (const type of Object.keys(ENTITY_DIRECTORIES) as Array<keyof typeof ENTITY_DIRECTORIES>) {
+      expect(entityTypeFromPrefix(ID_PREFIXES[type]), type).toBe(type);
+    }
+    for (const p of ARTIFACT_ID_PREFIXES) expect(entityTypeFromPrefix(p)).toBe('artifact');
   });
 
   it('newPlaceId produces PL-prefixed ULID', () => {

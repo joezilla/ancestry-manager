@@ -657,6 +657,14 @@ async function rollbackToPreMigration(
   await git(dataRepoRoot, ['clean', '-fd']);
 }
 
+/** Whether this migration has already run on the repo (its fidelity report is there). */
+async function migrationAlreadyRan(dataRepoRoot: string): Promise<boolean> {
+  return stat(path.join(dataRepoRoot, 'reports', 'migrations', `${MIGRATION_ID}.md`)).then(
+    () => true,
+    () => false,
+  );
+}
+
 async function run(opts: MigrationOptions): Promise<MigrationReport> {
   // Story 26.6: this migration predates the hash-bucket layout and walks the
   // flat entity folders itself. It only ever applies to a repo from before
@@ -683,8 +691,14 @@ async function run(opts: MigrationOptions): Promise<MigrationReport> {
 
   try {
     await ensureSubdirs(opts.dataRepoRoot, dryRun, counts);
-    await renameArtifacts(opts.dataRepoRoot, dryRun, now, counts);
-    await rewriteCitations(opts.dataRepoRoot, dryRun, now, counts);
+    // Story 35.5 review: once this migration has run (its report is in the
+    // repo), every `A-` artifact is one created after it. Those ids are valid
+    // forever and must never be renamed (NFR13), so a re-run leaves them and
+    // their `[[artifact:A-…]]` citations alone.
+    if (!(await migrationAlreadyRan(opts.dataRepoRoot))) {
+      await renameArtifacts(opts.dataRepoRoot, dryRun, now, counts);
+      await rewriteCitations(opts.dataRepoRoot, dryRun, now, counts);
+    }
     await migrateLegacyFields(opts.dataRepoRoot, dryRun, now, counts, skipped);
   } catch (err) {
     errors.push((err as Error).message);

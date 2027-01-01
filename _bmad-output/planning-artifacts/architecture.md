@@ -367,7 +367,7 @@ visibility: private                       # private | family-only | public (FR68
 | Place | `PL-` | `PL-01HX5K3J9P0E2VKQ8M2NWNZA3W` |
 | Event | `E-` | `E-01HX5K3J9P0E2VKQ8M2NWNZA4V` |
 
-**Note on prefix collision.** The 2026-05-18 attachment-architecture edit pass introduced the `Attachment` entity and renamed the `Artifact` prefix from `A-` to `AR-` to avoid collision. Pre-2026-05-18 Artifact IDs (`A-<ULID>`) must migrate to `AR-<ULID>` as part of the schema migration that introduces Attachments — bundled into a single forward-only migration in `packages/core/src/migrations/`. The original brainstorming-session-2026-05-10 used `A-` for Artifact; this rename is the only break-glass move in the attachment work and is contained inside the migration boundary.
+**Note on prefix collision.** The 2026-05-18 attachment-architecture edit pass introduced the `Attachment` entity and renamed the `Artifact` prefix from `A-` to `AR-` to avoid collision. Pre-2026-05-18 Artifact IDs (`A-<ULID>`) must migrate to `AR-<ULID>` *(superseded by Story 35.5, see the as-built note below: `A-` ids stay valid and are never renamed)* as part of the schema migration that introduces Attachments — bundled into a single forward-only migration in `packages/core/src/migrations/`. The original brainstorming-session-2026-05-10 used `A-` for Artifact; this rename is the only break-glass move in the attachment work and is contained inside the migration boundary.
 
 **As built (Story 35.5, 2027-01-01).** The id generators kept minting `A-` after the 13.2 migration (`create_artifact` and the web's create dialog), so real archives hold artifacts with both prefixes. New artifacts now get `AR-`; `A-` stays a valid artifact prefix permanently (NFR13: ids never change) and no file is renamed. Code maps artifact ids through `ARTIFACT_ID_PREFIXES` / `isArtifactId` / `entityTypeFromPrefix` in `packages/core/src/ids/`, never `ID_PREFIXES.artifact` alone. `pnpm artifacts:prefix-check --repo <data repo>` counts both (read-only).
 
@@ -597,7 +597,7 @@ Apache Tika was evaluated and rejected — its Node bridges require JDK 17 on th
 - **Phase 2 — Preview + non-image kinds (v0.5):** `react-pdf` for PDF preview; HTML5 `<audio>`/`<video>` rendering; inline transcript text; `unpdf` server-side text extraction → `attachment_text` FTS5 virtual table; `fluent-ffmpeg` (optional, gated on `ffprobe`) for audio/video metadata.
 - **Phase 3 — GEDCOM + maintenance (v1.0):** OBJE round-trip; GEDZip support; `find_unreferenced_attachments` GC sweep; opportunistic dedup-detection (audit-only).
 
-**Backwards compatibility / migration:** Existing `image_local_path`, `external_image_url`, `attachment_id`, `portrait_attachment_id` fields stay (deprecated) until the migration finishes. Forward-only migration in `packages/core/src/migrations/<date>-attachments-as-entities.ts` per the existing migration pattern. Readers prefer the new `attachments[]` reference when present, fall back to legacy fields when absent. Bundles the Artifact ID prefix rename (`A-` → `AR-`) so the cutover is a single migration step.
+**Backwards compatibility / migration:** Existing `image_local_path`, `external_image_url`, `attachment_id`, `portrait_attachment_id` fields stay (deprecated) until the migration finishes. Forward-only migration in `packages/core/src/migrations/<date>-attachments-as-entities.ts` per the existing migration pattern. Readers prefer the new `attachments[]` reference when present, fall back to legacy fields when absent. Bundles the Artifact ID prefix rename (`A-` → `AR-`) so the cutover is a single migration step. *(Story 35.5: artifacts created after that migration may carry `A-`; those stay valid and are never renamed, and a re-run of the migration leaves them alone.)*
 
 **Git-binary handling.** Stays inside the "no LFS, no submodules" constraint per `project-context.md`. Per-kind size caps (above) keep the data repo within git's comfortable range. Monitor total repo size; warn at 2 GB (NFR15b), stronger recommendation at 5 GB. `Attachment.local_path` indirection means a future external-store migration is a manifest update, not a redesign.
 
@@ -2427,7 +2427,7 @@ ancestry-manager-data/                      (user's private GitHub repo)
 ├── places/
 │   └── PL-01HX....md
 ├── artifacts/
-│   └── A-01HX....md
+│   └── AR-01HX....md                        (older artifacts may be A-01HX....md, still valid)
 ├── events/
 │   └── E-01HX....md
 ├── inbox/                                  (untriaged Sources)

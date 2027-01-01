@@ -73,7 +73,7 @@ const ROLE_FOR_ARTIFACT = {
  * Save flow:
  *   1. If photo present: `uploadAttachment(file)`.
  *   2. `createArtifact({display_name, description, current_custodian_id,
- *      artifact_type, artifact_id: ulid('A-')})`.
+ *      artifact_type, artifact_id: `AR-<ULID>`})` (Story 35.5: the artifact prefix).
  *   3. `updateArtifactMetadata({artifact_id, frontmatter: {acquisition_records,
  *      custody_chain, attachment_id?}})`.
  *   Pitfall 6: v0.5 `create_artifact` doesn't accept `attachment_id`, so
@@ -330,10 +330,9 @@ export function ArtifactUploadModal({
       }
 
       if (artifactIdRef.current === null) {
-        // Story 14.5 review patch (CRITICAL #1) — mint the migrated `AR-`
-        // prefix (post-Story-13.2 canonical). The legacy single-char `A-`
-        // failed at attach_to_entity's TARGET_ENTITY_PATTERN /^(P|S|AR|E|PL)-/
-        // and the entire chained pipeline died at Step 6.
+        // Story 14.5 / 35.5 — mint the `AR-` prefix every new artifact gets.
+        // (Before 35.5, attach_to_entity refused the older `A-` prefix and the
+        // chained pipeline died at Step 6; both prefixes are accepted now.)
         artifactIdRef.current = `AR-${ulid()}`;
       }
       const artifactId = artifactIdRef.current;

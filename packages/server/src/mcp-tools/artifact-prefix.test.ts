@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readEntity } from '@ancestry-manager/core';
+import { getBacklinks, readEntity } from '@ancestry-manager/core';
 import { makeHarness, PROV, type Harness } from './test-harness.js';
 import { createEvidenceOperation } from '../operations/create-evidence.js';
+import { TODO_REF } from '../operations/todos.js';
 
 /**
  * Story 35.5 — new artifacts get AR- ids; artifacts created before 35.5 keep
@@ -58,6 +59,48 @@ describe('Story 35.5 — artifact id prefixes over MCP', () => {
       expect((await readEntity(h.ctx.dataRepoRoot, 'artifact', artifactId)).body).toContain('Inscribed on the flyleaf.');
     });
   }
+
+  for (const legacy of [false, true]) {
+    it(`Story 35.5 review: a citation [[artifact:${legacy ? 'A' : 'AR'}-…]] links to the artifact`, async () => {
+      const artifactId = `${legacy ? 'A' : 'AR'}-01KS00000000000000000000A3`;
+      await approve(await h.call('create_artifact', { artifact_id: artifactId, description: 'A brass key', current_custodian_id: pid, display_name: 'Reppot key', _provenance: PROV }));
+      const n = await h.call('create_note', { target_id: pid, body: `Kept the [[artifact:${artifactId}|key]].`, _provenance: PROV });
+      expect(n.ok, JSON.stringify(n.body)).toBe(true);
+      await approve(n);
+      expect(getBacklinks(h.ctx.index, artifactId).map((b) => b.sourceId)).toEqual([pid]);
+    });
+  }
+
+  it('Story 35.5 review: create_artifact never overwrites an artifact or makes a twin with the same ULID', async () => {
+    const id = 'A-01KS00000000000000000000A4';
+    await approve(await h.call('create_artifact', { artifact_id: id, description: 'The Reppot quilt', current_custodian_id: pid, display_name: 'Quilt', _provenance: PROV }));
+    const before = await readEntity(h.ctx.dataRepoRoot, 'artifact', id);
+
+    const again = await h.call('create_artifact', { artifact_id: id, description: 'Something else', current_custodian_id: pid, _provenance: PROV });
+    expect(again.ok, JSON.stringify(again.body)).toBe(true);
+    expect(again.body.status).toBe('exists');
+    expect(again.body.artifact_id).toBe(id);
+
+    const twin = await h.call('create_artifact', { artifact_id: 'AR-01KS00000000000000000000A4', description: 'A twin', current_custodian_id: pid, _provenance: PROV });
+    expect(twin.ok).toBe(false);
+    expect(JSON.stringify(twin.body)).toContain('never renamed');
+
+    // Two proposals for one new id: the second approval refuses instead of overwriting the first.
+    const newId = 'AR-01KS00000000000000000000A5';
+    const p1 = await h.call('create_artifact', { artifact_id: newId, description: 'First', current_custodian_id: pid, display_name: 'First', _provenance: PROV });
+    const p2 = await h.call('create_artifact', { artifact_id: newId, description: 'Second', current_custodian_id: pid, display_name: 'Second', _provenance: PROV });
+    await approve(p1);
+    const a2 = await h.call('approve_staged_write', { staged_request_id: p2.body.request_id, human_reasoning: 'second' });
+    expect(a2.ok).toBe(false);
+    expect((await readEntity(h.ctx.dataRepoRoot, 'artifact', newId)).frontmatter.display_name).toBe('First');
+    expect(await readEntity(h.ctx.dataRepoRoot, 'artifact', id)).toEqual(before);
+  });
+
+  it('Story 35.5 review: to-do refs (add_todo and quality to-dos share TODO_REF) take AR- and A- artifacts', () => {
+    expect(TODO_REF.test('AR-01KS00000000000000000000A1')).toBe(true);
+    expect(TODO_REF.test('A-01KS00000000000000000000A1')).toBe(true);
+    expect(TODO_REF.test('AX-01KS00000000000000000000A1')).toBe(false);
+  });
 
   it('create_evidence takes AR- and A- artifacts as subjects', () => {
     for (const ref of ['AR-01KS00000000000000000000A1', 'A-01KS00000000000000000000A1']) {

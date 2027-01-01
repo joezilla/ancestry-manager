@@ -4,7 +4,7 @@
  */
 import { countByType, listTodos, openTodoIndex, type Provenance } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { executeCreateTodo } from '../operations/todos.js';
+import { executeCreateTodo, TODO_REF } from '../operations/todos.js';
 import { isProblemDetails, type ProblemDetails } from '../problem-details.js';
 import { AREA_LABEL, CHECK_BY_ID, CHECKS, type Area } from './checks.js';
 import { getQuality } from './compute.js';
@@ -225,7 +225,8 @@ export async function createTodosFromIssues(
   const todos = openTodoIndex(ctx.index);
   const created: Array<{ person_id: string; todo_id: string }> = [];
   const skipped: Array<{ person_id: string; reason: string }> = [];
-  const REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+  // Story 35.5 review: the same ref rule as add_todo (artifacts AR- or A-).
+  const REF = TODO_REF;
   for (const [n, pid] of [...new Set(args.person_ids)].entries()) {
     const p = result.persons.get(pid);
     const issues = p?.issues.filter((i) => i.check === args.check) ?? [];

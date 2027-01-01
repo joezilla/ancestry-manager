@@ -33,7 +33,9 @@ export type TodoStatus = (typeof TODO_STATUSES)[number];
 
 export const TODO_ID = /^TD-[0-9A-HJKMNP-TV-Z]{26}$/;
 const SUBJECT_ID = /^(P|S|AR|A|PL|E)-[0-9A-HJKMNP-TV-Z]{26}$/;
-const REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+/** A to-do ref (artifacts `AR-` or the older `A-`); quality to-dos use it too. */
+export const TODO_REF = /^(P|S|AR|A|PL|E|AT)-[0-9A-HJKMNP-TV-Z]{26}(#(CO|EV|REL|REG)-[0-9A-HJKMNP-TV-Z]{26})?$/;
+const REF = TODO_REF;
 const TITLE_MAX = 200;
 const DETAILS_MAX = 20_000;
 const RESOLUTION_MAX = 2000;

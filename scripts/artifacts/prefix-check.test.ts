@@ -36,6 +36,19 @@ describe('artifacts:prefix-check CLI', () => {
     expect(await readFile(path.join(repo, 'artifacts', '2', `${A2}.md`), 'utf8')).toBe(file(A2));
   });
 
+  it('Story 35.5 review: refuses a directory that is not a data repo instead of reporting zero', async () => {
+    const empty = await mkdtemp(path.join(tmpdir(), 'ancestry-artifact-prefix-notrepo-'));
+    try {
+      await main(['--repo', empty]);
+      const all = out.join('');
+      expect(all).toContain('does not look like a data repo');
+      expect(all).not.toContain('"ar"');
+      expect(process.exitCode).not.toBe(0);
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
+  });
+
   it('refuses a missing --repo', async () => {
     await main([]);
     expect(out.join('')).toContain('--repo is required');

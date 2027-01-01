@@ -19,6 +19,7 @@
 
 import {
   IndexDatabase,
+  entityTypeFromPrefix,
   indexDatabasePath,
   list,
   readEntity,
@@ -40,13 +41,6 @@ const REQUIRED_OPS = [
   ['create_source', 'attach_to_entity'],
 ] as const;
 
-const PREFIX_TO_TYPE: Record<string, 'person' | 'source' | 'artifact' | 'event' | 'place'> = {
-  P: 'person',
-  S: 'source',
-  A: 'artifact',
-  E: 'event',
-  PL: 'place',
-};
 
 export interface RunPathBOptions {
   batchId: string;
@@ -207,8 +201,9 @@ async function checkRowEntityExists(
     }
   }
   if (!entityId) return null; // no specific entity to verify (rare; tolerate)
+  // Story 35.5 review: core's prefix map (artifacts are `AR-` or the older `A-`).
   const prefix = entityId.split('-', 1)[0];
-  const type = prefix !== undefined ? PREFIX_TO_TYPE[prefix] : undefined;
+  const type = prefix !== undefined ? entityTypeFromPrefix(prefix) : null;
   if (!type) return `unknown entity prefix in '${entityId}'`;
   try {
     await readEntity(dataRepoRoot, type, entityId);

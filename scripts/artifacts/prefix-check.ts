@@ -13,7 +13,7 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { countArtifactIdPrefixes } from '@ancestry-manager/core';
+import { ENTITY_DIRECTORIES, countArtifactIdPrefixes } from '@ancestry-manager/core';
 import { expandHome } from '../perf/safety.js';
 import { UsageError, fail, parseFlags, say } from '../backup/cli.js';
 
@@ -26,6 +26,12 @@ export async function main(argv: readonly string[]): Promise<void> {
     const repo = path.resolve(expandHome(values.repo));
     const st = await stat(repo).catch(() => null);
     if (!st?.isDirectory()) throw new UsageError('--repo must be an existing directory');
+    // Story 35.5 review: a mistyped path (or the home folder) would count 0 and
+    // look like a clean archive; a data repo has record folders.
+    const folders = await Promise.all(
+      Object.values(ENTITY_DIRECTORIES).map((d) => stat(path.join(repo, d)).then((s) => s.isDirectory(), () => false)),
+    );
+    if (!folders.some(Boolean)) throw new UsageError('--repo does not look like a data repo (no record folders such as people/ or artifacts/)');
     const counts = await countArtifactIdPrefixes(repo);
     say(
       `${counts.ar} artifact(s) with AR- ids, ${counts.legacy_a} with the older A- ids (valid; never renamed)` +

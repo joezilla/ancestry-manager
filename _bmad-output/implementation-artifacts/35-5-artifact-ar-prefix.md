@@ -1,6 +1,6 @@
 # Story 35.5: Artifact `AR-` prefix
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.5; architecture-review-2027-01-01.md Top 10 #5, I-10. Surveyed on dev at a98e6b2. -->
 
@@ -60,6 +60,28 @@ so that no artifact is skipped by branch diffs and merges, refused by a to-do, e
 - [x] T8 docs: SPEC.md, architecture.md note, operating doc line for the check (AC 5, 6)
 - [x] T9 full verification: build, typecheck (exit code), lint, vitest, Playwright (AC 7)
 
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor) of 013bfb9: 12 patches, 3 deferred, 5 dismissed. No decision was left open; the would-be decisions were settled conservatively under the data-safety rule (noted on the items).
+
+- [x] [Review][Patch] `create_artifact` with a client-supplied id overwrote an existing artifact on approval, and `AR-X` next to an existing `A-X` (or the reverse) made a twin with one ULID [packages/server/src/operations/create-artifact.ts] — `existing` answers `exists` for the same id, `validateAsync` refuses a twin (ids are never renamed, so neither may be "normalised"), and `apply` refuses to overwrite or twin at approval time (a second approved proposal for one id fails).
+- [x] [Review][Patch] "One source of truth" held in core only; about ten hand-written alternations in server, web and schemas could drift again [packages/core/src/ids/artifact-prefix-drift.test.ts] — drift-guard test: every `(…|A|…)` / `'…|AR|…'` id alternation in core, server, web, schemas and scripts must list every `ARTIFACT_ID_PREFIXES` entry (it caught a stale comment in `ArtifactUploadModal.tsx`); ids test pins that every record type maps back from its prefix.
+- [x] [Review][Patch] The Path B acceptance verifier's own prefix table lacked `AR`, so approved writes on new artifacts failed the gate [scripts/path-b-verify.ts:43] — maps through core `entityTypeFromPrefix`.
+- [x] [Review][Patch] The exported 13.2 migration would, on a re-run, rename every `A-` artifact created after it and rewrite their citations [packages/core/src/migrations/2026-05-18-attachments-as-entities.ts] — once its report is in the repo, a re-run skips the rename and citation phases (the guard was chosen over removing the export: the migration still works on a never-migrated repo).
+- [x] [Review][Patch] The staging filter test used 24-character ULID bodies [packages/core/src/staging/staging.integration.test.ts:263] — 26-character ids, shape asserted.
+- [x] [Review][Patch] `artifacts:prefix-check` on a mistyped path or the home folder printed `0/0/0` as if clean [scripts/artifacts/prefix-check.ts] — refuses a directory with no record folders (symlink handling is the store's walk, unchanged).
+- [x] [Review][Patch] AC3: no test of `referencedIds` with either prefix [packages/core/src/git/diff.test.ts] — test added.
+- [x] [Review][Patch] AC4: quality to-do refs untested [packages/server/src/quality/service.ts:228] — quality uses add_todo's exported `TODO_REF` (one pattern, not two); tested with `A-` and `AR-`.
+- [x] [Review][Patch] AC3 title: blob history "last used by" untested for artifact parents [packages/core/src/attachments/blob-history.test.ts] — new test for `AR-` and `A-` parents.
+- [x] [Review][Patch] AC7: linking an `A-` artifact not shown [packages/server/src/mcp-tools/artifact-prefix.test.ts] — `[[artifact:A-…]]` and `[[artifact:AR-…]]` citations produce backlinks.
+- [x] [Review][Patch] architecture.md kept "must migrate" next to the as-built note (and the tree showed `A-`); cli.md and SPEC disagreed on which artifacts carry `A-`; the upload modal's comments still said `ulid('A-')` [architecture.md:370,600,2430; docs/operating/cli.md; ArtifactUploadModal.tsx:76,333] — superseded markers, `AR-` tree entry, aligned wording, comments fixed.
+- [x] [Review][Patch] The minted artifact prefix and `ARTIFACT_ID_PREFIXES[0]` were two separate literals [packages/core/src/ids/index.ts] — `ID_PREFIXES.artifact` is derived from `ARTIFACT_ID_PREFIXES[0]` (pinned by test). GLOB escaping is moot for the current prefixes.
+- [x] [Review][Defer] The staging `entityType: artifact` filter never shows pending `create_artifact` proposals (creates store `target_entity` null) [packages/server/src/operations/create-artifact.ts targetEntity] — deferred, pre-existing design shared by every create operation.
+- [x] [Review][Defer] The prefix check counts file names, not frontmatter ids, and does not count legacy `A-` references held in other records [packages/core/src/canonical-store/artifact-prefixes.ts] — deferred, the store itself resolves by file name; a repo-wide consistency check is separate work.
+- [x] [Review][Defer] References are validated by pattern only, so a stale `A-X` ref to an artifact that 13.2 renamed to `AR-X` is accepted as a dangling ref [todos.ts, create-evidence.ts, create-note.ts patterns] — deferred, pre-existing for every reference type; an existence check belongs to the reference-validation work.
+
+Dismissed (5): `entityTypeFromPrefix` missing folder types (verified complete; now pinned by test); other `ID_PREFIXES.artifact` consumers (only `newArtifactId` uses it); id sort order across the two prefixes (no ordering contract on ids; lists sort by name or time); `create_artifact` still accepting `A-` for a new id (AC1 keeps it deliberately for cached older web bundles and agents; the overwrite/twin risk is closed by the first patch — conservative choice); epic "finds and reports (or migrates)" narrowed to counts (recorded, accepted deviation).
+
 ## Dev Notes
 
 - **Do not change `ID_PREFIXES` consumers blindly.** `diff.ts` derives its prefix map from `ID_PREFIXES`; after the flip it must use `entityTypeFromPrefix` or every `A-` artifact disappears from diffs/merges (the same bug `AR-` has today).
@@ -111,6 +133,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Deviations (conservative):** the CLI prints counts only (no `--ids` list), following the staging:archive privacy rule; `A-` is kept in every pattern permanently (the frontmatter-base description no longer promises its removal); architecture.md got a short as-built note (the rest of the doc refresh stays with 35.18). No new routes, tools, capabilities or dependencies; `permissions.ts`, `local-mode-routes.txt` and the MCP tool pin unchanged.
 - **Tests added:** core `ids/index.test.ts`, `git/diff.test.ts` (types + branch diff with both), `git/merge.test.ts` (both merge into main), `staging/staging.integration.test.ts` (artifact filter), `schema-validation/validator.test.ts` (artifact/todo/evidence with both), new `canonical-store/artifact-prefixes.test.ts`; server `operations/attach-to-entity.test.ts` (A- accepted; apply on an A- artifact file), new `mcp-tools/artifact-prefix.test.ts` (create mints AR-; per prefix: get, update, add_todo, create_note; evidence subjects); web `api/snapshots.test.tsx`, new `features/artifact/CreateArtifactDialog.test.tsx`; scripts new `artifacts/prefix-check.test.ts`.
 - **Verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 473 files passed / 2 skipped, 4398 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped.
+- **Code review (2027-01-01):** 12 patches applied, 3 deferred, 5 dismissed (see Review Findings). Behaviour changes: `create_artifact` with an id that already exists answers `exists` (no overwrite); an id whose ULID already exists under the other artifact prefix is refused (400); approving a second proposal for an id that now exists fails instead of overwriting. The 13.2 migration, re-run on a repo that already holds its report, no longer renames `A-` artifacts or rewrites their citations. `artifacts:prefix-check` refuses a directory with no record folders. The Path B verifier accepts `AR-`/`A-` targets. Quality to-dos and add_todo share `TODO_REF`; `ID_PREFIXES.artifact` derives from `ARTIFACT_ID_PREFIXES[0]`. No record renamed or rewritten; no new routes, tools, fields or dependencies.
+- **Review verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 475 files passed / 2 skipped, 4410 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped.
 
 ### File List
 
@@ -149,9 +173,21 @@ Claude Opus 5.5 (claude-opus-5-5)
 - package.json
 - docs/operating/cli.md
 - _bmad-output/planning-artifacts/architecture.md
+- packages/core/src/ids/artifact-prefix-drift.test.ts (new, review)
+- packages/core/src/attachments/blob-history.test.ts (new, review)
+- packages/core/src/migrations/2026-05-18-attachments-as-entities.ts (review)
+- packages/core/src/migrations/2026-05-18-attachments-as-entities.test.ts (review)
+- packages/server/src/operations/create-artifact.ts (review: exists / twin / overwrite guards)
+- packages/server/src/operations/todos.ts (review: exported TODO_REF)
+- packages/server/src/quality/service.ts (review)
+- packages/web/src/features/person/modals/ArtifactUploadModal.tsx (review: comments)
+- scripts/path-b-verify.ts (review)
+- scripts/path-b-verify.test.ts (review)
+- _bmad-output/implementation-artifacts/deferred-work.md (review)
 - _bmad-output/implementation-artifacts/35-5-artifact-ar-prefix.md (new)
 - _bmad-output/implementation-artifacts/sprint-status.yaml (gitignored)
 
 ## Change Log
 
 - 2027-01-01: Story 35.5 implemented — new artifacts get `AR-`; `A-` stays valid everywhere; diffs/merges/blob history/staging filter see both prefixes; every artifact-capable reference accepts both; read-only `artifacts:prefix-check`. Status → review.
+- 2027-01-01: Code review: 12 patches applied, 3 deferred, 5 dismissed. Status → done.
