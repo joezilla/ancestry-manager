@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useContext } from 'react';
 import { EntityLink, IdCopy, operationLabel } from '../../ui';
 import { apiGet } from '../../api';
-import { DiffNames, EntityDiff, ValueCell, type DiffField } from './EntityDiff';
+import { DiffNames, EntityDiff, ValueCell, type DiffField } from '../../ui/EntityDiff';
 
 /**
  * Story 7.4 — field-level diff for a staged write's proposed payload.

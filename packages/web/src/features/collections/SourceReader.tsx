@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   ButtonBase,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -16,6 +15,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from '../../ui/Link';
@@ -303,7 +303,7 @@ function LinkPersonDialog({ sourceId, onClose, onDone }: { sourceId: string; onC
     }
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <AppDialog open onClose={onClose} fullWidth maxWidth="xs">
       <DialogTitle>Link a person</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -324,6 +324,6 @@ function LinkPersonDialog({ sourceId, onClose, onDone }: { sourceId: string; onC
           Link
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

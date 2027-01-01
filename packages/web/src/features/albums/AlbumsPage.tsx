@@ -6,8 +6,6 @@ import {
   Button,
   ButtonBase,
   Checkbox,
-  Drawer,
-  Fab,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -21,12 +19,14 @@ import {
   useTheme,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useParams } from 'react-router';
 import { Link } from '../../ui/Link';
 import { useNavigate } from '../../ui/useAppNavigate';
-import { ConfirmDeleteDialog, Icon, IdCopy, Markdown, ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDeleteDialog, Icon, Markdown, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
+import { PanelToggle, SidePanelLayout, useSidePanel } from '../../ui/side-panel';
+import { AddFab, TitleBar, type Head } from '../../ui/TitleBar';
 import {
   createAlbum,
   deleteAlbum,
@@ -47,7 +47,7 @@ import { useUploadQueue } from './use-upload-queue';
 import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
 import { AlbumsPanel, PANEL_WIDTH, type AlbumsView } from './AlbumsPanel';
-import { FilterPopover, SheetHandle } from './FilterPopover';
+import { FilterPopover } from './FilterPopover';
 import { PhotoWall } from './PhotoWall';
 import {
   activeChips,
@@ -95,26 +95,8 @@ export function AlbumsPage() {
   const view: AlbumsView = albumId ? { kind: 'album', albumId } : url.get('view') === 'photos' ? { kind: 'photos' } : { kind: 'gallery' };
   const filterSearch = new URLSearchParams(Object.entries(filterParams(filter)).filter((e): e is [string, string] => !!e[1])).toString();
 
-  const [panelHidden, setPanelHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(PANEL_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const panelOpen = wide ? !panelHidden : sheetOpen;
-  const togglePanel = () => {
-    if (!wide) return setSheetOpen((o) => !o);
-    setPanelHidden((h) => {
-      try {
-        window.localStorage.setItem(PANEL_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
-  };
+  const side = useSidePanel({ storageKey: PANEL_KEY, wide });
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel } = side;
 
   const [dialog, setDialog] = useState<{ parent: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,13 +126,7 @@ export function AlbumsPage() {
       fullWidth={!wide}
     />
   );
-  const toggle = (
-    <Tooltip title={panelOpen ? 'Hide albums panel' : 'Show albums panel'}>
-      <IconButton aria-label={panelOpen ? 'Hide albums panel' : 'Show albums panel'} aria-expanded={panelOpen} aria-controls="albums-panel" onClick={togglePanel} data-testid="albums-panel-toggle" sx={{ color: panelOpen && wide ? 'var(--accent)' : 'var(--fg-1)' }}>
-        <Icon name={panelOpen ? 'left_panel_close' : 'left_panel_open'} />
-      </IconButton>
-    </Tooltip>
-  );
+  const toggle = <PanelToggle open={panelOpen} wide={wide} hideLabel="Hide albums panel" showLabel="Show albums panel" controls="albums-panel" onClick={togglePanel} testId="albums-panel-toggle" />;
 
   // Phones: no panel toggle; the title opens the album list as a sheet.
   const head: Head = { phone: !wide, toggle: wide ? toggle : null, openList: () => setSheetOpen(true), listOpen: sheetOpen };
@@ -158,53 +134,31 @@ export function AlbumsPage() {
   const failed = tree.isError ? tree.error : libQ.isError ? libQ.error : null;
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'stretch', position: 'relative' }} data-testid="albums-page">
-      {wide ? (
-        <Box
-          component="aside"
-          id="albums-panel"
-          aria-label="Albums panel"
-          sx={{
-            flexShrink: 0,
-            width: panelOpen ? PANEL_WIDTH : 0,
-            visibility: panelOpen ? 'visible' : 'hidden',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            backgroundColor: 'var(--surface)',
-            borderRight: '1px solid var(--border-1)',
-            transition: 'width 240ms cubic-bezier(0.2, 0, 0, 1), visibility 240ms',
-            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-          }}
-        >
-          {tree.isLoading ? <Skeleton variant="rectangular" height={240} sx={{ m: 1.5, borderRadius: 'var(--radius-md)' }} /> : panel}
-        </Box>
-      ) : (
-        <Drawer
-          anchor="bottom"
-          open={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          slotProps={{ paper: { id: 'albums-panel', 'aria-label': 'Choose from your albums', sx: { maxHeight: '90dvh', borderRadius: '24px 24px 0 0', backgroundColor: 'var(--surface)', pb: 'env(safe-area-inset-bottom)' } } }}
-        >
-          <SheetHandle />
-          {panel}
-        </Drawer>
+    <SidePanelLayout
+      wide={wide}
+      state={side}
+      width={PANEL_WIDTH}
+      id="albums-panel"
+      label="Albums panel"
+      sheetLabel="Choose from your albums"
+      panel={panel}
+      loading={tree.isLoading}
+      testId="albums-page"
+    >
+      {error && (
+        <Alert severity="error" onClose={() => setError(null)} sx={{ m: 2, mb: 0 }}>
+          {error}
+        </Alert>
       )}
-      <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
-        {error && (
-          <Alert severity="error" onClose={() => setError(null)} sx={{ m: 2, mb: 0 }}>
-            {error}
-          </Alert>
-        )}
-        {failed ? (
-          <Box sx={{ p: 3 }}>
-            <ProblemDetailsDisplay error={failed} />
-          </Box>
-        ) : view.kind === 'album' ? (
-          <AlbumView key={view.albumId} albumId={view.albumId} lib={lib} libLoading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setDialog({ parent: view.albumId })} />
-        ) : (
-          <LibraryView kind={view.kind} albums={albums} lib={lib} loading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNew={() => setDialog({ parent: null })} />
-        )}
-      </Box>
+      {failed ? (
+        <Box sx={{ p: 3 }}>
+          <ProblemDetailsDisplay error={failed} />
+        </Box>
+      ) : view.kind === 'album' ? (
+        <AlbumView key={view.albumId} albumId={view.albumId} lib={lib} libLoading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setDialog({ parent: view.albumId })} />
+      ) : (
+        <LibraryView kind={view.kind} albums={albums} lib={lib} loading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNew={() => setDialog({ parent: null })} />
+      )}
       {dialog && (
         <AlbumDialog
           open
@@ -224,72 +178,7 @@ export function AlbumsPage() {
           }}
         />
       )}
-    </Box>
-  );
-}
-
-/** How the title row behaves: a panel toggle on wide screens; on phones the title opens the album list. */
-interface Head {
-  phone: boolean;
-  toggle: ReactNode;
-  openList: () => void;
-  listOpen: boolean;
-}
-
-/** The title row: panel toggle (or, on phones, a title that opens the album list), facts, filter and actions. */
-function TitleBar({ head, title, idCopy, meta, above, actions, filterButton }: { head: Head; title: string; idCopy?: string; meta: string; above?: ReactNode; actions?: ReactNode; filterButton: ReactNode }) {
-  const heading = head.phone ? (
-    <ButtonBase
-      onClick={head.openList}
-      aria-haspopup="dialog"
-      aria-expanded={head.listOpen}
-      data-testid="albums-title-button"
-      sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: 'var(--radius-sm)', color: 'var(--fg-1)', '&.Mui-focusVisible': { outline: '2px solid transparent', boxShadow: 'var(--ring)' } }}
-    >
-      <Box component="span" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.01em', textWrap: 'balance', overflowWrap: 'anywhere' }}>
-        {title}
-        <Icon name="unfold_more" style={{ fontSize: 24, marginLeft: 6, verticalAlign: -3, color: 'var(--accent)' }} />
-      </Box>
-    </ButtonBase>
-  ) : (
-    title
-  );
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: { xs: 0.5, sm: 1.5 }, flexWrap: head.phone ? 'nowrap' : 'wrap', pl: 2, pr: { xs: 1, sm: 2 }, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 1.75 } }}>
-      {head.toggle && <Box sx={{ pt: 0.5 }}>{head.toggle}</Box>}
-      <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
-        {above}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-          <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere', minWidth: 0 }}>
-            {heading}
-          </Typography>
-          {idCopy && <IdCopy id={idCopy} />}
-        </Box>
-        <Typography variant="body2" sx={{ mt: 0.25, color: 'var(--fg-3)' }} data-testid="albums-meta">
-          {meta}
-        </Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: head.phone ? 'nowrap' : 'wrap', ml: 'auto', pt: head.phone ? (above ? 3.5 : 0) : 0 }}>
-        {filterButton}
-        {actions}
-      </Box>
-    </Box>
-  );
-}
-
-/** Phones: the add action as a floating button at the bottom right ("New album", "Add photos"). */
-function AddFab({ label, icon, onClick, testId }: { label: string; icon: string; onClick: () => void; testId?: string }) {
-  return (
-    <Fab
-      color="primary"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      data-testid={testId}
-      sx={{ position: 'fixed', right: 16, bottom: 'calc(24px + env(safe-area-inset-bottom))', zIndex: 3, width: 56, height: 56, borderRadius: '16px', boxShadow: 'var(--elev-3)' }}
-    >
-      <Icon name={icon} style={{ fontSize: 26 }} />
-    </Fab>
+    </SidePanelLayout>
   );
 }
 
@@ -433,6 +322,8 @@ function LibraryView({
   return (
     <>
       <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
         head={head}
         title={kind === 'gallery' ? 'All albums' : 'All photos'}
         meta={loading ? ' ' : meta}
@@ -685,6 +576,8 @@ function AlbumView({
         </Box>
       )}
       <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
         head={head}
         title={d.album.title}
         idCopy={albumId}

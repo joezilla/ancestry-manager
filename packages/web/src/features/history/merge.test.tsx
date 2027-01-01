@@ -101,6 +101,31 @@ describe('Merge into main… (Story 29.6)', () => {
     expect(useToastStore.getState().message).toBe('“Holm letters” merged into main');
   });
 
+  it('story 35.13: the branch discarded elsewhere while the dialog is open: the dialog stays and says so; closing shows not found', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(branches()));
+    mock(api.planBranchMerge).mockResolvedValue(ok(plan()));
+    useBranchStore.getState().setViewed('main');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/history?branch_name=dev']}>
+          <HistoryPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('branch-merge'));
+    const dialog = await screen.findByTestId('merge-dialog');
+    await within(dialog).findByTestId('merge-counts');
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [branches().branches[0]!] }));
+    await qc.invalidateQueries();
+    expect(await within(dialog).findByTestId('branch-gone')).toHaveTextContent('This branch is gone');
+    fireEvent.change(within(dialog).getByTestId('merge-reasoning'), { target: { value: 'Both sourced' } });
+    expect(within(dialog).getByTestId('merge-save')).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Branch not found')).toBeInTheDocument();
+    expect(api.mergeBranch).not.toHaveBeenCalled();
+  });
+
   it('names the records with conflicts and does not merge', async () => {
     mock(api.getBranches).mockResolvedValue(ok(branches()));
     mock(api.planBranchMerge).mockResolvedValue(ok(plan(true)));

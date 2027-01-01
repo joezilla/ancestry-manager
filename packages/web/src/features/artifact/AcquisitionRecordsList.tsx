@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -13,6 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { EntityLink, ProvenanceBadge, Icon } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { renderCitations } from '../../ui/render-citations';
@@ -252,7 +252,7 @@ export function AcquisitionRecordsList({
         isSaving={disabled}
       />
 
-      <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
+      <AppDialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
         <DialogTitle>Remove this acquisition record?</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -265,7 +265,7 @@ export function AcquisitionRecordsList({
             Remove record
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Box>
   );
 }

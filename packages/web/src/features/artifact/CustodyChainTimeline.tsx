@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -14,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { EntityLink, Icon, ProvenanceBadge } from '../../ui';
 import { formatPreciseDate } from '../../ui/format-precise-date';
 import { getAttachmentUrl, getSourceById } from '../../api/entities';
@@ -416,7 +416,7 @@ export function CustodyChainTimeline({
         isSaving={disabled}
       />
 
-      <Dialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
+      <AppDialog open={pendingDeleteId !== null} onClose={() => setPendingDeleteId(null)}>
         <DialogTitle>Remove this custody-chain entry?</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -430,7 +430,7 @@ export function CustodyChainTimeline({
             Remove from chain
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Box>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Typography } from '@mui/material';
+import { Box, Button, Checkbox, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ProblemDetailsDisplay } from '../../ui';
 import type { UnreferencedBlob } from '../../api/blob-maintenance';
 import { formatBytes } from './format';
@@ -42,7 +43,7 @@ export function DeleteUnusedFilesDialog({
     onCancel();
   };
   return (
-    <Dialog open={open} onClose={pending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="delete-unused-title">
+    <AppDialog open={open} onClose={pending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="delete-unused-title">
       <DialogTitle id="delete-unused-title">
         Delete {files.length} unused {files.length === 1 ? 'file' : 'files'} ({formatBytes(total)})?
       </DialogTitle>
@@ -80,6 +81,6 @@ export function DeleteUnusedFilesDialog({
           {pending ? 'Deleting…' : `Delete ${files.length} ${files.length === 1 ? 'file' : 'files'}`}
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

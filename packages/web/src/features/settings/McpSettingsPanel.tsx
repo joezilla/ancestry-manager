@@ -17,7 +17,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -30,6 +29,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from '../../ui/Link';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
@@ -222,7 +222,7 @@ export function McpSettingsPanel() {
         </Stack>
       </CardContent>
 
-      <Dialog open={confirm !== null} onClose={() => setConfirm(null)}>
+      <AppDialog open={confirm !== null} onClose={() => setConfirm(null)}>
         <DialogTitle>{confirm === 'rotate' ? 'Rotate the token?' : 'Remove the token?'}</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -241,7 +241,7 @@ export function McpSettingsPanel() {
             {confirm === 'rotate' ? 'Rotate' : 'Remove'}
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     </Card>
   );
 }

@@ -357,7 +357,7 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
   if (vw < 600) expect(Math.round(box!.width)).toBe(vw);
   const wd = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(wd.doc, 'the update dialog is wider than the window').toBeLessThanOrEqual(wd.win);
-  await dialog.getByText('Take main’s').click();
+  await dialog.getByText('Take main’s', { exact: true }).click();
   await expect(dialog.getByTestId('update-save')).toBeEnabled();
 
   // main changes the same field again while the dialog is open: the update is refused, the plan reloads,
@@ -367,7 +367,7 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
   await expect(dialog.getByTestId('update-error')).toContainText('changed since you opened this');
   await expect(dialog.getByTestId('update-conflicts')).toContainText(`Holm, Ida (main, later) ${p}`);
   await expect(dialog.getByTestId('update-open')).toHaveText('1 field still to choose');
-  await dialog.getByText('Keep the branch’s').click();
+  await dialog.getByText('Keep the branch’s', { exact: true }).click();
   await dialog.getByTestId('update-save').click();
   await expect(dialog).toHaveCount(0);
   // the page of the branch being viewed shows its new state without a reload: main is no longer ahead

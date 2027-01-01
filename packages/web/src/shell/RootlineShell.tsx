@@ -24,7 +24,6 @@ import { Link, NavLink } from '../ui/Link';
 import { useNavigate } from '../ui/useAppNavigate';
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
@@ -34,8 +33,8 @@ import {
   Menu,
   MenuItem,
   Snackbar,
-  Switch,
 } from '@mui/material';
+import { AppDialog } from '../ui/AppDialog';
 import { AboutDialog } from '../features/about/AboutDialog';
 import { useColorMode } from '../theme/color-mode';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -58,6 +57,7 @@ import { branchesKey, getBranches } from '../api/branches';
 import { useViewedBranch } from '../branch/branch-store';
 import { NavDrawer } from './NavDrawer';
 import { MAIN_BRANCH } from '../api/branches';
+import { MenuSwitchItem } from '../ui/MenuSwitchItem';
 
 /**
  * The user menu holds only what has no other home (docs/ui/ui-rules.md §1.3):
@@ -395,23 +395,7 @@ export function RootlineShell() {
               </MenuItem>
             ) : null}
             <Divider />
-            <MenuItem
-              onClick={toggleColorMode}
-              role="menuitemcheckbox"
-              aria-checked={colorMode === 'dark'}
-            >
-              <span className="material-symbols-rounded sh-menu-i" aria-hidden="true">
-                dark_mode
-              </span>
-              Dark mode
-              <Switch
-                size="small"
-                checked={colorMode === 'dark'}
-                tabIndex={-1}
-                sx={{ ml: 'auto' }}
-                slotProps={{ input: { 'aria-hidden': true } }}
-              />
-            </MenuItem>
+            <MenuSwitchItem icon="dark_mode" label="Dark mode" checked={colorMode === 'dark'} onToggle={toggleColorMode} />
             <MenuItem
               onClick={() => {
                 setMenuEl(null);
@@ -425,7 +409,7 @@ export function RootlineShell() {
             </MenuItem>
           </Menu>
           <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
-          <Dialog
+          <AppDialog
             open={confirmLogoutAll}
             onClose={() => setConfirmLogoutAll(false)}
             aria-labelledby="logout-all-title"
@@ -448,7 +432,7 @@ export function RootlineShell() {
                 Log out everywhere
               </Button>
             </DialogActions>
-          </Dialog>
+          </AppDialog>
         </div>
       </header>
       <NavDrawer

@@ -38,7 +38,7 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 1. Every page works from 360 px wide. The page itself never scrolls sideways; wide content (tree canvas, diffs, tables at `sm`+) scrolls inside its own frame.
 2. Breakpoints are MUI's only: `sm` 600, `md` 900, `lg` 1200, `xl` 1536. Use `theme.breakpoints` in `sx` or `useMediaQuery`. In plain CSS use `599.98px`, `899.98px` and `1199.98px`.
 3. Below `md`: the menu drawer replaces the tabs, and screen left columns become sheets or stack above the content.
-4. Below `sm`: tables become two-line row lists (name first, then secondary facts, then `IdCopy`), dialogs go full screen, and two-column cards stack.
+4. Below `sm`: tables become two-line row lists (name first, then secondary facts, then `IdCopy`), dialogs go full screen (use `AppDialog` from `ui/AppDialog.tsx`, never MUI's `Dialog` directly; lint enforces this), and two-column cards stack.
 5. Touch targets are at least 40 × 40 px below `md`. Anything that works on hover also works on tap or focus.
 6. Fixed and sticky bars span the width on phones and respect the safe area (`env(safe-area-inset-*)`). Sticky offsets are measured inside the scrolling page (usually `top: 0`), not from the header.
 7. Heights use `dvh`, not `vh`.
@@ -55,6 +55,6 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 
 | Rule | Checked by |
 |---|---|
-| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material` | ESLint (`eslint.config.js`), as errors |
+| `EntityLink` without `displayName`; `useSearchParams` outside `useUrlState`; `@mui/icons-material`; MUI `Dialog` outside `AppDialog` | ESLint (`eslint.config.js`), as errors |
 | No sideways overflow, every menu destination reachable, Back cases | Playwright viewport checks (`packages/web/e2e/`), in CI |
 | Everything else | `bmad-code-review` (this file is a persistent fact) and the `web-design-guidelines` skill on UI stories |

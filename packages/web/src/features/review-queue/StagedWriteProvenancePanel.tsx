@@ -3,6 +3,7 @@ import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, ProvenanceBadge, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteDetailDto } from '../../api/entities';
 import { useSession } from '../../auth/session-store';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
  * Story 7.4 — provenance + status panel rendered above the proposed-change
@@ -17,23 +18,6 @@ export interface StagedWriteProvenancePanelProps {
   readonly detail: StagedWriteDetailDto;
 }
 
-function relativeTime(isoString: string): string {
-  const t = new Date(isoString).getTime();
-  if (Number.isNaN(t)) return isoString;
-  // If the server clock is ahead of the client, `proposed_at` can be in the
-  // future; rendering "-3s ago" or a perpetual "0s ago" is worse than the
-  // honest "just now".
-  const diffMs = Date.now() - t;
-  if (diffMs <= 0) return 'just now';
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
-}
 
 const STATUS_COLOR: Record<
   StagedWriteDetailDto['status'],
@@ -61,7 +45,7 @@ function AccessibleTime({ iso, label = 'proposed at' }: { iso: string; label?: s
         // Review 35.9 (I-19) — focusable, so the focus shows (a transparent outline stays for forced colours).
         sx={{ outline: '2px solid transparent', borderRadius: 'var(--radius-sm)', '&:focus-visible': { boxShadow: 'var(--ring)' } }}
       >
-        {relativeTime(iso)}
+        {formatRelativeTimeShort(iso)}
       </Box>
     </Tooltip>
   );

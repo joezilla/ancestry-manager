@@ -35,16 +35,11 @@ import { BulkRejectDialog } from './BulkRejectDialog';
 import { SpotCheckModal } from './SpotCheckModal';
 import { BatchHeader } from './BatchHeader';
 import { BranchReviewList } from './BranchReviewList';
-import {
-  parsePageFromSearchParams,
-  useReviewQueueFilterStore,
-  type ReviewQueueFilter,
-} from './use-review-queue-filter-store';
-import { useReviewQueueUrlSync } from './use-review-queue-url-sync';
+import type { ReviewQueueFilter } from './review-queue-filter';
+import { useReviewQueueFilter } from './use-review-queue-filter';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 import { useStagedWritesStream } from './use-staged-writes-stream';
 import { useCan } from '../../auth/use-can';
-import { useUrlParams } from '../../ui/useUrlState';
 import { useLocation } from 'react-router';
 import { useNavigate } from '../../ui/useAppNavigate';
 
@@ -94,11 +89,7 @@ export function ReviewQueueView() {
   // the background. Selection state (Story 7.5) is unaffected.
   useStagedWritesStream();
 
-  const { params: searchParamsInitial } = useUrlParams();
-  const [page, setPage] = useState(() => parsePageFromSearchParams(searchParamsInitial));
-  useReviewQueueUrlSync(page, setPage);
-  const filter = useReviewQueueFilterStore((s) => s.filter);
-  const reset = useReviewQueueFilterStore((s) => s.reset);
+  const { filter, page, setFilter, setPage, reset } = useReviewQueueFilter();
 
   const selectedIds = useReviewQueueSelectionStore((s) => s.selectedIds);
   const selectionCount = selectedIds.size;
@@ -255,7 +246,7 @@ export function ReviewQueueView() {
 
       <BatchHeader batchId={filter.batchId} />
 
-      <ReviewQueueFilterBar />
+      <ReviewQueueFilterBar filter={filter} onChange={setFilter} onReset={reset} />
 
       {/* AC2: Select-all-matching-filter line */}
       {(showSelectAll || selectAllFetched) && (

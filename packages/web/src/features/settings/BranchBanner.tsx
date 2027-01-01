@@ -5,7 +5,7 @@ import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
 import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
 import { Icon, IdCopy } from '../../ui';
-import { CompareDialog } from '../history/CompareDialog';
+import { CompareDialog } from '../../ui/CompareDialog';
 import { useBranches } from '../../shell/BranchSwitcher';
 import { isHypothesis, isWorkspace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE } from '../../branch/branch-words';
 import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';

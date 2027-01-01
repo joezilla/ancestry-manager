@@ -1,4 +1,5 @@
-import { Badge, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { Badge, Box, Button, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../ui';
 import { attachmentFileUrl } from '../../api/entities';
@@ -31,7 +32,7 @@ export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor,
   const hasText = (detail.data?.data.body ?? '').trim().length > 0;
   const showText = transcription ?? hasText;
   return (
-    <Dialog
+    <AppDialog
       open={current !== null}
       onClose={() => {
         setTranscription(null);
@@ -63,7 +64,7 @@ export function MediaViewerDialog({ ids, current, onNavigate, onClose, titleFor,
           onToggleText={() => setTranscription(!showText)}
         />
       )}
-    </Dialog>
+    </AppDialog>
   );
 }
 

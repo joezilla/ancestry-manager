@@ -1,4 +1,5 @@
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
+import { Button, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useState } from 'react';
 import type { AlbumKind } from '../../api/photos';
 
@@ -34,7 +35,7 @@ export function AlbumDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -76,6 +77,6 @@ export function AlbumDialog({
           </Button>
         </DialogActions>
       </form>
-    </Dialog>
+    </AppDialog>
   );
 }

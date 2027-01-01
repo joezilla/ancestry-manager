@@ -36,15 +36,17 @@ describe('focus ring token (Story 35.9)', () => {
     expect(offenders).toEqual([]);
   });
 
+    // Story 35.13 — the title row, panel rows and sheet moved to ui/.
   it('review 35.9: the rings fixed here keep a transparent outline, so forced-colours mode (which drops box-shadow) still shows focus', async () => {
-    const files = ['features/history/HistoryPage.tsx', 'features/collections/CollectionsPage.tsx', 'features/albums/AlbumsPage.tsx', 'features/albums/AlbumsPanel.tsx', 'features/albums/FilterPopover.tsx', 'features/collections/SourceFilterPopover.tsx'];
+    const files = ['features/history/HistoryPage.tsx', 'features/collections/CollectionsPage.tsx', 'features/albums/AlbumsPage.tsx', 'features/albums/AlbumsPanel.tsx', 'features/albums/FilterPopover.tsx', 'features/collections/SourceFilterPopover.tsx', 'ui/TitleBar.tsx', 'ui/PanelRow.tsx', 'ui/side-panel.tsx'];
     let kept = 0;
     for (const f of files) {
       const text = await readFile(path.join(SRC_ROOT, f), 'utf8');
       expect(text, f).not.toMatch(/outline: 'none', boxShadow: '(?:inset )?var\(--ring\)'/);
       kept += (text.match(/outline: '2px solid transparent', (?:outlineOffset: -2, )?boxShadow: '(?:inset )?var\(--ring\)'/g) ?? []).length;
     }
-    expect(kept).toBeGreaterThanOrEqual(15);
+    // Story 35.13 — 14: Albums' copy of the title row (one ring) is gone; the shared one counts once.
+    expect(kept).toBeGreaterThanOrEqual(14);
   });
 
   it('the pattern catches the broken form and lets the box-shadow form through', () => {

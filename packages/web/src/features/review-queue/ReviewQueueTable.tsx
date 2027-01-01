@@ -18,6 +18,7 @@ import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, IdCopy, operationLabel } from '../../ui';
 import type { StagedWriteRowDto } from '../../api/entities';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
+import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 
 /**
  * Story 7.3 — review-queue table. Renders one row per staged write with
@@ -38,19 +39,6 @@ const STATUS_COLOR: Record<StagedWriteRowDto['status'], 'default' | 'primary' | 
   rejected: 'error',
 };
 
-export function relativeTime(isoString: string): string {
-  const t = new Date(isoString).getTime();
-  if (Number.isNaN(t)) return isoString;
-  const diffMs = Date.now() - t;
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
-}
 
 export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTableProps) {
   const selectedIds = useReviewQueueSelectionStore((s) => s.selectedIds);
@@ -139,7 +127,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                       )}
                     </Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap', fontSize: 13, color: 'var(--fg-3)' }}>
-                      <span>{relativeTime(row.proposed_at)}</span>
+                      <span>{formatRelativeTimeShort(row.proposed_at)}</span>
                       {row.status !== 'proposed' && <Chip label={row.status} color={STATUS_COLOR[row.status]} size="small" variant="outlined" />}
                       {row.surety && <Chip label={row.surety} size="small" variant="outlined" />}
                     </Box>
@@ -243,7 +231,7 @@ export function ReviewQueueTable({ rows, isLoading = false }: ReviewQueueTablePr
                         aria-label={`proposed at ${row.proposed_at}`}
                         sx={{ outline: 'none' }}
                       >
-                        {relativeTime(row.proposed_at)}
+                        {formatRelativeTimeShort(row.proposed_at)}
                       </Box>
                     </Tooltip>
                   </TableCell>

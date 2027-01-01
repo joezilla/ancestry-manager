@@ -1,7 +1,28 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
+import type { ReactElement } from 'react';
 import { ReviewQueueFilterBar } from './ReviewQueueFilterBar';
-import { DEFAULT_FILTER, useReviewQueueFilterStore } from './use-review-queue-filter-store';
+import { DEFAULT_FILTER, type ReviewQueueFilter } from './review-queue-filter';
+import { useReviewQueueFilter } from './use-review-queue-filter';
+
+/** Story 35.13 — the bar is controlled; the page's URL-backed filter drives it here. */
+let current: ReviewQueueFilter = DEFAULT_FILTER;
+let search = '';
+function Page() {
+  const { filter, setFilter, reset } = useReviewQueueFilter();
+  current = filter;
+  search = useLocation().search;
+  return <ReviewQueueFilterBar filter={filter} onChange={setFilter} onReset={reset} />;
+}
+function render(_el: ReactElement, url = '/review-queue') {
+  return rtlRender(
+    <MemoryRouter initialEntries={[url]}>
+      <Page />
+    </MemoryRouter>,
+  );
+}
+const state = () => ({ filter: current });
 
 /**
  * Story 7.3 review patch P11 — direct UI→setter wiring tests for the
@@ -16,15 +37,11 @@ import { DEFAULT_FILTER, useReviewQueueFilterStore } from './use-review-queue-fi
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 describe('ReviewQueueFilterBar', () => {
-  beforeEach(() => {
-    useReviewQueueFilterStore.getState().reset();
-  });
-
   it('toggling the "approved" chip extends the status array', () => {
     render(<ReviewQueueFilterBar />);
     const chip = screen.getByRole('button', { name: /toggle approved filter/i });
     fireEvent.click(chip);
-    expect(useReviewQueueFilterStore.getState().filter.status).toEqual([
+    expect(state().filter.status).toEqual([
       'proposed',
       'approved',
     ]);
@@ -36,7 +53,7 @@ describe('ReviewQueueFilterBar', () => {
     const proposedChip = screen.getByRole('button', { name: /toggle proposed filter/i });
     fireEvent.click(proposedChip);
     // Status should NOT be empty — should be restored to default.
-    expect(useReviewQueueFilterStore.getState().filter.status).toEqual(
+    expect(state().filter.status).toEqual(
       DEFAULT_FILTER.status,
     );
   });
@@ -47,11 +64,11 @@ describe('ReviewQueueFilterBar', () => {
     fireEvent.change(input, { target: { value: '01HX73BATCH00000000000000A' } });
     // Setter has NOT fired immediately — local state holds the value but
     // the store is still empty.
-    expect(useReviewQueueFilterStore.getState().filter.batchId).toBe('');
+    expect(state().filter.batchId).toBe('');
     // Wait past the 300ms debounce window.
     await sleep(350);
     await waitFor(() =>
-      expect(useReviewQueueFilterStore.getState().filter.batchId).toBe(
+      expect(state().filter.batchId).toBe(
         '01HX73BATCH00000000000000A',
       ),
     );
@@ -61,10 +78,10 @@ describe('ReviewQueueFilterBar', () => {
     render(<ReviewQueueFilterBar />);
     const input = screen.getByLabelText(/filter by AI peer identity/i);
     fireEvent.change(input, { target: { value: 'claude' } });
-    expect(useReviewQueueFilterStore.getState().filter.proposedByAgent).toBe('');
+    expect(state().filter.proposedByAgent).toBe('');
     await sleep(350);
     await waitFor(() =>
-      expect(useReviewQueueFilterStore.getState().filter.proposedByAgent).toBe('claude'),
+      expect(state().filter.proposedByAgent).toBe('claude'),
     );
   });
 
@@ -75,7 +92,7 @@ describe('ReviewQueueFilterBar', () => {
     fireEvent.mouseDown(trigger);
     const option = screen.getByRole('option', { name: 'source' });
     fireEvent.click(option);
-    expect(useReviewQueueFilterStore.getState().filter.entityType).toBe('source');
+    expect(state().filter.entityType).toBe('source');
   });
 
   it('selecting a Surety updates the store', () => {
@@ -84,17 +101,29 @@ describe('ReviewQueueFilterBar', () => {
     fireEvent.mouseDown(trigger);
     const option = screen.getByRole('option', { name: 'high' });
     fireEvent.click(option);
-    expect(useReviewQueueFilterStore.getState().filter.surety).toBe('high');
+    expect(state().filter.surety).toBe('high');
   });
 
   it('"Clear all" resets the filter to DEFAULT', () => {
-    // Set some non-default values first.
-    useReviewQueueFilterStore.getState().setEntityType('source');
-    useReviewQueueFilterStore.getState().setSurety('high');
-    render(<ReviewQueueFilterBar />);
+    // Start from non-default values in the URL.
+    render(<ReviewQueueFilterBar />, '/review-queue?entity_type=source&surety=high&page=3');
+    expect(current.entityType).toBe('source');
     const clear = screen.getByRole('button', { name: /clear all review queue filters/i });
     fireEvent.click(clear);
-    expect(useReviewQueueFilterStore.getState().filter).toEqual(DEFAULT_FILTER);
+    expect(state().filter).toEqual(DEFAULT_FILTER);
+    expect(search).toBe('');
+  });
+
+  it('story 35.13: a filter change writes the URL and goes back to page 1', () => {
+    render(<ReviewQueueFilterBar />, '/review-queue?page=4');
+    fireEvent.click(screen.getByRole('button', { name: /toggle approved filter/i }));
+    expect(search).toBe('?status=proposed%2Capproved');
+  });
+
+  it('story 35.13: other parameters (the viewed branch) are kept', () => {
+    render(<ReviewQueueFilterBar />, '/review-queue?branch=dev&surety=high');
+    fireEvent.click(screen.getByRole('button', { name: /clear all review queue filters/i }));
+    expect(search).toBe('?branch=dev');
   });
 
   it('renders all 3 status chips with the default `proposed` filled', () => {

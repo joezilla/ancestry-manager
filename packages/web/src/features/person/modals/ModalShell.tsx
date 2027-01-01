@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
 import {
   Box,
-  Dialog,
   IconButton,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../../ui/AppDialog';
 import { Icon } from '../../../ui';
 
 /**
  * Story 12.7 — `<ModalShell>`: shared chrome for the 4 person-centric
- * modals (Photo / Source / Artifact / AddRelative). Wraps MUI `<Dialog>`
+ * modals (Photo / Source / Artifact / AddRelative). Wraps MUI `<AppDialog>`
  * with the design package's `.pum` look:
  *
  *   - scrim with backdrop blur (per `.scrim` in app.css)
@@ -55,7 +55,7 @@ export function ModalShell({
   // Dialog has an accessible name announced by screen readers.
   const titleId = `${testId}-title`;
   return (
-    <Dialog
+    <AppDialog
       open={open}
       onClose={onClose}
       fullWidth
@@ -173,6 +173,6 @@ export function ModalShell({
       >
         {footer}
       </Box>
-    </Dialog>
+    </AppDialog>
   );
 }

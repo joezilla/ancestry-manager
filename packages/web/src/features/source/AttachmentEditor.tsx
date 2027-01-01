@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -13,6 +12,7 @@ import {
   Typography,
   type SelectChangeEvent,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { ulid } from 'ulid';
 import { SuretyBadge, IdCopy } from '../../ui';
 import type { Region, RegionAttachment } from '../person/types';
@@ -209,13 +209,13 @@ export function AttachmentEditor({ region, open, onClose, onSave }: AttachmentEd
       void handleSave();
       return;
     }
-    // Escape: do NOT call onClose here. MUI <Dialog> already fires its own
+    // Escape: do NOT call onClose here. MUI <AppDialog> already fires its own
     // onClose on Escape — duplicating would call onClose twice. We only
     // capture Cmd/Ctrl+Enter at this layer; Esc is the framework's job.
   }
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
+    <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm" onKeyDown={handleKeyDown}>
       <DialogTitle>
         Edit region attachment
         <IdCopy id={region.id} />
@@ -381,6 +381,6 @@ export function AttachmentEditor({ region, open, onClose, onSave }: AttachmentEd
           Save (⌘↵)
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

@@ -1,14 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  TextField,
-} from '@mui/material';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { useNavigate } from '../../ui/useAppNavigate';
@@ -18,11 +8,10 @@ import {
   approveStagedWrite,
   type StagedWriteDetailDto,
 } from '../../api/entities';
-import { ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDialog, ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
-import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
+import { isPersonId } from '../../ui/record-ids';
 
 /**
  * Story 7.4 — Approve dialog for the single staged-write detail page.
@@ -62,11 +51,9 @@ export function ApproveDialog({
   targetEntity,
   returnSearch,
 }: ApproveDialogProps) {
-  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const [reasoning, setReasoning] = useState('');
 
   // Mint a fresh approval_request_id once per dialog OPEN transition (AC6).
   // Reset on close so a future open gets a new ULID.
@@ -74,7 +61,6 @@ export function ApproveDialog({
   useEffect(() => {
     if (open) {
       approvalRequestIdRef.current = ulid();
-      setReasoning('');
     }
   }, [open]);
 
@@ -172,57 +158,25 @@ export function ApproveDialog({
     },
   });
 
-  const handleApprove = () => {
+  const handleApprove = (text: string) => {
     if (approvalRequestIdRef.current === null) return;
-    const trimmed = reasoning.trim();
     mutation.mutate({
       staged_request_id: stagedRequestId,
-      human_reasoning: trimmed.length > 0 ? trimmed : 'approved',
+      human_reasoning: text.length > 0 ? text : 'approved',
       approval_request_id: approvalRequestIdRef.current,
     });
   };
 
-  const handleClose = () => {
-    if (mutation.isPending) return;
-    onClose();
-  };
-
   return (
-    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
-      <DialogTitle>Approve staged write</DialogTitle>
-      <DialogContent>
-        <Box sx={{ pt: 1 }}>
-          <TextField
-            label="Reasoning (optional)"
-            placeholder="Reasoning (optional). Defaults to 'approved' if blank."
-            value={reasoning}
-            onChange={(e) => setReasoning(e.target.value)}
-            fullWidth
-            multiline
-            minRows={2}
-            disabled={mutation.isPending}
-          />
-        </Box>
-        {mutation.isError && (
-          <Box sx={{ mt: 2 }}>
-            <ProblemDetailsDisplay error={mutation.error} />
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose} disabled={mutation.isPending}>
-          Cancel
-        </Button>
-        <Button
-          onClick={handleApprove}
-          variant="contained"
-          color="primary"
-          disabled={mutation.isPending}
-          startIcon={mutation.isPending ? <CircularProgress size={16} /> : undefined}
-        >
-          Approve
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      title="Approve staged write"
+      reason={{ required: false, placeholder: "Reasoning (optional). Defaults to 'approved' if blank.", minRows: 2, autoFocus: false }}
+      confirmLabel="Approve"
+      busy={mutation.isPending}
+      onClose={onClose}
+      onConfirm={handleApprove}
+      after={mutation.isError && <ProblemDetailsDisplay error={mutation.error} />}
+    />
   );
 }

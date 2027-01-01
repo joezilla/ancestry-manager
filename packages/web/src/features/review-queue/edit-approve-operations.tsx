@@ -7,7 +7,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ENTITY_ID_PATTERN } from './is-person-id';
+import { ENTITY_ID_PATTERN } from '../../ui/record-ids';
 
 /**
  * Story 7.4 — per-op editable-field whitelist + form renderer (AC9).

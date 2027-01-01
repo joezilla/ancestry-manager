@@ -2,12 +2,12 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Skeleton,
 } from '@mui/material';
+import { AppDialog } from '../../../ui/AppDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
@@ -679,7 +679,7 @@ export default function EditCoreProfilePage() {
       />
 
       {/* Preview dialog */}
-      <Dialog
+      <AppDialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         fullWidth
@@ -713,10 +713,10 @@ export default function EditCoreProfilePage() {
             Save changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
       {/* Discard confirm dialog */}
-      <Dialog
+      <AppDialog
         open={discardConfirmOpen}
         onClose={() => setDiscardConfirmOpen(false)}
         data-testid="discard-confirm-dialog"
@@ -731,7 +731,7 @@ export default function EditCoreProfilePage() {
             Discard changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
       {navGuard}
     </Box>

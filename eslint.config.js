@@ -11,6 +11,11 @@ const UI_RULE_SEARCH_PARAMS = {
   selector: "ImportDeclaration[source.value='react-router'] > ImportSpecifier[imported.name='useSearchParams']",
   message: 'Read and write URL state through useUrlState (packages/web/src/ui/useUrlState.ts), not useSearchParams (docs/ui/ui-rules.md §2.6).',
 };
+// docs/ui/ui-rules.md §4.4: dialogs go full screen below sm, through the one frame (Story 35.13).
+const UI_RULE_DIALOG = {
+  selector: "ImportDeclaration[source.value='@mui/material'] > ImportSpecifier[imported.name='Dialog'], ImportDeclaration[source.value='@mui/material/Dialog']",
+  message: 'Use AppDialog from src/ui/AppDialog: it goes full screen on phones (docs/ui/ui-rules.md §4.4).',
+};
 // docs/ui/ui-rules.md §5 / voice-and-iconography.md: Material Symbols through <Icon> only.
 const UI_RULE_ICONS = {
   patterns: [
@@ -72,7 +77,7 @@ export default tseslint.config(
   {
     files: ['packages/web/src/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_SEARCH_PARAMS],
+      'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_SEARCH_PARAMS, UI_RULE_DIALOG],
       'no-restricted-imports': ['error', { ...UI_RULE_ICONS, paths: [UI_RULE_ROUTER_LINKS] }],
     },
   },
@@ -84,7 +89,12 @@ export default tseslint.config(
   {
     // The one place that reads and writes URL state.
     files: ['packages/web/src/ui/useUrlState.ts'],
-    rules: { 'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK] },
+    rules: { 'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_DIALOG] },
+  },
+  {
+    // The one dialog frame.
+    files: ['packages/web/src/ui/AppDialog.tsx'],
+    rules: { 'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_SEARCH_PARAMS] },
   },
   {
     // Fixtures render bare links and set URLs on purpose.

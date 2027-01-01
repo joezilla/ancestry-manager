@@ -3,13 +3,13 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   TextField,
   Typography,
 } from '@mui/material';
+import { AppDialog } from '../../ui/AppDialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { useNavigate } from '../../ui/useAppNavigate';
@@ -22,12 +22,11 @@ import {
 import { ProblemDetailsDisplay } from '../../ui';
 import { stagedWriteQueryKey } from './use-staged-write-detail';
 import { invalidatePersonQueries } from '../person/person-query-keys';
-import { isPersonId } from './is-person-id';
+import { isPersonId } from '../../ui/record-ids';
 import {
   EDITABLE_OPERATIONS,
   initialFormStateFromPayload,
 } from './edit-approve-operations';
-import { useFullScreenDialog } from '../../ui/use-full-screen-dialog';
 
 /** Deep value equality for primitive/array/plain-object trees. Sufficient for
  *  the dialog's pristine check — the staged payload is JSON-shaped. */
@@ -96,7 +95,6 @@ export function EditApproveDialog({
   originalPayload,
   returnSearch,
 }: EditApproveDialogProps) {
-  const fullScreen = useFullScreenDialog();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -272,7 +270,7 @@ export function EditApproveDialog({
     // Defensive: the parent should hide the button for non-whitelisted ops,
     // but if we got here, render a clear message rather than a broken form.
     return (
-      <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="sm">
+      <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
         <DialogTitle>Edit then approve — not supported</DialogTitle>
         <DialogContent>
           <Typography>
@@ -283,12 +281,12 @@ export function EditApproveDialog({
         <DialogActions>
           <Button onClick={handleClose}>Close</Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
     );
   }
 
   return (
-    <Dialog fullScreen={fullScreen} open={open} onClose={handleClose} fullWidth maxWidth="md">
+    <AppDialog open={open} onClose={handleClose} fullWidth maxWidth="md">
       <DialogTitle>Edit then approve</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>
@@ -333,6 +331,6 @@ export function EditApproveDialog({
           Save and approve
         </Button>
       </DialogActions>
-    </Dialog>
+    </AppDialog>
   );
 }

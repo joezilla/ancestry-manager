@@ -1,4 +1,4 @@
-import { Alert, Box, Button, ButtonBase, Drawer, IconButton, Menu, MenuItem, Skeleton, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, IconButton, Menu, MenuItem, Skeleton, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -38,15 +38,15 @@ import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
-import { ConfirmDeleteDialog, Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
+import { ConfirmDeleteDialog, ConfirmDialog, Icon, IdCopy, ProblemDetailsDisplay, unknownLabel } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import { copyText } from '../../ui/copy-text';
 import { useToastStore } from '../smart-groups';
-import { LibIcon, PanelRow } from '../albums/AlbumsPanel';
-import { SheetHandle } from '../albums/FilterPopover';
-import { AddFab, TitleBar, type Head } from '../collections/CollectionsPage';
-import { CompareDialog } from './CompareDialog';
-import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, ReasonDialog, UpdateFromMainDialog } from './HistoryDialogs';
+import { LibIcon, PanelRow } from '../../ui/PanelRow';
+import { PanelToggle, SidePanelLayout, useSidePanel } from '../../ui/side-panel';
+import { AddFab, TitleBar, type Head } from '../../ui/TitleBar';
+import { CompareDialog } from '../../ui/CompareDialog';
+import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, UpdateFromMainDialog } from './HistoryDialogs';
 
 /**
  * Story 29.2 — Branches and snapshots, in the Sources and Albums layout (the
@@ -154,34 +154,11 @@ export function HistoryPage() {
     staleTime: 30_000,
   });
   const [allAbandoned, setAllAbandoned] = useState(false);
+  const [heldBranch, setHeldBranch] = useState<BranchInfo | null>(null);
 
-  const [panelHidden, setPanelHidden] = useState(() => {
-    try {
-      return window.localStorage.getItem(PANEL_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const panelOpen = wide ? !panelHidden : sheetOpen;
-  const togglePanel = () => {
-    if (!wide) return setSheetOpen((o) => !o);
-    setPanelHidden((h) => {
-      try {
-        window.localStorage.setItem(PANEL_KEY, h ? '0' : '1');
-      } catch {
-        // private mode: just not remembered
-      }
-      return !h;
-    });
-  };
-  const toggle = (
-    <Tooltip title={panelOpen ? 'Hide the history panel' : 'Show the history panel'}>
-      <IconButton aria-label={panelOpen ? 'Hide the history panel' : 'Show the history panel'} aria-expanded={panelOpen} aria-controls="history-panel" onClick={togglePanel} data-testid="history-panel-toggle" sx={{ color: panelOpen && wide ? 'var(--accent)' : 'var(--fg-1)' }}>
-        <Icon name={panelOpen ? 'left_panel_close' : 'left_panel_open'} />
-      </IconButton>
-    </Tooltip>
-  );
+  const side = useSidePanel({ storageKey: PANEL_KEY, wide });
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel } = side;
+  const toggle = <PanelToggle open={panelOpen} wide={wide} hideLabel="Hide the history panel" showLabel="Show the history panel" controls="history-panel" onClick={togglePanel} testId="history-panel-toggle" />;
   const head: Head = { phone: !wide, toggle: wide ? toggle : null, openList: () => setSheetOpen(true), listOpen: sheetOpen };
 
   const [making, setMaking] = useState<'snapshot' | 'branch' | 'hypothesis' | null>(null);
@@ -210,6 +187,7 @@ export function HistoryPage() {
             sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
             onClick={() => !wide && setSheetOpen(false)}
             testId={`history-branch-${b.name}`}
+            idCopy={branchTitle(b) !== b.name ? b.name : undefined}
           />
         ))}
       {/* Review 35.9 — only once the list has loaded (an empty list while loading is not "no branches"). */}
@@ -226,6 +204,7 @@ export function HistoryPage() {
           sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
           onClick={() => !wide && setSheetOpen(false)}
           testId={`history-branch-${b.name}`}
+          idCopy={b.name}
         />
       ))}
       <GroupHead title="Hypotheses" addLabel={canWrite ? 'New hypothesis' : null} onAdd={() => setMaking('hypothesis')} testId="history-new-hypothesis" />
@@ -239,6 +218,7 @@ export function HistoryPage() {
           sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
           onClick={() => !wide && setSheetOpen(false)}
           testId={`history-branch-${b.name}`}
+          idCopy={b.name}
         />
       ))}
       {(allAbandoned ? abandoned : abandoned.slice(0, ABANDONED_SHOWN)).map((d) => (
@@ -251,6 +231,7 @@ export function HistoryPage() {
           sub={dotted('Abandoned', d.discarded_at ? snapshotDate(d.discarded_at) : null)}
           onClick={() => !wide && setSheetOpen(false)}
           testId={`history-abandoned-${d.tag}`}
+          idCopy={d.tag}
         />
       ))}
       {!allAbandoned && abandoned.length > ABANDONED_SHOWN && (
@@ -282,6 +263,7 @@ export function HistoryPage() {
           sub={dotted(snapshotDate(s.created_at) || 'No date', byLine(s, me))}
           onClick={() => !wide && setSheetOpen(false)}
           testId={`history-snapshot-${s.slug}`}
+          idCopy={s.name}
         />
       ))}
       {snapshots?.length === 0 && <Empty>No snapshots yet.</Empty>}
@@ -330,7 +312,10 @@ export function HistoryPage() {
         />
       );
   } else if (view.kind === 'branch') {
-    const b = branches.find((x) => x.name === view.name);
+    const listed = branches.find((x) => x.name === view.name);
+    // Story 35.13 — a branch that left the list (discarded or merged elsewhere) while its merge or
+    // update dialog is open keeps its page, so the dialog stays and says so; closing it shows "not found".
+    const b = listed ?? (heldBranch?.name === view.name ? heldBranch : undefined);
     content = !b ? (
       branchesQ.isLoading ? <Skeleton variant="rectangular" height={240} sx={{ m: 2.5 }} /> : <NotFound what="Branch" onBack={() => open({})} />
     ) : (
@@ -339,6 +324,8 @@ export function HistoryPage() {
         b={b}
         me={me}
         viewing={viewed === b.name}
+        gone={!listed}
+        onHoldChange={(hold) => setHeldBranch(hold ? b : null)}
         onBack={() => open({})}
         onView={() => goTo(b.name, '/people')}
         onDiscarded={async (tag) => {
@@ -385,52 +372,29 @@ export function HistoryPage() {
   }
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'stretch', position: 'relative' }} data-testid="history-page">
-      {wide ? (
-        <Box
-          component="aside"
-          id="history-panel"
-          aria-label="History panel"
-          sx={{
-            flexShrink: 0,
-            width: panelOpen ? HISTORY_PANEL_WIDTH : 0,
-            visibility: panelOpen ? 'visible' : 'hidden',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            backgroundColor: 'var(--surface)',
-            borderRight: '1px solid var(--border-1)',
-            transition: 'width 240ms cubic-bezier(0.2, 0, 0, 1), visibility 240ms',
-            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-          }}
-        >
-          {panel}
+    <SidePanelLayout
+      wide={wide}
+      state={side}
+      width={HISTORY_PANEL_WIDTH}
+      id="history-panel"
+      label="History panel"
+      sheetLabel="Choose a branch or snapshot"
+      panel={panel}
+      testId="history-page"
+    >
+      {branchesQ.isError && (
+        <Box sx={{ p: 2.5 }}>
+          <ProblemDetailsDisplay error={branchesQ.error} />
         </Box>
-      ) : (
-        <Drawer
-          anchor="bottom"
-          open={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          slotProps={{ paper: { id: 'history-panel', 'aria-label': 'Choose a branch or snapshot', sx: { maxHeight: '90dvh', borderRadius: '24px 24px 0 0', backgroundColor: 'var(--surface)', pb: 'env(safe-area-inset-bottom)' } } }}
-        >
-          <SheetHandle />
-          {panel}
-        </Drawer>
       )}
-      <Box component="main" sx={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
-        {branchesQ.isError && (
-          <Box sx={{ p: 2.5 }}>
-            <ProblemDetailsDisplay error={branchesQ.error} />
-          </Box>
-        )}
-        {view.kind !== 'all' && !wide && (
-          <Box sx={{ px: 1, pt: 1 }}>
-            <Button onClick={() => setSheetOpen(true)} startIcon={<Icon name="unfold_more" />} data-testid="history-open-sheet">
-              Branches and snapshots
-            </Button>
-          </Box>
-        )}
-        {content}
-      </Box>
+      {view.kind !== 'all' && !wide && (
+        <Box sx={{ px: 1, pt: 1 }}>
+          <Button onClick={() => setSheetOpen(true)} startIcon={<Icon name="unfold_more" />} data-testid="history-open-sheet">
+            Branches and snapshots
+          </Button>
+        </Box>
+      )}
+      {content}
       {making === 'snapshot' && (
         <NewSnapshotDialog
           onClose={() => setMaking(null)}
@@ -470,7 +434,7 @@ export function HistoryPage() {
           }}
         />
       )}
-    </Box>
+    </SidePanelLayout>
   );
 }
 
@@ -884,6 +848,8 @@ function BranchDetail({
   b,
   me,
   viewing,
+  gone = false,
+  onHoldChange,
   onBack,
   onView,
   onDiscarded,
@@ -892,6 +858,10 @@ function BranchDetail({
   b: BranchInfo;
   me: string | null;
   viewing: boolean;
+  /** Story 35.13 — the branch left the list while a dialog was open (the page is held for it). */
+  gone?: boolean;
+  /** Story 35.13 — a merge or update dialog opened or closed: hold the page while one is open. */
+  onHoldChange?: (hold: boolean) => void;
   onBack: () => void;
   onView: () => void;
   onDiscarded: (tag: string) => Promise<void>;
@@ -910,8 +880,16 @@ function BranchDetail({
   const [discarding, setDiscarding] = useState(false);
   const [merging, setMerging] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [reasoning, setReasoning] = useState('');
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
+  const holdRef = useRef(onHoldChange);
+  holdRef.current = onHoldChange;
+  const holding = merging || updating;
+  useEffect(() => {
+    holdRef.current?.(holding);
+    return () => {
+      if (holding) holdRef.current?.(false);
+    };
+  }, [holding]);
   const isMain = b.name === MAIN_BRANCH;
   // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
@@ -1027,40 +1005,30 @@ function BranchDetail({
       )}
       {comparing && <CompareDialog id={comparing.id} from={MAIN_BRANCH} to={b.name} fromLabel="main" toLabel={title} columns={columns} onClose={() => setComparing(null)} />}
       {discarding && (
-        <ConfirmDeleteDialog
+        <ConfirmDialog
           title={hypo ? `Abandon the hypothesis “${title}”?` : `Discard the branch “${title}”?`}
           confirmLabel={hypo ? 'Abandon hypothesis' : 'Discard branch'}
-          onClose={() => (setDiscarding(false), setReasoning(''))}
-          onConfirm={async () => {
-            if (!reasoning.trim()) throw new Error(hypo ? 'Say why the hypothesis is abandoned.' : 'Say why the branch is discarded.');
-            const res = await discardBranch(b.name, reasoning.trim());
+          confirmColor="error"
+          confirmTestId="confirm-delete"
+          titleId="confirm-delete-title"
+          maxWidth="xs"
+          childrenAs="text"
+          // Review 29.8 — the server's limit, with a counter.
+          reason={{ required: true, label: hypo ? 'Why abandon it?' : 'Why?', maxLength: REASON_MAX, counter: true, minRows: 2, size: 'small', autoFocus: false, testId: 'branch-discard-reason' }}
+          onClose={() => setDiscarding(false)}
+          onConfirm={async (reasoning) => {
+            const res = await discardBranch(b.name, reasoning);
             setDiscarding(false);
-            setReasoning('');
             await onDiscarded(res.data.discarded_tag);
           }}
         >
-          <Box>
-            {hypo
-              ? 'Its changes disappear from the app; main is not touched. Its last state and your reasons are kept, listed under Hypotheses as abandoned.'
-              : 'Its changes disappear from the app; main is not touched. Its last state is kept as a tag, so it can be brought back with git.'}
-            <TextField
-              fullWidth
-              multiline
-              minRows={2}
-              size="small"
-              label={hypo ? 'Why abandon it?' : 'Why?'}
-              value={reasoning}
-              onChange={(e) => setReasoning(e.target.value)}
-              sx={{ mt: 2 }}
-              // Review 29.8 — the server's limit, with a counter.
-              helperText={`${reasoning.length} / ${REASON_MAX}`}
-              slotProps={{ htmlInput: { maxLength: REASON_MAX, 'data-testid': 'branch-discard-reason' } }}
-            />
-          </Box>
-        </ConfirmDeleteDialog>
+          {hypo
+            ? 'Its changes disappear from the app; main is not touched. Its last state and your reasons are kept, listed under Hypotheses as abandoned.'
+            : 'Its changes disappear from the app; main is not touched. Its last state is kept as a tag, so it can be brought back with git.'}
+        </ConfirmDialog>
       )}
-      {merging && <MergeDialog name={b.name} title={title} hypothesis={hypo} onClose={() => setMerging(false)} onMerged={onMerged} />}
-      {updating && <UpdateFromMainDialog name={b.name} title={title} pending={pending} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
+      {merging && <MergeDialog name={b.name} title={title} hypothesis={hypo} gone={gone} onClose={() => setMerging(false)} onMerged={onMerged} />}
+      {updating && <UpdateFromMainDialog name={b.name} title={title} pending={pending} gone={gone} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
       {b.behind > 0 && !isMain && (
         <Alert
           severity="info"
@@ -1240,9 +1208,11 @@ function MergesSection() {
         );
       })}
       {undo && (
-        <ReasonDialog
+        <ConfirmDialog
           title={undo.id ? `Undo the merge of “${nameOf(undo.m, undo.id)}”?` : `Revert the merge of “${undo.m.title}”?`}
-          label="Why?"
+          reason={{ required: true, label: 'Why?', maxLength: 4000, minRows: 2, testId: 'reason-text' }}
+          testId="reason-dialog"
+          confirmTestId="reason-save"
           confirmLabel={undo.id ? 'Undo this entity’s merge' : 'Revert this merge'}
           onClose={() => setUndo(null)}
           onConfirm={async (reason) => {
@@ -1252,10 +1222,12 @@ function MergesSection() {
             await Promise.all([qc.invalidateQueries({ queryKey: mergesKey }), qc.invalidateQueries({ queryKey: branchesKey }), mainQueryClient.invalidateQueries()]);
           }}
         >
+          <Typography>
           {undo.id
             ? 'The record goes back to how it was just before the merge, as a new change on main. If it was changed on main since, or putting it back would break a link to another record, nothing is changed.'
             : 'Every record the merge changed (and not undone yet) goes back to how it was just before it, as a new change on main. If any was changed on main since, nothing is changed.'}
-        </ReasonDialog>
+          </Typography>
+        </ConfirmDialog>
       )}
     </Box>
   );

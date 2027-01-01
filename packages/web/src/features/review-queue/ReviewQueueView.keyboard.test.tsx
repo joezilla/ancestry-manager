@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { ReviewQueueView } from './ReviewQueueView';
-import { useReviewQueueFilterStore } from './use-review-queue-filter-store';
 import { useReviewQueueSelectionStore } from './use-review-queue-selection-store';
 
 /**
@@ -47,7 +46,6 @@ function renderView() {
 
 describe('ReviewQueueView keyboard shortcuts (Story 7.5 Task 18)', () => {
   beforeEach(() => {
-    useReviewQueueFilterStore.getState().reset();
     useReviewQueueSelectionStore.getState().clear();
     globalThis.fetch = fetchMockReturning({
       rows: [

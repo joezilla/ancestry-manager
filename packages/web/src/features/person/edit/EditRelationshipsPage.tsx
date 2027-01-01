@@ -2,12 +2,12 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Skeleton,
 } from '@mui/material';
+import { AppDialog } from '../../../ui/AppDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -244,7 +244,7 @@ export default function EditRelationshipsPage() {
         hidden={state.changeCount === 0 && state.saveStatus === 'idle'}
       />
 
-      <Dialog
+      <AppDialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         fullWidth
@@ -286,9 +286,9 @@ export default function EditRelationshipsPage() {
             Save changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog
+      <AppDialog
         open={discardConfirmOpen}
         onClose={() => setDiscardConfirmOpen(false)}
         data-testid="discard-confirm-dialog"
@@ -312,7 +312,7 @@ export default function EditRelationshipsPage() {
             Discard changes
           </Button>
         </DialogActions>
-      </Dialog>
+      </AppDialog>
 
       {navGuard}
     </Box>

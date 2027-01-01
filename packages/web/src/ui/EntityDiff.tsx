@@ -1,8 +1,10 @@
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { createContext, useContext, type ReactNode } from 'react';
-import { EntityLink, IdCopy, recordType } from '../../ui';
-import type { EntityChange, FieldChange } from '../../api/diff';
-import { isItemId, isRecordId } from './is-person-id';
+import { EntityLink } from './EntityLink';
+import { IdCopy } from './IdCopy';
+import { recordType } from './record-labels';
+import type { EntityChange, FieldChange } from '../api/diff';
+import { isItemId, isRecordId } from './record-ids';
 
 /**
  * Story 29.3 — one record's changes, field by field (git-refs-spec §8),

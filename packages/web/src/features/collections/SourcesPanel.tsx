@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { LibraryCollection } from '../../api/collections';
 import { useCan } from '../../auth/use-can';
 import { Icon } from '../../ui';
-import { LibIcon, PanelRow } from '../albums/AlbumsPanel';
+import { LibIcon, PanelRow } from '../../ui/PanelRow';
 import { collectionCount, countLabel, isFiltered, matches, NEEDS, setCount, sourceCount, type Library, type NeedKey, type SourceFilter } from './source-library';
 
 /**
