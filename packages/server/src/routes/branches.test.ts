@@ -85,7 +85,7 @@ describe('branch routes and resolution', () => {
     await git(h.ctx.dataRepoRoot, ['branch', 'taken']);
     expect((await call('POST', '/api/branches', { name: 'taken' })).status).toBe(409);
     expect((await call('POST', '/api/branches', { name: 'ai/me/x' })).status).toBe(400);
-    expect((await call('POST', '/api/branches', { title: 'x', kind: 'hypo' })).body.code).toBe('invalid_kind');
+    expect((await call('POST', '/api/branches', { title: 'x', kind: 'work' })).body.code).toBe('invalid_kind');
     expect((await call('POST', '/api/branches/discard', { name: 'dev' })).status).toBe(400);
     expect((await call('POST', '/api/branches/discard', { name: 'main', reasoning: 'x' })).status).toBe(409);
     expect((await call('POST', '/api/branches/discard', { name: 'nope', reasoning: 'x' })).status).toBe(404);

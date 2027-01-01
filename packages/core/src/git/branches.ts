@@ -8,6 +8,7 @@ import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
 import { changedPaths, readIndexHead, refreshIndexForPaths, revParse, writeIndexHead } from './sync.js';
+import { kindOfName, readBranchMeta, type BranchKind } from './branch-open.js';
 
 /**
  * Story 31.2, reworked by Story 29.4 (ADR-P6) — branches of the data repo.
@@ -200,7 +201,14 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
     try {
       const msg = path.join(msgDir, 'msg');
       const body = reasoning.split('\n').map((l) => `  ${l}`).join('\n');
-      await writeFile(msg, `branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${opts.by.replace(/\s+/g, ' ').trim()}\n`);
+      // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
+      // abandoned hypothesis keeps its statement in the list (best effort).
+      const meta = await readBranchMeta(mainRoot, name).catch(() => null);
+      const extra = [
+        meta?.title ? `branch_title: ${meta.title.replace(/\s+/g, ' ').trim()}\n` : '',
+        meta?.open_commit ? `branch_kind: ${meta.kind}\n` : '',
+      ].join('');
+      await writeFile(msg, `branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${opts.by.replace(/\s+/g, ' ').trim()}\n${extra}`);
       await git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', tag, '-F', msg, tip]);
     } finally {
       await rm(msgDir, { recursive: true, force: true });
@@ -210,6 +218,78 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
   });
   notifyRefsChanged(mainRoot); // review 29.10: the tag is pushed and the remote branch removed soon
   return done;
+}
+
+export interface DiscardedBranch {
+  /** The tag's name, `discarded/<branch>/<time>`. */
+  tag: string;
+  branch: string;
+  title: string | null;
+  kind: BranchKind;
+  reasoning: string | null;
+  discarded_by: string | null;
+  /** ISO time: the tagger date, or the commit's for a lightweight tag. */
+  discarded_at: string | null;
+  /** The commit the tag keeps. */
+  tip: string;
+}
+
+const DISCARDED_NAME = /^discarded\/(.+)\/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)(-[0-9a-f]{8})?$/;
+
+/**
+ * Story 29.8 (D4) — every `refs/tags/discarded/*` tag, newest first: the branch
+ * it kept, the reasoning, who and when (annotated tags), the title and kind the
+ * tag recorded (else the kind from the name). One `for-each-ref`.
+ */
+export async function listDiscardedBranches(mainRoot: string, opts: { kind?: BranchKind; limit?: number } = {}): Promise<DiscardedBranch[]> {
+  const SEP = '\u0000';
+  const REC = '\u0001';
+  const out = await git(mainRoot, [
+    'for-each-ref',
+    '--format=%(refname:short)%00%(objecttype)%00%(*objectname)%00%(objectname)%00%(creatordate:iso-strict)%00%(contents)%01',
+    'refs/tags/discarded/',
+  ]);
+  const list: DiscardedBranch[] = [];
+  for (const rec of out.split(REC)) {
+    const r = rec.replace(/^\n/, '');
+    if (!r) continue;
+    const [tag = '', type = '', peeled = '', obj = '', date = '', contents = ''] = r.split(SEP);
+    const m = DISCARDED_NAME.exec(tag) ?? /^discarded\/(.+)$/.exec(tag);
+    if (!m) continue;
+    const branch = m[1]!;
+    const annotated = type === 'tag';
+    const lines = annotated ? contents.replace(/\r/g, '').split('\n') : [];
+    const lineOf = (key: string) => {
+      const l = lines.find((x) => x.startsWith(`${key}: `));
+      return l ? l.slice(key.length + 2).trim() || null : null;
+    };
+    let reasoning: string | null = null;
+    const at = lines.indexOf('reasoning: |');
+    if (at >= 0) {
+      const body: string[] = [];
+      for (let i = at + 1; i < lines.length && (lines[i]!.startsWith('  ') || lines[i] === ''); i++) body.push(lines[i]!.slice(2));
+      reasoning = body.join('\n').replace(/\n+$/, '') || null;
+    }
+    const k = lineOf('branch_kind');
+    const kind: BranchKind = k === 'ai' || k === 'hypo' || k === 'work' || k === 'plain' ? k : kindOfName(branch);
+    if (opts.kind && kind !== opts.kind) continue;
+    // The time in the tag's name is when it was discarded (the tagger date of a
+    // migrated or hand-made tag may be the commit's); else the date git gives.
+    const named = m[2] ? m[2].replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, '$1:$2:$3.$4Z') : null;
+    const when = named ? new Date(named) : date ? new Date(date) : null;
+    list.push({
+      tag,
+      branch,
+      title: lineOf('branch_title'),
+      kind,
+      reasoning,
+      discarded_by: lineOf('discarded_by'),
+      discarded_at: when && !Number.isNaN(when.getTime()) ? when.toISOString() : null,
+      tip: (annotated ? peeled : obj) || obj,
+    });
+  }
+  list.sort((a, b) => (b.discarded_at ?? '').localeCompare(a.discarded_at ?? '') || a.tag.localeCompare(b.tag));
+  return opts.limit !== undefined ? list.slice(0, opts.limit) : list;
 }
 
 /**

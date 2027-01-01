@@ -249,6 +249,23 @@ describe('blob audit and GC (Story 26.4)', () => {
     expect(gone.deletable.map((x) => x.sha256)).toContain(sha(b));
   });
 
+  it('Story 29.8: a blob used only on a hypothesis, then only in its abandoned tag, is never unreferenced', async () => {
+    const b = PNG(25);
+    const id = await record(b, 'hypothesis.png');
+    await git(h.ctx.dataRepoRoot, ['branch', 'hypo/bremen-hartmut']);
+    await unlink(path.join(h.ctx.dataRepoRoot, 'attachment-records', `${id}.md`));
+    await git(h.ctx.dataRepoRoot, ['add', '-A', 'attachment-records']);
+    await git(h.ctx.dataRepoRoot, ['commit', '-q', '-m', 'test: delete a record']);
+    await age(b, 30);
+    const onBranch = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(onBranch.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+    // abandoned: the tip lives on as discarded/hypo/… only
+    await git(h.ctx.dataRepoRoot, ['tag', 'discarded/hypo/bremen-hartmut/2027-01-01T00-00-00-000Z', 'hypo/bremen-hartmut']);
+    await git(h.ctx.dataRepoRoot, ['branch', '-D', 'hypo/bremen-hartmut']);
+    const abandoned = await findUnreferencedBlobs(ctx(), { now: () => Date.now() + 8 * DAY });
+    expect(abandoned.deletable.map((x) => x.sha256)).not.toContain(sha(b));
+  });
+
   it('Story 29.10: an uncommitted record in an open branch worktree keeps its blob', async () => {
     const root = h.ctx.dataRepoRoot;
     const wt = await mkdtemp(path.join(tmpdir(), 'ancestry-audit-wt-'));

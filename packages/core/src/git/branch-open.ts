@@ -36,12 +36,18 @@ const CONTROL = /[\x00-\x1F\x7F]/;
 const CONTROL_BUT_NEWLINE_TAB = /[\x00-\x08\x0B-\x1F\x7F]/;
 /** Names kept for later kinds and for agents (ADR-P6 decision 3). */
 const AGENT_PREFIX = 'ai/';
+/** Story 29.8 — names under `hypo/` are hypotheses (D2). */
+export const HYPOTHESIS_PREFIX = 'hypo/';
 
 export interface OpenBranchOptions {
   title: string;
   purpose?: string;
-  /** `ai`: the name is `ai/<slug(principal)>/<slug(title)>`; `plain`: `name`, else `slug(title)`. */
-  kind: 'ai' | 'plain';
+  /**
+   * `ai`: the name is `ai/<slug(principal)>/<slug(title)>`; `hypo` (Story 29.8):
+   * `name` (which must be under `hypo/`), else `hypo/<slug(title)>`; `plain`:
+   * `name`, else `slug(title)`.
+   */
+  kind: 'ai' | 'hypo' | 'plain';
   name?: string;
   /** For `kind: 'ai'`: the token name or username the branch belongs to. */
   principal?: string;
@@ -82,7 +88,7 @@ function provenanceLines(p: SnapshotProvenance): string {
 /** The kind a branch name implies (branches made before 29.5 have no open commit). */
 export function kindOfName(name: string): BranchKind {
   if (name.startsWith(AGENT_PREFIX)) return 'ai';
-  if (name.startsWith('hypo/')) return 'hypo';
+  if (name.startsWith(HYPOTHESIS_PREFIX)) return 'hypo';
   if (name.startsWith('work/')) return 'work';
   return 'plain';
 }
@@ -184,10 +190,16 @@ export async function openBranch(mainRoot: string, opts: OpenBranchOptions): Pro
   let name: string;
   if (opts.kind === 'ai') {
     name = `${agentBranchPrefix(opts.principal ?? opts.by)}${slug}`;
+  } else if (opts.kind === 'hypo') {
+    const given = typeof opts.name === 'string' ? opts.name.trim() : '';
+    name = given || `${HYPOTHESIS_PREFIX}${slug}`;
+    if (!name.startsWith(HYPOTHESIS_PREFIX)) throw new BranchError('a hypothesis is named hypo/<name>', 400, 'invalid_branch');
   } else {
     const given = typeof opts.name === 'string' ? opts.name.trim() : '';
     name = given || slug;
     if (name.startsWith(AGENT_PREFIX)) throw new BranchError('names under ai/ are for agents’ branches', 400, 'invalid_branch');
+    // Story 29.8 (D2) — a plain branch under hypo/ would list as a hypothesis by its name.
+    if (name.startsWith(HYPOTHESIS_PREFIX)) throw new BranchError('names under hypo/ are for hypotheses (kind hypo)', 400, 'invalid_branch');
   }
   if (name === MAIN_BRANCH || /^(snap|discarded|merged)\//.test(name) || !(await validBranchName(mainRoot, name))) {
     throw new BranchError(`"${name}" is not a usable branch name`, 400, 'invalid_branch');

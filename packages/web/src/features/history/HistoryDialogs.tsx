@@ -148,6 +148,81 @@ export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; on
   );
 }
 
+/**
+ * Story 29.8 (AC9) — start a hypothesis: what to try (the title, which names
+ * the branch `hypo/<slug>`, previewed as you type) and what would show it (the
+ * purpose). Full screen on phones.
+ */
+export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (title: string, purpose: string) => Promise<void> }) {
+  const phone = usePhone();
+  const [title, setTitle] = useState('');
+  const [purpose, setPurpose] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const slug = previewSnapshotSlug(title);
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} fullScreen={phone} fullWidth maxWidth="sm" aria-labelledby="new-hypothesis-title" data-testid="new-hypothesis-dialog">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!title.trim()) return;
+          setBusy(true);
+          setError(null);
+          setTitleError(null);
+          try {
+            await onSubmit(title.trim(), purpose.trim());
+            onClose();
+          } catch (err) {
+            const code = err instanceof ApiError ? (err.problem as { code?: string }).code : undefined;
+            if (code === 'branch_exists') setTitleError('A hypothesis with this name already exists');
+            else if (code === 'invalid_title') setTitleError('Use letters or numbers in the title');
+            else setError(problemText(err, 'The hypothesis could not be started'));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DialogTitle id="new-hypothesis-title">New hypothesis</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField
+              label="What do you want to try?"
+              value={title}
+              onChange={(e) => (setTitle(e.target.value), setTitleError(null))}
+              autoFocus
+              required
+              error={!!titleError}
+              helperText={titleError ?? (slug ? `Name: hypo/${slug}` : 'One line, e.g. Anna’s father is the Bremen Hartmut')}
+              slotProps={{ htmlInput: { maxLength: 200, 'data-testid': 'hypothesis-title' } }}
+            />
+            <TextField
+              label="What would show it?"
+              value={purpose}
+              onChange={(e) => setPurpose(e.target.value)}
+              multiline
+              minRows={2}
+              slotProps={{ htmlInput: { maxLength: 2000, 'data-testid': 'hypothesis-purpose' } }}
+            />
+            <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
+              Changes on a hypothesis stay on it; main, your research, is not touched. Promote it into main when it holds, or abandon it with your reasons.
+            </Typography>
+            {error && <Alert severity="error">{error}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="contained" disabled={busy || !title.trim()} data-testid="hypothesis-save">
+            Start hypothesis
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Story 29.6 — the problems a refused merge names (graph validation), as short lines. */
 function mergeProblems(e: unknown): string[] {
   if (!(e instanceof ApiError)) return [];
@@ -185,7 +260,7 @@ function PlanRecord({ e, note }: { e: MergePlanEntry; note: string }) {
  * are listed (deletions first), the plan's tip and main's tip go with the
  * merge, and a refusal that makes the plan stale fetches it again.
  */
-export function MergeDialog({ name, title, onClose, onMerged }: { name: string; title: string; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
+export function MergeDialog({ name, title, hypothesis = false, onClose, onMerged }: { name: string; title: string; /** Story 29.8 — promote words. */ hypothesis?: boolean; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
   const phone = usePhone();
   const plan = useQuery({ queryKey: ['merge-plan', name], queryFn: async () => (await planBranchMerge(name)).data, retry: false, gcTime: 0 });
   const [why, setWhy] = useState('');
@@ -222,16 +297,18 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
         }}
       >
         <DialogTitle id="merge-title" sx={{ overflowWrap: 'anywhere' }}>
-          Merge “{title}” into main
+          {hypothesis ? `Promote “${title}” into main` : `Merge “${title}” into main`}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {plan.isLoading && <Skeleton variant="rectangular" height={96} sx={{ borderRadius: 'var(--radius-md)' }} />}
             {plan.isError && <ProblemDetailsDisplay error={plan.error} />}
-            {p && p.entries.length === 0 && <Typography data-testid="merge-nothing">This branch changed no records, so there is nothing to merge.</Typography>}
+            {p && p.entries.length === 0 && (
+              <Typography data-testid="merge-nothing">{hypothesis ? 'This hypothesis changed no records, so there is nothing to promote.' : 'This branch changed no records, so there is nothing to merge.'}</Typography>
+            )}
             {p && p.entries.length > 0 && (
               <Typography data-testid="merge-counts">
-                {p.counts.total} record{p.counts.total === 1 ? '' : 's'} changed on this branch: {counts}.
+                {p.counts.total} record{p.counts.total === 1 ? '' : 's'} changed on this {hypothesis ? 'hypothesis' : 'branch'}: {counts}.
               </Typography>
             )}
             {conflicted.length > 0 && (
@@ -267,7 +344,7 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
                   </Box>
                 )}
                 <TextField
-                  label="Why merge?"
+                  label={hypothesis ? 'Why does it hold?' : 'Why merge?'}
                   value={why}
                   onChange={(e) => setWhy(e.target.value)}
                   required
@@ -276,9 +353,16 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
                   autoFocus
                   slotProps={{ htmlInput: { maxLength: 4000, 'data-testid': 'merge-reasoning' } }}
                 />
-                <FormControlLabel control={<Checkbox checked={keep} onChange={(e) => setKeep(e.target.checked)} slotProps={{ input: { 'data-testid': 'merge-keep' } as never }} />} label="Keep the branch open" />
+                <FormControlLabel control={<Checkbox checked={keep} onChange={(e) => setKeep(e.target.checked)} slotProps={{ input: { 'data-testid': 'merge-keep' } as never }} />} label={hypothesis ? 'Keep the hypothesis open' : 'Keep the branch open'} />
                 <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
-                  Every record listed is approved and main gets one change that records your reason. {keep ? 'The branch stays.' : 'The branch is then closed; its last state is kept as a tag.'}
+                  Every record listed is approved and main gets one change that records your reason.{' '}
+                  {hypothesis
+                    ? keep
+                      ? 'The hypothesis stays.'
+                      : 'The hypothesis is then closed; its last state is kept as a tag.'
+                    : keep
+                      ? 'The branch stays.'
+                      : 'The branch is then closed; its last state is kept as a tag.'}
                 </Typography>
               </>
             )}
@@ -303,7 +387,7 @@ export function MergeDialog({ name, title, onClose, onMerged }: { name: string; 
             Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={busy || !canMerge || !why.trim()} data-testid="merge-save">
-            Merge
+            {hypothesis ? 'Promote' : 'Merge'}
           </Button>
         </DialogActions>
       </form>

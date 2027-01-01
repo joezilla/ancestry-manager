@@ -6,6 +6,8 @@ import { useGoToBranch } from '../../branch/use-branch-navigation';
 import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSnapshots } from '../../api/snapshots';
 import { Icon } from '../../ui';
 import { CompareDialog } from '../history/CompareDialog';
+import { useBranches } from '../../shell/BranchSwitcher';
+import { isHypothesis } from '../../branch/branch-words';
 
 /**
  * Story 31.2, Story 29.4 — on every page while this tab views a branch other
@@ -14,12 +16,15 @@ import { CompareDialog } from '../history/CompareDialog';
  * page, offers "Compare with main". The actions never wrap; on a phone they
  * drop under the text. Review 29.2: a snapshot deleted elsewhere says so (with
  * Back to main); `compact` is the tree screen's thin strip above the chart.
+ * Story 29.8: a branch is named by its title (a hypothesis says so), and a
+ * record page offers "Compare with main" on every branch, not only snapshots.
  */
 export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branch = useViewedBranch();
   const goTo = useGoToBranch();
   const location = useLocation();
   const snapshots = useSnapshots();
+  const branches = useBranches();
   const [comparing, setComparing] = useState<string | null>(null);
   if (branch === MAIN_BRANCH) return null;
   const onSnapshot = isSnapshotName(branch);
@@ -28,7 +33,10 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const gone = onSnapshot && snapshots !== undefined && !snap;
   const title = snap?.title ?? snapshotSlugOf(branch);
   const date = snap ? snapshotDate(snap.created_at) : '';
-  const recordId = onSnapshot && !gone ? comparableIdOfPath(location.pathname) : null;
+  const info = !onSnapshot ? branches?.branches.find((b) => b.name === branch) : undefined;
+  const hypothesis = !onSnapshot && isHypothesis(info ?? { name: branch });
+  const branchTitle = info?.title || branch;
+  const recordId = !gone ? comparableIdOfPath(location.pathname) : null;
   return (
     <>
       <Alert
@@ -65,13 +73,22 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Read only: snapshot <b>{title}</b>
             {date ? ` of ${date}` : ''}. Nothing here can be changed.
           </>
+        ) : hypothesis ? (
+          <>
+            Viewing the hypothesis <b>{branchTitle}</b>. Changes here stay on it.
+          </>
         ) : (
           <>
-            Viewing branch <b>{branch}</b>. Changes here stay on this branch.
+            Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch.
           </>
         )}
       </Alert>
-      {comparing && <CompareDialog id={comparing} from={branch} to={MAIN_BRANCH} fromLabel={title} toLabel="main now" columns={{ before: 'Snapshot', after: 'Main now' }} onClose={() => setComparing(null)} />}
+      {comparing &&
+        (onSnapshot ? (
+          <CompareDialog id={comparing} from={branch} to={MAIN_BRANCH} fromLabel={title} toLabel="main now" columns={{ before: 'Snapshot', after: 'Main now' }} onClose={() => setComparing(null)} />
+        ) : (
+          <CompareDialog id={comparing} from={MAIN_BRANCH} to={branch} fromLabel="main" toLabel={branchTitle} columns={{ before: 'Main', after: hypothesis ? 'Hypothesis' : 'Branch' }} unchangedText={hypothesis ? 'The same on main and on this hypothesis.' : 'The same on main and on this branch.'} onClose={() => setComparing(null)} />
+        ))}
     </>
   );
 }

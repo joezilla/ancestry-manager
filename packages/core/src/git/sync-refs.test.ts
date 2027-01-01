@@ -9,6 +9,8 @@ import { syncWithRemote } from './sync.js';
 import { parsePushPorcelain, pushedRefsFor, pushedRefsKey, readPushedRefs, syncRefs } from './sync-refs.js';
 import { classifyGitNetworkError } from './sync.js';
 import { prepareDataRepo } from './prepare.js';
+import { openBranch } from './branch-open.js';
+import { discardBranch } from './branches.js';
 
 /** Story 29.10 — branches, snapshots and kept tips pushed with main (temp bare remotes only). */
 const ID = { name: 'Server', email: 'server@example.invalid' };
@@ -159,6 +161,21 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect([...there.keys()].some((k) => k.startsWith('refs/tags/discarded/ai/claude/keller/'))).toBe(true);
     expect(await git(server, ['for-each-ref', 'refs/remotes/origin/ai/'])).toBe('');
     expect((await pushedRefsFor(server, 'origin'))['refs/heads/ai/claude/keller']).toBeUndefined();
+  });
+
+  it('Story 29.8: a hypothesis is pushed like any branch, and after it is abandoned its tag goes up and the remote branch is deleted', async () => {
+    const h = await openBranch(server, { title: 'Bremen Hartmut line', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity: ID });
+    expect(h.name).toBe('hypo/bremen-hartmut-line');
+    const tip = await commitOn(server, h.name, 'try the Bremen line');
+    const first = await sync();
+    expect(first.refs).toMatchObject({ failed: 0 });
+    expect((await remoteRefs()).get('refs/heads/hypo/bremen-hartmut-line')).toBe(tip);
+    await discardBranch(server, h.name, { reasoning: 'Ruled out by the 1850 burial', by: 'owner', identity: ID, forget: async () => undefined });
+    const r = await sync();
+    expect(r.refs).toMatchObject({ deleted: 1, failed: 0 });
+    const there = await remoteRefs();
+    expect(there.has('refs/heads/hypo/bremen-hartmut-line')).toBe(false);
+    expect([...there.keys()].some((k) => k.startsWith('refs/tags/discarded/hypo/bremen-hartmut-line/'))).toBe(true);
   });
 
   it('a branch deleted by hand without a kept tip stays on the remote (kept)', async () => {

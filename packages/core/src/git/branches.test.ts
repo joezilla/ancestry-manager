@@ -5,7 +5,8 @@ import { git } from './exec.js';
 import { onRefsChanged } from '../transaction/commit-listeners.js';
 import { readIndexHead, writeIndexHead } from './sync.js';
 import { BranchPool } from './branch-context.js';
-import { branchStatus, catchUpLocalIndex, createBranch, discardBranch, ensureMainCheckout, migrateDiscardedRefs, notOnMainReason } from './branches.js';
+import { branchStatus, catchUpLocalIndex, createBranch, discardBranch, ensureMainCheckout, listDiscardedBranches, migrateDiscardedRefs, notOnMainReason } from './branches.js';
+import { openBranch } from './branch-open.js';
 import { commitTestPlace, indexedName, makeTestRepo, testPlaceId, type TestRepo } from './test-repo.js';
 
 /** Story 31.2, reworked by Story 29.4 — branches beside main. */
@@ -72,6 +73,30 @@ describe('branches', () => {
     expect(msg).toContain('discarded_by: owner');
     expect(pool.isOpen('dev')).toBe(false);
     pool.closeAll();
+  });
+
+  it('Story 29.8: an abandoned hypothesis keeps its title and kind in the tag; listDiscardedBranches lists every discarded tip', async () => {
+    const identity = { name: 'T', email: 't@example.invalid' };
+    const h = await openBranch(repo.root, { title: 'Anna’s father is the Bremen Hartmut', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity });
+    const forget = async () => undefined;
+    const r = await discardBranch(repo.root, h.name, { reasoning: 'The Bremen Hartmut died\nin 1850', by: 'owner', identity, now: () => new Date('2026-12-31T10:00:00Z'), forget });
+    expect(r.discarded_tag).toBe('discarded/hypo/anna-s-father-is-the-bremen-hartmut/2026-12-31T10-00-00-000Z');
+    const msg = await git(repo.root, ['tag', '-l', '--format=%(contents)', r.discarded_tag]);
+    expect(msg).toContain('reasoning: |\n  The Bremen Hartmut died\n  in 1850');
+    expect(msg).toContain('branch_title: Anna’s father is the Bremen Hartmut');
+    expect(msg).toContain('branch_kind: hypo');
+    // a plain branch, discarded later; and a lightweight tag as 31.2's migration leaves them
+    await createBranch(repo.root, 'dev');
+    const d = await discardBranch(repo.root, 'dev', { reasoning: 'done', by: 'anna', identity, now: () => new Date('2027-01-01T09:00:00Z'), forget });
+    await git(repo.root, ['tag', 'discarded/old/2026-01-01T00-00-00-000Z', 'main']);
+    const all = await listDiscardedBranches(repo.root);
+    expect(all.map((x) => x.tag)).toEqual([d.discarded_tag, r.discarded_tag, 'discarded/old/2026-01-01T00-00-00-000Z']);
+    expect(all[1]).toMatchObject({ branch: h.name, title: 'Anna’s father is the Bremen Hartmut', kind: 'hypo', reasoning: 'The Bremen Hartmut died\nin 1850', discarded_by: 'owner', discarded_at: '2026-12-31T10:00:00.000Z' });
+    expect(all[1]!.tip).toMatch(/^[0-9a-f]{40}$/);
+    expect(all[0]).toMatchObject({ branch: 'dev', kind: 'plain', discarded_by: 'anna', reasoning: 'done' });
+    expect(all[2]).toMatchObject({ branch: 'old', title: null, reasoning: null, discarded_by: null });
+    expect((await listDiscardedBranches(repo.root, { kind: 'hypo' })).map((x) => x.tag)).toEqual([r.discarded_tag]);
+    expect(await listDiscardedBranches(repo.root, { limit: 1 })).toHaveLength(1);
   });
 
   it('refuses to discard main, an unknown branch, without reasoning, or with a dirty worktree (nothing changes)', async () => {

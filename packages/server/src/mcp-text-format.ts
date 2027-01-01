@@ -61,6 +61,9 @@ export const MCP_SERVER_INSTRUCTIONS = [
     'dry_run: true for the plan and its conflicts, then the dry run\'s tip, a decision per record (or all: "approve" for ' +
     'those without conflicts) with reasoning, and resolutions per conflict path. update_branch_from_main brings main\'s newer changes into your branch; ' +
     'list_merges lists the merges and undo_merge puts one back (or one record of it). ' +
+    'A hypothesis branch (hypo/<slug>, opened by the researcher to try one alternative) takes writes like any branch when ' +
+    'you are asked to work on it; compare a person with diff_entity from main to it; it is promoted with merge_branch or ' +
+    'abandoned with discard_branch and the reasons. ' +
     'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
     'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +

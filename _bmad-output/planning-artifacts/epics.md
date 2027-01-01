@@ -2612,6 +2612,7 @@ As the owner, I want every branch and snapshot backed up to GitHub and their fil
 ### Story 29.8: Hypothesis trees (spec §11)
 As a researcher, I want to try a hypothesis ("Johann's father is the Bremen Johann") on its own branch, compare a person side by side and then promote or abandon it with my reasoning, so that alternatives never pollute main.
 - `hypo/` branches; side-by-side compare of a person (29.3); promote = merge, abandon = discard with reasoning in the tag.
+- *Built 2027-01-01 (review):* as-built notes in spec §11 "As built (29.8)". People open `kind: hypo` (`hypo/<slug>`; `hypo/` names are for hypotheses; agents still open only `ai/`); History has a *Hypotheses* group (open and abandoned), *New hypothesis*, a hypothesis page with *Compare a person* (main beside the hypothesis), *Promote into main…* (the 29.6 merge, branch closed) and *Abandon hypothesis…* (discard with the reason; the tag also records title and kind); `GET /api/branches/discarded` lists discarded tips with their reasoning (HTTP only, `read`); the banner names a branch by title and offers *Compare with main* on every branch's record pages; 29.10 pushes and GC cover `hypo/` (tests).
 
 ### Story 29.9: Per-person workspaces (spec §11)
 As the owner, I want a family member's edits to go to their own branch by default, so that I review their work before it reaches main.

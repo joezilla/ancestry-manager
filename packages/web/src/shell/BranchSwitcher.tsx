@@ -98,7 +98,7 @@ export function BranchSwitcher({
         data-testid="branch-switcher"
         onClick={(e) => setAnchor(e.currentTarget)}
       >
-        <Icon name={onSnapshot ? 'history' : 'call_split'} />
+        <Icon name={onSnapshot ? 'history' : info?.kind === 'hypo' ? 'lightbulb' : 'call_split'} />
         <span className="sh-branch-l">
           {variant === 'drawer' ? (
             <>

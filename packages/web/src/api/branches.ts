@@ -33,6 +33,41 @@ export const branchesKey = ['branches'] as const;
 type Opts = { signal?: AbortSignal };
 export const getBranches = (opts?: Opts): Promise<ApiResult<BranchList>> => apiGet('/api/branches', opts);
 export const createBranch = (name: string) => apiPost<{ name: string }, { name: string }>('/api/branches', { name });
+/** Story 29.8 — what opening a branch answers. */
+export interface OpenedBranch {
+  name: string;
+  title: string;
+  purpose: string | null;
+  kind: 'ai' | 'hypo' | 'work' | 'plain';
+  opened_by: string;
+  commit: string;
+  status: 'opened' | 'exists';
+}
+/** Story 29.8 — a hypothesis: `hypo/<slug(title)>`, with what would show it as its purpose. */
+export const openHypothesis = (title: string, purpose?: string) =>
+  apiPost<{ title: string; purpose?: string; kind: 'hypo' }, OpenedBranch>('/api/branches', purpose ? { title, purpose, kind: 'hypo' } : { title, kind: 'hypo' });
+
+/** Story 29.8 — a discarded branch's kept tip (`discarded/<branch>/<time>`) and why it was discarded. */
+export interface DiscardedBranch {
+  tag: string;
+  branch: string;
+  title: string | null;
+  kind: 'ai' | 'hypo' | 'work' | 'plain';
+  reasoning: string | null;
+  discarded_by: string | null;
+  discarded_at: string | null;
+  tip: string;
+}
+/** Under `branchesKey`, so refreshing the branches refreshes this too. */
+export const discardedKey = (kind?: DiscardedBranch['kind']) => [...branchesKey, 'discarded', kind ?? 'all'] as const;
+export const getDiscardedBranches = (q: { kind?: DiscardedBranch['kind']; limit?: number } = {}, opts?: Opts): Promise<ApiResult<{ discarded: DiscardedBranch[] }>> => {
+  const params = new URLSearchParams();
+  if (q.kind) params.set('kind', q.kind);
+  if (q.limit) params.set('limit', String(q.limit));
+  const qs = params.toString();
+  return apiGet(`/api/branches/discarded${qs ? `?${qs}` : ''}`, opts);
+};
+
 export const discardBranch = (name: string, reasoning: string) =>
   apiPost<{ name: string; reasoning: string }, { discarded_tag: string }>('/api/branches/discard', { name, reasoning });
 

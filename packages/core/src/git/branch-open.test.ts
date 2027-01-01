@@ -165,6 +165,21 @@ describe('openBranch / requestBranchReview / readBranchMeta', () => {
     pool.closeAll();
   });
 
+  it('Story 29.8: a hypothesis is hypo/<slug> with branch_kind hypo; hypo/ names are for hypotheses only', async () => {
+    const h = await openBranch(repo.root, { title: 'Anna’s father is the Bremen Hartmut', purpose: 'The 1871 letter\nnames him', kind: 'hypo', by: 'owner', byId: 'owner', provenance: { kind: 'human' }, identity });
+    expect(h).toMatchObject({ name: 'hypo/anna-s-father-is-the-bremen-hartmut', kind: 'hypo', status: 'opened', purpose: 'The 1871 letter\nnames him' });
+    const msg = await git(repo.root, ['log', '-1', '--format=%B', h.commit]);
+    expect(msg).toContain('branch_kind: hypo');
+    expect(await readBranchMeta(repo.root, h.name)).toMatchObject({ kind: 'hypo', title: 'Anna’s father is the Bremen Hartmut' });
+    // the same title again by the same opener is the same hypothesis
+    expect(await openBranch(repo.root, { title: 'Anna’s father is the Bremen Hartmut', kind: 'hypo', by: 'owner', byId: 'owner', provenance: { kind: 'human' }, identity })).toMatchObject({ name: h.name, status: 'exists' });
+    // a given name must be under hypo/
+    expect((await openBranch(repo.root, { title: 'Other', name: 'hypo/other-line', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity })).name).toBe('hypo/other-line');
+    await expect(openBranch(repo.root, { title: 'x', name: 'other', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    // a plain branch can't take a hypo/ name
+    await expect(openBranch(repo.root, { title: 'x', name: 'hypo/x', kind: 'plain', by: 'owner', provenance: { kind: 'human' }, identity })).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+  });
+
   it('a branch made before 29.5 has no open commit: kind from its name, no title', async () => {
     await git(repo.root, ['branch', 'hypo/bremen']);
     expect(await readBranchMeta(repo.root, 'hypo/bremen')).toMatchObject({ title: null, kind: 'hypo', opened_by: null, changes: 0 });

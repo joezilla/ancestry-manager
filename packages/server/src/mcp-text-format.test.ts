@@ -56,6 +56,13 @@ describe('MCP text-format guidance', () => {
     expect(text).toMatch(/"## Note \(".*reserved/);
   });
 
+  it('Story 29.8: the instructions explain hypothesis branches (work on one, compare a person, promote or abandon)', () => {
+    const text = client.getInstructions() ?? '';
+    expect(text).toContain('A hypothesis branch (hypo/<slug>, opened by the researcher to try one alternative) takes writes like any branch');
+    expect(text).toContain('compare a person with diff_entity from main to it');
+    expect(text).toContain('it is promoted with merge_branch or abandoned with discard_branch and the reasons');
+  });
+
   it('create_note and create_artifact describe their Markdown fields', async () => {
     const tools = (await client.listTools()).tools;
     const note = tools.find((t) => t.name === 'create_note')!;

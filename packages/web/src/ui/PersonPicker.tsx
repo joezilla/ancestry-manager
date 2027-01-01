@@ -46,6 +46,8 @@ export interface PersonPickerProps {
   exclude?: string[];
   placeholder?: string;
   disabled?: boolean;
+  /** Story 29.8 — the field's label (default "Linked person"). */
+  label?: string;
 }
 
 const EMPTY_EXCLUDE: readonly string[] = Object.freeze([]);
@@ -56,6 +58,7 @@ export function PersonPicker({
   exclude,
   placeholder = 'Search by name or year…',
   disabled = false,
+  label = 'Linked person',
 }: PersonPickerProps) {
   const [inputValue, setInputValue] = useState('');
   const [options, setOptions] = useState<SearchHit[]>([]);
@@ -250,7 +253,7 @@ export function PersonPicker({
       renderInput={(params) => (
         <TextField
           {...params}
-          label="Linked person"
+          label={label}
           placeholder={placeholder}
         />
       )}

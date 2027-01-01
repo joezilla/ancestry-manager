@@ -166,6 +166,8 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'POST /api/branches': 'write',
   // Story 29.5 — your own branch with write; anyone else's needs approve (checked in the handler).
   'POST /api/branches/discard': 'write',
+  // Story 29.8 — discarded tips (abandoned hypotheses) with their reasoning.
+  'GET /api/branches/discarded': 'read',
   'POST /api/branches/review': 'write',
   // Story 29.6 — merging into main and undoing a merge need approve; updating a branch from main is
   // like a write on it (your own branch, else approve: checked in the handler).

@@ -28,6 +28,11 @@ export function whoseLine(b: BranchInfo, me: string | null): string | null {
 
 /** Review 29.7 — the words for a branch without a title (or not loaded yet) in the review queue. */
 export const UNTITLED_BRANCH = 'Untitled branch';
+/** Story 29.8 — the same for a hypothesis. */
+export const UNTITLED_HYPOTHESIS = 'Untitled hypothesis';
+
+/** Story 29.8 — a hypothesis branch (kind from the open commit, else the `hypo/` name). */
+export const isHypothesis = (b: Pick<BranchInfo, 'kind' | 'name'>): boolean => b.kind === 'hypo' || (!b.kind && b.name.startsWith('hypo/'));
 
 /**
  * Story 29.7 (UX §11.10) — a branch as a review item: an agent's branch is
@@ -35,6 +40,8 @@ export const UNTITLED_BRANCH = 'Untitled branch';
  */
 export function reviewItemTitle(b: Pick<BranchInfo, 'title' | 'kind' | 'opened_by'>): string {
   // Review 29.7 — the branch name is never the text (ui-rules §3.7): an untitled branch says so, its name sits behind IdCopy.
+  // Story 29.8 — a hypothesis says so.
+  if (b.kind === 'hypo') return `Hypothesis: ${b.title || UNTITLED_HYPOTHESIS}`;
   const title = b.title || UNTITLED_BRANCH;
   if (b.kind === 'ai' && b.opened_by) {
     const who = b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;

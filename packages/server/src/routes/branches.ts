@@ -8,6 +8,8 @@
  *                                           an agent (token) always gets ai/<principal>/<slug(title)>
  *   POST /api/branches/review {name, summary}
  *                                           ask for review of a branch (write: your own branch, else approve)
+ *   GET  /api/branches/discarded?kind=&limit=
+ *                                           (29.8) discarded tips (abandoned hypotheses) with their reasoning (read)
  *   POST /api/branches/discard {name, reasoning}
  *                                           throw a branch away; its tip is kept as a tag
  *                                           (write: your own branch, else approve).
@@ -27,6 +29,7 @@ import {
   discardBranch,
   forgetBranchRequests,
   kindOfName,
+  listDiscardedBranches,
   LOCAL_PRINCIPAL,
   MAIN_BRANCH,
   openBranch,
@@ -243,15 +246,16 @@ export async function executeOpenBranch(
     if (opts.agent) {
       if (name) throw new BranchError(`an agent's branch is always named ${agentBranchPrefix(by)}<title>; give a title, not a name`, 409, 'not_your_branch');
       if (kind !== undefined && kind !== 'ai') throw new BranchError('an agent opens only its own ai/ branches', 409, 'not_your_branch');
-    } else if (kind !== undefined && kind !== 'plain') {
-      throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not available yet (plain only)`, 400, 'invalid_kind');
+    } else if (kind !== undefined && kind !== 'plain' && kind !== 'hypo') {
+      // Story 29.8 — hypotheses open for people; `work` comes with 29.9.
+      throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not available yet (plain or hypo)`, 400, 'invalid_kind');
     }
     const identity = actingIdentity(ctx);
     return await openBranch(mainRootOf(ctx), {
       byId: actingPrincipalKey(),
       title: title || name,
       ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
-      kind: opts.agent ? 'ai' : 'plain',
+      kind: opts.agent ? 'ai' : kind === 'hypo' ? 'hypo' : 'plain',
       ...(name ? { name } : {}),
       principal: by,
       ...(typeof args.from === 'string' && args.from.trim() ? { from: args.from.trim() } : {}),
@@ -331,6 +335,24 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (raw === undefined) return listBranches(ctx);
     if (raw !== 'true' && raw !== 'false') return sendProblem(reply, validationProblem(request.requestId, 'branches: review_requested must be true or false'));
     return listBranches(ctx, { reviewRequested: raw === 'true' });
+  });
+
+  // Story 29.8 (D4) — what was discarded and why: abandoned hypotheses stay visible. HTTP only.
+  app.get('/api/branches/discarded', async (request, reply) => {
+    const q = (request.query ?? {}) as Record<string, unknown>;
+    const extra = Object.keys(q).find((k) => k !== 'kind' && k !== 'limit' && k !== 'branch');
+    if (extra) return sendProblem(reply, validationProblem(request.requestId, `branches: unexpected parameter '${extra.slice(0, 40)}' (allowed: kind, limit)`));
+    const kind = q.kind;
+    if (kind !== undefined && kind !== 'ai' && kind !== 'hypo' && kind !== 'work' && kind !== 'plain') {
+      return sendProblem(reply, validationProblem(request.requestId, 'branches: kind must be ai, hypo, work or plain'));
+    }
+    let limit = 50;
+    if (q.limit !== undefined) {
+      limit = typeof q.limit === 'string' && /^\d{1,3}$/.test(q.limit) ? Number(q.limit) : Number.NaN;
+      if (!(limit >= 1 && limit <= 200)) return sendProblem(reply, validationProblem(request.requestId, 'branches: limit must be 1–200'));
+    }
+    const discarded = await listDiscardedBranches(mainRootOf(ctx), { ...(kind ? { kind } : {}), limit });
+    return { discarded };
   });
 
   app.post('/api/branches', async (request, reply) => {

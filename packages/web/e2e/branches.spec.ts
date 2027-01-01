@@ -218,3 +218,99 @@ test('Story 29.7: Back from a branch review returns to the queue', async ({ page
   await expect(page).toHaveURL(/\/review-queue$/);
   await expect(page.getByTestId(`branch-review-item-${name}`)).toBeVisible();
 });
+
+async function openHistoryPanel(page: Page) {
+  // Phones: the History column is a sheet, opened from the title (all snapshots) or the button above a detail.
+  if (await page.getByTestId('history-panel').isVisible()) return;
+  const title = page.getByTestId('history-title-button');
+  if (await title.isVisible()) await title.click();
+  else await page.getByTestId('history-open-sheet').click();
+  await expect(page.getByTestId('history-panel')).toBeVisible();
+}
+
+const noSideways = async (page: Page, what: string) => {
+  const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(m.doc, `${what} is wider than the window`).toBeLessThanOrEqual(m.win);
+};
+
+test('Story 29.8: start a hypothesis on History, compare a person side by side, abandon it with a reason; Back from the abandoned page', async ({ page, request }, info) => {
+  const p = info.project.name;
+  const made = await request.post('/api/create_person', { headers: UI, data: { display_name: `Keller, Hartmut ${p}`, direct_execute: true } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const personId = ((await made.json()) as { person_id: string }).person_id;
+
+  await open(page, '/history');
+  await openHistoryPanel(page);
+  await page.getByTestId('history-new-hypothesis').click();
+  const dialog = page.getByTestId('new-hypothesis-dialog');
+  await dialog.getByTestId('hypothesis-title').fill(`Hartmut was born in Bremen ${p}`);
+  await expect(dialog).toContainText(`Name: hypo/hartmut-was-born-in-bremen-${p}`);
+  await dialog.getByTestId('hypothesis-purpose').fill('The 1871 letter names Bremen.');
+  await noSideways(page, 'the new hypothesis dialog');
+  await dialog.getByTestId('hypothesis-save').click();
+  const name = `hypo/hartmut-was-born-in-bremen-${p}`;
+  await expect(page).toHaveURL(new RegExp(`branch=${encodeURIComponent(name).replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}`));
+  const detail = page.getByTestId('branch-detail');
+  await expect(detail.locator('h1')).toHaveText(`Hartmut was born in Bremen ${p}`);
+  await expect(page.getByTestId('branch-banner')).toContainText(`Viewing the hypothesis Hartmut was born in Bremen ${p}`);
+  await noSideways(page, 'the hypothesis page');
+
+  // a change on the hypothesis only
+  const edit = await request.post('/api/update_person_metadata', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { entity_id: personId, frontmatter: { display_name: `Keller, Hartmut of Bremen ${p}` } } });
+  expect(edit.ok(), await edit.text()).toBe(true);
+
+  // compare the person: main beside the hypothesis
+  const picker = page.getByTestId('hypothesis-compare').getByRole('combobox');
+  await picker.click();
+  await picker.fill(`Keller, Hartmut of Bremen ${p}`);
+  await page.getByRole('option', { name: new RegExp(`Hartmut of Bremen ${p}`) }).first().click();
+  const compare = page.getByTestId('snapshot-compare');
+  await expect(compare).toContainText(`Keller, Hartmut of Bremen ${p}`);
+  await expect(compare).toContainText(`Keller, Hartmut ${p}`);
+  await expect(compare).toContainText('Hypothesis');
+  await noSideways(page, 'the compare dialog');
+  await page.keyboard.press('Escape');
+  await expect(compare).toHaveCount(0);
+
+  // abandon with a reason
+  await page.getByTestId('hypothesis-abandon').click();
+  await page.getByTestId('branch-discard-reason').fill('The Bremen Hartmut died in 1850.');
+  await page.getByRole('button', { name: 'Abandon hypothesis' }).click();
+  await expect(page).toHaveURL(/\/history\?abandoned=/);
+  const gone = page.getByTestId('abandoned-detail');
+  await expect(gone.locator('h1')).toHaveText(`Hartmut was born in Bremen ${p}`);
+  await expect(page.getByTestId('abandoned-reasoning')).toHaveText('The Bremen Hartmut died in 1850.');
+  await noSideways(page, 'the abandoned page');
+  // main never changed
+  const onMain = (await (await request.get('/api/query?type=person')).json()) as { rows: Array<{ id: string; display_name: string }> };
+  expect(onMain.rows.find((r) => r.id === personId)?.display_name).toBe(`Keller, Hartmut ${p}`);
+
+  // Back from an abandoned page opened from the list returns to the list
+  await open(page, '/history');
+  await openHistoryPanel(page);
+  await page.locator('[data-testid^="history-abandoned-discarded/hypo/hartmut-was-born-in-bremen-' + p + '/"]').first().click();
+  await expect(page.getByTestId('abandoned-detail')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/history$/);
+});
+
+test('Story 29.8: promote a hypothesis into main from History', async ({ page, request }, info) => {
+  const p = info.project.name;
+  const made = await request.post('/api/branches', { headers: UI, data: { title: `Greta had a sister ${p}`, kind: 'hypo' } });
+  expect(made.status(), await made.text()).toBe(201);
+  const name = ((await made.json()) as { name: string }).name;
+  expect(name).toBe(`hypo/greta-had-a-sister-${p}`);
+  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Keller, Ilse ${p}`, direct_execute: true } });
+  expect(r.ok(), await r.text()).toBe(true);
+
+  await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
+  await page.getByTestId('branch-merge').click();
+  const dialog = page.getByTestId('merge-dialog');
+  await expect(dialog).toContainText(`Promote “Greta had a sister ${p}” into main`);
+  await expect(dialog.getByTestId('merge-counts')).toContainText('1 record changed on this hypothesis: 1 added.');
+  await dialog.getByTestId('merge-reasoning').fill('The baptism entry names Ilse.');
+  await noSideways(page, 'the promote dialog');
+  await dialog.getByTestId('merge-save').click();
+  await expect(page).toHaveURL(/\/history\?branch_name=main$/);
+  await expect(page.getByTestId('merges-section')).toContainText(`Keller, Ilse ${p} · Approved`);
+});

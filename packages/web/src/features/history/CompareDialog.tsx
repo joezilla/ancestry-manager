@@ -18,6 +18,7 @@ export function CompareDialog({
   fromLabel,
   toLabel,
   columns,
+  unchangedText,
   onClose,
 }: {
   id: string;
@@ -29,6 +30,8 @@ export function CompareDialog({
   toLabel: string;
   /** Column headings of the diff. */
   columns: { before: string; after: string };
+  /** Story 29.8 — what to say when the record is the same at both points. */
+  unchangedText?: string;
   onClose: () => void;
 }) {
   const theme = useTheme();
@@ -68,7 +71,7 @@ export function CompareDialog({
         {d &&
           (d.change.change === 'unchanged' ? (
             <Typography data-testid="snapshot-compare-unchanged" sx={{ color: 'var(--fg-2)' }}>
-              {from.startsWith('snap/') ? 'No change since this snapshot.' : 'No change here.'}
+              {unchangedText ?? (from.startsWith('snap/') ? 'No change since this snapshot.' : 'No change here.')}
             </Typography>
           ) : (
             <EntityDiff change={d.change} names={d.names} labels={columns} heading={null} />
