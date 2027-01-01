@@ -1,6 +1,7 @@
 import { Box, Paper, Typography } from '@mui/material';
 import { useCallback } from 'react';
-import { useNavigate, useParams} from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { usePersonDetail } from './use-person-detail';
 import { EnrichedIdentityHeader } from './EnrichedIdentityHeader';

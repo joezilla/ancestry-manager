@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { branchOfRoot } from './branch-roots.js';
 
 /**
  * Story 28.2 — where settings and app state live (ADR-P5 decisions 3–5,
@@ -126,7 +127,8 @@ function checkStateOwner(dir: string, repoReal: string): void {
  * before comparing.
  */
 export function stateDir(dataRepoRoot: string, env: Env = process.env): string {
-  const repo = path.resolve(dataRepoRoot);
+  // Story 29.4 — an open branch worktree uses main's state folder.
+  const repo = branchOfRoot(dataRepoRoot)?.mainRoot ?? path.resolve(dataRepoRoot);
   const legacy = path.join(repo, LEGACY_STATE_DIR_NAME);
   const v = envValue(env, 'ANCESTRY_STATE_DIR');
   if (v === undefined) return legacy;
@@ -146,7 +148,7 @@ export function stateDir(dataRepoRoot: string, env: Env = process.env): string {
 
 /** The repo's own ignored state folder, whatever ANCESTRY_STATE_DIR says. */
 export function repoStateDir(dataRepoRoot: string): string {
-  return path.join(path.resolve(dataRepoRoot), LEGACY_STATE_DIR_NAME);
+  return path.join(branchOfRoot(dataRepoRoot)?.mainRoot ?? path.resolve(dataRepoRoot), LEGACY_STATE_DIR_NAME);
 }
 
 /** The single-writer lock: always in the repo's own state folder (one lock per repo). */

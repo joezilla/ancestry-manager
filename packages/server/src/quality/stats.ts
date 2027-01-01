@@ -5,8 +5,9 @@
  * Both are cached for 10 minutes; activity is also dropped on every commit.
  */
 import { readdir, stat } from 'node:fs/promises';
+import { perBranchState } from '../branch/per-branch-state.js';
 import path from 'node:path';
-import { git, onCommitted } from '@ancestry-manager/core';
+import { git } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 
 export interface ActivityStats {
@@ -60,22 +61,19 @@ interface State {
   storage?: Cached<StorageStats>;
   unsubscribe?: () => void;
 }
-const states = new WeakMap<ServerContext, State>();
+// Story 29.4 — one cache per branch (keyed by the branch's index).
+const cache = perBranchState<State>(
+  () => ({}),
+  (st) => {
+    // Story 25.3: keep the parsed history; the next read adds new commits.
+    st.activityStale = true;
+  },
+);
 function stateFor(ctx: ServerContext): State {
-  let s = states.get(ctx);
-  if (!s) {
-    const st: State = {};
-    st.unsubscribe = onCommitted(ctx.dataRepoRoot, () => {
-      // Story 25.3: keep the parsed history; the next read adds new commits.
-      st.activityStale = true;
-    });
-    states.set(ctx, (s = st));
-  }
-  return s;
+  return cache.stateFor(ctx);
 }
 export function disposeStats(ctx: ServerContext): void {
-  states.get(ctx)?.unsubscribe?.();
-  states.delete(ctx);
+  cache.dispose(ctx);
 }
 
 /* ------------------------------------------------------------ activity */

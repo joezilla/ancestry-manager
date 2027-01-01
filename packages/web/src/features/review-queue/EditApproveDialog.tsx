@@ -11,7 +11,8 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ulid } from 'ulid';
 import type { ApiError } from '../../api';
 import {

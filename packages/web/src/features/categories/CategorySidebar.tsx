@@ -8,7 +8,7 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { useCategories } from './use-categories';
 import { Icon } from '../../ui';
 

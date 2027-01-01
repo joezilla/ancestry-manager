@@ -18,6 +18,9 @@ import type { ServerContext } from '../context.js';
 import { extractPdfText, ExtractError } from './extract-pdf-text.js';
 import { completeAttachmentExtraction } from './complete-attachment-extraction.js';
 import { outsideRequest } from '../auth/acting.js';
+import { actingBranchName, acquireBranch, runInBranch } from '../branch/acting-branch.js';
+import { BranchError } from '@ancestry-manager/core';
+import { MAIN_BRANCH } from '@ancestry-manager/core';
 
 export interface ExtractionQueueStatus {
   pending: number;
@@ -46,19 +49,46 @@ export class ExtractionQueue {
     // Story 27.3 review: and outside the request's acting user, so the
     // extraction commit is authored by the configured identity, the same as a
     // job resumed after a restart.
-    runOutsideWriteLock(() => outsideRequest(() => this.enqueueStep(attachment_id)));
+    // Story 29.4: the job runs on the branch it was queued on.
+    const branch = actingBranchName();
+    runOutsideWriteLock(() => outsideRequest(() => this.enqueueStep(attachment_id, branch)));
   }
 
   private readonly busyRetries = new Map<string, number>();
 
-  private enqueueStep(attachment_id: string): void {
+  private enqueueStep(attachment_id: string, branch: string = MAIN_BRANCH): void {
     this.pendingCount += 1;
     this.chain = this.chain.then(async () => {
       this.pendingCount -= 1;
       this.inFlight = true;
       const start = performance.now();
       try {
-        const outcome = await this.processOne(attachment_id);
+        // Story 29.4 — open the job's branch (main when none) and hold it while
+        // the job runs. A branch that is gone drops the job; a full pool retries
+        // later (bounded), like an unreachable blob store.
+        let lease;
+        try {
+          lease = await acquireBranch(this.ctx.branches, branch);
+        } catch (err) {
+          if (err instanceof BranchError && err.status === 503) {
+            const tries = (this.busyRetries.get(attachment_id) ?? 0) + 1;
+            if (tries <= 5) {
+              this.busyRetries.set(attachment_id, tries);
+              this.ctx.logger.warn({ attachment_id, tries }, 'extraction_queue: too many branches open — will retry');
+              setTimeout(() => this.enqueueStep(attachment_id, branch), 30_000 * tries).unref();
+              return;
+            }
+            this.busyRetries.delete(attachment_id);
+          }
+          this.ctx.logger.warn({ attachment_id, err: (err as Error).message }, 'extraction_queue: the branch of this job is not available — left pending for when it opens again');
+          return;
+        }
+        let outcome;
+        try {
+          outcome = lease ? await runInBranch(lease.ctx, () => this.processOne(attachment_id)) : await this.processOne(attachment_id);
+        } finally {
+          lease?.release();
+        }
         if (outcome === 'succeeded') this.succeededCount += 1;
         else if (outcome === 'failed') this.failedCount += 1;
         // 'skipped' (entity gone, etc.) doesn't bump either counter

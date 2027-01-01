@@ -62,6 +62,8 @@ export interface UnreferencedReport {
   last_known?: Record<string, LastKnown>;
   /** Story 32.7 — the data repo is on this branch, not main: files used only on main look unused, and deleting is refused. */
   off_main_branch?: string | null;
+  /** Story 29.4 — branches other than main: while any exist, deleting is refused (files used only there would look unused). */
+  other_branches?: number;
 }
 
 /** Most blobs one delete request may name (the server's cap); larger lists are sent in batches. */

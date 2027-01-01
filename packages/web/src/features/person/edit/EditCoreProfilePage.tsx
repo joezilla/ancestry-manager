@@ -10,7 +10,8 @@ import {
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../../ui/useAppNavigate';
 import { ApiError, ERROR_TYPES } from '../../../api';
 import {
   Icon,

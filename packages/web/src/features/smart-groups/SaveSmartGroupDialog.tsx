@@ -8,7 +8,7 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useCreateSmartGroup } from './use-smart-group-mutations';
 import { useToastStore } from './use-toast-store';

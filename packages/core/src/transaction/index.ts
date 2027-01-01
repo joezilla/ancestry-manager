@@ -13,6 +13,8 @@ export {
 export {
   onCommitted,
   notifyCommitted,
+  registerBranchRoot,
+  unregisterBranchRoot,
   type CommitInfo,
   type CommitListener,
   type CommittedEntityChange,

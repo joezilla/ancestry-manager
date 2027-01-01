@@ -1,4 +1,6 @@
-import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import { createBrowserRouter, type RouteObject } from 'react-router';
+import { branchFromSearch, useBranchStore } from './branch/branch-store';
+import { Navigate } from './ui/Link';
 import { AuthGate } from './auth/AuthGate';
 import { AuthOnly, RequireCap } from './auth/RequireCap';
 import { LoginPage, PasswordPage, SetupPage } from './auth/AuthScreens';
@@ -113,6 +115,10 @@ const ROUTES: RouteObject[] = [
  * chrome renders once and persists across navigations.
  */
 export const router = createBrowserRouter(ROUTES);
+
+// Story 29.4 — the URL's ?branch= is the viewed branch: keep the store in step
+// on every navigation (before React renders the new location).
+router.subscribe((state) => useBranchStore.getState().setViewed(branchFromSearch(state.location.search)));
 
 /**
  * Re-exported builder so tests can spin up an in-memory variant of the same

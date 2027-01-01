@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { useLocation, useNavigate} from 'react-router';
+import { useLocation } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { Chip, InputAdornment, TextField } from '@mui/material';
 import { useSearchKeyboard } from './use-search-keyboard';
 import { useUrlParams } from '../../ui/useUrlState';

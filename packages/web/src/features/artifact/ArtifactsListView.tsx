@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { useQuery } from '@tanstack/react-query';
 import {
   Box,

@@ -27,7 +27,8 @@ import {
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import { createHash } from 'node:crypto';
 import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } from '../auth/acting.js';
-import { flushBatch } from './flush-batch.js';
+import { batchBranchOf, flushBatch } from './flush-batch.js';
+import { actingBranchName } from '../branch/acting-branch.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
@@ -91,6 +92,17 @@ export async function stageOperation(
   // table AND that row is closed, reject with 409. If the id is unknown
   // (free-form / legacy `_batch_id` from F6/F8 / Story 6.3 bulk-tag flow),
   // ACCEPT — the batches table is opt-in, not gating.
+  // Story 29.4 — a batch takes writes only on the branch it was started on.
+  const batchBranch = batchBranchOf(ctx, batchId);
+  if (batchBranch !== undefined && batchBranch !== actingBranchName()) {
+    return problem({
+      type: ERROR_TYPES.conflict,
+      title: 'Batch is on another branch',
+      status: 409,
+      detail: `batch_branch_mismatch: batch ${batchId} was started on branch "${batchBranch}", not "${actingBranchName()}"; pass the same branch or start a batch on this one`,
+      requestId,
+    });
+  }
   const batchRow = getBatch(ctx.index, batchId);
   if (batchRow && batchRow.finished_at !== null) {
     return problem({

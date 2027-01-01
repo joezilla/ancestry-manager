@@ -24,15 +24,65 @@ import { QueryClient } from '@tanstack/react-query';
  *     stays at TanStack v5's default of 5 minutes; staleTime < gcTime so
  *     there's no infinite-refetch race.)
  */
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      refetchOnWindowFocus: false,
-      staleTime: 30_000,
+function makeQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: 1,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
+      },
+      mutations: {
+        retry: 0,
+      },
     },
-    mutations: {
-      retry: 0,
-    },
-  },
-});
+  });
+}
+
+/** Main's client (the default; what most tests and callers use). */
+export const queryClient = makeQueryClient();
+
+/**
+ * Story 29.4 — one cache per viewed branch, so every query key, prefix
+ * invalidation and optimistic update keeps working unchanged: the provider in
+ * main.tsx swaps the client when the viewed branch changes. Clients of
+ * branches not viewed for 30 minutes are dropped.
+ */
+const clients = new Map<string, { client: QueryClient; lastUsed: number }>([['main', { client: queryClient, lastUsed: Date.now() }]]);
+const DROP_AFTER_MS = 30 * 60_000;
+
+export function getQueryClient(branch: string): QueryClient {
+  const now = Date.now();
+  for (const [name, c] of clients) {
+    if (name !== 'main' && name !== branch && now - c.lastUsed > DROP_AFTER_MS) {
+      c.client.clear();
+      clients.delete(name);
+    }
+  }
+  let c = clients.get(branch);
+  if (!c) {
+    c = { client: makeQueryClient(), lastUsed: now };
+    clients.set(branch, c);
+  }
+  c.lastUsed = now;
+  return c.client;
+}
+
+/** The client of a branch if one exists (live events for a branch not viewed). */
+export function existingQueryClient(branch: string): QueryClient | undefined {
+  return clients.get(branch)?.client;
+}
+
+/** A discarded branch: drop its cache, so a new branch of the same name starts empty. */
+export function dropQueryClient(branch: string): void {
+  if (branch === 'main') return;
+  const c = clients.get(branch);
+  if (!c) return;
+  c.client.clear();
+  clients.delete(branch);
+}
+
+/** Every branch's client (logout clears them all). */
+export function allQueryClients(): QueryClient[] {
+  return [...clients.values()].map((c) => c.client);
+}

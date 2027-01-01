@@ -8,7 +8,7 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { useSmartGroupList } from './use-smart-group-list';
 import { Icon } from '../../ui';
 

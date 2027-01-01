@@ -9,7 +9,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { ProblemDetailsDisplay, IdCopy, operationLabel, unknownLabel } from '../../ui';
 import { ApiError } from '../../api';
 import type { RequestId } from '../../api';

@@ -31,7 +31,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { generateMcpToken, getMcpSettings, removeMcpToken, setMcpEnabled, type McpHttpStatus } from '../../api/settings';
 import { Icon, ProblemDetailsDisplay, copyText } from '../../ui';
 

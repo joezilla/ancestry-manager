@@ -1,7 +1,7 @@
 import { apiGet, apiPost, type ApiResult } from './client';
 
-/** Story 31.2 — the data repo branch the app works on (local mode only). */
-export const MAIN_BRANCH = 'main';
+/** Story 31.2, reworked by Story 29.4 — branches of the archive, viewed beside main. */
+export { MAIN_BRANCH } from '../branch/branch-store';
 
 export interface BranchInfo {
   name: string;
@@ -9,14 +9,17 @@ export interface BranchInfo {
   ahead: number;
   /** Commits on main that this branch doesn't have. */
   behind: number;
+  /** Open on the server now (a worktree beside main). */
+  open: boolean;
 }
-export interface BranchStatus {
-  current: string | null;
+export interface BranchList {
   branches: BranchInfo[];
 }
 
+export const branchesKey = ['branches'] as const;
+
 type Opts = { signal?: AbortSignal };
-export const getBranches = (opts?: Opts): Promise<ApiResult<BranchStatus>> => apiGet('/api/branches', opts);
-export const switchBranch = (branch: string, create = false) =>
-  apiPost<{ branch: string; create?: boolean }, BranchStatus>('/api/branches/switch', create ? { branch, create: true } : { branch });
-export const resetBranchToMain = (branch: string) => apiPost<{ branch: string }, BranchStatus & { discarded_ref: string | null }>('/api/branches/reset', { branch });
+export const getBranches = (opts?: Opts): Promise<ApiResult<BranchList>> => apiGet('/api/branches', opts);
+export const createBranch = (name: string) => apiPost<{ name: string }, { name: string }>('/api/branches', { name });
+export const discardBranch = (name: string, reasoning: string) =>
+  apiPost<{ name: string; reasoning: string }, { discarded_tag: string }>('/api/branches/discard', { name, reasoning });

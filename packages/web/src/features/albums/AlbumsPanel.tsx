@@ -1,6 +1,6 @@
 import { Box, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { Icon } from '../../ui';
 import type { AlbumNode, LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';

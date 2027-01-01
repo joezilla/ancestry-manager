@@ -11,7 +11,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { useNavigate } from '../../../ui/useAppNavigate';
 import { ApiError, ERROR_TYPES } from '../../../api';
 import { ProblemDetailsDisplay, useNavigationGuard } from '../../../ui';
 import type { RelationKind } from '../../../api/entities';

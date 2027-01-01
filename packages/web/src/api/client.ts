@@ -1,6 +1,10 @@
 import { ERROR_TYPES, isProblemDetails, type ProblemDetails } from './problem-details';
 import { ApiError, newRequestId, type RequestId } from './types';
 import { AUTH_ERROR_TYPES, authHooks } from './auth-hooks';
+import { MAIN_BRANCH, viewedBranch } from '../branch/branch-store';
+
+/** Story 29.4 — the branch a request works on (server: app.ts). */
+export const BRANCH_HEADER = 'x-rootline-branch';
 
 export interface ApiResult<T> {
   data: T;
@@ -51,6 +55,10 @@ function mergeHeaders(
     }
   }
   out[RESERVED_HEADER] = reservedValue;
+  // Story 29.4 — the viewed branch (absent: main).
+  const branch = viewedBranch();
+  // Percent-encoded: header values are Latin-1 only, branch names are not (the server decodes it).
+  if (branch !== MAIN_BRANCH && !Object.keys(out).some((k) => k.toLowerCase() === BRANCH_HEADER)) out[BRANCH_HEADER] = encodeURIComponent(branch);
   return out;
 }
 
@@ -309,7 +317,8 @@ export async function apiGet<T>(
  */
 export async function apiHeadContentType(path: string): Promise<string | null> {
   try {
-    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin' });
+    const branch = viewedBranch();
+    const res = await fetch(path, { method: 'HEAD', credentials: 'same-origin', ...(branch !== MAIN_BRANCH ? { headers: { [BRANCH_HEADER]: encodeURIComponent(branch) } } : {}) });
     if (!res.ok) return null;
     return res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || null;
   } catch {

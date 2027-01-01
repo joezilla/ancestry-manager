@@ -172,6 +172,33 @@ async function recentlyReferenced(dataRepoRoot: string, sinceMs: number): Promis
   return out;
 }
 
+/**
+ * Story 29.4 review — sha256s that Attachment records use in the tips kept as
+ * `discarded/*` and `merged/*` tags: bringing such a branch back with git must
+ * find its files, so GC treats them as referenced.
+ */
+async function taggedReferences(dataRepoRoot: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  let tags: string[];
+  try {
+    tags = (await git(dataRepoRoot, ['for-each-ref', '--format=%(objectname)', 'refs/tags/discarded/', 'refs/tags/merged/'])).split('\n').map((t) => t.trim()).filter(Boolean);
+  } catch {
+    return out; // not a git repo: nothing tagged
+  }
+  const blobs = new Set<string>();
+  for (const tag of tags) {
+    const listing = await git(dataRepoRoot, ['ls-tree', '-r', `${tag}^{tree}`, '--', `${ENTITY_DIRECTORIES.attachment}/`]);
+    for (const line of listing.split('\n')) {
+      const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
+      if (m) blobs.add(m[1]!);
+    }
+  }
+  if (blobs.size === 0) return out;
+  const text = await git(dataRepoRoot, ['cat-file', '--batch'], { input: [...blobs].join('\n') + '\n' });
+  for (const m of text.matchAll(/^\s*sha256:\s*['"]?([0-9a-fA-F]{64})/gm)) out.add(m[1]!.toLowerCase());
+  return out;
+}
+
 async function queuedReferences(store: BlobStore): Promise<Set<string>> {
   const out = new Set<string>();
   const queued = (store as Partial<{ listQueued: () => AsyncIterable<BlobListing> }>).listQueued;
@@ -187,11 +214,12 @@ async function storedBlobs(store: BlobStore): Promise<Map<string, BlobListing>> 
 
 /** Read-only audit of records against the store. */
 export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } = {}): Promise<BlobAuditReport> {
-  const [{ records, invalid, extraRefs }, staged, queued, stored] = await Promise.all([
+  const [{ records, invalid, extraRefs }, staged, queued, stored, tagged] = await Promise.all([
     attachmentRecords(ctx.dataRepoRoot),
     stagedReferences(ctx.dataRepoRoot),
     queuedReferences(ctx.blobStore),
     storedBlobs(ctx.blobStore),
+    taggedReferences(ctx.dataRepoRoot),
   ]);
   const bySha = new Map<string, RecordRef[]>();
   for (const r of records) bySha.set(r.sha256, [...(bySha.get(r.sha256) ?? []), r]);
@@ -200,7 +228,7 @@ export async function auditBlobs(ctx: AuditContext, opts: { verify?: boolean } =
   const report: BlobAuditReport = {
     missing_blobs: records.filter((r) => r.storage === 'blob' && !stored.has(r.sha256)).map((r) => ({ attachment_id: r.id, sha256: r.sha256 })),
     unreferenced_blobs: [...stored.values()]
-      .filter((b) => !bySha.has(b.sha256) && !extraShas.has(b.sha256) && !staged.has(b.sha256) && !queued.has(b.sha256))
+      .filter((b) => !bySha.has(b.sha256) && !extraShas.has(b.sha256) && !staged.has(b.sha256) && !queued.has(b.sha256) && !tagged.has(b.sha256))
       .map((b) => ({ sha256: b.sha256, size: b.size, ...(b.modified ? { modified: b.modified } : {}) })),
     size_mismatches: records
       .filter((r) => r.size !== undefined && stored.has(r.sha256) && stored.get(r.sha256)!.size !== r.size)

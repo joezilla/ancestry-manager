@@ -1,29 +1,27 @@
 import { Alert, Button } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { getHealth } from '../../api/health';
-import { MAIN_BRANCH } from '../../api/branches';
+import { MAIN_BRANCH, useViewedBranch } from '../../branch/branch-store';
+import { useGoToBranch } from '../../branch/use-branch-navigation';
 
 /**
- * Story 31.2 — on every page while the app works on a branch other than main,
- * so experiments are never mistaken for the research.
+ * Story 31.2, Story 29.4 — on every page while this tab views a branch other
+ * than main, so experiments are never mistaken for the research.
  */
 export function BranchBanner() {
-  const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 60_000 });
-  const branch = health.data?.branch;
-  if (!branch || branch === MAIN_BRANCH) return null;
+  const branch = useViewedBranch();
+  const goTo = useGoToBranch();
+  if (branch === MAIN_BRANCH) return null;
   return (
     <Alert
       severity="warning"
       sx={{ mb: 2 }}
       data-testid="branch-banner"
       action={
-        <Button color="inherit" size="small" component={RouterLink} to="/settings">
-          Change
+        <Button color="inherit" size="small" onClick={() => goTo(MAIN_BRANCH)}>
+          Back to main
         </Button>
       }
     >
-      Working on branch <b>{branch}</b>: changes here don’t affect main.
+      Viewing branch <b>{branch}</b>. Changes here stay on this branch.
     </Alert>
   );
 }

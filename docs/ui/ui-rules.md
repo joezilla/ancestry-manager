@@ -11,7 +11,7 @@ Every BMAD story, dev and code-review run loads this file. A change that breaks 
 3. The avatar menu holds only account, data (export, storage maintenance), app (settings, users), dark mode and About.
 4. The header never overflows or overlaps. As width shrinks, items collapse in this order: tab icons, then the search box (becomes an icon that opens `⌘K`), then tabs and actions (move into the menu drawer, below `md`, 900 px).
 5. No controls that do nothing. A feature that isn't built yet has no button, tab or menu entry (e.g. Places stays out of the menus until its overview page exists).
-6. The branch switcher sits after the logo (local mode only).
+6. The branch switcher sits after the logo (local and server mode; anyone who can read). It sets the viewed branch (`?branch=`, push).
 
 ## 2. URL state
 

@@ -213,6 +213,11 @@ async function main(): Promise<void> {
     throw err;
   }
   if (ctx.lifecycle?.status !== 'setup-required') ctx.lifecycle = { status: 'ready' };
+  // Story 29.4 — close branch contexts nobody used for a while (30 min idle).
+  const branchSweep = setInterval(() => {
+    ctx.branches?.closeIdle().catch((err: unknown) => ctx.logger.warn({ err: (err as Error).message }, 'branches: idle close failed'));
+  }, 60_000);
+  branchSweep.unref();
   await ctx.gitSync?.start();
   if (serverMode.enabled) ctx.logger.info({ server_mode: true, auth: 'on' }, 'server mode');
   ctx.logger.info(
@@ -247,6 +252,8 @@ async function main(): Promise<void> {
     }
     shuttingDown = true;
     ctx.logger.info({ signal }, 'shutting down');
+    // Story 29.4 review — no idle close while shutdown flushes and waits.
+    clearInterval(branchSweep);
     // Story 25.2 review: bounded wait helper for each shutdown step.
     const within = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> =>
       Promise.race([p, new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), ms).unref())]);
@@ -278,21 +285,13 @@ async function main(): Promise<void> {
           { signal, pending_batches: pendingBatches.length },
           'shutdown: draining batched-commit buffer',
         );
-        // Dynamic import to avoid circular dependency at module top.
-        const { flushBatchCommits } = await import('@ancestry-manager/core');
+        // Story 29.4 — each batch flushes in the branch it was started on.
+        const { flushBatch } = await import('./operations/flush-batch.js');
         for (const batchId of pendingBatches) {
           try {
-            await flushBatchCommits(
-              {
-                dataRepoRoot: ctx.dataRepoRoot,
-                buffer: ctx.batchCommitBuffer,
-                // Intended exception to "acting identity" (27.3): no user acts at
-                // shutdown. Entries carry the identity they were staged with; only
-                // entries without one fall back to the configured identity.
-                ...(ctx.identity ? { identity: ctx.identity } : {}),
-              },
-              batchId,
-            );
+            // Entries carry the identity they were staged with; only entries
+            // without one fall back to the configured identity (27.3).
+            await flushBatch(ctx, batchId, 'shutdown');
           } catch (err) {
             // Best-effort — log and continue. Recovery hook picks up
             // anything left on next start.
@@ -306,7 +305,18 @@ async function main(): Promise<void> {
       // Story 25.2: nothing new can arrive now — wait for queued writes
       // (e.g. background extraction) to finish before closing the index.
       const { whenRepoIdle } = await import('@ancestry-manager/core');
-      const queueIdle = (await within(whenRepoIdle(ctx.dataRepoRoot), 30_000)) !== 'timeout';
+      // Every open checkout, asked again after each wait: a flush or a job may have opened another.
+      const openRoots = () => [ctx.main?.root ?? ctx.dataRepoRoot, ...(ctx.branches?.openNames() ?? []).map((n) => ctx.branches!.get(n)?.root).filter((r): r is string => !!r)];
+      const allIdle = async (): Promise<void> => {
+        let roots = openRoots();
+        for (let round = 0; round < 5; round++) {
+          await Promise.all(roots.map((r) => whenRepoIdle(r)));
+          const now = openRoots();
+          if (now.every((r) => roots.includes(r))) return;
+          roots = now;
+        }
+      };
+      const queueIdle = (await within(allIdle(), 30_000)) !== 'timeout';
       if (!queueIdle) {
         ctx.logger.warn({ signal }, 'shutdown: write queue still busy after 30 s; closing anyway');
       }
@@ -322,6 +332,8 @@ async function main(): Promise<void> {
         const { git } = await import('@ancestry-manager/core');
         await within(git(ctx.dataRepoRoot, ['fsmonitor--daemon', 'stop']).catch(() => ''), 5_000);
       }
+      // Story 29.4 — branch indexes close first (worktrees stay for the next start).
+      ctx.branches?.closeAll();
       ctx.index.close();
       authStartup?.close();
       ctx.releaseLock?.();

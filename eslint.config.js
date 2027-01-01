@@ -21,6 +21,13 @@ const UI_RULE_ICONS = {
   ],
 };
 
+// Story 29.4: links and navigation keep the viewed branch (?branch=): use the wrappers in src/ui/.
+const UI_RULE_ROUTER_LINKS = {
+  name: 'react-router',
+  importNames: ['Link', 'NavLink', 'Navigate', 'useNavigate'],
+  message: 'Import Link, NavLink and Navigate from src/ui/Link and useNavigate from src/ui/useAppNavigate: they keep the viewed branch (Story 29.4).',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -66,8 +73,13 @@ export default tseslint.config(
     files: ['packages/web/src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error', UI_RULE_ENTITY_LINK, UI_RULE_SEARCH_PARAMS],
-      'no-restricted-imports': ['error', UI_RULE_ICONS],
+      'no-restricted-imports': ['error', { ...UI_RULE_ICONS, paths: [UI_RULE_ROUTER_LINKS] }],
     },
+  },
+  {
+    // The wrappers themselves, and tests (fixtures render router links directly).
+    files: ['packages/web/src/ui/Link.tsx', 'packages/web/src/ui/useAppNavigate.ts', 'packages/web/src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', UI_RULE_ICONS] },
   },
   {
     // The one place that reads and writes URL state.

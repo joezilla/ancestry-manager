@@ -1,5 +1,5 @@
 import { Alert, Button } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth } from '../../api/health';
 import { getSync } from '../../api/server-setup';

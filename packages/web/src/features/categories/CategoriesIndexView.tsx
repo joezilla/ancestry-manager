@@ -9,7 +9,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { NavLink } from 'react-router';
+import { NavLink } from '../../ui/Link';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useCategories } from './use-categories';
 

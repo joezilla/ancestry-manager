@@ -1,6 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { SectionHeading, formatDateText } from '../../ui';
 import { findPhotos, imageRefUrl, photoKeys } from '../../api/photos';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';

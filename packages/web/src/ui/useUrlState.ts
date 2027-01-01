@@ -34,6 +34,15 @@ export function patchParams(
   return next;
 }
 
+/** Story 29.4 — replacing the whole query keeps the viewed branch (unless `next` names one). */
+function keepBranch(prev: URLSearchParams, next: URLSearchParams): URLSearchParams {
+  const branch = prev.get('branch');
+  if (!branch || next.has('branch')) return next;
+  const out = new URLSearchParams(next);
+  out.set('branch', branch);
+  return out;
+}
+
 export interface UrlParams {
   params: URLSearchParams;
   get: (key: string) => string | null;
@@ -58,7 +67,7 @@ function useRouterParams(): UrlParams {
   const [params, setSearchParams] = useSearchParams();
   const setAll = useCallback(
     (next: URLSearchParams, history: HistoryMode, opts?: UrlSetOptions) =>
-      setSearchParams(next, {
+      setSearchParams((prev) => keepBranch(prev, next), {
         replace: history === 'replace',
         preventScrollReset: opts?.preventScrollReset ?? true,
       }),

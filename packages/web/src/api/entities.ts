@@ -10,6 +10,7 @@ import type {
   SourceResponse,
   RelationPedigree,
 } from '../features/person/types';
+import { withBranchParam } from '../branch/branch-store';
 
 /**
  * Typed wrappers around the generic `apiGet` for known HTTP endpoints.
@@ -78,12 +79,12 @@ export function getSourcesList(args: GetSourcesListArgs = {}): Promise<ApiResult
  * to the actual filesystem path.
  */
 export function getAttachmentUrl(path: string): string {
-  return `/api/attachment?path=${encodeURIComponent(path)}`;
+  return withBranchParam(`/api/attachment?path=${encodeURIComponent(path)}`);
 }
 
 /** First-page PNG of a PDF Attachment (`kind: doc`), rendered and saved by the server. */
 export function getAttachmentThumbnailUrl(attachmentId: string): string {
-  return `/api/attachment_thumbnail/${encodeURIComponent(attachmentId)}`;
+  return withBranchParam(`/api/attachment_thumbnail/${encodeURIComponent(attachmentId)}`);
 }
 
 export function getPeopleList(args: GetPeopleListArgs = {}): Promise<ApiResult<QueryResponse>> {
@@ -116,7 +117,7 @@ export function getSourceById(id: string): Promise<ApiResult<SourceResponse>> {
  * fetch target. Pure URL builder (no fetch).
  */
 export function getServeAttachmentUrl(id: string): string {
-  return `/api/serve_attachment/${encodeURIComponent(id)}`;
+  return withBranchParam(`/api/serve_attachment/${encodeURIComponent(id)}`);
 }
 
 /**

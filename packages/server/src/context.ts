@@ -13,6 +13,7 @@ import {
   IndexDatabase,
   loadBlobStoreConfig,
   loadSettingsSnapshot,
+  resolveBranchPoolSettings,
   describeWizardFields,
   type SettingsSnapshot,
   resolveDataRepoRoot,
@@ -34,7 +35,12 @@ import {
   SchemaValidator,
   repoLayout,
   StagedWritesEventHub,
+  BranchPool,
+  ensureMainCheckout,
+  migrateDiscardedRefs,
+  isGitWorkTree,
 } from '@ancestry-manager/core';
+import { actingBranch, installBranchAccessors, runInBranch, type MainHandles } from './branch/acting-branch.js';
 
 /**
  * Per-process server context. Built once at startup, shared by every route
@@ -100,8 +106,18 @@ export interface ServerContext {
   serverSetup?: ServerSetupState;
   /** Story 28.6 — record an audit event (auth mode), e.g. git.sync.conflict, server.setup.finished. */
   audit?: (action: string, detail: Record<string, unknown>) => void;
+  /**
+   * Story 29.4 — the acting branch's checkout and index (accessors over the
+   * request's branch context, see branch/acting-branch.ts); main's outside any
+   * branch. For app state use `ctx.main.root` (or core's `stateDir`, which maps
+   * a worktree to main).
+   */
   dataRepoRoot: string;
   index: IndexDatabase;
+  /** Story 29.4 — main's checkout, index and state folder (set by buildServerContext). */
+  main?: MainHandles;
+  /** Story 29.4 — open branch contexts (worktrees beside main). */
+  branches?: BranchPool;
   validator: SchemaValidator;
   logger: Logger;
   identity?: { name: string; email: string };
@@ -175,6 +191,46 @@ export interface ServerContext {
   signedUrlMediaSeconds?: number;
   /** Story 26.5 — serve S3 blobs by 302 to a signed URL (default true; `ANCESTRY_BLOB_REDIRECT=off` streams). */
   blobRedirect?: boolean;
+}
+
+/**
+ * Story 29.4 — `ctx.dataRepoRoot` / `ctx.index` follow the request's branch,
+ * and `ctx.branches` opens branches beside main. Call once, on main's handles.
+ */
+export function enableBranches(ctx: ServerContext, opts: { maxOpen?: number; idleMinutes?: number } = {}): void {
+  const folder = stateDir(ctx.dataRepoRoot);
+  const main = installBranchAccessors(ctx, folder);
+  // Story 29.4 review — every live event says its branch (spec §5): events
+  // published while a request acts on a branch of this repo get `branch`.
+  const hub = ctx.eventHub;
+  const publish = hub.publish.bind(hub);
+  hub.publish = (event) => {
+    const bc = actingBranch();
+    if (event.branch !== undefined || !bc || bc.isMain || path.resolve(bc.mainRoot) !== path.resolve(main.root)) return publish(event);
+    return publish({ ...event, branch: bc.name });
+  };
+  ctx.branches = new BranchPool({
+    mainRoot: ctx.dataRepoRoot,
+    mainIndex: ctx.index,
+    mainStateFolder: folder,
+    ...(opts.maxOpen !== undefined ? { maxOpen: opts.maxOpen } : {}),
+    ...(opts.idleMinutes !== undefined ? { idleMs: opts.idleMinutes * 60_000 } : {}),
+    // Story 29.4 review — a crash can leave staging files uncommitted in a
+    // worktree too: commit them (as at start on main) before anyone uses it.
+    recover: async (bc) => {
+      const { recoverOrphanStagingFiles } = await import('./recovery.js');
+      await recoverOrphanStagingFiles({ dataRepoRoot: bc.root, index: bc.index, logger: ctx.logger, ...(ctx.identity ? { identity: ctx.identity } : {}) });
+    },
+    // …and attachments still waiting for extraction on that branch are queued again.
+    opened: (bc) => {
+      const queue = ctx.extractionQueue;
+      if (!queue) return;
+      void import('./attachments/extraction-resume.js')
+        .then(({ resumePendingExtractions }) => runInBranch(bc, () => resumePendingExtractions(ctx, queue)))
+        .catch((err: unknown) => ctx.logger.warn({ err }, 'extraction_resume: branch scan failed'));
+    },
+    log: (msg, fields) => ctx.logger.info(fields, msg),
+  });
 }
 
 export interface BuildServerContextOptions {
@@ -264,6 +320,19 @@ export async function buildServerContext(
     releaseLock = await acquireServerLock(dataRepoRoot);
   }
 
+  // Story 29.4 — the checkout stays on main; other branches open beside it.
+  if (await isGitWorkTree(dataRepoRoot)) {
+    try {
+      const moved = await ensureMainCheckout(dataRepoRoot);
+      if (moved.action === 'moved-to-main') logger.warn({ previous_branch_key: moved.previous_branch_key }, 'branches: the data repo was on another branch and is now on main; open that branch from the branch switcher');
+      const migrated = await migrateDiscardedRefs(dataRepoRoot);
+      if (migrated > 0) logger.info({ count: migrated }, 'branches: kept discarded branch tips as tags');
+    } catch (err) {
+      releaseLock();
+      throw err;
+    }
+  }
+
   const index = options.useInMemoryIndex
     ? await IndexDatabase.openInMemory()
     : await IndexDatabase.open(indexDatabasePath(dataRepoRoot));
@@ -339,6 +408,7 @@ export async function buildServerContext(
     batchCommitBuffer,
     releaseLock,
   };
+  enableBranches(ctx, resolveBranchPoolSettings(settings));
 
   // Story 26.4 — remove attachment temp files a crash left behind (upload spools, accessor copies).
   try {

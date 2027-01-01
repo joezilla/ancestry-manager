@@ -22,6 +22,7 @@ import {
 import { newRequestId } from '../../api/types';
 import type { Conclusion, Surety } from './types';
 import { Can } from '../../auth/Can';
+import { hrefWithBranch } from '../../branch/branch-store';
 
 /**
  * Story 12.3 — ReviewQueueTab.
@@ -242,7 +243,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
             size="small"
             variant="outlined"
             data-testid={`staged-write-${row.request_id}-spot-check`}
-            onClick={() => window.open(`/review-queue/${row.request_id}`, '_blank', 'noopener')}
+            onClick={() => window.open(hrefWithBranch(`/review-queue/${row.request_id}`), '_blank', 'noopener')}
           >
             Spot-check
           </Button>

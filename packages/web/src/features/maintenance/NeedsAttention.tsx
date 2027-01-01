@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, Icon, IdCopy, entityHref, recordType } from '../../ui';
 import { uploadAttachment } from '../../api/entities';
 import { verifyBlob, type AttachmentInfo, type BlobAuditReport, type UsedBy } from '../../api/blob-maintenance';

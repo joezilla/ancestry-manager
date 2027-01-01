@@ -5,7 +5,9 @@
  */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { Navigate, useLocation, useNavigate} from 'react-router';
+import { useLocation } from 'react-router';
+import { Navigate } from '../ui/Link';
+import { useNavigate } from '../ui/useAppNavigate';
 import { useQueryClient } from '@tanstack/react-query';
 import { changePassword, login, logout, setupOwner, type PublicUser } from '../api/auth';
 import { AUTH_ERROR_TYPES } from '../api/auth-hooks';

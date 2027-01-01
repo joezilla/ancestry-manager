@@ -1,6 +1,6 @@
 import { Box, Button, Checkbox, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { Icon, formatDateText } from '../../ui';
 import { imageRefUrl, type LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';

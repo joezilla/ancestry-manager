@@ -1,7 +1,7 @@
 import { Alert, Box, Button, ButtonBase, Skeleton, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { Icon, SectionHeading } from '../../ui';
 import { readLineageAnchor } from '../person/use-lineage-path';
 import { createTodosFromIssues, type Area, type PersonIssue, type PersonTab, type Rag } from '../../api/quality';

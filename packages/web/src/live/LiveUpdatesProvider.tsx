@@ -4,6 +4,8 @@ import { connectStagedWritesStream, type ChangedEvent, type StagedWriteEvent, ty
 import type { InvalidateQueryFilters } from '@tanstack/react-query';
 import { collectInvalidations, filterKey, mergeFilters } from './live-invalidation';
 import { useSession } from '../auth/session-store';
+import { MAIN_BRANCH, viewedBranch } from '../branch/branch-store';
+import { existingQueryClient } from '../api/query-client';
 
 /**
  * Story 21.3 — one live connection to the server for the whole app.
@@ -122,6 +124,14 @@ export function LiveUpdatesProvider({
     const handle = connectRef.current({
       url: '/api/events',
       onEvent: (event) => {
+        // Story 29.4 — one stream for every branch: an event on a branch not
+        // viewed reaches no subscriber; a write there only marks that branch's
+        // cache stale (if it has one).
+        const branch = event.branch ?? MAIN_BRANCH;
+        if (branch !== viewedBranch()) {
+          if (event.type === 'changed') existingQueryClient(branch)?.invalidateQueries({ refetchType: 'none' }).catch(() => undefined);
+          return;
+        }
         for (const l of [...listeners.current]) {
           try {
             l(event);

@@ -112,28 +112,28 @@ pnpm state:move --to /absolute/path/to/state        # [--repo <path>]; prints: e
 export ANCESTRY_STATE_DIR=/absolute/path/to/state   # set it wherever you start the server
 ```
 
-The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.ancestry-manager-state.moved-<time>` and kept until you delete it. Nothing in local mode needs this: without the variable, everything stays where it was.
+The databases are copied with SQLite's `VACUUM INTO` and checked, other files by size. The old folder is renamed to `.ancestry-manager-state.moved-<time>` and kept until you delete it. Open branches (`worktrees/`) are not copied: their checkouts are recreated from git the next time each branch opens (their indexes are copied, so reopening is quick). A branch folder with uncommitted changes stops the move until you commit or discard them. Nothing in local mode needs this: without the variable, everything stays where it was.
 
 ## Working on a branch (try things without touching your research)
 
-*Epic 29 (ADR-P6, Story 29.4) changes this: branches open beside main instead of switching the checkout, work in server mode too, and discarded tips become tags. This section describes the app until then.*
+Since Story 29.4 (ADR-P6) the data repo's checkout always stays on **main**, your research. Other branches open *beside* it: each tab of the app views one branch, chosen in the **branch switcher** after the logo, and the address bar shows it as `?branch=<name>` (so a link to a page on a branch opens on that branch).
 
-*Settings → Working branch* picks which branch of the data repo the app reads and writes (Story 31.2). **main** holds your research. To try a new build or an AI import without risk, use another branch:
+1. *Settings → Branches* → **New branch from main** (e.g. `test-letters` or `import/census`). The app opens it at once; the switcher turns amber and a banner on every page says "Viewing branch …".
+2. Work as usual. Every change, your own or an agent's proposal, lands on that branch; main stays as it was. Another tab can stay on main at the same time.
+3. **Back to main** in the banner, or main in the switcher, returns to your research. The branch keeps its changes.
+4. *Settings → Branches* → **Discard** throws a branch away. Say why; its last state is kept as the tag `discarded/<branch>/<time>`, so `git branch <name> <tag>` can bring it back (blob clean-up keeps the files such tags use). A branch with an open AI batch, or in use right now, can't be discarded until that is done.
 
-1. Press **New branch from main** (e.g. `dev`). The app switches to it at once; a **branch badge** in the header and a banner on every page show it.
-2. Work as usual. Every change, your own or an agent's proposal, is committed to that branch; main stays as it was.
-3. Switch back to **main** from the same list any time: the app then shows main's records, and the branch keeps its changes for later.
-4. **Discard changes on this branch** resets the branch to match main. The old state is kept as a hidden git ref (`refs/discarded/<branch>/<time>`), so `git reset --hard <that ref>` can still bring it back.
+Agents work on branches the same way: every MCP tool takes an optional `branch` (default main), and `list_branches` lists them. Until review of whole branches exists (Story 29.5), an agent's writes on a branch are staged on that branch.
 
 What is kept apart and what isn't:
 
-- **Apart:** every record, note, photo, album, collection and open proposal (all are files in the data repo).
-- **Shared:** files uploaded to the blob store (R2) stay there after a discard; the app's own state (users, tokens, MCP settings) and the search index, which is brought in line on every switch.
-- **Local only:** branches are never pushed to GitHub. The Docker server always works on main (its sync pushes main), so the option is hidden there.
-- **Blob clean-up** deletes only on main (on another branch, files used only on main would look unused).
-- Switching is refused while the data repo has uncommitted changes or an AI batch is still open; finish the batch first.
+- **Apart:** every record, note, photo, album, collection and open proposal (all are files in the data repo), and each branch's search index.
+- **Shared:** files uploaded to the blob store (R2); the app's own state (users, tokens, MCP settings).
+- **Where it lives:** an open branch is a git worktree in the state folder (`.ancestry-manager-state/worktrees/<key>/`, or under `ANCESTRY_STATE_DIR`), with its own index (about as large as main's). At most 8 are open at once (`max_open_branches`, 1–32, or `ANCESTRY_MAX_OPEN_BRANCHES`); one unused for 30 minutes is closed (`branch_idle_minutes` or `ANCESTRY_BRANCH_IDLE_MINUTES`; its index stays, so reopening is quick). A branch someone is using right now, or with an open batch, is never closed; when all are in use, opening one more answers "too many branches are open" until one is free. A worktree with uncommitted changes is never removed.
+- **Not pushed yet:** branches stay on this computer or server; GitHub sync pushes main (pushing branches comes with Story 29.10).
+- **Blob clean-up** deletes nothing while other branches exist (files used only there would look unused); discard or merge them first. Files used by discarded branches' tags are always kept.
 
-If you check out another branch with `git` while the app is stopped, the app notices at start and brings its index in line.
+At start the app checks that the checkout is on main. If you checked out another branch by hand and it has no uncommitted changes, the app moves the checkout back to main (the branch and its changes stay; open it from the switcher). With uncommitted changes, or a detached HEAD, it refuses to start and says so. Hidden refs left by the old "discard" (`refs/discarded/*`) become `discarded/*` tags.
 
 ## Sanity-check the install
 

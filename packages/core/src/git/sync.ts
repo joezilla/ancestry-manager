@@ -185,18 +185,31 @@ export async function refreshIndexForPaths(
 
 const INDEX_HEAD_FILE = 'index-head';
 
+/**
+ * Story 29.4 — where an index keeps its `index-head`. Main uses the repo's state
+ * folder; a branch worktree passes its own folder (never `stateDir(worktreeRoot)`,
+ * which points inside the worktree or throws under `ANCESTRY_STATE_DIR`).
+ */
+export interface StateFolderOption {
+  stateFolder?: string;
+}
+
+function headFolder(dataRepoRoot: string, opts: StateFolderOption): string {
+  return opts.stateFolder ?? stateDir(dataRepoRoot);
+}
+
 /** The HEAD the index was last brought in line with (server mode), or null. */
-export async function readIndexHead(dataRepoRoot: string): Promise<string | null> {
+export async function readIndexHead(dataRepoRoot: string, opts: StateFolderOption = {}): Promise<string | null> {
   try {
-    const v = (await readFile(path.join(stateDir(dataRepoRoot), INDEX_HEAD_FILE), 'utf8')).trim();
+    const v = (await readFile(path.join(headFolder(dataRepoRoot, opts), INDEX_HEAD_FILE), 'utf8')).trim();
     return /^[0-9a-f]{40,64}$/.test(v) ? v : null;
   } catch {
     return null;
   }
 }
 
-export async function writeIndexHead(dataRepoRoot: string, sha: string): Promise<void> {
-  const dir = stateDir(dataRepoRoot);
+export async function writeIndexHead(dataRepoRoot: string, sha: string, opts: StateFolderOption = {}): Promise<void> {
+  const dir = headFolder(dataRepoRoot, opts);
   await mkdir(dir, { recursive: true });
   // The folder ignores itself (it may be the repo's own state folder, created here first).
   await writeFile(path.join(dir, '.gitignore'), STATE_DIR_GITIGNORE, { flag: 'wx' }).catch((err: NodeJS.ErrnoException) => {
@@ -210,10 +223,10 @@ export async function writeIndexHead(dataRepoRoot: string, sha: string): Promise
  * (no record, empty index) is rebuilt in full; a recorded HEAD that differs
  * refreshes only the changed paths; no record with a filled index records HEAD.
  */
-export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
+export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string, opts: StateFolderOption = {}): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
   const head = await revParse(dataRepoRoot, 'HEAD');
   if (!head) return { action: 'none' };
-  const recorded = await readIndexHead(dataRepoRoot);
+  const recorded = await readIndexHead(dataRepoRoot, opts);
   if (recorded === head) return { action: 'none' };
   // 28.5 review: with no record (first server start, or an index kept elsewhere) or a recorded
   // commit that no longer exists (history rewrite), only a full rebuild is safe.
@@ -221,12 +234,12 @@ export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string): 
   if (known === null) {
     await rebuildIndex(index, dataRepoRoot);
     await rebuildStaging(index, dataRepoRoot);
-    await writeIndexHead(dataRepoRoot, head);
+    await writeIndexHead(dataRepoRoot, head, opts);
     return { action: 'rebuilt' };
   }
   const paths = await changedPaths(dataRepoRoot, known, head);
   await refreshIndexForPaths(index, dataRepoRoot, paths, { from: known, to: head });
-  await writeIndexHead(dataRepoRoot, head);
+  await writeIndexHead(dataRepoRoot, head, opts);
   return { action: 'refreshed', paths: paths.length };
 }
 
@@ -355,8 +368,8 @@ async function isAncestor(repo: string, a: string, b: string): Promise<boolean> 
 }
 
 /** Test helper: forget the recorded index HEAD. */
-export async function clearIndexHead(dataRepoRoot: string): Promise<void> {
-  await rm(path.join(stateDir(dataRepoRoot), INDEX_HEAD_FILE), { force: true });
+export async function clearIndexHead(dataRepoRoot: string, opts: StateFolderOption = {}): Promise<void> {
+  await rm(path.join(headFolder(dataRepoRoot, opts), INDEX_HEAD_FILE), { force: true });
 }
 
 /** True when `dir` holds a git work tree at its top level. */

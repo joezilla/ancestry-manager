@@ -1,5 +1,5 @@
 import { Chip } from '@mui/material';
-import { useNavigate } from 'react-router';
+import { useNavigate } from '../../ui/useAppNavigate';
 
 interface Props {
   /** Full tag including the `category:` prefix, e.g., `category:family/reppot`. */

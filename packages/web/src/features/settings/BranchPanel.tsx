@@ -1,46 +1,53 @@
-import { Alert, Box, Button, Card, CardContent, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { dropQueryClient } from '../../api/query-client';
+import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { MAIN_BRANCH, getBranches, resetBranchToMain, switchBranch } from '../../api/branches';
+import { MAIN_BRANCH, branchesKey, createBranch, discardBranch, getBranches } from '../../api/branches';
 import { ApiError } from '../../api';
 import { ConfirmDeleteDialog } from '../../ui';
+import { useCan } from '../../auth/use-can';
+import { useViewedBranch } from '../../branch/branch-store';
+import { useGoToBranch } from '../../branch/use-branch-navigation';
 
-export const branchesKey = ['branches'] as const;
+/** @deprecated import from api/branches */
+export { branchesKey };
 
 /**
- * Story 31.2 — Settings → Working branch: which branch of the data repo the
- * app reads and writes. main holds the research; a branch such as dev keeps
- * experiments apart and can be reset to match main again (its changes are
- * thrown away). Branches stay on this computer. Local mode only: the card
- * hides itself on the Docker server.
+ * Story 31.2, reworked by Story 29.4 — Settings → Branches. main holds the
+ * research; other branches keep experiments and imports apart. Each tab views
+ * one branch (the switcher in the header); this card lists them, makes a new
+ * one from main and throws one away (its last state is kept as a tag, so git
+ * can bring it back).
  */
 export function BranchPanel() {
   const qc = useQueryClient();
+  const canWrite = useCan('write');
+  const canApprove = useCan('approve');
+  const viewed = useViewedBranch();
+  const goTo = useGoToBranch();
   const q = useQuery({ queryKey: branchesKey, queryFn: ({ signal }) => getBranches({ signal }), retry: false });
-  const [newName, setNewName] = useState('dev');
-  const [creating, setCreating] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [discarding, setDiscarding] = useState<string | null>(null);
+  const [reasoning, setReasoning] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Server mode answers 409 (it stays on main); an older server has no route.
-  if (q.isError) return null;
-  const s = q.data?.data;
-  if (!s) return null;
-  const current = s.current;
-  const info = s.branches.find((b) => b.name === current);
-  const onMain = current === MAIN_BRANCH;
+  if (q.isError || !canWrite) return null;
+  const list = q.data?.data?.branches;
+  if (!Array.isArray(list)) return null;
 
-  /** Every page shows the other branch's records: reset all cached data. */
-  const run = async (fn: () => Promise<unknown>) => {
+  const problemText = (e: unknown) => (e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message) || 'The branch could not be changed';
+  const create = async () => {
+    const name = newName.trim();
     setBusy(true);
     setError(null);
     try {
-      await fn();
-      // Drop every cached record and refetch what is on screen (the badge, this card…).
-      await qc.resetQueries();
+      await createBranch(name);
+      setNewName('');
+      await qc.invalidateQueries({ queryKey: branchesKey });
+      goTo(name);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.problem.detail ?? e.message) : (e as Error).message || 'The branch could not be changed');
+      setError(problemText(e));
     } finally {
       setBusy(false);
     }
@@ -52,11 +59,11 @@ export function BranchPanel() {
         <Stack spacing={2}>
           <Box>
             <Typography variant="h6" component="h2">
-              Working branch
+              Branches
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              The branch of your archive this app reads and writes. <b>main</b> holds your research; use another branch to try things out
-              and throw the changes away afterwards. Branches stay on this computer and are never pushed to GitHub.
+              <b>main</b> holds your research. Use another branch to try things out or to keep an import apart; pick it in the switcher at
+              the top to view it. Changes on a branch stay there.
             </Typography>
           </Box>
           {error && (
@@ -64,58 +71,95 @@ export function BranchPanel() {
               {error}
             </Alert>
           )}
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+          <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            {list.map((b) => (
+              <Stack
+                key={b.name}
+                component="li"
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={1}
+                sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
+                data-testid={`branch-row-${b.name}`}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body1" sx={{ fontWeight: b.name === viewed ? 600 : undefined, overflowWrap: 'anywhere' }}>
+                    {b.name === MAIN_BRANCH ? 'main (your research)' : b.name}
+                    {b.name === viewed ? ' · viewing' : ''}
+                  </Typography>
+                  {b.name !== MAIN_BRANCH && (
+                    <Typography variant="body2" color="text.secondary">
+                      {b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'} main doesn’t have` : 'no changes of its own'}
+                      {b.behind ? ` · main has ${b.behind} newer` : ''}
+                    </Typography>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={1}>
+                  {b.name !== MAIN_BRANCH && canApprove && (
+                    <Button size="small" color="error" disabled={busy} onClick={() => setDiscarding(b.name)} data-testid="branch-discard">
+                      Discard
+                    </Button>
+                  )}
+                </Stack>
+              </Stack>
+            ))}
+          </Stack>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            sx={{ alignItems: { sm: 'flex-start' } }}
+            component="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
             <TextField
-              select
               size="small"
-              label="Branch in use"
-              value={current ?? ''}
-              disabled={busy}
-              onChange={(e) => e.target.value !== current && void run(() => switchBranch(e.target.value))}
-              sx={{ minWidth: 220 }}
-            >
-              {s.branches.map((b) => (
-                <MenuItem key={b.name} value={b.name}>
-                  {b.name === MAIN_BRANCH ? 'main (your research)' : b.ahead ? `${b.name} (${b.ahead} change${b.ahead === 1 ? '' : 's'})` : b.name}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Button disabled={busy} onClick={() => setCreating((v) => !v)}>
+              label="New branch name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              helperText="Letters, numbers, dashes and slashes, e.g. test-letters or import/census"
+            />
+            <Button type="submit" variant="contained" disabled={busy || !newName.trim()}>
               New branch from main
             </Button>
           </Stack>
-          {creating && (
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }} component="form" onSubmit={(e) => {
-              e.preventDefault();
-              void run(() => switchBranch(newName.trim(), true)).then(() => setCreating(false));
-            }}>
-              <TextField size="small" label="Name" value={newName} onChange={(e) => setNewName(e.target.value)} helperText="Letters, numbers and dashes, e.g. dev or test-letters" />
-              <Button type="submit" variant="contained" disabled={busy || !newName.trim()}>
-                Create and switch
-              </Button>
-            </Stack>
-          )}
-          {!onMain && current && (
-            <Box>
-              <Typography variant="body2" sx={{ mb: 1 }}>
-                {info?.ahead ? `“${current}” has ${info.ahead} change${info.ahead === 1 ? '' : 's'} that main doesn’t have.` : `“${current}” has no changes of its own.`}
-                {info?.behind ? ` main has ${info.behind} newer change${info.behind === 1 ? '' : 's'}; discarding also brings those in.` : ''}
-              </Typography>
-              <Button color="error" variant="outlined" disabled={busy || (!info?.ahead && !info?.behind)} onClick={() => setDiscarding(true)} data-testid="branch-discard">
-                Discard changes on this branch
-              </Button>
-            </Box>
-          )}
         </Stack>
       </CardContent>
-      {discarding && current && (
+      {discarding && (
         <ConfirmDeleteDialog
-          title={`Discard the changes on “${current}”?`}
-          confirmLabel="Discard changes"
-          onClose={() => setDiscarding(false)}
-          onConfirm={() => run(() => resetBranchToMain(current))}
+          title={`Discard the branch “${discarding}”?`}
+          confirmLabel="Discard branch"
+          onClose={() => {
+            setDiscarding(null);
+            setReasoning('');
+          }}
+          onConfirm={async () => {
+            if (!reasoning.trim()) throw new Error('Say why the branch is discarded.');
+            const name = discarding;
+            await discardBranch(name, reasoning.trim());
+            setDiscarding(null);
+            setReasoning('');
+            await qc.invalidateQueries({ queryKey: branchesKey });
+            if (viewed === name) goTo(MAIN_BRANCH);
+            // After the switch away (the app remounts on main), so nothing shown is cleared under it.
+            setTimeout(() => dropQueryClient(name), 0);
+          }}
         >
-          {`“${current}” is reset to match main: its ${info?.ahead ?? 0} change${info?.ahead === 1 ? '' : 's'} disappear from the app. main is not touched. Files uploaded to the blob store stay there.`}
+          <Box>
+            {`Its changes disappear from the app; main is not touched. Its last state is kept as a tag, so it can be brought back with git.`}
+            <TextField
+              fullWidth
+              multiline
+              minRows={2}
+              size="small"
+              label="Why?"
+              value={reasoning}
+              onChange={(e) => setReasoning(e.target.value)}
+              sx={{ mt: 2 }}
+              slotProps={{ htmlInput: { 'data-testid': 'branch-discard-reason' } }}
+            />
+          </Box>
         </ConfirmDeleteDialog>
       )}
     </Card>

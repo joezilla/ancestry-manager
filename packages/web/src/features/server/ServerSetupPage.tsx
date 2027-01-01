@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Box, Button, CircularProgress, FormControlLabel, LinearProgress, Radio, RadioGroup, Stack, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
-import { Navigate } from 'react-router';
+import { Navigate } from '../../ui/Link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '../../auth/AuthScreens';
 import { useSession } from '../../auth/session-store';

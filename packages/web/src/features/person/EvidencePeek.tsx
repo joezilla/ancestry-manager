@@ -1,5 +1,5 @@
 import { Box, Button, Card, Popper, Typography, useTheme } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { useEffect, useMemo, useRef } from 'react';
 import { Icon } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';

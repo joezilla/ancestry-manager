@@ -18,7 +18,9 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { Link } from '../../ui/Link';
+import { useNavigate } from '../../ui/useAppNavigate';
 import { ConfirmDeleteDialog, Icon, IdCopy, Markdown, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import {

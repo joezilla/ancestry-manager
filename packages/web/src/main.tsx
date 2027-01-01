@@ -19,14 +19,34 @@ import App from './App';
 import { LiveUpdatesProvider } from './live/LiveUpdatesProvider';
 import { buildRootlineTheme } from './theme/rootlineTheme';
 import { useColorMode, watchSystemColorScheme } from './theme/color-mode';
-import { queryClient } from './api';
-import { installAuthHooks, useSession } from './auth/session-store';
+import { allQueryClients, getQueryClient } from './api/query-client';
+import { installAuthHooks, onUserReset, useSession } from './auth/session-store';
+import { useViewedBranch } from './branch/branch-store';
 
 // Story 27.7 — find out whether the server runs in auth mode (404 → local
 // mode: nothing changes). Doesn't block the first render.
 installAuthHooks();
 void useSession.getState().load();
 watchSystemColorScheme();
+// Story 29.4 — a new user starts with empty caches on every branch.
+onUserReset(() => allQueryClients().forEach((c) => c.clear()));
+
+/**
+ * Story 29.4 — one query cache per viewed branch. Switching branch remounts
+ * the app under that branch's client (the URL keeps the place; cached pages of
+ * a branch seen before come back at once).
+ */
+function BranchScopedApp() {
+  const branch = useViewedBranch();
+  return (
+    <QueryClientProvider key={branch} client={getQueryClient(branch)}>
+      {/* Story 21.3 — live updates from the server (MCP / API writes). */}
+      <LiveUpdatesProvider>
+        <App />
+      </LiveUpdatesProvider>
+    </QueryClientProvider>
+  );
+}
 
 /** The MUI theme follows the colour mode (light, dark or the system's). */
 function ThemedApp({ children }: { children: React.ReactNode }) {
@@ -44,12 +64,7 @@ createRoot(root).render(
   <StrictMode>
     <ThemedApp>
       <CssBaseline />
-      <QueryClientProvider client={queryClient}>
-        {/* Story 21.3 — live updates from the server (MCP / API writes). */}
-        <LiveUpdatesProvider>
-          <App />
-        </LiveUpdatesProvider>
-      </QueryClientProvider>
+      <BranchScopedApp />
     </ThemedApp>
   </StrictMode>,
 );

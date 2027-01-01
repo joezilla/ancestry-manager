@@ -7,7 +7,8 @@
  * request; concurrent requests share one computation.
  */
 import { readFile } from 'node:fs/promises';
-import { onCommitted, parseFrontmatter, RepoLayoutError, statEntity } from '@ancestry-manager/core';
+import { perBranchState } from '../branch/per-branch-state.js';
+import { parseFrontmatter, RepoLayoutError, statEntity } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { PersonFm } from '../tree/derive.js';
 import { loadPerson } from '../routes/tree-neighborhood.js';
@@ -47,28 +48,23 @@ interface State {
   generation: number;
 }
 
-const states = new WeakMap<ServerContext, State>();
+// Story 29.4 — one cache per branch (keyed by the branch's index).
+const cache = perBranchState<State>(
+  () => ({ base: null, sourceStats: null, stale: true, inflight: null, computedAt: null, byHome: new Map(), sources: new Map(), unsubscribe: null, generation: 0 }),
+  (st) => {
+    st.stale = true;
+    st.generation += 1;
+    st.byHome.clear();
+  },
+);
 
 function stateFor(ctx: ServerContext): State {
-  let s = states.get(ctx);
-  if (!s) {
-    s = { base: null, sourceStats: null, stale: true, inflight: null, computedAt: null, byHome: new Map(), sources: new Map(), unsubscribe: null, generation: 0 };
-    const st = s;
-    st.unsubscribe = onCommitted(ctx.dataRepoRoot, () => {
-      st.stale = true;
-      st.generation += 1;
-      st.byHome.clear();
-    });
-    states.set(ctx, s);
-  }
-  return s;
+  return cache.stateFor(ctx);
 }
 
 /** Stop listening (tests). */
 export function disposeQuality(ctx: ServerContext): void {
-  const s = states.get(ctx);
-  s?.unsubscribe?.();
-  states.delete(ctx);
+  cache.dispose(ctx);
 }
 
 const ids = (ctx: ServerContext, type: string): string[] =>

@@ -8,7 +8,8 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink, useParams } from 'react-router';
+import { useParams } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
 import { useCategoryBrowse } from './use-category-browse';
 import type { EntityQueryRow } from '../../api/categories';

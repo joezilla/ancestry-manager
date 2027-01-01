@@ -1,5 +1,5 @@
 import { Link, Tooltip, Typography } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../ui/Link';
 import { IdCopy } from './IdCopy';
 import { unknownLabel } from './record-labels';
 import { useEntityName } from '../api/names';

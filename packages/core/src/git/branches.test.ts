@@ -1,132 +1,140 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { IndexDatabase } from '../index-db/database.js';
-import { rebuildIndex } from '../index-db/rebuild.js';
 import { git } from './exec.js';
 import { readIndexHead, writeIndexHead } from './sync.js';
-import { BranchError, branchStatus, catchUpLocalIndex, notOnMainReason, resetBranchToMain, switchBranch } from './branches.js';
-import { onCommitted } from '../transaction/commit-listeners.js';
+import { BranchPool } from './branch-context.js';
+import { branchStatus, catchUpLocalIndex, createBranch, discardBranch, ensureMainCheckout, migrateDiscardedRefs, notOnMainReason } from './branches.js';
+import { commitTestPlace, indexedName, makeTestRepo, testPlaceId, type TestRepo } from './test-repo.js';
 
-/** Story 31.2 — the working branch: switch, create from main, reset to main. */
-const C = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
-const PL = (n: number) => `PL-01AAAAAAAAAAAAAAAAAAAAAA${String(n).padStart(2, '0')}`;
-
-function placeFile(id: string, name: string): string {
-  return `---\nid: ${id}\ntype: place\nschema_version: 1\ncreated: "2026-01-01T00:00:00Z"\nupdated: "2026-01-01T00:00:00Z"\nvisibility: private\ncreated_by:\n  kind: human\nupdated_by:\n  kind: human\nname: ${name}\n---\n\nbody\n`;
-}
-
-describe('working branch', () => {
-  let repo: string;
-  let index: IndexDatabase;
-  const has = (id: string) => index.db.prepare('SELECT id FROM entities WHERE id = ?').get(id) !== undefined;
-  const head = async () => (await git(repo, ['rev-parse', 'HEAD'])).trim();
-
-  const commitPlace = async (id: string, name: string, msg = name) => {
-    await mkdir(path.join(repo, 'places'), { recursive: true });
-    await writeFile(path.join(repo, 'places', `${id}.md`), placeFile(id, name));
-    await git(repo, ['add', '-A']);
-    await git(repo, [...C, 'commit', '-q', '-m', msg]);
+/** Story 31.2, reworked by Story 29.4 — branches beside main. */
+describe('branches', () => {
+  let repo: TestRepo;
+  const rev = async (ref: string) => {
+    try {
+      return (await git(repo.root, ['rev-parse', '--verify', '--quiet', ref])).trim();
+    } catch {
+      return null;
+    }
   };
-  /** As the app does: write, commit, and index the entity. */
-  const appWrite = async (id: string, name: string) => {
-    await commitPlace(id, name);
-    await rebuildIndex(index, repo);
-  };
-
   beforeEach(async () => {
-    repo = await mkdtemp(path.join(tmpdir(), 'ancestry-branch-'));
-    await git(repo, ['init', '-q', '-b', 'main']);
-    await commitPlace(PL(1), 'Köln');
-    index = await IndexDatabase.openInMemory();
-    await rebuildIndex(index, repo);
-    await writeIndexHead(repo, await head());
+    repo = await makeTestRepo();
   });
   afterEach(async () => {
-    index.close();
-    await rm(repo, { recursive: true, force: true });
+    await repo.cleanup();
   });
 
-  it('creates dev from main; its writes vanish on main and come back on dev', async () => {
-    let s = await switchBranch(repo, index, 'dev', { create: true });
-    expect(s.current).toBe('dev');
-    await appWrite(PL(2), 'Test place');
-    s = await branchStatus(repo);
-    expect(s.branches).toEqual([
-      { name: 'main', ahead: 0, behind: 0 },
-      { name: 'dev', ahead: 1, behind: 0 },
-    ]);
-
-    await switchBranch(repo, index, 'main');
-    expect(has(PL(1))).toBe(true);
-    expect(has(PL(2))).toBe(false);
-    expect(await readIndexHead(repo)).toBe(await head());
-
-    await switchBranch(repo, index, 'dev');
-    expect(has(PL(2))).toBe(true);
+  it('creates a branch from main without touching the checkout', async () => {
+    expect(await createBranch(repo.root, 'dev')).toEqual({ name: 'dev' });
+    expect(await rev('refs/heads/dev')).toBe(await rev('refs/heads/main'));
+    expect((await git(repo.root, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('main');
+    const s = await branchStatus(repo.root);
+    expect(s.branches.map((b) => b.name)).toEqual(['main', 'dev']);
   });
 
-  it('reset to main throws the branch’s changes away and keeps a ref to undo it', async () => {
-    await switchBranch(repo, index, 'dev', { create: true });
-    await appWrite(PL(2), 'Test place');
-    const devTip = await head();
-    const r = await resetBranchToMain(repo, index, 'dev', () => new Date('2026-12-30T10:00:00Z'));
-    expect(r.current).toBe('dev');
-    expect(r.branches.find((b) => b.name === 'dev')).toEqual({ name: 'dev', ahead: 0, behind: 0 });
-    expect(has(PL(2))).toBe(false);
-    expect(r.discarded_ref).toBe('refs/discarded/dev/2026-12-30T10-00-00-000Z');
-    expect((await git(repo, ['rev-parse', r.discarded_ref!])).trim()).toBe(devTip);
-    expect(await head()).toBe((await git(repo, ['rev-parse', 'main'])).trim());
+  it('refuses reserved, bad, existing and clashing names', async () => {
+    for (const bad of ['main', 'snap/x', 'discarded/x', 'merged/x', 'has space', '-x', '']) {
+      await expect(createBranch(repo.root, bad)).rejects.toMatchObject({ status: 400, code: 'invalid_branch' });
+    }
+    await createBranch(repo.root, 'ai/claude/smith');
+    await expect(createBranch(repo.root, 'ai/claude/smith')).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
+    await expect(createBranch(repo.root, 'ai/claude')).rejects.toMatchObject({ status: 409, code: 'branch_exists' });
   });
 
-  it('refuses: main is never reset; only the branch in use; bad or taken names; unknown branches', async () => {
-    await expect(resetBranchToMain(repo, index, 'main')).rejects.toThrow(/never reset/);
-    await switchBranch(repo, index, 'dev', { create: true });
-    await switchBranch(repo, index, 'main');
-    await expect(resetBranchToMain(repo, index, 'dev')).rejects.toThrow(/not the branch in use/);
-    await expect(switchBranch(repo, index, '-x', { create: true })).rejects.toBeInstanceOf(BranchError);
-    await expect(switchBranch(repo, index, 'a b', { create: true })).rejects.toThrow(/not a usable branch name/);
-    await expect(switchBranch(repo, index, 'bad..name', { create: true })).rejects.toThrow(/not a usable branch name/);
-    await expect(switchBranch(repo, index, 'dev', { create: true })).rejects.toThrow(/already exists/);
-    await expect(switchBranch(repo, index, 'nope')).rejects.toThrow(/no branch named/);
+  it('discards a branch: the worktree goes, the tip is kept as an annotated tag, the branch is deleted', async () => {
+    await createBranch(repo.root, 'dev');
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const ctx = await pool.open('dev');
+    const tip = await commitTestPlace(ctx.root, testPlaceId(2), 'Gone');
+    const r = await discardBranch(repo.root, 'dev', { reasoning: 'Test import\nwas wrong', by: 'owner', identity: { name: 'T', email: 't@example.invalid' }, now: () => new Date('2026-12-31T10:00:00Z'), forget: (n) => pool.forget(n) });
+    expect(r.discarded_tag).toBe('discarded/dev/2026-12-31T10-00-00-000Z');
+    expect(await rev('refs/heads/dev')).toBeNull();
+    expect(await rev(`refs/tags/${r.discarded_tag}^{commit}`)).toBe(tip);
+    const msg = await git(repo.root, ['tag', '-l', '--format=%(contents)', r.discarded_tag]);
+    expect(msg).toContain('branch(discard): dev');
+    expect(msg).toContain('reasoning: |\n  Test import\n  was wrong');
+    expect(msg).toContain('discarded_by: owner');
+    expect(pool.isOpen('dev')).toBe(false);
+    pool.closeAll();
   });
 
-  it('refuses to switch with uncommitted changes or an open batch', async () => {
-    await switchBranch(repo, index, 'dev', { create: true });
-    await writeFile(path.join(repo, 'places', `${PL(1)}.md`), placeFile(PL(1), 'changed'));
-    await expect(switchBranch(repo, index, 'main')).rejects.toThrow(/uncommitted change/);
-    await git(repo, ['checkout', '--', '.']);
-    await mkdir(path.join(repo, 'staging', 'batch-1'), { recursive: true });
-    await writeFile(path.join(repo, 'staging', 'batch-1', 'r.md'), 'x');
-    await expect(switchBranch(repo, index, 'main')).rejects.toThrow(/batch is still open/);
-    await expect(resetBranchToMain(repo, index, 'dev')).rejects.toThrow(/batch is still open/);
+  it('refuses to discard main, an unknown branch, without reasoning, or with a dirty worktree (nothing changes)', async () => {
+    const forget = async () => undefined;
+    await expect(discardBranch(repo.root, 'main', { reasoning: 'x', by: 'o', forget })).rejects.toMatchObject({ status: 409 });
+    await expect(discardBranch(repo.root, 'nope', { reasoning: 'x', by: 'o', forget })).rejects.toMatchObject({ status: 404 });
+    await createBranch(repo.root, 'dev');
+    await expect(discardBranch(repo.root, 'dev', { reasoning: '  ', by: 'o', forget })).rejects.toMatchObject({ code: 'reasoning_required' });
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const ctx = await pool.open('dev');
+    await writeFile(path.join(ctx.root, 'people', 'scratch.md'), 'x');
+    await expect(discardBranch(repo.root, 'dev', { reasoning: 'x', by: 'o', forget: (n) => pool.forget(n) })).rejects.toMatchObject({ code: 'branch_dirty' });
+    expect(await rev('refs/heads/dev')).not.toBeNull();
+    expect((await git(repo.root, ['tag', '-l', 'discarded/*'])).trim()).toBe('');
+    pool.closeAll();
   });
 
-  it('tells the live-update listeners what changed', async () => {
-    await switchBranch(repo, index, 'dev', { create: true });
-    await appWrite(PL(2), 'Test place');
-    const seen: string[] = [];
-    const off = onCommitted(repo, (info) => seen.push(`${info.operation}:${info.changes.map((c) => `${c.op} ${c.id}`).join(',')}`));
-    await switchBranch(repo, index, 'main');
-    off();
-    expect(seen).toEqual([`branch-switch:delete ${PL(2)}`]);
+  describe('ensureMainCheckout', () => {
+    it('does nothing on main', async () => {
+      expect(await ensureMainCheckout(repo.root)).toEqual({ action: 'none' });
+    });
+    it('moves a clean checkout on another branch to main', async () => {
+      await git(repo.root, ['checkout', '-q', '-b', 'test']);
+      await commitTestPlace(repo.root, testPlaceId(2), 'On test');
+      expect(await ensureMainCheckout(repo.root)).toMatchObject({ action: 'moved-to-main', previous_branch_key: expect.stringMatching(/^[0-9a-f]{12}$/) });
+      expect((await git(repo.root, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('main');
+      expect(await rev('refs/heads/test')).not.toBeNull(); // the branch and its changes stay
+    });
+    it('refuses a dirty checkout on another branch, and a detached HEAD', async () => {
+      await git(repo.root, ['checkout', '-q', '-b', 'test']);
+      await writeFile(path.join(repo.root, 'people', `${testPlaceId(1)}.md`), 'changed');
+      await expect(ensureMainCheckout(repo.root)).rejects.toMatchObject({ code: 'checkout_not_main' });
+      await git(repo.root, ['checkout', '-q', '--', '.']);
+      await git(repo.root, ['checkout', '-q', '--detach']);
+      await expect(ensureMainCheckout(repo.root)).rejects.toMatchObject({ code: 'checkout_not_main' });
+    });
   });
 
-  it('local start: records HEAD the first time, then catches up after a checkout by hand', async () => {
-    await rm(path.join(repo, '.ancestry-manager-state', 'index-head'), { force: true });
-    expect(await catchUpLocalIndex(repo, index)).toEqual({ action: 'recorded' });
-    expect(await catchUpLocalIndex(repo, index)).toEqual({ action: 'none' });
-    await git(repo, ['checkout', '-q', '-b', 'dev']);
-    await commitPlace(PL(3), 'By hand');
-    expect(has(PL(3))).toBe(false);
-    expect(await catchUpLocalIndex(repo, index)).toEqual({ action: 'refreshed', paths: 1 });
-    expect(has(PL(3))).toBe(true);
+  it('moves 31.2 refs/discarded/* to discarded/ tags, idempotently', async () => {
+    const sha = await rev('HEAD');
+    await git(repo.root, ['update-ref', 'refs/discarded/dev/2026-12-30T10-00-00-000Z', sha!]);
+    expect(await migrateDiscardedRefs(repo.root)).toBe(1);
+    expect(await rev('refs/tags/discarded/dev/2026-12-30T10-00-00-000Z')).toBe(sha);
+    expect(await rev('refs/discarded/dev/2026-12-30T10-00-00-000Z')).toBeNull();
+    expect(await migrateDiscardedRefs(repo.root)).toBe(0);
   });
 
-  it('blob clean-up waits for main', async () => {
-    expect(await notOnMainReason(repo)).toBeNull();
-    await switchBranch(repo, index, 'dev', { create: true });
-    expect(await notOnMainReason(repo)).toMatch(/on branch "dev"/);
+  it('keeps a discarded tip whose tag name is taken by another commit', async () => {
+    const first = await rev('HEAD');
+    await commitTestPlace(repo.root, testPlaceId(3), 'Neustadt');
+    const second = await rev('HEAD');
+    await git(repo.root, ['update-ref', 'refs/tags/discarded/dev/t1', first!]);
+    await git(repo.root, ['update-ref', 'refs/discarded/dev/t1', second!]);
+    expect(await migrateDiscardedRefs(repo.root)).toBe(1);
+    expect(await rev('refs/tags/discarded/dev/t1')).toBe(first);
+    expect(await rev(`refs/tags/discarded/dev/t1-${second!.slice(0, 8)}`)).toBe(second);
+    expect(await rev('refs/discarded/dev/t1')).toBeNull();
+  });
+
+  it('creates a branch from another branch; an unknown source is a 404', async () => {
+    await createBranch(repo.root, 'dev');
+    await createBranch(repo.root, 'dev-copy', { from: 'dev' });
+    expect(await rev('refs/heads/dev-copy')).toBe(await rev('refs/heads/dev'));
+    await expect(createBranch(repo.root, 'x', { from: 'nope' })).rejects.toMatchObject({ status: 404, code: 'branch_not_found' });
+  });
+
+  it('catchUpLocalIndex: recorded → none → refreshed', async () => {
+    await writeIndexHead(repo.root, 'f'.repeat(40)); // unknown commit
+    expect(await catchUpLocalIndex(repo.root, repo.index)).toEqual({ action: 'recorded' });
+    expect(await readIndexHead(repo.root)).toBe(await repo.head());
+    expect(await catchUpLocalIndex(repo.root, repo.index)).toEqual({ action: 'none' });
+    await commitTestPlace(repo.root, testPlaceId(2), 'By hand');
+    expect(await catchUpLocalIndex(repo.root, repo.index)).toMatchObject({ action: 'refreshed', paths: 1 });
+    expect(indexedName(repo.index, testPlaceId(2))).toBe('By hand');
+  });
+
+  it('notOnMainReason is null on main', async () => {
+    expect(await notOnMainReason(repo.root)).toBeNull();
+    await git(repo.root, ['checkout', '-q', '-b', 'x']);
+    expect(await notOnMainReason(repo.root)).toMatch(/branch "x"/);
   });
 });

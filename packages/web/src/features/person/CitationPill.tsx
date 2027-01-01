@@ -1,6 +1,6 @@
 import { Box } from '@mui/material';
 import { useEffect, useMemo, useRef } from 'react';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { Icon } from '../../ui';
 import { useEvidenceRefs } from './use-evidence-refs';
 import { evidenceHref } from './evidence-href';

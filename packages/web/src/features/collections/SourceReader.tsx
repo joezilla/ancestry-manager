@@ -18,7 +18,7 @@ import {
 } from '@mui/material';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../../ui/Link';
 import { getAttachmentEntity, getSourceById } from '../../api/entities';
 import { ROLE_LABEL, SOURCE_ROLES, updateCollectionItems, updateSourcePeople, type LibrarySource, type SourceRole } from '../../api/collections';
 import { useCan } from '../../auth/use-can';

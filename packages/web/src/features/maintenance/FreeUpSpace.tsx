@@ -79,6 +79,13 @@ export function FreeUpSpace({
 }) {
   const rows = useMemo(() => unusedRows(report), [report]);
   const deletable = rows.filter((r) => r.state === 'deletable');
+  // Why nothing can be deleted now (the server refuses too), or null.
+  const others = report.other_branches ?? 0;
+  const blocked = report.off_main_branch
+    ? `The data repo’s checkout is on “${report.off_main_branch}”, not main. Files used only on main look unused here, so nothing can be deleted until the checkout is back on main. Viewing and reattaching still work.`
+    : others > 0
+      ? `${others} other ${others === 1 ? 'branch exists' : 'branches exist'}. Files used only there would look unused, so nothing can be deleted until ${others === 1 ? 'it is' : 'they are'} discarded or merged (Settings → Branches). Viewing and reattaching still work.`
+      : null;
   const kept = rows.filter((r) => r.state === 'kept').length;
   const unknown = rows.filter((r) => r.state === 'unknown_age').length;
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -122,10 +129,10 @@ export function FreeUpSpace({
             </Typography>
           </Box>
         </Stack>
-        {!report.off_main_branch && sync && <SyncBeforeDeleting sync={sync} hasRows={rows.length > 0} />}
-        {report.off_main_branch && (
+        {!blocked && sync && <SyncBeforeDeleting sync={sync} hasRows={rows.length > 0} />}
+        {blocked && (
           <Alert severity="info" sx={{ mt: 1.5 }} data-testid="maintenance-off-main">
-            The data repo is on the working branch “{report.off_main_branch}”. Files used only on main look unused here, so nothing can be deleted until you switch back to main. Viewing and reattaching still work.
+            {blocked}
           </Alert>
         )}
         {(kept > 0 || unknown > 0) && (
@@ -144,7 +151,7 @@ export function FreeUpSpace({
         )}
         {rows.length > 0 && (
           <Box sx={{ borderTop: '1px solid var(--border-1)', mt: 1.75 }}>
-            {deletable.length > 0 && !report.off_main_branch && (
+            {deletable.length > 0 && !blocked && (
               <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', py: 1, borderBottom: '1px solid var(--border-1)' }}>
                 <Checkbox
                   size="small"
@@ -156,13 +163,13 @@ export function FreeUpSpace({
                 <Typography variant="body2" sx={{ flex: 1, color: 'var(--fg-2)' }}>
                   {chosen.length} of {deletable.length} selected
                 </Typography>
-                <Button variant="outlined" color="error" size="small" disabled={chosen.length === 0 || !!report.off_main_branch || notLevel} startIcon={<Icon name="delete" aria-hidden />} onClick={() => onDelete(chosen)}>
+                <Button variant="outlined" color="error" size="small" disabled={chosen.length === 0 || !!blocked || notLevel} startIcon={<Icon name="delete" aria-hidden />} onClick={() => onDelete(chosen)}>
                   Delete {chosen.length > 0 ? `${chosen.length} ` : ''}selected…
                 </Button>
               </Stack>
             )}
             {shown.map((r) => (
-              <UnusedFileRow key={r.sha256} row={r} graceDays={report.grace_days} offMain={!!report.off_main_branch} selected={selected.has(r.sha256)} onToggle={() => toggle(r.sha256)} onView={() => onView(r)} onReattach={() => onReattach(r)} />
+              <UnusedFileRow key={r.sha256} row={r} graceDays={report.grace_days} offMain={!!blocked} selected={selected.has(r.sha256)} onToggle={() => toggle(r.sha256)} onView={() => onView(r)} onReattach={() => onReattach(r)} />
             ))}
             {rows.length > PAGE && (
               <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAll((v) => !v)}>

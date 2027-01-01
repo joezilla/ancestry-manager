@@ -25,7 +25,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink } from '../../ui/Link';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createUser, deleteUser, listAudit, listTokens, listUsers, resetPassword, unlockUser, updateUser, type AuditRow, type PublicUser, type Role } from '../../api/auth';
 import { AUTH_ERROR_TYPES } from '../../api/auth-hooks';

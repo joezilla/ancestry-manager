@@ -24,7 +24,7 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
   it('says where this copy stands', () => {
     expect(syncStanding(base)).toBe('5 new changes on GitHub · 2 changes here not on GitHub yet.');
     expect(syncStanding({ ...base, ahead: 0, behind: 0 })).toBe('Up to date with GitHub.');
-    expect(syncStanding({ ...base, on_main: false, branch: 'test' })).toContain('working branch “test”');
+    expect(syncStanding({ ...base, on_main: false, branch: 'test' })).toContain('checkout is on “test”, not main');
     expect(syncStanding({ ...base, has_remote: false })).toBe('This copy has no GitHub remote.');
   });
 
@@ -46,7 +46,7 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
   it('a conflict is explained, and off main the button is off', async () => {
     globalThis.fetch = vi.fn(() => Promise.resolve(json({ ...base, on_main: false, branch: 'test' }))) as unknown as typeof fetch;
     renderPanel();
-    expect(await screen.findByTestId('github-sync-standing')).toHaveTextContent('Switch back to main');
+    expect(await screen.findByTestId('github-sync-standing')).toHaveTextContent('Sync works on main only');
     expect(screen.getByRole('button', { name: 'Sync with GitHub' })).toBeDisabled();
   });
 

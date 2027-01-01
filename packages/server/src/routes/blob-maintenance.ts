@@ -37,6 +37,8 @@ import {
   noUpstreamMessage,
   notLevelMessage,
   notOnMainReason,
+  branchStatus,
+  MAIN_BRANCH,
   upstreamName,
   upstreamStatus,
   verifyStoredBlob,
@@ -207,7 +209,14 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     } catch {
       // unknown: the delete re-checks
     }
-    return { ...report, upstream, last_known, off_main_branch: branch };
+    // Story 29.4 — deleting waits while other branches exist (see the delete).
+    let other_branches = 0;
+    try {
+      other_branches = (await branchStatus(ctx.dataRepoRoot)).branches.filter((b) => b.name !== MAIN_BRANCH).length;
+    } catch {
+      // unknown: the delete re-checks
+    }
+    return { ...report, upstream, last_known, off_main_branch: branch, other_branches };
   });
 
   app.post('/api/blobs/delete_unreferenced', async (request, reply) => {
@@ -227,6 +236,12 @@ export function registerBlobMaintenanceRoutes(app: FastifyInstance, ctx: ServerC
     // Story 31.2: only on main (another branch hides records used only on main).
     const offMain = await notOnMainReason(ctx.dataRepoRoot);
     if (offMain) return refuse('Not on the main branch', offMain);
+    // Story 29.4 — records on other branches are not looked at yet (29.10 keeps
+    // blobs used on any branch): while another branch exists, delete nothing.
+    const others = (await branchStatus(ctx.dataRepoRoot)).branches.filter((b) => b.name !== MAIN_BRANCH);
+    if (others.length > 0) {
+      return refuse('Other branches exist', `${others.length} other branch${others.length === 1 ? '' : 'es'} exist${others.length === 1 ? 's' : ''}; files used only there would look unused. Discard or merge ${others.length === 1 ? 'it' : 'them'} first (nothing was deleted)`);
+    }
     let upstream: string | null;
     try {
       const status = await upstreamStatus(ctx.dataRepoRoot);

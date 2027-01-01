@@ -25,6 +25,7 @@ import type {
 } from '../person/types';
 import { CustodyChainEditor } from './CustodyChainEditor';
 import { Can } from '../../auth/Can';
+import { hrefWithBranch } from '../../branch/branch-store';
 
 /**
  * Thumbnail rendered for a `photos[]` Source ID. Looks up the Source's
@@ -51,7 +52,7 @@ function PhotoThumbnail({ sourceId }: { readonly sourceId: string }) {
     <Tooltip title={`Open Source ${sourceId}`}>
       <Box
         component="a"
-        href={`/sources/${sourceId}`}
+        href={hrefWithBranch(`/sources/${sourceId}`)}
         sx={{
           display: 'inline-block',
           width: 56,
