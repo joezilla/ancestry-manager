@@ -5,6 +5,7 @@ import path from 'node:path';
 import { stateDir } from '../config/paths.js';
 import { IndexDatabase, STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { registerBranchRoot, unregisterBranchRoot } from '../config/branch-roots.js';
+import { forgetLedger, useLedger } from '../transaction/idempotency.js';
 import { holdsRepoWriteLock, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BranchError, MAIN_BRANCH, currentBranch } from './branches.js';
 import { git } from './exec.js';
@@ -255,6 +256,8 @@ export class BranchPool {
       throw err;
     }
     const ctx: BranchContext = { ref, name, root: tree, mainRoot, stateFolder: folder, index, readOnly, isMain: false };
+    // Story 29.5 — one retry ledger (main's) for every branch, recovery included.
+    useLedger(index, this.opts.mainIndex, name);
     try {
       await withRepoWriteLock(tree, 'catch-up', async () => {
         await catchUpIndex(index, tree, { stateFolder: folder });
@@ -263,6 +266,7 @@ export class BranchPool {
       });
     } catch (err) {
       this.reserved--;
+      forgetLedger(index);
       index.close();
       throw err;
     }
@@ -359,6 +363,7 @@ export class BranchPool {
         // Checked again with no await before the close: a request may have leased it meanwhile.
         if (e.leases > 0 || e.pins.size > 0) return 'busy' as const;
         unregisterBranchRoot(tree);
+        forgetLedger(e.ctx.index);
         e.ctx.index.close();
         this.open_.delete(name);
         if (existsSync(tree)) await git(this.opts.mainRoot, ['worktree', 'remove', tree]);
@@ -421,6 +426,7 @@ export class BranchPool {
   closeAll(): void {
     for (const e of this.open_.values()) {
       unregisterBranchRoot(e.ctx.root);
+      forgetLedger(e.ctx.index);
       e.ctx.index.close();
     }
     this.open_.clear();

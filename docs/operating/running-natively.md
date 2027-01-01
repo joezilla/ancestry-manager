@@ -119,11 +119,11 @@ The databases are copied with SQLite's `VACUUM INTO` and checked, other files by
 Since Story 29.4 (ADR-P6) the data repo's checkout always stays on **main**, your research. Other branches open *beside* it: each tab of the app views one branch, chosen in the **branch switcher** after the logo, and the address bar shows it as `?branch=<name>` (so a link to a page on a branch opens on that branch).
 
 1. *Branches and snapshots* (the switcher's last item, or the menu) → **+** next to Branches → **New branch from main** (e.g. `test-letters` or `import/census`). The app opens it at once (on People); the switcher turns amber and a banner on every page says "Viewing branch …".
-2. Work as usual. Every change, your own or an agent's proposal, lands on that branch; main stays as it was. Another tab can stay on main at the same time.
+2. Work as usual. Every change, yours or an agent's, lands on that branch (an agent's applies at once there, not as a proposal); main stays as it was. Another tab can stay on main at the same time.
 3. **Back to main** in the banner, or main in the switcher, returns to your research. The branch keeps its changes.
 4. *Branches and snapshots* → the branch → **⋯ → Discard branch** throws a branch away. Say why; its last state is kept as the tag `discarded/<branch>/<time>`, so `git branch <name> <tag>` can bring it back (blob clean-up keeps the files such tags use). A branch with an open AI batch, or in use right now, can't be discarded until that is done.
 
-Agents work on branches the same way: every MCP tool takes an optional `branch` (default main), and `list_branches` lists them. Until review of whole branches exists (Story 29.5), an agent's writes on a branch are staged on that branch.
+Agents work on branches the same way: every MCP tool takes an optional `branch` (default main), and `list_branches` lists them. Since Story 29.5 an agent opens **its own branch** for bulk work (an import, a family line): `open_branch` with a title and purpose makes `ai/<token name>/<title>` (e.g. "Claude's branch: Smith letters" on History). Its writes there **apply at once**, each a commit with the agent's provenance, instead of waiting in the Review queue; main is untouched. When done it calls `request_branch_review` with a summary, and History shows "Review requested". Look at what it changed with *Compare* or `get_branch_changes`; merging a branch into main comes with Story 29.6, so for now keep it or discard it. On main, agents' writes are still proposals. A token with only *write* may discard its own branch; discarding someone else's needs *approve*. A `_request_id` is good on one branch only: reusing it elsewhere is refused (409).
 
 What is kept apart and what isn't:
 

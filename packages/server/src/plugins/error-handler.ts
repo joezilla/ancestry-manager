@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyError, FastifyRequest, FastifyReply } from 'fastify';
-import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError } from '@ancestry-manager/core';
+import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, isRepoBusyError, RequestIdReusedError } from '@ancestry-manager/core';
 import {
   BLOB_RETRY_AFTER_SECONDS,
   attachmentContentProblem,
@@ -126,8 +126,21 @@ export function sendBusyIfBusy(request: FastifyRequest, reply: FastifyReply, err
     sendProblem(reply, attachmentContentProblem(request.requestId ?? 'unknown', err));
     return true;
   }
+  // Story 29.5 — a request id already used on another branch (one ledger for all branches).
+  if (err instanceof RequestIdReusedError) {
+    sendProblem(reply, requestIdReusedProblem(request.requestId ?? 'unknown', err));
+    return true;
+  }
   if (!isRepoBusyError(err)) return false;
   request.log.warn({ label: err.label, waited_ms: Math.round(err.waitedMs) }, 'write queue busy');
   sendProblem(reply, busyProblem(request.requestId ?? 'unknown', err.waitedMs));
   return true;
+}
+
+/** Story 29.5 — 409 `request_id_reused` for a request id used on another branch. */
+export function requestIdReusedProblem(requestId: string, err: RequestIdReusedError): ProblemDetails {
+  return {
+    ...problem({ type: ERROR_TYPES.conflict, title: 'Request id reused', status: 409, detail: `request_id_reused: ${err.message}`, requestId }),
+    code: 'request_id_reused',
+  } as ProblemDetails;
 }

@@ -17,7 +17,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   'ancestry-manager: a personal genealogy archive (people, relationships, sources with evidence, places, events, ' +
     'artifacts, attachments) kept as plain-text files in a git repository. You work in it as a research peer.',
   'Read tools (get_entity, query, search, list_staged_writes, list_batches) return records directly. ' +
-    'Write tools propose changes: each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
+    'Write tools propose changes: on main each is staged for the researcher to approve or reject in the app\'s Review queue, ' +
     'and every write carries a _provenance envelope (model, version, prompt_template_id). Group related writes with ' +
     'start_batch / end_batch. You may also approve: approve_staged_write for one write, bulk_approve_staged_writes ' +
     'for a whole batch (batch_id) or a list of ids; bulk_reject_staged_writes likewise. A write can only reference ' +
@@ -48,14 +48,19 @@ export const MCP_SERVER_INSTRUCTIONS = [
     '(check list_todos first to avoid duplicates) and close it with update_todo (status done + resolution) once fixed. ' +
     'To-dos are written directly, not staged.',
   'Branches: the archive has a main branch (the research) and may have others for experiments and imports. Every ' +
-    'tool takes an optional branch; without it you work on main. list_branches lists them. Until review of whole ' +
-    'branches exists, your writes on a branch are staged on that branch. get_branch_changes shows what a branch ' +
+    'tool takes an optional branch; without it you work on main, where your writes are staged for review as described ' +
+    'above. For bulk or coherent work (an import, a family line, more than about 20 writes), open a branch first ' +
+    '(`open_branch`), pass `branch` on every call, and call `request_branch_review` when done. Your branch is named ' +
+    'ai/<you>/<title>; on it your writes apply at once (status "applied", nothing is staged), main stays untouched, ' +
+    'and the researcher reviews and merges the branch as a whole. start_batch with the same branch groups the work; ' +
+    'discard_branch throws one of your branches away (its last state is kept as a tag). list_branches lists them, ' +
+    'with who opened each and whether review was requested. get_branch_changes shows what a branch ' +
     'changed since it left main; diff_entity compares one record between two points (main, a branch, a snapshot, a commit). ' +
     'Snapshots name a point of the research: take one with create_snapshot (with your reasoning) before a large import or a ' +
     'risky change; list_snapshots lists them; pass branch: "snap/<slug>" to read the archive as it was then (read-only).',
   'Retries: pass _request_id (a fresh ULID per logical write) on every write. Retrying the identical call with the ' +
-    'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments ' +
-    'is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +
+    'same _request_id returns the original result instead of staging a duplicate; reusing it with different arguments, ' +
+    'or on another branch, is refused with 409. approve_staged_write and reject_staged_write take approval_request_id / rejection_request_id ' +
     'for the same purpose.',
   `Text formatting for notes (create_note body), artifact descriptions and entity bodies: ${MARKDOWN_SUPPORT} ` +
     'In create_note, do not start a line with "## Note (": that header is reserved for the note sections the server writes.',

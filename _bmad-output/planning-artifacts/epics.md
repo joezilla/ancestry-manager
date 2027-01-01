@@ -2587,6 +2587,7 @@ As an agent working with the owner, I want to do a bulk import on my own branch 
 - Writes on a branch apply at once with full provenance; staging stays on main; existing branch proposals stay decidable and block a merge until decided.
 - `start_batch { branch }`; `processed_requests` gains `branch` (a reuse across branches is refused).
 - MCP instructions: when to open a branch.
+- *Built 2027-01-01 (review):* as-built notes in spec §4 "As built (29.5)". Batched writes on a branch commit per write (not on flush); review and discard routes take the name in the body; discard needs `write` on your own branch or `approve`; History shows title, purpose, whose branch, review request and waiting proposals.
 
 ### Story 29.6: Merge per entity with recorded reasoning (spec §9)
 As the owner, I want to merge a branch into main entity by entity, with conflicts shown per field and my reasoning kept, so that nothing reaches main unreviewed and every decision stays in the history.

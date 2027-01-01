@@ -34,7 +34,7 @@ export class BranchError extends Error {
 
 export interface BranchInfo {
   name: string;
-  /** Commits on this branch that main doesn't have. */
+  /** Commits on this branch that main doesn't have (Story 29.5: open and review commits not counted). */
   ahead: number;
   /** Commits on main that this branch doesn't have. */
   behind: number;
@@ -58,9 +58,13 @@ export async function currentBranch(repo: string): Promise<string | null> {
 async function counts(repo: string, branch: string): Promise<{ ahead: number; behind: number }> {
   if (branch === MAIN_BRANCH) return { ahead: 0, behind: 0 };
   try {
-    const out = (await git(repo, ['rev-list', '--left-right', '--count', `refs/heads/${branch}...refs/heads/${MAIN_BRANCH}`])).trim();
-    const [a, b] = out.split(/\s+/).map((n) => Number.parseInt(n, 10));
-    return { ahead: a ?? 0, behind: b ?? 0 };
+    // Story 29.5 — `ahead` counts commits that changed something: a branch's
+    // open and review commits (empty, spec §11) are left out.
+    const [aheadOut, behindOut] = await Promise.all([
+      git(repo, ['rev-list', '--count', '--invert-grep', '--grep=^branch(open): ', '--grep=^branch(review): ', `refs/heads/${MAIN_BRANCH}..refs/heads/${branch}`]),
+      git(repo, ['rev-list', '--count', `refs/heads/${branch}..refs/heads/${MAIN_BRANCH}`]),
+    ]);
+    return { ahead: Number.parseInt(aheadOut.trim(), 10) || 0, behind: Number.parseInt(behindOut.trim(), 10) || 0 };
   } catch {
     return { ahead: 0, behind: 0 };
   }

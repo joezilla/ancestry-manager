@@ -23,17 +23,20 @@ async function open(page: Page, url: string) {
 
 test.beforeAll(async ({ request }) => {
   const made = await request.post('/api/branches', { headers: UI, data: { name: BRANCH } });
-  expect([201, 409]).toContain(made.status());
-  // an edit of an invented person, on the branch only (proposed, then approved there)
+  expect([200, 201, 409]).toContain(made.status());
+  // an edit of an invented person, on the branch only (Story 29.5: applied at once on a branch;
+  // a proposal, were one made, is approved there)
   const onBranch = { ...UI, 'x-rootline-branch': enc };
   const edit = await request.post('/api/update_person_metadata', {
     headers: onBranch,
     data: { entity_id: person(), frontmatter: { display_name: 'Brandt, Probelauf' } },
   });
   expect(edit.ok(), await edit.text()).toBe(true);
+  const result = (await edit.json()) as { request_id: string; status: string };
+  if (result.status === 'applied') return;
   const approved = await request.post('/api/approve_staged_write', {
     headers: onBranch,
-    data: { staged_request_id: ((await edit.json()) as { request_id: string }).request_id, human_reasoning: 'e2e' },
+    data: { staged_request_id: result.request_id, human_reasoning: 'e2e' },
   });
   expect(approved.ok(), await approved.text()).toBe(true);
 });
@@ -89,4 +92,17 @@ test('the switcher opens the same page on another branch', async ({ page }) => {
   await page.getByRole('menuitemradio', { name: new RegExp(BRANCH) }).click();
   await expect(page).toHaveURL(new RegExp(`/albums\\?branch=${enc}`));
   await expect(page.getByTestId('branch-banner')).toBeVisible();
+});
+
+test('Story 29.5: a branch opened with a title and purpose shows both on History, without sideways scroll', async ({ page, request }) => {
+  const made = await request.post('/api/branches', { headers: UI, data: { title: 'E2E letters import', purpose: 'Twelve invented letters, kept apart from main.' } });
+  expect([200, 201]).toContain(made.status());
+  const name = ((await made.json()) as { name: string }).name;
+  await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
+  const detail = page.getByTestId('branch-detail');
+  await expect(detail.locator('h1')).toHaveText('E2E letters import');
+  await expect(page.getByTestId('branch-purpose')).toHaveText('Twelve invented letters, kept apart from main.');
+  await expect(page.getByTestId('branch-meta')).toContainText(name);
+  const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
 });

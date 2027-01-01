@@ -7,7 +7,7 @@ import { buildApp, isMainOnlyRoute, READ_ONLY_CAPS } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { makeHarness, PROV, type Harness } from '../mcp-tools/test-harness.js';
 import { allowed, capabilityFor, capabilityForTool, HTTP_PERMISSIONS, MCP_PERMISSIONS } from '../auth/permissions.js';
-import { mcpToolGate, READ_CAPS } from '../mcp-tools/register.js';
+import { MAIN_ONLY_TOOLS, mcpToolGate, READ_CAPS } from '../mcp-tools/register.js';
 import type { Principal } from '@ancestry-manager/core';
 
 /** Story 29.2 — snapshots over HTTP and MCP; viewing one is read-only. Invented names only. */
@@ -146,8 +146,8 @@ describe('snapshots: routes and tools', () => {
     const notRefused: string[] = [];
     for (const name of writeTools.filter((t) => listed.includes(t))) {
       const r = await h.call(name, { branch: 'snap/fest', _provenance: PROV });
-      // Main-only tools take refs explicitly and never open the snapshot (create_snapshot is one).
-      if (name === 'create_snapshot') continue;
+      // Main-only tools take refs explicitly and never open the snapshot (create_snapshot, the branch tools).
+      if (MAIN_ONLY_TOOLS.has(name)) continue;
       if (r.ok || r.body.code !== 'read_only_ref') notRefused.push(`${name}: ${JSON.stringify(r.body).slice(0, 120)}`);
     }
     expect(notRefused).toEqual([]);

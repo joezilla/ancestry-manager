@@ -39,22 +39,24 @@ describe('branch routes and resolution', () => {
   });
 
   it('creates a branch; writes and proposals on it stay there; main is untouched', async () => {
-    expect((await call('GET', '/api/branches')).body).toEqual({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true }] });
+    expect((await call('GET', '/api/branches')).body).toEqual({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0 }] });
     const made = await call('POST', '/api/branches', { name: 'dev' });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
-    expect(made.body).toEqual({ name: 'dev' });
+    expect(made.body).toMatchObject({ name: 'dev', title: 'dev', kind: 'plain', opened_by: 'owner', status: 'opened' });
 
-    // your own edit (header) and an agent's proposal (MCP branch arg), both on dev
+    // your own edit (header) and an agent's write (MCP branch arg), both on dev;
+    // Story 29.5: on a branch the agent's write applies at once (nothing staged)
     const r = await app.inject({ method: 'POST', url: '/api/create_album', headers: { ...UI, ...on('dev') }, payload: { title: 'Test album', direct_execute: true } });
     expect(r.statusCode, r.body).toBe(200);
-    expect((await h.call('create_album', { title: 'Proposed album', _provenance: PROV, branch: 'dev' })).ok).toBe(true);
+    const applied = await h.call('create_album', { title: 'Proposed album', _provenance: PROV, branch: 'dev' });
+    expect(applied.body).toMatchObject({ status: 'applied', branch: 'dev' });
 
-    expect(await albums(on('dev'))).toEqual(['Test album']);
-    expect(await proposals('dev')).toBe(1);
+    expect((await albums(on('dev'))).sort()).toEqual(['Proposed album', 'Test album']);
+    expect(await proposals('dev')).toBe(0);
     expect(await albums()).toEqual([]);
     expect(await proposals()).toBe(0);
     // the query parameter works too (URLs the browser loads directly)
-    expect(((await call('GET', '/api/albums?branch=dev')).body.albums as Body[]).length).toBe(1);
+    expect(((await call('GET', '/api/albums?branch=dev')).body.albums as Body[]).length).toBe(2);
 
     const list = (await call('GET', '/api/branches')).body.branches as Body[];
     expect(list.find((b) => b.name === 'dev')).toMatchObject({ ahead: 2, behind: 0, open: true });
@@ -77,23 +79,29 @@ describe('branch routes and resolution', () => {
     expect((await call('POST', '/api/branches', { name: 'snap/x' })).status).toBe(400);
     expect((await call('POST', '/api/branches', { name: 'dev', force: true })).status).toBe(400);
     await call('POST', '/api/branches', { name: 'dev' });
-    expect((await call('POST', '/api/branches', { name: 'dev' })).status).toBe(409);
+    // Story 29.5: the same name again by the same person is the same branch (200 exists);
+    // a name taken otherwise is 409.
+    expect((await call('POST', '/api/branches', { name: 'dev' })).status).toBe(200);
+    await git(h.ctx.dataRepoRoot, ['branch', 'taken']);
+    expect((await call('POST', '/api/branches', { name: 'taken' })).status).toBe(409);
+    expect((await call('POST', '/api/branches', { name: 'ai/me/x' })).status).toBe(400);
+    expect((await call('POST', '/api/branches', { title: 'x', kind: 'hypo' })).body.code).toBe('invalid_kind');
     expect((await call('POST', '/api/branches/discard', { name: 'dev' })).status).toBe(400);
     expect((await call('POST', '/api/branches/discard', { name: 'main', reasoning: 'x' })).status).toBe(409);
     expect((await call('POST', '/api/branches/discard', { name: 'nope', reasoning: 'x' })).status).toBe(404);
   });
 
   it('discards a branch: its tip is kept as a tag, its folder goes', async () => {
-    await call('POST', '/api/branches', { name: 'ai/claude/test' });
-    await app.inject({ method: 'POST', url: '/api/create_album', headers: { ...UI, ...on('ai/claude/test') }, payload: { title: 'Gone', direct_execute: true } });
-    const folder = h.ctx.branches!.folderOf('refs/heads/ai/claude/test');
+    await call('POST', '/api/branches', { name: 'import/test' });
+    await app.inject({ method: 'POST', url: '/api/create_album', headers: { ...UI, ...on('import/test') }, payload: { title: 'Gone', direct_execute: true } });
+    const folder = h.ctx.branches!.folderOf('refs/heads/import/test');
     expect(existsSync(path.join(folder, 'tree'))).toBe(true);
-    const d = await call('POST', '/api/branches/discard', { name: 'ai/claude/test', reasoning: 'Test run' });
+    const d = await call('POST', '/api/branches/discard', { name: 'import/test', reasoning: 'Test run' });
     expect(d.status, JSON.stringify(d.body)).toBe(200);
-    expect(String(d.body.discarded_tag)).toMatch(/^discarded\/ai\/claude\/test\//);
+    expect(String(d.body.discarded_tag)).toMatch(/^discarded\/import\/test\//);
     expect(existsSync(folder)).toBe(false);
     expect(((await call('GET', '/api/branches')).body.branches as Body[]).map((b) => b.name)).toEqual(['main']);
-    expect((await call('GET', '/api/albums', undefined, on('ai/claude/test'))).status).toBe(404);
+    expect((await call('GET', '/api/albums', undefined, on('import/test'))).status).toBe(404);
   });
 
   it('works in server mode (no 409 any more)', async () => {
@@ -206,8 +214,10 @@ describe('branch routes and resolution', () => {
     const count = async (type: string, headers: Record<string, string> = {}) => ((await call('GET', `/api/query?type=${type}`, undefined, headers)).body.rows as unknown[]).length;
     expect(await count('person', on('dev'))).toBe(1);
     expect(await count('person')).toBe(0);
-    // create_source has no direct route: it is staged, on dev
-    expect(await proposals('dev')).toBeGreaterThanOrEqual(1);
+    // create_source has no direct route: on a branch it applies at once (Story 29.5), nothing staged
+    expect(await count('source', on('dev'))).toBe(1);
+    expect(await count('source')).toBe(0);
+    expect(await proposals('dev')).toBe(0);
     expect(await proposals()).toBe(0);
     expect((await call('GET', '/api/collections', undefined, on('dev'))).body).not.toEqual((await call('GET', '/api/collections')).body);
     expect(await albums(on('dev'))).toEqual(['Wedding 1898']);
@@ -274,7 +284,8 @@ describe('branch routes and resolution', () => {
     await h.call('end_batch', { batch_id: String(started.body.batch_id), _provenance: PROV, branch: 'dev' });
     await h.call('create_album', { title: 'y', _provenance: PROV });
     off();
-    expect(seen.map((e) => `${e.type}:${e.branch ?? 'main'}`)).toEqual(['batch_started:dev', 'staged:dev', 'batch_finished:dev', 'staged:main']);
+    // Story 29.5: the write on dev applies (a `changed` event, not `staged`).
+    expect(seen.map((e) => `${e.type}:${e.branch ?? 'main'}`)).toEqual(['batch_started:dev', 'batch_finished:dev', 'staged:main']);
   });
 
   it('MCP over HTTP takes the branch from X-Rootline-Branch when a tool call gives none', async () => {

@@ -222,9 +222,9 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     }
   });
 
-  it('MCP still has no delete tool and no verify (64 tools)', async () => {
+  it('MCP still has no delete tool and no verify (67 tools)', async () => {
     const tools = (await h.client.listTools()).tools.map((t) => t.name);
-    expect(tools).toHaveLength(64); // 29.3: diff_entity, get_branch_changes; 29.2: list_snapshots, create_snapshot
+    expect(tools).toHaveLength(67); // 29.5: open_branch, request_branch_review, discard_branch; 29.3: diff_entity, get_branch_changes; 29.2: list_snapshots, create_snapshot
     expect(tools.some((t) => /delete.*(blob|unreferenced)|blobs?_?maint/.test(t))).toBe(false);
   });
 });

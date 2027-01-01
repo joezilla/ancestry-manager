@@ -28,7 +28,8 @@ import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import { createHash } from 'node:crypto';
 import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } from '../auth/acting.js';
 import { batchBranchOf, flushBatch } from './flush-batch.js';
-import { actingBranchName } from '../branch/acting-branch.js';
+import { actingBranchName, actingBranchOf } from '../branch/acting-branch.js';
+import { applyOnBranch } from './apply-on-branch.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
@@ -63,7 +64,10 @@ export interface StageOperationOptions {
 
 export interface StageOperationSuccess {
   request_id: string;
-  status: 'staged' | 'unchanged' | 'exists' | 'already_proposed';
+  /** Story 29.5 — `applied` on a branch (spec §4): writes there apply at once. */
+  status: 'staged' | 'unchanged' | 'exists' | 'already_proposed' | 'applied';
+  /** Story 29.5 — the branch an applied write landed on. */
+  branch?: string;
 }
 
 /**
@@ -155,10 +159,14 @@ export async function stageOperation(
     }
   }
 
+  // Story 29.5 (git-refs-spec §4) — on a branch nothing is staged: the write
+  // applies at once with its provenance, and the branch is reviewed as a whole.
+  const branch = actingBranchOf(ctx);
+
   // A re-run of a change that is already in place (or already waiting for
   // review) answers so instead of staging a duplicate proposal.
   if (op.existing) {
-    const found = await op.existing(parsed, ectx, { direct: false });
+    const found = await op.existing(parsed, ectx, { direct: branch !== undefined });
     if (found) {
       ctx.logger.info({ msg: 'stage_skipped', operation: op.name, request_id: requestId, outcome: found.status }, 'stage_skipped');
       return {
@@ -178,6 +186,23 @@ export async function stageOperation(
     return internalProblem(requestId, (err as Error).message);
   }
   const target = op.targetEntity(parsed);
+
+  if (branch !== undefined) {
+    return applyOnBranch({
+      ctx,
+      op,
+      requestId,
+      envelope: provenance,
+      agentProvenance,
+      payload,
+      target,
+      fingerprint,
+      branch: branch.name,
+      branchKey: branch.ref,
+      ...(options.batchId !== undefined ? { batchId: options.batchId } : {}),
+      batchOpen: useBatchedFlush,
+    });
+  }
 
   // P4 review patch: pin `proposedAt` ONCE up front and thread it through
   // both `stage()` (which honors `args.proposedAt` and uses it for the

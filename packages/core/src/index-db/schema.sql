@@ -113,7 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_entity_attachment_refs_att
 CREATE TABLE IF NOT EXISTS processed_requests (
   request_id TEXT PRIMARY KEY,
   processed_at TEXT NOT NULL,             -- ISO 8601
-  result_json TEXT NOT NULL               -- Original response, returned on duplicate
+  result_json TEXT NOT NULL,              -- Original response, returned on duplicate
+  branch TEXT NOT NULL DEFAULT 'main'     -- Story 29.5: the branch the request ran on (one ledger in main's index)
 );
 CREATE INDEX IF NOT EXISTS idx_processed_requests_age ON processed_requests (processed_at);
 

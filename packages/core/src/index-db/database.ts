@@ -168,6 +168,16 @@ function applyAdditiveMigrations(db: DatabaseType): void {
   if (todoCols.length > 0 && !todoCols.includes('check_id')) {
     db.exec('ALTER TABLE todos ADD COLUMN check_id TEXT');
   }
+
+  // Story 29.5: the retry ledger records the branch each request ran on
+  // (one ledger, in main's index, for every branch).
+  const processedCols = db
+    .prepare<[], { name: string }>('PRAGMA table_info(processed_requests)')
+    .all()
+    .map((r) => r.name);
+  if (processedCols.length > 0 && !processedCols.includes('branch')) {
+    db.exec("ALTER TABLE processed_requests ADD COLUMN branch TEXT NOT NULL DEFAULT 'main'");
+  }
 }
 
 /** Locate and read the schema.sql file shipped with this package. */

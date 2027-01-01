@@ -11,6 +11,16 @@ export interface BranchInfo {
   behind: number;
   /** Open on the server now (a worktree beside main). */
   open: boolean;
+  /** Story 29.5 — from the branch's open commit; null for main and for branches made before. */
+  title?: string | null;
+  purpose?: string | null;
+  kind?: 'ai' | 'hypo' | 'work' | 'plain';
+  /** Who opened it: a username, an agent's token name, or `owner` (local mode). */
+  opened_by?: string | null;
+  /** The latest review request; `requested` is false once the branch changed after it. */
+  review?: { requested: boolean; summary: string | null; by: string | null; at: string | null } | null;
+  /** Proposals made on the branch that still wait for a decision. */
+  pending_proposals?: number;
 }
 export interface BranchList {
   branches: BranchInfo[];

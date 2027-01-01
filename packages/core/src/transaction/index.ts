@@ -8,6 +8,10 @@ export {
   getProcessedRequest,
   getProcessedRequestRow,
   recordProcessedRequest,
+  useLedger,
+  forgetLedger,
+  ledgerOf,
+  RequestIdReusedError,
   type ProcessedRequestRow,
 } from './idempotency.js';
 export {

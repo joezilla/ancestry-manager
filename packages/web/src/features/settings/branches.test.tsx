@@ -284,6 +284,53 @@ describe('History screen (Story 29.2)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/people?branch=test-letters'));
   });
 
+  it('Story 29.5: an agent’s branch shows its title, whose it is, the purpose, a review request and waiting proposals', async () => {
+    mock(api.getBranches).mockResolvedValue(
+      ok({
+        branches: [
+          { name: 'main', ahead: 0, behind: 0, open: true },
+          {
+            name: 'ai/claude/smith-letters',
+            ahead: 4,
+            behind: 0,
+            open: false,
+            title: 'Smith letters',
+            purpose: 'Twelve letters of the\nSmith family',
+            kind: 'ai',
+            opened_by: 'Claude',
+            review: { requested: true, summary: '4 people from the letters', by: 'Claude', at: '2027-01-01T10:00:00Z' },
+            pending_proposals: 2,
+          },
+        ],
+      }),
+    );
+    renderAt(<HistoryPage />, '/history');
+    const row = await screen.findByTestId('history-branch-ai/claude/smith-letters');
+    expect(row).toHaveTextContent('Smith letters');
+    expect(row).toHaveTextContent('Review requested · Claude’s branch · 4 changes of its own');
+    fireEvent.click(row);
+    const detail = await screen.findByTestId('branch-detail');
+    expect(detail.querySelector('h1')).toHaveTextContent('Smith letters');
+    expect(screen.getByTestId('branch-meta')).toHaveTextContent('Claude’s branch · 4 changes of its own · ai/claude/smith-letters');
+    expect(screen.getByTestId('branch-purpose')).toHaveTextContent('Twelve letters of the Smith family');
+    expect(screen.getByTestId('branch-review')).toHaveTextContent('Review requested by Claude');
+    expect(screen.getByTestId('branch-review')).toHaveTextContent('4 people from the letters');
+    expect(screen.getByTestId('branch-pending')).toHaveTextContent('2 proposals on this branch still wait for a decision');
+  });
+
+  it('Story 29.5: a viewer is offered no discard; a branch opened by you says so', async () => {
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [{ name: 'main', ahead: 0, behind: 0, open: true }, { name: 'try', ahead: 0, behind: 0, open: false, title: 'Try', kind: 'plain', opened_by: 'leser', review: null, pending_proposals: 0 }] }));
+    const before = useSession.getState();
+    useSession.setState({ mode: 'auth', user: { username: 'leser', role: 'viewer' } as never });
+    try {
+      renderAt(<HistoryPage />, '/history?branch_name=try');
+      expect(await screen.findByTestId('branch-meta')).toHaveTextContent('Opened by you · No changes of its own · try');
+      expect(screen.queryByTestId('history-more')).toBeNull();
+    } finally {
+      useSession.setState(before, true);
+    }
+  });
+
   it('asks why before discarding a branch, then goes back to main', async () => {
     mock(api.getBranches).mockResolvedValue(ok(list(3)));
     renderAt(<HistoryPage />, '/history?branch_name=dev&branch=dev');

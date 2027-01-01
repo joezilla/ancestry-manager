@@ -1,100 +1,287 @@
 /**
- * Story 31.2, reworked by Story 29.4 (ADR-P6) — branches of the data repo.
+ * Story 31.2, reworked by Stories 29.4 and 29.5 (ADR-P6) — branches of the data repo.
  *
- *   GET  /api/branches                      branches with ahead/behind main and whether open (read)
- *   POST /api/branches {name}               a new branch from main (write)
+ *   GET  /api/branches                      branches with ahead/behind main, whether open, and
+ *                                           (29.5) title, purpose, kind, who opened it, review, pending proposals (read)
+ *   POST /api/branches {name?, title?, purpose?, kind?, from?}
+ *                                           open a branch with its open commit (write);
+ *                                           an agent (token) always gets ai/<principal>/<slug(title)>
+ *   POST /api/branches/review {name, summary}
+ *                                           ask for review of a branch (write: your own branch, else approve)
  *   POST /api/branches/discard {name, reasoning}
- *                                           throw a branch away; its tip is kept as a tag (approve).
- *                                           The name is in the body: branch names contain slashes.
+ *                                           throw a branch away; its tip is kept as a tag
+ *                                           (write: your own branch, else approve).
+ *                                           Names are in the body: branch names contain slashes.
  *
  * The checkout stays on main; a branch is viewed by sending its name with each
  * request (X-Rootline-Branch header or ?branch=, see app.ts). Both modes.
+ * MCP: list_branches, open_branch, request_branch_review, discard_branch.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { BranchError, branchStatus, createBranch, discardBranch, type BranchInfo } from '@ancestry-manager/core';
+import {
+  agentBranchPrefix,
+  BranchError,
+  branchStatus,
+  countBranchProposals,
+  discardBranch,
+  LOCAL_PRINCIPAL,
+  MAIN_BRANCH,
+  openBranch,
+  readBranchMeta,
+  requestBranchReview,
+  type BranchInfo,
+  type BranchMeta,
+  type OpenedBranch,
+  type SnapshotProvenance,
+} from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
-import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
+import { ERROR_TYPES, isProblemDetails, problem, validationProblem, type ProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
-import { actingIdentity, actingUsername } from '../auth/acting.js';
+import { actingIdentity, actingPrincipal, actingUsername } from '../auth/acting.js';
+import { allowed } from '../auth/permissions.js';
 import { forgetBranchBatches } from '../operations/flush-batch.js';
+import { withBranch } from '../branch/acting-branch.js';
+import { snapshotProvenanceFromHeaders } from './snapshots.js';
 
 export interface BranchListEntry extends BranchInfo {
   open: boolean;
+  /** Story 29.5 — from the open commit (null for main and for branches made before 29.5). */
+  title: string | null;
+  purpose: string | null;
+  kind: BranchMeta['kind'];
+  opened_by: string | null;
+  /** The latest review request (requested: no write since), or null. */
+  review: BranchMeta['review'];
+  /** Proposals made on the branch that still wait for a decision (they block a merge). */
+  pending_proposals: number;
 }
+
+const mainRootOf = (ctx: ServerContext) => ctx.main?.root ?? ctx.dataRepoRoot;
 
 /** Branches, main first, for the route and the MCP tool. */
 export async function listBranches(ctx: ServerContext): Promise<{ branches: BranchListEntry[] }> {
-  const root = ctx.main?.root ?? ctx.dataRepoRoot;
+  const root = mainRootOf(ctx);
   const s = await branchStatus(root);
-  return { branches: s.branches.map((b) => ({ ...b, open: ctx.branches?.isOpen(b.name) ?? b.name === 'main' })) };
+  const branches: BranchListEntry[] = [];
+  for (const b of s.branches) {
+    const open = ctx.branches?.isOpen(b.name) ?? b.name === MAIN_BRANCH;
+    if (b.name === MAIN_BRANCH) {
+      branches.push({ ...b, open, title: null, purpose: null, kind: 'plain', opened_by: null, review: null, pending_proposals: 0 });
+      continue;
+    }
+    const meta = await readBranchMeta(root, b.name).catch(() => null);
+    branches.push({
+      ...b,
+      open,
+      title: meta?.title ?? null,
+      purpose: meta?.purpose ?? null,
+      kind: meta?.kind ?? 'plain',
+      opened_by: meta?.opened_by ?? null,
+      review: meta?.review ?? null,
+      pending_proposals: meta?.pending_proposals ?? 0,
+    });
+  }
+  return { branches };
 }
 
 /** Story 29.4 — one mapping of branch errors to problem types, for HTTP and MCP. */
 export function branchErrorType(err: BranchError): string {
+  if (err.code === 'not_your_branch') return ERROR_TYPES.forbidden;
   return err.status === 400 ? ERROR_TYPES.validation : err.status === 404 ? ERROR_TYPES.not_found : err.status === 503 ? ERROR_TYPES.busy : ERROR_TYPES.conflict;
 }
 
 /** The Problem Details for a BranchError (with `code`); shared by routes and MCP tools. */
 export function branchProblemDetails(err: BranchError, requestId: string, title = 'Branch not changed'): ProblemDetails {
-  return { ...problem({ type: branchErrorType(err), title, status: err.status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
+  // Story 29.5 — `not_your_branch` is a permission refusal (403, spec §6).
+  const status = err.code === 'not_your_branch' ? 403 : err.status;
+  return { ...problem({ type: branchErrorType(err), title, status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
 }
 
 export function branchProblem(request: FastifyRequest, reply: FastifyReply, err: BranchError, title = 'Branch not changed') {
   return sendProblem(reply, branchProblemDetails(err, request.requestId, title) as never);
 }
 
+/**
+ * Story 29.5 — who acts, as a name for `opened_by` and `ai/<principal>/`: the
+ * token name for an agent's token, else the username, else `owner` (local mode,
+ * stdio and the shared /mcp token), as snapshots record it.
+ */
+export function actingPrincipalName(): string {
+  const p = actingPrincipal();
+  if (p?.kind === 'token') return p.tokenName;
+  return actingUsername() ?? 'owner';
+}
+
+/** Story 29.5 — over HTTP a token acts for an agent (web sessions are people). */
+export function actingIsAgentToken(): boolean {
+  return actingPrincipal()?.kind === 'token';
+}
+
+/**
+ * Story 29.5 (ADR-P6 decision 7) — your own branch: you opened it, or it is
+ * under your `ai/<principal>/`. Anyone else's needs `approve`, else `403 not_your_branch`.
+ */
+export async function assertMayChangeBranch(ctx: ServerContext, name: string, what: string): Promise<void> {
+  const principal = actingPrincipal() ?? LOCAL_PRINCIPAL;
+  if (allowed(principal, 'approve')) return;
+  const me = actingPrincipalName();
+  if (name.startsWith(agentBranchPrefix(me))) return;
+  let meta: BranchMeta | null = null;
+  try {
+    meta = await readBranchMeta(mainRootOf(ctx), name);
+  } catch (err) {
+    if (err instanceof BranchError) throw err;
+  }
+  if (meta?.opened_by && meta.opened_by === me) return;
+  throw new BranchError(`only whoever opened branch "${name}" (or someone who may approve) can ${what} it`, 409, 'not_your_branch');
+}
+
+/**
+ * Story 29.5 (spec §4) — a branch with proposals that still wait can't be
+ * merged: `409 branch_has_pending_proposals`. For 29.6's `merge_branch`.
+ */
+export async function assertNoPendingProposals(ctx: ServerContext, name: string): Promise<void> {
+  const n = await countBranchProposals(mainRootOf(ctx), name);
+  if (n > 0) {
+    throw new BranchError(`branch "${name}" has ${n} proposal${n === 1 ? '' : 's'} waiting for a decision; approve or reject ${n === 1 ? 'it' : 'them'} first`, 409, 'branch_has_pending_proposals');
+  }
+}
+
+const ALLOWED_OPEN = ['name', 'title', 'purpose', 'kind', 'from'];
+
+/**
+ * Story 29.5 — open a branch (HTTP and MCP). An agent (every MCP caller, or an
+ * HTTP token) gets `ai/<principal>/<slug(title)>` and can't pick a name or a
+ * kind; a person may give a name (as before) or a title.
+ */
+export async function executeOpenBranch(
+  ctx: ServerContext,
+  requestId: string,
+  args: Record<string, unknown>,
+  provenance: SnapshotProvenance,
+  opts: { agent: boolean },
+): Promise<OpenedBranch | ProblemDetails> {
+  const extra = Object.keys(args).find((k) => !ALLOWED_OPEN.includes(k));
+  if (extra) return validationProblem(requestId, `branches: unexpected property '${extra}' (allowed: ${ALLOWED_OPEN.join(', ')})`);
+  for (const k of ALLOWED_OPEN) {
+    if (args[k] !== undefined && typeof args[k] !== 'string') return validationProblem(requestId, `branches: ${k} must be text`);
+  }
+  const name = typeof args.name === 'string' ? args.name.trim() : '';
+  const title = typeof args.title === 'string' ? args.title.trim() : '';
+  const kind = typeof args.kind === 'string' ? args.kind : undefined;
+  if (!name && !title) return validationProblem(requestId, opts.agent ? 'branches: give the branch a title' : 'branches: name must be a branch name (or give a title)');
+  const by = actingPrincipalName();
+  try {
+    if (opts.agent) {
+      if (name) throw new BranchError(`an agent's branch is always named ${agentBranchPrefix(by)}<title>; give a title, not a name`, 409, 'not_your_branch');
+      if (kind !== undefined && kind !== 'ai') throw new BranchError('an agent opens only its own ai/ branches', 409, 'not_your_branch');
+    } else if (kind !== undefined && kind !== 'plain') {
+      throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not available yet (plain only)`, 400, 'invalid_kind');
+    }
+    const identity = actingIdentity(ctx);
+    return await openBranch(mainRootOf(ctx), {
+      title: title || name,
+      ...(typeof args.purpose === 'string' ? { purpose: args.purpose } : {}),
+      kind: opts.agent ? 'ai' : 'plain',
+      ...(name ? { name } : {}),
+      principal: by,
+      ...(typeof args.from === 'string' && args.from.trim() ? { from: args.from.trim() } : {}),
+      by,
+      provenance,
+      ...(identity ? { identity } : {}),
+    });
+  } catch (err) {
+    if (err instanceof BranchError) return branchProblemDetails(err, requestId, 'Branch not opened');
+    throw err;
+  }
+}
+
+/** Story 29.5 — ask for review of a branch: the review commit (HTTP and MCP). */
+export async function executeRequestReview(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<{ name: string; commit: string; requested_at: string } | ProblemDetails> {
+  const extra = Object.keys(args).find((k) => !['name', 'summary'].includes(k));
+  if (extra) return validationProblem(requestId, `branches: unexpected property '${extra}' (allowed: name, summary)`);
+  if (typeof args.name !== 'string' || !args.name.trim() || args.name.trim() === MAIN_BRANCH) {
+    return { ...validationProblem(requestId, 'invalid_branch: name the branch to review (not main)'), code: 'invalid_branch' } as ProblemDetails;
+  }
+  if (typeof args.summary !== 'string' || !args.summary.trim()) {
+    return { ...validationProblem(requestId, 'summary_required: say what the branch holds (summary)'), code: 'summary_required' } as ProblemDetails;
+  }
+  const name = args.name.trim();
+  const summary = args.summary;
+  try {
+    await assertMayChangeBranch(ctx, name, 'ask for review of');
+    const identity = actingIdentity(ctx);
+    return await withBranch(ctx.branches, name, async (bc) => {
+      if (!bc || bc.isMain || bc.readOnly) throw new BranchError(`"${name}" is not a branch that can be reviewed`, 409, 'branch_conflict');
+      return requestBranchReview(bc.root, name, { summary, by: actingPrincipalName(), ...(identity ? { identity } : {}) });
+    });
+  } catch (err) {
+    if (err instanceof BranchError) return branchProblemDetails(err, requestId, 'Review not requested');
+    throw err;
+  }
+}
+
+/** Story 29.4, 29.5 — discard a branch (HTTP and MCP): your own with `write`, anyone's with `approve`. */
+export async function executeDiscardBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<{ discarded_tag: string } | ProblemDetails> {
+  const extra = Object.keys(args).find((k) => !['name', 'reasoning'].includes(k));
+  if (extra) return validationProblem(requestId, `branches: unexpected property '${extra}' (allowed: name, reasoning)`);
+  if (typeof args.reasoning !== 'string' || !args.reasoning.trim()) return validationProblem(requestId, 'branches: say why the branch is discarded (reasoning)');
+  if (args.reasoning.length > 2000) return validationProblem(requestId, 'branches: reasoning is longer than 2000 characters');
+  if (typeof args.name !== 'string' || !args.name.trim()) return validationProblem(requestId, 'branches: name must be a branch name');
+  const name = args.name.trim();
+  try {
+    if (name !== MAIN_BRANCH) await assertMayChangeBranch(ctx, name, 'discard');
+    const identity = actingIdentity(ctx);
+    const res = await discardBranch(mainRootOf(ctx), name, {
+      reasoning: args.reasoning,
+      by: actingPrincipalName(),
+      ...(identity ? { identity } : {}),
+      forget: async (n) => {
+        if (ctx.branches) await ctx.branches.forget(n);
+      },
+    });
+    forgetBranchBatches(ctx, name);
+    return res;
+  } catch (err) {
+    if (err instanceof BranchError) return branchProblemDetails(err, requestId);
+    throw err;
+  }
+}
+
 export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const fail = (request: FastifyRequest, reply: FastifyReply, err: unknown) => {
-    if (err instanceof BranchError) return branchProblem(request, reply, err);
-    request.log.error({ msg: 'branch_failed', request_id: request.requestId, err }, 'branch_failed');
-    return sendProblem(reply, problem({ type: ERROR_TYPES.internal, title: 'Internal server error', status: 500, detail: 'branches: the branch could not be changed; see the server log', requestId: request.requestId }));
-  };
-  const objectBody = (request: FastifyRequest, allowed: string[]): Record<string, unknown> | string => {
+  const objectBody = (request: FastifyRequest): Record<string, unknown> | null => {
     const b = request.body as Record<string, unknown> | null;
-    if (!b || typeof b !== 'object' || Array.isArray(b)) return 'body must be an object';
-    const extra = Object.keys(b).find((k) => !allowed.includes(k));
-    if (extra) return `unexpected property '${extra}' (allowed: ${allowed.join(', ')})`;
-    return b;
+    return b && typeof b === 'object' && !Array.isArray(b) ? b : null;
   };
-  const mainRoot = () => ctx.main?.root ?? ctx.dataRepoRoot;
 
   app.get('/api/branches', async () => listBranches(ctx));
 
   app.post('/api/branches', async (request, reply) => {
-    const b = objectBody(request, ['name']);
-    if (typeof b === 'string') return sendProblem(reply, validationProblem(request.requestId, `branches: ${b}`));
-    if (typeof b.name !== 'string' || !b.name.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: name must be a branch name'));
-    try {
-      const made = await createBranch(mainRoot(), b.name.trim());
-      request.log.info({ msg: 'branch_created' }, 'branch_created');
-      return reply.code(201).send(made);
-    } catch (err) {
-      return fail(request, reply, err);
-    }
+    const b = objectBody(request);
+    if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
+    const provenance = snapshotProvenanceFromHeaders(request.headers as Record<string, string | string[] | undefined>, request.requestId);
+    if (isProblemDetails(provenance)) return sendProblem(reply, provenance);
+    const made = await executeOpenBranch(ctx, request.requestId, b, provenance, { agent: actingIsAgentToken() });
+    if (isProblemDetails(made)) return sendProblem(reply, made);
+    if (made.status === 'opened') request.log.info({ msg: 'branch_created' }, 'branch_created');
+    return reply.code(made.status === 'opened' ? 201 : 200).send(made);
+  });
+
+  app.post('/api/branches/review', async (request, reply) => {
+    const b = objectBody(request);
+    if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
+    const res = await executeRequestReview(ctx, request.requestId, b);
+    if (isProblemDetails(res)) return sendProblem(reply, res);
+    request.log.info({ msg: 'branch_review_requested' }, 'branch_review_requested');
+    return res;
   });
 
   app.post('/api/branches/discard', async (request, reply) => {
-    const b = objectBody(request, ['name', 'reasoning']);
-    if (typeof b === 'string') return sendProblem(reply, validationProblem(request.requestId, `branches: ${b}`));
-    if (typeof b.reasoning !== 'string' || !b.reasoning.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: say why the branch is discarded (reasoning)'));
-    if (b.reasoning.length > 2000) return sendProblem(reply, validationProblem(request.requestId, 'branches: reasoning is longer than 2000 characters'));
-    if (typeof b.name !== 'string' || !b.name.trim()) return sendProblem(reply, validationProblem(request.requestId, 'branches: name must be a branch name'));
-    const name = b.name.trim();
-    try {
-      const identity = actingIdentity(ctx);
-      const res = await discardBranch(mainRoot(), name, {
-        reasoning: b.reasoning,
-        by: actingUsername() ?? identity?.name ?? 'owner',
-        ...(identity ? { identity } : {}),
-        forget: async (n) => {
-          if (ctx.branches) await ctx.branches.forget(n);
-        },
-      });
-      forgetBranchBatches(ctx, name);
-      request.log.info({ msg: 'branch_discarded' }, 'branch_discarded');
-      return res;
-    } catch (err) {
-      return fail(request, reply, err);
-    }
+    const b = objectBody(request);
+    if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));
+    const res = await executeDiscardBranch(ctx, request.requestId, b);
+    if (isProblemDetails(res)) return sendProblem(reply, res);
+    request.log.info({ msg: 'branch_discarded' }, 'branch_discarded');
+    return res;
   });
 }

@@ -6,6 +6,7 @@
 ├── /api/blobs/unreferenced (GET, HEAD)
 ├── /api/blobs/delete_unreferenced (POST)
 ├── /api/branches (GET, HEAD, POST)
+│   ├── /review (POST)
 │   ├── /discard (POST)
 │   └── /changes (GET, HEAD)
 ├── /api/bulk_approve_staged_writes (POST)

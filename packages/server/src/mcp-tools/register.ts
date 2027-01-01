@@ -70,7 +70,9 @@ import { acquireBranch, parseBranchName, runInBranch } from '../branch/acting-br
 import { branchErrorType } from '../routes/branches.js';
 import { executeDiffEntity, executeGetBranchChanges } from '../routes/diff.js';
 import { executeCreateSnapshot, executeListSnapshots } from '../routes/snapshots.js';
-import { listBranches } from '../routes/branches.js';
+import { executeDiscardBranch, executeOpenBranch, executeRequestReview, listBranches } from '../routes/branches.js';
+import { RequestIdReusedError } from '@ancestry-manager/core';
+import { requestIdReusedProblem } from '../plugins/error-handler.js';
 import { AttachmentContentError, BlobIntegrityError, BlobNotFoundError, BlobUnavailableError, DuplicateBatchError, isRepoBusyError, newRequestId, perfEnabled, recordSpan, validateBatchId } from '@ancestry-manager/core';
 
 const READ_TOOL_DEFS: Array<{
@@ -373,7 +375,7 @@ export function registerAllTools(
       {
         name: 'list_branches',
         description:
-          'List the branches of the archive: main (the research) first, then the others, each with how many commits it is ahead of and behind main and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it.',
+          'List the branches of the archive: main (the research) first, then the others, each with its title, purpose, kind (ai, plain…), who opened it, how many changes it has that main lacks (ahead) and main has that it lacks (behind), whether review was requested, proposals still waiting on it, and whether it is open now. Pass a branch name as `branch` to any other tool to read or write on it.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       },
       // Story 29.3 — per-record diff.
@@ -405,6 +407,56 @@ export function registerAllTools(
             limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Changes per page (default 50).' },
           },
           required: ['name'],
+          additionalProperties: false,
+        },
+      },
+      // Story 29.5 — an agent's own branch (git-refs-spec §4, §6, §11).
+      {
+        name: 'open_branch',
+        description:
+          'Open your own branch for bulk or coherent work (an import, a family line, more than about 20 writes). It is named ai/<you>/<title> and starts from main (or from a snapshot, `from: "snap/<slug>"`). Then pass its name as `branch` on every call: your writes there apply at once (status "applied"), nothing is staged, and main is untouched until the researcher merges the branch. Call request_branch_review when done. Opening the same title again answers status "exists" with the same branch.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', minLength: 1, maxLength: 200, description: 'One line, e.g. "Smith letters import". The branch name is made from it.' },
+            purpose: { type: 'string', maxLength: 2000, description: 'What you will do on the branch and why.' },
+            from: { type: 'string', maxLength: 100, description: 'main (default) or a snapshot, snap/<slug>.' },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['title', '_provenance'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'request_branch_review',
+        description:
+          'Ask the researcher to review a branch you finished: the branch is `name`, else the `branch` you pass. The summary says what it holds (what you added or changed, the sources, anything uncertain). Writing to the branch afterwards withdraws the request until you ask again.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string', minLength: 1, maxLength: 2000 },
+            name: { type: 'string', maxLength: 200, description: 'The branch (not main). Default: the branch argument.' },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['summary', '_provenance'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'discard_branch',
+        description:
+          'Throw away one of your branches, with your reasoning: its changes leave the app (main is not touched) and its last state is kept as a tag (discarded/…), so it can be brought back. Only your own branches, unless you may approve.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 200 },
+            reasoning: { type: 'string', minLength: 1, maxLength: 2000 },
+            _provenance: PROVENANCE_SCHEMA,
+            _request_id: REQUEST_ID_SCHEMA,
+          },
+          required: ['name', 'reasoning', '_provenance'],
           additionalProperties: false,
         },
       },
@@ -492,6 +544,11 @@ export function registerAllTools(
         const at = named();
         if (at !== null) toolArgs.at = at;
       }
+      // Story 29.5 — request_branch_review reviews the branch it is called on when `name` is absent.
+      if (name === 'request_branch_review' && toolArgs.name === undefined) {
+        const on = named();
+        if (on !== null) toolArgs.name = on;
+      }
       // Story 29.3 — main-only tools take refs explicitly; a branch never opens for them.
       const wanted = MAIN_ONLY_TOOLS.has(name) ? null : named();
       lease = await acquireBranch(ctx.branches, wanted);
@@ -542,6 +599,8 @@ export function registerAllTools(
         ctx.logger.error({ tool: name, request_id: requestId, code: err.code }, 'attachment content unavailable');
         return formatToolError(attachmentContentProblem(requestId, err));
       }
+      // Story 29.5 — the request id was already used on another branch.
+      if (err instanceof RequestIdReusedError) return formatToolError(requestIdReusedProblem(requestId, err));
       // Unhandled throw — surface as a 500 (not a 400 validation). The
       // dispatch path returns ProblemDetails for *expected* errors;
       // anything reaching this catch is an internal fault.
@@ -594,7 +653,7 @@ function buildWriteInputSchema(argsSchema: Record<string, unknown>): Record<stri
 }
 
 /** Story 29.3 — tools that read refs explicitly and always run on main (no branch lease). */
-export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot']);
+export const MAIN_ONLY_TOOLS: ReadonlySet<string> = new Set(['diff_entity', 'get_branch_changes', 'list_snapshots', 'create_snapshot', 'list_branches', 'open_branch', 'request_branch_review', 'discard_branch']);
 
 /** Story 29.4 — capabilities that only read (allowed on a read-only ref). */
 export const READ_CAPS: ReadonlySet<string> = new Set<string>(['read', 'public', 'share_read', 'review']);
@@ -630,27 +689,16 @@ async function dispatchTool(
       return executeGetBranchChanges(ctx, requestId, args);
     case 'list_snapshots':
       return executeListSnapshots(ctx);
-    case 'create_snapshot': {
-      const envelope = validateProvenanceEnvelope(args._provenance, requestId);
-      if (isProblemDetails(envelope)) return envelope;
-      const { _provenance: _ignored, _request_id: _rid, ...rest } = args;
-      // Review 29.2 — applied at once, so the retry ledger (processed_requests,
-      // as bulk approve uses it) keeps the result: the same call with the same
-      // _request_id answers it again; other arguments are 409 request_id_reused.
-      const ledger = ctx.main?.index ?? ctx.index;
-      const fingerprint = requestFingerprint('create_snapshot', rest);
-      const prior = getProcessedRequest(ledger, requestId) as { operation?: string; fingerprint?: string; result?: unknown } | null;
-      if (prior !== null) {
-        if (prior.operation === 'create_snapshot' && prior.fingerprint === fingerprint) return prior.result;
-        return {
-          ...problem({ type: ERROR_TYPES.conflict, title: 'Request id reused', status: 409, detail: `request_id_reused: _request_id ${requestId} was already used for another call; reuse a request id only to retry the identical call`, requestId }),
-          code: 'request_id_reused',
-        };
-      }
-      const made = await executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...(envelope as ProvenanceEnvelope) });
-      if (!isProblemDetails(made)) recordProcessedRequest(ledger, requestId, { operation: 'create_snapshot', fingerprint, result: made });
-      return made;
-    }
+    case 'create_snapshot':
+      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeCreateSnapshot(ctx, requestId, rest, { kind: 'agent', ...envelope }));
+    // Story 29.5 — an agent's branch. Applied at once (refs), so the retry
+    // ledger keeps each result like create_snapshot's.
+    case 'open_branch':
+      return withToolLedger(ctx, requestId, name, args, (rest, envelope) => executeOpenBranch(ctx, requestId, rest, { kind: 'agent', ...envelope }, { agent: true }));
+    case 'request_branch_review':
+      return withToolLedger(ctx, requestId, name, args, (rest) => executeRequestReview(ctx, requestId, rest));
+    case 'discard_branch':
+      return withToolLedger(ctx, requestId, name, args, (rest) => executeDiscardBranch(ctx, requestId, rest));
     case 'list_batches': {
       // Story 7.1: read tool, no provenance required.
       const parsed = parseListBatchesArgs(args, requestId);
@@ -782,6 +830,37 @@ async function dispatchTool(
     rawArgs,
     ...(batchId !== undefined ? { batchId } : {}),
   });
+}
+
+/**
+ * Review 29.2, Story 29.5 — a main-only tool applied at once (snapshots,
+ * branches): provenance required, and the retry ledger (`processed_requests`,
+ * main's) keeps the result, so the same call with the same `_request_id`
+ * answers it again and other arguments are `409 request_id_reused`.
+ */
+async function withToolLedger(
+  ctx: ServerContext,
+  requestId: string,
+  tool: string,
+  args: Record<string, unknown>,
+  run: (rest: Record<string, unknown>, envelope: ProvenanceEnvelope) => Promise<unknown>,
+): Promise<unknown> {
+  const envelope = validateProvenanceEnvelope(args._provenance, requestId);
+  if (isProblemDetails(envelope)) return envelope;
+  const { _provenance: _ignored, _request_id: _rid, ...rest } = args;
+  const ledger = ctx.main?.index ?? ctx.index;
+  const fingerprint = requestFingerprint(tool, rest);
+  const prior = getProcessedRequest(ledger, requestId) as { operation?: string; fingerprint?: string; result?: unknown } | null;
+  if (prior !== null) {
+    if (prior.operation === tool && prior.fingerprint === fingerprint) return prior.result;
+    return {
+      ...problem({ type: ERROR_TYPES.conflict, title: 'Request id reused', status: 409, detail: `request_id_reused: _request_id ${requestId} was already used for another call; reuse a request id only to retry the identical call`, requestId }),
+      code: 'request_id_reused',
+    };
+  }
+  const made = await run(rest, envelope as ProvenanceEnvelope);
+  if (!isProblemDetails(made)) recordProcessedRequest(ledger, requestId, { operation: tool, fingerprint, result: made });
+  return made;
 }
 
 function omitMcpExtensions<T extends Record<string, unknown>>(args: T): Partial<T> {

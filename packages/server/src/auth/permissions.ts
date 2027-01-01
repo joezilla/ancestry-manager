@@ -164,7 +164,9 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   // Story 31.2 — the working branch (local mode only).
   'GET /api/branches': 'read',
   'POST /api/branches': 'write',
-  'POST /api/branches/discard': 'approve',
+  // Story 29.5 — your own branch with write; anyone else's needs approve (checked in the handler).
+  'POST /api/branches/discard': 'write',
+  'POST /api/branches/review': 'write',
   // Story 29.3 — per-record diff (main-only: refs are explicit).
   'GET /api/branches/changes': 'read',
   'GET /api/diff': 'read',
@@ -215,6 +217,10 @@ export const MCP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'get_photo': 'read',
   'list_albums': 'read',
   'list_branches': 'read',
+  // Story 29.5 — an agent's branch: open, ask for review, discard (own branch; approve for others).
+  'open_branch': 'write',
+  'request_branch_review': 'write',
+  'discard_branch': 'write',
   'diff_entity': 'read',
   'get_branch_changes': 'read',
   'list_snapshots': 'read',

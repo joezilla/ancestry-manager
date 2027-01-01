@@ -34,6 +34,16 @@ export function actingBranch(): BranchContext | undefined {
   return store.getStore();
 }
 
+/**
+ * Story 29.5 — the acting branch context when it is a branch (not main) of
+ * this server context's repo, else undefined. The routing rule (spec §4) asks it.
+ */
+export function actingBranchOf(ctx: { main?: MainHandles }): BranchContext | undefined {
+  const b = store.getStore();
+  if (!b || b.isMain || !ctx.main) return undefined;
+  return path.resolve(b.mainRoot) === path.resolve(ctx.main.root) ? b : undefined;
+}
+
 /** The acting branch's short name ('main' outside any branch). */
 export function actingBranchName(): string {
   return store.getStore()?.name ?? MAIN_BRANCH;

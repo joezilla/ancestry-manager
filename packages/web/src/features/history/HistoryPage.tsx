@@ -19,7 +19,7 @@ import { useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
 import { useGoToBranch } from '../../branch/use-branch-navigation';
-import { ConfirmDeleteDialog, Icon, ProblemDetailsDisplay } from '../../ui';
+import { ConfirmDeleteDialog, Icon, IdCopy, ProblemDetailsDisplay } from '../../ui';
 import { useUrlParams } from '../../ui/useUrlState';
 import { copyText } from '../../ui/copy-text';
 import { useToastStore } from '../smart-groups';
@@ -66,6 +66,23 @@ const branchLine = (b: BranchInfo) =>
   b.name === MAIN_BRANCH
     ? 'Your research'
     : (b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'} of its own` : 'No changes of its own') + (b.behind ? ` · main has ${b.behind} newer` : '');
+
+/** Story 29.5 — a branch's name for people: its title, else the branch name. */
+const branchTitle = (b: BranchInfo) => b.title || b.name;
+
+/** Is `by` the person using the app ("owner" in local mode)? */
+const isMe = (by: string | null | undefined, me: string | null) => !!by && (by === me || (me === null && by === 'owner'));
+
+/**
+ * Story 29.5 — whose branch it is, in words (ADR-P6 decision 14): "Claude's
+ * branch" for an agent's (an agent in local mode is "an agent"), "opened by
+ * you" or "opened by Anna" for the others; null when nobody is recorded.
+ */
+function whoseLine(b: BranchInfo, me: string | null): string | null {
+  if (b.name === MAIN_BRANCH || !b.opened_by) return null;
+  if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
+  return isMe(b.opened_by, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
+}
 
 /** The year it was taken, or null when it has no date (grouped as "No date"). */
 const yearOf = (iso: string): number | null => {
@@ -144,9 +161,9 @@ export function HistoryPage() {
             key={b.name}
             to={`/history?branch_name=${encodeURIComponent(b.name)}`}
             selected={view.kind === 'branch' && view.name === b.name}
-            thumb={<TileIcon name="call_split" tone="primary" />}
-            title={b.name}
-            sub={branchLine(b)}
+            thumb={<TileIcon name={b.kind === 'ai' ? 'smart_toy' : 'call_split'} tone="primary" />}
+            title={branchTitle(b)}
+            sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
             onClick={() => !wide && setSheetOpen(false)}
             testId={`history-branch-${b.name}`}
           />
@@ -217,6 +234,7 @@ export function HistoryPage() {
       <BranchDetail
         key={b.name}
         b={b}
+        me={me}
         viewing={viewed === b.name}
         onBack={() => open({})}
         onView={() => goTo(b.name, '/people')}
@@ -700,30 +718,60 @@ function SnapshotDetail({
   );
 }
 
-function BranchDetail({ b, viewing, onBack, onView, onDiscarded }: { b: BranchInfo; viewing: boolean; onBack: () => void; onView: () => void; onDiscarded: () => Promise<void> }) {
+function BranchDetail({ b, me, viewing, onBack, onView, onDiscarded }: { b: BranchInfo; me: string | null; viewing: boolean; onBack: () => void; onView: () => void; onDiscarded: () => Promise<void> }) {
   const canApprove = useCanOnMain('approve');
+  const canWrite = useCanOnMain('write');
   const [discarding, setDiscarding] = useState(false);
   const [reasoning, setReasoning] = useState('');
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const isMain = b.name === MAIN_BRANCH;
-  const items = !isMain && canApprove ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : [];
+  // Story 29.5 — your own branch with write, anyone's with approve (ADR-P6 decision 7).
+  const mayDiscard = !isMain && (canApprove || (canWrite && isMe(b.opened_by, me)));
+  const items = mayDiscard ? [{ label: 'Discard branch', icon: 'delete', testId: 'branch-discard', run: () => setDiscarding(true) }] : [];
+  const title = branchTitle(b);
+  const pending = b.pending_proposals ?? 0;
   return (
     <Box component="article" sx={{ px: { xs: 2, sm: 3 }, pt: 1.5, pb: 6, display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 860 }} data-testid="branch-detail">
       <ReaderBar backLabel="All snapshots" onBack={onBack} more={<MoreMenu label="More branch actions" items={items} />} />
       <Box>
         <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere' }}>
-          {b.name}
+          {title}
         </Typography>
-        <Typography variant="body2" sx={{ mt: 0.75, color: 'var(--fg-3)' }}>
-          {branchLine(b)}
-          {viewing ? ' · viewing now' : ''}
-        </Typography>
+        <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
+          <Typography variant="body2" sx={{ color: 'var(--fg-3)', overflowWrap: 'anywhere' }} data-testid="branch-meta">
+            {dotted(whoseLine(b, me), branchLine(b), viewing && 'viewing now', title !== b.name && b.name)}
+          </Typography>
+          {title !== b.name && <IdCopy id={b.name} />}
+        </Box>
       </Box>
-      <Typography sx={{ maxWidth: 600, fontSize: 17, lineHeight: 1.65 }}>
-        {isMain
-          ? 'main holds your research. Use a branch to try things out or to keep an import apart, and a snapshot to keep a point you may want to return to.'
-          : 'Changes on this branch stay here; main is not touched. Discarding it keeps its last state as a tag, so git can bring it back.'}
-      </Typography>
+      {b.review?.requested && (
+        <Alert severity="info" icon={<Icon name="rate_review" />} data-testid="branch-review">
+          <Box component="span" sx={{ fontWeight: 600 }}>
+            Review requested{b.review.by ? ` by ${b.review.by === 'owner' && b.kind === 'ai' ? 'an agent' : b.review.by}` : ''}
+          </Box>
+          {b.review.summary && (
+            <Box component="span" sx={{ display: 'block', whiteSpace: 'pre-line', mt: 0.5 }}>
+              {b.review.summary}
+            </Box>
+          )}
+        </Alert>
+      )}
+      {b.purpose ? (
+        <Typography sx={{ maxWidth: 600, fontSize: 17, lineHeight: 1.65, whiteSpace: 'pre-line' }} data-testid="branch-purpose">
+          {b.purpose}
+        </Typography>
+      ) : (
+        <Typography sx={{ maxWidth: 600, fontSize: 17, lineHeight: 1.65 }}>
+          {isMain
+            ? 'main holds your research. Use a branch to try things out or to keep an import apart, and a snapshot to keep a point you may want to return to.'
+            : 'Changes on this branch stay here; main is not touched. Discarding it keeps its last state as a tag, so git can bring it back.'}
+        </Typography>
+      )}
+      {pending > 0 && (
+        <Alert severity="warning" data-testid="branch-pending">
+          {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision. Approve or reject {pending === 1 ? 'it' : 'them'} in the Review queue while viewing this branch; a branch is merged into main only when none wait.
+        </Alert>
+      )}
       {!viewing && (
         <Box>
           <Button variant="contained" startIcon={<Icon name="visibility" />} onClick={onView} data-testid="branch-view">
@@ -740,10 +788,10 @@ function BranchDetail({ b, viewing, onBack, onView, onDiscarded }: { b: BranchIn
           onCompare={(c) => setComparing({ id: c.id })}
         />
       )}
-      {comparing && <CompareDialog id={comparing.id} from={MAIN_BRANCH} to={b.name} fromLabel="main" toLabel={b.name} columns={{ before: 'Main', after: 'Branch' }} onClose={() => setComparing(null)} />}
+      {comparing && <CompareDialog id={comparing.id} from={MAIN_BRANCH} to={b.name} fromLabel="main" toLabel={title} columns={{ before: 'Main', after: 'Branch' }} onClose={() => setComparing(null)} />}
       {discarding && (
         <ConfirmDeleteDialog
-          title={`Discard the branch “${b.name}”?`}
+          title={`Discard the branch “${title}”?`}
           confirmLabel="Discard branch"
           onClose={() => (setDiscarding(false), setReasoning(''))}
           onConfirm={async () => {
