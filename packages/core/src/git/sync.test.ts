@@ -133,6 +133,24 @@ describe('syncWithRemote', () => {
     expect(await git(remote, ['log', '-1', '--format=%s', 'main'])).toContain('landed-mid-push');
   });
 
+  it('review 35.4: "ahead" after a push counts against the pushed sha, not a tracking ref that could not be updated', async () => {
+    // No fetch refspec, so git's push leaves the tracking ref alone; a lock taken during the push
+    // then makes the app's own update of it fail.
+    await git(server, ['config', '--unset-all', 'remote.origin.fetch']);
+    await commitNote(server, 'PL-01KKKKKKKKKKKKKKKKKKKKKKKK', 'pushed');
+    const pushedSha = (await git(server, ['rev-parse', 'HEAD'])).trim();
+    const lock = path.join(server, '.git', 'refs', 'remotes', 'origin', 'main.lock');
+    const hook = path.join(server, '.git', 'hooks', 'pre-push');
+    await writeFile(hook, `#!/bin/sh\ntouch "${lock}"\nexit 0\n`, { mode: 0o755 });
+    const r = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(r).toMatchObject({ outcome: 'pushed', pushed: true, ahead: 0 });
+    expect((await git(remote, ['rev-parse', 'main'])).trim()).toBe(pushedSha);
+    await rm(lock);
+    await rm(hook);
+    expect(await syncWithRemote({ dataRepoRoot: server, index, identity: ID })).toMatchObject({ outcome: 'up-to-date', ahead: 0, behind: 0 });
+    expect((await git(server, ['rev-parse', 'refs/remotes/origin/main'])).trim()).toBe(pushedSha);
+  });
+
   it('a moved entity file keeps its entity (deletes run first, by path)', async () => {
     const id = 'PL-01NNNNNNNNNNNNNNNNNNNNNNNN';
     await commitNote(mac, id, 'flat');

@@ -1,6 +1,6 @@
 # Story 35.4: Git ref and ledger races
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story on dev, authorised by the owner; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.4; architecture-review-2027-01-01.md Top 10 #4, I-4, I-5, I-6; deferred-work.md "Deferred from: code review of 35-2" (item 1) and "… of 35-3" (item 3). Surveyed on dev at e3645ae. -->
 
@@ -47,6 +47,26 @@ so that a write landing at the wrong moment never produces a false "re-clone" al
 - [x] T5 tests: sync race, update retry, discard race (core); replay matrix (server) (AC 1-6)
 - [x] T6 docs + deferred-work (AC 7)
 - [x] T7 full verification: build, typecheck (exit code), lint, vitest, Playwright
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter, Edge Case Hunter, Acceptance Auditor): 11 patch, 2 defer, 9 dismissed.
+
+- [x] [Review][Patch] Discard: fallible steps ran after `forget` closed the worktree (meta read, tag write), so a failure left a half-discarded branch against Review 29.8's "a failure stops the discard" [packages/core/src/git/branches.ts `discardBranch`] — the open commit is read, the tag name checked free and the message file made before `forget`; meta is read again for the final tip after it.
+- [x] [Review][Patch] Spec §11 contradicted itself on discard order (Review 29.8 bullet still said "read before anything changes") [docs/design/git-refs-spec.md]
+- [x] [Review][Patch] Update from main: a stop or ledger failure between `update-ref` and the row let a retry answer `up_to_date` or run a second update under the same id [packages/core/src/git/merge.ts `updateBranchFromMain`] — the row (with its commit) is written just before `update-ref` and answers only once that commit is on the branch; a row whose commit never got there is dropped and the update runs; a failed `update-ref` drops it.
+- [x] [Review][Patch] `recordRequest: false` released the request-id claim before the update's row existed, so another branch could apply the same id in between [packages/core/src/git/merge.ts] — `updateBranchFromMain` holds `claimRequest` for the whole update.
+- [x] [Review][Patch] Direct replays and their 409 details were not scoped to the principal: another account got the first caller's answer (its ids, `x-replayed`) or learned the operation [packages/server/src/operations/direct-ledger.ts, execute.ts, apply-on-branch.ts, routes] — rows record `ledgerPrincipalOf` (the account; a user's tokens are one principal); another principal gets a plain `409 request_id_reused`.
+- [x] [Review][Patch] A direct retry sent while the first call was still running could answer `existing`'s `unchanged`/`exists` or a validation error for a write that landed [packages/server/src/routes/write-route-helper.ts, create-person.ts, attach-portrait-to-person.ts] — direct calls with one request id run one after the other (`oneDirectCallAtATime`), so the retry answers from the ledger.
+- [x] [Review][Patch] On a branch, a retry switching between direct and the staged form answered `applied` without ids (direct first) or `409 request_id_reused` (staged form first) [packages/server/src/operations/direct-ledger.ts, apply-on-branch.ts] — both shapes are one family there and answer the first call's ids.
+- [x] [Review][Patch] Staged → direct answered `request_mode_changed` for any operation/arguments, and fell to a generic 409 once the proposal was approved or rejected (its staged-write row removed) [packages/server/src/operations/direct-ledger.ts `directReplay`] — compares the stored fingerprint/operation (else `request_id_reused`) and recognises the staged ledger row itself.
+- [x] [Review][Patch] The staged path ran `validateAsync` before the mode check, so a staged retry of a direct call could get a validation error instead of `request_mode_changed` [packages/server/src/operations/execute.ts]
+- [x] [Review][Patch] Sync: `ahead` after a push was counted against a tracking ref whose update error was swallowed, and the update could move a newer tracking tip back [packages/core/src/git/sync.ts] — `update-ref` only over the value read in the lock; `ahead` counts commits beyond the pushed sha.
+- [x] [Review][Patch] The direct ledger row stores `answer`, not `ids` as AC4 says, without a deviation note [story Completion Notes] — deviation (g) added.
+- [x] [Review][Defer] Every `withTransaction` write records its ledger row after its git commit; a stop in between makes a retry apply again [packages/core/src/transaction/with-transaction.ts] — deferred, pre-existing since 7.2
+- [x] [Review][Defer] Staged replays on main are not scoped to a principal (answer is only `staged`, nothing applied) [packages/server/src/operations/execute.ts] — deferred, pre-existing (`stage()` stores no principal)
+
+Dismissed (9): possible deadlock of discard's `refs` lock against a pool open (`forget` already refuses while an open is pending under the lock, Review 29.2); the legacy-row drop hitting finished pre-35.4 updates (same-branch rows are upserted, so a finished update's row was overwritten with its commit); a staged and a direct call with one id both landing (both go through the transaction lock and ledger; the second answers a 409); raw-args fingerprints (both paths fingerprint the body without `direct_execute`/`_provenance`/`_batch_id` with the same stable function); sync pushing `HEAD` (the lock checks HEAD is `refs/heads/main`); the "cannot lock ref" retry pattern (pre-existing, one harmless extra round); the direct pre-check answering before permission checks (routes are gated before the handler; scoping covered by the principal patch); legacy pre-35.4 direct rows answering `request_id_reused` (deviation (d), conservative); T1 ticked without `testHooks.afterPush` (deviation (a)).
 
 ## Dev Notes
 
@@ -96,6 +116,9 @@ Claude Opus 5.5 (claude-opus-5-5)
 - **Deviations (conservative):** (a) the sync race test uses a git `pre-push` hook to land the commit mid-push, so no test-only hook was added to `SyncOptions` (T1's `testHooks.afterPush` not needed); (b) the update failure is injected with git's own `refs/heads/b1.lock` file, no code hook; (c) `create-person` and `attach-portrait` direct paths were fixed too (same bug; 35.10 will fold them into `registerWriteRoute`); (d) a direct write recorded before 35.4 (no marker) answers `409 request_id_reused` on retry rather than a guessed answer; (e) a new Problem code `request_mode_changed` (409) — no new routes, tools, capabilities or dependencies; (f) if reading branch meta fails after `forget`, the worktree is already closed (it reopens on next use; nothing lost).
 - **Tests added:** core `sync.test.ts` (commit landing during the push), `merge.test.ts` (retry after failed update-ref; legacy commit-less row), `branches.test.ts` (write landing before forget is in the tag; a held lease refuses the discard, nothing changed); server `auth/tokens.test.ts` (direct→direct first ids, other args 409, direct→staged 409, staged→direct 409 for albums and create_person).
 - **Verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 468 files passed / 2 skipped, 4373 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped.
+- **Deviation (g):** the direct ledger row stores the whole first `answer` (status and ids), not only `ids` as AC4 words it; a replay returns exactly the first response.
+- **Code review (2027-01-01), 11 patches:** discard tries its fallible steps (open commit, tag name free, message file) before `forget` and reads meta again after it; an update's ledger row (with its commit) is written just before `update-ref` and answers only once that commit is on the branch (a row whose commit never got there is dropped and the update runs; a failed `update-ref` drops it), and the request id stays claimed for the whole update; direct rows name their principal (`ledgerPrincipalOf`: the account, a user's tokens are one), so another principal gets a plain `409 request_id_reused` and no replay; direct calls with one request id run one after the other (`oneDirectCallAtATime`); on a branch direct and staged-form retries answer the first call's ids; staged → direct compares operation/fingerprint and recognises the staged ledger row after review; the staged path checks the mode before `validateAsync`; sync moves the tracking ref only from the value read in the lock and counts `ahead` against the pushed sha; spec §6/§9/§10/§11 as-built notes. Behaviour changes: a discard whose tag name is taken is `409 branch_conflict` with nothing changed; a direct retry of another account's id is `409 request_id_reused` (was the first answer); a staged → direct retry with other arguments is `request_id_reused` (was `request_mode_changed`), and after the proposal was reviewed still `request_mode_changed` (was `request_id_reused`). Tests (each red on the reviewed code): core `merge.test.ts` (recorded commit not on the branch runs again, then replays after main moves; claim held for the whole update), `branches.test.ts` (taken tag name stops before `forget`), `sync.test.ts` (`ahead` against the pushed sha when the tracking ref can't be updated); server `auth/tokens.test.ts` (other principal, staged-then-reviewed, staged with other args, concurrent retry), new `operations/direct-ledger.test.ts` (one call at a time per id, staged mode check before `validateAsync`, branch flip both ways). 2 deferred (deferred-work.md).
+- **Review verification:** `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings); `npx vitest --run --maxWorkers=4` 469 files passed / 2 skipped, 4381 tests passed / 34 skipped; Playwright (own server, :3997) 189 passed / 3 skipped.
 
 ### File List
 
@@ -113,6 +136,8 @@ Claude Opus 5.5 (claude-opus-5-5)
 - packages/server/src/routes/create-person.ts
 - packages/server/src/routes/attach-portrait-to-person.ts
 - packages/server/src/auth/tokens.test.ts
+- packages/server/src/operations/direct-ledger.test.ts (new, code review)
+- packages/server/src/operations/apply-on-branch.ts (code review)
 - docs/design/git-refs-spec.md
 - _bmad-output/implementation-artifacts/deferred-work.md
 - _bmad-output/implementation-artifacts/35-4-git-ref-and-ledger-races.md (new)
@@ -121,3 +146,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 ## Change Log
 
 - 2027-01-01: Story 35.4 implemented — sync pushes and records the sha resolved in the lock; update-from-main ledger row after the commit; discard blocks writes before reading the tip; direct-write replays answer the first call or 409 (`request_mode_changed` / `request_id_reused`). Status → review.
+- 2027-01-01: Code review: 11 patches applied, 2 deferred, 9 dismissed. Status → done.

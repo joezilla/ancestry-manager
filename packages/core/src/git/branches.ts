@@ -201,26 +201,29 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
   if (/[\x00-\x08\x0B-\x1F\x7F]/.test(reasoning)) throw new BranchError('the reasoning contains control characters', 400, 'invalid_reasoning');
   const done = await withRepoWriteLock(mainRoot, 'refs', async () => {
     if (!(await revParse(mainRoot, `refs/heads/${name}`))) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
-    // Story 35.4 (I-6) — block writes first: `forget` refuses while a write holds the branch and
-    // closes its worktree (reopening needs this lock), so the tip read below is the last one.
-    await opts.forget(name);
-    const tip = await revParse(mainRoot, `refs/heads/${name}`);
-    if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
-    // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
-    // abandoned hypothesis keeps its statement in the list. Review 29.8: read
-    // before anything changes, and a failure stops the discard (the tag can't
-    // be amended later, so it is never written without them).
-    const meta = await readBranchMeta(mainRoot, name);
-    // Review 29.8 — a hypothesis promoted with "keep open" and then abandoned:
-    // the tag says so (the newest `merged/<name>/…` tag its tip contains).
-    const promoted = (await git(mainRoot, ['for-each-ref', '--merged', tip, '--sort=-refname', '--format=%(refname:short)', `refs/tags/merged/${name}/`]))
-      .split('\n')
-      .map((s) => s.trim())
-      .find(Boolean);
+    // Review 35.4 — what can fail is tried before anything changes (Review 29.8: a failure stops the
+    // discard): the branch's open commit reads, the tag name is free, the message file can be made.
+    await readBranchMeta(mainRoot, name);
     const time = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
     const tag = `discarded/${name}/${time}`;
+    if (await revParse(mainRoot, `refs/tags/${tag}`)) throw new BranchError(`a tag named "${tag}" already exists; try again (nothing was changed)`, 409, 'branch_conflict');
     const msgDir = await mkdtemp(path.join(tmpdir(), 'ancestry-tag-'));
     try {
+      // Story 35.4 (I-6) — block writes first: `forget` refuses while a write holds the branch and
+      // closes its worktree (reopening needs this lock), so the tip read below is the last one.
+      await opts.forget(name);
+      const tip = await revParse(mainRoot, `refs/heads/${name}`);
+      if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+      // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
+      // abandoned hypothesis keeps its statement in the list (the tag can't be
+      // amended later, so it is never written without them); read again for the final tip.
+      const meta = await readBranchMeta(mainRoot, name);
+      // Review 29.8 — a hypothesis promoted with "keep open" and then abandoned:
+      // the tag says so (the newest `merged/<name>/…` tag its tip contains).
+      const promoted = (await git(mainRoot, ['for-each-ref', '--merged', tip, '--sort=-refname', '--format=%(refname:short)', `refs/tags/merged/${name}/`]))
+        .split('\n')
+        .map((s) => s.trim())
+        .find(Boolean);
       const msg = path.join(msgDir, 'msg');
       const body = reasoning.split('\n').map((l) => `  ${l}`).join('\n');
       const extra = [

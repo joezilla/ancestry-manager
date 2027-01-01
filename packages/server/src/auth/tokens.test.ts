@@ -449,6 +449,58 @@ describe('personal tokens', () => {
     expect(await files('people')).toHaveLength(1);
   });
 
+  it('review 35.4: replays go only to the principal that made the call; a staged call is known after review; a concurrent retry waits', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const olive = issueToken(h.store, { userId: h.ids.olive!, name: 'olive', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const oliveWriter = issueToken(h.store, { userId: h.ids.olive!, name: 'olive writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const post = (token: string, requestId: string, payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: '/api/create_album', headers: { ...bearer(token), 'x-request-id': requestId }, payload });
+    const albums = async () => (await git(h.repo, ['ls-files', 'albums'])).split('\n').filter(Boolean).length;
+
+    // Another account's request id: refused, without naming what it was used for, and nothing replayed or applied.
+    const r1 = newRequestId();
+    const first = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(first.json(), first.body).toMatchObject({ status: 'applied' });
+    const other = await post(olive.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(other.statusCode, other.body).toBe(409);
+    expect(other.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(other.body).not.toContain('create_album');
+    expect(other.body).not.toContain(String(first.json().album_id));
+    // …also when that account's call is staged now.
+    const otherStaged = await post(oliveWriter.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(otherStaged.statusCode, otherStaged.body).toBe(409);
+    expect(otherStaged.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(otherStaged.body).not.toContain('create_album');
+    expect(await albums()).toBe(1);
+
+    // Staged, then reviewed (its staged-write row is gone), then retried directly: still "was staged".
+    const r2 = newRequestId();
+    expect((await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+    const ap = await h.app.inject({ method: 'POST', url: '/api/approve_staged_write', headers: bearer(trusted.plain), payload: { staged_request_id: r2, human_reasoning: 'ok' } });
+    expect(ap.statusCode, ap.body).toBe(200);
+    const afterReview = await post(trusted.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(afterReview.statusCode, afterReview.body).toBe(409);
+    expect(afterReview.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/staged for review the first time/) });
+    expect(await albums()).toBe(2);
+
+    // Staged, then a direct call with other arguments under the same id: another call, not a mode change.
+    const r3 = newRequestId();
+    expect((await post(writer.plain, r3, { title: 'Harvest 1922', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+    const otherArgs = await post(trusted.plain, r3, { title: 'Christening 1923', direct_execute: true });
+    expect(otherArgs.statusCode, otherArgs.body).toBe(409);
+    expect(otherArgs.json()).toMatchObject({ code: 'request_id_reused' });
+    expect(await albums()).toBe(2);
+
+    // A retry sent while the first call still runs: the same answer, one album.
+    const r4 = newRequestId();
+    const [a, b] = await Promise.all([post(trusted.plain, r4, { title: 'Summer 1925', direct_execute: true }), post(trusted.plain, r4, { title: 'Summer 1925', direct_execute: true })]);
+    expect(a.json(), a.body).toMatchObject({ status: 'applied' });
+    expect(b.json()).toEqual(a.json());
+    expect(await albums()).toBe(3);
+  });
+
   it('35.2: a person’s session still applies at once, recorded as the person', async () => {
     h = await harness();
     const olive = await h.login('olive');

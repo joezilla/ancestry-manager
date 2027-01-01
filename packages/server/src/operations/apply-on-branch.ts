@@ -5,6 +5,7 @@ import { ERROR_TYPES, problem, validationProblem, type ProblemDetails } from '..
 import { actingHumanProvenance, actingIdentityOpt, runWithWriteProvenance } from '../auth/acting.js';
 import type { AnyOperationDefinition, OperationDefinition } from './types.js';
 import type { StageOperationSuccess } from './execute.js';
+import { idsOfDirectAnswer, otherPrincipal, otherPrincipalProblem, type AppliedLedgerData } from './direct-ledger.js';
 
 /**
  * Story 29.5 (git-refs-spec §4, the routing rule) — a write on a branch is
@@ -41,13 +42,11 @@ export interface ApplyOnBranchOptions {
   humanShim?: boolean;
   /** Review 29.5 — the ledger already holds this request id (the transaction answers it). */
   replaying?: boolean;
+  /** Review 35.4 — the caller's ledger principal (`ledgerPrincipalOf`): replays answer only them. */
+  principal?: string;
 }
 
-interface AppliedData {
-  operation: string;
-  fingerprint: string;
-  ids: Record<string, unknown>;
-}
+type AppliedData = AppliedLedgerData;
 
 export const HUMAN_UI_MODEL = 'human-ui';
 
@@ -90,7 +89,7 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
     },
     async (tx): Promise<AppliedData> => {
       await op.apply(tx, payload, ctx);
-      return { operation: op.name, fingerprint: o.fingerprint, ids };
+      return { operation: op.name, fingerprint: o.fingerprint, ids, ...(o.principal !== undefined ? { principal: o.principal } : {}) };
     },
   );
   // Story 35.2 — an agent's (or token's) write is the agent's also where the
@@ -109,7 +108,11 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
   };
 
   if (result.replayed) {
-    const stored = result.data as Partial<AppliedData> | undefined;
+    const raw = result.data as (Partial<AppliedData> & { mode?: unknown; answer?: Record<string, unknown> }) | undefined;
+    // Review 35.4 — the first call may have been a direct write on this branch: its ids are in its answer.
+    const stored: Partial<AppliedData> | undefined = raw?.mode === 'direct' ? { ...raw, ids: idsOfDirectAnswer(raw.answer ?? {}) } : raw;
+    // Review 35.4 — another principal's request id: refused, without naming what it was used for.
+    if (stored && o.principal !== undefined && otherPrincipal(stored.principal, o.principal)) return otherPrincipalProblem(requestId);
     if (!stored || stored.operation !== op.name || stored.fingerprint !== o.fingerprint) {
       return {
         ...problem({

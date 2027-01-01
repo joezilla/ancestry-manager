@@ -93,6 +93,25 @@ describe('branches', () => {
     pool.closeAll();
   });
 
+  it('review 35.4: a discard that would fail (its tag name is taken) stops before writes are blocked; nothing changes', async () => {
+    await createBranch(repo.root, 'dev');
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    await pool.open('dev');
+    const now = () => new Date('2027-01-01T10:00:00.000Z');
+    const tip = await rev('refs/heads/dev');
+    await git(repo.root, ['tag', 'discarded/dev/2027-01-01T10-00-00-000Z', tip as string]);
+    let forgot = 0;
+    const forget = async (n: string) => {
+      forgot++;
+      await pool.forget(n);
+    };
+    await expect(discardBranch(repo.root, 'dev', { reasoning: 'x', by: 'owner', now, forget })).rejects.toMatchObject({ status: 409, code: 'branch_conflict' });
+    expect(forgot).toBe(0);
+    expect(pool.isOpen('dev')).toBe(true);
+    expect(await rev('refs/heads/dev')).toBe(tip);
+    pool.closeAll();
+  });
+
   it('Story 35.4: a write holding its lease refuses the discard and nothing changes', async () => {
     await createBranch(repo.root, 'dev');
     const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });

@@ -9,7 +9,7 @@ import {
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
-import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
+import { directLedgerData, directReplay, oneDirectCallAtATime, ledgerPrincipalOf } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -95,77 +95,80 @@ export function registerWriteRoute(
     const principal = request.principal ?? LOCAL_PRINCIPAL;
     const mode = writeModeOf(request.writeDecision, wantsDirect);
     if (mode.direct) {
-      const parsed = op.parseArgs(args, request.requestId);
-      if (isProblemDetails(parsed)) {
-        sendProblem(reply, parsed);
-        return;
-      }
-      // Story 35.4 — a retry answers from the ledger before `existing` or `buildPayload` run: the
-      // first call's answer for the identical direct call, else 409 (another call, or the first was staged).
-      const fingerprint = requestFingerprint(opName, args);
-      const prior = getProcessedRequest(ctx.index, request.requestId);
-      if (prior !== null) {
-        const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, prior);
-        if (isProblemDetails(replay)) {
-          sendProblem(reply, replay);
+      // Review 35.4 — a retry sent while the first call still runs waits for it, then answers from the ledger.
+      return oneDirectCallAtATime(request.requestId, async () => {
+        const parsed = op.parseArgs(args, request.requestId);
+        if (isProblemDetails(parsed)) {
+          sendProblem(reply, parsed);
           return;
         }
-        reply.header('x-replayed', 'true');
-        return replay.answer;
-      }
-      // Review 35.2 — a token's buildPayload provenance (created_by) carries its user, as on the staged path.
-      const ectx = { ctx, requestId: request.requestId, provenance: directExecutionProvenance(principal, envelope), batchId: request.requestId, principal };
-      if (op.validateAsync) {
-        const bad = await op.validateAsync(parsed, ectx);
-        if (bad) {
-          sendProblem(reply, bad);
-          return;
+        // Story 35.4 — a retry answers from the ledger before `existing` or `buildPayload` run: the
+        // first call's answer for the identical direct call, else 409 (another call, or the first was staged).
+        const fingerprint = requestFingerprint(opName, args);
+        const prior = getProcessedRequest(ctx.index, request.requestId);
+        if (prior !== null) {
+          const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, ledgerPrincipalOf(principal), prior);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
         }
-      }
-      if (op.existing) {
-        const found = await op.existing(parsed, ectx, { direct: true });
-        if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
-      }
-      // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
-      const provenance = directWriteProvenance(principal, envelope);
-      const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: provenance };
-      const answer = { status: 'applied' as const, ...directResultIds(payload) };
-      const write = () => withTransaction(
-        {
-          dataRepoRoot: ctx.dataRepoRoot,
-          index: ctx.index,
-          validator: ctx.validator,
-          ...actingIdentityOpt(ctx),
-          meta: {
-            requestId: request.requestId,
-            provenance,
-            operation: opName,
-            summary: op.targetEntity(parsed) ?? opName,
+        // Review 35.2 — a token's buildPayload provenance (created_by) carries its user, as on the staged path.
+        const ectx = { ctx, requestId: request.requestId, provenance: directExecutionProvenance(principal, envelope), batchId: request.requestId, principal };
+        if (op.validateAsync) {
+          const bad = await op.validateAsync(parsed, ectx);
+          if (bad) {
+            sendProblem(reply, bad);
+            return;
+          }
+        }
+        if (op.existing) {
+          const found = await op.existing(parsed, ectx, { direct: true });
+          if (found) return { status: found.status, detail: found.detail, ...(found.ids ?? {}) };
+        }
+        // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+        const provenance = directWriteProvenance(principal, envelope);
+        const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: provenance };
+        const answer = { status: 'applied' as const, ...directResultIds(payload) };
+        const write = () => withTransaction(
+          {
+            dataRepoRoot: ctx.dataRepoRoot,
+            index: ctx.index,
+            validator: ctx.validator,
+            ...actingIdentityOpt(ctx),
+            meta: {
+              requestId: request.requestId,
+              provenance,
+              operation: opName,
+              summary: op.targetEntity(parsed) ?? opName,
+            },
+            now: ctx.now,
           },
-          now: ctx.now,
-        },
-        async (tx) => {
-          await op.apply(tx, payload, ctx);
-          return directLedgerData(opName, fingerprint, answer);
-        },
-      );
-      const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
-      if (!result.ok) {
-        const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
-        sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
-        return;
-      }
-      if (result.replayed) {
-        // A retry that waited for the first call's lock: the same checks, on the stored result.
-        const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, result);
-        if (isProblemDetails(replay)) {
-          sendProblem(reply, replay);
+          async (tx) => {
+            await op.apply(tx, payload, ctx);
+            return directLedgerData(opName, fingerprint, answer, ledgerPrincipalOf(principal));
+          },
+        );
+        const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
+        if (!result.ok) {
+          const msg = result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error';
+          sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
           return;
         }
-        reply.header('x-replayed', 'true');
-        return replay.answer;
-      }
-      return answer;
+        if (result.replayed) {
+          // A retry that waited for the first call's lock: the same checks, on the stored result.
+          const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, ledgerPrincipalOf(principal), result);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        return answer;
+      });
     }
 
     // Story 7.2: detect idempotent replays. If this request_id was

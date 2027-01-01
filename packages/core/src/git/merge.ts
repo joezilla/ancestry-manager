@@ -24,7 +24,7 @@ import { ENTITY_DIRECTORIES, entityRelPath, InvalidEntityIdError, isEntityRelPat
 import type { IndexDatabase } from '../index-db/database.js';
 import { pickDisplayName } from '../index-db/upsert.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
-import { dropProcessedRequest, getProcessedRequest, recordProcessedRequest } from '../transaction/idempotency.js';
+import { claimRequest, dropProcessedRequest, getProcessedRequest, recordProcessedRequest } from '../transaction/idempotency.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { withTransaction } from '../transaction/with-transaction.js';
 import type { EntityFile, FrontmatterBase, Provenance } from '../types/frontmatter.js';
@@ -846,73 +846,98 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
     const { items, ignored } = await run(refs);
     return { status: 'preview', ...planOf(name, refs, items, ignored) };
   }
+  // Review 35.4 — an update's row names its commit, recorded just before `update-ref`: it answers a
+  // retry only once that commit is on the branch (outside the lock a row whose commit is not there yet
+  // may be a first call still running; the locked check below decides).
+  const onBranch = async (r: Record<string, unknown>) => typeof r.commit !== 'string' || (await isAncestor(opts.branchRoot, r.commit, `refs/heads/${name}`));
   const replay = replayOf(opts.branchIndex, opts.requestId, 'update_branch_from_main', opts.fingerprint);
-  if (replay) return replay as unknown as UpdateResult;
+  if (replay && (await onBranch(replay))) return replay as unknown as UpdateResult;
 
-  return withRepoWriteLock(opts.branchRoot, 'update', async () => {
-    // Review 29.6 — a retry that waited for the first call's lock answers its result.
-    const again = replayOf(opts.branchIndex, opts.requestId, 'update_branch_from_main', opts.fingerprint);
-    if (again) return again as unknown as UpdateResult;
-    const refs = await refsOf(mainRoot, name);
-    if (refs.base === refs.main) {
-      const result: UpdateResult = { status: 'up_to_date', branch: name };
-      return result;
-    }
-    const head = (await git(opts.branchRoot, ['rev-parse', 'HEAD'])).trim();
-    if (head !== refs.tip) throw new MergeError(`the checkout of branch "${name}" is not at its tip`, 409, 'branch_moved');
-    const dirty = (await git(opts.branchRoot, ['status', '--porcelain', '--untracked-files=no'])).trim();
-    if (dirty) throw new MergeError(`branch "${name}" has uncommitted changes in its folder; nothing was changed`, 409, 'branch_dirty');
-    const { items } = await run(refs);
-    const unresolved = items.filter((i) => i.entry.conflicts.length).map((i) => ({ id: i.entry.id, paths: i.entry.conflicts.map((c) => c.path) }));
-    if (unresolved.length) {
-      throw new MergeError(`${unresolved.length} record${unresolved.length === 1 ? '' : 's'} changed on both main and the branch; give resolutions (record id → path → main, branch or {value})`, 409, 'merge_conflicts', { conflicts: unresolved });
-    }
-    // Review 29.6 — the updated branch must hold together too (checked on the branch's tree).
-    const graph = graphInput(items);
-    const problems = await validateMergeGraph(mainRoot, refs.tip, graph.records, opts.validator, graph.files);
-    if (problems.length) throw new MergeError(`the updated branch would have ${problems.length} problem${problems.length === 1 ? '' : 's'}; fix the records named on the branch first`, 422, 'merge_invalid', { problems });
-    const commitMeta = {
-      operation: 'branch',
-      scope: 'update',
-      summary: `main@${refs.main.slice(0, 12)}`,
-      requestId: opts.requestId,
-      provenance: opts.provenance,
-      trailers: [
-        ['merged_from', `refs/heads/${MAIN_BRANCH}@${refs.main}`],
-        ['merge_base', refs.base],
-        ...(byId.size ? ([['update_resolutions_json', JSON.stringify(Object.fromEntries(byId))]] as [string, string][]) : []),
-      ] as [string, string][],
-    };
-    const changed = items.filter(changesOurs).map((i) => i.entry.id);
-    const summary = { branch: name, merged_from: `refs/heads/${MAIN_BRANCH}@${refs.main}`, merge_base: refs.base, updated: changed };
-    const tx = await withTransaction(
-      { dataRepoRoot: opts.branchRoot, index: opts.branchIndex, validator: opts.validator, meta: commitMeta, skipGitCommit: true, recordRequest: false, ...(opts.identity ? { identity: opts.identity } : {}) },
-      (t) => {
-        applyItems(t, items);
-        return { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result: summary };
-      },
-    );
-    // Story 35.4 — never an update commit from a replayed (unapplied) transaction.
-    if (tx.ok && tx.replayed) throw new MergeError(`_request_id ${opts.requestId} was already used for another call; reuse a request id only to retry the identical call`, 409, 'request_id_reused');
-    if (!tx.ok) throw new MergeError(`the update was not written: ${(tx.errors ?? []).map((e) => `${e.path} ${e.message}`).join('; ')}`, 422, 'merge_invalid', { problems: (tx.errors ?? []).map((e) => ({ id: '', code: 'schema', detail: `${e.path} ${e.message}` })) });
-    let commit: string;
-    try {
-      const paths = await committablePaths(opts.branchRoot, tx.writtenPaths ?? []);
-      if (paths.length) await gitAdd(opts.branchRoot, paths);
-      const tree = (await git(opts.branchRoot, ['write-tree'])).trim();
-      commit = await withMessageFile(formatCommitMessage(commitMeta) + viaTrailer(opts.identity), async (file) =>
-        (await git(opts.branchRoot, [...identityConfigArgs(opts.identity), 'commit-tree', tree, '-p', refs.tip, '-p', refs.main, '-F', file])).trim(),
+  // Review 35.4 — the request id stays claimed for this branch until its row is written after the
+  // transaction (`recordRequest: false`), so the same id can't apply on another branch in between.
+  const release = claimRequest(opts.branchIndex, opts.requestId);
+  try {
+    return await withRepoWriteLock(opts.branchRoot, 'update', async () => {
+      // Review 29.6 — a retry that waited for the first call's lock answers its result.
+      const again = replayOf(opts.branchIndex, opts.requestId, 'update_branch_from_main', opts.fingerprint);
+      if (again) {
+        if (await onBranch(again)) return again as unknown as UpdateResult;
+        // Review 35.4 — recorded, but its commit never reached the branch (the process stopped before
+        // `update-ref`): nothing was updated, so the update runs again.
+        dropProcessedRequest(opts.branchIndex, opts.requestId);
+      }
+      const refs = await refsOf(mainRoot, name);
+      if (refs.base === refs.main) {
+        const result: UpdateResult = { status: 'up_to_date', branch: name };
+        return result;
+      }
+      const head = (await git(opts.branchRoot, ['rev-parse', 'HEAD'])).trim();
+      if (head !== refs.tip) throw new MergeError(`the checkout of branch "${name}" is not at its tip`, 409, 'branch_moved');
+      const dirty = (await git(opts.branchRoot, ['status', '--porcelain', '--untracked-files=no'])).trim();
+      if (dirty) throw new MergeError(`branch "${name}" has uncommitted changes in its folder; nothing was changed`, 409, 'branch_dirty');
+      const { items } = await run(refs);
+      const unresolved = items.filter((i) => i.entry.conflicts.length).map((i) => ({ id: i.entry.id, paths: i.entry.conflicts.map((c) => c.path) }));
+      if (unresolved.length) {
+        throw new MergeError(`${unresolved.length} record${unresolved.length === 1 ? '' : 's'} changed on both main and the branch; give resolutions (record id → path → main, branch or {value})`, 409, 'merge_conflicts', { conflicts: unresolved });
+      }
+      // Review 29.6 — the updated branch must hold together too (checked on the branch's tree).
+      const graph = graphInput(items);
+      const problems = await validateMergeGraph(mainRoot, refs.tip, graph.records, opts.validator, graph.files);
+      if (problems.length) throw new MergeError(`the updated branch would have ${problems.length} problem${problems.length === 1 ? '' : 's'}; fix the records named on the branch first`, 422, 'merge_invalid', { problems });
+      const commitMeta = {
+        operation: 'branch',
+        scope: 'update',
+        summary: `main@${refs.main.slice(0, 12)}`,
+        requestId: opts.requestId,
+        provenance: opts.provenance,
+        trailers: [
+          ['merged_from', `refs/heads/${MAIN_BRANCH}@${refs.main}`],
+          ['merge_base', refs.base],
+          ...(byId.size ? ([['update_resolutions_json', JSON.stringify(Object.fromEntries(byId))]] as [string, string][]) : []),
+        ] as [string, string][],
+      };
+      const changed = items.filter(changesOurs).map((i) => i.entry.id);
+      const summary = { branch: name, merged_from: `refs/heads/${MAIN_BRANCH}@${refs.main}`, merge_base: refs.base, updated: changed };
+      const tx = await withTransaction(
+        { dataRepoRoot: opts.branchRoot, index: opts.branchIndex, validator: opts.validator, meta: commitMeta, skipGitCommit: true, recordRequest: false, ...(opts.identity ? { identity: opts.identity } : {}) },
+        (t) => {
+          applyItems(t, items);
+          return { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result: summary };
+        },
       );
-      await git(opts.branchRoot, ['update-ref', `refs/heads/${name}`, commit, refs.tip]);
-    } catch (err) {
-      await tx.rollback?.().catch(() => undefined);
-      throw err;
-    }
-    const result: UpdateResult = { status: 'updated', ...summary, commit };
-    // Story 35.4 (I-5) — the only ledger row of an update, written once its commit is on the branch.
-    recordProcessedRequest(opts.branchIndex, opts.requestId, { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result });
-    return result;
-  });
+      // Story 35.4 — never an update commit from a replayed (unapplied) transaction.
+      if (tx.ok && tx.replayed) throw new MergeError(`_request_id ${opts.requestId} was already used for another call; reuse a request id only to retry the identical call`, 409, 'request_id_reused');
+      if (!tx.ok) throw new MergeError(`the update was not written: ${(tx.errors ?? []).map((e) => `${e.path} ${e.message}`).join('; ')}`, 422, 'merge_invalid', { problems: (tx.errors ?? []).map((e) => ({ id: '', code: 'schema', detail: `${e.path} ${e.message}` })) });
+      let commit: string;
+      try {
+        const paths = await committablePaths(opts.branchRoot, tx.writtenPaths ?? []);
+        if (paths.length) await gitAdd(opts.branchRoot, paths);
+        const tree = (await git(opts.branchRoot, ['write-tree'])).trim();
+        commit = await withMessageFile(formatCommitMessage(commitMeta) + viaTrailer(opts.identity), async (file) =>
+          (await git(opts.branchRoot, [...identityConfigArgs(opts.identity), 'commit-tree', tree, '-p', refs.tip, '-p', refs.main, '-F', file])).trim(),
+        );
+      } catch (err) {
+        await tx.rollback?.().catch(() => undefined);
+        throw err;
+      }
+      const result: UpdateResult = { status: 'updated', ...summary, commit };
+      // Story 35.4 (I-5) — the only ledger row of an update, with its commit. Review 35.4: written just
+      // before `update-ref`, so no moment exists where the branch moved and no row says so (a retry
+      // would run a second update under the same id); a row whose commit is not on the branch is
+      // treated as not done (above), and a failed `update-ref` drops it at once.
+      recordProcessedRequest(opts.branchIndex, opts.requestId, { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result });
+      try {
+        await git(opts.branchRoot, ['update-ref', `refs/heads/${name}`, commit, refs.tip]);
+      } catch (err) {
+        dropProcessedRequest(opts.branchIndex, opts.requestId);
+        await tx.rollback?.().catch(() => undefined);
+        throw err;
+      }
+      return result;
+    });
+  } finally {
+    release();
+  }
 }
 
 // ─── Reading merges ────────────────────────────────────────────────────────

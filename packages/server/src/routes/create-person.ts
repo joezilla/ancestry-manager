@@ -9,7 +9,7 @@ import {
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
-import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
+import { directLedgerData, directReplay, oneDirectCallAtATime, ledgerPrincipalOf } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -73,97 +73,100 @@ export function registerCreatePersonRoute(
       body;
 
     if (directExecute) {
-      // Direct-execute path: skip staging, write the entity immediately
-      // with HumanProvenance. The route still requires AI-provenance
-      // headers (SPA sends the human-ui shim); we just don't propagate
-      // them into the commit's `kind` field.
-      const parsed = createPersonOperation.parseArgs(args, request.requestId);
-      if (isProblemDetails(parsed)) {
-        sendProblem(reply, parsed);
-        return;
-      }
-      // Story 35.4 — a retry answers the first call's answer (its person_id), or 409 when the
-      // request id was used for another call or the first call was staged.
-      const fingerprint = requestFingerprint('create_person', args);
-      const prior = getProcessedRequest(ctx.index, request.requestId);
-      if (prior !== null) {
-        const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, prior);
-        if (isProblemDetails(replay)) {
-          sendProblem(reply, replay);
+      // Review 35.4 — a retry sent while the first call still runs waits for it, then answers from the ledger.
+      return oneDirectCallAtATime(request.requestId, async () => {
+        // Direct-execute path: skip staging, write the entity immediately
+        // with HumanProvenance. The route still requires AI-provenance
+        // headers (SPA sends the human-ui shim); we just don't propagate
+        // them into the commit's `kind` field.
+        const parsed = createPersonOperation.parseArgs(args, request.requestId);
+        if (isProblemDetails(parsed)) {
+          sendProblem(reply, parsed);
           return;
         }
-        reply.header('x-replayed', 'true');
-        return replay.answer;
-      }
-      // Build a payload locally with HumanProvenance — `buildPayload` always
-      // returns AgentProvenance because OperationExecutionCtx is typed that
-      // way; mint the person_id here.
-      //
-      // Review patch (H7): wrap the mint in a closure so withTransaction's
-      // idempotency replay can return the ORIGINAL person_id via
-      // `result.data` instead of overwriting it with this call's freshly
-      // minted id. On replay, withTransaction short-circuits and the closure
-      // never runs.
-      // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
-      const provenance = directWriteProvenance(request.principal, envelope);
-      const payload: CreatePersonPayload = {
-        person_id: newPersonId(),
-        display_name: parsed.display_name,
-        ...(parsed.sex !== undefined ? { sex: parsed.sex } : {}),
-        ...(parsed.ancestry_record_id !== undefined
-          ? { ancestry_record_id: parsed.ancestry_record_id }
-          : {}),
-        ...(parsed.visibility !== undefined ? { visibility: parsed.visibility } : {}),
-        ...(parsed.tags !== undefined ? { tags: [...parsed.tags] } : {}),
-        ...(parsed.living !== undefined ? { living: parsed.living } : {}),
-        created_by: provenance,
-        created_at: ctx.now(),
-      };
-      const answer = { person_id: payload.person_id, status: 'created' as const };
-      const write = () => withTransaction(
-        {
-          dataRepoRoot: ctx.dataRepoRoot,
-          index: ctx.index,
-          validator: ctx.validator,
-          ...actingIdentityOpt(ctx),
-          meta: {
-            requestId: request.requestId,
-            provenance,
-            operation: 'create_person',
-            summary: payload.display_name,
+        // Story 35.4 — a retry answers the first call's answer (its person_id), or 409 when the
+        // request id was used for another call or the first call was staged.
+        const fingerprint = requestFingerprint('create_person', args);
+        const prior = getProcessedRequest(ctx.index, request.requestId);
+        if (prior !== null) {
+          const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, ledgerPrincipalOf(request.principal), prior);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        // Build a payload locally with HumanProvenance — `buildPayload` always
+        // returns AgentProvenance because OperationExecutionCtx is typed that
+        // way; mint the person_id here.
+        //
+        // Review patch (H7): wrap the mint in a closure so withTransaction's
+        // idempotency replay can return the ORIGINAL person_id via
+        // `result.data` instead of overwriting it with this call's freshly
+        // minted id. On replay, withTransaction short-circuits and the closure
+        // never runs.
+        // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+        const provenance = directWriteProvenance(request.principal, envelope);
+        const payload: CreatePersonPayload = {
+          person_id: newPersonId(),
+          display_name: parsed.display_name,
+          ...(parsed.sex !== undefined ? { sex: parsed.sex } : {}),
+          ...(parsed.ancestry_record_id !== undefined
+            ? { ancestry_record_id: parsed.ancestry_record_id }
+            : {}),
+          ...(parsed.visibility !== undefined ? { visibility: parsed.visibility } : {}),
+          ...(parsed.tags !== undefined ? { tags: [...parsed.tags] } : {}),
+          ...(parsed.living !== undefined ? { living: parsed.living } : {}),
+          created_by: provenance,
+          created_at: ctx.now(),
+        };
+        const answer = { person_id: payload.person_id, status: 'created' as const };
+        const write = () => withTransaction(
+          {
+            dataRepoRoot: ctx.dataRepoRoot,
+            index: ctx.index,
+            validator: ctx.validator,
+            ...actingIdentityOpt(ctx),
+            meta: {
+              requestId: request.requestId,
+              provenance,
+              operation: 'create_person',
+              summary: payload.display_name,
+            },
+            now: ctx.now,
           },
-          now: ctx.now,
-        },
-        async (tx) => {
-          await createPersonOperation.apply(tx, payload, ctx);
-          return directLedgerData('create_person', fingerprint, answer);
-        },
-      );
-      const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
-      if (!result.ok) {
-        sendProblem(
-          reply,
-          validationProblem(
-            request.requestId,
-            `create_person.direct_execute: ${
-              result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error'
-            }`,
-          ),
+          async (tx) => {
+            await createPersonOperation.apply(tx, payload, ctx);
+            return directLedgerData('create_person', fingerprint, answer, ledgerPrincipalOf(request.principal));
+          },
         );
-        return;
-      }
-      if (result.replayed) {
-        // Review patch (H7), Story 35.4: a retry that waited for the first call's lock answers the
-        // stored answer (the original person_id), never this call's freshly minted one.
-        const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, result);
-        if (isProblemDetails(replay)) {
-          sendProblem(reply, replay);
+        const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
+        if (!result.ok) {
+          sendProblem(
+            reply,
+            validationProblem(
+              request.requestId,
+              `create_person.direct_execute: ${
+                result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error'
+              }`,
+            ),
+          );
           return;
         }
-        reply.header('x-replayed', 'true');
-        return replay.answer;
-      }
-      return answer;
+        if (result.replayed) {
+          // Review patch (H7), Story 35.4: a retry that waited for the first call's lock answers the
+          // stored answer (the original person_id), never this call's freshly minted one.
+          const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, ledgerPrincipalOf(request.principal), result);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        return answer;
+      });
     }
 
     // Standard staged path: mirrors registerWriteRoute's body verbatim.

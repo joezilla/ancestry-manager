@@ -10,7 +10,8 @@ import { readEntity } from '../canonical-store/read.js';
 import { newRequestId } from '../ids/index.js';
 import { SchemaValidator } from '../schema-validation/validator.js';
 import { withTransaction, type TransactionContext } from '../transaction/index.js';
-import { recordProcessedRequest } from '../transaction/idempotency.js';
+import { claimRequest, forgetLedger, getProcessedRequest, recordProcessedRequest, RequestIdReusedError, useLedger } from '../transaction/idempotency.js';
+import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import type { Provenance } from '../types/frontmatter.js';
 import { createBranch, branchStatus } from './branches.js';
 import { readBranchMeta, requestBranchReview } from './branch-open.js';
@@ -637,6 +638,46 @@ describe('updateBranchFromMain (spec §9.8)', () => {
     expect(res).toMatchObject({ status: 'updated', updated: [P(1)] });
     expect(await sha('refs/heads/b1')).toBe((res as { commit: string }).commit);
     expect(await update({ requestId })).toEqual(res);
+  });
+
+  it('review 35.4: a recorded update whose commit never reached the branch (stopped before update-ref) runs again', async () => {
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main)', {}, '# Anna Keller\n')));
+    const requestId = newRequestId();
+    // The row an update writes just before `update-ref`, naming a commit that is not on the branch.
+    const notOnBranch = await sha('refs/heads/main');
+    recordProcessedRequest(branchIndex, requestId, { operation: 'update_branch_from_main', fingerprint: 'u', result: { status: 'updated', branch: 'b1', updated: [P(1)], commit: notOnBranch } });
+    const res = await update({ requestId });
+    expect(res).toMatchObject({ status: 'updated', updated: [P(1)] });
+    const commit = (res as { commit: string }).commit;
+    expect(commit).not.toBe(notOnBranch);
+    expect(await sha('refs/heads/b1')).toBe(commit);
+    // …and once main moves on, a retry still answers the first update (no second one under the id).
+    await onMain((tx) => tx.writeEntity('person', person(P(2), 'Hartmut K. (main)')));
+    expect(await update({ requestId })).toEqual(res);
+    expect(await sha('refs/heads/b1')).toBe(commit);
+  });
+
+  it('review 35.4: the request id stays claimed for the branch for the whole update (another branch cannot apply it meanwhile)', async () => {
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main)', {}, '# Anna Keller\n')));
+    useLedger(branchIndex, mainIndex, 'b1');
+    const other = await IndexDatabase.openInMemory();
+    useLedger(other, mainIndex, 'b2');
+    const requestId = newRequestId();
+    // Hold the branch's write lock, so the update waits right after it started.
+    let unlock!: () => void;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holder = withRepoWriteLock(wt, 'test', () => new Promise<void>((r) => { unlock = r; locked(); }));
+    await isLocked;
+    const running = update({ requestId });
+    expect(() => claimRequest(other, requestId)).toThrow(RequestIdReusedError);
+    unlock();
+    await holder;
+    expect(await running).toMatchObject({ status: 'updated' });
+    claimRequest(other, requestId)(); // the claim is gone; the row now answers for b1
+    expect(() => getProcessedRequest(other, requestId)).toThrow(RequestIdReusedError);
+    forgetLedger(branchIndex);
+    other.close();
   });
 
   it('conflicts need resolutions per record', async () => {

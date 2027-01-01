@@ -8,7 +8,7 @@ import {
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
 import { requestFingerprint, stageOperation } from '../operations/execute.js';
-import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
+import { directLedgerData, directReplay, oneDirectCallAtATime, ledgerPrincipalOf } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -86,78 +86,81 @@ export function registerAttachPortraitToPersonRoute(
       } = body;
 
       if (directExecute) {
-        // Direct-execute path: skip staging, write the entity immediately
-        // with HumanProvenance. The route still requires AI-provenance
-        // headers (SPA sends the human-ui shim); we just don't propagate
-        // them into the commit's `kind` field.
-        const parsed = attachPortraitToPersonOperation.parseArgs(args, request.requestId);
-        if (isProblemDetails(parsed)) {
-          sendProblem(reply, parsed);
-          return;
-        }
-        // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
-        const provenance = directWriteProvenance(request.principal, envelope);
-        // Story 35.4 — a retry answers from the ledger: the first answer, or 409 (another call, or first staged).
-        const fingerprint = requestFingerprint('attach_portrait_to_person', args);
-        const prior = getProcessedRequest(ctx.index, request.requestId);
-        if (prior !== null) {
-          const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, prior);
-          if (isProblemDetails(replay)) {
-            sendProblem(reply, replay);
+        // Review 35.4 — a retry sent while the first call still runs waits for it, then answers from the ledger.
+        return oneDirectCallAtATime(request.requestId, async () => {
+          // Direct-execute path: skip staging, write the entity immediately
+          // with HumanProvenance. The route still requires AI-provenance
+          // headers (SPA sends the human-ui shim); we just don't propagate
+          // them into the commit's `kind` field.
+          const parsed = attachPortraitToPersonOperation.parseArgs(args, request.requestId);
+          if (isProblemDetails(parsed)) {
+            sendProblem(reply, parsed);
             return;
           }
-          reply.header('x-replayed', 'true');
-          return replay.answer;
-        }
-        const answer = { status: 'attached' as const };
-        const payload: AttachPortraitToPersonPayload = {
-          person_id: parsed.person_id,
-          portrait_attachment_id: parsed.attachment_id,
-          proposed_by: provenance,
-          proposed_at: ctx.now(),
-        };
-        const write = () => withTransaction(
-          {
-            dataRepoRoot: ctx.dataRepoRoot,
-            index: ctx.index,
-            validator: ctx.validator,
-            ...actingIdentityOpt(ctx),
-            meta: {
-              requestId: request.requestId,
-              provenance,
-              operation: 'attach_portrait_to_person',
-              summary: parsed.attachment_id,
+          // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
+          const provenance = directWriteProvenance(request.principal, envelope);
+          // Story 35.4 — a retry answers from the ledger: the first answer, or 409 (another call, or first staged).
+          const fingerprint = requestFingerprint('attach_portrait_to_person', args);
+          const prior = getProcessedRequest(ctx.index, request.requestId);
+          if (prior !== null) {
+            const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, ledgerPrincipalOf(request.principal), prior);
+            if (isProblemDetails(replay)) {
+              sendProblem(reply, replay);
+              return;
+            }
+            reply.header('x-replayed', 'true');
+            return replay.answer;
+          }
+          const answer = { status: 'attached' as const };
+          const payload: AttachPortraitToPersonPayload = {
+            person_id: parsed.person_id,
+            portrait_attachment_id: parsed.attachment_id,
+            proposed_by: provenance,
+            proposed_at: ctx.now(),
+          };
+          const write = () => withTransaction(
+            {
+              dataRepoRoot: ctx.dataRepoRoot,
+              index: ctx.index,
+              validator: ctx.validator,
+              ...actingIdentityOpt(ctx),
+              meta: {
+                requestId: request.requestId,
+                provenance,
+                operation: 'attach_portrait_to_person',
+                summary: parsed.attachment_id,
+              },
+              now: ctx.now,
             },
-            now: ctx.now,
-          },
-          async (tx) => {
-            await attachPortraitToPersonOperation.apply(tx, payload, ctx);
-            return directLedgerData('attach_portrait_to_person', fingerprint, answer);
-          },
-        );
-        const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
-        if (!result.ok) {
-          sendProblem(
-            reply,
-            validationProblem(
-              request.requestId,
-              `attach_portrait_to_person.direct_execute: ${
-                result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error'
-              }`,
-            ),
+            async (tx) => {
+              await attachPortraitToPersonOperation.apply(tx, payload, ctx);
+              return directLedgerData('attach_portrait_to_person', fingerprint, answer, ledgerPrincipalOf(request.principal));
+            },
           );
-          return;
-        }
-        if (result.replayed) {
-          const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, result);
-          if (isProblemDetails(replay)) {
-            sendProblem(reply, replay);
+          const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
+          if (!result.ok) {
+            sendProblem(
+              reply,
+              validationProblem(
+                request.requestId,
+                `attach_portrait_to_person.direct_execute: ${
+                  result.errors?.map((e) => `${e.path}: ${e.message}`).join('; ') ?? 'unknown error'
+                }`,
+              ),
+            );
             return;
           }
-          reply.header('x-replayed', 'true');
-          return replay.answer;
-        }
-        return answer;
+          if (result.replayed) {
+            const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, ledgerPrincipalOf(request.principal), result);
+            if (isProblemDetails(replay)) {
+              sendProblem(reply, replay);
+              return;
+            }
+            reply.header('x-replayed', 'true');
+            return replay.answer;
+          }
+          return answer;
+        });
       }
 
       // Standard staged path: mirrors registerWriteRoute's body verbatim.
