@@ -46,8 +46,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Story 35.19: a high or critical advisory in a runtime dependency fails the build;
       # moderate/low and dev-only advisories are judged case by case (docs/operating/ci-cd.md).
+      # Three tries, so a registry hiccup doesn't fail the run; a real advisory fails all three.
       - name: Audit runtime dependencies
-        run: pnpm audit --prod --audit-level high
+        timeout-minutes: 5
+        run: |
+          for attempt in 1 2 3; do
+            pnpm audit --prod --audit-level high && exit 0
+            echo "::warning::pnpm audit failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep 15
+          done
+          exit 1
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm lint

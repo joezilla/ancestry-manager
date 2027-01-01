@@ -2,10 +2,12 @@
  * Story 14.4 — `extractAvMetadata`: pure async audio/video metadata read
  * by running `ffprobe` with JSON output.
  *
- * Story 35.19 — runs the probed binary directly with `execFile` (the
- * deprecated `fluent-ffmpeg` wrapper is gone). The child is killed on
- * timeout or abort (`execFile` `timeout` / `signal`), which closes the old
- * "KNOWN LEAK" where a timed-out ffprobe kept running.
+ * Story 35.19 — runs the probed binary directly with `execFile` (no shell;
+ * the deprecated `fluent-ffmpeg` wrapper is gone). The input goes behind `-i`
+ * (a local name as `file:<path>`), so it can never read as an option or pick
+ * a protocol. Output is capped (`maxBuffer`), and the child is killed
+ * (SIGKILL) on timeout or abort, which closes the old "KNOWN LEAK" where a
+ * timed-out ffprobe kept running.
  *
  * Defensive parsing — every output field is optional; malformed, empty or
  * non-JSON ffprobe output produces a `{}` AVMetadata (no throw). Throws only
@@ -17,7 +19,7 @@
  * caller's responsibility and MUST avoid emitting the values (only field
  * names populated — see `create_attachment.apply()` for the pattern). Thrown
  * messages never include the command line (so never the path or signed URL
- * argument), but ffprobe's stderr may still name the input: the caller
+ * argument), and the input is cut out of ffprobe's stderr; the caller still
  * sanitises every message before logging it.
  */
 
@@ -56,7 +58,8 @@ export interface ExtractAvMetadataOptions {
   /**
    * The ffprobe binary to run: the path the startup probe found
    * (`ctx.ffprobeStatus.binary_path`), so the binary run is the one probed and
-   * PATH is never searched again at run time. Defaults to `ffprobe`.
+   * PATH is never searched again at run time. Defaults to `ffprobe`; an empty
+   * string is refused (no silent PATH lookup).
    */
   ffprobePath?: string;
 }
@@ -72,13 +75,35 @@ export const FFPROBE_FORMAT_WHITELIST = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,m
 
 /** Story 26.5 review — the safety options for one ffprobe input. */
 export function ffprobeOptions(input: string): string[] {
-  const remote = /^https:\/\//i.test(input);
-  return ['-protocol_whitelist', remote ? 'https,tls,tcp' : 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST];
+  return ['-protocol_whitelist', isRemote(input) ? 'https,tls,tcp' : 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST];
 }
 
-/** Story 35.19 — the full ffprobe argument list for one input (input last). */
+/** https URLs go to ffprobe as they are; anything else is a local file. */
+function isRemote(input: string): boolean {
+  return /^https:\/\//i.test(input);
+}
+
+/**
+ * Story 35.19 review — the input exactly as ffprobe receives it. A local name
+ * gets an explicit `file:` protocol, so a name starting with `-` can't read as
+ * an option and a name with a `:` (`subfile:…`, `data:…`) can't pick another
+ * protocol. A signed https URL is passed unchanged.
+ */
+export function ffprobeInput(input: string): string {
+  return isRemote(input) ? input : `file:${input}`;
+}
+
+/**
+ * Story 35.19 — the full ffprobe argument list for one input. The input comes
+ * last, behind `-i`, so ffprobe always takes it as the input name, never as an
+ * option.
+ */
 export function ffprobeArgs(input: string): string[] {
-  return ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...ffprobeOptions(input), input];
+  return [
+    '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams',
+    ...ffprobeOptions(input),
+    '-i', ffprobeInput(input),
+  ];
 }
 
 export async function extractAvMetadata(
@@ -87,9 +112,18 @@ export async function extractAvMetadata(
   opts: ExtractAvMetadataOptions = {},
 ): Promise<AVMetadata> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  // Story 35.19 review — fail closed: an empty binary path never falls back to
+  // a PATH lookup, and a bad input never reaches execFile (whose own argument
+  // errors would quote the value, i.e. the path or signed URL).
   const binary = opts.ffprobePath ?? 'ffprobe';
+  if (binary.trim() === '' || binary.includes('\0')) throw new Error('ffprobe: invalid binary path');
+  if (typeof absPath !== 'string' || absPath.length === 0 || absPath.includes('\0')) {
+    throw new Error('ffprobe: invalid input');
+  }
 
   if (opts.signal?.aborted) throw new Error('ffprobe: aborted before start');
+
+  const redact = (text: string): string => redactInput(text, absPath);
 
   const stdout = await new Promise<string>((resolve, reject) => {
     let settled = false;
@@ -103,7 +137,7 @@ export async function extractAvMetadata(
       clearTimeout(timeoutId);
       if (abortListener && opts.signal) opts.signal.removeEventListener('abort', abortListener);
       if (err) {
-        // Kill the child (no-op when it already exited).
+        // Kill the child (SIGKILL; a no-op when it already exited).
         controller.abort();
         reject(err);
       } else {
@@ -112,6 +146,8 @@ export async function extractAvMetadata(
     };
     // Review patch P18 — the message gives ms (tests assert on it) and seconds.
     // Declared after `finish`, which only runs once this timer exists.
+    // Story 35.19 review — this timer is the only deadline (execFile gets no
+    // `timeout` of its own), so a timeout always reports as one.
     const timeoutId = setTimeout(
       () => finish(new Error(`ffprobe: timeout after ${timeoutMs}ms (${timeoutMs / 1000}s)`)),
       timeoutMs,
@@ -125,24 +161,26 @@ export async function extractAvMetadata(
       // reach anything else: a signed URL may only use https (tls, tcp); a
       // local file only `file`; and only real media demuxers (no playlists,
       // concat lists or image sequences that could name other sources).
+      // No shell: execFile passes each argument as it is.
       execFile(
         binary,
         ffprobeArgs(absPath),
         {
           encoding: 'utf8',
-          timeout: timeoutMs,
           killSignal: 'SIGKILL',
           maxBuffer: MAX_OUTPUT_BYTES,
           windowsHide: true,
+          shell: false,
           signal: controller.signal,
         },
         (err, out, errOut) => {
-          if (err) finish(ffprobeError(err, String(errOut ?? '')));
+          if (err) finish(ffprobeError(err, redact(String(errOut ?? ''))));
           else finish(null, String(out ?? ''));
         },
       );
     } catch (err) {
-      finish(err instanceof Error ? err : new Error(String(err)));
+      // A synchronous throw (bad argument): never its message, which may quote argv.
+      finish(ffprobeError(err instanceof Error ? err : new Error(String(err)), ''));
     }
   });
 
@@ -156,6 +194,20 @@ export async function extractAvMetadata(
 }
 
 /**
+ * Story 35.19 review — ffprobe's stderr usually starts with the input name
+ * (`<input>: Invalid data found…`). Replace the input (as given and as passed
+ * to ffprobe) and any URL, so a thrown message carries neither the path nor a
+ * signed URL. The caller still sanitises it before logging.
+ */
+function redactInput(text: string, input: string): string {
+  let out = text;
+  for (const needle of [ffprobeInput(input), input]) {
+    if (needle.length > 0) out = out.split(needle).join('<input>');
+  }
+  return out.replace(/\b(?:https?|file):\S+/gi, '<input>');
+}
+
+/**
  * A thrown error without the command line: Node's `Command failed: <argv>`
  * message would carry the input path or signed URL.
  */
@@ -163,7 +215,10 @@ function ffprobeError(err: Error, stderr: string): Error {
   const e = err as NodeJS.ErrnoException & { code?: unknown; killed?: boolean; signal?: unknown };
   const detail = stderr.trim().slice(0, MAX_STDERR_CHARS);
   let head: string;
-  if (typeof e.code === 'string') head = `ffprobe: spawn failed (${e.code})`;
+  if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') head = `ffprobe: output too large (over ${MAX_OUTPUT_BYTES} bytes)`;
+  else if (e.code === 'ABORT_ERR' || e.name === 'AbortError') head = 'ffprobe: aborted';
+  else if (typeof e.code === 'string' && e.code.startsWith('ERR_')) head = `ffprobe: failed (${e.code})`;
+  else if (typeof e.code === 'string') head = `ffprobe: spawn failed (${e.code})`;
   else if (typeof e.code === 'number') head = `ffprobe exited with code ${e.code}`;
   else if (e.killed || typeof e.signal === 'string') head = `ffprobe: killed${typeof e.signal === 'string' ? ` (${e.signal})` : ''}`;
   else head = 'ffprobe: failed';

@@ -53,26 +53,79 @@ describe('extractAvMetadata (Story 14.4, Story 35.19)', () => {
     expect(calls[0]!.args).toEqual([
       '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams',
       '-protocol_whitelist', 'https,tls,tcp', '-format_whitelist', FFPROBE_FORMAT_WHITELIST,
-      url,
+      '-i', url,
     ]);
     await extractAvMetadata('/tmp/file.mp4');
-    expect(calls[1]!.args.slice(6)).toEqual(['-protocol_whitelist', 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST, '/tmp/file.mp4']);
+    expect(calls[1]!.args.slice(6)).toEqual(['-protocol_whitelist', 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST, '-i', 'file:/tmp/file.mp4']);
     // A plain-http "link" is treated as a local name: it can never fetch over http.
     await extractAvMetadata('http://169.254.169.254/latest');
     expect(calls[2]!.args[7]).toBe('file');
+    expect(calls[2]!.args.at(-1)).toBe('file:http://169.254.169.254/latest');
     expect(FFPROBE_FORMAT_WHITELIST.split(',')).not.toEqual(expect.arrayContaining(['hls', 'concat', 'image2']));
   });
 
-  it('Story 35.19: runs the probed binary, not a PATH lookup, and kills the child on its own timeout', async () => {
+  it('Story 35.19: runs the probed binary, not a PATH lookup; no shell; SIGKILL through its own abort, capped output', async () => {
     const { extractAvMetadata } = await loadExtract();
     execImpl = printJson({ streams: [], format: {} });
     await extractAvMetadata('/fake/a.mp3', { ffprobePath: '/opt/bin/ffprobe', timeoutMs: 1234 });
     expect(calls[0]!.file).toBe('/opt/bin/ffprobe');
-    expect(calls[0]!.options.timeout).toBe(1234);
+    // Review: one deadline only (the wrapper's timer), so a timeout never reports as "killed".
+    expect(calls[0]!.options.timeout).toBeUndefined();
     expect(calls[0]!.options.killSignal).toBe('SIGKILL');
+    expect(calls[0]!.options.signal).toBeInstanceOf(AbortSignal);
     expect(calls[0]!.options.maxBuffer).toBeGreaterThan(0);
+    expect((calls[0]!.options as { shell?: unknown }).shell).toBe(false);
     await extractAvMetadata('/fake/a.mp3');
     expect(calls[1]!.file).toBe('ffprobe');
+  });
+
+  it('Story 35.19 review: an input starting with `-` or naming a protocol stays an input name behind `-i file:`', async () => {
+    const { extractAvMetadata } = await loadExtract();
+    execImpl = printJson({ streams: [], format: {} });
+    await extractAvMetadata('-dump_attachment:t');
+    await extractAvMetadata('subfile:,,start,0,end,0,,:/etc/passwd');
+    expect(calls[0]!.args.slice(-2)).toEqual(['-i', 'file:-dump_attachment:t']);
+    expect(calls[0]!.args.filter((a) => a.startsWith('-dump'))).toEqual([]);
+    expect(calls[1]!.args.slice(-2)).toEqual(['-i', 'file:subfile:,,start,0,end,0,,:/etc/passwd']);
+    expect(calls[1]!.args[7]).toBe('file');
+  });
+
+  it('Story 35.19 review: refuses an empty binary path and an empty or NUL input without spawning or echoing it', async () => {
+    const { extractAvMetadata } = await loadExtract();
+    await expect(extractAvMetadata('/fake/a.mp3', { ffprobePath: '' })).rejects.toThrow(/^ffprobe: invalid binary path$/);
+    await expect(extractAvMetadata('')).rejects.toThrow(/^ffprobe: invalid input$/);
+    const e = await extractAvMetadata('/secret/na\0me.mp3').catch((x: unknown) => x as Error);
+    expect(e.message).toBe('ffprobe: invalid input');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('Story 35.19 review: output past maxBuffer reports as too large, not as a spawn failure', async () => {
+    execImpl = (call) =>
+      setImmediate(() =>
+        call.cb(Object.assign(new Error('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }), '', ''),
+      );
+    const { extractAvMetadata } = await loadExtract();
+    await expect(extractAvMetadata('/fake/huge.mkv')).rejects.toThrow(/^ffprobe: output too large \(over \d+ bytes\)$/);
+  });
+
+  it('Story 35.19 review: ffprobe stderr that names the input is redacted (signed URL and local path)', async () => {
+    const url = 'https://r2.example.test/blobs/x?X-Amz-Signature=secret';
+    execImpl = (call) =>
+      setImmediate(() => call.cb(Object.assign(new Error('Command failed'), { code: 1 }), '', `${call.args.at(-1)}: Invalid data found when processing input`));
+    const { extractAvMetadata } = await loadExtract();
+    const e1 = await extractAvMetadata(url).catch((x: unknown) => x as Error);
+    expect(e1.message).toBe('ffprobe exited with code 1: <input>: Invalid data found when processing input');
+    const e2 = await extractAvMetadata('/data/Reppot family/tape.m4a').catch((x: unknown) => x as Error);
+    expect(e2.message).toBe('ffprobe exited with code 1: <input>: Invalid data found when processing input');
+    expect(e2.message).not.toContain('Reppot');
+  });
+
+  it('Story 35.19 review: a synchronous execFile throw never carries its own message (which may quote argv)', async () => {
+    execImpl = () => {
+      throw Object.assign(new TypeError("The argument 'args[11]' is invalid. Received 'file:/secret/x'"), { code: 'ERR_INVALID_ARG_VALUE' });
+    };
+    const { extractAvMetadata } = await loadExtract();
+    await expect(extractAvMetadata('/secret/x')).rejects.toThrow(/^ffprobe: failed \(ERR_INVALID_ARG_VALUE\)$/);
   });
 
   it('parses audio metadata (duration, bitrate, codec; no dimensions)', async () => {

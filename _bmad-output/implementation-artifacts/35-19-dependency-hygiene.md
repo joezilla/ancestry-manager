@@ -1,6 +1,6 @@
 # Story 35.19: Dependency hygiene
 
-Status: review
+Status: done
 
 <!-- Epic 35 (Harden and simplify). Source: architecture-review-2027-01-01.md § "CVEs and dependencies". Size S. -->
 
@@ -78,6 +78,34 @@ code I reviewed.
 - [x] Task 6: CI audit gate (AC 6)
 - [x] Task 7: Docs (AC 7)
 - [x] Task 8: Full verification (AC 8)
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 14, Edge Case Hunter 11, Acceptance Auditor 6 → 24 after dedup: 14 patch,
+6 defer, 4 dismissed). Would-be decisions resolved by the review priorities (injection-safe probe, same metadata
+shape, no new dependencies, no flaky CI); each noted on its line.
+
+- [x] [Review][Patch] Input could read as an ffprobe option or protocol (bare positional; a name starting with `-`, or `subfile:`/`data:`): the input now goes behind `-i`, a local name as `file:<path>` (`ffprobeInput`); empty or NUL inputs are refused before spawning; a synchronous execFile throw never passes its own message (it quotes argv); `shell: false` explicit [packages/server/src/attachments/extract-av-metadata.ts:80]
+- [x] [Review][Patch] ffprobe stderr (`<input>: Invalid data…`) carried the path or signed URL into the thrown message: the input (as given and as passed), and any `http(s):`/`file:` token, are replaced by `<input>` before the message is built; the caller still sanitises [extract-av-metadata.ts:redactInput]
+- [x] [Review][Patch] maxBuffer overflow (and other `ERR_*` codes) reported as "spawn failed": now `ffprobe: output too large (over 8388608 bytes)`, `ffprobe: aborted`, `ffprobe: failed (ERR_…)` [extract-av-metadata.ts:ffprobeError]
+- [x] [Review][Patch] Two deadlines raced (execFile `timeout` and the wrapper timer), so a timeout could read "killed (SIGKILL)": execFile gets no `timeout`; the wrapper timer aborts the child (`signal` + `killSignal: 'SIGKILL'`) [extract-av-metadata.ts:115]
+- [x] [Review][Patch] An empty `ffprobePath` fell back to a PATH lookup: refused (`ffprobe: invalid binary path`) [extract-av-metadata.ts:90]
+- [x] [Review][Patch] Only a mocked `execFile` was tested: new `extract-av-metadata.child.test.ts` runs a stand-in ffprobe script (argv reaches it unchanged with no shell, input behind `-i file:`, child gone after timeout and after abort, 9 MB output refused, stderr echo redacted) and, when ffmpeg/ffprobe are installed, the real ffprobe on a generated WAV (skipped on this machine) [packages/server/src/attachments/extract-av-metadata.child.test.ts]
+- [x] [Review][Patch] glob 15 under `@fastify/static` never ran: a test registers `@fastify/static` with `wildcard: false` (its only glob path) and serves nested files [packages/server/src/plugins/static-spa.test.ts]
+- [x] [Review][Patch] The github-actions group also bundled majors: `update-types: [minor, patch]`, majors come one by one (decision: as for npm, per AC 4 "no major bumps") [.github/dependabot.yml:41]
+- [x] [Review][Patch] Docker entry could propose Node majors and the docs overstated what it watches (`FROM ${NODE_IMAGE}`): ignore `node` semver-major; dependabot.yml header and ci-cd.md name the ARG limitation (decision: keep the entry, AC 3) [.github/dependabot.yml:28]
+- [x] [Review][Patch] Security updates ignore `target-branch` and open against `main`: dependabot.yml header and ci-cd.md say so and what to do (apply on `dev`, close the PR) [docs/operating/ci-cd.md]
+- [x] [Review][Patch] The audit gate failed on a registry hiccup and had no waiver: three tries 15 s apart, `timeout-minutes: 5`; ci-cd.md documents `pnpm.auditConfig.ignoreGhsas` (checked in pnpm 9's source) (decision: keep it in the Test job, AC 6) [.github/workflows/ci.yml:49]
+- [x] [Review][Patch] `pnpm-workspace.yaml` still gave the removed `@types/fluent-ffmpeg` as the reason for the `@types/node` override, contradicting ci-cd.md: both now give the same reason (Node 24 types; history kept) [pnpm-workspace.yaml:9]
+- [x] [Review][Patch] architecture.md Phase 2 line still named fluent-ffmpeg [_bmad-output/planning-artifacts/architecture.md:597]
+- [x] [Review][Patch] attachment schema description still said "via `fluent-ffmpeg`", and the Docker guide never said the image has no ffprobe: description fixed (text only); running-with-docker.md notes A/V metadata is off in the image [packages/schema/spec/json-schema/attachment.schema.json:55, docs/operating/running-with-docker.md]
+- [x] [Review][Defer] The Docker image ships no ffprobe, so A/V metadata never runs there [docker/Dockerfile] — deferred, product decision (image size)
+- [x] [Review][Defer] The request's abort signal never reaches `extractAvMetadata` [packages/server/src/operations/create-attachment.ts:442] — deferred, pre-existing
+- [x] [Review][Defer] No cap on concurrent ffprobe children in a bulk approve [create-attachment.ts:442] — deferred, pre-existing
+- [x] [Review][Defer] Rotated (portrait) videos keep coded width/height [extract-av-metadata.ts:parseFfprobeOutput] — deferred, pre-existing (same as fluent-ffmpeg)
+- [x] [Review][Defer] No stream-level duration fallback when `format.duration` is missing (MediaRecorder WebM) [extract-av-metadata.ts:parseFfprobeOutput] — deferred, pre-existing
+- [x] [Review][Defer] `-show_entries` would trim ffprobe's output to the fields read [extract-av-metadata.ts:ffprobeArgs] — deferred: output is capped at 8 MiB and never logged; the two deferrals above need more fields
+- Dismissed: `--prod` skips dev tools (AC 6 by design; web runtime libraries are `dependencies`, so shipped code is audited); SHAs unverifiable (the auditor verified all five with `git ls-remote`; `actions/*` on tags per AC 4); "docs list a Playwright step CI lacks" (ci.yml runs it); non-JSON output on exit 0 → `{}` (AC 1 requires it).
 
 ## Dev Notes
 
@@ -214,6 +242,16 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, lane work
   passed, 2 skipped; 4565 tests passed, 38 skipped, 0 failed; Playwright (`E2E_PORT=3993`): 189 passed, 3 skipped.
   `pnpm audit`: 5 (1 low, 4 moderate) → 0.
 
+- Code review 2027-01-01: 14 patches applied, 6 deferred (deferred-work.md), 4 dismissed. ffprobe now gets the
+  input behind `-i` (local names as `file:<path>`), refuses empty/NUL inputs and an empty binary path, has one
+  deadline (the wrapper timer aborts the child with SIGKILL), cuts the input out of stderr, and names maxBuffer
+  overflow; a real-child test file covers argv, kill on timeout/abort, the output cap and redaction (a real-ffprobe
+  test runs where ffmpeg is installed). AVMetadata shape unchanged; no new dependencies. Dependabot: actions group
+  minor/patch only, docker ignores Node majors, ARG and security-update caveats documented; the audit step retries
+  three times with a 5-minute limit and the `ignoreGhsas` waiver is documented; stale fluent-ffmpeg mentions fixed
+  (pnpm-workspace.yaml, architecture.md, attachment schema description); Docker guide notes no ffprobe in the image.
+  Repo test `scripts/repo/dependency-hygiene.test.ts` pins the config. Verification: see Change Log.
+
 ### File List
 
 - `.github/dependabot.yml` (new)
@@ -231,8 +269,18 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-create-story + bmad-dev-story, lane work
 - `docs/operating/running-natively.md`
 - `_bmad-output/planning-artifacts/architecture.md`
 - `_bmad-output/implementation-artifacts/35-19-dependency-hygiene.md` (new)
+- Code review: `packages/server/src/attachments/extract-av-metadata.child.test.ts` (new),
+  `packages/server/src/plugins/static-spa.test.ts`, `scripts/repo/dependency-hygiene.test.ts` (new),
+  `pnpm-workspace.yaml`, `packages/schema/spec/json-schema/attachment.schema.json`,
+  `docs/operating/running-with-docker.md`, `_bmad-output/implementation-artifacts/deferred-work.md`
+  (plus further edits to extract-av-metadata.ts/.test.ts, dependabot.yml, ci.yml, ci-cd.md, architecture.md)
 
 ### Change Log
 
 - 2027-01-01: Story created and implemented (dependency hygiene: fluent-ffmpeg dropped, 5 advisories fixed,
   Dependabot, SHA-pinned actions, CI audit gate, docs).
+- 2027-01-01: Code review: 14 patches applied, 6 deferred, 4 dismissed. Status → done. Verification (worktree,
+  Node 24.24.0): install --frozen-lockfile ok; build exit 0; typecheck exit 0; lint 0 errors (4 pre-existing
+  warnings); Vitest --maxWorkers=2: 492 files passed, 2 skipped; 4581 tests passed, 39 skipped, 0 failed;
+  Playwright (E2E_PORT=3993): 189 passed, 3 skipped; `pnpm audit` and `pnpm audit --prod --audit-level high`:
+  no known vulnerabilities.
