@@ -2861,8 +2861,12 @@ cross-site multipart uploads), with tests for both attacks and for the normal br
 (Top 10 #1, I-1)
 
 ### Story 35.2: Token direct-write policy
-Decide and implement what `direct_execute` means for API tokens (a token with `write` but no `approve` must not
-land on main unreviewed or be recorded as a person), and document it in ADR-P4, IA §6 and CLAUDE.md. (#2, I-2)
+Owner decision (2027-01-01): no new setting. A token's existing `approve` capability is the switch: a token
+with `write` + `approve` may write straight to main (`direct_execute`), as today; a token with `write` but no
+`approve` has its direct writes staged for review, exactly like its MCP writes. One rule for HTTP and MCP.
+Every token write is attributed to the token, never recorded as a person. The token screen says "Tokens that
+can approve may also change main directly"; tokens affected by the change (write without approve) are marked
+once in the tokens list. Document in ADR-P4, IA §6 and CLAUDE.md. (#2, I-2)
 
 ### Story 35.3: One branch-write policy
 A single policy function (ai/ ownership by `opened_by_id`, workspace users, read-only refs) used by the HTTP
