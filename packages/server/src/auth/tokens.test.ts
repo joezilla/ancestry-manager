@@ -19,6 +19,7 @@ import {
   initializeDataRepo,
   effectiveScopes,
   issueToken,
+  newRequestId,
   parseStagingFile,
   sha256Hex,
   viaTokenTrailerArgs,
@@ -392,6 +393,60 @@ describe('personal tokens', () => {
     expect(fm.created_by).toEqual(agentProv);
     expect(fm.updated_by).toEqual(agentProv);
     expect(await lastMessage(h.repo)).toContain(`Via-Token: trusted agent (${t.row.id})`);
+  });
+
+  // Story 35.4 — a `_request_id` retry answers what happened the first time; a retry whose write mode
+  // changed (the token's approve, here two tokens of one account with one request id) is 409.
+  it('35.4: a direct retry answers the first ids; a retry that flips between staged and direct is 409', async () => {
+    h = await harness();
+    const writer = issueToken(h.store, { userId: h.ids.eddie!, name: 'writer', scopes: ['read', 'write'], expiresDays: 30 });
+    const trusted = issueToken(h.store, { userId: h.ids.eddie!, name: 'trusted', scopes: ['read', 'write', 'approve'], expiresDays: 30 });
+    const rid = () => newRequestId();
+    const post = (token: string, requestId: string, payload: Record<string, unknown>, url = '/api/create_album') =>
+      h.app.inject({ method: 'POST', url, headers: { ...bearer(token), 'x-request-id': requestId }, payload });
+    const files = async (dir: string) => (await git(h.repo, ['ls-files', dir])).split('\n').filter(Boolean);
+
+    // direct → direct: the first call's album id, nothing applied twice
+    const r1 = rid();
+    const first = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(first.json(), first.body).toMatchObject({ status: 'applied', album_id: expect.stringMatching(/^AL-/) });
+    const again = await post(trusted.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(again.headers['x-replayed']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect(await files('albums')).toHaveLength(1);
+    // the same id with other arguments
+    const other = await post(trusted.plain, r1, { title: 'Harvest 1922', direct_execute: true });
+    expect(other.statusCode).toBe(409);
+    expect(other.json()).toMatchObject({ code: 'request_id_reused' });
+    // direct → staged (the retry comes from a token that can't approve): 409, nothing staged
+    const flipped = await post(writer.plain, r1, { title: 'Picnic 1921', direct_execute: true });
+    expect(flipped.statusCode, flipped.body).toBe(409);
+    expect(flipped.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/applied directly the first time/) });
+    expect(await files('staging')).toHaveLength(0);
+
+    // staged → direct (the retry comes from a token that can approve): 409, nothing applied
+    const r2 = rid();
+    const staged = await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(staged.json(), staged.body).toMatchObject({ status: 'staged' });
+    const toDirect = await post(trusted.plain, r2, { title: 'Wedding 1930', direct_execute: true });
+    expect(toDirect.statusCode, toDirect.body).toBe(409);
+    expect(toDirect.json()).toMatchObject({ code: 'request_mode_changed', detail: expect.stringMatching(/staged for review the first time/) });
+    expect(await files('albums')).toHaveLength(1);
+    // …and the staged retry still answers staged
+    expect((await post(writer.plain, r2, { title: 'Wedding 1930', direct_execute: true })).json()).toMatchObject({ status: 'staged' });
+
+    // create_person's own direct route: the first person_id; staged → direct is 409 there too
+    const r3 = rid();
+    const p1 = await post(trusted.plain, r3, { display_name: 'Reppot, Ida', direct_execute: true }, '/api/create_person');
+    expect(p1.json(), p1.body).toMatchObject({ status: 'created', person_id: expect.stringMatching(/^P-/) });
+    const p2 = await post(trusted.plain, r3, { display_name: 'Reppot, Ida', direct_execute: true }, '/api/create_person');
+    expect(p2.json()).toEqual(p1.json());
+    expect(await files('people')).toHaveLength(1);
+    const r4 = rid();
+    expect((await post(writer.plain, r4, { display_name: 'Reppot, Emil', direct_execute: true }, '/api/create_person')).json()).toMatchObject({ status: 'staged' });
+    const p4 = await post(trusted.plain, r4, { display_name: 'Reppot, Emil', direct_execute: true }, '/api/create_person');
+    expect(p4.json(), p4.body).toMatchObject({ code: 'request_mode_changed' });
+    expect(await files('people')).toHaveLength(1);
   });
 
   it('35.2: a person’s session still applies at once, recorded as the person', async () => {

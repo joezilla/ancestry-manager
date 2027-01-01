@@ -24,7 +24,7 @@ import { ENTITY_DIRECTORIES, entityRelPath, InvalidEntityIdError, isEntityRelPat
 import type { IndexDatabase } from '../index-db/database.js';
 import { pickDisplayName } from '../index-db/upsert.js';
 import type { SchemaValidator } from '../schema-validation/validator.js';
-import { getProcessedRequest, recordProcessedRequest } from '../transaction/idempotency.js';
+import { dropProcessedRequest, getProcessedRequest, recordProcessedRequest } from '../transaction/idempotency.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { withTransaction } from '../transaction/with-transaction.js';
 import type { EntityFile, FrontmatterBase, Provenance } from '../types/frontmatter.js';
@@ -441,6 +441,12 @@ function replayOf(index: IndexDatabase, requestId: string, operation: string, fi
   if (prior === null) return null;
   // A finished call, or one whose transaction committed but whose last step didn't record (the transaction's own row).
   const commitKey = operation === 'merge_branch' ? 'merge_commit' : 'commit';
+  // Story 35.4 (I-5) — an update's transaction row without a commit (recorded before 35.4, ahead of
+  // its `commit-tree`) says nothing was committed: the retry runs the update again.
+  if (!prior.operation && !prior.commitSha && prior.data?.operation === 'update_branch_from_main' && operation === 'update_branch_from_main' && prior.data.fingerprint === fingerprint) {
+    dropProcessedRequest(index, requestId);
+    return null;
+  }
   const entry = prior.operation ? prior : prior.data?.operation ? { ...prior.data, result: { ...(prior.data.result ?? {}), ...(prior.commitSha ? { [commitKey]: prior.commitSha } : {}) } } : null;
   if (entry && entry.operation === operation && entry.fingerprint === fingerprint) return (entry.result ?? {}) as Record<string, unknown>;
   throw new MergeError(`_request_id ${requestId} was already used for another call; reuse a request id only to retry the identical call`, 409, 'request_id_reused');
@@ -880,12 +886,14 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
     const changed = items.filter(changesOurs).map((i) => i.entry.id);
     const summary = { branch: name, merged_from: `refs/heads/${MAIN_BRANCH}@${refs.main}`, merge_base: refs.base, updated: changed };
     const tx = await withTransaction(
-      { dataRepoRoot: opts.branchRoot, index: opts.branchIndex, validator: opts.validator, meta: commitMeta, skipGitCommit: true, ...(opts.identity ? { identity: opts.identity } : {}) },
+      { dataRepoRoot: opts.branchRoot, index: opts.branchIndex, validator: opts.validator, meta: commitMeta, skipGitCommit: true, recordRequest: false, ...(opts.identity ? { identity: opts.identity } : {}) },
       (t) => {
         applyItems(t, items);
         return { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result: summary };
       },
     );
+    // Story 35.4 — never an update commit from a replayed (unapplied) transaction.
+    if (tx.ok && tx.replayed) throw new MergeError(`_request_id ${opts.requestId} was already used for another call; reuse a request id only to retry the identical call`, 409, 'request_id_reused');
     if (!tx.ok) throw new MergeError(`the update was not written: ${(tx.errors ?? []).map((e) => `${e.path} ${e.message}`).join('; ')}`, 422, 'merge_invalid', { problems: (tx.errors ?? []).map((e) => ({ id: '', code: 'schema', detail: `${e.path} ${e.message}` })) });
     let commit: string;
     try {
@@ -901,6 +909,7 @@ export async function updateBranchFromMain(mainRoot: string, name: string, opts:
       throw err;
     }
     const result: UpdateResult = { status: 'updated', ...summary, commit };
+    // Story 35.4 (I-5) — the only ledger row of an update, written once its commit is on the branch.
     recordProcessedRequest(opts.branchIndex, opts.requestId, { operation: 'update_branch_from_main', fingerprint: opts.fingerprint, result });
     return result;
   });

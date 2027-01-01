@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  getProcessedRequest,
   getProcessedRequestRow,
   newRequestId,
   validateBatchId,
@@ -7,7 +8,8 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { stageOperation } from '../operations/execute.js';
+import { requestFingerprint, stageOperation } from '../operations/execute.js';
+import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -98,6 +100,19 @@ export function registerWriteRoute(
         sendProblem(reply, parsed);
         return;
       }
+      // Story 35.4 — a retry answers from the ledger before `existing` or `buildPayload` run: the
+      // first call's answer for the identical direct call, else 409 (another call, or the first was staged).
+      const fingerprint = requestFingerprint(opName, args);
+      const prior = getProcessedRequest(ctx.index, request.requestId);
+      if (prior !== null) {
+        const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, prior);
+        if (isProblemDetails(replay)) {
+          sendProblem(reply, replay);
+          return;
+        }
+        reply.header('x-replayed', 'true');
+        return replay.answer;
+      }
       // Review 35.2 — a token's buildPayload provenance (created_by) carries its user, as on the staged path.
       const ectx = { ctx, requestId: request.requestId, provenance: directExecutionProvenance(principal, envelope), batchId: request.requestId, principal };
       if (op.validateAsync) {
@@ -114,6 +129,7 @@ export function registerWriteRoute(
       // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
       const provenance = directWriteProvenance(principal, envelope);
       const payload = { ...(op.buildPayload(parsed, ectx) as Record<string, unknown>), proposed_by: provenance };
+      const answer = { status: 'applied' as const, ...directResultIds(payload) };
       const write = () => withTransaction(
         {
           dataRepoRoot: ctx.dataRepoRoot,
@@ -130,6 +146,7 @@ export function registerWriteRoute(
         },
         async (tx) => {
           await op.apply(tx, payload, ctx);
+          return directLedgerData(opName, fingerprint, answer);
         },
       );
       const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
@@ -138,8 +155,17 @@ export function registerWriteRoute(
         sendProblem(reply, validationProblem(request.requestId, `${opName}: ${msg}`));
         return;
       }
-      if (result.replayed) reply.header('x-replayed', 'true');
-      return { status: 'applied' as const, ...directResultIds(payload) };
+      if (result.replayed) {
+        // A retry that waited for the first call's lock: the same checks, on the stored result.
+        const replay = directReplay(ctx.index, request.requestId, opName, fingerprint, result);
+        if (isProblemDetails(replay)) {
+          sendProblem(reply, replay);
+          return;
+        }
+        reply.header('x-replayed', 'true');
+        return replay.answer;
+      }
+      return answer;
     }
 
     // Story 7.2: detect idempotent replays. If this request_id was

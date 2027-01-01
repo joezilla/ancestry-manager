@@ -188,8 +188,9 @@ export interface DiscardOptions {
 
 /**
  * Story 29.4 — throw a branch away. Its worktree goes first (refused when it
- * has uncommitted changes, before anything changes), then the tip is kept as
- * the annotated tag `discarded/<name>/<time>` and the branch is deleted.
+ * has uncommitted changes or a write is running, before anything changes),
+ * then the tip — read only now (35.4) — is kept as the annotated tag
+ * `discarded/<name>/<time>` and the branch is deleted.
  */
 export async function discardBranch(mainRoot: string, name: string, opts: DiscardOptions): Promise<{ discarded_tag: string }> {
   if (name === MAIN_BRANCH) throw new BranchError('main is never discarded', 409, 'branch_conflict');
@@ -199,6 +200,10 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
   // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
   if (/[\x00-\x08\x0B-\x1F\x7F]/.test(reasoning)) throw new BranchError('the reasoning contains control characters', 400, 'invalid_reasoning');
   const done = await withRepoWriteLock(mainRoot, 'refs', async () => {
+    if (!(await revParse(mainRoot, `refs/heads/${name}`))) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
+    // Story 35.4 (I-6) — block writes first: `forget` refuses while a write holds the branch and
+    // closes its worktree (reopening needs this lock), so the tip read below is the last one.
+    await opts.forget(name);
     const tip = await revParse(mainRoot, `refs/heads/${name}`);
     if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
     // Story 29.8 (D5) — the title and kind travel with the discarded tip, so an
@@ -212,7 +217,6 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
       .split('\n')
       .map((s) => s.trim())
       .find(Boolean);
-    await opts.forget(name);
     const time = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
     const tag = `discarded/${name}/${time}`;
     const msgDir = await mkdtemp(path.join(tmpdir(), 'ancestry-tag-'));

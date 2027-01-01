@@ -286,7 +286,9 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
       }
     }
 
-    let locked: SyncResult & { push?: boolean };
+    // Story 35.4 (I-4) — `pushSha` is main's tip resolved inside the lock: the push sends it and the
+    // remote-tracking ref records it, so a write committing during the push is never recorded as pushed.
+    let locked: SyncResult & { push?: boolean; pushSha?: string | null };
     try {
       locked = await withRepoWriteLock(
         repo,
@@ -336,7 +338,7 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
           }
           const now = await revParse(repo, 'HEAD');
           if (now) await writeIndexHead(repo, now).catch(() => undefined);
-          return { ...base, ahead: Number.isFinite(ahead) ? ahead : 0, behind, pulled, outcome, push: ahead > 0 };
+          return { ...base, ahead: Number.isFinite(ahead) ? ahead : 0, behind, pulled, outcome, push: ahead > 0 && now !== null, pushSha: now };
         },
         { timeoutMs: opts.lockTimeoutMs ?? 30_000 },
       );
@@ -344,20 +346,23 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
       if (isRepoBusyError(err)) return { ...base, outcome: 'busy', error: 'the archive was busy; trying again later' };
       throw err;
     }
-    if (!locked.push) {
-      const { push: _p, ...res } = locked;
+    if (!locked.push || !locked.pushSha) {
+      const { push: _p, pushSha: _s, ...res } = locked;
       return res;
     }
+    const pushSha = locked.pushSha;
     // Push outside the lock too; a rejection (the remote moved meanwhile) retries once from the fetch.
     try {
-      await git(repo, [...ssh, 'push', '--quiet', remote, `HEAD:refs/heads/${branch}`], net);
+      await git(repo, [...ssh, 'push', '--quiet', remote, `${pushSha}:refs/heads/${branch}`], net);
     } catch (err) {
       const text = err instanceof Error ? err.message : '';
       if (/\[rejected\]|Updates were rejected|non-fast-forward|fetch first|incorrect old value|cannot lock ref/i.test(text) && attempt === 0 && !opts.pushOnly) return run(1);
       return { ...base, ahead: locked.ahead, behind: locked.behind, pulled: locked.pulled, ...classifyGitNetworkError(err) };
     }
-    await git(repo, ['update-ref', remoteRef, 'HEAD']).catch(() => '');
-    return { ...base, ahead: 0, behind: 0, pulled: locked.pulled, pushed: true, outcome: locked.outcome === 'up-to-date' ? 'pushed' : locked.outcome };
+    await git(repo, ['update-ref', remoteRef, pushSha]).catch(() => '');
+    // A commit that landed during the push is still ahead (the next run, which its commit schedules, sends it).
+    const after = await aheadBehind(repo, 'HEAD', remoteRef).catch(() => ({ ahead: 0, behind: 0 }));
+    return { ...base, ahead: after.ahead, behind: 0, pulled: locked.pulled, pushed: true, outcome: locked.outcome === 'up-to-date' ? 'pushed' : locked.outcome };
   };
 
   const result = await run(0);

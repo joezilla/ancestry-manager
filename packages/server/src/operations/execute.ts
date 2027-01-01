@@ -32,6 +32,7 @@ import { actingIdentity, actingIdentityOpt, actingPrincipal, actingUsername } fr
 import { batchBranchOf, flushBatch } from './flush-batch.js';
 import { actingBranchName, actingBranchOf } from '../branch/acting-branch.js';
 import { applyOnBranch } from './apply-on-branch.js';
+import { stagedRetryOfDirect } from './direct-ledger.js';
 import { tokenWriteProvenance } from '../auth/direct-write-policy.js';
 import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
@@ -188,6 +189,13 @@ export async function stageOperation(
   // could answer `exists`/`unchanged` without the ids the first call minted.
   // A request id used on another branch throws RequestIdReusedError (409).
   const replaying = branch !== undefined && getProcessedRequest(ctx.index, requestId) !== null;
+
+  // Story 35.4 — on main, a retry whose first call was applied directly (the token has since
+  // lost `approve`, or a workspace was turned on) is 409, before `existing` could answer `unchanged`.
+  if (branch === undefined) {
+    const modeChanged = stagedRetryOfDirect(requestId, op.name, fingerprint, getProcessedRequest(ctx.index, requestId));
+    if (modeChanged) return modeChanged;
+  }
 
   // A re-run of a change that is already in place (or already waiting for
   // review) answers so instead of staging a duplicate proposal.

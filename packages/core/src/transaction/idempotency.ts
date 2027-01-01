@@ -121,6 +121,17 @@ export function forgetBranchRequests(mainIndex: IndexDatabase, branch: string): 
 }
 
 /**
+ * Story 35.4 (I-5) — drop this branch's row for `requestId` (and a pre-29.5
+ * row in a branch's own index): a row that records a result which never
+ * reached git, so a retry runs the call again instead of replaying it.
+ */
+export function dropProcessedRequest(idx: IndexDatabase, requestId: string): void {
+  const { ledger, branch } = ledgerOf(idx);
+  ledger.db.prepare('DELETE FROM processed_requests WHERE request_id = ? AND branch = ?').run(requestId, branch);
+  if (ledger !== idx) idx.db.prepare('DELETE FROM processed_requests WHERE request_id = ?').run(requestId);
+}
+
+/**
  * Look up a previously-processed request. Returns the stored response or null.
  * Throws `RequestIdReusedError` when the id was used on another branch.
  */

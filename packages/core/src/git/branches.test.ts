@@ -75,6 +75,36 @@ describe('branches', () => {
     pool.closeAll();
   });
 
+  it('Story 35.4 (I-6): writes are blocked before the tip is read, so a write that lands just before is in the tag', async () => {
+    await createBranch(repo.root, 'dev');
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const ctx = await pool.open('dev');
+    await commitTestPlace(ctx.root, testPlaceId(3), 'Early');
+    let late: string | null = null;
+    // A write that commits on the branch up to the moment `forget` blocks writes (closes its worktree).
+    const forget = async (n: string) => {
+      late = await commitTestPlace(ctx.root, testPlaceId(4), 'Late');
+      await pool.forget(n);
+    };
+    const r = await discardBranch(repo.root, 'dev', { reasoning: 'wrong import', by: 'owner', identity: { name: 'T', email: 't@example.invalid' }, forget });
+    expect(late).not.toBeNull();
+    expect(await rev(`refs/tags/${r.discarded_tag}^{commit}`)).toBe(late);
+    expect(await rev('refs/heads/dev')).toBeNull();
+    pool.closeAll();
+  });
+
+  it('Story 35.4: a write holding its lease refuses the discard and nothing changes', async () => {
+    await createBranch(repo.root, 'dev');
+    const pool = new BranchPool({ mainRoot: repo.root, mainIndex: repo.index });
+    const lease = await pool.acquire('dev');
+    const tip = await rev('refs/heads/dev');
+    await expect(discardBranch(repo.root, 'dev', { reasoning: 'x', by: 'owner', forget: (n) => pool.forget(n) })).rejects.toMatchObject({ status: 409, code: 'branch_busy' });
+    expect(await rev('refs/heads/dev')).toBe(tip);
+    expect((await git(repo.root, ['tag', '-l', 'discarded/*'])).trim()).toBe('');
+    lease.release();
+    pool.closeAll();
+  });
+
   it('Story 29.8: an abandoned hypothesis keeps its title and kind in the tag; listDiscardedBranches lists every discarded tip', async () => {
     const identity = { name: 'T', email: 't@example.invalid' };
     const h = await openBranch(repo.root, { title: 'Anna’s father is the Bremen Hartmut', kind: 'hypo', by: 'owner', provenance: { kind: 'human' }, identity });

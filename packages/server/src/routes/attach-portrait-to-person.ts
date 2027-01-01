@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  getProcessedRequest,
   getProcessedRequestRow,
   validateBatchId,
   withTransaction,
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { stageOperation } from '../operations/execute.js';
+import { requestFingerprint, stageOperation } from '../operations/execute.js';
+import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -95,6 +97,19 @@ export function registerAttachPortraitToPersonRoute(
         }
         // Story 35.2 — the person for a session; the token (agent + user) for a token with approve.
         const provenance = directWriteProvenance(request.principal, envelope);
+        // Story 35.4 — a retry answers from the ledger: the first answer, or 409 (another call, or first staged).
+        const fingerprint = requestFingerprint('attach_portrait_to_person', args);
+        const prior = getProcessedRequest(ctx.index, request.requestId);
+        if (prior !== null) {
+          const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, prior);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
+          reply.header('x-replayed', 'true');
+          return replay.answer;
+        }
+        const answer = { status: 'attached' as const };
         const payload: AttachPortraitToPersonPayload = {
           person_id: parsed.person_id,
           portrait_attachment_id: parsed.attachment_id,
@@ -117,6 +132,7 @@ export function registerAttachPortraitToPersonRoute(
           },
           async (tx) => {
             await attachPortraitToPersonOperation.apply(tx, payload, ctx);
+            return directLedgerData('attach_portrait_to_person', fingerprint, answer);
           },
         );
         const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
@@ -133,9 +149,15 @@ export function registerAttachPortraitToPersonRoute(
           return;
         }
         if (result.replayed) {
+          const replay = directReplay(ctx.index, request.requestId, 'attach_portrait_to_person', fingerprint, result);
+          if (isProblemDetails(replay)) {
+            sendProblem(reply, replay);
+            return;
+          }
           reply.header('x-replayed', 'true');
+          return replay.answer;
         }
-        return { status: 'attached' as const };
+        return answer;
       }
 
       // Standard staged path: mirrors registerWriteRoute's body verbatim.

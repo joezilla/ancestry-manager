@@ -173,6 +173,13 @@ export interface WithTransactionOptions {
    */
   allowEmptyCommit?: boolean;
   /**
+   * Story 35.4 (I-5): false leaves the `processed_requests` row to the
+   * caller, for a `skipGitCommit` caller that records its own result only
+   * once its commit exists (a retry after a failed commit must run again,
+   * not answer a result that never reached git). Default true.
+   */
+  recordRequest?: boolean;
+  /**
    * Story 7.2: observability hook for idempotent replays. When the
    * request_id has already been processed, this callback fires BEFORE
    * the cached result is returned. Used by HTTP write routes to set
@@ -609,7 +616,7 @@ async function runTransaction<T>(
   const result: TransactionResult<T> = commitSha
     ? { ok: true, commitSha, data: userResult }
     : { ok: true, data: userResult };
-  recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
+  if (opts.recordRequest !== false) recordProcessedRequest(index, meta.requestId, result, opts.now ? { now: opts.now() } : {});
   phase('tx.record');
 
   // Story 21.1: tell listeners (the server's live-update event) what changed.

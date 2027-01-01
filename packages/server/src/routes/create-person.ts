@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  getProcessedRequest,
   getProcessedRequestRow,
   newPersonId,
   validateBatchId,
@@ -7,7 +8,8 @@ import {
 } from '@ancestry-manager/core';
 import type { ServerContext } from '../context.js';
 import type { OperationRegistry } from '../operations/registry.js';
-import { stageOperation } from '../operations/execute.js';
+import { requestFingerprint, stageOperation } from '../operations/execute.js';
+import { directLedgerData, directReplay } from '../operations/direct-ledger.js';
 import {
   envelopeFromHeaders,
   validateProvenanceEnvelope,
@@ -80,6 +82,19 @@ export function registerCreatePersonRoute(
         sendProblem(reply, parsed);
         return;
       }
+      // Story 35.4 — a retry answers the first call's answer (its person_id), or 409 when the
+      // request id was used for another call or the first call was staged.
+      const fingerprint = requestFingerprint('create_person', args);
+      const prior = getProcessedRequest(ctx.index, request.requestId);
+      if (prior !== null) {
+        const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, prior);
+        if (isProblemDetails(replay)) {
+          sendProblem(reply, replay);
+          return;
+        }
+        reply.header('x-replayed', 'true');
+        return replay.answer;
+      }
       // Build a payload locally with HumanProvenance — `buildPayload` always
       // returns AgentProvenance because OperationExecutionCtx is typed that
       // way; mint the person_id here.
@@ -104,7 +119,8 @@ export function registerCreatePersonRoute(
         created_by: provenance,
         created_at: ctx.now(),
       };
-      const write = () => withTransaction<{ person_id: string }>(
+      const answer = { person_id: payload.person_id, status: 'created' as const };
+      const write = () => withTransaction(
         {
           dataRepoRoot: ctx.dataRepoRoot,
           index: ctx.index,
@@ -120,7 +136,7 @@ export function registerCreatePersonRoute(
         },
         async (tx) => {
           await createPersonOperation.apply(tx, payload, ctx);
-          return { person_id: payload.person_id };
+          return directLedgerData('create_person', fingerprint, answer);
         },
       );
       const result = provenance.kind === 'agent' ? await runWithWriteProvenance(provenance, write) : await write();
@@ -137,13 +153,17 @@ export function registerCreatePersonRoute(
         return;
       }
       if (result.replayed) {
+        // Review patch (H7), Story 35.4: a retry that waited for the first call's lock answers the
+        // stored answer (the original person_id), never this call's freshly minted one.
+        const replay = directReplay(ctx.index, request.requestId, 'create_person', fingerprint, result);
+        if (isProblemDetails(replay)) {
+          sendProblem(reply, replay);
+          return;
+        }
         reply.header('x-replayed', 'true');
+        return replay.answer;
       }
-      // Review patch (H7): use result.data.person_id (cached original on
-      // replay) instead of payload.person_id (freshly minted, ignored on
-      // replay). For first-run, both values are identical.
-      const personIdForResponse = result.data?.person_id ?? payload.person_id;
-      return { person_id: personIdForResponse, status: 'created' as const };
+      return answer;
     }
 
     // Standard staged path: mirrors registerWriteRoute's body verbatim.

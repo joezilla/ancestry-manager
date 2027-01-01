@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { readEntity } from '../canonical-store/read.js';
 import { newRequestId } from '../ids/index.js';
 import { SchemaValidator } from '../schema-validation/validator.js';
 import { withTransaction, type TransactionContext } from '../transaction/index.js';
+import { recordProcessedRequest } from '../transaction/idempotency.js';
 import type { Provenance } from '../types/frontmatter.js';
 import { createBranch, branchStatus } from './branches.js';
 import { readBranchMeta, requestBranchReview } from './branch-open.js';
@@ -606,6 +607,36 @@ describe('updateBranchFromMain (spec §9.8)', () => {
     expect(e.code).toBe('merge_invalid');
     expect(e.details.problems).toEqual([expect.objectContaining({ code: 'dangling_ref', id: P(2), other_id: P(3) })]);
     expect((await readEntity(wt, 'person', P(2))).frontmatter.display_name).toBe('Hartmut Keller');
+  });
+
+  it('a retry after the commit step failed really updates: the ledger row comes after the commit (Story 35.4, I-5)', async () => {
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main)', {}, '# Anna Keller\n')));
+    const tip = await sha('refs/heads/b1');
+    const requestId = newRequestId();
+    // git's own lock on the branch ref makes the update-ref step fail, after the files were written.
+    const lock = path.join(root, '.git', 'refs', 'heads', 'b1.lock');
+    await writeFile(lock, '');
+    await expect(update({ requestId })).rejects.toThrow();
+    expect(await sha('refs/heads/b1')).toBe(tip);
+    expect((await git(wt, ['status', '--porcelain', '--untracked-files=no'])).trim()).toBe('');
+    await rm(lock);
+    const res = await update({ requestId });
+    expect(res).toMatchObject({ status: 'updated', updated: [P(1)] });
+    const commit = (res as { commit: string }).commit;
+    expect(await sha('refs/heads/b1')).toBe(commit);
+    expect((await readEntity(wt, 'person', P(1))).frontmatter.display_name).toBe('Anna K. (main)');
+    // …and the retry after that answers the same result.
+    expect(await update({ requestId })).toEqual(res);
+  });
+
+  it('a commit-less update row recorded before 35.4 does not answer a retry: the update runs', async () => {
+    await onMain((tx) => tx.writeEntity('person', person(P(1), 'Anna K. (main)', {}, '# Anna Keller\n')));
+    const requestId = newRequestId();
+    recordProcessedRequest(branchIndex, requestId, { ok: true, data: { operation: 'update_branch_from_main', fingerprint: 'u', result: { branch: 'b1', updated: [P(1)] } } });
+    const res = await update({ requestId });
+    expect(res).toMatchObject({ status: 'updated', updated: [P(1)] });
+    expect(await sha('refs/heads/b1')).toBe((res as { commit: string }).commit);
+    expect(await update({ requestId })).toEqual(res);
   });
 
   it('conflicts need resolutions per record', async () => {

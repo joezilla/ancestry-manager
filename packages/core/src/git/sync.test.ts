@@ -116,6 +116,23 @@ describe('syncWithRemote', () => {
     expect(await git(remote, ['log', '--format=%s', 'main'])).toContain('race');
   });
 
+  it('a commit landing during the push stays local and goes next time (Story 35.4, I-4)', async () => {
+    await commitNote(server, 'PL-01HJHJHJHJHJHJHJHJHJHJHJHJ', 'pushed');
+    const pushedSha = (await git(server, ['rev-parse', 'HEAD'])).trim();
+    // A pre-push hook lands a commit on the server's main while git pushes the sha it resolved before.
+    const marker = path.join(base, 'landed');
+    const hook = path.join(server, '.git', 'hooks', 'pre-push');
+    await writeFile(hook, `#!/bin/sh\nif [ ! -f "${marker}" ]; then\n  touch "${marker}"\n  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_QUARANTINE_PATH\n  cd "${server}" && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m landed-mid-push\nfi\nexit 0\n`, { mode: 0o755 });
+    const first = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(first).toMatchObject({ outcome: 'pushed', pushed: true, ahead: 1 });
+    expect((await git(remote, ['rev-parse', 'main'])).trim()).toBe(pushedSha);
+    // What was recorded as pushed is what was pushed, not the commit that landed meanwhile.
+    expect((await git(server, ['rev-parse', 'refs/remotes/origin/main'])).trim()).toBe(pushedSha);
+    const second = await syncWithRemote({ dataRepoRoot: server, index, identity: ID });
+    expect(second).toMatchObject({ outcome: 'pushed', pushed: true });
+    expect(await git(remote, ['log', '-1', '--format=%s', 'main'])).toContain('landed-mid-push');
+  });
+
   it('a moved entity file keeps its entity (deletes run first, by path)', async () => {
     const id = 'PL-01NNNNNNNNNNNNNNNNNNNNNNNN';
     await commitNote(mac, id, 'flat');
