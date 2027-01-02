@@ -1,6 +1,6 @@
 # Story 35.13: Shared web building blocks
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story, lane B worktree ~/src/am-lane-b on branch lane/b from dev 42247f4; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.13 (and Epic 36, which reuses these blocks); architecture-review-2027-01-01.md C-5 (verified against the code below); deferred-work.md items assigned to 35.13 (29.5 History panel IdCopy, 35.9 update dialog "all main's / all the branch's", 35.9 dialog vanishing when the branch is discarded, 35.9's ~25 dialogs not full screen on phones, 35.9 `ui/use-full-screen-dialog.ts` to absorb); docs/ui/ui-rules.md; the owner-approved Rootline Design System artifact (LibraryPanel, PageTitleRow). -->
 
@@ -59,6 +59,39 @@ so that every screen behaves the same way, a fix lands everywhere at once, and t
 - [x] T10 Review queue URL hook; controlled filter bar; remove store + sync (AC10).
 - [x] T11 `ui/MenuSwitchItem.tsx` in the shell (AC11).
 - [x] T12 Tests, Playwright at 390/768/1280, full verification (AC12, AC13).
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 18, Edge Case Hunter 13, Acceptance Auditor 12 incl. ui-rules check; after dedupe and verification: 23 patch, 3 defer, 9 dismissed). Would-be decisions were settled by the review priorities (never lose typed input or merge choices; no destructive action by accident; behaviour as before; ui-rules; accessibility) and are noted on the item.
+
+- [x] [Review][Patch] *Take main's / Keep the branch's for all* replaced choices the user had made or edited, also on records not shown, without a word; the buttons stayed live after the branch was gone (blind+edge+auditor). Decision (priority "for all never overrides the user's choices"): "for all" now fills open fields and switches only its own earlier choices; fields chosen or edited by hand stay; a line says so and counts the fields on records not shown; disabled while `gone` [packages/web/src/features/history/HistoryDialogs.tsx `chooseAll`]
+- [x] [Review][Patch] A merge that landed but whose `onMerged` refresh failed showed the merge error and "This branch is gone … Nothing was changed here" (blind). After a successful merge a failed refresh is swallowed and the dialog closes still busy, as the update dialog does [HistoryDialogs.tsx `MergeDialog` submit]
+- [x] [Review][Patch] The update dialog's gone notice always said "branch", also for a hypothesis (blind) [HistoryDialogs.tsx `UpdateFromMainDialog` `hypothesis`; HistoryPage.tsx]
+- [x] [Review][Patch] The discard/abandon dialog was not held when the branch left the list, so a typed reason vanished with BranchDetail (edge); the plan's "Try again" was offered while gone although it cannot work (edge). `holding` includes `discarding`; the discard dialog shows `BranchGoneAlert` and disables its confirm; no plan retry while gone [HistoryPage.tsx `holding`, discard ConfirmDialog; HistoryDialogs.tsx]
+- [x] [Review][Patch] ConfirmDialog's `<form>` sat between the paper and title/content/actions, so on phones the whole paper scrolled and the actions left the screen (blind+edge). `DIALOG_FORM_STYLE` (flex column, `minHeight: 0`) from `ui/AppDialog.tsx` on ConfirmDialog and the other dialog forms (History ×5, Collection, Album, smart groups ×2) [packages/web/src/ui/ConfirmDialog.tsx, ui/AppDialog.tsx]
+- [x] [Review][Patch] ⌘/Ctrl+Enter submitted every confirm from any focused element (Cancel, plain deletes, discard) and on key repeat (blind+edge). Now only in a dialog with a reasoning field, only from a text field, not on `repeat`, and one submit per press (in-flight guard) [ConfirmDialog.tsx `onKeyDown`, `submit`]
+- [x] [Review][Patch] A default 2000-character `maxLength` silently cut reasons that had no limit (approve/reject) or a higher server limit (bulk 4000, disambiguation 10 000) (blind+edge+auditor). No default; callers pass the server's limit; the branch record note keeps ReasoningDialog's 2000 [ConfirmDialog.tsx; BulkApproveDialog.tsx; BulkRejectDialog.tsx; DisambiguationView.tsx; BranchReviewView.tsx]
+- [x] [Review][Patch] `onClose` was called again after a managed success when the caller had already closed the dialog (blind) [ConfirmDialog.tsx `openRef`]
+- [x] [Review][Patch] A synchronous throw from `onConfirm` became an unhandled rejection with nothing shown (blind+edge) [ConfirmDialog.tsx `submit`]
+- [x] [Review][Patch] The reason field re-seeded whenever `initial` changed while open (BranchReviewView's `earlierNotes` refetch), wiping typed text (blind). Seeded only when the dialog opens [ConfirmDialog.tsx]
+- [x] [Review][Patch] A backdrop click closed reason dialogs and threw long reasoning away (blind). Decision (priority "never lose typed input"): a backdrop click is ignored while the field differs from its seed (ConfirmDialog), while a merge reason is typed (MergeDialog) or any update choice is made (UpdateFromMainDialog); Escape and Cancel still close [ConfirmDialog.tsx; HistoryDialogs.tsx]
+- [x] [Review][Patch] ConfirmDialog never set `aria-describedby`, so the consequence text of every destructive confirm was not announced (blind) [ConfirmDialog.tsx]
+- [x] [Review][Patch] The review-queue filter object was rebuilt on any URL change (page, branch) (blind). Keyed on the five filter keys only [packages/web/src/features/review-queue/use-review-queue-filter.ts]
+- [x] [Review][Patch] *Clear all* pressed within the 300 ms debounce brought the typed Batch ID / AI peer text back (edge). The bar's reset re-syncs the local text and drops the pending flush [ReviewQueueFilterBar.tsx `useDebouncedFilterInput`]
+- [x] [Review][Patch] Bogus or default-valued filter keys (`surety=bogus`, `page=abc`, `status=foo`) stayed in the URL after parsing to defaults; the old store normalised them (edge). Normalised once with replace; other params kept [use-review-queue-filter.ts]
+- [x] [Review][Patch] The phone sheet's open state survived a resize to wide and popped open again on narrowing (edge) [packages/web/src/ui/side-panel.tsx]
+- [x] [Review][Patch] `useMediaQuery` without `noSsr`: a dialog mounted open on a phone painted centred first, then jumped to full screen (edge) [ui/AppDialog.tsx]
+- [x] [Review][Patch] The AppDialog lint rule missed deep paths (`@mui/material/Dialog/Dialog`), `Modal` and namespace imports, and refused type-only imports (blind+edge). Tightened, with a lint test; ui-rules enforcement row updated [eslint.config.js; ui/AppDialog.lint.test.ts; docs/ui/ui-rules.md]
+- [x] [Review][Patch] `useSidePanel().closeSheetOnPhone` was dead; History, Albums and Collections re-implemented it inline (auditor) [HistoryPage.tsx; AlbumsPage.tsx; CollectionsPage.tsx]
+- [x] [Review][Patch] MergeDialog's Cancel and Merge were under 40 px on phones (ui-rules §4.5) (auditor) [HistoryDialogs.tsx]
+- [x] [Review][Patch] The new History panel-row `IdCopy` was 32 px on touch widths (ui-rules §4.5) (auditor). 40 px below md in `PanelRow` (32 above, as elsewhere); Playwright checks it [packages/web/src/ui/PanelRow.tsx]
+- [x] [Review][Patch] `MenuSwitchItem` drew its icon with a raw span instead of `<Icon>` (ui-rules §5) (auditor) [packages/web/src/ui/MenuSwitchItem.tsx]
+- [x] [Review][Patch] Comments still named the renamed `is-person-id` module (auditor) [edit-approve-operations.tsx:196; ProposedDiff.tsx:39]
+- [x] [Review][Defer] Review queue: a `?page=` past the last page (deep link, or the last page emptied by decisions) is not clamped and shows the "nothing matches" state [packages/web/src/features/review-queue/ReviewQueueView.tsx] — deferred, pre-existing (the old store did not clamp either)
+- [x] [Review][Defer] BranchReviewView's merge dialog still hand-builds its implicit-approval and blocked lists and a local `changeWord` instead of `PlanRecord`/`changeNote` [packages/web/src/features/review-queue/BranchReviewView.tsx ~580-605] — deferred, a visible row change on the branch review page wants its own look check
+- [x] [Review][Defer] Stale code comments in `packages/web` naming components 35.10 deleted (deferred-work 35.10 item "for 35.13 / 35.18") [features/disambiguation, features/staging, features/inbox, ui/EntityTagList.tsx, features/person/conclusion-helpers.ts] — deferred to 35.18 (comment-only, outside this story's blocks)
+
+Dismissed (9): the review-queue filter "no longer survives leaving the queue" (false positive: the old sync also hydrated defaults from a bare `/review-queue`); the debounced setters depending on `set` identity (false positive: the timer effect reads `onChange` through a ref and does not depend on it); MenuSwitchItem's "controlled Switch without onChange" warning (false positive: MUI's SwitchBase wires its own handler; the icon part is patched above); discard confirm disabled instead of a message (AC2 requires it; the field is labelled and marked required); a stale held-branch snapshot (the dialog is modal and its confirm disabled while gone; closing shows "Branch not found"); neutral `BranchGoneAlert` wording (AC5 fixes the text; the retry part is patched); no controlled `error` prop (callers render errors in `after`, as before; recorded in Completion Notes); `extraActions` after Cancel (keeps the old "Try again" placement; recorded); "Show N more" naming the remainder on the last page (clearer; recorded).
 
 ## Dev Notes
 
@@ -147,14 +180,19 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree (`lane/b` fro
   - Dark mode: the menu stays open after the toggle, as it did before.
   - Production code in `packages/web/src`: 1452 lines added, 1485 removed (net −33), including the new `ui/` blocks (+813) and the new AC4, AC5 and AC9 behaviour.
 
+- **Code review (2027-01-01):** 23 patches applied (see Review Findings), each with a test: ConfirmDialog (no default length cap, ⌘↵ only from the field and once per press, sync throws shown, seed only on open, backdrop keeps typed text, `aria-describedby`, no second `onClose`, pinned actions through `DIALOG_FORM_STYLE`), the update dialog's "for all" keeping the user's own choices and saying how many unseen fields it decides, the merge dialog after a landed merge, the discard dialog held when the branch goes, review-queue filter identity / Clear all / URL normalisation, side panel, AppDialog `noSsr`, the tightened lint rule, 40 px targets (MergeDialog buttons, PanelRow `IdCopy` below md), `MenuSwitchItem` through `<Icon>`, stale comments. Recorded deviations from AC2/AC4 wording (kept on purpose): controlled callers show their errors in `after` (no `error` prop), `extraActions` sit between Cancel and the confirm button (the old "Try again" place), and the last "Show N more" names the remainder.
+
 ### Verification
 
 - `pnpm -s build`: exit 0. `pnpm -s typecheck`: exit 0. `pnpm lint`: 0 errors, 4 warnings (existing `no-console` warnings).
 - `npx vitest --run --maxWorkers=2`: 495 files passed, 2 skipped; 4619 tests passed, 38 skipped, 0 failed. An earlier run had 2 failures: the known blob-maintenance flake and the focus-ring list, fixed as above.
 - Full Playwright, `E2E_PORT=3995`: 189 passed, 3 skipped, 4 failed. The 4 failures were the branches.spec locator above, in all 4 projects. After the fix that test passed 4/4.
 
+- Code review (2027-01-01, after the patches): `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors, 4 warnings (the same `no-console` ones); `npx vitest --run --maxWorkers=2`: 488 files passed, 2 skipped; 4590 tests passed, 39 skipped, 0 failed. Full Playwright on `E2E_PORT=3995`: 196 passed, 3 skipped, 1 failed: the new review test's phone step looked for the title button, which the branch page does not have; it now opens the sheet with `history-open-sheet` and passes 4/4 (390/600/768/1280).
+
 ### File List
 
+- modified: `_bmad-output/implementation-artifacts/deferred-work.md` (code review defers)
 - modified: `docs/ui/ui-rules.md`
 - modified: `eslint.config.js`
 - modified: `packages/web/e2e/branches.spec.ts`
@@ -242,6 +280,7 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree (`lane/b` fro
 - new: `packages/web/src/ui/TitleBar.tsx`
 - modified: `packages/web/src/ui/format-relative-time.test.ts`
 - modified: `packages/web/src/ui/format-relative-time.ts`
+- new: `packages/web/src/ui/AppDialog.lint.test.ts` (code review: the AppDialog lint rule)
 - modified: `packages/web/src/ui/index.ts`
 - new: `packages/web/src/ui/merge-conflict.ts`
 - new: `packages/web/src/ui/merge-parts.test.tsx`
@@ -255,3 +294,4 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree (`lane/b` fro
 ### Change Log
 
 - 2027-01-01: Story 35.13 implemented (shared web building blocks); status → review.
+- 2027-01-01: Code review: 23 patches applied, 3 deferred, 9 dismissed. Status → done.

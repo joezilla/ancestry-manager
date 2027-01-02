@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import type { ReactElement } from 'react';
 import { ReviewQueueFilterBar } from './ReviewQueueFilterBar';
@@ -138,5 +138,43 @@ describe('ReviewQueueFilterBar', () => {
         .getByRole('button', { name: /toggle proposed filter/i })
         .getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+});
+
+describe('review 35.13 fixes', () => {
+  it('Clear all within the debounce drops the typed Batch ID instead of bringing it back', async () => {
+    render(<ReviewQueueFilterBar />, '/review-queue?surety=high');
+    const input = screen.getByLabelText(/filter by batch id/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: /clear all review queue filters/i }));
+    expect(input.value).toBe('');
+    await sleep(400);
+    expect(state().filter.batchId).toBe('');
+    expect(search).toBe('');
+  });
+
+  it('values that parse to defaults leave the URL once (replace); the branch stays', async () => {
+    render(<ReviewQueueFilterBar />, '/review-queue?branch=dev&surety=bogus&entity_type=x&status=foo&page=abc&batch_id=B1');
+    await waitFor(() => expect(search).toBe('?branch=dev&batch_id=B1'));
+    expect(state().filter).toEqual({ ...DEFAULT_FILTER, batchId: 'B1' });
+  });
+
+  it('paging keeps the same filter object (effects keyed on it do not fire)', () => {
+    const seen: ReviewQueueFilter[] = [];
+    let go: (p: number) => void = () => undefined;
+    function Pager() {
+      const { filter, setPage } = useReviewQueueFilter();
+      seen.push(filter);
+      go = setPage;
+      return null;
+    }
+    rtlRender(
+      <MemoryRouter initialEntries={['/review-queue?surety=high']}>
+        <Pager />
+      </MemoryRouter>,
+    );
+    act(() => go(2));
+    act(() => go(3));
+    expect(new Set(seen).size).toBe(1);
   });
 });

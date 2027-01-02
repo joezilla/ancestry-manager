@@ -1,5 +1,5 @@
 import { Alert, Button, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
-import { AppDialog } from '../../ui/AppDialog';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
 import { useState } from 'react';
 import type { CollectionNode } from '../../api/collections';
 
@@ -32,6 +32,7 @@ export function CollectionDialog({
   return (
     <AppDialog open onClose={onClose} fullWidth maxWidth="sm">
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!v.title.trim()) return;

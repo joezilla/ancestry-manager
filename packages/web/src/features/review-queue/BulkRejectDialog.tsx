@@ -109,7 +109,7 @@ export function BulkRejectDialog({
     <ConfirmDialog
       open={open}
       title={`Reject ${count} staged write${count === 1 ? '' : 's'}`}
-      reason={{ required: true, placeholder: 'Why are you rejecting these proposals? (required)', minRows: 2, autoFocus: false }}
+      reason={{ required: true, placeholder: 'Why are you rejecting these proposals? (required)', minRows: 2, autoFocus: false, maxLength: 4000 }}
       confirmLabel={`Reject ${count}`}
       confirmColor="error"
       confirmDisabled={count === 0}

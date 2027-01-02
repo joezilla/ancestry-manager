@@ -39,13 +39,15 @@ import {
 function useDebouncedFilterInput(
   value: string,
   onChange: (v: string) => void,
+  resetKey: number,
   delay = 300,
 ): [string, (v: string) => void] {
   const [local, setLocal] = useState(value);
-  // Resync if the external value changes (Clear all / URL hydrate).
+  // Resync if the external value changes (URL hydrate), and on Clear all even when the URL
+  // never got the typed text (review 35.13: the pending flush is dropped, not replayed).
   useEffect(() => {
     setLocal(value);
-  }, [value]);
+  }, [value, resetKey]);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -89,7 +91,11 @@ export function ReviewQueueFilterBar({
   const setProposedByAgent = useCallback((proposedByAgent: string) => onChange({ proposedByAgent }), [onChange]);
   const setEntityType = (entityType: ReviewQueueEntityType) => onChange({ entityType });
   const setSurety = (surety: ReviewQueueSurety) => onChange({ surety });
-  const reset = onReset;
+  const [resetKey, setResetKey] = useState(0);
+  const reset = () => {
+    setResetKey((k) => k + 1);
+    onReset();
+  };
 
   function toggleStatus(value: ReviewQueueStatus): void {
     const current = filter.status;
@@ -110,10 +116,12 @@ export function ReviewQueueFilterBar({
   const [batchIdLocal, setBatchIdLocal] = useDebouncedFilterInput(
     filter.batchId,
     setBatchId,
+    resetKey,
   );
   const [agentLocal, setAgentLocal] = useDebouncedFilterInput(
     filter.proposedByAgent,
     setProposedByAgent,
+    resetKey,
   );
 
   return (

@@ -7,7 +7,7 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import { AppDialog } from '../../ui/AppDialog';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
 import { useNavigate } from '../../ui/useAppNavigate';
 import { ProblemDetailsDisplay } from '../../ui';
 import { useCreateSmartGroup } from './use-smart-group-mutations';
@@ -58,7 +58,7 @@ export function SaveSmartGroupDialog({ open, initialQuery, onClose }: Props) {
 
   return (
     <AppDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit}>
+      <form style={DIALOG_FORM_STYLE} onSubmit={handleSubmit}>
         <DialogTitle>Save as Smart Group</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>

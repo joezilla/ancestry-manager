@@ -26,6 +26,7 @@ vi.mock('../../api/diff', async (orig) => ({
 import * as api from '../../api/branches';
 import { ApiError } from '../../api';
 import { HistoryPage } from './HistoryPage';
+import { MergeDialog } from './HistoryDialogs';
 import { useBranchStore } from '../../branch/branch-store';
 import { useSession } from '../../auth/session-store';
 import { useToastStore } from '../smart-groups';
@@ -124,6 +125,69 @@ describe('Merge into main… (Story 29.6)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText('Branch not found')).toBeInTheDocument();
     expect(api.mergeBranch).not.toHaveBeenCalled();
+  });
+
+  it('review 35.13: the discard dialog is held too: the typed reason stays, the gone notice shows, Discard is off', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(branches()));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/history?branch_name=dev']}>
+          <HistoryPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('history-more'));
+    fireEvent.click(screen.getByTestId('branch-discard'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByTestId('branch-discard-reason'), { target: { value: 'Invented test letters, not needed' } });
+    mock(api.getBranches).mockResolvedValue(ok({ branches: [branches().branches[0]!] }));
+    await qc.invalidateQueries();
+    expect(await within(dialog).findByTestId('branch-gone')).toHaveTextContent('This branch is gone');
+    expect((within(dialog).getByTestId('branch-discard-reason') as HTMLTextAreaElement).value).toBe('Invented test letters, not needed');
+    expect(within(dialog).getByTestId('confirm-delete')).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Branch not found')).toBeInTheDocument();
+  });
+
+  it('review 35.13: a merge that landed closes the dialog even when the refresh after it fails (never "gone … nothing changed")', async () => {
+    mock(api.planBranchMerge).mockResolvedValue(ok(plan()));
+    mock(api.mergeBranch).mockResolvedValue(ok({ status: 'merged', branch: 'dev', merge_commit: 'd'.repeat(40), merged_tag: 'merged/dev/x', branch_deleted: true, approved: [P1, P2], rejected: [], written: 2 }));
+    const onClose = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <MergeDialog name="dev" title="Holm letters" onClose={onClose} onMerged={() => Promise.reject(new Error('refresh failed'))} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByTestId('merge-dialog');
+    await within(dialog).findByTestId('merge-counts');
+    fireEvent.change(within(dialog).getByTestId('merge-reasoning'), { target: { value: 'Both sourced' } });
+    fireEvent.click(within(dialog).getByTestId('merge-save'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('merge-error')).toBeNull();
+  });
+
+  it('review 35.13: a backdrop click keeps a typed merge reason; Escape still closes; buttons are 40 px', async () => {
+    mock(api.planBranchMerge).mockResolvedValue(ok(plan()));
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <MergeDialog name="dev" title="Holm letters" onClose={onClose} onMerged={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByTestId('merge-dialog');
+    await within(dialog).findByTestId('merge-counts');
+    fireEvent.change(within(dialog).getByTestId('merge-reasoning'), { target: { value: 'A long rationale' } });
+    fireEvent.click(document.querySelector('.MuiBackdrop-root')!);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(dialog).getByTestId('merge-save')).toHaveStyle({ minHeight: '40px' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('names the records with conflicts and does not merge', async () => {

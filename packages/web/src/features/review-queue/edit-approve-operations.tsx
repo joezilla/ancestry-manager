@@ -193,7 +193,7 @@ function TagsField({
 // Free-form text MUST be rejected at the input layer so the server never
 // sees `subject_refs: ['foo bar']` and the dialog doesn't optimistically
 // flip the cache only to roll back on a 400. Pattern is sourced from
-// `./is-person-id` — the shared web-side mirror of core's `ID_PREFIXES`.
+// `ui/record-ids` — the shared web-side mirror of core's `ID_PREFIXES`.
 
 function EntityRefsField({
   label,

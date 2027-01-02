@@ -148,7 +148,7 @@ export function BulkApproveDialog({
       <ConfirmDialog
         open={open}
         title={`Approve ${count} staged write${count === 1 ? '' : 's'}`}
-        reason={{ required: false, placeholder: 'Reasoning (optional). Defaults to "approved in bulk" if blank.', minRows: 2, autoFocus: false }}
+        reason={{ required: false, placeholder: 'Reasoning (optional). Defaults to "approved in bulk" if blank.', minRows: 2, autoFocus: false, maxLength: 4000 }}
         confirmLabel={`Approve ${count}`}
         confirmDisabled={count === 0}
         busy={mutation.isPending}

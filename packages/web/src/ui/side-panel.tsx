@@ -1,5 +1,5 @@
 import { Box, Drawer, IconButton, Skeleton, Tooltip } from '@mui/material';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { SheetHandle } from './PanelRow';
 
@@ -50,6 +50,10 @@ export interface SidePanelState {
 export function useSidePanel({ storageKey, wide }: { storageKey: string; wide: boolean }): SidePanelState {
   const [hidden, toggleHidden] = usePanelHidden(storageKey);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Review 35.13 — a sheet left open when the window widens must not pop up again when it narrows.
+  useEffect(() => {
+    if (wide) setSheetOpen(false);
+  }, [wide]);
   const togglePanel = useCallback(() => {
     if (!wide) setSheetOpen((o) => !o);
     else toggleHidden();

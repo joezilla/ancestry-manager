@@ -1,9 +1,10 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useUrlParams, type UrlValue } from '../../ui/useUrlState';
 import {
   DEFAULT_FILTER,
   parseFilterFromSearchParams,
   parsePageFromSearchParams,
+  serializeFilterToSearchParams,
   type ReviewQueueFilter,
 } from './review-queue-filter';
 
@@ -36,12 +37,25 @@ function urlPatch(patch: Partial<ReviewQueueFilter>): Record<string, UrlValue> {
   return out;
 }
 
+/** The URL keys this hook owns (anything else, e.g. `branch`, is left alone). */
+const KEYS = ['status', 'batch_id', 'proposed_by_agent', 'entity_type', 'surety', 'page'] as const;
+const FILTER_KEYS = KEYS.filter((k) => k !== 'page');
+
 export function useReviewQueueFilter(): ReviewQueueFilterState {
   const { params, set } = useUrlParams();
-  const key = params.toString();
-  // One filter object per URL, so effects and query keys see a change only when the URL changes.
+  // Review 35.13 — keyed on the filter keys only, so paging or another parameter keeps the same filter object.
+  const key = FILTER_KEYS.map((k) => `${k}=${params.get(k) ?? ''}`).join('&');
   const filter = useMemo(() => parseFilterFromSearchParams(params), [key]);
   const page = parsePageFromSearchParams(params);
+  // Review 35.13 — as the old store did: values that parse to defaults (bogus, empty, page=1) leave the
+  // URL once (replace), so a copied link carries what the screen shows.
+  const normalized = serializeFilterToSearchParams(filter, page);
+  const stray = KEYS.filter((k) => params.get(k) !== normalized.get(k));
+  const strayKey = stray.join(',');
+  useEffect(() => {
+    if (stray.length === 0) return;
+    set(Object.fromEntries(stray.map((k) => [k, normalized.get(k)])), 'replace');
+  }, [strayKey, key, page]);
   // Patches apply to the URL as it is then, so two quick changes (a debounced text field and a chip) both land.
   const setFilter = useCallback((patch: Partial<ReviewQueueFilter>) => set(urlPatch(patch), 'replace'), [set]);
   const setPage = useCallback((p: number) => set({ page: p > 1 ? p : null }, 'replace'), [set]);

@@ -96,7 +96,7 @@ export function AlbumsPage() {
   const filterSearch = new URLSearchParams(Object.entries(filterParams(filter)).filter((e): e is [string, string] => !!e[1])).toString();
 
   const side = useSidePanel({ storageKey: PANEL_KEY, wide });
-  const { panelOpen, sheetOpen, setSheetOpen, togglePanel } = side;
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel, closeSheetOnPhone } = side;
 
   const [dialog, setDialog] = useState<{ parent: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export function AlbumsPage() {
       search={filterSearch}
       onNew={(parent) => setDialog({ parent })}
       onMove={(id, parent) => void move(id, parent)}
-      onNavigate={wide ? undefined : (drilled) => !drilled && setSheetOpen(false)}
+      onNavigate={wide ? undefined : (drilled) => !drilled && closeSheetOnPhone()}
       fullWidth={!wide}
     />
   );

@@ -46,6 +46,7 @@ import { LibIcon, PanelRow } from '../../ui/PanelRow';
 import { PanelToggle, SidePanelLayout, useSidePanel } from '../../ui/side-panel';
 import { AddFab, TitleBar, type Head } from '../../ui/TitleBar';
 import { CompareDialog } from '../../ui/CompareDialog';
+import { BranchGoneAlert } from '../../ui/merge-parts';
 import { MergeDialog, NewBranchDialog, NewHypothesisDialog, NewSnapshotDialog, UpdateFromMainDialog } from './HistoryDialogs';
 
 /**
@@ -157,14 +158,14 @@ export function HistoryPage() {
   const [heldBranch, setHeldBranch] = useState<BranchInfo | null>(null);
 
   const side = useSidePanel({ storageKey: PANEL_KEY, wide });
-  const { panelOpen, sheetOpen, setSheetOpen, togglePanel } = side;
+  const { panelOpen, sheetOpen, setSheetOpen, togglePanel, closeSheetOnPhone } = side;
   const toggle = <PanelToggle open={panelOpen} wide={wide} hideLabel="Hide the history panel" showLabel="Show the history panel" controls="history-panel" onClick={togglePanel} testId="history-panel-toggle" />;
   const head: Head = { phone: !wide, toggle: wide ? toggle : null, openList: () => setSheetOpen(true), listOpen: sheetOpen };
 
   const [making, setMaking] = useState<'snapshot' | 'branch' | 'hypothesis' | null>(null);
   const open = (patch: Record<string, string | null>) => {
     url.set({ snapshot: null, branch_name: null, abandoned: null, ...patch }, 'push');
-    if (!wide) setSheetOpen(false);
+    closeSheetOnPhone();
   };
 
   const panel = (
@@ -172,8 +173,8 @@ export function HistoryPage() {
       <Typography component="h2" sx={{ px: 1.25, pt: 1, pb: 0.75, fontSize: 16, fontWeight: 600 }}>
         History
       </Typography>
-      <PanelRow to="/history?branch_name=main" selected={view.kind === 'branch' && view.name === MAIN_BRANCH} thumb={<LibIcon name="account_tree" on={view.kind === 'branch' && view.name === MAIN_BRANCH} />} title="main" sub="Your research" onClick={() => !wide && setSheetOpen(false)} testId="history-main" />
-      <PanelRow to="/history" selected={view.kind === 'all'} thumb={<LibIcon name="history" on={view.kind === 'all'} />} title="All snapshots" sub={snapshotCount(snapshots?.length ?? 0)} onClick={() => !wide && setSheetOpen(false)} testId="history-all" />
+      <PanelRow to="/history?branch_name=main" selected={view.kind === 'branch' && view.name === MAIN_BRANCH} thumb={<LibIcon name="account_tree" on={view.kind === 'branch' && view.name === MAIN_BRANCH} />} title="main" sub="Your research" onClick={closeSheetOnPhone} testId="history-main" />
+      <PanelRow to="/history" selected={view.kind === 'all'} thumb={<LibIcon name="history" on={view.kind === 'all'} />} title="All snapshots" sub={snapshotCount(snapshots?.length ?? 0)} onClick={closeSheetOnPhone} testId="history-all" />
       <GroupHead title="Branches" addLabel={canWrite ? 'New branch' : null} onAdd={() => setMaking('branch')} testId="history-new-branch" />
       {branches
         .filter((b) => b.name !== MAIN_BRANCH && !isHypothesis(b) && !isWorkspace(b))
@@ -185,7 +186,7 @@ export function HistoryPage() {
             thumb={<TileIcon name={b.kind === 'ai' ? 'smart_toy' : 'call_split'} tone="primary" />}
             title={branchTitle(b)}
             sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
-            onClick={() => !wide && setSheetOpen(false)}
+            onClick={closeSheetOnPhone}
             testId={`history-branch-${b.name}`}
             idCopy={branchTitle(b) !== b.name ? b.name : undefined}
           />
@@ -202,7 +203,7 @@ export function HistoryPage() {
           thumb={<TileIcon name="person" tone="primary" />}
           title={b.title || UNTITLED_WORKSPACE}
           sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
-          onClick={() => !wide && setSheetOpen(false)}
+          onClick={closeSheetOnPhone}
           testId={`history-branch-${b.name}`}
           idCopy={b.name}
         />
@@ -216,7 +217,7 @@ export function HistoryPage() {
           thumb={<TileIcon name="lightbulb" tone="primary" />}
           title={b.title || UNTITLED_HYPOTHESIS}
           sub={dotted(b.review?.requested && 'Review requested', whoseLine(b, me), branchLine(b))}
-          onClick={() => !wide && setSheetOpen(false)}
+          onClick={closeSheetOnPhone}
           testId={`history-branch-${b.name}`}
           idCopy={b.name}
         />
@@ -229,7 +230,7 @@ export function HistoryPage() {
           thumb={<TileIcon name="lightbulb" tone="muted" />}
           title={d.title || UNTITLED_HYPOTHESIS}
           sub={dotted('Abandoned', d.discarded_at ? snapshotDate(d.discarded_at) : null)}
-          onClick={() => !wide && setSheetOpen(false)}
+          onClick={closeSheetOnPhone}
           testId={`history-abandoned-${d.tag}`}
           idCopy={d.tag}
         />
@@ -261,7 +262,7 @@ export function HistoryPage() {
           thumb={<DateTile iso={s.created_at} />}
           title={s.title}
           sub={dotted(snapshotDate(s.created_at) || 'No date', byLine(s, me))}
-          onClick={() => !wide && setSheetOpen(false)}
+          onClick={closeSheetOnPhone}
           testId={`history-snapshot-${s.slug}`}
           idCopy={s.name}
         />
@@ -860,7 +861,7 @@ function BranchDetail({
   viewing: boolean;
   /** Story 35.13 — the branch left the list while a dialog was open (the page is held for it). */
   gone?: boolean;
-  /** Story 35.13 — a merge or update dialog opened or closed: hold the page while one is open. */
+  /** Story 35.13 — a merge, update or discard dialog opened or closed: hold the page while one is open. */
   onHoldChange?: (hold: boolean) => void;
   onBack: () => void;
   onView: () => void;
@@ -883,7 +884,8 @@ function BranchDetail({
   const [comparing, setComparing] = useState<{ id: string } | null>(null);
   const holdRef = useRef(onHoldChange);
   holdRef.current = onHoldChange;
-  const holding = merging || updating;
+  // Review 35.13 — the discard/abandon dialog too, so a typed reason isn't lost when the branch goes meanwhile.
+  const holding = merging || updating || discarding;
   useEffect(() => {
     holdRef.current?.(holding);
     return () => {
@@ -1015,6 +1017,8 @@ function BranchDetail({
           childrenAs="text"
           // Review 29.8 — the server's limit, with a counter.
           reason={{ required: true, label: hypo ? 'Why abandon it?' : 'Why?', maxLength: REASON_MAX, counter: true, minRows: 2, size: 'small', autoFocus: false, testId: 'branch-discard-reason' }}
+          confirmDisabled={gone}
+          after={gone && <BranchGoneAlert hypothesis={hypo} />}
           onClose={() => setDiscarding(false)}
           onConfirm={async (reasoning) => {
             const res = await discardBranch(b.name, reasoning);
@@ -1028,7 +1032,7 @@ function BranchDetail({
         </ConfirmDialog>
       )}
       {merging && <MergeDialog name={b.name} title={title} hypothesis={hypo} gone={gone} onClose={() => setMerging(false)} onMerged={onMerged} />}
-      {updating && <UpdateFromMainDialog name={b.name} title={title} pending={pending} gone={gone} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
+      {updating && <UpdateFromMainDialog name={b.name} title={title} pending={pending} gone={gone} hypothesis={hypo} onClose={() => setUpdating(false)} onUpdated={onUpdated} />}
       {b.behind > 0 && !isMain && (
         <Alert
           severity="info"

@@ -304,4 +304,76 @@ describe('UpdateFromMainDialog (Story 35.9)', () => {
     expect(screen.getByTestId('branch-gone')).toHaveTextContent('This branch is gone: it was discarded or merged elsewhere. Nothing was changed here.');
     expect(screen.getByTestId('update-save')).toBeDisabled();
   });
+
+  it('review 35.13: "for all" keeps the fields the user chose or edited; a second "for all" switches only its own choices', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    mock(api.updateBranchFromMain).mockResolvedValue(ok({ status: 'updated', branch: 'dev', commit: 'e', updated: [P2, P3] }));
+    renderDialog();
+    await screen.findByTestId('update-conflicts');
+    expect(screen.getByTestId('update-all-scope')).toHaveTextContent('your own choices stay');
+    fireEvent.click(screen.getByTestId('u0-0-conflict-edit'));
+    fireEvent.change(screen.getByTestId('u0-0-conflict-text'), { target: { value: 'Karl Holm, typed' } });
+    fireEvent.click(screen.getByTestId('u0-1-conflict-branch'));
+    fireEvent.click(screen.getByTestId('update-all-main'));
+    fireEvent.click(screen.getByTestId('update-all-branch'));
+    expect((screen.getByTestId('u0-0-conflict-text') as HTMLInputElement).value).toBe('Karl Holm, typed');
+    fireEvent.click(screen.getByTestId('update-save'));
+    await waitFor(() =>
+      expect(api.updateBranchFromMain).toHaveBeenCalledWith(
+        { name: 'dev', resolutions: { [P2]: { '/display_name': { value: 'Karl Holm, typed' }, '/sex': 'branch' }, [P3]: { '/occupation': 'branch' } }, ...TIPS },
+        expect.anything(),
+      ),
+    );
+  });
+
+  it('review 35.13: "for all" says how many fields it decides on records not shown', async () => {
+    const many = Array.from({ length: 23 }, (_, i) => ({
+      id: `P-01AAAAAAAAAAAAAAAAAAAAA${String(100 + i)}`,
+      type: 'person',
+      name: `Anna Reppot ${i + 1}`,
+      change: 'modified' as const,
+      main_changed: true,
+      branch_changed: true,
+      conflicts: [{ path: '/occupation', base: 'x', main: 'Smith', branch: 'Baker' }],
+    }));
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan({ entries: many, counts: { total: 23, with_conflicts: 23, added: 0, deleted: 0, modified: 23 } })));
+    renderDialog();
+    expect(await screen.findByTestId('update-all-scope')).toHaveTextContent('3 fields are on records not shown yet.');
+  });
+
+  it('review 35.13: gone: the "for all" buttons are off, no retry that cannot work, a hypothesis in its words', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <UpdateFromMainDialog name="hypo/holm" title="Karl is Ida's father" gone hypothesis onClose={vi.fn()} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('update-conflicts');
+    expect(screen.getByTestId('branch-gone')).toHaveTextContent('This hypothesis is gone');
+    expect(screen.getByTestId('update-all-main')).toBeDisabled();
+    expect(screen.getByTestId('update-all-branch')).toBeDisabled();
+    unmount();
+    mock(api.planBranchUpdate).mockRejectedValue(new ApiError({ problem: { type: 'x', title: 'Not found', status: 404, detail: 'no branch' } as never, request_id: 'x' as never }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <UpdateFromMainDialog name="dev" title="Holm letters" gone onClose={vi.fn()} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('branch-gone');
+    await waitFor(() => expect(screen.queryByTestId('update-loading')).toBeNull());
+    expect(screen.queryByTestId('update-plan-retry')).toBeNull();
+  });
+
+  it('review 35.13: a backdrop click keeps the choices made; Escape still closes', async () => {
+    mock(api.planBranchUpdate).mockResolvedValue(ok(plan()));
+    const { onClose } = renderDialog();
+    await screen.findByTestId('update-conflicts');
+    fireEvent.click(screen.getByTestId('u0-0-conflict-main'));
+    fireEvent.click(document.querySelector('.MuiBackdrop-root')!);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
+

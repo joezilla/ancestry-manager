@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 
@@ -89,5 +89,107 @@ describe('ConfirmDeleteDialog on ConfirmDialog', () => {
     fireEvent.click(screen.getByTestId('confirm-delete'));
     expect(await screen.findByText('Could not delete')).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConfirmDialog review fixes (35.13 code review)', () => {
+  const backdrop = () => document.querySelector('.MuiBackdrop-root') as HTMLElement;
+
+  it('sets no length limit unless the caller gives one (a paste is never cut silently)', () => {
+    render(<ConfirmDialog title="Reject" reason={{ required: true }} confirmLabel="Reject" testId="n" onClose={() => undefined} onConfirm={() => undefined} />);
+    expect(screen.getByTestId('n-text').getAttribute('maxlength')).toBeNull();
+  });
+
+  it('⌘/Ctrl+Enter submits only from the reasoning field: not from a button, not in a plain confirm, not on key repeat', () => {
+    const onConfirm = vi.fn();
+    const { unmount } = render(<ConfirmDialog title="Why" reason={{ required: true, initial: 'seeded' }} confirmLabel="Save" testId="k" onClose={() => undefined} onConfirm={onConfirm} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(screen.getByTestId('k-text'), { key: 'Enter', metaKey: true, repeat: true });
+    expect(onConfirm).not.toHaveBeenCalled();
+    unmount();
+    render(<ConfirmDeleteDialog title="Delete the album “Reppot summer”?" onClose={() => undefined} onConfirm={onConfirm}>Photos stay.</ConfirmDeleteDialog>);
+    fireEvent.keyDown(screen.getByTestId('confirm-delete'), { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Enter', ctrlKey: true });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('a second press before the first one settles does not confirm twice', () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmDialog title="Why" reason={{ required: true, initial: 'because' }} confirmLabel="Save" testId="d" onClose={() => undefined} onConfirm={onConfirm} />);
+    const field = screen.getByTestId('d-text');
+    act(() => {
+      fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
+      fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a synchronous throw from onConfirm is shown in the dialog', () => {
+    render(
+      <ConfirmDialog
+        title="Discard"
+        reason={{ required: true, initial: 'x' }}
+        confirmLabel="Discard"
+        testId="t"
+        onClose={() => undefined}
+        onConfirm={() => {
+          throw new Error('Say why the branch is discarded.');
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('t-confirm'));
+    expect(screen.getByText('Say why the branch is discarded.')).toBeTruthy();
+  });
+
+  it('a new `initial` while open keeps what was typed', () => {
+    const props = { title: 'Reject', confirmLabel: 'Reject', testId: 'i', onClose: () => undefined, onConfirm: () => undefined };
+    const { rerender } = render(<ConfirmDialog {...props} reason={{ required: true, initial: 'old note' }} />);
+    fireEvent.change(screen.getByTestId('i-text'), { target: { value: 'my long reason' } });
+    rerender(<ConfirmDialog {...props} reason={{ required: true, initial: 'refetched note' }} />);
+    expect((screen.getByTestId('i-text') as HTMLTextAreaElement).value).toBe('my long reason');
+    // Closed and opened again: the seed applies.
+    rerender(<ConfirmDialog {...props} open={false} reason={{ required: true, initial: 'refetched note' }} />);
+    rerender(<ConfirmDialog {...props} open reason={{ required: true, initial: 'refetched note' }} />);
+    expect((screen.getByTestId('i-text') as HTMLTextAreaElement).value).toBe('refetched note');
+  });
+
+  it('a backdrop click does not throw typed reasoning away; Escape and Cancel still close', () => {
+    const onClose = vi.fn();
+    render(<ConfirmDialog title="Merge" reason={{ required: true }} confirmLabel="Merge" testId="bd" onClose={onClose} onConfirm={() => undefined} />);
+    fireEvent.click(backdrop());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByTestId('bd-text'), { target: { value: 'a long merge rationale' } });
+    fireEvent.click(backdrop());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('the consequence text describes the dialog (aria-describedby)', () => {
+    render(
+      <ConfirmDeleteDialog title="Delete the album “Reppot summer”?" onClose={() => undefined} onConfirm={async () => undefined}>
+        This can’t be undone.
+      </ConfirmDeleteDialog>,
+    );
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('This can’t be undone.');
+  });
+
+  it('does not call onClose again when the caller closed it itself', async () => {
+    const onClose = vi.fn();
+    let finish: () => void = () => undefined;
+    const props = { title: 'Revert', confirmLabel: 'Revert', testId: 'c2', onClose, onConfirm: () => new Promise<void>((r) => (finish = r)) };
+    const { rerender } = render(<ConfirmDialog {...props} open />);
+    fireEvent.click(screen.getByTestId('c2-confirm'));
+    rerender(<ConfirmDialog {...props} open={false} />);
+    await act(async () => finish());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('its form is a flex column, so the actions stay pinned when the content scrolls', () => {
+    render(<ConfirmDialog title="Bulk" reason={{ required: false }} confirmLabel="Approve" testId="f" onClose={() => undefined} onConfirm={() => undefined} />);
+    const form = screen.getByRole('dialog').querySelector('form') as HTMLFormElement;
+    expect(form.style.display).toBe('flex');
+    expect(form.style.flexDirection).toBe('column');
+    expect(form.style.minHeight).toBe('0px');
   });
 });

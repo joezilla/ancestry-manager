@@ -82,7 +82,7 @@ function CandidateReasoningDialog({
     <ConfirmDialog
       open={open}
       title="Mark as candidate same person"
-      reason={{ required: true, label: 'Reasoning', helperText: 'e.g., Same dates and birthplace — likely the same person.' }}
+      reason={{ required: true, label: 'Reasoning', helperText: 'e.g., Same dates and birthplace — likely the same person.', maxLength: 10_000 }}
       confirmLabel="Mark as candidate (⌘↵)"
       confirmAriaLabel="confirm candidate same"
       busy={isSubmitting}

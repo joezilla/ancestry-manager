@@ -1,7 +1,7 @@
 import { Alert, Box, Button, CircularProgress, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField, type Breakpoint } from '@mui/material';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
-import { AppDialog } from './AppDialog';
+import { AppDialog, DIALOG_FORM_STYLE } from './AppDialog';
 
 /** A reasoning field in the dialog: required (reject, merge, discard) or optional (approve). */
 export interface ConfirmReasonField {
@@ -10,12 +10,12 @@ export interface ConfirmReasonField {
   readonly label?: string;
   readonly placeholder?: string;
   readonly helperText?: string;
-  /** Default 2000 (the server's limit for most reasons). */
+  /** The server's limit for this reason; none by default (review 35.13: a silent cut loses text). */
   readonly maxLength?: number;
   /** Show "12 / 2000" under the field. */
   readonly counter?: boolean;
   readonly minRows?: number;
-  /** Seed for the field each time the dialog opens (e.g. a decision's earlier note). */
+  /** Seed for the field when the dialog opens (e.g. a decision's earlier note); not re-applied while it is open. */
   readonly initial?: string;
   readonly autoFocus?: boolean;
   readonly size?: 'small' | 'medium';
@@ -85,37 +85,60 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const initial = reason?.initial ?? '';
   const [text, setText] = useState(initial);
+  const [seed, setSeed] = useState(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const openRef = useRef(open);
+  openRef.current = open;
+  // Review 35.13 — one submit per press: set before onConfirm runs, cleared on the next render.
+  const inFlight = useRef(false);
+  useEffect(() => {
+    inFlight.current = false;
+  });
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+  // Review 35.13 — seed only when the dialog opens: a refetched `initial` must not wipe typed text.
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
   useEffect(() => {
     if (open) {
-      setText(initial);
+      setText(initialRef.current);
+      setSeed(initialRef.current);
       setError(null);
     }
-  }, [open, initial]);
+  }, [open]);
 
   const busy = busyProp || pending;
   const trimmed = text.trim();
   const canSubmit = !busy && !confirmDisabled && (!reason?.required || trimmed.length > 0);
-  const maxLength = reason?.maxLength ?? 2000;
+  const maxLength = reason?.maxLength;
   const headingId = titleId ?? `${testId ?? 'confirm-dialog'}-title`;
+  const textId = childrenAs === 'text' && children !== undefined && children !== null ? `${headingId}-text` : undefined;
+  const dirty = !!reason && text !== seed;
 
   const submit = async () => {
-    if (!canSubmit) return;
-    setError(null);
-    const result = onConfirm(reason ? trimmed : '');
+    if (!canSubmit || inFlight.current) return;
+    inFlight.current = true;
+    if (error !== null) setError(null);
+    let result: void | Promise<unknown>;
+    try {
+      result = onConfirm(reason ? trimmed : '');
+    } catch (e) {
+      // Review 35.13 — a synchronous throw is shown like a rejected promise, not lost.
+      setError(problemText(e, errorFallback));
+      return;
+    }
     if (!(result instanceof Promise)) return;
     setPending(true);
     try {
       await result;
-      if (mounted.current) onClose();
+      // Review 35.13 — not a second time when the caller already closed it.
+      if (mounted.current && openRef.current) onClose();
     } catch (e) {
       if (mounted.current) setError(problemText(e, errorFallback));
     } finally {
@@ -124,17 +147,31 @@ export function ConfirmDialog({
   };
 
   return (
-    <AppDialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth={maxWidth} aria-labelledby={headingId} data-testid={testId}>
+    <AppDialog
+      open={open}
+      // Review 35.13 — a stray click outside never throws typed reasoning away (Escape and Cancel still close).
+      onClose={busy ? undefined : (_e, why) => (why === 'backdropClick' && dirty ? undefined : onClose())}
+      fullWidth
+      maxWidth={maxWidth}
+      aria-labelledby={headingId}
+      aria-describedby={textId}
+      data-testid={testId}
+    >
       <form
+        // Review 35.13 — a flex column, so the content scrolls and Cancel/confirm stay pinned (full screen on phones).
+        style={DIALOG_FORM_STYLE}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void submit();
-          }
+          // Review 35.13 — ⌘/Ctrl+Enter only from the reasoning field (never from a button, a plain delete or a key repeat).
+          if (!reason || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+          const target = e.target as HTMLElement;
+          if (target.tagName !== 'TEXTAREA' && target.tagName !== 'INPUT') return;
+          e.preventDefault();
+          if (e.repeat) return;
+          void submit();
         }}
       >
         <DialogTitle id={headingId} sx={{ overflowWrap: 'anywhere' }}>
@@ -142,7 +179,13 @@ export function ConfirmDialog({
         </DialogTitle>
         <DialogContent>
           <Box sx={{ pt: reason ? 1 : 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {children !== undefined && children !== null && (childrenAs === 'text' ? <DialogContentText component="div">{children}</DialogContentText> : children)}
+            {children !== undefined && children !== null && (childrenAs === 'text' ? (
+                <DialogContentText component="div" id={textId}>
+                  {children}
+                </DialogContentText>
+              ) : (
+                children
+              ))}
             {reason && (
               <TextField
                 label={reason.label ?? (reason.required ? 'Reasoning (required)' : 'Reasoning (optional)')}
@@ -156,7 +199,7 @@ export function ConfirmDialog({
                 autoFocus={reason.autoFocus ?? true}
                 disabled={busy}
                 required={reason.required}
-                helperText={reason.counter ? `${text.length} / ${maxLength}` : reason.helperText}
+                helperText={reason.counter && maxLength !== undefined ? `${text.length} / ${maxLength}` : reason.helperText}
                 slotProps={{ htmlInput: { maxLength, 'data-testid': reason.testId ?? (testId ? `${testId}-text` : undefined) } }}
               />
             )}

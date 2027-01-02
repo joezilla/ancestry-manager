@@ -377,3 +377,33 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
   expect(onDev.ok(), await onDev.text()).toBe(true);
   expect(await onDev.text()).toContain(`Holm, Ida (letters) ${p}`);
 });
+
+test('Review 35.13: History panel copy buttons are 40 px on touch widths; a reason dialog keeps its actions on screen when its content scrolls', async ({ page, request }, info) => {
+  const p = info.project.name;
+  const made = await request.post('/api/branches', { headers: UI, data: { title: `E2E copy target ${p}` } });
+  expect([200, 201]).toContain(made.status());
+  const name = ((await made.json()) as { name: string }).name;
+  await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
+  const vw = page.viewportSize()!.width;
+  if (vw < 600) await page.getByTestId('history-open-sheet').click();
+  const copy = page.locator(`[data-testid="history-panel"] [data-testid="id-copy"][data-id="${name}"]`).first();
+  await expect(copy).toBeVisible();
+  const box = (await copy.boundingBox())!;
+  // ui-rules §4.5 — 40 × 40 below md (900 px), the usual 32 above.
+  expect(Math.round(box.width)).toBe(vw < 900 ? 40 : 32);
+  expect(Math.round(box.height)).toBe(vw < 900 ? 40 : 32);
+  if (vw < 600) await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'More branch actions' }).click();
+  await page.getByTestId('branch-discard').click();
+  const field = page.getByTestId('branch-discard-reason');
+  await field.fill(Array.from({ length: 45 }, (_, i) => `Line ${i + 1}`).join('\n'));
+  const confirm = page.getByTestId('confirm-delete');
+  await expect(confirm).toBeEnabled();
+  const vh = page.viewportSize()!.height;
+  const cb = (await confirm.boundingBox())!;
+  expect(cb.y, 'the confirm button is above the bottom of the window').toBeLessThanOrEqual(vh - cb.height);
+  expect(cb.y).toBeGreaterThanOrEqual(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

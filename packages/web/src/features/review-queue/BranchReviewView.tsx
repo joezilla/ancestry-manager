@@ -531,6 +531,8 @@ export function BranchReviewView() {
             required: dialog.kind === 'reject',
             placeholder: dialog.kind === 'approve' ? 'Anything to note about this record? (optional)' : 'Why should this record not reach main? (required)',
             initial: earlierNotes[dialog.id] ?? '',
+            // The old ReasoningDialog's limit for a record's decision note.
+            maxLength: 2000,
           }}
           confirmLabel={dialog.kind === 'approve' ? 'Approve' : 'Reject'}
           confirmColor={dialog.kind === 'approve' ? 'primary' : 'error'}

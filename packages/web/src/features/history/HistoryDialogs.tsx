@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Link as MuiLink, DialogActions, DialogContent, DialogTitle, Skeleton, Stack, TextField, Typography } from '@mui/material';
-import { AppDialog } from '../../ui/AppDialog';
+import { AppDialog, DIALOG_FORM_STYLE } from '../../ui/AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { ApiError, newRequestId, type RequestId } from '../../api';
@@ -27,6 +27,7 @@ export function NewSnapshotDialog({ at = null, onClose, onSubmit }: { at?: strin
   return (
     <AppDialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-snapshot-title" data-testid="new-snapshot-dialog">
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!title.trim() || !why.trim()) return;
@@ -96,6 +97,7 @@ export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; on
   return (
     <AppDialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-branch-title" data-testid="new-branch-dialog">
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!name.trim()) return;
@@ -157,6 +159,7 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
   return (
     <AppDialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-hypothesis-title" data-testid="new-hypothesis-dialog">
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!title.trim()) return;
@@ -247,24 +250,36 @@ export function MergeDialog({ name, title, hypothesis = false, gone = false, onC
   const listed = deletionsFirst(p?.entries ?? []);
   const canMerge = !!p && p.entries.length > 0 && conflicted.length === 0 && !gone;
   return (
-    <AppDialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="merge-title" data-testid="merge-dialog">
+    <AppDialog
+      open
+      // Review 35.13 — a stray click outside keeps a typed reason (Escape and Cancel still close).
+      onClose={busy ? undefined : (_e, reason) => (reason === 'backdropClick' && why.trim() ? undefined : onClose())}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="merge-title"
+      data-testid="merge-dialog"
+    >
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!p || !canMerge || !why.trim()) return;
           setBusy(true);
           setError(null);
+          let res: MergeResult;
           try {
-            const res = await mergeBranch({ name, all: 'approve', reasoning: why.trim(), keep_branch: keep, tip: p.tip, main: p.main });
-            await onMerged(res.data);
-            onClose();
+            res = (await mergeBranch({ name, all: 'approve', reasoning: why.trim(), keep_branch: keep, tip: p.tip, main: p.main })).data;
           } catch (err) {
             setError({ text: problemText(err, 'The branch could not be merged'), lines: problemLines(err, names) });
             const code = refusalCode(err);
             if (code && STALE_MERGE_REFUSALS.has(code)) void plan.refetch();
-          } finally {
             setBusy(false);
+            return;
           }
+          // Review 35.13 — the merge landed: a failed refresh afterwards is not "not merged", and the
+          // dialog closes still busy, so "This branch is gone … Nothing was changed" never shows for it.
+          await onMerged(res).catch(() => undefined);
+          onClose();
         }}
       >
         <DialogTitle id="merge-title" sx={{ overflowWrap: 'anywhere' }}>
@@ -322,10 +337,10 @@ export function MergeDialog({ name, title, hypothesis = false, gone = false, onC
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={onClose} disabled={busy} sx={{ minHeight: 40 }}>
             Cancel
           </Button>
-          <Button type="submit" variant="contained" disabled={busy || !canMerge || !why.trim()} data-testid="merge-save">
+          <Button type="submit" variant="contained" disabled={busy || !canMerge || !why.trim()} sx={{ minHeight: 40 }} data-testid="merge-save">
             {hypothesis ? 'Promote' : 'Merge'}
           </Button>
         </DialogActions>
@@ -341,7 +356,8 @@ export const CONFLICTS_PAGE = 20;
 
 /** Review 35.9 — what a choice was made on: the conflict's three values (a choice holds only while they do). */
 const conflictSig = (c: MergeConflict): string => JSON.stringify([c.base, c.main, c.branch]);
-type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: string }>>;
+/** `bulk`: set by *… for all* (the next *… for all* may switch it); without it the user chose the field. */
+type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: string; bulk?: true }>>;
 
 /**
  * Story 35.9 (deferred from 29.6/29.7) — *Update from main*: the dry run first
@@ -356,7 +372,25 @@ type UpdateChoices = Record<string, Record<string, { r: MergeResolution; sig: st
  * Story 35.13: *Take main's for all* / *Keep the branch's for all*, conflicts
  * shown 20 records at a time, and `gone` (the branch left the list meanwhile).
  */
-export function UpdateFromMainDialog({ name, title, pending = 0, gone = false, onClose, onUpdated }: { name: string; title: string; /** Proposals on the branch still waiting (the server refuses the update). */ pending?: number; gone?: boolean; onClose: () => void; onUpdated: (res: UpdateResult) => Promise<void> }) {
+export function UpdateFromMainDialog({
+  name,
+  title,
+  pending = 0,
+  gone = false,
+  hypothesis = false,
+  onClose,
+  onUpdated,
+}: {
+  name: string;
+  title: string;
+  /** Proposals on the branch still waiting (the server refuses the update). */
+  pending?: number;
+  gone?: boolean;
+  /** Review 35.13 — a hypothesis: the gone notice in its words. */
+  hypothesis?: boolean;
+  onClose: () => void;
+  onUpdated: (res: UpdateResult) => Promise<void>;
+}) {
   const plan = useQuery({ queryKey: ['update-plan', name], queryFn: async ({ signal }) => (await planBranchUpdate(name, { signal })).data, retry: false, gcTime: 0 });
   const [stored, setStored] = useState<UpdateChoices>({});
   const [busy, setBusy] = useState(false);
@@ -383,13 +417,36 @@ export function UpdateFromMainDialog({ name, title, pending = 0, gone = false, o
       if (Object.keys(mine).length === 0) delete next[id];
       return next;
     });
-  // Story 35.13 — one side for every conflict (an edited value is replaced); per-field choices still work after.
+  // Story 35.13 — one side for every conflict; per-field choices still work after. Review 35.13: a field
+  // the user chose (or edited) is kept, only open fields and earlier *… for all* choices take the side.
   const chooseAll = (side: 'main' | 'branch') =>
-    setStored(Object.fromEntries(conflicted.map((e) => [e.id, Object.fromEntries(e.conflicts.map((c) => [c.path, { r: side, sig: conflictSig(c) }]))])));
+    setStored((all) => {
+      const next: UpdateChoices = {};
+      for (const e of conflicted) {
+        const mine: UpdateChoices[string] = {};
+        for (const c of e.conflicts) {
+          const s = all[e.id]?.[c.path];
+          const own = s && s.sig === conflictSig(c) && !s.bulk;
+          mine[c.path] = own ? s : { r: side, sig: conflictSig(c), bulk: true };
+        }
+        next[e.id] = mine;
+      }
+      return next;
+    });
   const conflictsOnPage = conflicted.slice(0, conflictsShown);
+  const hiddenFields = conflicted.slice(conflictsShown).reduce((n, e) => n + e.conflicts.length, 0);
   return (
-    <AppDialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby="update-title" data-testid="update-dialog">
+    <AppDialog
+      open
+      // Review 35.13 — a stray click outside keeps the choices made (Escape and Cancel still close).
+      onClose={busy ? undefined : (_e, reason) => (reason === 'backdropClick' && Object.keys(stored).length > 0 ? undefined : onClose())}
+      fullWidth
+      maxWidth="md"
+      aria-labelledby="update-title"
+      data-testid="update-dialog"
+    >
       <form
+        style={DIALOG_FORM_STYLE}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!p || !canUpdate || busy) return;
@@ -440,14 +497,14 @@ export function UpdateFromMainDialog({ name, title, pending = 0, gone = false, o
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {gone && !busy && <BranchGoneAlert />}
+            {gone && !busy && <BranchGoneAlert hypothesis={hypothesis} />}
             {pending > 0 && (
               <Alert severity="warning" data-testid="update-pending">
                 {pending} proposal{pending === 1 ? '' : 's'} on this branch still wait{pending === 1 ? 's' : ''} for a decision. Main’s changes don’t come in under open proposals: approve or reject {pending === 1 ? 'it' : 'them'} in the Review queue while viewing this branch, then update.
               </Alert>
             )}
             {(plan.isLoading || (plan.isFetching && !plan.isError)) && <Skeleton variant="rectangular" height={plan.isLoading ? 96 : 8} sx={{ borderRadius: 'var(--radius-md)' }} data-testid="update-loading" />}
-            {plan.isError && !plan.isFetching && (
+            {plan.isError && !plan.isFetching && !gone && (
               <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
                 <ProblemDetailsDisplay error={plan.error} />
                 <Button onClick={() => void plan.refetch()} sx={{ minHeight: 40 }} data-testid="update-plan-retry">
@@ -467,13 +524,17 @@ export function UpdateFromMainDialog({ name, title, pending = 0, gone = false, o
                   {conflicted.length === 1 ? 'One record was' : `${conflicted.length} records were`} changed on main and on this branch in the same place. Choose what the branch keeps.
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                  <Button variant="outlined" onClick={() => chooseAll('main')} disabled={busy} sx={{ minHeight: 40 }} data-testid="update-all-main">
+                  <Button variant="outlined" onClick={() => chooseAll('main')} disabled={busy || gone} sx={{ minHeight: 40 }} data-testid="update-all-main">
                     Take main’s for all
                   </Button>
-                  <Button variant="outlined" onClick={() => chooseAll('branch')} disabled={busy} sx={{ minHeight: 40 }} data-testid="update-all-branch">
+                  <Button variant="outlined" onClick={() => chooseAll('branch')} disabled={busy || gone} sx={{ minHeight: 40 }} data-testid="update-all-branch">
                     Keep the branch’s for all
                   </Button>
                 </Box>
+                <Typography variant="body2" sx={{ color: 'var(--fg-3)' }} data-testid="update-all-scope">
+                  For all sets every field you haven’t chosen yourself; your own choices stay.
+                  {hiddenFields > 0 && ` ${hiddenFields} field${hiddenFields === 1 ? ' is' : 's are'} on records not shown yet.`}
+                </Typography>
                 {conflictsOnPage.map((c, i) => (
                   <Box key={c.id} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`update-record-${c.id}`}>
                     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>

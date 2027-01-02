@@ -23,4 +23,20 @@ describe('MenuSwitchItem (Story 35.13)', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: 'Dark mode' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
+
+  it('review 35.13: its icon is an <Icon> (Material Symbols, hidden from assistive tech) and React warns about nothing', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <MenuList>
+        <MenuSwitchItem icon="dark_mode" label="Dark mode" checked onToggle={() => undefined} />
+      </MenuList>,
+    );
+    const icon = screen.getByText('dark_mode');
+    expect(icon.className).toContain('material-symbols-rounded');
+    expect(icon.className).toContain('sh-menu-i');
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
 });
+

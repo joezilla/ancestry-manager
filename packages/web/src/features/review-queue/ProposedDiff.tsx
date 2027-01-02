@@ -36,7 +36,7 @@ interface EntityFrontmatter {
   body?: string;
 }
 
-// Entity-ID detection delegates to the shared `is-person-id.ts` util — the
+// Entity-ID detection delegates to the shared `ui/record-ids.ts` util — the
 // canonical web-side mirror of `packages/core/src/ids/index.ts:ID_PREFIXES`.
 // Local `isEntityId` alias kept for readability; old `ENTITY_ID_PATTERN`
 // duplicate removed.

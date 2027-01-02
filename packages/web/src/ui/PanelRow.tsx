@@ -84,7 +84,8 @@ export function PanelRow({
   return (
     <Box sx={{ position: 'relative', '& > a': { pr: 5.5 } }}>
       {row}
-      <Box sx={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)' }}>
+      {/* Review 35.13 — ui-rules §4.5: a 40 px touch target below md (32 px above, as everywhere). */}
+      <Box sx={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', '& .id-copy': { width: { xs: '40px !important', md: '32px !important' }, height: { xs: '40px !important', md: '32px !important' } } }}>
         <IdCopy id={idCopy} />
       </Box>
     </Box>

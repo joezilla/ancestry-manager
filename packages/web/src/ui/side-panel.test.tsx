@@ -96,3 +96,15 @@ describe('PanelToggle and SidePanelLayout', () => {
     expect(document.getElementById('p')?.getAttribute('aria-label')).toBe('Choose from your albums');
   });
 });
+
+describe('useSidePanel review 35.13', () => {
+  it('a sheet left open when the window widens does not pop up again when it narrows', () => {
+    const { result, rerender } = renderHook(({ wide }) => useSidePanel({ storageKey: KEY, wide }), { initialProps: { wide: false } });
+    act(() => result.current.togglePanel());
+    expect(result.current.sheetOpen).toBe(true);
+    rerender({ wide: true });
+    rerender({ wide: false });
+    expect(result.current.sheetOpen).toBe(false);
+    expect(result.current.panelOpen).toBe(false);
+  });
+});
