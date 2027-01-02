@@ -42,10 +42,11 @@ import { SourceFilterPopover } from './SourceFilterPopover';
 import { SourceReader } from './SourceReader';
 import { SourcesPanel, SOURCES_PANEL_WIDTH, jobOf, type SourcesView } from './SourcesPanel';
 import { CompareDialog } from '../../ui/CompareDialog';
-import { DeletedHeading, DeletedOverflow } from '../../branch/ChangedParts';
+import { ChangedFailed, DeletedGroup } from '../../branch/ChangedParts';
 import { MissingRecord } from '../../branch/MissingRecord';
 import { useBranchCompareProps } from '../../branch/use-branch-compare';
-import { changedEmpty, changedMeta, changedTitle, deletedHeading, deletedYear, libraryCount, stillOnMain, useDeletedRecords, useLibraryChanges, type LibraryChanges } from '../../branch/changed-view';
+import { useViewedBranchSettled } from '../../branch/workspace-default';
+import { changedEmpty, changedFailed, changedMeta, changedNotListed, changedTitle, deletedHeading, deletedMatches, deletedYear, libraryCount, stillOnMain, useDeletedRecords, useLibraryChanges, type LibraryChanges } from '../../branch/changed-view';
 import type { ChangePlace } from '../../branch/branch-words';
 import type { EntityChange } from '../../api/diff';
 import {
@@ -106,16 +107,18 @@ export function CollectionsPage() {
   const lib = useMemo(() => buildLibrary(libQ.data?.data), [libQ.data]);
   const filter = readFilter(url.get);
   const changed = useLibraryChanges('source');
+  const settled = useViewedBranchSettled();
   const viewParam = url.get('view');
   const view: SourcesView = collectionId
     ? { kind: 'collection', id: collectionId }
     : viewParam === 'sources'
       ? { kind: 'all' }
-      : viewParam === 'changed' && changed.active
+      : viewParam === 'changed' && (changed.active || !settled)
         ? { kind: 'changed' }
         : { kind: 'home' };
-  // The Changed view is only off main: on main or a snapshot the parameter leaves the URL (ui-rules §2.4).
-  const staleChanged = !collectionId && viewParam === 'changed' && !changed.active;
+  // The Changed view is only off main: on main or a snapshot the parameter leaves the URL (ui-rules §2.4),
+  // once the tab's branch is known (a workspace user's default is opened after the first render).
+  const staleChanged = !collectionId && viewParam === 'changed' && !changed.active && settled;
   useEffect(() => {
     if (staleChanged) url.set({ view: null }, 'replace');
   }, [staleChanged, url]);
@@ -165,6 +168,14 @@ export function CollectionsPage() {
     content = (
       <MissingRecord
         id={view.id}
+        chrome={
+          (head.toggle || head.phone) && (
+            <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+              {head.toggle}
+              {head.phone && <Link to="/collections">All collections</Link>}
+            </Box>
+          )
+        }
         fallback={
           <Box sx={{ p: 3 }}>
             <Typography component="h1" variant="h5" gutterBottom>
@@ -191,7 +202,7 @@ export function CollectionsPage() {
   } else if (view.kind === 'collection' && col) {
     content = <CollectionView key={col.id} col={col} lib={lib} hits={hits} scope={scope} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setCreating({ parent: col.id })} />;
   } else if (view.kind === 'changed') {
-    content = <ChangedSourcesView title={title} lib={lib} scope={scope} hits={hits} changes={changed.changes} loaded={changed.loaded} place={changed.place} filter={filter} setFilter={setFilter} head={head} />;
+    content = <ChangedSourcesView title={title} lib={lib} scope={scope} hits={hits} changes={changed.changes} loaded={changed.loaded} failed={changed.failed} onRetry={changed.reload} place={changed.place} filter={filter} setFilter={setFilter} head={head} />;
   } else if (view.kind === 'all') {
     content = <AllSourcesView title={title} lib={lib} hits={hits} filter={filter} setFilter={setFilter} head={head} job={job} />;
   } else {
@@ -469,8 +480,10 @@ function AllSourcesView({ title, lib, hits, filter, setFilter, head, job }: { ti
 
 /**
  * What the viewed branch changed among the sources: its new and changed ones
- * by year (the filter still refines them), then the ones it deleted, named
- * from where the branch left main, each opening the comparison with main.
+ * by year, then the ones it deleted, named from where the branch left main,
+ * by their old date, each opening the comparison with main. The filter
+ * refines both (a deleted source judged by its old fields; a filter on files
+ * or needs leaves none of them), and the meta line counts what it leaves.
  * The chips show whatever the markers preference says: this view is asked for.
  */
 function ChangedSourcesView({
@@ -480,6 +493,8 @@ function ChangedSourcesView({
   hits,
   changes,
   loaded,
+  failed,
+  onRetry,
   place,
   filter,
   setFilter,
@@ -491,57 +506,77 @@ function ChangedSourcesView({
   hits: LibrarySource[];
   changes: LibraryChanges;
   loaded: boolean;
+  failed: boolean;
+  onRetry: () => void;
   place: ChangePlace;
   filter: SourceFilter;
   setFilter: (f: SourceFilter) => void;
   head: Head;
 }) {
   const { button, chips } = useFilterUi(scope, filter, setFilter, lib);
-  const deleted = useDeletedRecords('source', changes.deleted.length);
+  const deleted = useDeletedRecords('source', changes.deleted);
   const compare = useBranchCompareProps();
   const [comparing, setComparing] = useState<string | null>(null);
   const filtered = isFiltered(filter);
-  const gone = deleted.list.length > 0 && (
-    <Box component="section" aria-label={deletedHeading(place)} data-testid="deleted-group">
-      <DeletedHeading title={deletedHeading(place)} count={`${libraryCount(changes.deleted.length, 'source')} · opens the comparison with main`} />
-      {deleted.list.map((c) => (
-        <DeletedSourceRow key={c.id} c={c} name={deleted.names[c.id] ?? c.name ?? 'Untitled source'} line={stillOnMain(place)} onOpen={() => setComparing(c.id)} />
+  const goneList = filtered
+    ? deleted.list.filter((c) => deletedMatches(c, { from: filter.from, to: filter.to, people: filter.people, kinds: filter.kinds, unanswerable: filter.files.length > 0 || filter.needs.length > 0 }))
+    : deleted.list;
+  const added = new Set(changes.added);
+  const newShown = hits.filter((s) => added.has(s.id)).length;
+  const shown = filtered ? { added: newShown, modified: hits.length - newShown, deleted: goneList.length } : undefined;
+  const pad = { px: { xs: 0.5, sm: 1 }, pb: head.phone ? 12 : 5 } as const;
+  const gone = changes.deleted.length > 0 && (!filtered || deleted.loading || deleted.error != null || goneList.length > 0) && (
+    <DeletedGroup
+      title={deletedHeading(place)}
+      count={`${libraryCount(filtered ? goneList.length : changes.deleted.length, 'source')} · opens the comparison with main`}
+      lib="source"
+      listed={deleted.list.length}
+      total={changes.deleted.length}
+      loading={deleted.loading}
+      error={deleted.error}
+      onRetry={deleted.retry}
+    >
+      {goneList.map((c) => (
+        <DeletedSourceRow key={c.id} c={c} name={deleted.names[c.id] ?? c.name ?? 'Untitled source'} line={stillOnMain(place)} place={place} phone={head.phone} onOpen={() => setComparing(c.id)} />
       ))}
-      <DeletedOverflow shown={deleted.list.length} total={changes.deleted.length} />
-    </Box>
+    </DeletedGroup>
   );
   let body: ReactNode;
-  if (!loaded) body = <Skeleton variant="rectangular" height={240} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} />;
+  if (failed) body = <ChangedFailed text={changedFailed(place)} onRetry={onRetry} />;
+  else if (!loaded) body = <Skeleton variant="rectangular" height={240} sx={{ m: 2.5, borderRadius: 'var(--radius-lg)' }} data-testid="changed-loading" />;
   else if (changes.total === 0)
     body = (
       <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-empty">
         {changedEmpty(place, 'source')}
       </Typography>
     );
-  else if (hits.length === 0 && filtered) body = <><NoMatches onClear={() => setFilter(NO_FILTER)} />{gone && <Box sx={{ px: { xs: 0.5, sm: 1 }, pb: head.phone ? 12 : 5 }}>{gone}</Box>}</>;
-  else if (hits.length === 0) body = <Box sx={{ px: { xs: 0.5, sm: 1 }, pb: head.phone ? 12 : 5 }}>{gone}</Box>;
-  else body = <YearList hits={hits} job={null} phone={head.phone} forceMarks after={gone} />;
+  else if (hits.length > 0) body = <YearList hits={hits} job={null} phone={head.phone} forceMarks after={gone} />;
+  else if (filtered && !gone) body = <NoMatches onClear={() => setFilter(NO_FILTER)} />;
+  else if (gone) body = <Box sx={pad}>{gone}</Box>;
+  else
+    // New or changed sources the library doesn't list yet (it is read again after a change).
+    body = (
+      <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-not-listed">
+        {changedNotListed(changes.added.length + changes.modified.length, 'source')}
+      </Typography>
+    );
   return (
     <Box data-testid="changed-view">
-      <TitleBar head={head} title={title} meta={loaded ? changedMeta(changes, 'source') : ' '} filterButton={button} />
+      <TitleBar head={head} title={title} meta={loaded ? changedMeta(changes, 'source', shown) : ' '} filterButton={button} />
       {chips}
       {body}
-      {deleted.error != null && (
-        <Box sx={{ px: 2.5, pb: 2 }}>
-          <ProblemDetailsDisplay error={deleted.error} />
-        </Box>
-      )}
       {comparing && <CompareDialog id={comparing} {...compare} onClose={() => setComparing(null)} />}
     </Box>
   );
 }
 
 /** A source the branch deleted: its old year and title, dimmed, the Deleted chip; opens the comparison. */
-function DeletedSourceRow({ c, name, line, onOpen }: { c: EntityChange; name: string; line: string; onOpen: () => void }) {
+function DeletedSourceRow({ c, name, line, place, phone, onOpen }: { c: EntityChange; name: string; line: string; place: ChangePlace; phone: boolean; onOpen: () => void }) {
   const year = deletedYear(c);
   return (
     <ButtonBase
       onClick={onOpen}
+      aria-label={`${name}, deleted ${place}. ${line}. Compare with main`}
       data-testid={`deleted-row-${c.id}`}
       sx={{ width: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1.25, sm: 1.75 }, p: 1.5, borderRadius: 'var(--radius-md)', color: 'var(--fg-1)', '&:hover': { backgroundColor: 'var(--neutral-96)' }, '&.Mui-focusVisible': { outline: '2px solid transparent', outlineOffset: -2, boxShadow: 'inset var(--ring)' } }}
     >
@@ -553,18 +588,14 @@ function DeletedSourceRow({ c, name, line, onOpen }: { c: EntityChange; name: st
           {name}
         </Box>
         <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 14, lineHeight: 1.5, color: 'var(--fg-3)' }}>
-          <Box component="span" sx={{ display: { xs: 'inline-flex', sm: 'none' } }}>
-            <ChangeMark id={c.id} kind="deleted" force testId={`change-mark-line-${c.id}`} />
-          </Box>
+          {phone && <ChangeMark id={c.id} kind="deleted" force inRow testId={`change-mark-line-${c.id}`} />}
           <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {line}
           </Box>
         </Box>
       </Box>
       <Box component="span" sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 24, color: 'var(--fg-3)' }}>
-        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
-          <ChangeMark id={c.id} kind="deleted" force />
-        </Box>
+        {!phone && <ChangeMark id={c.id} kind="deleted" force inRow />}
         <Icon name="compare_arrows" style={{ fontSize: 18 }} aria-hidden />
       </Box>
     </ButtonBase>

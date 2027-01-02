@@ -903,3 +903,15 @@ These replace the 35.15 review's routing of per-spec seeding, more Playwright wo
 - The phrase can change after first paint ("on this branch" → "on this hypothesis") while the branch list loads, for a hypothesis or workspace whose name lacks the prefix; screen-reader labels change with it. Needs the branch kind in the status answer or a loading hold.
 - Epic 36 text vs Story 36.2: table lists put the chip after the name (epic: first in a status area) and ⌘K marks are icon-only at every width (epic: chip, icon-only below 600 px). Written reasons are in the story; the owner confirms, then the epic text follows.
 - Screens left unmarked with no written reason: `AttachmentSearchResultItem`, the tree's own search list (`TreeSearch`), family and relation panels on the person page, people lists on sources. One later story.
+
+## Deferred from: code review of 36-3-changed-on-this-branch-views-and-deleted-records (2027-01-02)
+
+- **Owner decision**: the approved `PhoneDeleted` mockup's "On main: born 1856, Bremen · 1 source · 2 relations" line is not on the deleted record page (it needs a main-side read per record type). Build it, or accept leaving it out.
+- **Owner decision**: deleted people, albums and collections are reached only through History (the banner's and the tree strip's "deleted" links), not through a library's Changed view; the UX spec names deleted people in "the Changed view". A People (and Albums / Collections) Changed view is its own piece of work.
+- **Owner decision** (carried from 36.2): the per-record banner sentence "was changed on this branch: 2 fields" still needs a per-record diff read.
+- The ghost tile's name sits on a `--surface` pill, not the wall's gradient caption of the approved `Album` mockup (the gradient is unreadable over a faded tile in dark). Owner confirms the deviation.
+- Deleted source rows, ghost tiles and "Other records deleted here" links have no `IdCopy`, like the library's own rows and tiles; decide for every library row at once (ui-rules §3.2).
+- Screenshots of the Changed views and the deleted page are looked at by hand, not kept or asserted; no screenshot-assertion setup exists (a visual-regression story).
+- With more than 200 deleted records of one library, the Changed view's filter judges only the 200 listed (and counts only those); a complete answer needs field filters on `/api/branches/changes`.
+- Tree: pressing Back within the cards' 260 ms move animation after a re-centre can leave the view on the later person while the URL shows the earlier one (the router's transition for the push is held back by the animation and then folded into the Back). The URL sync effect keys on the rendered location; a fix (navigate with `flushSync`, or re-check the handled key after commit) changes the tree's URL model. Found while fixing the TreeExplorer test race.
+- A deleted page opened from a Changed view makes its own two requests (the record and "Other records deleted here") instead of reusing the view's 200-item list. Info only.

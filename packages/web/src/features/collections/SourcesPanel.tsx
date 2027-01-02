@@ -58,6 +58,9 @@ export function SourcesPanel({
   const withSearch = (path: string) => (search && !job ? `${path}?${search}` : path);
   const allSearch = new URLSearchParams(job ? '' : search);
   allSearch.set('view', 'sources');
+  // The Changed view keeps the filter, like All sources (not a job's).
+  const changedSearch = new URLSearchParams(job ? '' : search);
+  changedSearch.set('view', 'changed');
 
   const row = (c: LibraryCollection, name?: string, drill = true) => {
     const list = lib.subtree(c.id);
@@ -107,7 +110,7 @@ export function SourcesPanel({
           <PanelRow to="/collections?view=sources&needs=text" selected={job === 'text'} thumb={<LibIcon name="subject" on={job === 'text'} />} title="Needs a transcript" sub={sourceCount(lib.sources.filter(NEEDS.text.test).length)} onClick={() => onNavigate?.(false)} testId="library-needs-text" />
           <PanelRow to="/collections?view=sources&needs=date" selected={job === 'date'} thumb={<LibIcon name="event_busy" on={job === 'date'} />} title="Needs a date" sub={sourceCount(lib.sources.filter(NEEDS.date.test).length)} onClick={() => onNavigate?.(false)} testId="library-needs-date" />
           {changed.active && (
-            <PanelRow to="/collections?view=changed" selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.loaded ? libraryCount(changed.changes.total, 'source') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
+            <PanelRow to={`/collections?${changedSearch.toString()}`} selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.failed ? 'Couldn’t be loaded' : changed.loaded ? libraryCount(changed.changes.total, 'source') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
           )}
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, pl: 1.25 }}>
             <Typography component="h2" sx={{ flex: 1, fontSize: 16, fontWeight: 600 }}>

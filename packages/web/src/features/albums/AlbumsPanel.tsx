@@ -83,6 +83,9 @@ export function AlbumsPanel({
   const needsDateOnly = view.kind === 'photos' && filter.needs.length === 1 && filter.needs[0] === 'date' && !filter.people.length && !filter.places.length && !filter.from && !filter.to;
   const withSearch = (path: string) => (search ? `${path}?${search}` : path);
   const photosSearch = new URLSearchParams(search);
+  // The Changed view keeps the filter, like All photos (not the Needs a date job's).
+  const changedSearch = new URLSearchParams(needsDateOnly ? '' : search);
+  changedSearch.set('view', 'changed');
   photosSearch.set('view', 'photos');
 
   const albumRow = (a: AlbumNode, name?: string, drill = true) => {
@@ -161,7 +164,7 @@ export function AlbumsPanel({
             testId="library-needs-date"
           />
           {changed.active && (
-            <PanelRow to="/albums?view=changed" selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.loaded ? libraryCount(changed.changes.total, 'photo') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
+            <PanelRow to={`/albums?${changedSearch.toString()}`} selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.failed ? 'Couldn’t be loaded' : changed.loaded ? libraryCount(changed.changes.total, 'photo') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
           )}
           <Box
             {...dropProps(null, '__root')}

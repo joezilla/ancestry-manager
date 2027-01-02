@@ -22,4 +22,12 @@ describe('AttachmentThumb', () => {
     rerender(<AttachmentThumb attachmentId="AT-2" alt="pic" fallback={<span>icon</span>} />);
     expect(screen.getByAltText('pic')).toHaveAttribute('src', '/api/attachment_thumbnail/AT-2');
   });
+
+  it('main’s copy (a deleted photo’s ghost tile) says branch=main and never falls back to the full image', () => {
+    render(<AttachmentThumb attachmentId="AT-1" alt="pic" fromMain fallback={<span>icon</span>} />);
+    expect(screen.getByAltText('pic')).toHaveAttribute('src', '/api/attachment_thumbnail/AT-1?branch=main');
+    fireEvent.error(screen.getByAltText('pic'));
+    expect(screen.getByText('icon')).toBeInTheDocument();
+    expect(screen.queryByAltText('pic')).toBeNull();
+  });
 });

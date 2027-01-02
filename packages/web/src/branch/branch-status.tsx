@@ -15,10 +15,12 @@ import { changePlaceOf, type ChangePlace } from './branch-words';
  * map per branch (the first page of `GET /api/branches/changes`, `limit=1`, no
  * filter, so the summary covers every type). It drives the banner's count
  * line and every branch marker (`ChangeMark`). Fetched only off main and off
- * snapshots; refreshed on the live `changed` events of the viewed branch, and
- * with the branch's whole cache after Update from main (History). The key
- * sits under `['branch-changes', branch]`, so History's refreshes of that
- * branch's changes reach it too.
+ * snapshots; refreshed on the live `changed` events of the viewed branch
+ * (with every other query under `['branch-changes', branch]`: the Changed
+ * views' deleted lists, a missing record's page), and with the branch's whole
+ * cache after Update from main (History). The key sits under
+ * `['branch-changes', branch]`, so History's refreshes of that branch's
+ * changes reach it too.
  */
 export interface BranchStatus {
   /** The viewed branch has its own changes to show (not main, not a snapshot). */
@@ -74,7 +76,8 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
     const refresh = () => {
       timer = null;
       if (qc.getQueryState(key)?.fetchStatus === 'fetching') timer = setTimeout(refresh, REFRESH_MS);
-      else void qc.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
+      // The whole family: the map and every list read from it (deleted records, a missing record's page).
+      else void qc.invalidateQueries({ queryKey: ['branch-changes', branch] }, { cancelRefetch: false });
     };
     // Only the viewed branch's events reach subscribers (LiveUpdatesProvider).
     const stop = live.subscribe((event) => {

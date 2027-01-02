@@ -24,6 +24,8 @@ import { CollectionsPage } from '../features/collections/CollectionsPage';
 import { MissingRecord } from './MissingRecord';
 import { BranchCountSuffix } from './ChangedParts';
 import { ChangeMark } from '../ui/ChangeMark';
+import { CompareDialog } from '../ui/CompareDialog';
+import { useSession } from '../auth/session-store';
 
 const ok = <T,>(data: T) => ({ data, request_id: 'x' });
 const NEW = 'S-01AAAAAAAAAAAAAAAAAAAAAA01';
@@ -49,6 +51,13 @@ const deletedPage = (ids: Array<[string, string]>): BranchChanges => ({
   next_cursor: null,
 });
 const diffOf = (id: string, change: 'deleted' | 'modified', name: string): EntityDiffResult => ({ from_sha: 'a'.repeat(40), to_sha: 'b'.repeat(40), change: { id, type: 'person', name, change, fields: [] }, names: { [id]: name } });
+const notFound = () => new ApiError({ problem: { type: ERROR_TYPES.not_found, title: 'Not found', status: 404 } as never, request_id: 'x' as never });
+/** The record where the branch left main, and on main now ('missing': a 404, the record is at neither point). */
+const diffBy = (atBase: EntityDiffResult | 'missing' | Error, atMain: EntityDiffResult | 'missing' | Error) =>
+  vi.mocked(diff.getEntityDiff).mockImplementation((_id, from) => {
+    const r = from === 'main' ? atMain : atBase;
+    return (r === 'missing' ? Promise.reject(notFound()) : r instanceof Error ? Promise.reject(r) : Promise.resolve(ok(r))) as never;
+  });
 
 beforeEach(() => {
   vi.mocked(collections.getSourceLibrary).mockResolvedValue(ok(library) as never);
@@ -57,6 +66,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   usePreferences.setState({ showBranchMarkers: true });
+  useSession.setState({ mode: 'local', user: null });
 });
 
 describe('Sources, Changed on this branch', () => {
@@ -96,6 +106,53 @@ describe('Sources, Changed on this branch', () => {
     expect(diff.getBranchChanges).not.toHaveBeenCalled();
   });
 
+  it('a status map that could not be read says so, with Try again (never an endless placeholder)', async () => {
+    const reload = vi.fn();
+    on(<CollectionsPage />, { ...branchMap, loaded: false, failed: true, reload }, '/collections?view=changed');
+    const box = await screen.findByTestId('changed-failed');
+    expect(box).toHaveTextContent('This branch’s changes couldn’t be loaded.');
+    fireEvent.click(within(box).getByRole('button', { name: 'Try again' }));
+    expect(reload).toHaveBeenCalled();
+    expect(screen.getByTestId('library-changed')).toHaveTextContent('Couldn’t be loaded');
+  });
+
+  it('the filter refines the deleted group and the counts too', async () => {
+    on(<CollectionsPage />, branchMap, '/collections?view=changed&from=1900&to=1910');
+    expect(await screen.findByTestId('sources-no-matches')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('sources-meta')).toHaveTextContent('0 of 3 sources'));
+    expect(screen.queryByTestId(`deleted-row-${GONE}`)).toBeNull();
+  });
+
+  it('with a filter that keeps them, the deleted ones stay and are counted', async () => {
+    on(<CollectionsPage />, branchMap, '/collections?view=changed&from=1850&to=1860');
+    expect(await screen.findByTestId(`deleted-row-${GONE}`)).toBeInTheDocument();
+    expect(screen.getByTestId('sources-meta')).toHaveTextContent('3 of 3 sources · 1 new · 1 changed · 1 deleted');
+  });
+
+  it('only deleted sources, while their names load: a placeholder under the heading, not a blank page', async () => {
+    vi.mocked(diff.getBranchChanges).mockImplementation(() => new Promise(() => undefined) as never);
+    on(<CollectionsPage />, { ...branchMap, status: { [GONE]: 'deleted' } }, '/collections?view=changed');
+    expect(await screen.findByTestId('deleted-loading')).toBeInTheDocument();
+    expect(within(screen.getByTestId('deleted-group')).getByRole('heading', { level: 2 })).toHaveTextContent('Deleted on this branch');
+  });
+
+  it('a deleted row names its action; a list shorter than the map sends you to History for this library', async () => {
+    const GONE2 = 'S-01AAAAAAAAAAAAAAAAAAAAAA09';
+    on(<CollectionsPage />, { ...branchMap, status: { ...branchMap.status, [GONE2]: 'deleted' } }, '/collections?view=changed');
+    const row = await screen.findByTestId(`deleted-row-${GONE}`);
+    expect(row).toHaveAccessibleName(/Compare with main$/);
+    const more = await screen.findByTestId('deleted-overflow');
+    expect(more).toHaveTextContent('Showing 1 of 2');
+    expect(within(more).getByRole('link')).toHaveAttribute('href', expect.stringContaining('kind=deleted&type=source'));
+  });
+
+  it('keeps view=changed while a workspace user’s default branch is still being opened', async () => {
+    useSession.setState({ mode: 'auth', user: { id: 'u1', username: 'ed', role: 'editor', default_branch: 'work/ed/main' } as never });
+    const { router } = on(<CollectionsPage />, { active: false }, '/collections?view=changed');
+    expect(await screen.findByTestId('changed-loading')).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?view=changed');
+  });
+
   it('opens from the library row (push) and Back returns', async () => {
     const { router } = on(<CollectionsPage />, branchMap, '/collections?view=sources');
     fireEvent.click(await screen.findByTestId('library-changed'));
@@ -118,13 +175,56 @@ describe('a record missing on the branch', () => {
     const others = await screen.findByTestId('other-deleted');
     expect(within(others).getByText('Taufe, zweite Abschrift')).toBeInTheDocument();
     expect(within(others).queryByText('Verena Dellbrück')).toBeNull();
+    // Only record types with a page of their own, so attachments or notes never fill the box.
+    expect(diff.getBranchChanges).toHaveBeenCalledWith(expect.any(String), { kinds: ['deleted'], types: ['person', 'source', 'photo', 'album', 'collection', 'artifact', 'place'], limit: 6 }, expect.anything());
   });
 
-  it('not in the map but on main: added on main after the branch started', async () => {
-    vi.mocked(diff.getEntityDiff).mockResolvedValue(ok(diffOf(LATER, 'deleted', 'Ottilie Brandt')) as never);
+  it('deleted here but the map lags (a delete just made): still the deleted page, and the map is read again', async () => {
+    diffBy(diffOf(GONE_PERSON, 'deleted', 'Verena Dellbrück'), diffOf(GONE_PERSON, 'deleted', 'Verena Dellbrück'));
+    const reload = vi.fn();
+    on(<MissingRecord id={GONE_PERSON} fallback={<p>not found</p>} />, { ...branchMap, status: {}, reload });
+    expect(await screen.findByTestId('deleted-record-text')).toHaveTextContent('Verena Dellbrück was deleted on this branch.');
+    expect(screen.queryByTestId('added-on-main')).toBeNull();
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it('main deleted it too: says so, no Open it on main, and the comparison is from where the branch left', async () => {
+    diffBy(diffOf(GONE_PERSON, 'deleted', 'Verena Dellbrück'), 'missing');
+    on(<MissingRecord id={GONE_PERSON} fallback={<p>not found</p>} />);
+    expect(await screen.findByTestId('deleted-record-text')).toHaveTextContent('Verena Dellbrück was deleted on this branch. Main has deleted it too.');
+    expect(screen.queryByText(/stays on main/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open it on main' })).toBeNull();
+    fireEvent.click(screen.getByTestId('deleted-record-compare'));
+    expect(await screen.findByTestId('snapshot-compare-missing')).toHaveTextContent('Main no longer has it either. This is how it was when this branch started.');
+  });
+
+  it('a status map that could not be read: the page’s own “not found”, no guess', () => {
+    on(<MissingRecord id={GONE_PERSON} fallback={<p>not found</p>} />, { ...branchMap, loaded: false, failed: true });
+    expect(screen.getByText('not found')).toBeInTheDocument();
+    expect(diff.getEntityDiff).not.toHaveBeenCalled();
+  });
+
+  it('a server error is not taken for “not found”: it says so, with Try again', async () => {
+    diffBy(new ApiError({ problem: { type: 'about:blank', title: 'Server error', status: 500, detail: 'The server failed.' } as never, request_id: 'x' as never }), 'missing');
+    on(<MissingRecord id={GONE_PERSON} fallback={<p>not found</p>} />);
+    const box = await screen.findByTestId('missing-record-error');
+    expect(within(box).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('not found')).toBeNull();
+  });
+
+  it('keeps the page’s own controls above it', async () => {
+    vi.mocked(diff.getEntityDiff).mockResolvedValue(ok(diffOf(GONE_PERSON, 'deleted', 'Verena Dellbrück')) as never);
+    on(<MissingRecord id={GONE_PERSON} fallback={<p>not found</p>} chrome={<button type="button">Show the panel</button>} />);
+    await screen.findByTestId('deleted-record');
+    expect(screen.getByRole('button', { name: 'Show the panel' })).toBeInTheDocument();
+  });
+
+  it('not where the branch left main but on main now: added on main after the branch started', async () => {
+    diffBy('missing', diffOf(LATER, 'deleted', 'Ottilie Brandt'));
     on(<MissingRecord id={LATER} fallback={<p>not found</p>} />, { ...branchMap, place: 'in your workspace' });
     expect(await screen.findByTestId('added-on-main-text')).toHaveTextContent('Added on main after your workspace started.');
     expect(diff.getEntityDiff).toHaveBeenCalledWith(LATER, 'main', expect.any(String), expect.anything());
+    expect(diff.getEntityDiff).toHaveBeenCalledWith(LATER, 'a'.repeat(40), expect.any(String), expect.anything());
     expect(screen.getByRole('button', { name: 'Open it on main' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Compare with main' })).toBeNull();
   });
@@ -162,3 +262,13 @@ describe('album and collection rows, History marks', () => {
     expect(screen.getByRole('img', { name: 'Deleted on this hypothesis' })).toBeInTheDocument();
   });
 });
+
+describe('the compare dialog for a record main no longer has', () => {
+  it('compares from where the branch left main, and says so', async () => {
+    diffBy(diffOf(GONE, 'deleted', 'Taufe, zweite Abschrift'), 'missing');
+    on(<CompareDialog id={GONE} from="main" to="b" fromLabel="main" toLabel="Branch" columns={{ before: 'Main', after: 'Branch' }} missing={{ from: 'a'.repeat(40), text: 'Main no longer has it either.' }} onClose={() => undefined} />);
+    expect(await screen.findByTestId('snapshot-compare-missing')).toHaveTextContent('Main no longer has it either.');
+    expect(diff.getEntityDiff).toHaveBeenCalledWith(GONE, 'a'.repeat(40), 'b', expect.anything());
+  });
+});
+

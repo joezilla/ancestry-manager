@@ -1,8 +1,8 @@
 /**
  * "Changed on this branch" views and deleted records: a branch that deleted a
  * person, a source and a photo. Each deleted record is reached in two taps
- * (library: the Changed view, then the row or tile; tree: the banner's count,
- * then History's row), its URL on the branch says it was deleted (named from
+ * (library: the Changed view, then the row or tile; tree: the strip's count,
+ * which opens History on the deleted ones, then History's row), its URL on the branch says it was deleted (named from
  * where the branch left main) and opens it on main, a record main added after
  * the branch left says so, and on main there is no Changed view. Scratch
  * archive, invented names only.
@@ -20,8 +20,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { SEED_FILE } from './global-setup';
 import { AI, UI, expectNoSidewaysScroll, open, runTag, settled } from './helpers';
 
-const REPO = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '.repo-path'), 'utf8').trim();
+/** The scratch data repo of this run's server (written by serve.mjs per port); read in beforeAll, so listing the tests needs no server. */
+const repoPath = (): string => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), `.repo-path-${process.env.E2E_PORT ?? '3997'}`), 'utf8').trim();
 const seed = (): { photo: string } => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as { photo: string };
+
+let REPO = '';
 
 let BRANCH = '';
 let enc = '';
@@ -33,8 +36,33 @@ let LATER = '';
 
 test.describe.configure({ mode: 'serial' });
 
-const git = (args: string[], env: Record<string, string> = {}) =>
-  execFileSync('git', args, { cwd: REPO, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'e2e', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'e2e', GIT_COMMITTER_EMAIL: 'e2e@example.invalid', ...env } }).trim();
+/**
+ * Variables that point git at another repository, index or object store (as
+ * core's `REPO_REDIRECTING_GIT_ENV`): a hook or shell may leave them set, and
+ * the plumbing below must only ever touch the scratch repo.
+ */
+const REDIRECTING = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CEILING_DIRECTORIES'];
+
+/** git in the scratch repo, with no global or system config (no signing, templates or hooks of the developer's). */
+const git = (args: string[], env: Record<string, string> = {}) => {
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of REDIRECTING) delete base[k];
+  return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd: REPO,
+    encoding: 'utf8',
+    env: {
+      ...base,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_AUTHOR_NAME: 'e2e',
+      GIT_AUTHOR_EMAIL: 'e2e@example.invalid',
+      GIT_COMMITTER_NAME: 'e2e',
+      GIT_COMMITTER_EMAIL: 'e2e@example.invalid',
+      ...env,
+    },
+  }).trim();
+};
 
 /** A branch off main's tip with these files removed, made with git plumbing (main's checkout is not touched). */
 function branchWithout(name: string, files: string[]) {
@@ -53,6 +81,7 @@ function branchWithout(name: string, files: string[]) {
 }
 
 test.beforeAll(async ({ request }, info) => {
+  REPO = repoPath();
   const tag = runTag(info);
   PERSON_NAME = `Verena Dellbrück ${tag.replace(/-/g, '')}`;
   SOURCE_TITLE = `Taufe, zweite Abschrift ${tag}`;
@@ -124,11 +153,11 @@ test('Albums: the deleted photo is a faded tile with the Deleted badge; a tap co
   await expect(page).not.toHaveURL(/view=changed/);
 });
 
-test('tree: the banner’s count, then History’s row for the deleted person', async ({ page }) => {
+test('tree: the strip’s count (History on the deleted ones), then History’s row for the deleted person', async ({ page }) => {
   await open(page, `/tree?branch=${enc}`);
   await page.getByTestId('branch-change-counts').click();
   await settled(page);
-  await expect(page).toHaveURL(/\/history\?branch_name=/);
+  await expect(page).toHaveURL(/\/history\?branch_name=.*kind=deleted/);
   const row = page.getByTestId(`history-change-${PERSON}`);
   await expect(page.getByTestId(`history-mark-${PERSON}`)).toHaveAttribute('data-kind', 'deleted');
   await row.click();

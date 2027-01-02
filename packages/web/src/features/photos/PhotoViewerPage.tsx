@@ -134,7 +134,17 @@ export function PhotoViewerPage() {
     </Box>
   );
   // Off main, a photo the branch deleted (or main added later) says so instead of "not found".
-  if (q.isError && isNotFoundError(q.error)) return <MissingRecord id={photoId} fallback={viewer} />;
+  if (q.isError && isNotFoundError(q.error)) {
+    // The viewer's way back stays above the deleted page.
+    const chrome = (
+      <Box sx={{ px: { xs: 1.5, sm: 2 }, pt: 1 }}>
+        <Button component={Link} to={albumId ? `/albums/${albumId}` : '/albums'} startIcon={<Icon name="arrow_back" />} sx={{ textTransform: 'none', minHeight: 44 }} data-testid="photo-missing-back">
+          {album.data?.data.album.title ?? 'Albums'}
+        </Button>
+      </Box>
+    );
+    return <MissingRecord id={photoId} fallback={viewer} chrome={chrome} />;
+  }
   return viewer;
 }
 

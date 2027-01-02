@@ -5,7 +5,7 @@ import { ApiError } from '../api/types';
 import { authHooks } from '../api/auth-hooks';
 import { effectiveWorkspace } from '../auth/use-can';
 import { useSession } from '../auth/session-store';
-import { useBranchStore } from './branch-store';
+import { useBranchStore, useDefaultBranch, useViewedBranch } from './branch-store';
 
 /**
  * git-refs-spec §11: a signed-in user with a workspace views it
@@ -78,6 +78,20 @@ function apply(ws: string | null): void {
   void openWorkspace(ws).then((ok) => {
     if (applied === ws) useBranchStore.getState().setDefault(ok ? ws : null);
   });
+}
+
+/**
+ * Is the viewed branch the one the tab will stay on? False only while a
+ * workspace user's default is still being opened and the URL names no other
+ * branch (the tab shows main meanwhile): a screen that drops branch-only URL
+ * state (a Changed view) or says a record is missing waits for it.
+ */
+export function useViewedBranchSettled(): boolean {
+  const ws = useSession((s) => (s.mode === 'auth' ? effectiveWorkspace(s.user) : null));
+  const def = useDefaultBranch();
+  const viewed = useViewedBranch();
+  const failed = useWorkspaceStatus((s) => s.error !== null);
+  return !ws || def === ws || viewed !== def || failed;
 }
 
 /** Follow the session: call once at start (main.tsx). */

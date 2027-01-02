@@ -1,6 +1,6 @@
 # Story 36.3: "Changed on this branch" views and deleted records
 
-Status: review
+Status: done
 
 ## Story
 
@@ -212,6 +212,37 @@ Claude Opus 5.5 (claude-opus-5-5)
   view with a ghost tile, the deleted person page (phone stack, disc, chip, "Other records deleted here"), History's
   marked rows. They match the mockups `Sources`, `Album`, `PhoneDeleted`.
 
+- Code review fixes (2027-01-02, after merging `dev` with 36.2's review fixes into `lane-e`): see Review Findings.
+  The deleted page decides from git, not from the status map: the record where the branch left main means the branch
+  deleted it (the map is read again if it lags), not there but on main now means main added it later; main having
+  deleted it too is said, with no *Open it on main*, and Compare (page and lists) then compares from the merge base.
+  The live refresh invalidates the whole `['branch-changes', branch]` family; the deleted lists also follow the map
+  (their key carries a fingerprint of the map's deleted ids). A map that could not be read shows "This branch’s
+  changes couldn’t be loaded." with Try again (views), "Couldn’t be loaded" (library row), and the page's own "not
+  found" (record pages). `view=changed` waits for a workspace user's default branch (`useViewedBranchSettled`). The
+  filter refines the deleted group (old year, people, kind, place; files / needs leave none) and the meta line counts
+  what it leaves ("2 of 5 sources · …"). Deleted records are listed by their old date (as the index reads it). The
+  tree's strip's one count link opens History filtered to deletions when the branch deleted records (the row is
+  the second tap; History's "All" shows the rest); "see all in History" keeps the library (`type=`,
+  new on History's branch page with a chip that clears it). Ghost thumbnails ask `branch=main` and never fall back
+  to the original. The album, collection and photo deleted pages keep their panel toggle / way back.
+- TreeExplorer › "re-centring on someone else pushes": not slowness. Profiled with React's Profiler (6 renders of
+  `/tree/p-mo` plus the move animation, twice each): 36.2's `CardButton` costs ~64 ms against ~62 ms without it (3 %).
+  The test failed 2/8 with the pre-36.2 `TreeExplorer.tsx` and 3/8 with the current one: a race in the test. It waited
+  for `router.state` (updated at once), but the router hands the location to React as a transition, which the cards'
+  260 ms move animation (a frame-by-frame state update) keeps interrupting; pressing Back before the push was
+  rendered folds both navigations into one, so the screen never sees the person change. The test now waits for the
+  rendered location (a `useLocation` probe next to the explorer) before Back and after it: 0/10 failures, 41 ms.
+- Verification (final tree): `pnpm -s build` exit 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors
+  (4 warnings, existing scripts' console); `CI=1 npx vitest --run --maxWorkers=3` twice: 522 files passed, 3 skipped;
+  5012 tests passed, 1 expected fail, 43 skipped (both runs clean); full Playwright (`E2E_PORT=3995`): 445 passed,
+  6 skipped, 0 failed (6.1 min); `npx playwright test --list`: 451 tests in 8 files, no server needed.
+- Screenshots looked at after the fixes (1280 and 360, light and dark): Sources and Albums Changed views (deleted
+  row, ghost tile, pill caption readable in dark), the deleted person and deleted photo pages (photo keeps its
+  "Albums" way back; full-width stack at 360), the tree's strip at 360 (one row; a first try with a second
+  "N deleted" link scrolled sideways at 360 and broke 36.1's one-link strip, so the count link filters instead, and
+  the strip's buttons may wrap rather than overflow).
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/36-3-changed-on-this-branch-views-and-deleted-records.md` (new)
@@ -231,8 +262,58 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `packages/web/src/features/history/HistoryPage.tsx`
 - `packages/web/src/features/person/PersonView.tsx`, `packages/web/src/features/source/SourceView.tsx`
 - `packages/web/src/features/photos/PhotoViewerPage.tsx`, `packages/web/src/features/artifact/ArtifactView.tsx`, `packages/web/src/features/place/PlaceView.tsx`
+- Review fixes: `packages/web/src/branch/workspace-default.ts`, `packages/web/src/ui/CompareDialog.tsx`,
+  `packages/web/src/features/settings/BranchBanner.tsx`, `packages/web/src/features/attachments/AttachmentThumb.test.tsx`,
+  `packages/web/src/features/history/history-fixes.test.tsx`, `packages/web/src/features/history/hypotheses.test.tsx`,
+  `packages/web/src/features/tree/TreeExplorer.test.tsx` (and the files above)
 
 ### Change Log
 
+- 2027-01-02: Code review: merged `dev` (36.2 review fixes) into `lane-e`; 26 patches applied (one from the merge), 9 deferred, 6 dismissed
+  (see Review Findings); status done.
 - 2027-01-02: Story 36.3 built (Changed on this branch views in Sources and Albums with the deleted group, album and
   collection row counts, the deleted / added-on-main record page, marked History change lists).
+
+### Review Findings
+
+Code review 2027-01-02 of commit 231750a (Blind Hunter 19, Edge Case Hunter 16, Acceptance Auditor 13: 48 raw
+findings, 39 after dedupe). The owner pre-approved applying all patches. 25 patch, 8 defer (plus 36.2's carried
+"2 fields" sentence), 6 dismiss; one more patch came from the merge. Fixed on the tree after `git merge dev` (94951cd).
+
+- [x] [Review][Patch] Live refresh reached only the status map, not the deleted lists, the missing-record query or "Other records deleted here"; the overflow line could lie (edge 1, audit 1) [branch-status.tsx, changed-view.ts] — live events invalidate the whole `['branch-changes', branch]` family; the deleted lists' key carries a fingerprint of the map's deleted ids (previous list kept meanwhile), so the list never lags the counts.
+- [x] [Review][Patch] A failed status map left endless skeletons (edge 2, audit 10) [changed-view.ts, CollectionsPage.tsx, AlbumsPage.tsx, SourcesPanel.tsx, AlbumsPanel.tsx, MissingRecord.tsx] — 36.2's `failed` / `reload`: the views say "This branch’s changes couldn’t be loaded." with Try again, the library row "Couldn’t be loaded", record pages fall back to their own "not found".
+- [x] [Review][Patch] `view=changed` was dropped while a workspace user's default branch was still opening (edge 3, blind 9) [workspace-default.ts, CollectionsPage.tsx, AlbumsPage.tsx, MissingRecord.tsx] — `useViewedBranchSettled()`; the view shows its placeholder until the branch is known, the deleted page waits too.
+- [x] [Review][Patch] "Stays on main" and Open on main / Compare when main deleted the record too (blind 4, edge 4) [MissingRecord.tsx, CompareDialog.tsx, use-branch-compare.ts] — main is read as well: "Main has deleted it too.", no *Open it on main*; the compare dialog falls back to the merge base (`missing`) and says "Main no longer has it either. This is how it was when this branch started." (page and the Changed views' rows and tiles).
+- [x] [Review][Patch] "Added on main" vs "deleted here" decided from a possibly stale map, and the wrong answer cached (blind 3, edge 5) [MissingRecord.tsx] — decided from git: the record at the merge base means deleted here (then the map is reloaded), absent there but on main means added on main; both answers are keyed by their point and refreshed with the family.
+- [x] [Review][Patch] Ghost thumbnails relied on the server's default branch (blind 1) [AttachmentThumb.tsx] — `branch=main` explicitly; unit test.
+- [x] [Review][Patch] Failed ghost thumbnails fell back to full originals, up to 200 at once (blind 2) [AttachmentThumb.tsx] — main's copy goes straight to the fallback icon; unit test.
+- [x] [Review][Patch] Blank Changed view while the deleted list loads, fails or disagrees (edge 6, blind 11, audit 11) [ChangedParts.tsx, CollectionsPage.tsx, AlbumsPage.tsx] — the deleted group shows from the map's count with a placeholder, the error with Try again, or "Showing 0 of N · see all in History"; new or changed records the library doesn't list yet say so.
+- [x] [Review][Patch] The filter ignored the deleted group and the counts (blind 10, edge 8) [changed-view.ts, CollectionsPage.tsx, AlbumsPage.tsx] — `deletedMatches` (old year, people, source kind, place; a files / needs filter leaves none); meta "2 of 5 sources · 1 new · 1 deleted"; "No matches" only when nothing at all matches.
+- [x] [Review][Patch] "see all in History" dropped the library's type (edge 9) [ChangedParts.tsx, HistoryPage.tsx] — `&type=source|photo`; History's branch page narrows to it with a "Sources only ×" chip (replace), the parameter leaves the URL where it doesn't apply; unit test.
+- [x] [Review][Patch] Tree → deleted record not reliably two taps (audit 2) [BranchBanner.tsx] — when the branch deleted records, the strip's "N changed" link opens History filtered to them (its label says so: "Open the deleted ones in History"); the strip stays one row (its buttons may wrap rather than overflow); e2e in both specs.
+- [x] [Review][Patch] "Other records deleted here" filled with attachments / evidence before limiting (edge 7) [MissingRecord.tsx] — asks only for types with a page (`types=person,source,photo,album,collection,artifact,place`).
+- [x] [Review][Patch] Deleted album / collection / photo pages lost the page's chrome (blind 16, edge 14) [MissingRecord.tsx, AlbumsPage.tsx, CollectionsPage.tsx, PhotoViewerPage.tsx] — `chrome`: the panel toggle (wide), "All albums" / "All collections" (phones), the photo viewer's way back to its album.
+- [x] [Review][Patch] Deleted source rows didn't name their action (blind 17) [CollectionsPage.tsx] — aria-label "…, deleted on this branch. Still on main…. Compare with main", like the ghost tiles; unit test.
+- [x] [Review][Patch] Ghost fallback icon nearly invisible in dark mode (edge 16) [AlbumsPage.tsx] — only the image is faded; the icon stays at full strength in `--fg-2`.
+- [x] [Review][Patch] Raw `borderRadius: 999` (audit 8) [AlbumsPage.tsx] — `var(--radius-full)`.
+- [x] [Review][Patch] Sources and artifacts had no type icon on the deleted page's disc (audit 6 part) [MissingRecord.tsx] — `description`, `inventory_2`.
+- [x] [Review][Patch] `deletedYear` took the first four digits of the stringified value (blind 18, edge 10) [changed-view.ts] — mirrors the index's date key (value, a range's `from`; else `date_published`; a photo's `date`); deleted lists sorted by it; unit tests.
+- [x] [Review][Patch] A server error on the missing-record read showed as "not found" (edge 13) [MissingRecord.tsx] — the problem with Try again; only 404s fall back.
+- [x] [Review][Patch] The library row dropped the active filter (edge 15) [SourcesPanel.tsx, AlbumsPanel.tsx] — keeps it, like All sources / All photos (not a job's filter).
+- [x] [Review][Patch] The e2e spec read `.repo-path` at import (blind 5, edge 11) [branch-changed-views.spec.ts] — read in `beforeAll`; `playwright test --list` works without a server.
+- [x] [Review][Patch] One `.repo-path` shared by concurrent servers, left stale after a kill (blind 6, edge 11) [serve.mjs, .gitignore] — `.repo-path-<port>`; files pointing at a gone folder are removed at start.
+- [x] [Review][Patch] The spec's git inherited `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` and the developer's global config (blind 7, edge 12) [branch-changed-views.spec.ts] — strips the repo-redirecting variables (core's `REPO_REDIRECTING_GIT_ENV` list plus `GIT_CEILING_DIRECTORIES`), `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `-c commit.gpgsign=false -c core.hooksPath=/dev/null`.
+- [x] [Review][Patch] AC 8 only partly tested (audit 4) [hypotheses.test.tsx] — the abandoned hypothesis's page asserts the row's mark "New on this hypothesis".
+- [x] [Review][Patch] No full green suite after the test-id change; a TreeExplorer test "flake" (audit 12) — full Vitest twice and the full Playwright suite on the final tree (Completion Notes); the TreeExplorer test's race found and fixed (Completion Notes).
+- [x] [Review][Patch] Merge with 36.2's review fixes: deleted rows and "Other records deleted here" use one mark per row (`phone`) and `inRow`; forced marks also name the photo wall's tile link [CollectionsPage.tsx, MissingRecord.tsx, PhotoWall.tsx].
+- [x] [Review][Defer] The mockup's "On main: born 1856, Bremen · 1 source · 2 relations" line (audit 6) — deferred: **owner decision** (needs a main-side read per record type; or accept leaving it out).
+- [x] [Review][Defer] Deleted people, albums and collections reached only through History, not a library's Changed view (audit 3) — deferred: **owner decision** (the UX spec names deleted people in "the Changed view"; a People / Albums-and-collections Changed view is its own piece).
+- [x] [Review][Defer] The per-record "was changed on this branch: 2 fields" sentence (36.2 audit 3, carried) — deferred: **owner decision**, still needs a per-record diff read.
+- [x] [Review][Defer] Ghost tile caption on a `--surface` pill instead of the wall's gradient (audit 7) — deferred: owner confirms the deviation (the gradient caption is unreadable over a faded tile in dark).
+- [x] [Review][Defer] No `IdCopy` on deleted rows, ghost tiles and "Other records deleted here" links (audit 9) — deferred: consistent with the library's own rows and tiles, which have none; decide for all rows at once.
+- [x] [Review][Defer] Screenshots are looked at, not kept (audit 5) — deferred: no screenshot-assertion setup in the repo; a visual-regression story would add one.
+- [x] [Review][Defer] With more than 200 deleted records of a library, a filter counts only the listed 200 — deferred: needs the filter on the server (`/api/branches/changes` has no field filters).
+- [x] [Review][Defer] Tree: Back pressed within the cards' 260 ms move animation after a re-centre can leave the view on the later person while the URL shows the earlier one (found with the TreeExplorer test race) — deferred: the URL sync effect keys on the rendered location; a fix (navigate with `flushSync`, or re-check the handled key after the commit) touches the tree's URL model.
+- [x] [Review][Defer] Two extra requests when a deleted page opens a sibling (blind 19) — deferred: info only; sharing the 200-item cache would couple the page to the library views.
+- Dismissed (6): photo delete removes a blob main still uses (blind 8: `executeDeletePhoto` removes records, never blobs); two selected rows on the Changed view (blind 12: `jobOf` is null off `all`); `PanelRow.sub` as a string (blind 13: only rendered as a child); id injection into `/api/diff` (blind 14: the client encodes, core checks `ID_SHAPE`, 400 otherwise); a 404 revealing a name (blind 15: `/api/diff`, `/api/branches/changes` and the entity reads are all `read`); spec wording deviations and scope additions (audit 13, info).
+

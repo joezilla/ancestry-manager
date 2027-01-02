@@ -218,11 +218,19 @@ describe('the banner count line', () => {
     const v = show(<BranchBanner compact />, `/tree?branch=${encodeURIComponent(BRANCH)}`);
     const link = await screen.findByTestId('branch-change-counts');
     expect(link).toHaveTextContent('3 changed');
-    expect(link).toHaveAccessibleName('3 records changed here: 1 new, 1 changed, 1 deleted. Open in History');
+    // A deletion has no place in the tree: the link opens History on the deleted ones (the row is the second tap).
+    expect(link).toHaveAccessibleName('3 records changed here: 1 new, 1 changed, 1 deleted. Open the deleted ones in History');
     expect(link.closest('.MuiAlert-action')).not.toBeNull();
     fireEvent.click(link);
-    expect(screen.getByTestId('where').textContent).toBe(`/history?branch_name=${encodeURIComponent(BRANCH)}&branch=${encodeURIComponent(BRANCH)}`);
+    expect(screen.getByTestId('where').textContent).toBe(`/history?branch_name=${encodeURIComponent(BRANCH)}&kind=deleted&branch=${encodeURIComponent(BRANCH)}`);
     v.unmount();
+    status = { [P1]: 'added', [P2]: 'modified' };
+    const w = show(<BranchBanner compact />, `/tree?branch=${encodeURIComponent(BRANCH)}`);
+    const plain = await screen.findByTestId('branch-change-counts');
+    expect(plain).toHaveAccessibleName('2 records changed here: 1 new, 1 changed. Open in History');
+    fireEvent.click(plain);
+    expect(screen.getByTestId('where').textContent).toBe(`/history?branch_name=${encodeURIComponent(BRANCH)}&branch=${encodeURIComponent(BRANCH)}`);
+    w.unmount();
     status = {};
     show(<BranchBanner compact />, `/tree?branch=${encodeURIComponent(BRANCH)}`);
     await waitFor(() => expect(screen.getByTestId('branch-banner')).toBeInTheDocument());

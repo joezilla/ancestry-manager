@@ -12,7 +12,7 @@
  * Needs `pnpm build` first (the server serves packages/web/dist).
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout } from 'node:timers';
 import path from 'node:path';
@@ -32,9 +32,23 @@ const blobs = dir('blobs');
 const home = dir('home');
 /**
  * Where the scratch data repo is, for a check that must make git history the app
- * has no route for (a branch that deleted a person or a source). Removed on exit.
+ * has no route for (a branch that deleted a person or a source): one file per
+ * server port (`.repo-path-<port>`), so two runs side by side never share one.
+ * Removed on exit; a file left by a killed run (its folder gone) is removed here.
  */
-const REPO_PATH_FILE = path.join(here, '.repo-path');
+const PORT = process.env.E2E_PORT ?? '3997';
+for (const f of readdirSync(here)) {
+  if (!f.startsWith('.repo-path')) continue;
+  const p = path.join(here, f);
+  let target = '';
+  try {
+    target = readFileSync(p, 'utf8').trim();
+  } catch {
+    // Unreadable: treat as stale.
+  }
+  if (!target || !existsSync(target)) rmSync(p, { force: true });
+}
+const REPO_PATH_FILE = path.join(here, `.repo-path-${PORT}`);
 writeFileSync(REPO_PATH_FILE, repo);
 
 /**
@@ -52,7 +66,7 @@ Object.assign(env, {
   GIT_CONFIG_NOSYSTEM: '1',
   npm_config_cache: path.join(home, '.npm'),
   npm_config_update_notifier: 'false',
-  PORT: process.env.E2E_PORT ?? '3997',
+  PORT,
   OTLET_DATA_REPO_ROOT: repo,
   // Settings (toml, server-settings.json, secrets.json) come from here, not from the start folder.
   OTLET_CONFIG_DIR: config,

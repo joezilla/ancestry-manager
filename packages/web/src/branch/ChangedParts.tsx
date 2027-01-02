@@ -1,9 +1,12 @@
-import { Box, Typography } from '@mui/material';
+import { Box, Button, Skeleton, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
 import { Icon } from '../ui/Icon';
 import { Link } from '../ui/Link';
 import { useShowBranchMarkers } from '../preferences/preferences-store';
 import { useBranchStatus } from './branch-status';
 import { useViewedBranch } from './branch-store';
+import { ProblemDetailsDisplay } from '../ui/ProblemDetailsDisplay';
+import type { ChangedLibrary } from './changed-view';
 
 /**
  * Small pieces of the "Changed on this branch" views, shared by Sources and
@@ -56,14 +59,17 @@ export function BranchCountSuffix({ ids }: { ids: readonly string[] }) {
   );
 }
 
-/** Under a deleted list cut at its limit: "Showing 200 of 340 · see all in History". */
-export function DeletedOverflow({ shown, total }: { shown: number; total: number }) {
+/**
+ * Under a deleted list cut at its limit: "Showing 200 of 340 · see all in
+ * History" (History's page of the branch, only this library's deleted records).
+ */
+export function DeletedOverflow({ shown, total, lib }: { shown: number; total: number; lib: ChangedLibrary }) {
   const branch = useViewedBranch();
   if (total <= shown) return null;
   return (
     <Typography variant="body2" sx={{ px: 1.5, py: 1.5, color: 'var(--fg-3)' }} data-testid="deleted-overflow">
       {`Showing ${shown.toLocaleString('en')} of ${total.toLocaleString('en')} · `}
-      <Link to={`/history?branch_name=${encodeURIComponent(branch)}&kind=deleted`} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 40 }}>
+      <Link to={`/history?branch_name=${encodeURIComponent(branch)}&kind=deleted&type=${lib}`} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 40 }}>
         see all in History
       </Link>
     </Typography>
@@ -80,6 +86,72 @@ export function DeletedHeading({ title, count }: { title: string; count: string 
       <Typography variant="body2" sx={{ color: 'var(--fg-3)' }}>
         {count}
       </Typography>
+    </Box>
+  );
+}
+
+/** A Changed view whose status map could not be read: says so, with Try again. */
+export function ChangedFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <Box sx={{ px: 2.5, py: 4, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1.5 }} data-testid="changed-failed">
+      <Typography variant="body2" sx={{ color: 'var(--fg-2)' }}>
+        {text}
+      </Typography>
+      <Button variant="outlined" onClick={onRetry} sx={{ minHeight: 44, borderRadius: 'var(--radius-full)', px: 2.5 }}>
+        Try again
+      </Button>
+    </Box>
+  );
+}
+
+/**
+ * A Changed view's deleted group: the heading, then the records (`children`),
+ * a placeholder while their names load, the error with Try again, and the
+ * line under a list cut at its limit.
+ */
+export function DeletedGroup({
+  title,
+  count,
+  lib,
+  listed,
+  total,
+  loading,
+  error,
+  onRetry,
+  children,
+}: {
+  title: string;
+  count: string;
+  lib: ChangedLibrary;
+  /** How many the list holds (before any filter). */
+  listed: number;
+  /** How many the status map counts. */
+  total: number;
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Box component="section" aria-label={title} data-testid="deleted-group" sx={{ mt: 1 }}>
+      <DeletedHeading title={title} count={count} />
+      {loading ? (
+        <Box sx={{ px: 1.5, py: 1.5 }} data-testid="deleted-loading">
+          <Skeleton variant="rectangular" height={72} sx={{ borderRadius: 'var(--radius-md)' }} />
+        </Box>
+      ) : error != null ? (
+        <Box sx={{ px: 1.5, py: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+          <ProblemDetailsDisplay error={error} />
+          <Button variant="outlined" onClick={onRetry} sx={{ minHeight: 44, borderRadius: 'var(--radius-full)', px: 2.5 }}>
+            Try again
+          </Button>
+        </Box>
+      ) : (
+        <>
+          {children}
+          <DeletedOverflow shown={listed} total={total} lib={lib} />
+        </>
+      )}
     </Box>
   );
 }

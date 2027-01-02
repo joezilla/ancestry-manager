@@ -158,3 +158,26 @@ describe('History ?kind= cleanup', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/history?branch_name=dev&kind=deleted POP');
   });
 });
+
+describe('History ?type=', () => {
+  it('narrows a branch’s changes to one library’s records, with a chip that shows every type again; elsewhere it leaves the URL', async () => {
+    mock(api.getBranches).mockResolvedValue(ok(withDev));
+    mock(diff.getBranchChanges).mockResolvedValue(ok(page({})));
+    const first = renderAt('/history?branch_name=dev&kind=deleted&type=source');
+    const chip = await screen.findByTestId('history-type-filter');
+    expect(chip).toHaveTextContent('Sources only');
+    await waitFor(() => expect(diff.getBranchChanges).toHaveBeenCalledWith('dev', expect.objectContaining({ kinds: ['deleted'], types: ['source'] }), expect.anything()));
+    fireEvent.click(chip);
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/history?branch_name=dev&kind=deleted REPLACE'));
+    first.unmount();
+    for (const [from, to] of [
+      ['/history?branch_name=dev&type=person', '/history?branch_name=dev'],
+      ['/history?type=source', '/history'],
+    ] as const) {
+      const v = renderAt(from);
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(`${to} REPLACE`));
+      v.unmount();
+    }
+  });
+});
+

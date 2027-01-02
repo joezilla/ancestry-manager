@@ -2,6 +2,7 @@ import { Box, Button, DialogActions, DialogContent, DialogTitle, IconButton, Ske
 import { AppDialog } from './AppDialog';
 import { useQuery } from '@tanstack/react-query';
 import { getEntityDiff } from '../api/diff';
+import { ApiError, ERROR_TYPES } from '../api';
 import { Icon } from './Icon';
 import { IdCopy } from './IdCopy';
 import { ProblemDetailsDisplay } from './ProblemDetailsDisplay';
@@ -13,7 +14,9 @@ import { EntityDiff } from './EntityDiff';
  * beside main now, or main beside a branch. The History diff in a
  * dialog (not in the URL, ui-rules §2.2), full screen on phones (§4.4).
  * Opened from the snapshot banner on a record page and from the change lists
- * on the History screen.
+ * on the History screen. `missing`: when `from` no longer has the record
+ * either (main deleted a record the branch deleted too), compare from that
+ * point instead (where the branch left main) and say so.
  */
 export function CompareDialog({
   id,
@@ -23,6 +26,7 @@ export function CompareDialog({
   toLabel,
   columns,
   unchangedText,
+  missing,
   onClose,
 }: {
   id: string;
@@ -36,6 +40,7 @@ export function CompareDialog({
   columns: { before: string; after: string };
   /** What to say when the record is the same at both points. */
   unchangedText?: string;
+  missing?: { from: string; text: string } | undefined;
   onClose: () => void;
 }) {
   const theme = useTheme();
@@ -45,7 +50,15 @@ export function CompareDialog({
     queryFn: ({ signal }) => getEntityDiff(id, from, to, { signal }),
     retry: false,
   });
-  const d = q.data?.data;
+  const gone = !!missing && q.isError && q.error instanceof ApiError && q.error.problem.type === ERROR_TYPES.not_found;
+  const fb = useQuery({
+    queryKey: ['diff', id, missing?.from ?? '', to],
+    queryFn: ({ signal }) => getEntityDiff(id, missing!.from, to, { signal }),
+    enabled: gone,
+    retry: false,
+  });
+  const shown = gone ? fb : q;
+  const d = shown.data?.data;
   // ui-rules §3.3: the name or a type label, never the bare ID.
   const name = d ? (d.names[id] ?? d.change.name ?? unknownLabel(id)) : null;
   return (
@@ -71,8 +84,13 @@ export function CompareDialog({
         </IconButton>
       </DialogTitle>
       <DialogContent>
-        {q.isLoading && <Skeleton variant="rectangular" height={160} sx={{ borderRadius: 'var(--radius-md)' }} />}
-        {q.isError && <ProblemDetailsDisplay error={q.error} />}
+        {shown.isLoading && <Skeleton variant="rectangular" height={160} sx={{ borderRadius: 'var(--radius-md)' }} />}
+        {shown.isError && <ProblemDetailsDisplay error={shown.error} />}
+        {gone && d && (
+          <Typography data-testid="snapshot-compare-missing" sx={{ color: 'var(--fg-2)', mb: 1.5 }}>
+            {missing?.text}
+          </Typography>
+        )}
         {d &&
           (d.change.change === 'unchanged' ? (
             <Typography data-testid="snapshot-compare-unchanged" sx={{ color: 'var(--fg-2)' }}>

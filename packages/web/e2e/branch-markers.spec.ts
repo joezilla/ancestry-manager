@@ -73,7 +73,8 @@ test('the tree’s thin strip: one “3 changed” link beside Back to main, no 
   expect(Math.abs(l!.y + l!.height / 2 - (b!.y + b!.height / 2))).toBeLessThanOrEqual(2);
   await expectNoSidewaysScroll(page, 'tree strip with the count');
   await link.click();
-  await expect(page).toHaveURL(new RegExp(`/history\\?branch_name=${enc}&branch=${enc}$`));
+  // The branch deleted a record: History opens on the deleted ones (the row is the second tap).
+  await expect(page).toHaveURL(new RegExp(`/history\\?branch_name=${enc}&kind=deleted&branch=${enc}$`));
 });
 
 test('History: the kind filter replaces (Back skips it) and All lists every change', async ({ page }) => {

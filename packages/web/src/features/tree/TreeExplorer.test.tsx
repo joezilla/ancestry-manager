@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from './__fixtures__/sample-data';
 import { TreeExplorer } from './TreeExplorer';
@@ -88,9 +88,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/**
+ * The location the screen has rendered with. The router's own state changes at
+ * once, but the router hands a navigation to React as a transition, which the
+ * cards' move animation can hold back for a while: a check that navigates again
+ * must wait for this, not for `router.state`.
+ */
+function RenderedPath() {
+  const l = useLocation();
+  return <output data-testid="rendered-path" hidden>{l.pathname + l.search}</output>;
+}
+
 function renderAt(path: string, branch?: Partial<BranchStatus>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([{ path: '/tree/*', element: <TreeExplorer /> }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
+  const tree = (
+    <>
+      <TreeExplorer />
+      <RenderedPath />
+    </>
+  );
+  const router = createMemoryRouter([{ path: '/tree/*', element: tree }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
   const app = (
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
@@ -261,15 +278,16 @@ describe('TreeExplorer', () => {
     fireEvent.change(screen.getByLabelText('Find a person, place or year'), { target: { value: 'Skibbereen' } });
     fireEvent.click(await screen.findByRole('option', { name: /John O'Donovan/ }));
     await screen.findByRole('button', { name: /^John O'Donovan,.*center$/ });
-    // Story 35.15 — the card and the URL update in separate renders: wait for the push itself.
-    await waitFor(() => expect(router.state.location.pathname).not.toBe('/tree/p-mo'));
+    // The card and the URL update in separate renders: wait until the screen has rendered the
+    // push itself (the router's state changes first; Back before the screen saw the push would
+    // fold both into one update, and the screen would never see the person change).
+    await waitFor(() => expect(screen.getByTestId('rendered-path').textContent).toBe('/tree/ggm-jd'));
     expect(router.state.historyAction).toBe('PUSH');
-    // Back is a navigation that settles after microtasks: await it inside act (was a sync act,
-    // then the path read at once, which failed whenever the navigation had not finished).
     await act(async () => {
       await router.navigate(-1);
     });
-    await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-mo'));
+    await waitFor(() => expect(screen.getByTestId('rendered-path').textContent).toBe('/tree/p-mo'));
+    expect(router.state.historyAction).toBe('POP');
     expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
   });
 

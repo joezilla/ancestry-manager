@@ -125,12 +125,13 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
           ...(compact ? { borderRadius: 0, py: 0 } : {}),
           flexWrap: { xs: 'wrap', sm: 'nowrap' },
           '& .MuiAlert-message': { flex: '1 1 0', minWidth: 0 },
-          // Phones: icon and text on one row, the buttons under them at the right (never wrapped).
+          // Phones: icon and text on one row, the buttons under them at the right (wrapped only in the tree's strip).
           '& .MuiAlert-action': { pl: { xs: 0, sm: 2 }, ml: 'auto', mr: 0, alignItems: 'center', pt: 0, flexBasis: { xs: '100%', sm: 'auto' }, justifyContent: 'flex-end' },
         }}
         data-testid="branch-banner"
         action={
-          <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'nowrap' }}>
+          // The tree's strip: on a narrow phone its buttons wrap rather than overflow.
+          <Box sx={{ display: 'flex', columnGap: 0.5, flexWrap: compact ? 'wrap' : 'nowrap', justifyContent: 'flex-end' }}>
             {compact && counts}
             {canCompare &&
               (seeChanges ? (
@@ -231,7 +232,9 @@ const COUNT_ORDER: readonly { kind: ChangeStatus; word: string }[] = [
  * History's page for the branch, filtered to that kind (push). Shown while the
  * markers preference is off too. Nothing until the map is in. `compact` (the
  * tree's strip): one "12 changed" link to the branch's History page, among the
- * banner's actions, and nothing while the branch has no changes. A map that
+ * banner's actions (filtered to deletions when the branch deleted records, so
+ * a deleted record is two taps away), and nothing while the branch has no
+ * changes. A map that
  * could not be read says so (markers may be missing), with Try again; it is
  * also retried quietly.
  */
@@ -265,14 +268,17 @@ function ChangeCounts({ branch, compact = false }: { branch: string; compact?: b
   const parts = COUNT_ORDER.filter((c) => n[c.kind] > 0);
   const words = parts.map((c) => `${n[c.kind]} ${c.word}`).join(', ');
   if (compact) {
+    // Deleted records have no place in the tree: with some, the one link opens History filtered to them
+    // (the row is then the second tap; History's "All" shows the rest).
+    const to = `/history?branch_name=${encodeURIComponent(branch)}${n.deleted > 0 ? '&kind=deleted' : ''}`;
     return total === 0 ? null : (
       <Button
         component={Link}
-        to={`/history?branch_name=${encodeURIComponent(branch)}`}
+        to={to}
         color="inherit"
         size="small"
         sx={{ whiteSpace: 'nowrap', minHeight: 40, textDecoration: 'underline', textUnderlineOffset: 2 }}
-        aria-label={`${total} ${total === 1 ? 'record' : 'records'} changed here: ${words}. Open in History`}
+        aria-label={`${total} ${total === 1 ? 'record' : 'records'} changed here: ${words}. ${n.deleted > 0 ? 'Open the deleted ones in History' : 'Open in History'}`}
         data-testid="branch-change-counts"
       >
         {total} changed

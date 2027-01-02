@@ -153,6 +153,12 @@ export function HistoryPage() {
   useEffect(() => {
     if (!kindValid) url.set({ kind: null }, 'replace');
   }, [kindValid, url]);
+  // `?type=` narrows a branch's changes to one library's records (a Changed view's "see all in History"): same rule.
+  const typeParam = url.get('type');
+  const typeValid = typeParam === null || (view.kind === 'branch' && view.name !== MAIN_BRANCH && Object.hasOwn(TYPE_ONLY, typeParam));
+  useEffect(() => {
+    if (!typeValid) url.set({ type: null }, 'replace');
+  }, [typeValid, url]);
   const listedAbandoned = view.kind === 'abandoned' ? abandoned.find((x) => x.tag === view.tag) : undefined;
   // A deep link to a tag older than the list: read that one tag.
   const abandonedTagQ = useQuery({
@@ -172,7 +178,7 @@ export function HistoryPage() {
 
   const [making, setMaking] = useState<'snapshot' | 'branch' | 'hypothesis' | null>(null);
   const open = (patch: Record<string, string | null>) => {
-    url.set({ snapshot: null, branch_name: null, abandoned: null, kind: null, ...patch }, 'push');
+    url.set({ snapshot: null, branch_name: null, abandoned: null, kind: null, type: null, ...patch }, 'push');
     closeSheetOnPhone();
   };
 
@@ -672,6 +678,9 @@ const KIND_FILTERS: readonly { value: ChangeStatus | null; label: string }[] = [
   { value: 'modified', label: 'Changed' },
   { value: 'deleted', label: 'Deleted' },
 ];
+/** The record types `?type=` may narrow a branch's changes to, with the chip's words. */
+const TYPE_ONLY: Readonly<Record<string, string>> = { source: 'Sources only', photo: 'Photos only' };
+
 const KIND_EMPTY: Record<ChangeStatus, string> = { added: 'No new records.', modified: 'No changed records.', deleted: 'No deleted records.' };
 
 /** Which changes of a branch to list (URL `kind`, replace: a refinement of the same page). */
@@ -949,6 +958,8 @@ function BranchDetail({
   const url = useUrlParams();
   const kindParam = url.get('kind');
   const kind = CHANGE_STATUSES.find((k) => k === kindParam) ?? null;
+  const typeParam = url.get('type');
+  const type = typeParam !== null && Object.hasOwn(TYPE_ONLY, typeParam) ? typeParam : null;
   // Your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
   const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
@@ -1052,12 +1063,29 @@ function BranchDetail({
         />
       )}
       {isMain && <MergesSection />}
-      {!isMain && <KindFilter value={kind} onChange={(k) => url.set({ kind: k }, 'replace')} />}
+      {!isMain && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+          <KindFilter value={kind} onChange={(k) => url.set({ kind: k }, 'replace')} />
+          {type && (
+            <Button
+              size="small"
+              variant="outlined"
+              endIcon={<Icon name="close" />}
+              onClick={() => url.set({ type: null }, 'replace')}
+              aria-label={`${TYPE_ONLY[type]}: show every type`}
+              data-testid="history-type-filter"
+              sx={{ minHeight: 40, minWidth: 0, px: 1.75, borderRadius: 'var(--radius-full)' }}
+            >
+              {TYPE_ONLY[type]}
+            </Button>
+          )}
+        </Box>
+      )}
       {!isMain && (
         <ChangeList
           heading={hypo ? 'What this hypothesis changed' : 'What this branch changed'}
-          queryKey={['branch-changes', b.name, b.ahead, kind ?? 'all']}
-          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), ...(kind ? { kinds: [kind] } : {}), limit: 50 }, { signal })).data}
+          queryKey={['branch-changes', b.name, b.ahead, kind ?? 'all', type ?? 'every']}
+          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), ...(kind ? { kinds: [kind] } : {}), ...(type ? { types: [type] } : {}), limit: 50 }, { signal })).data}
           empty={kind ? KIND_EMPTY[kind] : 'No changes of its own yet.'}
           onCompare={(c) => setComparing({ id: c.id })}
           marks={changePlaceOf(b, work && isYours(b, me))}

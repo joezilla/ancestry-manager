@@ -255,6 +255,10 @@ describe('review 29.8', () => {
     renderAt(`/history?abandoned=${encodeURIComponent(TAG)}`);
     const page = await screen.findByTestId('abandoned-detail');
     expect(within(page).getByTestId('abandoned-note')).toHaveTextContent('Part of it was promoted into main before it was abandoned');
+    // Each row carries its change mark in the hypothesis's words, whatever the viewed branch.
+    const mark = await within(page).findByTestId(`history-mark-${P1}`);
+    expect(mark).toHaveAttribute('data-kind', 'added');
+    expect(mark).toHaveTextContent('New on this hypothesis');
     fireEvent.click(await within(page).findByText('Greta Keller'));
     await waitFor(() => expect(diff.getEntityDiff).toHaveBeenCalledWith(P1, 'main', TAG, expect.anything()));
     expect(diff.getBranchChanges).toHaveBeenCalledWith(TAG, { limit: 50 }, expect.anything());
