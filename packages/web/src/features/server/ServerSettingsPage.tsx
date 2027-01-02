@@ -7,7 +7,7 @@ import { BasicsForm, BlobStoreForm, DeployKeyBox, Section, SyncPanel } from './S
 import { SERVER_SETUP_KEY } from './ServerSetupPage';
 
 /**
- * Story 28.6 — `/settings/server` (owner, server mode): the data repo
+ * `/settings/server` (owner, server mode): the data repo
  * (read-only), the deploy key, binaries and basics (applied in place), and
  * the GitHub sync panel.
  */

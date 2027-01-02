@@ -30,7 +30,7 @@ function parsePageParam(raw: string | null): number | null {
 }
 
 /**
- * Story 3.1 — Sources List page.
+ * Sources List page.
  *
  * Mirrors PeopleListView's URL-driven pagination pattern (?page=N) so that
  * a refresh / share preserves the user's spot in the list. Sort is fixed at
@@ -120,7 +120,7 @@ interface SourceRowProps {
 }
 
 function SourceRow({ row }: SourceRowProps) {
-  // Story 3.1 D2 resolution: `source_type` + `tags` are now first-class
+  // Resolution: `source_type` + `tags` are now first-class
   // columns on EntityRow (schema extension + JSON-aggregation JOIN). The
   // fallback `'source'` chip stays for Sources captured before source_type
   // was added — null is a legitimate legacy state.
@@ -128,7 +128,7 @@ function SourceRow({ row }: SourceRowProps) {
   const tags = row.tags;
   return (
     <TableRow hover>
-      {/* Rootline 2.0, Story 32.5 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
+      {/* Rootline 2.0 (docs/ui/ui-rules.md §4.4): on phones only the title stays, one line per row. */}
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Chip
           label={row.source_type ?? 'source'}

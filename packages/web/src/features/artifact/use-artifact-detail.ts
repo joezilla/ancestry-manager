@@ -11,7 +11,7 @@ export interface UseArtifactDetailResult {
 }
 
 /**
- * Story 8.4 — Artifact detail page data.
+ * Artifact detail page data.
  *
  * Two parallel queries (mirrors useSourceDetail + usePersonDetail):
  *   - `get_entity` for the Artifact frontmatter + body. The title + metadata

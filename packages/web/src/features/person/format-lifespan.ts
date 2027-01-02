@@ -16,7 +16,7 @@ function pickConclusion(
   return preferred ?? matches[0];
 }
 
-// Story 12.1 P-DATA2 (post-review): GEDCOM importer emits `birth/death`,
+// GEDCOM importer emits `birth/death`,
 // the schema doc suggests `born/died`. Read path accepts both.
 function pickAcross(
   conclusions: Conclusion[] | undefined,
@@ -50,5 +50,5 @@ export function formatLifespan(conclusions: Conclusion[] | undefined): string {
 }
 
 // Re-export so callers that previously imported via format-lifespan can
-// keep working without churn (Story 12.1 migration).
+// keep working without churn (migration).
 export { extractYear } from './extract-year';

@@ -17,13 +17,13 @@ import { newRequestId, type RequestId } from '../../api';
 import type { ProblemDetails } from '../../api/problem-details';
 
 /**
- * Story 6.1 — Inbox upload queue with bounded parallelism.
+ * Inbox upload queue with bounded parallelism.
  *
  * Each enqueued `File` flows through two server calls:
  *   1. POST /api/upload_attachment (binary; not staged) → image_local_path
  *   2. POST /api/create_source ({ image_local_path }) → staged-write request_id
  *
- * Story 26.4b — when the upload went to the blob store (`storage: 'blob'`,
+ * When the upload went to the blob store (`storage: 'blob'`,
  * no `local_path`), the item instead stages, in one `_batch_id`:
  * `create_attachment` → `create_source` (client-minted `S-` id) →
  * `attach_to_entity` (the scan on the Source). Bulk approve applies the
@@ -57,27 +57,27 @@ export interface InboxItem {
   /** The `attachments/img/...` relative path written server-side. */
   imageLocalPath?: string | undefined;
   /**
-   * Story 6.1 patch D1: Source id (`S-<ULID>`) the staged write will create
+   * Source id (`S-<ULID>`) the staged write will create
    * on approval. Surfaced in the response of `create_source` via the new
    * `target_entity` field. Drives the post-stage EntityLink rendering.
    */
   sourceId?: string | undefined;
   /**
-   * Story 6.2 — EXIF block extracted server-side during the upload step.
-   * Cached on the item so the retry-skip-upload path (Story 6.1 P2) doesn't
+   * EXIF block extracted server-side during the upload step.
+   * Cached on the item so the retry-skip-upload path doesn't
    * lose the EXIF from the original upload and waste a re-extract on the
    * server. Forwarded into the create_source `args.exif`.
    */
   exif?: ExifPayload | undefined;
   /**
-   * Story 6.3 — tags applied to the staged Source. Updated optimistically
+   * Tags applied to the staged Source. Updated optimistically
    * by the bulk-tag flow before / after the `update_staged_payload` round-
    * trip; persists across the queue's lifetime so subsequent bulk-tag
    * operations can compute set differences.
    */
   tags?: string[] | undefined;
   /**
-   * Story 6.3 review P2: per-item error from the most recent bulk-tag
+   * Per-item error from the most recent bulk-tag
    * Apply. Distinct from `error` (which carries upload/staging failures
    * for the `failed` status). A row can be `staged` and STILL have a
    * `bulkApplyError` if a tag mutation rejected; the rest of the batch
@@ -86,22 +86,22 @@ export interface InboxItem {
   bulkApplyError?: ProblemDetails | undefined;
   error?: ProblemDetails | undefined;
   bytesUploaded?: number | undefined;
-  /** Story 26.4b — the blob upload's response (kept for retries: no re-upload). */
+  /** The blob upload's response (kept for retries: no re-upload). */
   blobUpload?: UploadAttachmentResponse | undefined;
-  /** Story 26.4b — the batch the three blob-flow writes share. */
+  /** The batch the three blob-flow writes share. */
   batchId?: string | undefined;
-  /** Story 26.4b — blob-flow steps already staged (retry resumes after them). */
+  /** Blob-flow steps already staged (retry resumes after them). */
   blobSteps?: ReadonlyArray<'attachment' | 'source' | 'attach'> | undefined;
-  /** Story 26.4b — every staged request of the item (the blob flow has three). */
+  /** Every staged request of the item (the blob flow has three). */
   requestIds?: RequestId[] | undefined;
   /**
-   * Story 26.4b review — the request ids of the blob flow's create_attachment
+   * The request ids of the blob flow's create_attachment
    * and attach_to_entity, minted once: a retry after a lost response replays
    * the same staged call (the server answers with the original) instead of
    * staging a duplicate.
    */
   stepRequestIds?: { attachment: RequestId; attach: RequestId } | undefined;
-  /** Story 26.4b — the uploaded file's sha256 (the "waiting to upload" badge). */
+  /** The uploaded file's sha256 (the "waiting to upload" badge). */
   sha256?: string | undefined;
 }
 
@@ -149,13 +149,13 @@ export interface InboxUploadQueueApi {
   dismiss: (id: string) => void;
   clearCompleted: () => void;
   /**
-   * Story 6.3 — replace an item's tags optimistically (called by the bulk-
+   * Replace an item's tags optimistically (called by the bulk-
    * tag flow after the server's `update_staged_payload` succeeds). The id
    * must match a staged item; no-op for missing ids.
    */
   setItemTags: (id: string, tags: string[]) => void;
   /**
-   * Story 6.3 P2 review patch: record a bulk-tag failure on an item without
+   * Record a bulk-tag failure on an item without
    * changing its `status`. The row stays `staged` (the underlying create
    * succeeded); only the tag mutation failed. Pass `null` to clear.
    */
@@ -179,7 +179,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   // re-render anything observable; using state would loop the scheduler.
   const inFlightRef = useRef<Set<string>>(new Set());
 
-  // P9 review patch: tombstones for items the user dismissed mid-flight.
+  // Tombstones for items the user dismissed mid-flight.
   // `processOne` checks this set before each dispatch so a dismiss while
   // the upload is in flight no longer races back as a "zombie" mark dispatch
   // on a non-existent item id. Server-side work continues (best-effort cancel
@@ -187,7 +187,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   // the review queue if the create_source call completes successfully.
   const dismissedRef = useRef<Set<string>>(new Set());
 
-  // P8 review patch: prevent setState-after-unmount warnings from in-flight
+  // Prevent setState-after-unmount warnings from in-flight
   // uploads when the page unmounts.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -203,11 +203,11 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   }, []);
 
   /**
-   * Story 26.4b — stage the blob flow's three writes in one batch, skipping
+   * Stage the blob flow's three writes in one batch, skipping
    * the ones a previous attempt already staged. Throws on the first failure
    * (the item goes to `failed`; Retry resumes here without re-uploading).
    */
-  /** Story 26.4b review — best-effort reject of an abandoned blob item's staged writes. */
+  /** Best-effort reject of an abandoned blob item's staged writes. */
   const rejectAbandoned = useCallback((ids: readonly string[]): void => {
     if (ids.length === 0) return;
     void bulkRejectStagedWrites({ staged_request_ids: [...ids], human_reasoning: 'Inbox: upload dismissed before it was fully staged' }).catch(() => undefined);
@@ -264,7 +264,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
 
   const processOne = useCallback(async (id: string): Promise<void> => {
     // Snapshot the item *before* slot accounting so the early-return path
-    // (no startItem) doesn't strand the reserved slot. P1 review patch.
+    // (no startItem) doesn't strand the reserved slot..
     const startItem = itemsRef.current.find((i) => i.id === id);
     if (!startItem) {
       inFlightRef.current.delete(id);
@@ -273,11 +273,11 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
     inFlightRef.current.add(id);
     try {
       safeDispatch({ type: 'mark', id, patch: { status: 'uploading' } });
-      // P2 review patch: if a prior attempt already succeeded at the upload
+      // If a prior attempt already succeeded at the upload
       // step (item is being retried after a failed staging), skip directly
       // to staging. Re-uploading the same File would orphan the previous
       // server-side bytes.
-      // Story 26.4b — blob flow (resumed on retry, or right after the upload).
+      // Blob flow (resumed on retry, or right after the upload).
       if (startItem.blobUpload) {
         await stageBlobItem(id, startItem.blobUpload, startItem);
         return;
@@ -287,7 +287,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
       let exif: ExifPayload | undefined;
       if (startItem.imageLocalPath) {
         // P2 retry-skip-upload path. Cached EXIF from the original upload
-        // attempt comes along for the ride (Story 6.2 lesson: don't lose
+        // attempt comes along for the ride (lesson: don't lose
         // EXIF when staging is the only step we're retrying).
         image_local_path = startItem.imageLocalPath;
         stageReq = newRequestId();
@@ -312,7 +312,7 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
           await stageBlobItem(id, uploadResult.data, { ...startItem, ...patch });
           return;
         }
-        // Story 13.3: `image_local_path` is now an optional back-compat alias
+        // `image_local_path` is now an optional back-compat alias
         // of `local_path` (set only when `kind === 'img'`). Inbox uploads here
         // are image-only by design, so prefer the canonical `local_path` which
         // is always populated.
@@ -410,14 +410,14 @@ export function useInboxUploadQueue(): InboxUploadQueueApi {
   }, [state.items, scheduleNext]);
 
   const dismiss = useCallback((id: string): void => {
-    // P9 review patch: tombstone the id so any in-flight `processOne` for
+    // Tombstone the id so any in-flight `processOne` for
     // this file becomes a no-op for its subsequent mark dispatches. The
     // server work continues (no abort signal threaded yet); if the
     // create_source call completes the staged Source will still surface in
     // the review queue — the user simply won't see it in this session's
     // ingested list.
     dismissedRef.current.add(id);
-    // Story 26.4b review: a blob item that failed part-way (not in flight; an
+    // A blob item that failed part-way (not in flight; an
     // in-flight one cleans up after its current step) leaves some of its three
     // writes staged — reject them. A fully staged item keeps its proposals.
     const item = itemsRef.current.find((i) => i.id === id);

@@ -8,12 +8,12 @@ import type { StageOperationSuccess } from './execute.js';
 import { idsOfDirectAnswer, otherPrincipal, otherPrincipalProblem, type AppliedLedgerData } from './direct-ledger.js';
 
 /**
- * Story 29.5 (git-refs-spec §4, the routing rule) — a write on a branch is
+ * git-refs-spec §4, the routing rule: a write on a branch is
  * applied at once instead of staged: one `withTransaction` on the branch's
  * checkout and index (the acting context), with the same provenance a staged
  * write carries (the agent's envelope, with `user` in auth mode; the web's
- * `human-ui` shim is the human). The branch is reviewed as a whole later
- * (29.6/29.7), so nothing is proposed here.
+ * `human-ui` shim is the human). The branch is reviewed as a whole later,
+ * so nothing is proposed here.
  *
  * Retries: the transaction stores the operation and the call's fingerprint,
  * so the same `request_id` with the same arguments answers the first result,
@@ -22,7 +22,7 @@ import { idsOfDirectAnswer, otherPrincipal, otherPrincipalProblem, type AppliedL
  *
  * Batches: an applied write in an open batch counts toward it and is committed
  * at once (its commit carries its own provenance); the batch keeps the branch
- * open until `end_batch` (Story 29.4 pin).
+ * open until `end_batch` (pin).
  */
 export interface ApplyOnBranchOptions {
   ctx: ServerContext;
@@ -38,13 +38,13 @@ export interface ApplyOnBranchOptions {
   branchKey: string;
   batchId?: string;
   batchOpen: boolean;
-  /** Review 29.5 — a web session's HTTP call: only then does `human-ui` stand for the person. */
+  /** A web session's HTTP call: only then does `human-ui` stand for the person. */
   humanShim?: boolean;
-  /** Review 35.10 — the payload field the person is stamped on (default `proposed_by`; create_person: `created_by`). */
+  /** The payload field the person is stamped on (default `proposed_by`; create_person: `created_by`). */
   humanProvenanceField?: 'proposed_by' | 'created_by';
-  /** Review 29.5 — the ledger already holds this request id (the transaction answers it). */
+  /** The ledger already holds this request id (the transaction answers it). */
   replaying?: boolean;
-  /** Review 35.4 — the caller's ledger principal (`ledgerPrincipalOf`): replays answer only them. */
+  /** The caller's ledger principal (`ledgerPrincipalOf`): replays answer only them. */
   principal?: string;
 }
 
@@ -54,7 +54,7 @@ export const HUMAN_UI_MODEL = 'human-ui';
 
 export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOperationSuccess | ProblemDetails> {
   const { ctx, op, requestId } = o;
-  // Review 29.5 — `human-ui` is the person only for the web app's own calls;
+  // `human-ui` is the person only for the web app's own calls;
   // an MCP caller or a token that sends it stays the agent it is.
   const human = o.humanShim === true && o.envelope.model === HUMAN_UI_MODEL;
   const provenance = human ? actingHumanProvenance() : o.agentProvenance;
@@ -94,7 +94,7 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
       return { operation: op.name, fingerprint: o.fingerprint, ids, ...(o.principal !== undefined ? { principal: o.principal } : {}) };
     },
   );
-  // Story 35.2 — an agent's (or token's) write is the agent's also where the
+  // An agent's (or token's) write is the agent's also where the
   // operation's apply stamps `updated_by` itself; only the web's session shim is the person.
   const result = human ? await write() : await runWithWriteProvenance(o.agentProvenance, write);
 
@@ -111,9 +111,9 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
 
   if (result.replayed) {
     const raw = result.data as (Partial<AppliedData> & { mode?: unknown; answer?: Record<string, unknown> }) | undefined;
-    // Review 35.4 — the first call may have been a direct write on this branch: its ids are in its answer.
+    // The first call may have been a direct write on this branch: its ids are in its answer.
     const stored: Partial<AppliedData> | undefined = raw?.mode === 'direct' ? { ...raw, ids: idsOfDirectAnswer(raw.answer ?? {}) } : raw;
-    // Review 35.4 — another principal's request id: refused, without naming what it was used for.
+    // Another principal's request id: refused, without naming what it was used for.
     if (stored && o.principal !== undefined && otherPrincipal(stored.principal, o.principal)) return otherPrincipalProblem(requestId);
     if (!stored || stored.operation !== op.name || stored.fingerprint !== o.fingerprint) {
       return {
@@ -158,8 +158,8 @@ export async function applyOnBranch(o: ApplyOnBranchOptions): Promise<StageOpera
 const ID_PATTERN = /^[A-Z]{1,3}-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
- * The record a create is about, for the commit summary and the log. Review
- * 29.5: the id under the created type's own key first (`create_evidence` →
+ * The record a create is about, for the commit summary and the log:
+ * the id under the created type's own key first (`create_evidence` →
  * `evidence_id`), so a referenced record (`source_id`) is not named instead;
  * else the first id-shaped value.
  */

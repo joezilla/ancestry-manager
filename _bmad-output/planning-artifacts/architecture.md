@@ -249,6 +249,8 @@ pnpm add @modelcontextprotocol/sdk
 
 ### Pinned Versions (verified May 2026)
 
+*As built (2027-01-01): Node 24 (`.nvmrc`, `engines >=24`), pnpm 9.15.9, TypeScript ^5.9, `@modelcontextprotocol/sdk` ^1.32, React ^19.3, `@mui/material` ^9.6, Vite ^8.4, Vitest ^5.1, Fastify ^5.12, pino ^9.14. The package.json files are the source of truth; `_bmad-output/project-context.md` keeps the full list. The table below is the May 2026 plan.*
+
 | Component | Version | Notes |
 |---|---|---|
 | `@modelcontextprotocol/sdk` | `^1.29.0` | v1.x line; v2 anticipated Q1 2026 but not yet stable |
@@ -721,7 +723,7 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 #### Forms
 
-**Decision:** **React Hook Form + Zod**.
+**Decision:** **React Hook Form + Zod**. *(Superseded as built: forms are plain controlled MUI components with hand-written validation; neither library is a dependency, and `zod` is used only by the server for MCP tool argument schemas.)*
 
 **Rationale.** Standard 2026 stack. Zod schemas can be derived from JSON Schema (the canonical schema source) using `json-schema-to-zod`, keeping form validation aligned with server validation.
 
@@ -741,6 +743,8 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 **Decision:** Vite defaults (Rollup-based production build, code splitting per route, dynamic imports for the MCP review queue and other medium-traffic pages). No additional bundler config in MVP.
 
+*As built (Story 35.14):* every screen is loaded lazily through `packages/web/src/lazy-screen.ts` from `router.tsx` (the PDF viewer too); production builds ship no source maps unless `ROOTLINE_SOURCEMAP=1` (`vite.config.ts`); a Playwright check (`e2e/code-split.spec.ts`) guards the split.
+
 ---
 
 ### Authentication & Security
@@ -753,7 +757,7 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 #### Backup encryption
 
-**Decision:** **AES-256-GCM via Node's built-in `node:crypto` module + Argon2id KDF via `argon2`.**
+**Decision:** **AES-256-GCM via Node's built-in `node:crypto` module + Argon2id KDF via `argon2`.** *(Status 2027-01-01: **planned, not built** — Epic 10. Backup export/import (`core/src/backup/`) writes unencrypted bundles; there is no cipher code. Argon2id is in use for account passwords, through `@node-rs/argon2`, not the `argon2` package.)*
 
 - Encryption: AES-256-GCM (authenticated encryption; 32-byte key, 12-byte IV, 16-byte authentication tag) — standard library, no third-party dependency.
 - Key derivation: Argon2id with current-best-practice parameters (memory ≥ 64 MiB, iterations ≥ 3, parallelism ≥ 1 — RFC 9106 recommendations) via the `argon2` Node binding.
@@ -789,7 +793,7 @@ Native run is the lowest-friction path for the primary user (solo developer on m
 
 NFR16 holds: a network bind serves the web app and REST API only with auth on (ADR-P4), and server mode requires auth (ADR-P5 decision 2).
 
-**Dockerfile and compose.** The reference is `docs/design/server-deployment-spec.md` §9; the files are `docker/Dockerfile` and `docker/docker-compose.yml` (Story 28.4). Base `node:24-trixie-slim` with git, openssh-client and tini; runs as `user: "99:100"`; volumes `/config`, `/state`, `/data` (and optionally `/blobs`); `stop_grace_period: 60s`; healthcheck on `/api/health`.
+**Dockerfile and compose.** The reference is `docs/design/server-deployment-spec.md` §9; the files are `docker/Dockerfile` and `docker/docker-compose.yml` (Story 28.4). Base `node:24-trixie-slim` with git, openssh-client and tini; runs as `user: "99:100"`; volumes `/config`, `/state`, `/data` (and optionally `/blobs`); `stop_grace_period: 120s` (the bounded shutdown steps add up to about 87 s); the image also installs `ffmpeg` for ffprobe (audio/video metadata); `HEALTHCHECK` runs `docker/healthcheck.mjs` against `/api/health` (start period 180 s).
 
 **Phase placement.** Docker server mode is a **v1.5 deliverable** (Epic 28). It was originally planned for v1.0 (Story 11.3, now superseded by 28.4).
 
@@ -800,6 +804,8 @@ NFR16 holds: a network bind serves the web app and REST API only with auth on (A
 #### CI/CD
 
 **Decision:** **None in MVP.** Local `pnpm test` + `pnpm build` is the gate. GitHub Actions for the public repo (lint + test on PR) is a nice-to-have to add when there's a second contributor — not MVP-blocking.
+
+*Superseded (Story 28.8, 2026-12-28):* GitHub Actions (`.github/workflows/ci.yml`) runs install, `pnpm audit --prod`, build, typecheck, lint, Vitest and Playwright on every push and pull request; pushes to `dev`, `main` and `v*` tags also build, smoke-test and publish the image to GHCR. `main` changes only through a pull request with the `Test` check green. See `docs/operating/ci-cd.md`.
 
 #### Observability
 
@@ -1049,7 +1055,7 @@ The Fastify `@fastify/multipart` plugin (which uses `@fastify/busboy` under the 
 
 **Consequences.**
 - History has two layouts (flat before stage C, bucketed after).
-  - Readers of old commits must find either path: `gitLog` / `gitRevert`, Epic 29's diffs and snapshots (ADR-P6 decision 8 maps paths to ids by file name, so both layouts compare).
+  - Readers of old commits must find either path: `gitLog` / `gitRevert` (`gitRevert` removed in Story 35.11, unused), Epic 29's diffs and snapshots (ADR-P6 decision 8 maps paths to ids by file name, so both layouts compare).
   - **Reverting a commit from before the reshard is refused** unless its paths are mapped (26.6 decides which).
 - External scripts that open `people/P-….md` directly must use the new paths. The SPEC documents the rule.
 - The index rebuild walks one more level.
@@ -1085,6 +1091,29 @@ Each has a recommendation; the owner's answer is recorded here before the status
 5. (2026-12-24) No other clones: the only working copy is the owner's Mac, plus local zip backups. The rewrite goes to an entirely new repo; the old repo is left as it is (archived), as the fallback.
 
 All four answers are the recommendations, so the ADR text above stands unchanged.
+
+#### ADR-P3: Write serialization
+
+*Written down 2027-01-01 (Story 35.18) from what Story 25.2 built; earlier documents cite "ADR-P3" without a section. Status: accepted, as built.*
+
+**Context.** Two writers (two agents, an agent and the web app, a batch flush and an approval) used to run git at the same time. The 25.1 baseline measured the result: `index.lock` conflicts, failed commits, and rollbacks that reset another writer's files. The event loop was not the bottleneck, so the fix is ordering, not threads.
+
+**Decision.** One in-process write lock per data repo checkout: `withRepoWriteLock(root, label, fn)` in `core/src/transaction/repo-write-lock.ts`.
+1. **Scope:** every path that touches git or the canonical store takes it: `withTransaction`, chunk flushes (`flushBatchCommits`), bulk approve and reject, `end_batch`, startup recovery, merges, branch updates, reshard, and any direct `git` writer in core.
+2. **Keyed by the resolved repo root:** FIFO per root; different roots (main and each branch worktree) don't block each other.
+3. **Re-entrant** within one async context (AsyncLocalStorage), so `bulkApprove` → `withTransaction` doesn't deadlock; work that must not inherit the lock starts through `runOutsideWriteLock`.
+4. **Bounded wait:** `DEFAULT_WRITE_LOCK_TIMEOUT_MS` is 30 s. A waiter that times out leaves the queue and gets `RepoBusyError`, which `problem-mapper.ts` answers as `503` *Write queue busy* with `retry_after_seconds`, on HTTP and MCP alike; nothing was written.
+5. **Lock order** when two are needed: main's lock, then the branch's (a merge). `update_branch_from_main` takes only the branch's lock and reads main through git objects (git-refs-spec §3).
+6. **Each commit carries only its own paths** (no `git commit` of whatever happens to be staged).
+7. **Helpers:** `holdsRepoWriteLock`, `isRepoWriteLocked`, `whenRepoIdle` (shutdown drains the queue before the final push and index close).
+
+**Consequences.**
+- The 25.1 two-agent scenario runs with 0 lock conflicts, 0 rollback resets and 0 timeouts.
+- A very long write (a large batch approval) makes others wait up to 30 s and then answer `503` busy instead of hanging; clients retry.
+- A second process on the same checkout is not covered by this lock: `core/src/config/server-lock.ts` refuses to start a second server on the same data repo.
+- The index stays in step with git through `index-head` (`core/src/git/index-head.ts`, `advanceIndexHead`, Story 35.17), advanced inside the same transaction.
+
+**Affects:** NFR8–15 (durability), FR39–53 (concurrent agents), ADR-P6 (branch worktrees have their own lock).
 
 #### ADR-P4: Identity and access
 
@@ -1761,6 +1790,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
   - The roughly 600 uses of `ctx.dataRepoRoot` and `ctx.index` go through one resolver (29.4).
   - Every core read path already takes a root, so the change is mostly in the server.
   - Background jobs (sync, GC, backfills, catch-up) keep using main's context explicitly.
+  - *As built (29.4, noted 2027-01-01):* the "one resolver" is an accessor model, not a function handlers call. `BranchPool` (`core/src/git/branch-context.ts`; default 8 open, 30 min idle) opens worktrees; the app.ts route wrapper and the MCP dispatcher acquire the request's branch and run the handler inside it with AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `actingBranch`, `runInMain`); `installBranchAccessors` turns `ctx.dataRepoRoot` and `ctx.index` into getters for the acting branch, and `ctx.main` holds main's root, index and state folder for background work. Who may write on which ref is one function, `decideBranchWrite` (`server/src/auth/branch-write-policy.ts`).
 - **What 31.2 users notice:**
   - the switcher looks the same but no longer moves HEAD;
   - switching is instant and refuses nothing (no "uncommitted changes" or "open batch" guard), because each branch has its own checkout;
@@ -1813,6 +1843,21 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 
 **Owner's answers (2026-12-31):** all thirteen recommendations accepted as written.
 
+### Write pipeline (as built)
+
+*Added 2027-01-01 (Story 35.18). How one write travels through the code today; the principles above (§API & Communication Patterns, ADR-P3, ADR-P4 §6.7, ADR-P6 §4) say why.*
+
+1. **Entry.** HTTP: a route registered with `registerWriteRoute` (`server/src/routes/write-route-helper.ts`), `POST /api/<operation>` with the operation's arguments as the body; the web app adds `direct_execute: true` on routes registered with `allowDirect`. MCP: a tool in the tool table (`server/src/mcp-tools/tool-table.ts`, one entry per tool, built by `buildToolTable`), dispatched by `mcp-tools/register.ts`.
+2. **Who and where.** The auth plugin (`auth/plugin.ts`) resolves the principal; `auth/permissions.ts` names the capability of every route and tool; the request's branch (`X-Rootline-Branch`, `?branch=`, or the MCP `branch` argument; default main) is acquired from the `BranchPool` and the handler runs inside it (`branch/acting-branch.ts`), so `ctx.dataRepoRoot` and `ctx.index` are the acting branch's.
+3. **Policy.** `decideBranchWrite` (`auth/branch-write-policy.ts`) decides once, for both transports: refuse (read-only ref, someone else's branch, workspace-only user), stage, or apply. On main, whether a `direct_execute` call may apply at once is `mayWriteMainDirectly` (`auth/direct-write-policy.ts`): a person's session yes; a personal token only with `approve` (else staged); every token write is recorded as the token.
+4. **The operation.** `stageOperation` (`operations/execute.ts`) runs the registry entry (`operations/registry.ts`): `parseArgs` → `validateAsync` → optional `existing` (answers `unchanged`, `exists` or `already_proposed` instead of a duplicate) → `buildPayload`. The provenance envelope is validated fail-closed (`provenance/validate.ts`).
+5. **Routing rule (ADR-P6 §4).** On **main**: MCP writes and non-direct calls are **staged** (core `stage`, a proposal for the Review queue); a permitted `direct_execute` call is applied at once and recorded in the request ledger (`operations/direct-ledger.ts`). On a **branch**: the write is **applied at once** (`operations/apply-on-branch.ts`); the branch is reviewed as a whole when merged. Writes with no staged form (to-dos, saved views, smart groups, uploads, batch start/end, the GEDCOM export) are direct on any ref.
+6. **Apply.** `withTransaction` (core) takes the repo write lock (ADR-P3), writes the files, validates, commits with the provenance trailers, advances `index-head` and upserts the index, then notifies commit listeners (live `changed` events). Any failure rolls the files back.
+7. **Retries.** `_request_id`: the same id with the same arguments answers the first result; other arguments are `409 request_id_reused`; a retry whose write mode changed (staged then direct, or the reverse) is `409 request_mode_changed`.
+8. **Errors.** Expected thrown errors map to one Problem for both transports (`problem-mapper.ts`, `thrownProblem`): `503` busy, `503 blob_unavailable`, missing blobs, content problems. Logs and error bodies pass through the redaction module (`core/src/redact/`, `server/src/log-redaction.ts`): record ids are hashed and data-repo paths replaced.
+
+Deleting records is web-only (no delete tools over MCP); `delete_conclusion` removes one fact from a person and is staged like any write on main.
+
 ### Decision Impact Analysis
 
 #### Implementation Sequence (v0.1 work order)
@@ -1847,7 +1892,7 @@ The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec be
 | FR25–32 (Capture & Ingest) | Universal inbox dir, EXIF capture in core, custom GEDCOM parser, `gray-matter` frontmatter |
 | FR33–38 (Search & Discovery) | SQLite FTS5, smart-groups in derived index, backlinks via tag-match query |
 | FR39–53 (MCP / AI-Peer) | `@modelcontextprotocol/sdk@^1.29` over stdio (native) or Streamable HTTP (Docker), RPC tool surface, hybrid staging dir + SQLite, ULID request_id idempotency |
-| FR54–63 (Audit, Backup, Durability) | Git-as-audit-trail, AES-256-GCM + Argon2id encrypted backup, public+private repo split |
+| FR54–63 (Audit, Backup, Durability) | Git-as-audit-trail, AES-256-GCM + Argon2id encrypted backup (planned, Epic 10; not built), public+private repo split, one write lock per repo (ADR-P3) |
 | FR64–70 (Web App Surface) | Vite + React 19 + MUI v9 + React Router v7 + Zustand + TanStack Query SPA, Fastify localhost-only |
 | NFR1–7 (Performance) | SQLite + FTS5, derived index, atomic-commit-with-rollback, Vite build defaults |
 | NFR8–15 (Reliability/Durability) | Plain-text canonical, `core/withTransaction`, restore-test docs, Node + standard git only |
@@ -2150,263 +2195,110 @@ Two repositories, per PRD FR63 / NFR20:
 
 ### Complete Project Directory Structure — Application Repo
 
+*As built (regenerated 2027-01-01, Story 35.18). The v0.1 plan's tree (one route file per operation, one file per MCP tool, `backup/encrypt.ts`, `vitest.workspace.ts`, `.eslintrc.cjs`, `docs/adrs/`, …) is in git history; it no longer matched the code. Only folders and the files worth knowing are listed; tests sit next to their source (`*.test.ts(x)`).*
+
 ```
 ancestry-manager/
 ├── .github/
-│   └── workflows/
-│       └── ci.yml                          (post-MVP)
-├── .gitignore
-├── .editorconfig
-├── .nvmrc                                  (Node.js LTS version pin)
+│   ├── workflows/ci.yml                    (install, audit, build, typecheck, lint, Vitest, Playwright;
+│   │                                        image build + smoke test + GHCR publish on dev/main/v* — docs/operating/ci-cd.md)
+│   └── dependabot.yml                      (npm, docker, github-actions → dev; minor/patch grouped)
+├── .nvmrc                                  (24)
+├── package.json                            (engines node >=24, packageManager pnpm@9.15.9, overrides)
+├── pnpm-workspace.yaml, pnpm-lock.yaml
+├── tsconfig.base.json, tsconfig.json       (project references)
+├── eslint.config.js                        (flat config; also the checkable UI rules)
 ├── .prettierrc.json
-├── .eslintrc.cjs
-├── LICENSE                                 (MIT or Apache 2.0 — TBD)
-├── README.md                               (design rationale; five irreducibles;
-│                                            AI-as-peer stance; install + run)
-├── CONTRIBUTING.md
-├── CHANGELOG.md                            (added at v1.0)
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-├── package.json                            (root: workspaces, dev scripts)
-├── tsconfig.base.json
-├── vitest.workspace.ts                     (cross-package test runner)
+├── vitest.config.ts                        (test.projects: schema, core, server, web, scripts)
+├── run.sh                                  (owner's native dev loop: build, server watch, web watch)
+├── README.md, CHANGELOG.md, LICENSE, CLAUDE.md
+├── tools/build-info.mjs                    (version/revision/build time into the web bundle and dist/build-info.json)
+├── test-support/clean-env.ts               (test environment hygiene)
+├── design/                                 (design system handoff: colours, type, UI kits, screenshots)
+├── docker/
+│   ├── Dockerfile                          (node:24-trixie-slim; final stage adds git, openssh-client, tini,
+│   │                                        libnss-wrapper, ffmpeg (ffprobe); HEALTHCHECK healthcheck.mjs, 180 s start)
+│   ├── docker-compose.yml, stack.env.example
+│   ├── entrypoint.mjs, healthcheck.mjs, smoke.sh, backup-appdata.sh
+│   └── unraid/                             (Unraid template)
 ├── docs/
-│   ├── adrs/                               (Architecture Decision Records, when added)
-│   └── operating/
-│       ├── backup-restore-procedure.md
-│       └── gedcom-roundtrip-checkpoint.md
-├── docker/                                 (v1.5 deliverable, Story 28.4)
-│   ├── Dockerfile
-│   ├── docker-compose.yml
-│   └── docker-compose.dev.yml              (optional dev variant)
+│   ├── how-it-works.md
+│   ├── operating/                          (running natively / with Docker, Unraid, auth mode, MCP over HTTP,
+│   │                                        blob store, backup and restore, CLI, CI/CD)
+│   ├── design/                             (implementation contracts: blob-storage-spec, identity-access-spec,
+│   │                                        server-deployment-spec, git-refs-spec; rootline-app/PLAN.md is historical)
+│   └── ui/                                 (ui-rules.md — binding for every screen; patterns, keyboard, voice, naming)
+├── scripts/                                (CLIs run with tsx: index rebuild, backup export/import, blob audit/gc/
+│   │                                        migration, auth users and tokens, artifact prefix check, perf, state move)
+│   └── repo/                               (repo-wide guard tests: dependency hygiene, UI rules, comment markers)
 └── packages/
-    ├── schema/                             (v0.1 deliverable — published first)
-    │   ├── package.json
-    │   ├── tsconfig.json
-    │   ├── README.md                       (the schema spec landing page)
-    │   ├── src/
-    │   │   └── index.ts                    (re-exports schemas + generated types)
+    ├── schema/
     │   └── spec/
-    │       ├── SPEC.md                     (narrative GEDCOM-7-superset spec)
-    │       └── json-schema/
-    │           ├── person.schema.json
-    │           ├── source.schema.json
-    │           ├── place.schema.json
-    │           ├── artifact.schema.json
-    │           ├── event.schema.json
-    │           ├── evidence.schema.json
-    │           ├── conclusion.schema.json
-    │           ├── frontmatter-base.schema.json
-    │           └── mcp-tools/
-    │               ├── create-source.schema.json
-    │               ├── create-evidence.schema.json
-    │               ├── attach-to-entity.schema.json
-    │               ├── query.schema.json
-    │               ├── search.schema.json
-    │               └── ...
-    │
-    ├── core/                               (data-access library — the most-shared component)
-    │   ├── package.json
-    │   ├── tsconfig.json
-    │   ├── vitest.config.ts
-    │   └── src/
-    │       ├── index.ts                    (public API; exports withTransaction et al.)
-    │       ├── types/                      (cross-cutting types)
-    │       │   ├── id.ts                   (branded ID types: PersonId, SourceId, ...)
-    │       │   ├── entity.ts
-    │       │   ├── frontmatter.ts
-    │       │   └── provenance.ts
-    │       ├── canonical-store/
-    │       │   ├── index.ts
-    │       │   ├── read.ts
-    │       │   ├── write.ts
-    │       │   ├── parse-frontmatter.ts    (gray-matter wrapper)
-    │       │   ├── serialize-frontmatter.ts
-    │       │   └── *.test.ts
-    │       ├── git/
-    │       │   ├── index.ts
-    │       │   ├── commit.ts               (structured commit messages)
-    │       │   ├── rollback.ts
-    │       │   ├── log.ts                  (audit-trail queries)
-    │       │   └── *.test.ts
-    │       ├── schema-validation/
-    │       │   ├── index.ts
-    │       │   ├── validator.ts            (Ajv-based; JSON Schema 2020-12)
-    │       │   └── *.test.ts
-    │       ├── index-db/                   (SQLite derived index via better-sqlite3)
-    │       │   ├── index.ts
-    │       │   ├── schema.sql              (table definitions including FTS5)
-    │       │   ├── upsert.ts
-    │       │   ├── rebuild.ts              (full rebuild from canonical files)
-    │       │   ├── query.ts
-    │       │   ├── search.ts               (FTS5 wrapper)
-    │       │   └── *.test.ts
-    │       ├── transaction/
-    │       │   ├── index.ts                (withTransaction helper)
-    │       │   ├── request-id.ts           (ULID generation)
-    │       │   ├── idempotency.ts          (processed_requests check)
-    │       │   └── *.test.ts
-    │       ├── staging/
-    │       │   ├── index.ts
-    │       │   ├── stage.ts                (write to staging/)
-    │       │   ├── approve.ts
-    │       │   ├── reject.ts
-    │       │   ├── rebuild.ts              (rebuild staged_writes table on start)
-    │       │   └── *.test.ts
-    │       ├── ids/
-    │       │   ├── index.ts                (ULID + type-prefix generation)
-    │       │   └── *.test.ts
-    │       ├── gedcom/
-    │       │   ├── index.ts
-    │       │   ├── parser-551.ts           (custom GEDCOM 5.5.1 parser)
-    │       │   ├── emitter-7.ts            (GEDCOM 7 emitter)
-    │       │   ├── fidelity-report.ts      (structured what-landed/dropped)
-    │       │   └── *.test.ts
-    │       ├── backup/
-    │       │   ├── index.ts
-    │       │   ├── encrypt.ts              (AES-256-GCM via node:crypto)
-    │       │   ├── decrypt.ts
-    │       │   ├── kdf.ts                  (Argon2id via argon2)
-    │       │   └── *.test.ts
-    │       ├── migrations/                 (schema_version bumps)
-    │       │   ├── index.ts
-    │       │   └── README.md
-    │       └── config/
-    │           ├── index.ts
-    │           ├── load.ts                 (read .ancestry-manager.toml)
-    │           └── *.test.ts
-    │
-    ├── server/                             (Fastify + MCP server)
-    │   ├── package.json
-    │   ├── tsconfig.json
-    │   ├── vitest.config.ts
-    │   └── src/
-    │       ├── index.ts                    (main entry — starts Fastify + MCP)
-    │       ├── app.ts                      (Fastify app construction)
-    │       ├── mcp.ts                      (MCP server construction)
-    │       ├── plugins/                    (Fastify plugins)
-    │       │   ├── error-handler.ts        (Problem-Details RFC 9457)
-    │       │   ├── request-id.ts
-    │       │   ├── static-spa.ts           (serve packages/web/dist)
-    │       │   └── logging.ts              (Pino structured logs)
-    │       ├── routes/                     (HTTP operation handlers)
-    │       │   ├── get-entity.ts
-    │       │   ├── query.ts
-    │       │   ├── search.ts
-    │       │   ├── create-source.ts
-    │       │   ├── create-evidence.ts
-    │       │   ├── create-note.ts
-    │       │   ├── attach-to-entity.ts
-    │       │   ├── list-staged-writes.ts
-    │       │   ├── approve-staged-write.ts
-    │       │   ├── reject-staged-write.ts
-    │       │   ├── start-batch.ts
-    │       │   ├── end-batch.ts
-    │       │   ├── update-entity.ts        (v0.5)
-    │       │   ├── download-source-image.ts (v0.5; option A' for hosted images)
-    │       │   ├── import-gedcom.ts
-    │       │   ├── export-gedcom.ts
-    │       │   ├── backup-create.ts
-    │       │   ├── backup-restore.ts
-    │       │   └── *.test.ts
-    │       ├── mcp-tools/                  (MCP handlers — share logic with routes/)
-    │       │   ├── get-entity.ts
-    │       │   ├── query.ts
-    │       │   ├── search.ts
-    │       │   ├── create-source.ts
-    │       │   ├── create-evidence.ts
-    │       │   ├── create-note.ts
-    │       │   ├── attach-to-entity.ts
-    │       │   ├── list-staged-writes.ts
-    │       │   ├── start-batch.ts
-    │       │   ├── end-batch.ts
-    │       │   ├── update-entity.ts        (v0.5)
-    │       │   ├── download-source-image.ts (v0.5)
-    │       │   ├── approve-staged-write.ts
-    │       │   ├── reject-staged-write.ts
-    │       │   └── *.test.ts
-    │       ├── provenance/
-    │       │   ├── validate.ts             (AI provenance header validation)
-    │       │   └── *.test.ts
-    │       └── transport/
-    │           ├── stdio.ts                (MCP stdio — native run)
-    │           ├── streamable-http.ts      (MCP HTTP — Docker run)
-    │           └── *.test.ts
-    │
-    └── web/                                (React + MUI SPA — v0.5+)
-        ├── package.json
-        ├── tsconfig.json
-        ├── vite.config.ts
-        ├── index.html
-        ├── public/                         (static assets, favicon)
+    │       ├── SPEC.md                     (the data spec: record types, ID prefixes, folders, citations)
+    │       └── json-schema/                (one JSON Schema 2020-12 per record type + shared fragments)
+    ├── core/src/                           (data access; no HTTP)
+    │   ├── index.ts                        (the package's public API)
+    │   ├── ids/                            (ULID ids with type prefixes: P-, S-, EV-, AR-, PL-, AT-, AL-, PH-, CL-, TD-, …)
+    │   ├── canonical-store/                (paths.ts: folder + bucket per record; read, write, parse-frontmatter, layout, reshard)
+    │   ├── schema-validation/              (Ajv validator over packages/schema)
+    │   ├── transaction/                    (with-transaction.ts: the one write path; repo-write-lock.ts (ADR-P3);
+    │   │                                    idempotency.ts: processed_requests; commit-listeners.ts)
+    │   ├── staging/                        (stage, approve, reject, bulk, update-payload, archive, batch commit buffer)
+    │   ├── index-db/                       (derived SQLite: schema.sql, upsert.ts, rebuild.ts, search (FTS5), query,
+    │   │                                    attachment-text.ts (PDF text, rebuilt from the state-folder cache), todos, photos, collections)
+    │   ├── git/                            (exec.ts (git + gitEnv), commit, log, diff, index-head.ts, branch-context.ts (BranchPool),
+    │   │                                    branches, branch-open, snapshots, ref-names, refs-util, merge-* (plan, engine, ledger,
+    │   │                                    message, graph), sync, sync-refs, upstream)
+    │   ├── blobs/                          (BlobStore: local.ts, s3.ts, cached.ts (read-through cache + outbox), keys, config)
+    │   ├── attachments/                    (kind rules, content, blob audit, upload ledger, blob history, remote tips)
+    │   ├── auth/                           (auth.db store: users, sessions, tokens; passwords via @node-rs/argon2)
+    │   ├── access/                         (principal.ts; share-link redaction is planned, 27.5/27.6)
+    │   ├── config/                         (paths.ts: stateDir(), the only state-folder resolver; settings, app settings,
+    │   │                                    branch roots, server lock, state move)
+    │   ├── backup/                         (unencrypted export/import bundles + blob I/O; encryption is Epic 10, not built)
+    │   ├── redact/                         (log and error redaction: record ids hashed, data-repo paths, git stderr, secrets)
+    │   ├── gedcom/                         (custom 5.5.1 parser, GEDCOM 7 emitter, fidelity reports)
+    │   ├── migrations/                     (forward-only data migrations, e.g. 2026-05-18-attachments-as-entities.ts)
+    │   ├── events/, dates/, relations/, slug/, perf/, types/, util/
+    │   └── comment-markers.test.ts         (no story/review markers in core comments)
+    ├── server/src/                         (Fastify 5 HTTP API + MCP server)
+    │   ├── index.ts                        (start-up and the ordered shutdown)
+    │   ├── app.ts                          (buildApp: plugins, permission + branch-write checks on every route, routes)
+    │   ├── context.ts                      (ServerContext: ctx.dataRepoRoot/ctx.index = the acting branch, ctx.main, ctx.branches)
+    │   ├── operations/                     (the write registry: one file per operation with parseArgs, validateAsync,
+    │   │                                    existing, buildPayload, apply; registry.ts, execute.ts (stageOperation),
+    │   │                                    apply-on-branch.ts, direct-ledger.ts)
+    │   ├── routes/                         (HTTP routes; write-route-helper.ts: registerWriteRoute({ allowDirect }))
+    │   ├── mcp.ts, mcp-tools/              (tool-table.ts: every MCP tool as a table entry; tool-entry.ts; branch-tools.ts;
+    │   │                                    upload-attachment-tool.ts; limits.ts)
+    │   ├── mcp-text-format.ts              (the MCP server instructions text)
+    │   ├── problem-details.ts, problem-mapper.ts (RFC 9457 bodies; one mapper for thrown errors, HTTP and MCP)
+    │   ├── auth/                           (permissions.ts: every route and tool; plugin.ts: sessions, tokens, CSRF;
+    │   │                                    acting.ts; direct-write-policy.ts; branch-write-policy.ts; local-mode-routes.txt)
+    │   ├── branch/                         (acting-branch.ts: AsyncLocalStorage branch per request; workspace.ts; per-branch-state.ts)
+    │   ├── transport/                      (stdio.ts, streamable-http.ts (/mcp), http-exposure.ts, local-origin-guard.ts)
+    │   ├── provenance/validate.ts          (the AI provenance envelope; fails closed)
+    │   ├── log-redaction.ts                (pino options and the redacting child logger factory)
+    │   ├── plugins/                        (error handler, request id, request logging, static SPA)
+    │   ├── attachments/                    (PDF text extraction queue and resume, ffprobe metadata, thumbnails, blob GC gate)
+    │   ├── git-sync/                       (push scheduler (server mode), deploy key, GitHub host keys)
+    │   ├── server-setup/, server-mode.ts   (first-run setup, mount checks, server mode)
+    │   ├── quality/, tree/, photos/, collections/, settings/, perf/
+    │   ├── live-events.ts                  (the `changed` event stream)
+    │   └── names.ts                        (record names for the web app)
+    └── web/
+        ├── playwright.config.ts, e2e/      (Playwright: phone, small-tablet, tablet, desktop, phone-360 (@narrow))
+        ├── vite.config.ts                  (no production source maps unless ROOTLINE_SOURCEMAP=1)
         └── src/
-            ├── main.tsx
-            ├── App.tsx
-            ├── theme.ts                    (MUI theme)
-            ├── routes/                     (React Router v7 routes)
-            │   ├── index.tsx
-            │   ├── dashboard.tsx
-            │   ├── inbox.tsx
-            │   ├── review-queue.tsx
-            │   ├── person/$id.tsx
-            │   ├── source/$id.tsx
-            │   ├── artifact/$id.tsx
-            │   └── place/$id.tsx
-            ├── features/                   (organized by capability)
-            │   ├── inbox/
-            │   │   ├── InboxView.tsx
-            │   │   ├── DragDropZone.tsx
-            │   │   ├── BulkTagDialog.tsx
-            │   │   ├── use-inbox.ts
-            │   │   └── *.test.tsx
-            │   ├── review-queue/
-            │   │   ├── ReviewQueueView.tsx
-            │   │   ├── StagedWriteCard.tsx
-            │   │   ├── BulkActions.tsx
-            │   │   ├── FilterPanel.tsx
-            │   │   ├── use-review-queue.ts
-            │   │   └── *.test.tsx
-            │   ├── person/
-            │   │   ├── PersonView.tsx
-            │   │   ├── FactsPanel.tsx
-            │   │   ├── BacklinksPanel.tsx
-            │   │   └── *.test.tsx
-            │   ├── source/
-            │   │   ├── SourceView.tsx
-            │   │   ├── RegionAnnotator.tsx (Annotorious wrapper)
-            │   │   ├── TranscriptionEditor.tsx
-            │   │   └── *.test.tsx
-            │   ├── artifact/
-            │   │   ├── ArtifactView.tsx
-            │   │   ├── ProvenanceChain.tsx
-            │   │   └── *.test.tsx
-            │   ├── place/
-            │   │   └── PlaceView.tsx
-            │   └── search/
-            │       ├── SearchBar.tsx
-            │       ├── SmartGroupView.tsx
-            │       └── *.test.tsx
-            ├── api/                        (HTTP client wrappers)
-            │   ├── client.ts               (base fetch wrapper with request_id)
-            │   ├── entities.ts
-            │   ├── staging.ts
-            │   ├── search.ts
-            │   ├── gedcom.ts
-            │   └── *.test.ts
-            ├── stores/                     (Zustand stores)
-            │   ├── review-queue-filter.ts
-            │   ├── inbox-selection.ts
-            │   └── ui-prefs.ts
-            ├── ui/                         (cross-feature design primitives)
-            │   ├── ErrorBoundary.tsx
-            │   ├── ProblemDetailsDisplay.tsx
-            │   ├── SuretyBadge.tsx
-            │   ├── ProvenanceBadge.tsx
-            │   ├── EntityLink.tsx          (renders [[type:ID]] as a friendly link)
-            │   ├── Skeleton.tsx
-            │   └── *.test.tsx
-            └── types/                      (re-exports from @ancestry-manager/schema)
-                └── index.ts
+            ├── main.tsx, App.tsx, router.tsx (routes; screens load through lazy-screen.ts)
+            ├── shell/                      (RootlineShell, BranchSwitcher, NavDrawer, ShellSearch, sections)
+            ├── api/                        (the only place that calls fetch: client.ts + one module per area)
+            ├── auth/, branch/, live/, theme/, ui-kit/
+            ├── routes/                     (thin route modules, lazy-loaded)
+            ├── features/                   (one folder per area: person, source, artifact, place, tree, albums, photos,
+            │                                collections, review-queue, history, inbox, search, quality, todos, settings, …)
+            └── ui/                         (shared building blocks: AppDialog, ConfirmDialog, CompareDialog, MergeConflictField,
+                                             side-panel, format-relative-time, IdCopy, EntityLink, useUrlState, …)
 ```
 
 ---
@@ -2604,11 +2496,11 @@ ancestry-manager-data/                      (user's private GitHub repo)
 
 | Concern | Location |
 |---|---|
-| Build configuration | Per-package (`tsconfig.json`, `vite.config.ts`, `vitest.config.ts`); shared in root (`tsconfig.base.json`, `vitest.workspace.ts`) |
-| Linting/formatting | Root `.eslintrc.cjs`, `.prettierrc.json` (shared across all packages) |
+| Build configuration | Per-package (`tsconfig.json`, `vite.config.ts`, `vitest.config.ts`); shared in root (`tsconfig.base.json`, `tsconfig.json`, `vitest.config.ts` with `test.projects`) |
+| Linting/formatting | Root `eslint.config.js` (flat config), `.prettierrc.json` (shared across all packages) |
 | Environment configuration | `packages/server/src/config/` reads `.ancestry-manager.toml` from data repo (NOT from the application repo) |
 | Static assets | `packages/web/public/` for SPA assets; user data binaries in `attachments/` of the data repo |
-| Documentation | `README.md` (root), `docs/adrs/`, `docs/operating/`, `packages/schema/spec/SPEC.md` |
+| Documentation | `README.md` (root), `docs/operating/`, `docs/design/`, `docs/ui/`, `packages/schema/spec/SPEC.md`; ADRs are in this document (§ v1.5 Platform decisions), there is no `docs/adrs/` |
 | Test fixtures | Co-located with tests (`*.test.ts`); shared synthetic-ancestor fixtures in `packages/core/src/test-fixtures/` |
 | Migrations | `packages/core/src/migrations/`, one file per `schema_version` bump |
 

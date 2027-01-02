@@ -3,7 +3,7 @@ import { useNavigate } from '../../../ui/useAppNavigate';
 import { Icon } from '../../../ui';
 
 /**
- * Story 12.5 — sticky EditHeader: breadcrumb back to `/people/:id` +
+ * Sticky EditHeader: breadcrumb back to `/people/:id` +
  * dirty/saved status pill on the right.
  *
  * Per the design package's PersonProfileEdit.jsx (lines 455–487) and
@@ -21,9 +21,8 @@ export interface EditHeaderProps {
   saveStatus: SaveStatus;
   changeCount: number;
   /**
-   * Story 12.6 — context label rendered under the person name. Defaults to
-   * 'Edit core profile' so Story 12.5 callers stay unchanged; Story 12.6's
-   * EditRelationshipsPage passes 'Edit relationships'.
+   * Context label rendered under the person name. Defaults to
+   * 'Edit core profile'; EditRelationshipsPage passes 'Edit relationships'.
    */
   contextLabel?: string;
 }
@@ -50,8 +49,8 @@ export function EditHeader({
         gap: 1.5,
         px: 2,
         py: 1.25,
-        // Story 35.9 — from the surface token, so dark mode gets a dark bar.
-        // Review 35.9 — a solid surface first, for browsers without color-mix().
+        // From the surface token, so dark mode gets a dark bar.
+        // A solid surface first, for browsers without color-mix().
         background: 'var(--surface)',
         backgroundColor: 'color-mix(in srgb, var(--surface) 96%, transparent)',
         backdropFilter: 'blur(8px)',

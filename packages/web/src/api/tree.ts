@@ -1,6 +1,6 @@
 /**
- * Epic 18 — tree explorer API: the graph query (Story 18.2) and saved views
- * (Story 18.3). Shapes mirror packages/server/src/tree/derive.ts and
+ * Epic 18 — tree explorer API: the graph query and saved views.
+ * Shapes mirror packages/server/src/tree/derive.ts and
  * packages/server/src/operations/saved-views.ts.
  */
 import { apiDelete, apiGet, apiPatch, apiPost, type ApiOptions, type ApiResult } from './client';

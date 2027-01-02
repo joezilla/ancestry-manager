@@ -11,13 +11,13 @@ import { updatePlaceMetadataOperation } from './update-place-metadata.js';
 import { markDisambiguationRelationOperation } from './mark-disambiguation-relation.js';
 import { createArtifactOperation } from './create-artifact.js';
 import { updateArtifactMetadataOperation } from './update-artifact-metadata.js';
-// Story 12.4 — Person editing backend.
+// Person editing backend.
 import { createPersonOperation } from './create-person.js';
 import { updatePersonMetadataOperation } from './update-person-metadata.js';
 import { createConclusionOperation } from './create-conclusion.js';
 import { updatePersonRelationsOperation } from './update-person-relations.js';
 import { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
-// Story 13.4 — Attachment-entity creation.
+// Attachment-entity creation.
 import { createAttachmentOperation } from './create-attachment.js';
 import { updatePersonAttachmentsOperation } from './update-person-attachments.js';
 import { PHOTO_OPERATIONS } from './photos.js';
@@ -45,13 +45,11 @@ export { updatePlaceMetadataOperation } from './update-place-metadata.js';
 export { markDisambiguationRelationOperation } from './mark-disambiguation-relation.js';
 export { createArtifactOperation } from './create-artifact.js';
 export { updateArtifactMetadataOperation } from './update-artifact-metadata.js';
-// Story 12.4
 export { createPersonOperation } from './create-person.js';
 export { updatePersonMetadataOperation } from './update-person-metadata.js';
 export { createConclusionOperation } from './create-conclusion.js';
 export { updatePersonRelationsOperation } from './update-person-relations.js';
 export { attachPortraitToPersonOperation } from './attach-portrait-to-person.js';
-// Story 13.4
 export { createAttachmentOperation } from './create-attachment.js';
 export type {
   CreateAttachmentArgs,
@@ -110,8 +108,7 @@ export type {
 } from './attach-portrait-to-person.js';
 
 /**
- * Build the default registry containing all v0.1 write operations.
- * Story 7.x adds `start_batch` / `end_batch`; Story 7.7 adds `export_gedcom`.
+ * Build the default registry containing every write operation.
  */
 export function buildDefaultRegistry(): OperationRegistry {
   const r = new OperationRegistry();
@@ -120,22 +117,22 @@ export function buildDefaultRegistry(): OperationRegistry {
   r.register(createNoteOperation);
   r.register(attachToEntityOperation);
   r.register(updateConclusionOperation);
-  r.register(deleteConclusionOperation); // Story 21.7
+  r.register(deleteConclusionOperation);
   r.register(updateSourceRegionsOperation);
   r.register(updateSourceMetadataOperation);
   r.register(updatePlaceMetadataOperation);
   r.register(markDisambiguationRelationOperation);
   r.register(createArtifactOperation);
   r.register(updateArtifactMetadataOperation);
-  // Story 12.4 — 5 Person-editing operations.
+  // 5 Person-editing operations.
   r.register(createPersonOperation);
   r.register(updatePersonMetadataOperation);
   r.register(createConclusionOperation);
   r.register(updatePersonRelationsOperation);
   r.register(attachPortraitToPersonOperation);
-  // Story 13.4 — Attachment-entity creation.
+  // Attachment-entity creation.
   r.register(createAttachmentOperation);
-  r.register(updatePersonAttachmentsOperation); // Story 21.6
+  r.register(updatePersonAttachmentsOperation);
   for (const op of PHOTO_OPERATIONS) r.register(op as never); // Epic 24
   for (const op of COLLECTION_OPERATIONS) r.register(op as never); // collections, people on sources
   r.register(updateAttachmentTranscriptionOperation as never); // document transcriptions

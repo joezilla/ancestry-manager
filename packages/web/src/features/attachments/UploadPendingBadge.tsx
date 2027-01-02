@@ -4,7 +4,7 @@ import { getBlobQueue } from '../../api/health';
 import { useOutboxStatus } from '../../shell/UploadQueueChip';
 
 /**
- * Story 26.4b — which files are still waiting to upload to the blob store.
+ * Which files are still waiting to upload to the blob store.
  *
  * Rides on the header chip's `['health']` query (no extra polling when the
  * outbox is empty, when there is no store, or with the local driver, which has

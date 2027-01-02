@@ -1,5 +1,5 @@
 /**
- * Story 23.1 — lenient date reading for the quality checks.
+ * Lenient date reading for the quality checks.
  *
  * Fact values hold dates in many shapes: a structured DateValue
  * ({precision, value|from|to}), an import event object ({date, place_text}),

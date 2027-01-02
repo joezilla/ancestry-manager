@@ -10,7 +10,7 @@ export interface ConfirmReasonField {
   readonly label?: string;
   readonly placeholder?: string;
   readonly helperText?: string;
-  /** The server's limit for this reason; none by default (review 35.13: a silent cut loses text). */
+  /** The server's limit for this reason; none by default (a silent cut loses text). */
   readonly maxLength?: number;
   /** Show "12 / 2000" under the field. */
   readonly counter?: boolean;
@@ -58,7 +58,7 @@ export interface ConfirmDialogProps {
 export const problemText = (e: unknown, fallback: string): string => (e instanceof ApiError ? (e.problem.detail ?? e.message) : e instanceof Error ? e.message : '') || fallback;
 
 /**
- * Story 35.13 — the one confirm dialog, with or without a reasoning field: a
+ * The one confirm dialog, with or without a reasoning field: a
  * form (⌘/Ctrl+Enter submits when allowed), full screen on phones (AppDialog),
  * Cancel and the confirm button at least 40 px tall, no closing while busy.
  */
@@ -91,7 +91,7 @@ export function ConfirmDialog({
   const mounted = useRef(true);
   const openRef = useRef(open);
   openRef.current = open;
-  // Review 35.13 — one submit per press: set before onConfirm runs, cleared on the next render.
+  // One submit per press: set before onConfirm runs, cleared on the next render.
   const inFlight = useRef(false);
   useEffect(() => {
     inFlight.current = false;
@@ -102,7 +102,7 @@ export function ConfirmDialog({
       mounted.current = false;
     };
   }, []);
-  // Review 35.13 — seed only when the dialog opens: a refetched `initial` must not wipe typed text.
+  // Seed only when the dialog opens: a refetched `initial` must not wipe typed text.
   const initialRef = useRef(initial);
   initialRef.current = initial;
   useEffect(() => {
@@ -129,7 +129,7 @@ export function ConfirmDialog({
     try {
       result = onConfirm(reason ? trimmed : '');
     } catch (e) {
-      // Review 35.13 — a synchronous throw is shown like a rejected promise, not lost.
+      // A synchronous throw is shown like a rejected promise, not lost.
       setError(problemText(e, errorFallback));
       return;
     }
@@ -137,7 +137,7 @@ export function ConfirmDialog({
     setPending(true);
     try {
       await result;
-      // Review 35.13 — not a second time when the caller already closed it.
+      // Not a second time when the caller already closed it.
       if (mounted.current && openRef.current) onClose();
     } catch (e) {
       if (mounted.current) setError(problemText(e, errorFallback));
@@ -149,7 +149,7 @@ export function ConfirmDialog({
   return (
     <AppDialog
       open={open}
-      // Review 35.13 — a stray click outside never throws typed reasoning away (Escape and Cancel still close).
+      // A stray click outside never throws typed reasoning away (Escape and Cancel still close).
       onClose={busy ? undefined : (_e, why) => (why === 'backdropClick' && dirty ? undefined : onClose())}
       fullWidth
       maxWidth={maxWidth}
@@ -158,14 +158,14 @@ export function ConfirmDialog({
       data-testid={testId}
     >
       <form
-        // Review 35.13 — a flex column, so the content scrolls and Cancel/confirm stay pinned (full screen on phones).
+        // A flex column, so the content scrolls and Cancel/confirm stay pinned (full screen on phones).
         style={DIALOG_FORM_STYLE}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
         onKeyDown={(e) => {
-          // Review 35.13 — ⌘/Ctrl+Enter only from the reasoning field (never from a button, a plain delete or a key repeat).
+          // ⌘/Ctrl+Enter only from the reasoning field (never from a button, a plain delete or a key repeat).
           if (!reason || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
           const target = e.target as HTMLElement;
           if (target.tagName !== 'TEXTAREA' && target.tagName !== 'INPUT') return;

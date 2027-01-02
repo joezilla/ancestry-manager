@@ -28,13 +28,13 @@ import { thrownProblem } from '../problem-mapper.js';
  * construct ProblemDetails themselves with safe `detail` text).
  */
 export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<void> {
-  // Story 35.6 — every 5xx Problem body, whichever route built it, leaves
+  // Every 5xx Problem body, whichever route built it, leaves
   // through `safeServerProblem` (generic `internal` detail, other 5xx details
   // redacted); the original detail goes to the log (redacted) under the request id.
   app.addHook('preSerialization', async (request: FastifyRequest, reply: FastifyReply, payload: unknown) => {
     if (!isProblemDetails(payload) || !(payload.status >= 500 || reply.statusCode >= 500)) return payload;
     const pd = payload.status >= 500 ? payload : { ...payload, status: reply.statusCode };
-    // Review 35.6 — once per request: not again when the error was logged with it (unhandled throw, busy);
+    // Once per request: not again when the error was logged with it (unhandled throw, busy);
     // `warn` for retryable answers, nothing for the first-run setup 503s.
     const level = isLogged(pd) ? null : serverErrorLogLevel(pd);
     if (level) request.log[level]({ request_id: request.requestId, type: pd.type, status: pd.status, detail: pd.detail, ...(typeof pd.code === 'string' ? { code: pd.code } : {}) }, 'server_error_response');
@@ -85,12 +85,12 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
       return;
     }
 
-    // Story 25.2 — a write that waited too long for the repo write lock:
+    // A write that waited too long for the repo write lock:
     // 503 busy with Retry-After, never a 500.
     if (sendBusyIfBusy(request, reply, err)) return;
 
     // Anything else: 500 internal. Log with the error attached (redacted by
-    // the logger, Story 35.6) so the operator can diagnose; the body is generic.
+    // the logger) so the operator can diagnose; the body is generic.
     request.log.error({ err, request_id: requestId }, 'unhandled server error');
     const pd = markLogged(internalProblem(requestId, 'internal error'));
     sendProblem(reply, pd);
@@ -99,10 +99,10 @@ export async function registerErrorHandlerPlugin(app: FastifyInstance): Promise<
 
 /** Send a ProblemDetails with the RFC 9457 content type. */
 export function sendProblem(reply: FastifyReply, pd: ProblemDetails): void {
-  // Story 25.2 review: every busy (503) response carries Retry-After,
+  // Every busy (503) response carries Retry-After,
   // whichever route sends it.
   if (pd.type === ERROR_TYPES.busy) reply.header('retry-after', String(BUSY_RETRY_AFTER_SECONDS));
-  // Story 26.3 — likewise for an unreachable blob store.
+  // Likewise for an unreachable blob store.
   if (pd.type === ERROR_TYPES.blob_unavailable) reply.header('retry-after', String(BLOB_RETRY_AFTER_SECONDS));
   reply
     .status(pd.status)

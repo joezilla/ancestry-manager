@@ -5,11 +5,11 @@ import { getPeopleList } from '../../api/entities';
 import type { EntityRow } from '../person/types';
 
 /**
- * Story 4.1 — Person autocomplete for selecting an Artifact's
+ * Person autocomplete for selecting an Artifact's
  * `current_custodian_id`.
  *
  * v0.5 fetches the full people list (capped at 500 — matches the query
- * route's hard limit) and filters client-side. Future Story 8.1 swaps this
+ * route's hard limit) and filters client-side. A later change may swap this
  * for the server-side full-text-search endpoint; the prop surface here is
  * `{ value, onChange, label, helperText }` so the swap is contained.
  *

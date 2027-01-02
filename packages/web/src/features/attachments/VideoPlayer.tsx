@@ -19,7 +19,7 @@ function mediaErrorMessage(code: number | undefined): string {
 }
 
 /**
- * Story 14.2 — Inline HTML5 video player for Attachments with `kind === 'video'`.
+ * Inline HTML5 video player for Attachments with `kind === 'video'`.
  *
  * Resolves the Attachment entity via `useAttachmentDetail`, then renders a
  * native `<video controls preload="metadata">` pointed at the ID-based serve
@@ -28,7 +28,7 @@ function mediaErrorMessage(code: number | undefined): string {
  * metadata loads (no layout shift). When those fields are missing (e.g.,
  * pre-Story-14.4 uploads that didn't run ffprobe), falls back to 16:9.
  *
- * No poster in v0.5 — Story 14.4 ships ffprobe + poster extraction.
+ * No poster frame: the player shows the browser's default until played.
  */
 export function VideoPlayer({ attachment_id }: VideoPlayerProps) {
   const detail = useAttachmentDetail(attachment_id);

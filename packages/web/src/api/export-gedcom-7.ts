@@ -1,7 +1,7 @@
 import { apiPost, type ApiResult } from './client';
 
 /**
- * Story 7.7 — typed wrapper for `POST /api/export_gedcom_7`.
+ * Typed wrapper for `POST /api/export_gedcom_7`.
  *
  * Mirrors the server's snake_case shape verbatim — the SPA boundary is
  * `snake_case` per Top-10 Rule 4. Goes through `apiPost`; this module never
@@ -40,7 +40,7 @@ export interface ExportGedcom7Result {
 }
 
 /**
- * Story 7.7 — fire one GEDCOM 7 export. The body is always `{}` in v0.5
+ * Fire one GEDCOM 7 export. The body is always `{}` in v0.5
  * (see {@link ExportGedcom7Args}).
  */
 export function exportGedcom7(): Promise<ApiResult<ExportGedcom7Result>> {

@@ -1,7 +1,7 @@
 import { isIPv6 } from 'node:net';
 
 /**
- * Story 27.2 — in-memory sliding-window counters (spec §5): login attempts per
+ * In-memory sliding-window counters (spec §5): login attempts per
  * IP and setup-code attempts per IP. Per-username failures and locks live in
  * auth.db (they must survive restarts). One process, so memory is enough.
  */

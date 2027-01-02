@@ -1,7 +1,7 @@
 /**
- * Story 14.4 — One-shot startup probe for `ffprobe` in PATH.
+ * One-shot startup probe for `ffprobe` in PATH.
  *
- * `extractAvMetadata` runs the system `ffprobe` binary (Story 35.19: directly,
+ * `extractAvMetadata` runs the system `ffprobe` binary (directly,
  * by the path found here); we need to know at startup whether the binary
  * exists so `create_attachment.apply()` can conditionally invoke the
  * metadata-extraction branch.
@@ -39,7 +39,7 @@ export async function probeFfprobeAvailability(
   const cmd = process.platform === 'win32' ? 'where' : 'which';
 
   return new Promise<FfprobeStatus>((resolve) => {
-    // Review patch P4 (M1) — dual-timeout mechanism, documented. Both fire
+    // Dual-timeout mechanism, documented. Both fire
     // at the same deadline:
     //   - execFile's `{timeout}` kills the child process (production safety;
     //     prevents zombie processes if the manual timer race somehow misses).

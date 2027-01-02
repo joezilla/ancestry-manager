@@ -1,5 +1,5 @@
 /**
- * Story 25.1 — `perf:baseline`: run the load scenarios against a sandbox and
+ * `perf:baseline`: run the load scenarios against a sandbox and
  * write the baseline report.
  *
  *   pnpm --filter @ancestry-manager/scripts perf:baseline --sandbox <dir> \
@@ -171,7 +171,7 @@ const EXTRACT_FIELDS = [
 const EXTRACT_MSGS = new Set(['perf_loop', 'perf_slow_sql', 'mcp_tool', 'mcp_http', 'mcp_http_failed']);
 
 /**
- * Story 25.1 review decision: the full server log stays in the sandbox (it
+ * Decision: the full server log stays in the sandbox (it
  * records request URLs). A redacted extract — perf, MCP tool and MCP request
  * lines plus errors, whitelisted fields only — goes next to the report so its
  * claims stay checkable.
@@ -320,7 +320,7 @@ export async function main(): Promise<void> {
     cwd: APP_ROOT,
     env: {
       ...process.env,
-      // Story 28.2: the sandbox keeps its own state folder, whatever the caller's environment says.
+      // The sandbox keeps its own state folder, whatever the caller's environment says.
       ANCESTRY_STATE_DIR: '',
       ANCESTRY_SERVER_MODE: '',
       // ...and never the caller's config folder (its app-written blob store and secrets).
@@ -417,7 +417,7 @@ export async function main(): Promise<void> {
       ),
     );
 
-    // Story 25.2 review: record (not just eyeball) whether every write ended
+    // Record (not just eyeball) whether every write ended
     // up committed. The server is quiet after settle().
     await settle(target);
     const porcelain = (await execFileAsync('git', ['status', '--porcelain'], { cwd: sandbox })).stdout

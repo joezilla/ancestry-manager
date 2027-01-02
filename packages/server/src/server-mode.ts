@@ -2,7 +2,7 @@ import path from 'node:path';
 import { parseTomlTable } from '@ancestry-manager/core';
 
 /**
- * Story 28.3 — server mode (ADR-P5 decision 2, server-deployment-spec §1).
+ * Server mode (ADR-P5 decision 2, server-deployment-spec §1).
  *
  * `ANCESTRY_SERVER_MODE=on` (set by the Docker image) marks the always-on
  * instance: auth is required (on unless set; an explicit off refuses to
@@ -46,14 +46,14 @@ export function resolveServerMode(env: Record<string, string | undefined>, tomlT
     }
   }
   const explicit = envAuth !== '' ? envAuth : tomlAuth;
-  // 28.3 review: anything but an explicit "on" is refused (no spelling of "off" slips through).
+  // Anything but an explicit "on" is refused (no spelling of "off" slips through).
   if (explicit !== '' && explicit !== 'on' && explicit !== 'true') {
     throw new ServerModeError('server mode requires auth: remove ANCESTRY_AUTH=off (or [auth] enabled = false); the server is reachable on the network');
   }
   return { enabled: true, authEnv: explicit === '' ? { ...env, ANCESTRY_AUTH: 'on' } : env };
 }
 
-/** Story 28.3 review: after auth is resolved, server mode must have it on, whatever the inputs were. */
+/** After auth is resolved, server mode must have it on, whatever the inputs were. */
 export function assertServerModeAuth(serverMode: ServerMode, authMode: { enabled: boolean }): void {
   if (serverMode.enabled && !authMode.enabled) throw new ServerModeError('server mode requires auth, but auth resolved to off; check ANCESTRY_AUTH and [auth] enabled');
 }

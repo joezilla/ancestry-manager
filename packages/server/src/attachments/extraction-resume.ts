@@ -1,5 +1,5 @@
 /**
- * Story 14.3 — Startup scanner that re-enqueues Attachment entities with
+ * Startup scanner that re-enqueues Attachment entities with
  * `extraction_status: 'pending'`. Called once during server startup, after
  * `ctx.extractionQueue` is built but before the Fastify app starts listening.
  *
@@ -34,7 +34,7 @@ function probeFrontmatter(raw: string): {
   let id: string | undefined;
   let extraction_status: string | undefined;
   for (const line of block.split('\n')) {
-    // Story 14.3 review P15 — require column-0 (no leading whitespace) so
+    // Require column-0 (no leading whitespace) so
     // nested YAML keys (e.g., `id:` inside a `created_by:` block) aren't
     // picked up as the entity's top-level id.
     const m = line.match(/^([a-z_]+):\s*(.*)$/);
@@ -53,12 +53,12 @@ export async function resumePendingExtractions(
   ctx: ServerContext,
   queue: ExtractionQueue,
 ): Promise<void> {
-  // Story 26.6: both folder layouts, through the core resolver.
+  // Both folder layouts, through the core resolver.
   let files: Array<{ id: string; absPath: string }>;
   try {
     const scan = await scanEntityFiles(ctx.dataRepoRoot, 'attachment');
     files = scan.files;
-    // 26.6 review: records the scan can't use are named, not skipped silently.
+    // Records the scan can't use are named, not skipped silently.
     if (scan.misplaced.length > 0 || scan.duplicates.length > 0) {
       ctx.logger.warn(
         { misplaced: scan.misplaced.slice(0, 20), duplicates: scan.duplicates.slice(0, 20).map((d) => d.ignored), misplaced_count: scan.misplaced.length, duplicate_count: scan.duplicates.length },

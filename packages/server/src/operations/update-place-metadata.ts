@@ -11,9 +11,9 @@ import type {
 import { actingHumanProvenance } from '../auth/acting.js';
 
 /**
- * Story 5.1 — `update_place_metadata`.
+ * `update_place_metadata`.
  *
- * Mirrors `update_source_metadata` (Story 3.4) at the architectural level:
+ * Mirrors `update_source_metadata` at the architectural level:
  * field whitelist + boundary parseArgs + apply()-time merge through
  * `withTransaction`. Carries forward the prior sprint's code-review
  * lessons (2026-05-12):
@@ -26,8 +26,7 @@ import { actingHumanProvenance } from '../auth/acting.js';
  * Editable fields are scoped to safe metadata. System-owned fields
  * (`id`, `type`, `created*`, `updated*`) and the per-entry IDs inside
  * `names[]` / `hierarchy[]` arrays are NOT individually addressable —
- * the array is replaced wholesale (form-as-authoritative semantics,
- * matching Story 3.4 Open Question 3).
+ * the array is replaced wholesale (form-as-authoritative semantics).
  */
 
 const PLACE_ID_PATTERN = /^PL-[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -88,7 +87,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-// ── DateValue boundary validator (P6 lesson, mirrored from update-source-metadata) ──
+// ── DateValue boundary validator (mirrored from update-source-metadata) ──
 
 function validateEvidenceRefs(refs: unknown, ctx: string): string | null {
   if (!Array.isArray(refs)) return `${ctx}.evidence_refs must be an array`;
@@ -205,7 +204,7 @@ function validatePatch(patch: unknown, requestId: string): PlaceMetadataPatch | 
         `update_place_metadata: display_name must be a string ≤${DISPLAY_NAME_MAX_LENGTH} chars`,
       );
     }
-    // P7 lesson — reject whitespace-only display_name.
+    // Reject whitespace-only display_name.
     if (v.trim().length === 0) {
       return validationProblem(
         requestId,
@@ -349,7 +348,7 @@ export const updatePlaceMetadataOperation: OperationDefinition<
     ctx: ServerContext,
   ): Promise<void> {
     const place = await readEntity(ctx.dataRepoRoot, 'place', payload.place_id);
-    // Replace-semantics for arrays (form-as-authoritative — Story 3.4 OQ3).
+    // Replace-semantics for arrays (form-as-authoritative).
     tx.writeEntity('place', {
       frontmatter: {
         ...place.frontmatter,

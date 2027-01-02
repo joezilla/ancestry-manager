@@ -34,7 +34,7 @@ import {
 } from '../../api/server-setup';
 
 /**
- * Story 28.6 — the pieces shared by the first-run setup (/setup/server) and
+ * The pieces shared by the first-run setup (/setup/server) and
  * Settings → Server (/settings/server): locked fields, secrets that are never
  * shown again, the blob-store and basics forms, the deploy key and the sync panel.
  */

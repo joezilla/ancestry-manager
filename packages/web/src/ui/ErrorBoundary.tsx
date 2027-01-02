@@ -14,7 +14,7 @@ export interface ErrorBoundaryProps {
   fallback?: ReactNode;
   /**
    * When this value changes between renders, the boundary resets to its
-   * healthy state (Story 2.4 patch P3). Typical usage: pass `location.pathname`
+   * healthy state (patch P3). Typical usage: pass `location.pathname`
    * from `App.tsx` so route navigation clears a sticky error and lets the
    * new route attempt to mount. Repeated errors on the SAME route still
    * stay sticky (the user gets the Reload button, not a render loop).
@@ -47,7 +47,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   /**
-   * Story 2.4 patch P3: when the parent passes a new `resetKey` (e.g.,
+   * When the parent passes a new `resetKey` (e.g.,
    * `location.pathname` flips on route change), clear the error state so the
    * new route can attempt to mount. Repeated errors on the SAME resetKey
    * stay sticky.
@@ -79,7 +79,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       window.location.reload();
       return;
     }
-    // Story 2.4 patch P4: when the caller provides a custom onReload (tests,
+    // When the caller provides a custom onReload (tests,
     // or future programmatic recovery), invoke it but do NOT auto-reset state
     // — that would re-mount the throwing child and produce a render loop.
     // The caller decides recovery semantics (typically by changing `resetKey`).

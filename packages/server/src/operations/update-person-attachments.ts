@@ -1,5 +1,5 @@
 /**
- * Story 21.6 — `update_person_attachments`: edit the entries of a person's
+ * `update_person_attachments`: edit the entries of a person's
  * gallery (`attachments[]`) — caption, role, or remove from the person.
  *
  * Removing an entry only unlinks the Attachment from the person; the
@@ -189,7 +189,7 @@ export const updatePersonAttachmentsOperation: OperationDefinition<UpdatePersonA
       }
       return [out];
     });
-    // Story 26.4b review (owner decision): one profile photo. Making an entry
+    // Owner decision: one profile photo. Making an entry
     // the portrait demotes any other portrait entry and clears the legacy
     // filename portrait (the old file stays in git until the 26.7 migration).
     const newPortrait = payload.edits.find((e) => e.role === 'portrait' && !e.remove)?.attachment_id;

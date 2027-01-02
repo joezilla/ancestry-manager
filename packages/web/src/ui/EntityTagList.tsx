@@ -8,7 +8,7 @@ interface Props {
 }
 
 /**
- * Story 8.3 — shared tag-rendering primitive.
+ * Shared tag-rendering primitive.
  *
  * Splits tags into category vs non-category and renders the former as
  * clickable `<CategoryChip>` and the latter as plain `<Chip>`. Drop-in
@@ -19,7 +19,7 @@ export function EntityTagList({ tags, emptyLabel = '—' }: Props) {
   if (tags.length === 0) {
     return <>{emptyLabel}</>;
   }
-  // P-MED-7 review patch: dedupe before rendering. Hand-edited frontmatter
+  // Dedupe before rendering. Hand-edited frontmatter
   // CAN contain duplicate tags (JSON Schema doesn't enforce uniqueness);
   // React's `key={t}` would warn loudly. The index DB dedupes via
   // INSERT OR IGNORE, but EntityTagList reads frontmatter directly in

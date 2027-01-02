@@ -17,7 +17,7 @@ import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import type { InboxItem } from './use-inbox-upload-queue';
 
 /**
- * Story 6.1 — one card per file in the upload queue. Visual states:
+ * One card per file in the upload queue. Visual states:
  *   - queued: neutral chip
  *   - uploading: blue chip + byte counter
  *   - staging: orange chip + "staging…" caption
@@ -52,7 +52,7 @@ export interface InboxItemCardProps {
   readonly onRetry: () => void;
   readonly onDismiss: () => void;
   /**
-   * Story 6.3 — bulk-tag selection. When `selectable` is true, render a
+   * Bulk-tag selection. When `selectable` is true, render a
    * leading checkbox driven by `isSelected` / `onSelectToggle`. Shift-click
    * is forwarded to `onSelectShift` so the parent's selection hook can
    * compute the contiguous range against the current ordered list.
@@ -132,7 +132,7 @@ export function InboxItemCard({
           color={STATUS_COLOR[item.status]}
           variant={item.status === 'staged' ? 'filled' : 'outlined'}
         />
-        {/* P11 review patch: explicit Spinner + "staging…" caption per AC7. */}
+        {/* Explicit Spinner + "staging…" caption. */}
         {item.status === 'staging' && (
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
             <CircularProgress size={14} thickness={5} />
@@ -147,7 +147,7 @@ export function InboxItemCard({
                 its id. Falls back to plain text if the server didn't supply
                 target_entity (shouldn't happen for create_source). */}
             {item.sourceId && <EntityLink id={item.sourceId} displayName={null} showId />}
-            {/* Story 26.4b — the blob flow's three writes are approved together. */}
+            {/* The blob flow's three writes are approved together. */}
             {item.requestIds && item.requestIds.length > 1 ? (
               <InboxBatchReview requestIds={item.requestIds} fileName={item.file.name} {...(onDismiss ? { onResolved: onDismiss } : {})} />
             ) : item.requestId && (
@@ -185,7 +185,7 @@ export function InboxItemCard({
           <Icon name="close" style={{ fontSize: 20 }} />
         </IconButton>
       </Stack>
-      {/* P10 review patch: per-row LinearProgress for the `uploading` state.
+      {/* Per-row LinearProgress for the `uploading` state.
           Determinate when we have a `bytesUploaded`/`file.size` ratio,
           indeterminate otherwise. Lives at the bottom of the row so the
           status chip stays readable. */}
@@ -211,7 +211,7 @@ export function InboxItemCard({
           {item.error.detail || item.error.title}
         </Typography>
       )}
-      {/* Story 6.3 — show currently-applied tags so the user knows what's on each row. */}
+      {/* Show currently-applied tags so the user knows what's on each row. */}
       {(item.tags?.length ?? 0) > 0 && (
         <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', mt: 0.75 }}>
           {item.tags!.map((t) => (
@@ -219,7 +219,7 @@ export function InboxItemCard({
           ))}
         </Stack>
       )}
-      {/* Story 6.3 P2 review patch: per-row bulk-apply error chip. Stays
+      {/* Per-row bulk-apply error chip. Stays
           alongside an otherwise-successful staged row so users see WHICH
           item in the batch failed without losing the rest of the work. */}
       {item.bulkApplyError && (

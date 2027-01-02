@@ -12,11 +12,11 @@ import { invalidateArtifactQueries } from '../artifact/artifact-query-keys';
 import type { ApiError, ApiResult } from '../../api';
 
 /**
- * Story 3.2 review D1 — Polymorphic approve/reject hooks.
+ * Polymorphic approve/reject hooks.
  *
  * The staged-write resolution surface (`PendingReviewChip`) is shared between
- * entity types. Per Story 2.6 it lived in `features/person/` and hard-coded
- * Person-cache invalidation; Story 3.2 added a Source-write caller that had
+ * entity types. It first lived in `features/person/` and hard-coded
+ * Person-cache invalidation; a later Source-write caller had
  * to compensate via an `onResolved` callback. This module replaces the
  * Person-only hooks with `{ entityType, entityId }`-aware variants that
  * dispatch to the right invalidator, removing the foot-gun.
@@ -57,7 +57,7 @@ function invalidateForScope(
  * Approve a staged write. Caller passes the entity scope so the right cache
  * family is invalidated on success.
  *
- * Story 3.2 review D2: callers should pass `approval_request_id` (a stable
+ * Callers should pass `approval_request_id` (a stable
  * ULID per-chip-mount) for retry-after-disconnect idempotency. The server
  * mints one if omitted — fine for the happy path, fragile on flaky networks.
  */
@@ -74,7 +74,7 @@ export function useApproveStagedWrite(
 /**
  * Reject a staged write. Symmetric with `useApproveStagedWrite`.
  *
- * Story 3.2 review D2: callers should pass `rejection_request_id` (a stable
+ * Callers should pass `rejection_request_id` (a stable
  * ULID per-chip-mount) for retry-after-disconnect idempotency.
  */
 export function useRejectStagedWrite(

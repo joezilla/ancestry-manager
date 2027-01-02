@@ -4,7 +4,7 @@ import { RECIPROCAL_KIND } from '../reciprocal';
 import { usePersonName } from '../../source/use-person-name';
 
 /**
- * Story 12.6 AC7 — `<AutoMirrorCheckbox>`: default-checked toggle that maps
+ * `<AutoMirrorCheckbox>`: default-checked toggle that maps
  * to the server's `auto_mirror` flag. Per the design package
  * (PersonRelationshipsEdit.jsx:240-254), the label is bold + dynamic:
  *
@@ -13,7 +13,7 @@ import { usePersonName } from '../../source/use-person-name';
  *     Each direction keeps its own surety + provenance.
  *
  * Where {OTHER} resolves to the other-person's display_name via
- * `usePersonName` and {REVERSE_KIND} comes from RECIPROCAL_KIND (Story 12.4
+ * `usePersonName` and {REVERSE_KIND} comes from RECIPROCAL_KIND (the
  * web mirror). When `otherPersonId` is null, the label falls back to
  * "Also create the reverse link" with no specific name.
  */

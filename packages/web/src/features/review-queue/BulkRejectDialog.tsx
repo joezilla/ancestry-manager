@@ -13,7 +13,7 @@ import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from '../../ui/record-ids';
 
 /**
- * Story 7.5 — bulk-reject dialog (AC5, AC11, AC12, AC14).
+ * Bulk-reject dialog.
  *
  * Differences from `<BulkApproveDialog>`:
  *  - Reasoning is REQUIRED — Reject button disabled while trim is empty.
@@ -78,7 +78,7 @@ export function BulkRejectDialog({
 
       void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
 
-      // Per AC12: skip entity-cache invalidations for reject (canonical
+      // Skip entity-cache invalidations for reject (canonical
       // unchanged), but invalidate Person `stagedWrites` for each affected
       // Person so the Person page panel updates.
       const response = result.data;

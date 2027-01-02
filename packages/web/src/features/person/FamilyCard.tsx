@@ -6,7 +6,7 @@ import { useAsymmetricCheck } from './use-asymmetric-check';
 import type { PersonFrontmatter } from './types';
 
 /**
- * Story 12.3 — FamilyCard.
+ * FamilyCard.
  *
  * Renders one related person reference inside the FamilyTab. Each card:
  *   - 36×36 avatar (initials from resolved usePersonName).

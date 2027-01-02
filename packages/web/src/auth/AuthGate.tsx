@@ -7,7 +7,7 @@ import { getHealth } from '../api/health';
 import { useSession } from './session-store';
 
 /**
- * Story 27.7 — wraps the app shell. In local mode it renders the shell
+ * Wraps the app shell. In local mode it renders the shell
  * exactly as before. In auth mode it sends the browser to setup, login or
  * the forced password change as needed.
  *
@@ -41,7 +41,7 @@ export function AuthGate() {
   return <RootlineShell />;
 }
 
-/** Story 28.6 — in server mode, until the owner finishes the server setup, the app is the setup wizard. */
+/** In server mode, until the owner finishes the server setup, the app is the setup wizard. */
 function ServerSetupGuard() {
   const health = useQuery({ queryKey: ['health'], queryFn: async ({ signal }) => (await getHealth({ signal })).data, staleTime: 30_000 });
   if (health.isPending) {

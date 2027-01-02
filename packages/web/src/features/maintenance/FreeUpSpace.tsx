@@ -5,7 +5,7 @@ import { blobContentUrl, type LastKnown, type UnreferencedBlob, type Unreference
 import { formatBytes } from './format';
 
 /**
- * Story 32.7 — unused stored files, each one viewable and reattachable before
+ * Unused stored files, each one viewable and reattachable before
  * anything is deleted. Only the files you tick are deleted; files used
  * recently or of unknown age are listed but can't be ticked.
  */
@@ -52,7 +52,7 @@ function iconFor(row: UnusedRow): string {
 
 const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null);
 
-/** Story 32.8 — this copy against GitHub, for the "sync before deleting" notice. */
+/** This copy against GitHub, for the "sync before deleting" notice. */
 export interface SyncNotice {
   /** null: not known (not checked, or GitHub unreachable). */
   behind: number | null;
@@ -80,7 +80,7 @@ export function FreeUpSpace({
   const rows = useMemo(() => unusedRows(report), [report]);
   const deletable = rows.filter((r) => r.state === 'deletable');
   // Why nothing can be deleted now (the server refuses too), or null.
-  // Story 29.10: files used on other branches, snapshots and kept tips count as used, so branches no longer block.
+  // Files used on other branches, snapshots and kept tips count as used, so branches no longer block.
   const blocked = report.off_main_branch
     ? `The data repo’s checkout is on “${report.off_main_branch}”, not main, so nothing can be deleted until the checkout is back on main. Viewing and reattaching still work.`
     : report.remote_unchecked
@@ -262,7 +262,7 @@ function UnusedFileRow({ row, graceDays, offMain, selected, onToggle, onView, on
 }
 
 /**
- * Story 32.8 — get the latest from GitHub before deleting: files used by
+ * Get the latest from GitHub before deleting: files used by
  * records made on another copy look unused here until this copy has them.
  */
 function SyncBeforeDeleting({ sync, hasRows }: { sync: SyncNotice; hasRows: boolean }) {

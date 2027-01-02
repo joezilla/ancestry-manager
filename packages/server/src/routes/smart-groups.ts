@@ -29,7 +29,7 @@ import {
 import { parseFiniteIntInRange } from './numeric-input.js';
 
 /**
- * Story 8.2 — Smart Groups HTTP routes (Task 7).
+ * Smart Groups HTTP routes (Task 7).
  *
  * Five routes:
  *   POST   /api/smart_groups       — create
@@ -39,21 +39,21 @@ import { parseFiniteIntInRange } from './numeric-input.js';
  *   DELETE /api/smart_groups/:id   — delete
  *
  * Direct-execute, kind:'human'. Smart Groups are NOT MCP tools — user-config
- * authored from the SPA, not part of the AI-peer staging surface (AC23).
+ * authored from the SPA, not part of the AI-peer staging surface.
  */
 
 const SMART_GROUP_ID_PATTERN = /^SG-[0-9A-HJKMNP-TV-Z]{26}$/;
 
-// Story 8.5 — slug filter input pattern. Mirrors Story 5.3's
+// Slug filter input pattern. Mirrors core's
 // slugifyDisplayName output (the canonical slug form: lowercase alphanumeric
 // + hyphens, no leading/trailing hyphen). Used to reject malformed slug
 // query-string values before any I/O.
 const SMART_GROUP_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SMART_GROUP_SLUG_MAX_LENGTH = 200;
 
-// Story 8.5 — defensive cap on the per-request iteration. Solo-user MVP
+// Defensive cap on the per-request iteration. Solo-user MVP
 // expects N <= 50 smart groups; the cap prevents a runaway from blowing the
-// log line / response. Mirrors the 500 cap in `list_categories` (Story 8.3),
+// log line / response. Mirrors the 500 cap in `list_categories`,
 // tighter because smart groups are user-curated, not tag-derived.
 const SMART_GROUP_SLUG_MAX_ITER = 200;
 
@@ -129,17 +129,17 @@ export function registerSmartGroupsRoutes(
       }>,
       reply: FastifyReply,
     ) => {
-      // Story 8.5 — slug-filter branch. Resolves a slug to its Smart Group(s)
+      // Slug-filter branch. Resolves a slug to its Smart Group(s)
       // by computing slugifyDisplayName(name) over the canonical list. Returns
       // `{ rows, match_count }` so the caller can distinguish:
       //   match_count === 0  → embed not_found
       //   match_count === 1  → embed found
       //   match_count >= 2   → embed ambiguous (multiple SGs share the slug)
-      // Per AC #2, all three are HTTP 200 (the endpoint exists; the slug just
+      // All three are HTTP 200 (the endpoint exists; the slug just
       // didn't resolve uniquely — 404 is reserved for "no such endpoint").
       if (request.query.slug !== undefined) {
         const start = performance.now();
-        // Story 8.5 review patch P8: `?slug=a&slug=b` becomes a string[] per
+        // `?slug=a&slug=b` becomes a string[] per
         // Fastify's default qs parser. Surface this explicitly so the user
         // gets an honest "single value" error instead of the generic
         // "must be a string" branch (which incidentally fires because
@@ -196,11 +196,11 @@ export function registerSmartGroupsRoutes(
           return;
         }
         try {
-          // Use queryEntities' built-in `slug` filter (Story 5.3 — does the
+          // Use queryEntities' built-in `slug` filter (does the
           // slugifyDisplayName match in JS over `display_name`). Cap at
           // SMART_GROUP_SLUG_MAX_ITER defensively.
-          // Story 8.5 review patch P7: `queryEntities`' built-in slug filter
-          // (Story 5.3) removes the SQL `LIMIT` when `filter.slug` is set —
+          // `queryEntities`' built-in slug filter
+          //  removes the SQL `LIMIT` when `filter.slug` is set —
           // it fetches ALL rows of the type, then JS-filters by slug. That
           // defeats the SMART_GROUP_SLUG_MAX_ITER cap at scale. Split into
           // two steps so the SQL stays bounded at the cap:
@@ -311,7 +311,7 @@ export function registerSmartGroupsRoutes(
         // Per-row file read to surface `query.text`. Solo user; expected
         // N <= 50; acceptable for v1.0. Future optimization: denormalize
         // `query.text` into a column.
-        // P9 review patch: corrupt SG files were 500-ing the whole list.
+        // Corrupt SG files were 500-ing the whole list.
         // Now we try/catch per row, log a warn, and skip the bad file so the
         // rest of the list still renders.
         const summaries: SmartGroupSummary[] = [];
@@ -334,7 +334,7 @@ export function registerSmartGroupsRoutes(
             );
           }
         }
-        // P5 review patch: count via `countEntities` (a pure COUNT(*) query)
+        // Count via `countEntities` (a pure COUNT(*) query)
         // instead of `queryEntities(...).length`, which was capped at the
         // default LIMIT 200 and gave a wrong `total` once SG count > 200.
         const total = countEntities(ctx.index, { type: 'smart_group' });
@@ -426,7 +426,7 @@ export function registerSmartGroupsRoutes(
       const id = request.params.id;
       const parsed = parseDeleteSmartGroupArgs({ smart_group_id: id }, request.requestId);
       if (isProblemDetails(parsed)) {
-        // P13 review patch: emit a warn log on parse-time validation
+        // Emit a warn log on parse-time validation
         // failures so log-search can surface bad-id rates.
         request.log.warn(
           {
@@ -460,8 +460,8 @@ function handleUnexpected(
   op: string,
   err: unknown,
 ): void {
-  if (sendBusyIfBusy(request, reply, err)) return; // Story 25.2 review
-  // P7 review patch: `(err as Error).message` crashed if anything other than
+  if (sendBusyIfBusy(request, reply, err)) return;
+  // `(err as Error).message` crashed if anything other than
   // an Error was thrown (e.g., `throw null`). The TS `as` is a no-op at
   // runtime. Guard with `instanceof Error` first.
   const rawMessage = err instanceof Error ? err.message : 'internal error';

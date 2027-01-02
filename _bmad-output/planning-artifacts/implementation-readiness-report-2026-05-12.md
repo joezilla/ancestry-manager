@@ -227,7 +227,7 @@ The epics document already provides an authoritative FR-coverage map; I cross-ch
 | FR | Epic.Story | Status |
 |---|---|---|
 | FR54 git audit trail | 1.6 (commit message format) | ✅ |
-| FR55 git revert | 1.3 (gitRevert) + 10.4 (merge revert) | ✅ |
+| FR55 git revert | 1.3 (gitRevert) + 10.4 (merge revert) | ✅ *(2027-01-01: `gitRevert` removed in 35.11 as unused; FR55 now rests on standard git and `undo_merge`)* |
 | FR56 push to private remote | 10.1 | ✅ |
 | FR57 encrypted backup | 10.2 | ✅ |
 | FR58 restore + verify | 10.3 | ✅ |

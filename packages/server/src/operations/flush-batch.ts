@@ -5,13 +5,13 @@ import type { ServerContext } from '../context.js';
 import { actingBranchName, withBranch } from '../branch/acting-branch.js';
 
 /**
- * Story 29.4 — a batch belongs to the branch it was started on: its row is in
+ * A batch belongs to the branch it was started on: its row is in
  * that branch's index and its files in that branch's checkout. The branch is
  * remembered here, the branch context is pinned open while the batch is open
  * (in this process), and every flush runs in the batch's branch, whoever
  * triggers it (a chunk, end_batch, a decision, shutdown).
  *
- * Review patch: batches on branches other than main are also written to
+ * Batches on branches other than main are also written to
  * `batch-branches.json` in main's state folder, so after a restart a write to
  * an open batch still goes to (or is refused for) the right branch. Pins are
  * not restored: they only keep a context from closing, and a restart closes
@@ -95,7 +95,7 @@ export function forgetBranchBatches(ctx: ServerContext, branch: string): void {
 }
 
 /**
- * Story 27.3 review — flush one batch's pending staged files. Each entry is
+ * Flush one batch's pending staged files. Each entry is
  * committed as the identity recorded when it was staged; an entry without one
  * gets the CONFIGURED identity, never the identity of whoever triggered the
  * flush. Every commit is logged (`batch_chunk_flushed`).
@@ -136,7 +136,7 @@ async function flushInPlace(ctx: ServerContext, batchId: string, trigger: string
 
 /**
  * Before a decision: commit the decided proposals' batches still waiting in the
- * buffer, so each proposal is committed as its proposer (27.3 review), not by
+ * buffer, so each proposal is committed as its proposer, not by
  * the decision's "commit unrecorded proposals first" step as the decider.
  */
 export async function flushBatchesOf(ctx: ServerContext, batchIds: Iterable<string | null | undefined>): Promise<void> {

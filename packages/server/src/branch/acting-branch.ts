@@ -3,7 +3,7 @@ import path from 'node:path';
 import { assertSnapshotName, BranchError, isBranchNameShape, isSnapshotName, MAIN_BRANCH, type BranchContext, type BranchLease, type BranchPool, type IndexDatabase } from '@ancestry-manager/core';
 
 /**
- * Story 29.4 (ADR-P6 decision 2) — the branch a request works on.
+ * ADR-P6 decision 2: the branch a request works on.
  *
  * Every route handler and MCP tool call runs inside `runInBranch(ctx)` (the
  * onRoute wrapper in app.ts, CallTool in mcp-tools/register.ts). The server
@@ -35,7 +35,7 @@ export function actingBranch(): BranchContext | undefined {
 }
 
 /**
- * Story 29.5 — the acting branch context when it is a branch (not main) of
+ * The acting branch context when it is a branch (not main) of
  * this server context's repo, else undefined. The routing rule (spec §4) asks it.
  */
 export function actingBranchOf(ctx: { main?: MainHandles }): BranchContext | undefined {
@@ -106,12 +106,12 @@ export function parseBranchName(raw: unknown, opts: { encoded?: boolean } = {}):
     }
   }
   if (name.startsWith('refs/heads/')) name = name.slice('refs/heads/'.length);
-  // Review 29.2 — a snapshot is `snap/` + a slug only: anything else (`snap/x~1`) is 400 invalid_ref.
+  // A snapshot is `snap/` + a slug only: anything else (`snap/x~1`) is 400 invalid_ref.
   if (isSnapshotName(name)) {
     assertSnapshotName(name);
     return name;
   }
-  // Review 35.6 — one rule with the bodies' branch names (core `isBranchNameShape`: what git accepts, never revision syntax).
+  // One rule with the bodies' branch names (core `isBranchNameShape`: what git accepts, never revision syntax).
   if (!isBranchNameShape(name as unknown)) {
     throw new BranchError(`"${name.slice(0, 60)}" is not a branch name`, 400, 'invalid_branch');
   }

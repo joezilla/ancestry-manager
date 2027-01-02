@@ -18,20 +18,20 @@ const SPOT_CHECK_THRESHOLD = 50;
 const DEFAULT_REASONING = 'approved in bulk';
 
 /**
- * Story 7.5 — bulk-approve dialog (AC4, AC11, AC12, AC14).
+ * Bulk-approve dialog.
  *
  * Behaviour:
  *  - `bulk_request_id` minted once per `open: false → true` transition
- *    (mirror Story 7.4 P-HIGH-2 pattern — `wasOpenRef` guard).
+ *    (the `wasOpenRef` guard pattern).
  *  - Reasoning is OPTIONAL; defaults to `'approved in bulk'` when blank.
- *  - LinearProgress (indeterminate) while pending — AC11 says no optimistic
+ *  - LinearProgress (indeterminate) while pending — no optimistic
  *    UI; the user waits for server confirmation, and 30–90s deserves a real
  *    progress affordance, not a spinner.
  *  - Spot-check alert appears at count ≥ 50 (UX 9.6); dismissable.
  *  - On success: parent's `onSuccess(response)` callback fires; this dialog
- *    invalidates `['review-queue']` and per-entity caches per AC12.
+ *    invalidates `['review-queue']` and per-entity caches.
  *  - Mounted-ref guard: skip side-effects if the dialog unmounted mid-flight
- *    (Story 7.4 P-MEDIUM-4 fix).
+ *    (fix).
  */
 export interface BulkApproveDialogProps {
   readonly open: boolean;
@@ -51,7 +51,7 @@ export interface BulkApproveDialogProps {
   readonly onSuccess: (response: BulkApproveStagedWritesResponse) => void;
   /**
    * Current review-queue filter — used by the embedded `<SpotCheckModal>`.
-   * The modal samples from the filter, not the selection (AC6).
+   * The modal samples from the filter, not the selection.
    */
   readonly filter: ReviewQueueFilter;
 }
@@ -109,7 +109,7 @@ export function BulkApproveDialog({
     onSuccess: (result) => {
       if (!mountedRef.current) return;
 
-      // AC12: invalidate the review-queue list.
+      // Invalidate the review-queue list.
       void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
 
       // Per-entity invalidations for the approved items.

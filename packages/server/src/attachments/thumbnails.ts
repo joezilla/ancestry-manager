@@ -1,8 +1,8 @@
 /**
- * Story 26.5 — thumbnails as derived blobs (spec §5; picks up Story 21-8).
+ * Thumbnails as derived blobs (spec §5; picks up Story 21-8).
  *
  * - PDFs: page 1 at 320 px, PNG (`pdf-p1-320.png`).
- * - Images (owner decision, 26.5): 320 px wide, WebP (`thumb-320.webp`), drawn
+ * - Images (owner decision): 320 px wide, WebP (`thumb-320.webp`), drawn
  *   with `@napi-rs/canvas` (already a dependency). A format the decoder can't
  *   read (HEIC, some TIFFs) is UNSUPPORTED: the web shows the full image.
  *
@@ -23,7 +23,7 @@ import { PdfThumbnailCache, ThumbnailError, renderPdfThumbnail, type ThumbnailSo
 
 export const THUMBNAIL_WIDTH = 320;
 const IMAGE_MAX_BYTES = 50 * 1024 * 1024;
-/** Review fix (26.5): images above this many pixels are not decoded (a small file can claim a huge bitmap). */
+/** Images above this many pixels are not decoded (a small file can claim a huge bitmap). */
 export const IMAGE_MAX_PIXELS = 50_000_000;
 /** Failures remembered at most (oldest forgotten first). */
 export const FAILURE_MEMORY_MAX = 1000;
@@ -31,7 +31,7 @@ export const FAILURE_MEMORY_MAX = 1000;
 export const FILE_FAULTS = new Set(['CORRUPT_PDF', 'CORRUPT_IMAGE', 'UNSUPPORTED', 'TOO_LARGE']);
 
 /**
- * Review fix (26.5): the pixel size from the file header, without decoding —
+ * The pixel size from the file header, without decoding —
  * PNG, GIF, WebP, JPEG and BMP. Undefined when the format isn't recognised.
  */
 export function imageDimensions(b: Buffer): { width: number; height: number } | undefined {
@@ -226,7 +226,7 @@ export class ThumbnailService {
       const saved = await store.getDerived(sha256, variant);
       if (saved) return await readAll(saved);
     } catch (err) {
-      // Owner decision (26.5 review): R2 unreachable → draw it from the local
+      // Owner decision: R2 unreachable → draw it from the local
       // source and serve it; the store stays the home of derived files.
       if (!(err instanceof BlobUnavailableError)) throw err;
       storeUp = false;
@@ -247,7 +247,7 @@ export class ThumbnailService {
       if (err instanceof ThumbnailError) rememberFailure(this.failed, `${sha256}/${variant}`, err);
       throw err;
     }
-    // Review fix: a git file is stored under the record's sha256 only if it
+    // A git file is stored under the record's sha256 only if it
     // really has that hash (else another record sharing the sha would get a
     // picture of different bytes). Blob reads are verified by the accessor.
     const verified = req.read !== undefined || createHash('sha256').update(source).digest('hex') === sha256;

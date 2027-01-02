@@ -94,7 +94,7 @@ export function PeopleListView() {
                   query.data.data.rows.map((row) => (
                     <TableRow key={row.id} hover>
                       <TableCell>
-                        {/* Story 2.4 patch P12: centralize through EntityLink.
+                        {/* Centralize through EntityLink.
                             Same a11y behavior (Tooltip + describeChild + real
                             RouterLink) as the previous inline pattern, just
                             sourced from the shared ui/ primitive. */}

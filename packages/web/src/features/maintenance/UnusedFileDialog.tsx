@@ -27,7 +27,7 @@ import { formatBytes } from './format';
 import { unusedName, type UnusedRow } from './FreeUpSpace';
 
 /**
- * Story 32.7 — look at an unused file and, if it's still wanted, attach it to
+ * Look at an unused file and, if it's still wanted, attach it to
  * a record. Reattaching makes a new attachment record that points at the
  * stored file (no upload) and adds it to the chosen record, so the file is no
  * longer unused. Both writes apply at once, like every edit in the web app.

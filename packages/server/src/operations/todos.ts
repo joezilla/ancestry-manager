@@ -1,5 +1,5 @@
 /**
- * Story 22.1 — research to-dos: things missing, inconsistent or unresolved
+ * Research to-dos: things missing, inconsistent or unresolved
  * about a record (usually a Person), flagged by the researcher or an agent.
  *
  * To-dos are notes about the research, not claims about the family, so they
@@ -67,7 +67,7 @@ export interface CreateTodoArgs {
   priority?: TodoPriority;
   details?: string;
   refs?: string[];
-  /** Story 23.4: the tree-quality check that raised it. */
+  /** The tree-quality check that raised it. */
   check?: string;
 }
 

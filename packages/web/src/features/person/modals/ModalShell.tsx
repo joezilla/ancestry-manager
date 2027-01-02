@@ -8,7 +8,7 @@ import { AppDialog } from '../../../ui/AppDialog';
 import { Icon } from '../../../ui';
 
 /**
- * Story 12.7 — `<ModalShell>`: shared chrome for the 4 person-centric
+ * `<ModalShell>`: shared chrome for the 4 person-centric
  * modals (Photo / Source / Artifact / AddRelative). Wraps MUI `<AppDialog>`
  * with the design package's `.pum` look:
  *
@@ -51,7 +51,7 @@ export function ModalShell({
   maxWidth = 'md',
   testId = 'modal-shell',
 }: ModalShellProps) {
-  // Review patch (MED-Blind-a11y): unique id for the title so the
+  // Unique id for the title so the
   // Dialog has an accessible name announced by screen readers.
   const titleId = `${testId}-title`;
   return (

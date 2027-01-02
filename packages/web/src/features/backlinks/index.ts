@@ -1,5 +1,5 @@
 /**
- * Story 8.4 — Shared backlinks surface for any entity detail page.
+ * Shared backlinks surface for any entity detail page.
  *
  * The `<BacklinksPanel>` component is consumed by PersonView, SourceView,
  * ArtifactView, and PlaceView (all four entity types with detail pages).

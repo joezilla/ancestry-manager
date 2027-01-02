@@ -23,14 +23,14 @@ import { useMarkDisambiguationRelation } from './use-mark-disambiguation-relatio
 import { Can } from '../../auth/Can';
 
 /**
- * Story 5.3 — Disambiguation view.
+ * Disambiguation view.
  *
  * Renders all Persons whose `slugifyDisplayName(display_name) === slug`
  * (server-side slug filter). Lets the user mark any pair as either
  * "different" (suppress merge-suggester) or "candidate same" (queue for
  * merge consideration with a reasoning note).
  *
- * Edge cases (per AC8):
+ * Edge cases:
  *   - 0 matches: "No people with this name found."
  *   - 1 match: "No conflicts for {display_name}."
  *   - ≥2 matches: full table + action buttons per pair.

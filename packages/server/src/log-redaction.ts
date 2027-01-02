@@ -2,7 +2,7 @@ import { redactError, redactLogValue, redactText } from '@ancestry-manager/core'
 import pino, { type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { FastifyChildLoggerFactory } from 'fastify/types/logger.js';
 
-/** Story 28.3 — pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
+/** Pino redaction: S3 keys, passwords, tokens and auth headers, at any depth pino supports. */
 const SECRET_KEYS = [
   's3_access_key_id', 's3_secret_access_key', 'accessKeyId', 'secretAccessKey', 'sessionToken',
   'password', 'currentPassword', 'newPassword', 'current_password', 'new_password', 'password_hash',
@@ -19,15 +19,15 @@ export const LOG_REDACT_PATHS = [
 
 
 /**
- * Story 35.6 — the options every pino logger of the server is built with
+ * The options every pino logger of the server is built with
  * (ctx.logger and Fastify's request logger), so each log line passes the same
  * redactor:
- *  - `redact` (Story 28.3): secrets by key (passwords, tokens, auth headers);
+ *  - `redact`: secrets by key (passwords, tokens, auth headers);
  *  - `hooks.logMethod`: every string argument and every value (and key) of the
  *    merge object, at any depth, through core's `redactText` (record ids →
  *    prefix + hash, data-repo paths, URL credentials, tokens); errors through
  *    `redactError` (git errors: subcommand, exit, redacted stderr; never argv);
- *    secret-named keys censored at any depth (review 35.6);
+ *    secret-named keys censored at any depth;
  *  - `serializers.req`: method and route template, never the URL.
  * Child loggers' bindings skip `logMethod`: build loggers with
  * {@link createServerLogger}, which redacts them too.
@@ -53,7 +53,7 @@ export function serverLoggerOptions(level: string): LoggerOptions {
 }
 
 /**
- * Review 35.6 — a pino logger with {@link serverLoggerOptions} whose child
+ * A pino logger with {@link serverLoggerOptions} whose child
  * loggers (and theirs) get their bindings redacted too: pino serializes
  * `logger.child({ … })` bindings once, outside `hooks.logMethod`.
  */
@@ -62,14 +62,14 @@ export function createServerLogger(level: string, stream: DestinationStream | No
 }
 
 /**
- * Review 35.6 — Fastify's `childLoggerFactory`: a request logger's bindings
+ * Fastify's `childLoggerFactory`: a request logger's bindings
  * skip the log hook, so they are redacted here (ids, paths).
  */
 export const redactingChildLoggerFactory: FastifyChildLoggerFactory = function redactingChildLoggerFactory(logger, bindings, opts) {
   return logger.child(redactLogValue(bindings) as typeof bindings, opts);
 };
 
-/** Review 35.6 — make `logger.child(bindings)` redact its bindings (inherited by every descendant). */
+/** Make `logger.child(bindings)` redact its bindings (inherited by every descendant). */
 export function redactChildBindings<L extends Logger>(logger: L): L {
   const original = logger.child as Logger['child'];
   Object.defineProperty(logger, 'child', {
@@ -91,7 +91,7 @@ export function redactChildBindings<L extends Logger>(logger: L): L {
 /**
  * The arguments of one pino call, redacted. An Error first argument stays
  * under `err`; with no message after it, its redacted message becomes the
- * line's `msg` (review 35.6: pino would have taken it from the error). A
+ * line's `msg` (pino would have taken it from the error). A
  * top-level `req`/`res` (Fastify's own log calls) is left to the serializers,
  * which keep the method, route and status only.
  */
@@ -110,7 +110,7 @@ export function redactLogArgs(args: readonly unknown[]): unknown[] {
 }
 
 /**
- * Review 35.6 — {@link redactLogArgs} that never throws: a throwing getter, a
+ * {@link redactLogArgs} that never throws: a throwing getter, a
  * revoked Proxy or a failing `toJSON` in a logged object must not turn a log
  * call (often inside a catch block) into a second error.
  */
@@ -132,7 +132,7 @@ function safeText(s: string): string {
 }
 
 /**
- * Review 35.6 — the one line printed when the process dies before or outside
+ * The one line printed when the process dies before or outside
  * a logger (bootstrap failure, uncaught exception): the redacted error, never
  * Node's raw stack with paths, ids and git stderr. A known configuration
  * error is its (redacted) message only.

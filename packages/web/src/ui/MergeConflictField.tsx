@@ -5,7 +5,7 @@ import { DiffNames, ValueCell } from './EntityDiff';
 import { canEditConflict, conflictLabel, editedResolution, editSeed } from './merge-conflict';
 
 /**
- * Story 29.7 (AC4, UX §11.10 `MergeConflictField`) — one field that main and
+ * UX §11.10 `MergeConflictField`: one field that main and
  * the branch both changed: what it was, and a choice of main's value, the
  * branch's, or an edited value where the merge API takes one (notes,
  * translations and text fields, decision D4).
@@ -18,7 +18,7 @@ export interface MergeConflictFieldProps {
   /** Record id + index, for ids and test hooks. */
   readonly idBase: string;
   readonly onChange: (r: MergeResolution | undefined) => void;
-  /** Story 35.9 — the two choices' words (an update from main keeps the branch's and takes main's). */
+  /** The two choices' words (an update from main keeps the branch's and takes main's). */
   readonly labels?: { readonly main: string; readonly branch: string };
 }
 
@@ -31,9 +31,9 @@ const choiceOf = (v: MergeResolution | undefined): Choice => (v === undefined ? 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : JSON.stringify(v));
 
 /**
- * Review 35.9 — a whole-record conflict's sides as the server sends them: `deleted` / `changed`
+ * A whole-record conflict's sides as the server sends them: `deleted` / `changed`
  * (deleted on one side, changed on the other; `present` before both), or `unreadable` /
- * `readable` (a file one side can't read). Review 29.7: before both changes the record was
+ * `readable` (a file one side can't read). Before both changes the record was
  * simply there; "with its changes" describes a side.
  */
 export function entityWord(value: unknown, base = false): string {
@@ -72,7 +72,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
   const groupId = `${idBase}-conflict`;
   const isFile = conflict.path.startsWith('file:');
   return (
-    // Review 29.7 — record ids in the values show as names (the plan's names), as in the diff.
+    // Record ids in the values show as names (the plan's names), as in the diff.
     <DiffNames.Provider value={names}>
     <Box
       role="group"
@@ -154,7 +154,7 @@ export function MergeConflictField({ conflict, names = {}, value, disabled = fal
           multiline={multiline}
           minRows={multiline ? 3 : undefined}
           disabled={disabled}
-          // Review 35.9 — Enter in a one-line value never submits the surrounding form (the update or merge).
+          // Enter in a one-line value never submits the surrounding form (the update or merge).
           onKeyDown={multiline ? undefined : (e) => {
             if (e.key === 'Enter') e.preventDefault();
           }}

@@ -2,7 +2,7 @@ import { Box, Typography } from '@mui/material';
 import { Icon } from '../../../ui';
 
 /**
- * Story 12.6 — `<ProvenanceFooter>`: displays provenance for a relation
+ * `<ProvenanceFooter>`: displays provenance for a relation
  * card (created/updated timestamps + agent/human marker).
  *
  * Per-relation provenance is a schema gap in v0.5 — the canonical
@@ -45,7 +45,7 @@ export function ProvenanceFooter({
       }}
     >
       <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-        {/* Review patch (LOW-P18): don't mismatch the icon and the label.
+        {/* don't mismatch the icon and the label.
             If the kind is agent but the agent name is missing, label as
             "unknown agent" — not "human". */}
         <Icon name={createdByKind === 'agent' ? 'auto_awesome' : 'person'} />
@@ -70,7 +70,7 @@ export function ProvenanceFooter({
 }
 
 function formatDate(iso: string): string {
-  // Review patch (LOW-P26): validate before parsing so empty strings
+  // Validate before parsing so empty strings
   // don't silently render as "1970-01-01" (the epoch fallback that
   // `new Date('')` returns).
   if (typeof iso !== 'string' || iso.length === 0) return '—';

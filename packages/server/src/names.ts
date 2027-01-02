@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0, Story 32.4 — names for the records an answer refers to, so
+ * Rootline 2.0 — names for the records an answer refers to, so
  * the web app shows a person's name or a source's title instead of a bare ID
  * (docs/ui/ui-rules.md §3). Names come from the derived index
  * (`entities.display_name`), the same lookup the to-do list uses for

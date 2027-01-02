@@ -1,5 +1,5 @@
 /**
- * Story 22.1 — research to-dos over HTTP (the web app):
+ * Research to-dos over HTTP (the web app):
  *   GET   /api/todos?subject=P-…&status=open,done&kind=…   list
  *   GET   /api/todos/:id                                   one, with details
  *   POST  /api/todos                                       add (as you)

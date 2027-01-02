@@ -12,7 +12,7 @@ import type { SourceResponse } from './types';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.3 — EvidenceTab.
+ * EvidenceTab.
  *
  * Source-grouped view of every Source that references this Person.
  *
@@ -38,7 +38,7 @@ export function EvidenceTab({
   personDisplayName,
   isLoading,
 }: EvidenceTabProps) {
-  // Story 12.7 — SourceUploadModal trigger state.
+  // SourceUploadModal trigger state.
   const [addSourceOpen, setAddSourceOpen] = useState(false);
 
   // Group explicit-link Sources (S- prefix only).

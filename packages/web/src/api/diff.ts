@@ -1,7 +1,7 @@
 import { apiGet, type ApiResult } from './client';
 
 /**
- * Story 29.3 — per-record diff between two points of the archive
+ * Per-record diff between two points of the archive
  * (git-refs-spec §8). Types mirror `EntityChange` in
  * packages/core/src/git/diff.ts (the web can't import core at run time).
  */

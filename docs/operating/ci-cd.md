@@ -21,7 +21,7 @@ The **test job** runs on Node 24 with the pinned pnpm, in this order:
 4. `pnpm typecheck`;
 5. `pnpm lint`;
 6. the full vitest suite;
-7. the Playwright checks at phone, tablet and desktop width.
+7. the Playwright checks (at most 20 minutes for this step; the whole job at most 40): one Chromium run per project in `packages/web/playwright.config.ts` — `phone` (390 px), `small-tablet` (600 px), `tablet` (768 px) and `desktop` (1280 px) run every spec, and `phone-360` (360 px) runs only the specs tagged `@narrow`. The checks run against a scratch archive with invented records, served by `e2e/serve.mjs` in an isolated environment (its own temporary config, state and blob folders, never the owner's settings); on CI a failing spec is retried once, and every spec names what it creates per project and try, so a retry can pass.
 
 The **image job** only starts when the tests pass. It:
 1. builds `docker/Dockerfile` for `linux/amd64`, with the version from `git describe --tags --always`, e.g. `v1.5.0-12-gabc1234`;
@@ -45,7 +45,7 @@ The app shows its version (for example `v1.5.0-12-gabc1234`) in `/api/health` an
 
 1. Work on `dev` and push. CI tests it and publishes `:dev`.
 2. Optionally, try `:dev` on Unraid: edit the container and change the tag to `:dev`.
-3. Fast-forward `main` to `dev` and push. CI publishes `:latest`.
+3. Open a pull request from `dev` to `main` (`gh pr create --base main --head dev`) and merge it with **Create a merge commit** once the `Test` check is green (`main` is protected: no direct or force pushes; a rebase or squash merge would rewrite the SHAs and make `dev` diverge). CI publishes `:latest`.
 4. Unraid marks the container *update ready*. Back up `state/` first, then click **Update**.
 
 ## When a run fails

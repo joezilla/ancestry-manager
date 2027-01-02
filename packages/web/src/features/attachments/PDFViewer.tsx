@@ -12,7 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Document, Page } from 'react-pdf';
-// Story 35.14 — the worker bootstrap lives with the viewer (it used to run at
+// The worker bootstrap lives with the viewer (it used to run at
 // boot from main.tsx), so it loads in the viewer's lazy chunk and still runs
 // before any <Document> mounts.
 import './pdf-worker';
@@ -39,13 +39,13 @@ export interface PDFViewerProps {
   /** Default zoom mode; user can change via toolbar. */
   readonly initialZoom?: ZoomMode;
   /**
-   * Optional container height override. The modal preview surface (Story
-   * 14.1 Task 5) constrains to ~360px; SourceView (Task 6) uses default
+   * Optional container height override. The modal preview surface
+   * constrains to ~360px; SourceView uses the default,
    * which is the natural page height at fit-width scale.
    */
   readonly maxHeight?: number | string;
   /**
-   * Optional server-known page count (Story 14.1 review patch P9). When
+   * Optional server-known page count (patch P9). When
    * provided, the toolbar's "of N" caption + Next-button enable/disable
    * resolves on first paint instead of waiting for the worker's
    * `onLoadSuccess`. AttachmentPDFViewer passes this from the Attachment
@@ -53,12 +53,12 @@ export interface PDFViewerProps {
    */
   readonly initialNumPages?: number;
   /**
-   * Story 14.6 — initial page-number to display. Defaults to 1. Used by
+   * Initial page-number to display. Defaults to 1. Used by
    * SourceView / ArtifactView when the URL carries
    * `?attachment_id=AT-...&page=N` (from a search-result deep-link).
    * Clamped to numPages once the document loads.
    *
-   * Note: the Story 14.1 P1 file-swap reset (line ~107) consumes this too,
+   * Note: the file-swap reset consumes this too,
    * so swapping to a new file resets to `initialPage ?? 1` (not always 1).
    */
   readonly initialPage?: number;
@@ -71,7 +71,7 @@ export interface PDFViewerProps {
 }
 
 /**
- * Story 14.1 — render any PDF as an interactive viewer.
+ * Render any PDF as an interactive viewer.
  *
  * Pure renderer: takes a `file` (URL string, File, Blob, or ArrayBuffer) and
  * draws it via `react-pdf`'s `<Document>` + `<Page>` with page nav, zoom,
@@ -82,7 +82,7 @@ export interface PDFViewerProps {
  * the bytes URL from the id (`attachmentFileUrl`), then delegates to this
  * component.
  *
- * Only renders ONE page at a time (Story 14.1 AC #7 lazy mode). Multi-page
+ * Only renders ONE page at a time (lazy mode). Multi-page
  * PDFs use the page nav controls; thumbnail sidebar is deferred to a
  * polish story.
  */
@@ -94,9 +94,9 @@ export function PDFViewer({
   initialPage,
   ...rest
 }: PDFViewerProps) {
-  // Story 14.6 — initial page comes from a deep-link URL param via
+  // Initial page comes from a deep-link URL param via
   // SourceView/ArtifactView. Floor at 1; clamp against known numPages.
-  // Review patch P14 — useState lazy initializer so the clamp computation
+  // useState lazy initializer so the clamp computation
   // runs ONCE on mount, not on every render.
   const [pageNumber, setPageNumber] = useState(() => {
     const safe = Math.max(
@@ -111,29 +111,29 @@ export function PDFViewer({
   const [zoom, setZoom] = useState<ZoomMode>(initialZoom);
   const [loadError, setLoadError] = useState<Error | null>(null);
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
-  // Review patch P2: surface clamp events inline so silent autocorrect
+  // Surface clamp events inline so silent autocorrect
   // can't hide user input (Rule 7). Cleared whenever a successful nav fires.
   const [jumpError, setJumpError] = useState<string | null>(null);
-  // Review patch P2: jump-input value held separately from pageNumber so
-  // navigation fires on Enter (per AC #4), not on every keystroke.
+  // Jump-input value held separately from pageNumber so
+  // navigation fires on Enter, not on every keystroke.
   const [jumpInput, setJumpInput] = useState<string>('1');
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // Story 14.1 pitfall #4: stabilize the `file` prop reference so react-pdf
+  // Pitfall #4: stabilize the `file` prop reference so react-pdf
   // doesn't re-parse the PDF on every render. For File/Blob/ArrayBuffer the
   // caller's reference is already stable; for URL strings useMemo collapses
   // identical strings to the same reference so a parent re-render with the
   // same URL doesn't trigger a re-fetch.
   const stableFile = useMemo(() => file, [file]);
 
-  // Review patch P1: reset per-document state when the file prop changes so
+  // Reset per-document state when the file prop changes so
   // stale pageNumber / numPages / loadError from a prior document don't
   // bleed into the next one (e.g., swap a 10-page PDF currently on page 7
   // for a 3-page PDF — without this, the new doc renders pageNumber=7).
-  // Story 14.6: reset target is `clampedInitialPage` (NOT always 1) so a
+  // Reset target is `clampedInitialPage` (NOT always 1) so a
   // deep-link to page 5 still lands on page 5 after a file swap.
   useEffect(() => {
-    // Review patch P5 — only reset on FILE swap or numPages change. The
+    // Only reset on FILE swap or numPages change. The
     // earlier inclusion of `clampedInitialPage` in the deps was conflating
     // "new file" with "new initialPage prop" — a parent re-render with a
     // changed `initialPage` would yank the viewer back, which is bad UX
@@ -156,7 +156,7 @@ export function PDFViewer({
     setJumpError(null);
   }, [stableFile, initialNumPages]);
 
-  // Story 14.1 AC #5: fit-width recomputes on viewport resize.
+  // Fit-width recomputes on viewport resize.
   useEffect(() => {
     if (zoom !== 'fit-width' || !containerRef.current) return undefined;
     const el = containerRef.current;
@@ -200,7 +200,7 @@ export function PDFViewer({
   }
 
   /**
-   * Review patch P2: navigate on Enter (per AC #4), with Math.floor +
+   * Navigate on Enter, with Math.floor +
    * visible clamp message. Replaces the prior onChange-based silent clamp.
    */
   function commitJumpInput() {
@@ -224,7 +224,7 @@ export function PDFViewer({
     setJumpError(null);
   }
 
-  // Review patch P3: broadened guard. The original `tagName === 'INPUT'`
+  // Broadened guard. The original `tagName === 'INPUT'`
   // check missed BUTTON / SELECT / TEXTAREA / [contenteditable], letting
   // arrow keys hijack the MUI ToggleButton zoom selector. Now any focused
   // interactive control owns its own arrow-key semantics; the viewer-level
@@ -261,8 +261,8 @@ export function PDFViewer({
   const prevDisabled = pageNumber <= 1;
   const nextDisabled = numPages === null ? true : pageNumber >= numPages;
 
-  // Story 14.1 AC #5: scale (50/100) or width (fit-width) drives Page sizing.
-  // Review patch P8: when in fit-width mode and the ResizeObserver hasn't
+  // Scale (50/100) or width (fit-width) drives Page sizing.
+  // When in fit-width mode and the ResizeObserver hasn't
   // measured yet, render a Skeleton instead of falling through to scale:1.0
   // (the prior behavior briefly rendered at 100% then flashed to fit-width
   // — visible jank, also blew past maxHeight in the modal preview).
@@ -316,7 +316,7 @@ export function PDFViewer({
           size="small"
           type="number"
           value={jumpInput}
-          // Review patch P2: navigate on Enter (per AC #4), not on every
+          // Navigate on Enter, not on every
           // keystroke. Out-of-range or non-integer input surfaces an inline
           // clamp message via setJumpError below the toolbar (Rule 7).
           onChange={(e) => setJumpInput(e.target.value)}
@@ -370,7 +370,7 @@ export function PDFViewer({
         </ToggleButtonGroup>
       </Stack>
 
-      {/* Review patch P2: inline clamp message — never silently rewrite the
+      {/* Inline clamp message — never silently rewrite the
           user's input (Rule 7). Cleared whenever a successful nav fires. */}
       {jumpError && (
         <Alert
@@ -398,7 +398,7 @@ export function PDFViewer({
             Couldn&apos;t render this PDF: {loadError.message}
           </Alert>
         ) : fitWidthAwaitingMeasure ? (
-          // Review patch P8: hold a Skeleton until ResizeObserver measures
+          // Hold a Skeleton until ResizeObserver measures
           // the container; without this the Page renders at scale:1.0 for
           // one frame then re-renders at fit-width — visible size flash.
           <Skeleton variant="rectangular" height={skeletonHeight} width="100%" />

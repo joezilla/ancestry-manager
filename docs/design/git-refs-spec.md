@@ -10,7 +10,7 @@ Terms:
 - **main:** `refs/heads/main`, the research. The data repo checkout (`dataRepoRoot`) is always on it.
 - **branch:** any other `refs/heads/*` ref.
 - **snapshot:** an annotated tag `refs/tags/snap/<slug>`.
-- **branch context:** `{ ref, root, index, readOnly }`, which every request resolves (§3). For main it is `{ main, dataRepoRoot, ctx.index, false }`.
+- **branch context:** a `BranchContext` (`core/src/git/branch-context.ts`: `ref`, `name`, `root`, `mainRoot`, `stateFolder`, `index`, `readOnly`, `isMain`), which every request resolves (§3). For main, `root` is the checkout itself and `isMain` is true; `ctx.main` holds main's handles.
 - **worktree:** a git worktree of one branch or snapshot under `stateDir/worktrees/<key>/tree`.
 - **principal:** the acting user, or the token name for an agent (ADR-P4).
 - **merge base:** `git merge-base main <branch>`.
@@ -30,7 +30,7 @@ Terms:
 | `refs/ancestry-setup/probe-*` | 28.5 write test | setup check | — | same operation | pushed and deleted at once | no | seconds |
 
 Rules:
-- **Names:** `git check-ref-format --branch` plus `validBranchName` (`core/src/git/branches.ts:74`): at most 100 characters in total, no leading `-`, no whitespace.
+- **Names:** `git check-ref-format --branch` plus `validBranchName` (`core/src/git/branches.ts`, rules in `core/src/git/ref-names.ts`): at most 100 characters in total for a new name, no leading `-`, no whitespace. (Specs name files and functions, not line numbers.)
   - `<slug>` is lower case `[a-z0-9-]`, 1–60 characters, made from the title.
   - `<principal>` is the token name or username, slugged the same way.
   - `<time>` is ISO UTC with `:` and `.` replaced by `-` (as 31.2 does).
@@ -46,7 +46,7 @@ Rules:
     - a clean tree is checked out to main, and the log says the old branch can be opened from the switcher;
     - otherwise the start refuses, with 31.2's "uncommitted changes" message;
     - a detached HEAD is refused the same way.
-- **Opening a branch or snapshot** (`openBranchContext(ref)` in core):
+- **Opening a branch or snapshot** (as built: `BranchPool.open(name)` / `acquire(name)` in `core/src/git/branch-context.ts`; the plan called it `openBranchContext(ref)`):
   1. `key` = the first 12 hex characters of sha256(ref name). Folder `stateDir/worktrees/<key>/`.
   2. If the worktree folder is missing: `git worktree add <folder>/tree <branch>`, or `--detach <tag>` for a snapshot. `git worktree prune` runs first.
   3. If `<folder>/index.db` is missing, seed it:
@@ -61,11 +61,11 @@ Rules:
   - A snapshot context is closed first when space is needed.
 - **Write lock:** `withRepoWriteLock(root, …)` keyed by the worktree root, as now. A merge takes main's lock, then the branch's lock (fixed order). `update_branch_from_main` takes the branch's lock only, and reads main through git objects.
 - **Read-only contexts (snapshots):** every write answers `409 read_only_ref`.
-- **Server resolver:** `resolveBranchContext(request)` reads `X-Rootline-Branch` (HTTP) or the `branch` argument (MCP). Omitted or empty means main.
+- **Server resolver:** the request's branch comes from `X-Rootline-Branch` or `?branch=` (HTTP, `requestedBranch`) or the `branch` argument (MCP). Omitted or empty means main.
   - **Errors:** an unknown ref answers `404 branch_not_found`; a name that fails the rules answers `400 invalid_branch`.
-  - **Permissions:** §6.
-  - Handlers use the returned context instead of `ctx.dataRepoRoot` and `ctx.index`.
-  - Background work (sync, GC, backfills, catch-up at start) names main's context explicitly.
+  - **Permissions:** §6 (decided by `server/src/auth/branch-write-policy.ts`).
+  - **As built (29.4):** there is no `resolveBranchContext`. The app.ts wrapper (and the MCP dispatcher) acquire the branch from the pool (`acquireBranch`) and run the handler inside it with AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `actingBranch`, `actingBranchOf`). `ctx.dataRepoRoot` and `ctx.index` are accessors (`installBranchAccessors`) that return the **acting** branch's worktree and index, so handlers keep using them and act on the request's branch.
+  - Background work (sync, GC, backfills, catch-up at start) runs on main explicitly: `runInMain(...)` or `ctx.main` (`MainHandles`: main's root, index and state folder).
 
 ## 4. Routing rule
 

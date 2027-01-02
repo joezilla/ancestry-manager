@@ -8,7 +8,7 @@ import {
 } from './client';
 
 /**
- * Story 8.2 — typed wrapper for the Smart Groups HTTP routes.
+ * Typed wrapper for the Smart Groups HTTP routes.
  *
  * Wire shape uses `snake_case` (server convention; FR boundary discipline per
  * project-context.md Top-10 Rule 4). The SPA refers to fields by their wire
@@ -124,21 +124,21 @@ export function deleteSmartGroup(
   );
 }
 
-// Story 8.5 — slug-resolution response shape from
+// Slug-resolution response shape from
 // GET /api/smart_groups?slug=…. Returns rows[] + match_count so the caller
 // can distinguish unique-match (count=1), not-found (count=0), and ambiguous
 // (count>=2) without three separate endpoints. Mirrors the server route's
-// 200-OK-for-all-three contract (AC #2).
+// 200-OK-for-all-three contract.
 export interface SmartGroupsBySlugResponse {
   rows: SmartGroupDetail[];
   match_count: number;
 }
 
 /**
- * Story 8.5 — resolve a slug to its Smart Group(s). The slug is the canonical
+ * Resolve a slug to its Smart Group(s). The slug is the canonical
  * `slugifyDisplayName(smart_group.name)` form (lowercase a-z0-9 + hyphens).
  *
- * The server uses `queryEntities`' built-in slug filter (Story 5.3) and
+ * The server uses `queryEntities`' built-in slug filter and
  * returns `{ rows, match_count }`:
  *   - match_count === 0  → embed not_found  → render inline Alert
  *   - match_count === 1  → embed found      → render results inline

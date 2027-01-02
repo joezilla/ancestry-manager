@@ -1,5 +1,5 @@
 /**
- * Story 28.2 — `pnpm state:move --to <absolute dir> [--data-repo <path>]`
+ * `pnpm state:move --to <absolute dir> [--data-repo <path>]`
  * (server-deployment-spec §5). Moves the app's state folder (index, auth
  * database, MCP settings, blob cache and upload queue …) out of the data repo,
  * for example before running the app in a container with a `/state` volume.

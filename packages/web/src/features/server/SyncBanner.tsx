@@ -7,7 +7,7 @@ import { useCan } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 
 /**
- * Story 28.6 — for the owner in server mode: a banner on every page while
+ * For the owner in server mode: a banner on every page while
  * pushing to GitHub is paused (a conflict, or a server copy that needs attention).
  */
 export function SyncBanner() {

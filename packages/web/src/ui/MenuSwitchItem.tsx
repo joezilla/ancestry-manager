@@ -2,7 +2,7 @@ import { MenuItem, Switch } from '@mui/material';
 import { Icon } from './Icon';
 
 /**
- * Story 35.13 — a menu row that turns a setting on or off (Dark mode): a
+ * A menu row that turns a setting on or off (Dark mode): a
  * `menuitemcheckbox` with its Material Symbol, the label and a switch that is
  * only a picture (the row is the control, so the switch is hidden from
  * assistive tech and out of the tab order).

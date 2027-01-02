@@ -20,7 +20,7 @@ type Rec = Record<string, unknown>;
 
 export interface ImageRef {
   attachment_id: string;
-  /** Story 26.4 — blob images have no local_path; the web serves them by id. */
+  /** Blob images have no local_path; the web serves them by id. */
   storage?: 'blob' | 'git';
   local_path?: string;
   sha256?: string;

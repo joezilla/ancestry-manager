@@ -1,5 +1,5 @@
 /**
- * Story 35.8 — bring PDF text back after the index was built anew.
+ * Bring PDF text back after the index was built anew.
  *
  * At start (main), when a branch opens, and after server setup has built the
  * index of a clone: fill `attachment_text_sources` once for an older index,
@@ -8,7 +8,7 @@
  * reads the PDF (git or blob store), extracts its text, writes the index rows
  * and the cache, and changes neither the record nor git.
  *
- * Logging: one summary line of counts per run. No names, paths or ids (35.6).
+ * Logging: one summary line of counts per run. No names, paths or ids.
  * A deterministic failure is recorded in `restore_failed` (not retried at the
  * next start); one that may pass (a timeout, an unknown error, a blob not
  * found or damaged) is retried at the next starts and recorded after a few;
@@ -91,7 +91,7 @@ function emptyTally(): TextRestoreTally {
   return { kept: 0, restored_from_cache: 0, pruned: 0, queued: 0, re_read: 0, failed: 0, failed_transient: 0, skipped: 0, failed_before: 0, cache_failed: 0, cache_removed: 0 };
 }
 
-/** An error's class or code only: messages can carry paths (35.6). */
+/** An error's class or code only: messages can carry paths. */
 export function errorCode(err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
   if (typeof code === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(code)) return code;

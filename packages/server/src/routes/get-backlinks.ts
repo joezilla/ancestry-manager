@@ -17,7 +17,7 @@ interface BacklinksResponse {
     /**
      * Source entity's display_name when available (JOIN'd at query time).
      * Null when the source has no display_name OR no entities-table row.
-     * Story 2.4 added this so the SPA's `EntityLink` can render friendly
+     * Added this so the SPA's `EntityLink` can render friendly
      * names without N+1 fetches.
      */
     display_name: string | null;

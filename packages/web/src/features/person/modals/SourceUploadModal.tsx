@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { ulid } from 'ulid';
-// Story 13.7 review patch — web-side mirror of core's KIND_RULES (the web
+// Web-side mirror of core's KIND_RULES (the web
 // bundle cannot depend on `@ancestry-manager/core` at runtime; see
 // `attachment-rules.ts` for the rationale and `attachment-rules.test.ts`
 // for the structural parity guard).
@@ -40,7 +40,7 @@ import { usePersonName } from '../../source/use-person-name';
 import { ModalShell } from './ModalShell';
 
 /**
- * Story 12.7 AC2 — `<SourceUploadModal>`: 2-step wizard for adding a
+ * `<SourceUploadModal>`: 2-step wizard for adding a
  * Source (with optional first Evidence statement).
  *
  *   Step 1 — Upload & classify: drop-zone (≤50 MB; image/* + pdf + tiff) +
@@ -48,7 +48,7 @@ import { ModalShell } from './ModalShell';
  *     collection / repo / event_date / captured / call_number).
  *   Step 2 — First evidence (optional): textarea + subject chips
  *     pre-seeded with focal person. User can add more subjects via the
- *     inline PersonPicker (Story 12.6) or remove existing chips.
+ *     inline PersonPicker or remove existing chips.
  *
  * Save flow:
  *   1. If file present: `uploadAttachment(file)` → returns `{image_local_path, exif?}`.
@@ -57,15 +57,15 @@ import { ModalShell } from './ModalShell';
  *      `createEvidence({target_source_id: <client-minted S-ULID>, statement, subject_refs})`.
  *      NOTE: the current `createSource` wrapper doesn't accept a
  *      client-minted source_id, so post-save navigation to the new
- *      source's page is not done here (Pitfall 5 in spec). The chained
+ *      source's page is not done here. The chained
  *      `createEvidence` instead resolves the source via the staged
  *      write's request_id-derived id at apply time — for v0.5 the
  *      modal simply closes and the user sees the new source in the
  *      ReviewQueueTab.
  */
 
-// Story 13.7 AC #4: role assigned by attach_to_entity for a Source target,
-// keyed by the detected file kind. Source's allowlist (Story 13.5):
+// Role assigned by attach_to_entity for a Source target,
+// keyed by the detected file kind. Source's allowlist:
 // primary_scan / supporting_scan / transcript / audio_clip / video_clip /
 // gedcom_export / other.
 export const ROLE_FOR_SOURCE: Record<AttachmentKind, AttachmentRole> = {
@@ -114,7 +114,7 @@ export function SourceUploadModal({
 
   const [step, setStep] = useState<1 | 2>(1);
   const [file, setFile] = useState<File | null>(null);
-  // Review patch (P4): cache the detected kind in state instead of calling
+  // Cache the detected kind in state instead of calling
   // `kindForFile(file)` three times per render. Set during `handleFile`.
   const [detectedKind, setDetectedKind] = useState<AttachmentKind | null>(null);
   const [dataUrl, setDataUrl] = useState<string | null>(null);
@@ -133,15 +133,15 @@ export function SourceUploadModal({
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  // Review patch (HIGH-P5/P6): idempotency tracking — persist sourceId,
+  // Idempotency tracking — persist sourceId,
   // imagePath, per-op success across retries so partial-failure retry
   // doesn't duplicate upload/source/evidence ops.
-  // Story 13.7 AC #9: extended set covers the chained pipeline:
+  // Extended set covers the chained pipeline:
   // 'upload' | 'createAttachment' | 'createSource' | 'attachToEntity' | 'createEvidence'.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const sourceIdRef = useRef<string | null>(null);
   const imagePathRef = useRef<string | null>(null);
-  // Story 13.7 AC #4 + AC #9: persist upload-response fields across retries.
+  // Persist upload-response fields across retries.
   const attachmentIdRef = useRef<string | null>(null);
   const uploadKindRef = useRef<AttachmentKind | null>(null);
   const uploadMimeRef = useRef<string | null>(null);
@@ -149,14 +149,14 @@ export function SourceUploadModal({
   const uploadSizeRef = useRef<number | null>(null);
   const uploadOriginalFilenameRef = useRef<string | null>(null);
   const batchIdRef = useRef<string | null>(null);
-  // Story 13.7 AC #6: AbortController for in-flight upload cancellation.
+  // AbortController for in-flight upload cancellation.
   const abortControllerRef = useRef<AbortController | null>(null);
   const latestReadRef = useRef(0);
   useEffect(() => () => {
     latestReadRef.current = -1;
   }, []);
 
-  // Review patch (P3): when the user replaces or removes the selected file,
+  // When the user replaces or removes the selected file,
   // all upload-pipeline refs must be cleared and the matching `stagedOpsRef`
   // entries dropped — otherwise a retry-after-partial-failure stages the new
   // file under the OLD upload's attachment_id / kind / path / sha. Source IDs
@@ -201,7 +201,7 @@ export function SourceUploadModal({
     abortControllerRef.current = null;
   }, [focalPersonId, clearUploadRefs]);
 
-  // Story 13.7 AC #6: closing the modal during an in-flight upload aborts the
+  // Closing the modal during an in-flight upload aborts the
   // request. Previously, closing was BLOCKED while `submitting` — that left
   // the user stuck waiting on slow uploads with no escape. The new behavior
   // lets them cancel; the AbortController unwinds the fetch.
@@ -216,7 +216,7 @@ export function SourceUploadModal({
   const handleFile = useCallback(
     (next: File | undefined | null) => {
       if (!next) return;
-      // Story 13.7 AC #10: per-kind upload cap. Sniff the kind from MIME (or
+      // Per-kind upload cap. Sniff the kind from MIME (or
       // filename extension when MIME is empty), check size against that
       // kind's `KIND_RULES.hard_max`. Server re-enforces; this is fail-fast
       // before bytes go on the wire.
@@ -229,13 +229,13 @@ export function SourceUploadModal({
         setValidationError(
           `That file is over the ${mb} MB cap for ${KIND_LABEL[nextKind]} uploads. Try compressing or splitting into parts.`,
         );
-        // Review patch (P10): clear the input value so re-selecting the same
+        // Clear the input value so re-selecting the same
         // file (after the user shrinks / replaces it) re-fires `onChange`.
         if (inputRef.current) inputRef.current.value = '';
         return;
       }
       setValidationError(null);
-      // Review patch (P3): a new file invalidates the previous upload's
+      // A new file invalidates the previous upload's
       // pipeline. Drop the old refs + stagedOps so Step 1 re-uploads.
       clearUploadRefs();
       setFile(next);
@@ -273,7 +273,7 @@ export function SourceUploadModal({
   const canContinue = title.trim().length > 0;
 
   async function handleSave() {
-    // Review patch (P2): assign the AbortController BEFORE flipping
+    // Assign the AbortController BEFORE flipping
     // `submitting` so handleClose never observes `submitting === true` with a
     // null controller ref. Trivial reorder; closes the only "tiny" race we
     // could construct between the two setters.
@@ -282,14 +282,14 @@ export function SourceUploadModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // Story 13.7 AC #4 — mint a stable batch_id at submit start so all
+      // Mint a stable batch_id at submit start so all
       // chained staged writes share it. Held in a ref for retry idempotency.
       if (batchIdRef.current === null) {
         batchIdRef.current = ulid(); // BATCH_ID_PATTERN accepts any 1-100 alnum
       }
       const batchId = batchIdRef.current;
 
-      // Story 13.7 AC #4 Step 1 — uploadAttachment (binary side-channel; not
+      // Step 1 — uploadAttachment (binary side-channel; not
       // a staged write but the binary write requires the batch_id so
       // downstream chained staged writes can claim the same batch).
       if (
@@ -309,20 +309,20 @@ export function SourceUploadModal({
         uploadShaRef.current = uploadResult.data.sha256;
         uploadSizeRef.current = uploadResult.data.size_bytes;
         uploadOriginalFilenameRef.current = uploadResult.data.original_filename;
-        // Story 26.4b — a blob upload has no local_path (null, not undefined,
+        // A blob upload has no local_path (null, not undefined,
         // so the `!== null` checks below stay meaningful).
         imagePathRef.current = uploadResult.data.storage === 'blob' ? null : (uploadResult.data.local_path ?? null);
         stagedOpsRef.current.add('upload');
       }
 
       // Mint S-<ULID> client-side; create_source accepts source_id
-      // (Story 12.7 review HIGH patch).
+      // (review HIGH patch).
       if (sourceIdRef.current === null) {
         sourceIdRef.current = `S-${ulid()}`;
       }
       const sourceId = sourceIdRef.current;
 
-      // Story 13.7 AC #4 Step 2 — createAttachment (staged write).
+      // Step 2 — createAttachment (staged write).
       if (
         file &&
         attachmentIdRef.current !== null &&
@@ -347,11 +347,11 @@ export function SourceUploadModal({
         stagedOpsRef.current.add('createAttachment');
       }
 
-      // Story 13.7 AC #4 Step 3 — createSource. For img kinds we also set
+      // Step 3 — createSource. For img kinds we also set
       // `image_local_path` for back-compat with EvidencePeek's existing
       // reader (Story 14.x migrates EvidencePeek to consume attachments[]).
       // Dual-population triggers a dual-write WARNING (not error) per
-      // Story 13.1's dual-write-check; that's accepted during the migration.
+      // 's dual-write-check; that's accepted during the migration.
       if (!stagedOpsRef.current.has('createSource')) {
         const includeLegacyImagePath =
           uploadKindRef.current === 'img' && imagePathRef.current !== null;
@@ -368,7 +368,7 @@ export function SourceUploadModal({
         stagedOpsRef.current.add('createSource');
       }
 
-      // Story 13.7 AC #4 Step 4 — attachToEntity binds the Attachment to
+      // Step 4 — attachToEntity binds the Attachment to
       // the Source's attachments[] frontmatter array. Skipped when no
       // file was uploaded (Source-only flow).
       if (
@@ -413,14 +413,14 @@ export function SourceUploadModal({
       reset();
       onClose();
     } catch (err) {
-      // Story 13.7 AC #6: if the upload/chain was aborted (typically via
+      // If the upload/chain was aborted (typically via
       // handleClose), swallow the rejection silently. Detect by either error
       // name OR the controller's `signal.aborted` flag — `apiPost` may wrap
       // the native AbortError in an `ApiError`, so a `DOMException` check
-      // alone is too narrow (review patch P6). Either way, reset `submitting`
+      // alone is too narrow. Either way, reset `submitting`
       // explicitly so the modal isn't stuck spinning if the abort came from
       // somewhere other than handleClose (e.g., a programmatic cancel)
-      // (review patch P4).
+      // .
       const isAbort =
         controller.signal.aborted ||
         (err instanceof Error && err.name === 'AbortError');
@@ -458,7 +458,7 @@ export function SourceUploadModal({
               ← Back
             </Button>
           )}
-          {/* Review patch (P6 sibling): Cancel is intentionally NOT disabled
+          {/* Cancel is intentionally NOT disabled
               during submit. handleClose aborts the in-flight upload via the
               AbortController so the user can escape a slow multi-format
               upload (audio / video / large PDF) without being blocked. */}
@@ -614,10 +614,10 @@ export function SourceUploadModal({
                     sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  // Story 13.7 AC #2: non-image preview icon picked from the
+                  // Non-image preview icon picked from the
                   // detected AttachmentKind (PDF → picture_as_pdf, audio →
                   // audiotrack, …). `detectedKind` is set during handleFile
-                  // (review patch P4 — cached in state instead of recomputing).
+                  // (cached in state instead of recomputing).
                   <Icon name={ICON_FOR_KIND[detectedKind ?? 'bin']} />
                 )}
               </Box>
@@ -647,7 +647,7 @@ export function SourceUploadModal({
               <IconButton
                 size="small"
                 onClick={() => {
-                  // Review patch (P3 + P10): wipe upload-pipeline refs AND
+                  // Wipe upload-pipeline refs AND
                   // clear the input value so re-selecting the same file
                   // fires a fresh `onChange` event.
                   setFile(null);
@@ -663,7 +663,7 @@ export function SourceUploadModal({
               </IconButton>
             </Box>
           )}
-          {/* Story 14.1 AC #9: when the user picks a PDF, render an inline
+          {/* When the user picks a PDF, render an inline
               preview of the first page client-side (URL.createObjectURL — no
               server round-trip needed; they haven't clicked Save yet). The
               picture_as_pdf icon in the file-row above remains as the

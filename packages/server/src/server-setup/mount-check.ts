@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * Story 28.7 — warn when the state or the data folder sits on Unraid's user
+ * Warn when the state or the data folder sits on Unraid's user
  * share (FUSE, `shfs`). SQLite on `/mnt/user` is reported to corrupt
  * databases, and the mover and backups make it worse; a pool path
  * (`/mnt/cache/appdata/...`) is the safe choice (ADR-P5 decision 11).

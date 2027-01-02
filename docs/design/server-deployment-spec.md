@@ -58,7 +58,7 @@ Anything else (a non-git folder with files, a git repo whose top level is elsewh
 | `/state/thumbs/`, `/state/thumbs-retired` | Legacy thumbnails and marker | as today | `server/attachments/thumbnails.ts`, `server/context.ts` | no |
 | `/state/.gitignore` | `*` (`STATE_DIR_GITIGNORE`) | 0644 | `core/index-db/database.ts` | no |
 | `/state/home/`, `/state/tmp/` | `HOME`, `TMPDIR` for the non-root user (§9) | 0700 | entrypoint (28.4) | no |
-| `/state/git-sync.json` | Push scheduler status (§6) | 0600 | `server/git-sync/status.ts` | no |
+| `/state/git-sync.json` | Push scheduler status (§6) | 0600 | `server/git-sync/scheduler.ts` | no |
 | `/data/` | The data repo checkout (tracked files, `.git`, `.ancestry-layout.json`) | git | `core` | GitHub is the backup |
 | `/blobs/` (optional) | Local blob driver folder | as today | `core/blobs/local-driver` | yes, if used |
 
@@ -236,7 +236,7 @@ Rules:
 ## 8. Health, logs, shutdown (28.3)
 
 - **`GET /api/health`** gains `status: 'starting' | 'setup-required' | 'ready'`, plus `server_mode: boolean`. The rest is unchanged.
-  - Docker `HEALTHCHECK`: `curl -fsS http://127.0.0.1:${PORT}/api/health` (a 200 in `setup-required` or `ready`). In `starting`, health answers 503 until ready, with `start_period` covering the index rebuild.
+  - Docker `HEALTHCHECK`: `node /app/docker/healthcheck.mjs` (no curl in the image), which asks `GET /api/health` and passes on a 200 (`setup-required` or `ready`). In `starting`, health answers 503 until ready, with the 180 s `start_period` covering the index rebuild.
   - Push status is **not** in the public health body.
 - **Logs:**
   - server mode logs JSON lines (pino) to **stderr**, as in local mode; Docker captures it. *(Changed in 28.3 from "stdout": stdout stays reserved for MCP stdio frames, even with `MCP_TRANSPORT=both`.)*
@@ -250,13 +250,13 @@ Rules:
 ## 9. Dockerfile and compose reference (28.4)
 
 `docker/Dockerfile`:
-- **Stage `build`:** `node:24-trixie-slim`, corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build`.
-- **Stage `prod-deps`:** `pnpm deploy --prod` (or `pnpm install --prod` into a clean folder) for the server package.
-- **Final stage:** `node:24-trixie-slim` plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper`. The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
+- **Base:** `ARG NODE_IMAGE=node:24-trixie-slim` (a floating tag on purpose, see `docs/operating/ci-cd.md`).
+- **Stage `build`:** corepack pnpm (the version from `package.json`), `pnpm install --frozen-lockfile`, `pnpm -r build` (with `APP_VERSION`, `APP_REVISION`, `APP_BUILD_TIME` build arguments for the build info), then `pnpm install --frozen-lockfile --prod` in place to drop dev dependencies (`tsx` stays, for the CLIs). *(The plan had a separate `prod-deps` stage; as built it is this step.)*
+- **Final stage:** the same base plus `git`, `openssh-client`, `tini`, `ca-certificates`, `libnss-wrapper` and `ffmpeg` (Debian has no ffprobe-only package; ffprobe gives audio/video uploads their duration, codec and dimensions, and `docker/smoke.sh` checks it). The health check is a Node script (`docker/healthcheck.mjs`, no curl). The entrypoint gives the compose uid a user entry through nss_wrapper when it has none, because OpenSSH refuses to run without one (found in 28.4).
   - Copy the built `dist/` folders, the web `dist/` and the production `node_modules`.
-  - `ENV NODE_ENV=production ANCESTRY_SERVER_MODE=on ANCESTRY_CONFIG_DIR=/config ANCESTRY_STATE_DIR=/state ANCESTRY_DATA_REPO_ROOT=/data HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`.
+  - `ENV NODE_ENV=production ANCESTRY_APP_VERSION=${APP_VERSION} ANCESTRY_SERVER_MODE=on ANCESTRY_CONFIG_DIR=/config ANCESTRY_STATE_DIR=/state ANCESTRY_DATA_REPO_ROOT=/data HOST=0.0.0.0 PORT=3000 MCP_TRANSPORT=streamable-http HOME=/state/home TMPDIR=/state/tmp GIT_CONFIG_GLOBAL=/state/home/.gitconfig STATIC_SPA_REQUIRED=1`.
   - `ENTRYPOINT ["tini","--","node","/app/docker/entrypoint.mjs"]`. The entrypoint creates `HOME` and `TMPDIR`, checks the volumes are writable (with a clear message naming the uid), then starts the server.
-  - `HEALTHCHECK --interval=30s --timeout=5s --start-period=120s`.
+  - `HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 CMD ["node", "/app/docker/healthcheck.mjs"]`.
   - No `USER` line (compose sets it); world-readable app files; no writable path outside the volumes.
 - **Build arguments:** `APP_VERSION` (from `git describe`), recorded as an OCI label and reported by `appVersion()`.
 

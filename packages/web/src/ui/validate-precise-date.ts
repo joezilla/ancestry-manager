@@ -1,7 +1,7 @@
 import type { DateValue } from '../features/person/types';
 
 /**
- * Story 5.2 — boundary-time validation for `DateValue` shapes.
+ * Boundary-time validation for `DateValue` shapes.
  *
  * Rules mirror `packages/schema/spec/json-schema/date-value.schema.json` —
  * the server's Ajv is the authoritative validator. This module short-

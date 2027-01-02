@@ -9,7 +9,7 @@ const STALE_TIME_MS = 30_000;
 const BROWSE_LIMIT = 200;
 
 /**
- * Story 8.3 — fetch entities tagged with the given `category:`-prefix.
+ * Fetch entities tagged with the given `category:`-prefix.
  * Powers the `/categories/:tag` browse page.
  */
 export function useCategoryBrowse(

@@ -42,11 +42,11 @@ import {
 } from './upload-attachment-validate.js';
 
 /**
- * Story 6.1 / 13.3 — Inbox attachment upload.
+ * Inbox attachment upload.
  *
  * `POST /api/upload_attachment`  (multipart/form-data; one `file` field)
  *
- * Story 13.3 rewrites the route around a four-layer validation pipeline:
+ * Rewrites the route around a four-layer validation pipeline:
  *
  *   1. **Magic-byte detection** via `file-type` against the first ~4 KB of
  *      the upload stream (before the binary is written to its final path).
@@ -63,8 +63,8 @@ import {
  *
  * Storage path: `attachments/<detected-kind>/<ULID-prefix>-<sanitized-filename>.<ext>`
  * — preserves the existing convention from `attachments/img/`. The route
- * mints a fresh `AT-<ULID>` per upload (returned as `attachment_id`); Story
- * 13.4's `create_attachment` MCP op will register the matching first-class
+ * mints a fresh `AT-<ULID>` per upload (returned as `attachment_id`); the
+ * `create_attachment` operation registers the matching first-class
  * Attachment entity in `attachment-records/`.
  *
  * Atomic write: bytes stream into a `.<filename>.uploading` temp under the
@@ -75,7 +75,7 @@ import {
  * Response shape is ADDITIVE — existing fields (`image_local_path`,
  * `bytes_written`, `content_type`, `suggested_create_source_request_id`,
  * `exif`) stay populated for back-compat with Stories 6.x, 7.x, 11.x. New
- * Story-13.3 fields (`attachment_id`, `sha256`, `kind`, `mime`, `size_bytes`,
+ * Fields (`attachment_id`, `sha256`, `kind`, `mime`, `size_bytes`,
  * `local_path`, `original_filename`, `warnings?`, `batch_id?`) are added.
  * `image_local_path` is set ONLY for `kind === 'img'`; non-image uploads omit
  * it (callers must consume `local_path` instead).
@@ -83,9 +83,9 @@ import {
  * NOT a staged write: binary bytes live outside the canonical-markdown +
  * staging pipeline (documented binary-side-channel exception to Critical
  * Rule 1 in `project-context.md`). The matching Attachment ENTITY (markdown
- * record in `attachment-records/`) IS staged — that happens in Story 13.4.
+ * record in `attachment-records/`) IS staged — that happens.
  *
- * Defense-in-depth (mirrors Story 6.1 P1/P2 — all preserved):
+ * Defense-in-depth (all preserved):
  *   - filename sanitized to a strict POSIX-safe allowlist before storage
  *   - reject NUL byte in any user-provided text
  *   - resolved write path must remain inside `attachments/<kind>/` (lexical
@@ -155,8 +155,8 @@ export function sanitizeUploadFilename(
 }
 
 export interface UploadAttachmentResult {
-  // ── Story 13.3 — primary fields ──
-  /** Fresh AT-<ULID> minted at the route. Story 13.4's create_attachment consumes this. */
+  // ── Primary fields ──
+  /** Fresh AT-<ULID> minted at the route. The create_attachment consumes this. */
   attachment_id: AttachmentId;
   /** Hex SHA-256 of the full file content (computed during the stream). */
   sha256: string;
@@ -167,17 +167,17 @@ export interface UploadAttachmentResult {
   /** Bytes actually written to disk. */
   size_bytes: number;
   /**
-   * Story 26.4 — where the binary went: `git` = the file at `local_path`;
+   * Where the binary went: `git` = the file at `local_path`;
    * `blob` = the blob store, keyed by `sha256` (no `local_path`).
    */
   storage: 'blob' | 'git';
-  /** Relative path under data-repo root, e.g. `attachments/doc/AB12-deed.pdf`. git uploads only. Required by Story 13.4 for those. */
+  /** Relative path under data-repo root, e.g. `attachments/doc/AB12-deed.pdf`. git uploads only; create_attachment requires it for those. */
   local_path?: string;
-  /** Sanitized filename (basename only). Required by Story 13.4 frontmatter. */
+  /** Sanitized filename (basename only). Required by the attachment frontmatter. */
   original_filename: string;
   /** Soft warnings; omitted when none (e.g., size at/above kind's practical_max but below hard_max). */
   warnings?: readonly string[];
-  /** Reserved for Story 13.6 `_batch_id` chaining. Always undefined in Story 13.3. */
+  /** Reserved for `_batch_id` chaining. Always undefined. */
   batch_id?: string;
 
   // ── Back-compat fields (Stories 6.x, 7.x, 11.x consume these) ──
@@ -185,7 +185,7 @@ export interface UploadAttachmentResult {
   image_local_path?: string;
   /**
    * Alias of `size_bytes` (older field name).
-   * @deprecated Story 13.6 review P11 — use `size_bytes`. Both fields are
+   * @deprecated Use `size_bytes`. Both fields are
    * always populated with the same value; this duplicate exists for
    * Story 6.x/7.x/11.x consumer back-compat and may be removed in a
    * future epic.
@@ -193,7 +193,7 @@ export interface UploadAttachmentResult {
   bytes_written: number;
   /**
    * Detected MIME (post-parameter-strip). Stops trusting the declared header.
-   * @deprecated Story 13.6 review P11 — use `mime`. Both fields are
+   * @deprecated Use `mime`. Both fields are
    * always populated with the same value; this duplicate exists for
    * Story 6.x/7.x/11.x consumer back-compat and may be removed in a
    * future epic.
@@ -201,7 +201,7 @@ export interface UploadAttachmentResult {
   content_type: string;
   /** Convenience: the suggested request-id the client should pass into the subsequent `create_source` call. */
   suggested_create_source_request_id: string;
-  /** Story 6.2 — EXIF metadata (image kinds only; best-effort). */
+  /** EXIF metadata (image kinds only; best-effort). */
   exif?: ExifPayload;
 }
 
@@ -258,7 +258,7 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
     '/api/upload_attachment',
     async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
 
-      // Story 13.6: switch from `req.file()` to `req.parts()` so the route
+      // Switch from `req.file()` to `req.parts()` so the route
       // can also consume an optional `_batch_id` form field alongside the
       // file. Order constraint: clients MUST send `_batch_id` BEFORE the
       // file part. busboy stalls when a file part's stream isn't drained;
@@ -293,7 +293,7 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
             break;
           }
           if (partAny.type === 'field' && partAny.fieldname === '_batch_id') {
-            // Story 13.6 review P9: reject a second `_batch_id` field — silent
+            // Reject a second `_batch_id` field — silent
             // last-wins hides ambiguity from the caller.
             if (batchIdField !== undefined) {
               duplicateBatchIdSeen = true;
@@ -311,7 +311,7 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
           sendProblem(reply, payloadTooLargeProblem(request.requestId));
           return;
         }
-        // Story 13.6 review P10: distinguish "no file part arrived" vs
+        // Distinguish "no file part arrived" vs
         // "stream truncated mid-multipart" so the client can decide whether
         // to retry with the same _batch_id.
         const detail =
@@ -328,7 +328,7 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
         return;
       }
 
-      // Story 13.6 review P9: reject duplicate `_batch_id` fields.
+      // Reject duplicate `_batch_id` fields.
       if (duplicateBatchIdSeen) {
         sendProblem(
           reply,
@@ -407,7 +407,7 @@ export function registerUploadAttachmentRoute(app: FastifyInstance, ctx: ServerC
 }
 
 /**
- * Story 20.4 — the upload pipeline (layers 1–4 above, atomic finalize, EXIF)
+ * The upload pipeline (layers 1–4 above, atomic finalize, EXIF)
  * shared by `POST /api/upload_attachment` and the `upload_attachment` MCP
  * tool. Takes the file as a stream; returns the result or a ProblemDetails.
  */
@@ -424,7 +424,7 @@ export interface StoreUploadInput {
   /** Whether the transport cut the stream short (multipart size limit). */
   isTruncated?: () => boolean;
   /**
-   * Story 20.4: `declaredMime` is the server's guess (the MCP tool got no
+   * `declaredMime` is the server's guess (the MCP tool got no
    * MIME), not the client's claim: when the content is sniffed, the detected
    * type wins instead of a 415 mismatch.
    */
@@ -461,7 +461,7 @@ export async function storeUploadedFile(
   // ── Layer 2 + 3: classify into a kind ──
   // Two paths: (a) detection succeeded → kindForMime(detected.mime) → must
   // be non-null; declared MIME must match (empty declared counts as a
-  // mismatch per Story 13.3 review P6). (b) detection returned null → fall
+  // mismatch). (b) detection returned null → fall
   // back to declared MIME, but ONLY if declared maps to a text/gedcom kind
   // (other formats with no magic bytes are not a thing we accept). For the
   // text-fallback path, a validating Transform later checks UTF-8 + NUL.
@@ -473,14 +473,14 @@ export async function storeUploadedFile(
     const detectedKind = kindForMime(detectedMime);
     if (detectedKind === null) {
       // Detected a real format, but none of our kinds claim it.
-      sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+      sniffed.passthrough.resume(); // Drain
       return unsupportedMediaTypeProblem(requestId, detectedMime, allKnownMimes(rules));
     }
-    // Story 13.3 review P6: empty declared falls into the mismatch path
+    // Empty declared falls into the mismatch path
     // (rendered as "(absent) declared, X detected"). No silent autocorrect.
-    // Story 20.4: a guessed MIME (MCP tool, none given) yields to the sniffed one.
+    // A guessed MIME (MCP tool, none given) yields to the sniffed one.
     if (declaredMime !== detectedMime && input.declaredIsGuess !== true) {
-      sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+      sniffed.passthrough.resume(); // Drain
       return contentTypeMismatchProblem(
           requestId,
           declaredMime.length > 0 ? declaredMime : '(absent)',
@@ -496,7 +496,7 @@ export async function storeUploadedFile(
     // Undetected → fall back to declared, but only for text/gedcom kinds.
     const fallbackKind = declaredMime.length > 0 ? kindForMime(declaredMime) : null;
     if (fallbackKind === null || !TEXT_FALLBACK_KINDS.has(fallbackKind)) {
-      sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+      sniffed.passthrough.resume(); // Drain
       return unsupportedMediaTypeProblem(
           requestId,
           declaredMime.length > 0 ? declaredMime : '(absent)',
@@ -513,7 +513,7 @@ export async function storeUploadedFile(
   const kindDirRel = path.join('attachments', kind);
   const kindDirAbs = path.resolve(dataRoot, kindDirRel);
 
-  // Story 13.6 AC #1: resolve batch_id. If the client supplied
+  // Resolve batch_id. If the client supplied
   // `_batch_id` as a form field, validate it via core's `validateBatchId`;
   // otherwise mint a fresh ULID. The response always carries a non-null
   // `batch_id` so the client can pass it to subsequent create_attachment
@@ -538,7 +538,7 @@ export async function storeUploadedFile(
   const storedFilename = `${disambig}-${safeFilename}`;
   const finalRelPath = path.join(kindDirRel, storedFilename);
 
-  // Story 26.4 — with a blob store configured, every kind but text goes to the
+  // With a blob store configured, every kind but text goes to the
   // store (text stays in git, owner decision). Same four validation layers;
   // the bytes stream into a temp file in the state folder, then into the store.
   const blobStore = ctx.blobStore;
@@ -562,7 +562,7 @@ export async function storeUploadedFile(
   await mkdir(kindDirAbs, { recursive: true });
 
   // Symlink-escape check on the kind directory after mkdir.
-  // Story 13.3 review P3: compute the final and temp ABSOLUTE paths from
+  // Compute the final and temp ABSOLUTE paths from
   // `realKindDir` (the realpath result), not from the pre-realpath
   // `kindDirAbs`. This narrows the TOCTOU window — if the kind dir was
   // a symlink, the write follows the verified canonical path, not the
@@ -584,7 +584,7 @@ export async function storeUploadedFile(
     ? realDataRoot
     : realDataRoot + path.sep;
   if (!realKindDirWithSep.startsWith(realDataRootWithSep)) {
-    sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+    sniffed.passthrough.resume(); // Drain
     return validationProblem(
         requestId,
         `upload_attachment: attachments/${kind}/ symlink target escapes the data repo (rejected)`,
@@ -600,7 +600,7 @@ export async function storeUploadedFile(
     !finalAbsPath.startsWith(realKindDirWithSep) ||
     !tempAbsPath.startsWith(realKindDirWithSep)
   ) {
-    sniffed.passthrough.resume(); // Story 13.3 review P2: drain
+    sniffed.passthrough.resume(); // Drain
     return validationProblem(
         requestId,
         `upload_attachment: resolved write path escapes the attachments/${kind}/ subtree`,
@@ -608,11 +608,11 @@ export async function storeUploadedFile(
   }
 
   // ── Stream to temp, hashing + counting bytes ──
-  // P4 review patch carry-over: `flags: 'wx'` fails fast on collision.
-  // Story 13.3 review P1: byte-counter aborts the pipeline as soon as
+  // `flags: 'wx'` fails fast on collision.
+  // Byte-counter aborts the pipeline as soon as
   // bytes exceed the per-kind hardCap — defense against DoS via a
   // 500-MB plugin ceiling allowing oversize writes for small-cap kinds.
-  // Story 13.3 review P12: for text-fallback uploads, insert a UTF-8 +
+  // For text-fallback uploads, insert a UTF-8 +
   // NUL validating Transform ahead of the write so a binary payload
   // disguised as text/plain is rejected before it lands on disk.
   const { hard_max: hardCap, practical_max: practicalCap } = rules[kind];
@@ -629,7 +629,7 @@ export async function storeUploadedFile(
       createWriteStream(tempAbsPath, { flags: 'wx' }),
     );
   } catch (err) {
-    // Story 13.3 review P8: explicitly destroy the sniff wrapper so any
+    // Explicitly destroy the sniff wrapper so any
     // residual buffer is released and back-pressure on the source socket
     // is broken.
     sniffed.passthrough.destroy();
@@ -696,10 +696,10 @@ export async function storeUploadedFile(
   }
 
   // ── Atomic finalize: link(temp, final) + unlink(temp) ──
-  // Story 13.3 review P5: `link()` creates the final atomically with
+  // `link()` creates the final atomically with
   // O_EXCL-like semantics — fails with EEXIST if the final already
-  // exists (vs. `rename()` which silently overwrites). Story 13.3 review
-  // P7: on `EXDEV` (cross-device), fall back to `copyFile(..., COPYFILE_EXCL)`.
+  // exists (vs. `rename()` which silently overwrites). On
+  // `EXDEV` (cross-device), fall back to `copyFile(..., COPYFILE_EXCL)`.
   try {
     await link(tempAbsPath, finalAbsPath);
   } catch (err) {
@@ -763,11 +763,11 @@ export async function storeUploadedFile(
 
   const sha256 = hasher.finalize();
 
-  // Story 6.2: EXIF best-effort. Helper itself early-returns on
+  // EXIF best-effort. Helper itself early-returns on
   // non-image content types, so non-image kinds get null.
   const exif = await readExifSafe(finalAbsPath, effectiveMime, log);
 
-  // Story 13.3 review P9: only emit the warning when the kind actually
+  // Only emit the warning when the kind actually
   // has a non-zero practical_max (a 0 override would otherwise spam
   // every upload — including empty payloads — with a "large file" warning).
   const warnings: string[] = [];
@@ -778,7 +778,7 @@ export async function storeUploadedFile(
   }
 
   const result: UploadAttachmentResult = {
-    // Story 13.3 primary fields. P4: use counter.total() as the authoritative
+    // Primary fields. P4: use counter.total() as the authoritative
     // bytes_written / size_bytes value (captured during the pipeline) instead
     // of a post-rename stat().size which could race with external mutators.
     attachment_id: attachmentId,
@@ -790,7 +790,7 @@ export async function storeUploadedFile(
     local_path: finalRelPath,
     original_filename: safeFilename,
     ...(warnings.length > 0 ? { warnings } : {}),
-    // Story 13.6: batch_id is always populated (caller-supplied or minted).
+    // batch_id is always populated (caller-supplied or minted).
     batch_id: batchId,
     // Back-compat fields
     ...(kind === 'img' ? { image_local_path: finalRelPath } : {}),
@@ -818,7 +818,7 @@ interface BlobUploadArgs {
 }
 
 /**
- * Story 26.4 — the blob-store branch of `storeUploadedFile` (spec §4, ADR-P1 d):
+ * The blob-store branch of `storeUploadedFile` (spec §4, ADR-P1 d):
  * validate while streaming into a temp file (same counter, hasher and text
  * validator as the git path), read EXIF from it, then `store.put` (which
  * verifies the bytes again), then remove the temp file. Nothing is written
@@ -851,16 +851,16 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
     if (a.isTruncated()) return payloadTooLargeProblem(requestId);
     const bytesWritten = counter.total();
     if (bytesWritten > hardCap) return payloadTooLargeProblem(requestId, `upload_attachment: ${bytesWritten} bytes; ${kind} hard cap is ${hardCap} bytes`);
-    // Review fix: an empty file can never become a record (size_bytes ≥ 1); don't store an orphan.
+    // An empty file can never become a record (size_bytes ≥ 1); don't store an orphan.
     if (bytesWritten === 0) return validationProblem(requestId, 'upload_attachment: the file is empty');
     const sha256 = hasher.finalize();
     const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
     try {
-      // Story 26.4b: shared side of the upload/GC gate, so a web clean-up can't
+      // Shared side of the upload/GC gate, so a web clean-up can't
       // delete this blob between the put and the ledger entry.
       await blobGcGate(ctx).shared(async () => {
         await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
-        // Review fix: note the upload (deduplicated ones too), so GC treats the
+        // Note the upload (deduplicated ones too), so GC treats the
         // blob as recently used until its record comes, however old the blob is.
         await recordBlobUpload(ctx.dataRepoRoot, sha256);
       });

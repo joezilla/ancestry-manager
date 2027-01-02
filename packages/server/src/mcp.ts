@@ -13,7 +13,7 @@ export interface BuildMcpServerOptions {
  * Construct the raw MCP Server (not McpServer) and register all tool handlers.
  *
  * Why the raw Server class? The high-level `McpServer.registerTool()` API
- * only accepts zod schemas for `inputSchema`. Story 1.9 AC2 requires that
+ * only accepts zod schemas for `inputSchema`. The tool surface requires that
  * `tools/list` publish plain JSON Schema 2020-12 — easy with the raw
  * `setRequestHandler(ListToolsRequestSchema, ...)` low-level API, awkward
  * with McpServer's zod-coupled wrapper. The raw API is the right tool here.

@@ -13,8 +13,7 @@
 /**
  * Confidence level attached to any claim. Mirrors
  * `packages/schema/spec/json-schema/surety.schema.json` exactly — keep in
- * sync. Story 2.3 shipped this with a transcription error (`'disproven'`
- * instead of `'negligible'`); Story 2.4 fixed it.
+ * sync (an early copy said `'disproven'` instead of `'negligible'`).
  */
 export type Surety = 'negligible' | 'low' | 'medium' | 'high' | 'certain';
 
@@ -25,7 +24,7 @@ export type DateValue =
   | { precision: 'after'; value: string; surety: Surety }
   | { precision: 'between'; from: string; to: string; surety: Surety };
 
-/** Story 18.1 — nature of a parent/child link (birth when absent). */
+/** Nature of a parent/child link (birth when absent). */
 export type RelationPedigree = 'birth' | 'adoptive' | 'candidate';
 
 export interface Conclusion {
@@ -34,7 +33,7 @@ export interface Conclusion {
   value: string | DateValue | Record<string, unknown>;
   surety: Surety;
   evidence_refs?: string[];
-  /** Story 21.5 — media attached to the fact (AT- ids). */
+  /** Media attached to the fact (AT- ids). */
   attachment_ids?: string[];
   preferred?: boolean;
   reasoning?: string;
@@ -43,7 +42,7 @@ export interface Conclusion {
 
 /**
  * AI/human provenance shape mirrored from `packages/core/src/types/frontmatter.ts`.
- * Story 2.5 surfaces this on Evidence claims (AC5). Update both sides if it changes.
+ * Surfaces this on Evidence claims. Update both sides if it changes.
  */
 export type Provenance =
   | { kind: 'human' }
@@ -57,7 +56,7 @@ export type Provenance =
 /**
  * Evidence claim — observed in a Source's frontmatter.evidence[] array.
  * Mirrors `packages/schema/spec/json-schema/evidence.schema.json` exactly
- * (Story 2.5 review patch P3 fixed an earlier drift).
+ * (fixed an earlier drift).
  *
  * Schema-required: `id`, `statement`, `surety`, `created`, `created_by`.
  * Schema `additionalProperties: false` — do not add fields here that aren't
@@ -68,7 +67,7 @@ export interface Evidence {
   statement: string;
   subject_refs?: string[];
   region_id?: string;
-  /** Story 20.5 — the scans (AT- ids of the Source's attachments) the claim was read from. */
+  /** The scans (AT- ids of the Source's attachments) the claim was read from. */
   attachment_ids?: string[];
   surety: Surety;
   qualifiers?: {
@@ -89,8 +88,8 @@ export interface Evidence {
  * a transcription, claim, or note attachment. Mirrors
  * `packages/schema/spec/json-schema/region.schema.json` exactly.
  *
- * Story 3.1 reads (`regions?: Region[]` on SourceFrontmatter); Story 3.2 lights
- * up Annotorious to draw + edit them. The type lives here (next to
+ * Reads (`regions?: Region[]` on SourceFrontmatter); Annotorious
+ * draws and edits them. The type lives here (next to
  * SourceFrontmatter) because both source and person features will consume it.
  */
 export interface RegionRectangle {
@@ -116,9 +115,9 @@ export type RegionAttachment =
 export interface Region {
   id: string; // REG-<ULID>
   shape: RegionShape;
-  /** Story 20.5 — the scan (one of the Source's attachments[]) the region is drawn on. */
+  /** The scan (one of the Source's attachments[]) the region is drawn on. */
   attachment_id?: string;
-  /** Story 20.5 — 1-based page of a multi-page attachment. */
+  /** 1-based page of a multi-page attachment. */
   page?: number;
   /** The region's annotation (transcription / claim / note) — not a file. */
   attachment?: RegionAttachment;
@@ -144,7 +143,7 @@ export interface SourceExif {
 
 /**
  * Source frontmatter. Mirrors `packages/schema/spec/json-schema/source.schema.json`
- * (the full Source surface — Story 3.1 expanded what Story 2.5 stubbed). Schema
+ * (the full Source surface). Schema
  * is allOf with frontmatter-base — visibility/created/updated/created_by/etc.
  * come from the base; this interface lists Source-specific fields explicitly.
  */
@@ -172,17 +171,17 @@ export interface SourceFrontmatter {
   ancestry_source_id?: string;
   tags?: string[];
   /**
-   * Story 3.4 — explicit "intentionally retained without a transcription" flag.
+   * Explicit "intentionally retained without a transcription" flag.
    * Distinguishes "curated" Sources (`true`) from "abandoned/untouched"
    * Sources (absent/`false`). UI surfaces it as a switch in the metadata
    * editor; query/dashboard surfaces use it to triage what still needs work.
    */
   retained_without_transcription?: boolean;
   /**
-   * Story 13.5 — multi-format attachments mounted on this Source via the
+   * Multi-format attachments mounted on this Source via the
    * Attachment-as-first-class-entity model. Each entry references an AT-<ULID>
    * Attachment (see `features/attachments/types.ts` for the entity shape).
-   * Story 14.1 iterates this array on `SourceView` to render `<AttachmentSlot>`.
+   * Iterates this array on `SourceView` to render `<AttachmentSlot>`.
    */
   attachments?: ReadonlyArray<{
     attachment_id: string;
@@ -203,7 +202,7 @@ export interface SourceResponse {
 }
 
 /**
- * Story 5.1 — Place name-history entry. Mirrors `place.schema.json` (names[]).
+ * Place name-history entry. Mirrors `place.schema.json` (names[]).
  * The DateValue fields define the *temporal validity* of the name; an entry
  * with both undefined applies "forever". Evidence refs cite Sources/Evidence
  * that justify the name (composite `S-<ULID>#EV-<ULID>` form).
@@ -217,7 +216,7 @@ export interface PlaceNameEntry {
 }
 
 /**
- * Story 5.1 — Place hierarchy entry. Each entry pins this Place as a child of
+ * Place hierarchy entry. Each entry pins this Place as a child of
  * `parent_id` for the bounded time window (or "forever" when both bounds are
  * absent). Cycles must be prevented at the editor; the server has no graph
  * validator yet.
@@ -230,7 +229,7 @@ export interface PlaceHierarchyEntry {
 }
 
 /**
- * Story 5.1 — Place frontmatter. Mirrors `place.schema.json`. Only fields the
+ * Place frontmatter. Mirrors `place.schema.json`. Only fields the
  * SPA needs are listed explicitly; the index signature catches extras (the
  * schema permits `additionalProperties: true` at the base via allOf).
  */
@@ -262,8 +261,8 @@ export interface PlaceResponse {
 }
 
 /**
- * Story 4.1 — custody chain entry (read-mode in this story; Story 4.2 ships
- * the editor). Mirrors `artifact.schema.json` `custody_chain[]`. The current
+ * Custody chain entry (CustodyChainEditor edits
+ * them). Mirrors `artifact.schema.json` `custody_chain[]`. The current
  * custodian is also denormalized to `current_custodian_id` on the parent
  * frontmatter for v0.5 simplicity.
  */
@@ -298,7 +297,7 @@ export interface CustodyChainEntry {
   created_by: Provenance;
 }
 
-/** Story 4.3 — Acquisition record. Mirrors `artifact.schema.json` `acquisition_records[]`. */
+/** Acquisition record. Mirrors `artifact.schema.json` `acquisition_records[]`. */
 export type AcquisitionMethod =
   | 'gift'
   | 'inheritance'
@@ -322,10 +321,10 @@ export interface AcquisitionRecord {
 }
 
 /**
- * Story 4.1 — Artifact frontmatter. Mirrors `artifact.schema.json`.
+ * Artifact frontmatter. Mirrors `artifact.schema.json`.
  *
  * `display_name` is required by the canonical schema; `description` is
- * required at the boundary by `create_artifact` (Story 4.1) but is optional
+ * required at the boundary by `create_artifact` but is optional
  * on the schema for forward-compat with imported (e.g., GEDCOM) artifacts.
  *
  * `current_custodian_id` is a denormalized pointer to the Person who
@@ -346,17 +345,17 @@ export interface ArtifactFrontmatter {
   ancestry_record_id?: string;
   tags?: string[];
   /**
-   * Story 13.1 — DEPRECATED legacy field. Primary photo basename under
-   * `attachments/img/`. Pre-Story-13.2-migration entities still carry it;
-   * new writes (Story 14.5+) go through `attachments[]` only. The
+   * DEPRECATED legacy field. Primary photo basename under
+   * `attachments/img/`. Entities from before the attachments migration
+   * still carry it; new writes go through `attachments[]` only. The
    * ArtifactView keeps a single-image fallback that consumes this field
    * for unmigrated entities.
    */
   attachment_id?: string;
   /**
-   * Story 13.5 — multi-format attachments mounted on this Artifact via
+   * Multi-format attachments mounted on this Artifact via
    * the Attachment-as-first-class-entity model. Each entry references an
-   * AT-<ULID> Attachment. Populated by Story 14.5's chained-pipeline
+   * AT-<ULID> Attachment. Populated by the chained-pipeline
    * upload via `attach_to_entity`; iterated on `ArtifactView` to render
    * `<AttachmentSlot>` per entry.
    */
@@ -393,41 +392,41 @@ export interface PersonFrontmatter {
     surety: Surety;
     qualifiers?: { start_time?: string; end_time?: string; end_reason?: string };
     reasoning?: string;
-    /** Story 18.1 — nature of a parent/child link. Absent = birth. */
+    /** Nature of a parent/child link. Absent = birth. */
     pedigree?: RelationPedigree;
-    /** Story 12.6 review P7 — per-relation provenance. */
+    /** Per-relation provenance. */
     created_by?: {
       kind: 'human' | 'agent';
       model?: string;
       version?: string;
       prompt_template_id?: string;
     };
-    /** Story 12.6 review P7 — ISO-8601 timestamp when first written. */
+    /** ISO-8601 timestamp when first written. */
     created_at?: string;
   }>;
   ancestry_record_id?: string;
   /**
-   * Story 12.4 — relative basename under `attachments/img/` of the
+   * Relative basename under `attachments/img/` of the
    * Person's portrait image (e.g., `01HX2YZ3AB04-otto.jpg`). Written by
    * `attach_portrait_to_person`. Rendered by EnrichedIdentityHeader
-   * (Story 12.7 portrait-fix).
+   * (portrait-fix).
    */
   portrait_attachment_id?: string;
-  /** Story 21.6 — the person's gallery: Attachments bound to them. */
+  /** The person's gallery: Attachments bound to them. */
   attachments?: ReadonlyArray<{ attachment_id: string; role?: string; caption?: string }>;
   visibility: 'private' | 'family_only' | 'public';
   created: string;
   updated: string;
   tags?: string[];
   /**
-   * Story 5.3 — "definitely different" Persons. Both sides of a pair point
+   * "definitely different" Persons. Both sides of a pair point
    * at each other; the future merge-suggester (Epic 10) skips pairs that
    * appear in either list. The server's `mark_disambiguation_relation` op
    * is the only writer.
    */
   dnd_pair_ids?: string[];
   /**
-   * Story 5.3 — "candidate same person" Persons. Each entry pins another
+   * "candidate same person" Persons. Each entry pins another
    * Person ID + the human's reasoning at the time + when it was recorded.
    * Symmetric — both Persons receive the same entry shape (pointing at the
    * other) in one transactional write.
@@ -461,12 +460,12 @@ export interface EntityRow {
   ancestry_record_id: string | null;
   file_path: string;
   /**
-   * Story 3.1: denormalized from `Source.frontmatter.source_type`. Always null
+   * Denormalized from `Source.frontmatter.source_type`. Always null
    * for non-Source rows; null for Sources captured before the field existed.
    */
   source_type: string | null;
   /**
-   * Story 3.1: tags array, aggregated from the SQLite `entity_tags` table.
+   * Tags array, aggregated from the SQLite `entity_tags` table.
    * Always a real array (empty when entity has no tags) — SPA code does not
    * branch on `tags ?? []`.
    */
@@ -478,5 +477,5 @@ export interface QueryResponse {
   total: number;
 }
 
-// Story 8.4: Backlink + BacklinksResponse types live in
+// Backlink + BacklinksResponse types live in
 // `features/backlinks/types.ts`. Import them directly from there.

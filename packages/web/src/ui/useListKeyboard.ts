@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 
 /**
- * Story 3.5.7 — Shared keyboard contract for dense list surfaces.
+ * Shared keyboard contract for dense list surfaces.
  *
- * The Inbox (Story 6.3) and the Review Queue (Story 7.3) are the v0.5
+ * The Inbox and the Review Queue are the v0.5
  * workhorses. Both need keyboard-first navigation with the same key
  * bindings, so this hook ships first to lock the contract:
  *
@@ -45,7 +45,7 @@ export interface UseListKeyboardOptions {
   /** Disable listener entirely. Default true. */
   readonly enabled?: boolean;
   /**
-   * Review 29.7 — also stay inert while focus is inside any dialog (a page
+   * Also stay inert while focus is inside any dialog (a page
    * whose list lives outside dialogs; the spot-check modal's list is inside one).
    */
   readonly ignoreInDialogs?: boolean;
@@ -57,7 +57,7 @@ const CHOICE_INPUT_TYPES = new Set(['radio', 'checkbox']);
 
 /**
  * Whether a list key pressed on `target` is left alone: typing, a menu or
- * listbox (their type-ahead), optionally any dialog. Review 29.7 — a radio or
+ * listbox (their type-ahead), optionally any dialog. A radio or
  * checkbox is not typing: letters (j/k/a/r) still work there, only space is
  * theirs.
  */

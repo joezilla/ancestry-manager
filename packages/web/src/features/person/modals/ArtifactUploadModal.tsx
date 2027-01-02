@@ -31,8 +31,8 @@ import {
   kindForFile,
 } from './upload-helpers';
 
-// Story 14.5 — role assigned by attach_to_entity for an Artifact target,
-// keyed by the detected file kind. Review patch (CRITICAL #2): Artifact
+// Role assigned by attach_to_entity for an Artifact target,
+// keyed by the detected file kind. Artifact
 // targets allow ONLY {primary_scan, supporting_scan, other} per the server's
 // ROLES_BY_TARGET_TYPE.artifact set in attach-to-entity.ts:90. Source
 // targets allow the broader audio_clip/video_clip/transcript/gedcom_export
@@ -54,7 +54,7 @@ const ROLE_FOR_ARTIFACT = {
 } as const satisfies Record<AttachmentKind, ArtifactAllowedRole>;
 
 /**
- * Story 12.7 AC3 — `<ArtifactUploadModal>`: single-step person-centric
+ * `<ArtifactUploadModal>`: single-step person-centric
  * heirloom-creation modal with custody chain pre-seeded around the focal
  * person.
  *
@@ -73,10 +73,10 @@ const ROLE_FOR_ARTIFACT = {
  * Save flow:
  *   1. If photo present: `uploadAttachment(file)`.
  *   2. `createArtifact({display_name, description, current_custodian_id,
- *      artifact_type, artifact_id: `AR-<ULID>`})` (Story 35.5: the artifact prefix).
+ *      artifact_type, artifact_id: `AR-<ULID>`})` (the artifact prefix).
  *   3. `updateArtifactMetadata({artifact_id, frontmatter: {acquisition_records,
  *      custody_chain, attachment_id?}})`.
- *   Pitfall 6: v0.5 `create_artifact` doesn't accept `attachment_id`, so
+ *   Note: v0.5 `create_artifact` doesn't accept `attachment_id`, so
  *   the photo path is set via the follow-up `updateArtifactMetadata` call.
  */
 
@@ -137,7 +137,7 @@ export function ArtifactUploadModal({
   const [summary, setSummary] = useState('');
   const [inscription, setInscription] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  // Story 14.5 — detectedKind drives per-kind validation, preview, and the
+  // detectedKind drives per-kind validation, preview, and the
   // attach_to_entity role assignment. Distinct from the existing `kind`
   // state above which is the ARTIFACT_TYPE (book/photo/jewelry/...).
   const [detectedKind, setDetectedKind] = useState<AttachmentKind | null>(null);
@@ -153,21 +153,21 @@ export function ArtifactUploadModal({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  // Review patch (HIGH-P7): idempotency tracking — persist minted
+  // Idempotency tracking — persist minted
   // artifactId + per-op success across retries.
   const stagedOpsRef = useRef<Set<string>>(new Set());
   const artifactIdRef = useRef<string | null>(null);
-  // Story 14.5 — chained-pipeline state. Stash the AT-<ULID> + uploadAttachment
+  // Chained-pipeline state. Stash the AT-<ULID> + uploadAttachment
   // response so a retry doesn't re-upload the binary or re-register the
   // Attachment entity. `batchIdRef` ties all 6 chained writes together
-  // (Story 13.6 _batch_id pattern).
+  // (the `_batch_id` pattern).
   const attachmentIdRef = useRef<string | null>(null);
   const uploadResponseRef = useRef<{
     attachment_id: string;
     sha256: string;
     kind: AttachmentKind;
     mime: string;
-    /** Story 26.4b — git uploads only (blob uploads have none). */
+    /** Git uploads only (blob uploads have none). */
     local_path: string | undefined;
     storage: 'blob' | 'git' | undefined;
     size_bytes: number;
@@ -175,7 +175,7 @@ export function ArtifactUploadModal({
   } | null>(null);
   const batchIdRef = useRef<string | null>(null);
 
-  // Review patch (MED-P12): FileReader cleanup — track latest read so a
+  // FileReader cleanup — track latest read so a
   // stale onload doesn't overwrite a newer file's dataUrl.
   const latestReadRef = useRef(0);
   // Cleanup on unmount.
@@ -216,7 +216,7 @@ export function ArtifactUploadModal({
     onClose();
   }, [submitting, reset, onClose]);
 
-  // Story 14.5 — generalized from image-only to all 7 AttachmentKinds.
+  // Generalized from image-only to all 7 AttachmentKinds.
   // Mirrors SourceUploadModal's handleFile pattern: kind sniff → per-kind
   // hard_max cap check → kind-specific error → dataURL preview for img,
   // icon-row for other kinds.
@@ -230,13 +230,13 @@ export function ArtifactUploadModal({
         `That file is over the ${mb} MB cap for ${KIND_LABEL[nextKind]} uploads. Try compressing or splitting into parts.`,
       );
       // Clear input value so re-selecting the same file after a shrink
-      // re-fires onChange (Story 13.7 review patch P10 pattern).
+      // re-fires onChange (pattern).
       if (inputRef.current) inputRef.current.value = '';
       return;
     }
     setValidationError(null);
     // A new file invalidates the previous upload's pipeline. Drop refs +
-    // stagedOps so the upload re-runs (Story 13.7 review patch P3 pattern).
+    // stagedOps so the upload re-runs (pattern).
     attachmentIdRef.current = null;
     uploadResponseRef.current = null;
     batchIdRef.current = null;
@@ -272,10 +272,9 @@ export function ArtifactUploadModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // Story 14.5 — chained-pipeline (mirrors SourceUploadModal Story
-      // 13.7). Mint a stable batch_id once; all chained staged writes
+      // Chained-pipeline (mirrors SourceUploadModal). Mint a stable batch_id once; all chained staged writes
       // (upload + create_attachment + attach_to_entity) share it. Held in
-      // a ref so retries reuse the same id (Story 13.6 idempotency).
+      // a ref so retries reuse the same id (idempotency).
       if (batchIdRef.current === null) {
         batchIdRef.current = ulid();
       }
@@ -330,14 +329,14 @@ export function ArtifactUploadModal({
       }
 
       if (artifactIdRef.current === null) {
-        // Story 14.5 / 35.5 — mint the `AR-` prefix every new artifact gets.
+        // Mint the `AR-` prefix every new artifact gets.
         // (Before 35.5, attach_to_entity refused the older `A-` prefix and the
         // chained pipeline died at Step 6; both prefixes are accepted now.)
         artifactIdRef.current = `AR-${ulid()}`;
       }
       const artifactId = artifactIdRef.current;
 
-      // Review patch (HIGH-P4): correct custody encoding. Determine
+      // Correct custody encoding. Determine
       // current_custodian_id and per-entry kinds based on whether the
       // focal still holds it.
       const currentCustodian =
@@ -363,7 +362,7 @@ export function ArtifactUploadModal({
       const acquisitions: AcquisitionRecord[] = [];
       const chain: CustodyChainEntry[] = [];
 
-      // Origin acquisition record. Review patch (HIGH-P3): ID prefix
+      // Origin acquisition record. ID prefix
       // must match server regex `ACQ-<ULID>` (was `AC-`).
       if (acquiredFrom !== null || acquiredYear.length > 0) {
         acquisitions.push({
@@ -379,8 +378,8 @@ export function ArtifactUploadModal({
       }
 
       // Focal-person custody entry.
-      // Review patch (HIGH-P2): ID prefix must match `REL-<ULID>`.
-      // Review patch (HIGH-P4): if passed on, focal is no longer
+      // ID prefix must match `REL-<ULID>`.
+      // If passed on, focal is no longer
       // currently-held-by — encode as `owned-by` (or `inherited-by` if
       // applicable) with a `to` date. The server explicitly rejects
       // `currently-held-by` entries that have a `to` date.
@@ -417,7 +416,7 @@ export function ArtifactUploadModal({
       }
 
       if (!stagedOpsRef.current.has('updateMetadata')) {
-        // Story 14.5 — drop the legacy `attachment_id` write. Attachment
+        // Drop the legacy `attachment_id` write. Attachment
         // binding now goes through `attach_to_entity` (Step 6 below),
         // which populates `attachments[]`. ArtifactView still falls back
         // to the legacy `attachment_id` for pre-13.2-migration entities.
@@ -544,7 +543,7 @@ export function ArtifactUploadModal({
               sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
           ) : file && detectedKind && detectedKind !== 'img' ? (
-            // Story 14.5 — non-image kinds get an icon-row preview (no
+            // Non-image kinds get an icon-row preview (no
             // bytes-to-dataURL waste; the file isn't on the server yet so
             // we can't use <AttachmentSlot>).
             <Box
@@ -848,7 +847,7 @@ export function ArtifactUploadModal({
                 tabIndex={0}
                 onClick={() => {
                   setCurrentlyHeld(true);
-                  // Review patch (MED-P15): clear destination state so
+                  // Clear destination state so
                   // a re-toggle back to "Passed on" doesn't carry stale
                   // year/person.
                   setPassedYear('');

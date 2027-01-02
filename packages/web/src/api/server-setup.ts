@@ -1,5 +1,5 @@
 /**
- * Story 28.6 — first-run server setup and Settings → Server
+ * First-run server setup and Settings → Server
  * (server: routes/server-setup.ts, routes/server-sync.ts). Secrets go up,
  * never come back: fields only say whether a secret is set.
  */
@@ -37,12 +37,12 @@ export interface SyncStatus {
   last_error: string | null;
   conflict_since: string | null;
   next_run_at: string | null;
-  /** Story 29.10 — branches and tags the last sync could not send (absent from older servers). */
+  /** Branches and tags the last sync could not send (absent from older servers). */
   refs_failed?: number;
   refs_retry_at?: string | null;
-  /** Review 29.10 — the same name on GitHub with other history: not sent, not retried with back-off. */
+  /** The same name on GitHub with other history: not sent, not retried with back-off. */
   refs_conflicted?: number;
-  /** Review 29.10 — branches deleted here that stay on GitHub. */
+  /** Branches deleted here that stay on GitHub. */
   refs_kept?: number;
 }
 

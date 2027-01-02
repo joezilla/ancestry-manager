@@ -1,10 +1,10 @@
 import type { CSSProperties } from 'react';
 
 /**
- * Story 3.5.3 — Material Symbols Rounded wrapper.
+ * Material Symbols Rounded wrapper.
  *
  * The project's icon vocabulary is Material Symbols Rounded (per
- * `design/README.md`). Story 3.5.1 loads the CDN stylesheet; this component
+ * `design/README.md`). Index.html loads the stylesheet; this component
  * renders a single glyph by name with the right class.
  *
  * **Why a wrapper instead of inline `<span class="material-symbols-rounded">`**:

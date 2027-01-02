@@ -1,5 +1,5 @@
 /**
- * Story 26.4 — `blobs:audit`: read-only audit of the blob store against the
+ * `blobs:audit`: read-only audit of the blob store against the
  * attachment records (missing, unreferenced, size mismatches, shared).
  *
  *   pnpm --filter @ancestry-manager/scripts blobs:audit --repo <data repo> [--verify] [--json]

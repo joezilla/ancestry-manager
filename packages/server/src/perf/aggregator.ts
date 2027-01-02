@@ -3,7 +3,7 @@ import type { Logger } from 'pino';
 import { onPerf, type PerfEvent, type PerfLabels } from '@ancestry-manager/core';
 
 /**
- * Story 25.1 — server-side aggregation of core's perf events (perf mode only).
+ * Server-side aggregation of core's perf events (perf mode only).
  *
  * - Bounded log-bucket histograms per span name and per SQL fingerprint
  *   (~9% resolution, a few hundred buckets at most; no unbounded arrays).

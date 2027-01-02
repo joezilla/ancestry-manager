@@ -187,7 +187,7 @@ export class McpHttpSettings {
     return this.status();
   }
 
-  /** Story 27.4 — the stored Settings-screen token (hash only), for import into auth mode. */
+  /** The stored Settings-screen token (hash only), for import into auth mode. */
   storedTokenForImport(): { sha256: string; hint: string; createdAt: string | null } | null {
     const s = this.stored;
     return s.token_sha256 ? { sha256: s.token_sha256, hint: s.token_hint ?? '????', createdAt: s.token_created_at } : null;

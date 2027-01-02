@@ -19,23 +19,23 @@ import type {
 import type { SaveStatus } from './EditHeader';
 
 /**
- * Story 12.6 — page-state hook for the Edit Relationships page.
+ * Page-state hook for the Edit Relationships page.
  *
- * Mirrors Story 12.5's `useDraftIdMinter` + page-state pattern. Responsibilities:
+ * Mirrors the `useDraftIdMinter` + page-state pattern. Responsibilities:
  *
  *   1. **Hydrate** the initial page state from the canonical Person's
- *      `relations[]` (run inside useEffect, NOT in render — Story 12.5 H11).
+ *      `relations[]` (run inside useEffect, NOT in render).
  *   2. **Detect dirty** via `JSON.stringify` equality against the
- *      `loadedSnapshot` (matches Story 12.5's `isEqual`).
+ *      `loadedSnapshot` (matches the `isEqual`).
  *   3. **Mint draftIds** via a per-instance useRef counter (prevents HMR
- *      collisions; Story 12.5 review patch).
- *   4. **Save** all dirty cards via `Promise.allSettled` (Story 12.5 H5),
+ *      collisions).
+ *   4. **Save** all dirty cards via `Promise.allSettled`,
  *      tracking per-draft success in a `stagedDraftIds: Set<string>` so a
  *      retry after partial failure doesn't re-fire succeeded drafts.
- *   5. **Composite-locator** for `update`/`delete` (Story 12.5 H7 + Story
- *      12.4 Pitfall 2 — never `relation_index`).
+ *   5. **Composite-locator** for `update`/`delete` (never
+ *      `relation_index`).
  *   6. **Clear dirty BEFORE navigate** by pinning `loadedSnapshot` to the
- *      post-save `pageState` (Story 12.5 H12).
+ *      post-save `pageState`.
  *   7. **Cache invalidation** of both `['person', id]` and the
  *      `['staged-writes', 'by-target', id, 'proposed']` key so the FamilyTab +
  *      StagedWritesBanner on the read view immediately refresh.
@@ -62,7 +62,7 @@ export interface UseEditRelationsStateResult {
 }
 
 const DEFAULT_DRAFT_SURETY: Surety = 'medium';
-/** Story 18.1 — the relation kinds a pedigree (birth/adoptive/candidate) applies to. */
+/** The relation kinds a pedigree (birth/adoptive/candidate) applies to. */
 const PEDIGREE_KINDS: ReadonlySet<string> = new Set(['parent', 'child']);
 
 function useDraftIdMinter(): () => string {
@@ -92,7 +92,7 @@ export function useEditRelationsState(
   const [loadedSnapshot, setLoadedSnapshot] = useState<PageState | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [saveError, setSaveError] = useState<unknown>(null);
-  // Review patch (HIGH-P3 / MED-P8): Track per-op success across Save
+  // Track per-op success across Save
   // retries via a ref instead of a state Set. The ref is read inline by
   // save() so a retry that fires before React commits the next render
   // still sees previously-staged ops and skips them. Op keys are
@@ -186,7 +186,7 @@ export function useEditRelationsState(
       run: () => Promise<unknown>;
       onSuccess?: () => void;
     }
-    // Review patch (HIGH-P2): two-phase save. Phase 1 fires deletes,
+    // Two-phase save. Phase 1 fires deletes,
     // phase 2 fires adds+updates. Sequencing prevents a server-side
     // composite-locator collision when a curator deletes-then-re-adds
     // the same (kind, other_id) pair within one Save.
@@ -211,7 +211,7 @@ export function useEditRelationsState(
         auto_mirror: v.autoMirror,
         ...(Object.keys(v.qualifiers).length > 0 ? { qualifiers: v.qualifiers } : {}),
         ...(v.reasoning.trim().length > 0 ? { reasoning: v.reasoning } : {}),
-        // Story 18.1 — only parent/child links carry a pedigree; birth is the default.
+        // Only parent/child links carry a pedigree; birth is the default.
         ...(PEDIGREE_KINDS.has(v.kind) && v.pedigree !== 'birth' ? { pedigree: v.pedigree } : {}),
       };
       const draftId = card.draftId;
@@ -328,7 +328,7 @@ export function useEditRelationsState(
     void queryClient.invalidateQueries({
       queryKey: ['staged-writes', 'by-target', personId, 'proposed'],
     });
-    // Review patch (HIGH-P4): convert succeeded drafts → existing cards
+    // Convert succeeded drafts → existing cards
     // so a second save (after further edits) doesn't re-fire them as
     // fresh adds. The composite (kind, other_id) becomes the new
     // originalKind/originalOtherId; relationIndex is appended past the
@@ -394,8 +394,8 @@ function buildInitialPageState(
       evidence_refs: rel.evidence_refs ? [...rel.evidence_refs] : [],
       autoMirror: true,
     };
-    // Review patch (MED-P10): thread per-relation provenance from the
-    // server's stored `created_by` + `created_at` (Story 12.6 review
+    // Thread per-relation provenance from the
+    // server's stored `created_by` + `created_at` (review
     // P7 enabled persistence). Fallback to Person-level timestamps
     // only when the relation lacks its own (legacy data pre-P7).
     const relCreatedBy = rel.created_by;
@@ -487,13 +487,13 @@ export function diffRelationValues(
   current: RelationEditValues,
 ): UpdatePersonRelationsUpdateArgs['patch'] | null {
   const patch: UpdatePersonRelationsUpdateArgs['patch'] = {};
-  // Review patch (HIGH-P1): include `kind` so Extended-section kind edits
+  // Include `kind` so Extended-section kind edits
   // actually persist. The server's update branch handles patch.kind via
-  // delete-old/add-new on the mirror (Story 12.4 H2+H3 review patches).
+  // delete-old/add-new on the mirror (patches).
   if (original.kind !== current.kind) patch.kind = current.kind;
   if (original.surety !== current.surety) patch.surety = current.surety;
   if (original.reasoning !== current.reasoning) patch.reasoning = current.reasoning;
-  // Story 18.1 — pedigree applies to parent/child links only.
+  // Pedigree applies to parent/child links only.
   if (original.pedigree !== current.pedigree && PEDIGREE_KINDS.has(current.kind)) patch.pedigree = current.pedigree;
   if (JSON.stringify(original.qualifiers) !== JSON.stringify(current.qualifiers)) {
     patch.qualifiers = current.qualifiers;
@@ -528,7 +528,7 @@ export function summarizeRelationChanges(
     const patch = diffRelationValues(orig.current, c.current);
     if (patch === null) continue;
     const fields = Object.keys(patch).join(', ');
-    // Review patch (LOW-P17): include auto_mirror on update lines too.
+    // Include auto_mirror on update lines too.
     lines.push(
       `update: kind=${c.originalKind} other=${c.originalOtherId.slice(0, 16)}… fields=${fields} auto_mirror=${c.current.autoMirror}`,
     );
@@ -539,7 +539,7 @@ export function summarizeRelationChanges(
   }
   for (const [key, orig] of originalByKey.entries()) {
     if (currentKeys.has(key)) continue;
-    // Review patch (LOW-P17): auto_mirror is always true on delete (the
+    // auto_mirror is always true on delete (the
     // server attempts the mirror-side delete best-effort).
     lines.push(
       `delete: kind=${orig.originalKind} other=${orig.originalOtherId.slice(0, 16)}… auto_mirror=true`,

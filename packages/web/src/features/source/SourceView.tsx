@@ -34,9 +34,9 @@ import { useUrlParams } from '../../ui/useUrlState';
 const REGION_SAVE_DEBOUNCE_MS = 1000;
 
 /**
- * Story 3.1 — Source Detail page.
+ * Source Detail page.
  *
- * Story 3.2 wraps the image in `<RegionAnnotator>` so existing regions render
+ * Wraps the image in `<RegionAnnotator>` so existing regions render
  * as a static overlay (read mode) and the user can switch to Annotate mode to
  * draw new rectangles. Saves debounce at 1s with one stable request_id per
  * debounce window so the server dedupes mid-window retries via
@@ -45,7 +45,7 @@ const REGION_SAVE_DEBOUNCE_MS = 1000;
 export function SourceView() {
   const { id } = useParams<{ id: string }>();
   const { entityQuery, backlinksQuery } = useSourceDetail(id);
-  // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
+  // Consume `?attachment_id=AT-...&page=N` deep-link params
   // from the search results page. The matching AttachmentSlot below uses
   // the page hint to open its PDFViewer at that page.
   const { params: searchParams, set: setUrl } = useUrlParams();
@@ -133,11 +133,11 @@ export function SourceView() {
             <SourceMetadata frontmatter={source!} />
           )}
           {source && <SourcePeoplePanel sourceId={source.id} />}
-          {/* Story 14.1 — render each attachment (PDFs inline via PDFViewer,
-              other kinds as icon+filename rows; Story 14.2 will expand). The
+          {/* Render each attachment (PDFs inline via PDFViewer,
+              other kinds as icon+filename rows). The
               legacy image_local_path/<img> rendering path above stays as the
               sole image source for Sources predating Epic 13. */}
-          {/* Story 14.2 AC #7: sort attachments[] by role priority so
+          {/* Sort attachments[] by role priority so
               primary_scan renders first, then supporting_scan, transcript,
               audio_clip, video_clip, gedcom_export, portrait, other. */}
           {source && (
@@ -148,10 +148,9 @@ export function SourceView() {
               deepLinkPage={deepLinkPage}
             />
           )}
-          {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
+          {/* Render body markdown w/ inline Smart Group embeds.
               Type-guard body at the boundary so a malformed server response
-              (non-string body) can't crash EntityBodyContent's .trim() call
-              (review patch P6). */}
+              (non-string body) can't crash EntityBodyContent's .trim call. */}
           <EntityBodyContent
             body={
               typeof entityQuery.data?.data.body === 'string'
@@ -230,7 +229,7 @@ function SourceHeading({ source }: HeadingProps) {
 }
 
 /**
- * Story 3.2 — image + Annotate toggle + RegionAnnotator + debounced save.
+ * Image + Annotate toggle + RegionAnnotator + debounced save.
  *
  * Owns the region edit state (`regions`), the debounce timer (`saveTimerRef`),
  * the current debounce-window request_id (`pendingRequestIdRef`), and the
@@ -256,7 +255,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
   const serverRegions = source.regions ?? [];
   const [regions, setRegions] = useState<Region[]>(serverRegions);
 
-  // Story 3.2 review P15: keep a ref of regions for the toggle-off flush
+  // Keep a ref of regions for the toggle-off flush
   // (which reads the latest value without going through the closure-captured
   // `regions` snapshot).
   const regionsRef = useRef<Region[]>(regions);
@@ -271,7 +270,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Story 3.2 review P4: request_id lifecycle is bound to the DEBOUNCE WINDOW.
+  // request_id lifecycle is bound to the DEBOUNCE WINDOW.
   // Allocated when a new window opens (first onChange with no active window),
   // captured by the timer callback, and nulled at mutation-issuance time —
   // NOT in onSuccess. New edits arriving while a mutate is in flight DO mint
@@ -279,7 +278,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
   // review HIGH flagged).
   const pendingRequestIdRef = useRef<RequestId | null>(null);
 
-  // Story 3.2 review P15: clear any pending timer on unmount AND when source.id
+  // Clear any pending timer on unmount AND when source.id
   // changes (defensive — if the parent ever reuses the component across IDs,
   // a stale timer would otherwise fire against the wrong Source).
   useEffect(() => {
@@ -288,7 +287,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
     };
   }, [source.id]);
 
-  // Story 3.2 review P4 + P5: single allocation site. Called with the regions
+  // + P5: single allocation site. Called with the regions
   // payload to flush AND the request_id allocated at handleRegionsChange time
   // (passed explicitly so the timer's closure captures the right value).
   const flushSave = useCallback(
@@ -310,7 +309,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
     [updateRegions, source.id],
   );
 
-  // Story 20.5 — which scan is on screen; the annotator edits only its regions.
+  // Which scan is on screen; the annotator edits only its regions.
   const scanInfo = useSourceScans(source);
   const { scans, loading: scansLoading, externalPage } = scanInfo;
   const mainDoc = mainDocumentId(scanInfo);
@@ -342,7 +341,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
       lastScanRegionsRef.current = nextForScan;
       const next = mergeScanRegions(regionsRef.current, scan, nextForScan);
       setRegions(next);
-      // Story 3.2 review P5: allocation happens here only. flushSave captures
+      // Allocation happens here only. flushSave captures
       // the id via closure into the timer callback.
       if (!pendingRequestIdRef.current) {
         pendingRequestIdRef.current = newRequestId();
@@ -357,10 +356,10 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
     [flushSave, scan],
   );
 
-  // Story 3.2 review P6: toggle-off flushes any pending save AND clears
+  // Toggle-off flushes any pending save AND clears
   // request_id reservation. Reads regionsRef.current so it never sees a stale
   // closure snapshot. Skip flush when there's no pending window (toggle without
-  // edits is a no-op — Story 2.6 doesn't fire pointless saves either).
+  // edits is a no-op — no pointless saves).
   const handleAnnotateToggle = useCallback(() => {
     setAnnotateMode((prev) => {
       const next = !prev;
@@ -381,20 +380,20 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
   }, [flushSave]);
 
   const handleResolved = useCallback(() => {
-    // Story 3.2 review D1: PendingReviewChip now dispatches the right
+    // PendingReviewChip now dispatches the right
     // entity-type invalidation (via scope prop) — we only need to clear the
     // local pending state here. The chip's mutation hook calls
     // `invalidateSourceQueries(qc, source.id)` for us.
     setPendingRequestId(null);
   }, []);
 
-  // Image: the chosen scan (Story 20.5). Legacy precedence is kept inside
+  // Image: the chosen scan. Legacy precedence is kept inside
   // useSourceScans: local → external → none, plus image attachments.
   const imageUrl = scan?.imageUrl;
   const baseAlt = source.title ? `Image of ${source.title}` : `Image of Source ${source.id}`;
   const alt = scans.length > 1 && scan ? `${baseAlt} — ${scan.label}` : baseAlt;
 
-  // No image → no Annotate toggle, no annotator. Preserve the Story 3.1
+  // No image → no Annotate toggle, no annotator. Preserve the
   // "(no image attached)" placeholder behavior.
   if (!imageUrl) {
     if (scansLoading) {

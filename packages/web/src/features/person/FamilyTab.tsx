@@ -9,22 +9,22 @@ import type { PersonFrontmatter, Surety } from './types';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.3 — FamilyTab.
+ * FamilyTab.
  *
  * Five sections (Parents / Spouses & partners / Children / Siblings /
  * Extended) — one FamilyCard per relation in each section. Header has
  * an "Edit relationships" CTA pointing at /people/:id/edit-relationships
- * (Story 12.6 placeholder route). Each section has a disabled "Add"
- * button with a Story 12.7 tooltip.
+ * (placeholder route). Each section has a disabled "Add"
+ * button with a "coming" tooltip.
  *
  * Bottom Data Quality panel: 5 counters across all relations
  * (asymmetric, merge candidates, AI-staged, DND pairs, avg surety).
  *
- * AC1: count of conclusions / facts wording — we count RELATIONS here,
+ * Count of conclusions / facts wording — we count RELATIONS here,
  * not facts; the section labels make the unit explicit.
  */
 
-// Review patch: exported so PersonView can use the same kind whitelist
+// Exported so PersonView can use the same kind whitelist
 // to compute the tab badge count — otherwise the badge counts relation
 // kinds (e.g. `cousin`, `step-parent`) that FamilyTab itself skips.
 export const FAMILY_KIND_WHITELIST: ReadonlyArray<string> = [
@@ -45,9 +45,9 @@ const SECTIONS: ReadonlyArray<{
   match: (kind: string) => boolean;
   addLabel: string;
   emptyCopy: string;
-  /** Story 12.7 — defaultKind opens AddRelativeModal pre-set to this kind. */
+  /** defaultKind opens AddRelativeModal pre-set to this kind. */
   defaultKind: RelationKind;
-  /** Story 12.7 review (HIGH-AC15) — lockedTo for the in-modal RelationKindPicker. */
+  /** lockedTo for the in-modal RelationKindPicker. */
   lockedTo: ReadonlyArray<RelationKind>;
 }> = [
   {
@@ -119,8 +119,8 @@ export interface FamilyTabProps {
 
 export function FamilyTab({ person, isLoading }: FamilyTabProps) {
   const navigate = useNavigate();
-  // Story 12.7 — AddRelativeModal trigger state: kind + lockedTo from the
-  // section that opened it. Review patch (MED-P17): the addRelativeKind
+  // AddRelativeModal trigger state: kind + lockedTo from the
+  // section that opened it. The addRelativeKind
   // value is used as a React `key` on the modal so switching kinds
   // forces a remount + state reset (no stale form data leaking across
   // sections).
@@ -153,7 +153,7 @@ export function FamilyTab({ person, isLoading }: FamilyTabProps) {
   // Asymmetric counter — for v0.5 left as a TODO; we'd need to fetch every
   // OTHER person to compute. Render a "—" placeholder.
   const asymmetricCount: number | '—' = relations.length === 0 ? 0 : '—';
-  // Review patch: exclude relations whose surety is missing or
+  // Exclude relations whose surety is missing or
   // unrecognized from the average so a single bad/legacy relation
   // doesn't drag the average level down by one.
   const avgSurety = (() => {

@@ -4,7 +4,7 @@ import type { OperationRegistry } from '../operations/registry.js';
 import { registerWriteRoute } from './write-route-helper.js';
 
 /**
- * Story 4.1 — Create a new Artifact entity. Per FR60 the write is staged;
+ * Create a new Artifact entity. Per FR60 the write is staged;
  * human approval commits via `approve_staged_write`.
  */
 export function registerCreateArtifactRoute(

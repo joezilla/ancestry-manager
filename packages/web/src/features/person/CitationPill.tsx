@@ -7,7 +7,7 @@ import { evidenceHref } from './evidence-href';
 import type React from 'react';
 
 /**
- * Story 12.2 — `<CitationPill>`, redesigned as a source chip: a document
+ * `<CitationPill>`, redesigned as a source chip: a document
  * icon and the cited source's title (truncated, full title on hover), so it
  * reads as "this fact is backed by that record" rather than an opaque id.
  * Clicking opens the evidence on its source page; the hover peek is kept.
@@ -32,8 +32,8 @@ export interface CitationPillProps {
 
 const HOVER_GRACE_MS = 200;
 
-// Story 12.2 P-Blind+Edge (review): exported so EvidencePeek's footer
-// reuses the same abbreviation. Story 12.2 P-Edge-MED9 (review): append
+// Exported so EvidencePeek's footer
+// reuses the same abbreviation. Append
 // '…' for long refs that lack '#' so they don't look like complete IDs.
 export function truncateRef(refId: string): string {
   // S-01HX5K3J9P0E2VKQ8M2NWNZA0X#EV-01HY... → S-…01HX…#EV-…01HY…

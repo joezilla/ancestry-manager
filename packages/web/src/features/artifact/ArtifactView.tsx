@@ -29,11 +29,11 @@ import { Can } from '../../auth/Can';
 import { useUrlParams } from '../../ui/useUrlState';
 
 /**
- * Story 4.1 — Artifact detail view.
+ * Artifact detail view.
  *
  * Read mode: title (display_name), id chip, description, current custodian
- * link, custody-chain placeholder (Story 4.2), acquisition-records
- * placeholder (Story 4.3), attached-photos placeholder, condition notes.
+ * link, custody-chain placeholder, acquisition-records
+ * placeholder, attached-photos placeholder, condition notes.
  *
  * Edit mode: toggles `<ArtifactMetadataEditor>`. Save stages
  * `update_artifact_metadata`; the PendingReviewChip surfaces it for human
@@ -49,7 +49,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdateArtifactMetadata();
-  // Story 14.6 — consume `?attachment_id=AT-...&page=N` deep-link params
+  // Consume `?attachment_id=AT-...&page=N` deep-link params
   // (mirrors SourceView). Forwarded to the matching <AttachmentSlot> below
   // so its PDFViewer opens at the deep-linked page.
   const { params: searchParams } = useUrlParams();
@@ -216,8 +216,8 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         />
       </Box>
 
-      {/* Story 14.5 — render attachments via the <AttachmentSlot> dispatcher
-         (Story 14.2) for all kinds (img/doc/audio/video/text/gedcom/bin).
+      {/* Render attachments via the <AttachmentSlot> dispatcher
+         for all kinds (img/doc/audio/video/text/gedcom/bin).
          Legacy `attachment_id` field (pre-Story-13.2 migration) gets a
          single-image fallback so unmigrated artifacts still render. */}
       <Box sx={{ mb: 3 }}>
@@ -238,7 +238,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
             ));
           }
           if (frontmatter.attachment_id) {
-            // Legacy pre-Story-13.2 migration fallback. Review patch (P6) —
+            // Legacy pre-Story-13.2 migration fallback. 
             // out-of-band YAML edits could plant `../etc/passwd` or
             // similar; the server's path-route does its own defenses but
             // we shouldn't even render a broken-image icon for tampered
@@ -307,7 +307,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
           <Typography variant="overline" color="text.secondary" component="div" sx={{ mb: 1 }}>
             Tags
           </Typography>
-          {/* Story 8.3 review patch — use shared <EntityTagList> so
+          {/* Use shared <EntityTagList> so
               category: tags render as clickable chips. */}
           <EntityTagList tags={frontmatter.tags ?? []} />
         </Box>
@@ -317,7 +317,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
 }
 
 export function ArtifactView({ id }: ArtifactViewProps) {
-  // Story 8.4: parallel queries via useArtifactDetail — entity + backlinks
+  // Parallel queries via useArtifactDetail — entity + backlinks
   // fire concurrently and surface independent loading/error states. Replaces
   // the prior inline `useQuery(['artifact', id], ...)` (same cache key, no
   // invalidation contract change for existing callers).
@@ -338,7 +338,7 @@ export function ArtifactView({ id }: ArtifactViewProps) {
   const data = entityQuery.data?.data;
   if (!data) return null;
 
-  // Story 8.4 — render the Backlinks panel below the artifact body. The
+  // Render the Backlinks panel below the artifact body. The
   // Divider spacer is suppressed when the panel will render its empty-state
   // copy (mirrors SourceView.tsx:65-70's `showBacklinksDivider` pattern).
   const showBacklinksDivider =
@@ -349,9 +349,8 @@ export function ArtifactView({ id }: ArtifactViewProps) {
   return (
     <Box>
       <ArtifactViewBody frontmatter={data.frontmatter} />
-      {/* Story 8.5 — render body markdown w/ inline Smart Group embeds.
-          Type-guard at the boundary against non-string server responses
-          (review patch P6). */}
+      {/* Render body markdown w/ inline Smart Group embeds.
+          Type-guard at the boundary against non-string server responses. */}
       <EntityBodyContent body={typeof data.body === 'string' ? data.body : ''} />
       {showBacklinksDivider && <Divider sx={{ my: 3 }} />}
       <BacklinksPanel

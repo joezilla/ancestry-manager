@@ -2,7 +2,7 @@ import type { BranchInfo } from '../api/branches';
 import { MAIN_BRANCH } from './branch-store';
 
 /**
- * Story 29.5, shared since Story 29.7 — the words for a branch, used by
+ * The words for a branch, used by
  * History and the review queue (one source, UX spec §11.10).
  */
 
@@ -12,7 +12,7 @@ export const branchTitle = (b: Pick<BranchInfo, 'title' | 'name'>): string => b.
 /** Is `by` the person using the app ("owner" in local mode)? */
 export const isMe = (by: string | null | undefined, me: string | null): boolean => !!by && (by === me || (me === null && by === 'owner'));
 
-/** Review 29.5 — your own branch: the server's answer (`yours`), else the opener's name. */
+/** Your own branch: the server's answer (`yours`), else the opener's name. */
 export const isYours = (b: BranchInfo, me: string | null): boolean => b.yours ?? isMe(b.opened_by, me);
 
 /**
@@ -23,7 +23,7 @@ export const isYours = (b: BranchInfo, me: string | null): boolean => b.yours ??
 export function whoseLine(b: BranchInfo, me: string | null): string | null {
   if (b.name === MAIN_BRANCH || !b.opened_by) return null;
   if (b.kind === 'ai') return b.opened_by === 'owner' ? 'An agent’s branch' : `${b.opened_by}’s branch`;
-  // Story 29.9 — a workspace belongs to the person its name says.
+  // A workspace belongs to the person its name says.
   if (b.kind === 'work') {
     const who = /^work\/([^/]+)\//.exec(b.name)?.[1];
     return isYours(b, me) ? 'Your workspace' : who ? `Workspace of ${who}` : 'A workspace';
@@ -31,29 +31,29 @@ export function whoseLine(b: BranchInfo, me: string | null): string | null {
   return isYours(b, me) ? 'Opened by you' : `Opened by ${b.opened_by}`;
 }
 
-/** Review 29.7 — the words for a branch without a title (or not loaded yet) in the review queue. */
+/** The words for a branch without a title (or not loaded yet) in the review queue. */
 export const UNTITLED_BRANCH = 'Untitled branch';
-/** Story 29.8 — the same for a hypothesis. */
+/** The same for a hypothesis. */
 export const UNTITLED_HYPOTHESIS = 'Untitled hypothesis';
 
-/** Story 29.9 — the same for a workspace. */
+/** The same for a workspace. */
 export const UNTITLED_WORKSPACE = 'Untitled workspace';
 
-/** Story 29.9 — a workspace branch (kind from the open commit, else the `work/` name). */
+/** A workspace branch (kind from the open commit, else the `work/` name). */
 export const isWorkspace = (b: Pick<BranchInfo, 'kind' | 'name'>): boolean => b.kind === 'work' || (!b.kind && b.name.startsWith('work/'));
 
-/** Story 29.8 — a hypothesis branch (kind from the open commit, else the `hypo/` name). */
+/** A hypothesis branch (kind from the open commit, else the `hypo/` name). */
 export const isHypothesis = (b: Pick<BranchInfo, 'kind' | 'name'>): boolean => b.kind === 'hypo' || (!b.kind && b.name.startsWith('hypo/'));
 
 /**
- * Story 29.7 (UX §11.10) — a branch as a review item: an agent's branch is
+ * UX §11.10: a branch as a review item: an agent's branch is
  * labelled by its principal ("Claude's branch: Smith import"), others by title.
  */
 export function reviewItemTitle(b: Pick<BranchInfo, 'title' | 'kind' | 'opened_by'>): string {
-  // Review 29.7 — the branch name is never the text (ui-rules §3.7): an untitled branch says so, its name sits behind IdCopy.
-  // Story 29.8 — a hypothesis says so.
+  // The branch name is never the text (ui-rules §3.7): an untitled branch says so, its name sits behind IdCopy.
+  // A hypothesis says so.
   if (b.kind === 'hypo') return `Hypothesis: ${b.title || UNTITLED_HYPOTHESIS}`;
-  // Story 29.9 — a workspace is titled by its person ("Anna Keller’s workspace").
+  // A workspace is titled by its person ("Anna Keller’s workspace").
   if (b.kind === 'work') return b.title || UNTITLED_WORKSPACE;
   const title = b.title || UNTITLED_BRANCH;
   if (b.kind === 'ai' && b.opened_by) {

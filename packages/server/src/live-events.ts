@@ -2,7 +2,7 @@ import { countEvent, onCommitted, type ChangedEvent, type CommitInfo } from '@an
 import type { ServerContext } from './context.js';
 
 /**
- * Story 21.2 — publish a `changed` event on the server's hub for every
+ * Publish a `changed` event on the server's hub for every
  * committed write (see core `onCommitted`). One process serves the web API,
  * MCP over HTTP and stdio MCP, so this one subscription covers every write
  * the app makes. The SSE stream forwards it to open browser tabs.
@@ -11,7 +11,7 @@ export function attachLiveEvents(ctx: ServerContext): () => void {
   // Main's root: a branch's writes are announced here too, tagged with the branch.
   return onCommitted(ctx.main?.root ?? ctx.dataRepoRoot, (info) => {
     ctx.eventHub.publish(toChangedEvent(info, ctx.now()));
-    // Story 25.1 — live-event fan-out (perf mode only).
+    // Live-event fan-out (perf mode only).
     countEvent('live.changed_events');
   });
 }

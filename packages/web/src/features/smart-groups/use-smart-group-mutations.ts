@@ -12,7 +12,7 @@ import {
 import type { ApiError } from '../../api';
 
 /**
- * Story 8.2 — TanStack mutations for create/update/delete Smart Group.
+ * TanStack mutations for create/update/delete Smart Group.
  *
  * Each mutation invalidates the `['smart-groups']` key tree so the sidebar
  * list + any open list page refresh. Update + delete additionally invalidate
@@ -35,7 +35,7 @@ export function useCreateSmartGroup(): UseMutationResult<
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['smart-groups'], exact: false });
-      // Story 8.5: invalidate inline embeds so newly-created Smart Groups
+      // Invalidate inline embeds so newly-created Smart Groups
       // resolve in any embed directive that references their (newly-derived)
       // slug.
       qc.invalidateQueries({ queryKey: ['smart-group-embed'], exact: false });
@@ -55,7 +55,7 @@ export function useUpdateSmartGroup(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['smart-groups'], exact: false });
       qc.invalidateQueries({ queryKey: ['smart-groups', 'detail', id] });
-      // Story 8.5: a rename changes the SG's derived slug; invalidate all
+      // A rename changes the SG's derived slug; invalidate all
       // embeds so the new slug resolves and the old slug starts surfacing
       // "not_found" (if it has no other SG matching it).
       qc.invalidateQueries({ queryKey: ['smart-group-embed'], exact: false });
@@ -75,7 +75,7 @@ export function useDeleteSmartGroup(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['smart-groups'], exact: false });
       qc.invalidateQueries({ queryKey: ['smart-groups', 'detail', id] });
-      // Story 8.5: a delete should flip any matching embed from `found` to
+      // A delete should flip any matching embed from `found` to
       // `not_found` on the next render.
       qc.invalidateQueries({ queryKey: ['smart-group-embed'], exact: false });
     },

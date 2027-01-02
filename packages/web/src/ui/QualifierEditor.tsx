@@ -2,7 +2,7 @@ import { Box, TextField, Typography } from '@mui/material';
 import { Icon } from './Icon';
 
 /**
- * Story 12.6 AC6 — `<QualifierEditor>`: edits a Relation.qualifiers shape
+ * `<QualifierEditor>`: edits a Relation.qualifiers shape
  * `{start_time?, end_time?, end_reason?}`.
  *
  * Per design's PersonRelationshipsEdit.jsx:109-146 + profile-rel-edit.css's

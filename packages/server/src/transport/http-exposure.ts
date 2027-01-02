@@ -1,5 +1,5 @@
 /**
- * Story 11.4 — how the server is exposed over the network, from environment
+ * How the server is exposed over the network, from environment
  * variables. Pure, so the security rules are unit-tested.
  *
  *   MCP_TRANSPORT      stdio (default) | streamable-http | both
@@ -14,7 +14,7 @@
  *   MCP_ALLOWED_HOSTS  other names of this machine (comma separated;
  *                      "mybox.local" matches any port, "mybox.local:3000" only
  *                      that one). Accepted by /mcp when no token is configured,
- *                      by the settings API, and (Story 35.1) by the local-mode
+ *                      by the settings API, and by the local-mode
  *                      Host/Origin guard for the whole app
  *                      (local-origin-guard.ts).
  *
@@ -26,7 +26,7 @@
  *   - Without a token, /mcp checks the Host header against loopback names so a
  *     web page can't reach it through DNS rebinding. With a token the token is
  *     the protection (a browser page can't attach it).
- *   - Story 35.1: in local mode every other route requires a Host that is one
+ *   - In local mode every other route requires a Host that is one
  *     of allowedHosts (or a loopback literal) and refuses cross-site and
  *     other-port requests, Origins other than the request's own, and proxied
  *     requests (transport/local-origin-guard.ts).
@@ -51,7 +51,7 @@ export interface HttpExposure {
 }
 
 export const MCP_TOKEN_MIN_LENGTH = 32;
-/** This machine's loopback names, always in allowedHosts (the one list; review 35.1). */
+/** This machine's loopback names, always in allowedHosts (the one list). */
 export const DEFAULT_LOCAL_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 

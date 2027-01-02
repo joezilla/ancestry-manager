@@ -1,5 +1,5 @@
 /**
- * Story 13.3 — streaming validation helpers for `POST /api/upload_attachment`.
+ * Streaming validation helpers for `POST /api/upload_attachment`.
  *
  * Two responsibilities, both stream-shaped so the upload route does not buffer
  * the full payload in memory (critical for the 500 MB video case):
@@ -138,7 +138,7 @@ export function createByteCountingPassthrough(opts?: { hardMax?: number }): {
 export const INVALID_TEXT_PAYLOAD = 'INVALID_TEXT_PAYLOAD';
 
 /**
- * Validating Transform for text/gedcom fallback uploads (Story 13.3 review D1).
+ * Validating Transform for text/gedcom fallback uploads (review D1).
  *
  * `file-type` cannot detect plain-text formats — they have no magic bytes.
  * The route falls back to the declared Content-Type for `text` and `gedcom`

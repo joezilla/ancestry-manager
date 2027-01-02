@@ -1,5 +1,5 @@
 /**
- * Story 18.2 — derive the tree explorer's graph model from Person frontmatter.
+ * Derive the tree explorer's graph model from Person frontmatter.
  *
  * The explorer (TREE_VIEW_V4_SPEC §2) works on three records:
  *   Person { id, given, surname, birth, death, sex, surety, sources, hints, places, added }
@@ -45,7 +45,7 @@ export interface TreePersonOut {
   added?: string;
   /** Profile photo: data-repo-relative image path (served by /api/attachment). */
   portrait?: string;
-  /** Story 26.4 — the portrait's Attachment id (attachment-based portraits; the only handle for blob records, which have no path). */
+  /** The portrait's Attachment id (attachment-based portraits; the only handle for blob records, which have no path). */
   portrait_attachment_id?: string;
 }
 export interface TreeUnionOut {
@@ -97,7 +97,7 @@ export interface DeriveLookups {
   currentYear: number;
   /** Person id -> resolved profile photo path, if any (see portraitCandidates). */
   portrait?: (personId: string) => string | undefined;
-  /** Story 26.4 — person id -> the portrait's Attachment id, when it comes from an Attachment. */
+  /** Person id -> the portrait's Attachment id, when it comes from an Attachment. */
   portraitAttachment?: (personId: string) => string | undefined;
 }
 

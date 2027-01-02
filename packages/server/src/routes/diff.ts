@@ -1,5 +1,5 @@
 /**
- * Story 29.3 (git-refs-spec §6, §8) — what changed, per record.
+ * git-refs-spec §6, §8: what changed, per record.
  *
  *   GET /api/diff?id=&from=&to=                        one record between two points (read)
  *   GET /api/branches/changes?name=&types=&cursor=&limit=
@@ -102,7 +102,7 @@ export async function executeGetBranchChanges(ctx: ServerContext, requestId: str
   const discarded = opts.discarded === true;
   try {
     // Branches only (not main, tags or SHAs); a cursor is tied to its branch.
-    // Review 29.8 — over HTTP also a `discarded/…` tag (an abandoned hypothesis' page); MCP unchanged.
+    // Over HTTP also a `discarded/…` tag (an abandoned hypothesis' page); MCP unchanged.
     const page: DiffPage = discarded && name.startsWith('discarded/') ? await diffDiscarded(mainRoot(ctx), name, pageArgs) : await diffBranch(mainRoot(ctx), name, pageArgs);
     return { branch: name, ...page, names: namesOf(ctx, page.names, page.changes.map((c) => c.fields), [name]) };
   } catch (err) {
@@ -111,7 +111,7 @@ export async function executeGetBranchChanges(ctx: ServerContext, requestId: str
 }
 
 /**
- * Story 29.2 — what changed on main since a snapshot (the History screen's
+ * What changed on main since a snapshot (the History screen's
  * "Changed on main since then"): the diff from the snapshot's commit to main.
  */
 export async function executeGetSnapshotChanges(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<unknown> {

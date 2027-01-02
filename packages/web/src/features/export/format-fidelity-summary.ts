@@ -1,5 +1,5 @@
 /**
- * Story 7.7 — fidelity-summary formatter for the Export view.
+ * Fidelity-summary formatter for the Export view.
  *
  * The server returns `fidelity_summary: Record<string, number>` keyed by
  * `FidelityCategory`. This helper converts that map into ordered chip data

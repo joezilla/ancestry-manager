@@ -26,7 +26,7 @@ export interface GetPeopleListArgs {
 }
 
 /**
- * Story 2.7 — Recent edits across all entity types, ordered by `updated DESC`.
+ * Recent edits across all entity types, ordered by `updated DESC`.
  * Uses the same `/api/query` endpoint as `getPeopleList` but without a type
  * filter and with `updated_desc` ordering.
  */
@@ -38,10 +38,10 @@ export function getRecentEdits(limit = 20): Promise<ApiResult<QueryResponse>> {
 }
 
 /**
- * Story 3.1 — Paginated Sources list (type='source', default created_desc).
+ * Paginated Sources list (type='source', default created_desc).
  *
  * Mirrors {@link getPeopleList} but defaults the sort to `created_desc` per
- * AC1: Sources stay sorted by when they were first added regardless of later
+ * Sources stay sorted by when they were first added regardless of later
  * edits. The RecentEdits dashboard uses `updated_desc` for a different
  * concept (most-recently-touched).
  */
@@ -61,17 +61,17 @@ export function getSourcesList(args: GetSourcesListArgs = {}): Promise<ApiResult
 }
 
 /**
- * Story 3.1 — URL builder for the PATH-based binary endpoint.
+ * URL builder for the PATH-based binary endpoint.
  *
- * Story 26.4b: use this only for legacy files that are not Attachment
+ * Use this only for legacy files that are not Attachment
  * records — a Source's `image_local_path`, a person's filename
  * `portrait_attachment_id`, an artifact's legacy filename `attachment_id`.
  * Anything with an Attachment id goes through `attachmentFileUrl` (id-based,
  * works for blob records, which have no path). NOT a fetch — the browser's
  * `<img>` makes the request natively (progressive decoding and caching; no
- * Range support on either route until Story 26.5).
+ * Range support is needed for an image).
  *
- * Story 3.1 review patch P6: use `encodeURIComponent` directly rather than
+ * Use `encodeURIComponent` directly rather than
  * `URLSearchParams`. The latter encodes spaces as `+` and leaves literal `+`
  * unencoded; Fastify's qs parser decodes `+` back to space, so a filename
  * containing a real `+` round-trips as a space (silent 404). Manual
@@ -102,7 +102,7 @@ export function getPersonById(id: string): Promise<ApiResult<PersonResponse>> {
 }
 
 /**
- * Fetch a Source by ID. Story 2.5: used to resolve `Conclusion.evidence_refs`
+ * Fetch a Source by ID. Used to resolve `Conclusion.evidence_refs`
  * (composite `S-...#EV-...`) into the parent Source's frontmatter.evidence
  * array, where the actual Evidence rows live (architecturally embedded).
  */
@@ -112,7 +112,7 @@ export function getSourceById(id: string): Promise<ApiResult<SourceResponse>> {
 }
 
 /**
- * Story 14.2 — URL builder for the ID-based serve route. Returns the URL
+ * URL builder for the ID-based serve route. Returns the URL
  * `<audio>` / `<video>` / `<TranscriptViewer>` use as their `src` /
  * fetch target. Pure URL builder (no fetch).
  */
@@ -121,7 +121,7 @@ export function getServeAttachmentUrl(id: string): string {
 }
 
 /**
- * Story 26.4b — the one rule for an attachment's bytes URL: by Attachment id
+ * The one rule for an attachment's bytes URL: by Attachment id
  * whenever one is known (every record: v1, git or blob), else by path for the
  * legacy files that are not records. Returns null when neither is known.
  */
@@ -134,7 +134,7 @@ export function attachmentFileUrl(ref: { attachment_id?: string | null | undefin
 }
 
 /**
- * Story 14.2 — Fetch an Attachment's bytes as a string. Used by
+ * Fetch an Attachment's bytes as a string. Used by
  * `<TranscriptViewer>` for kind === 'text'. Caller should not use this
  * for binary kinds; the `await response.text()` decode would corrupt.
  *
@@ -150,16 +150,16 @@ export async function getAttachmentTextContent(
 }
 
 /**
- * Story 14.1 — Fetch an Attachment entity (AT-<ULID>) for in-app rendering.
+ * Fetch an Attachment entity (AT-<ULID>) for in-app rendering.
  * The server route `/api/get_entity` is type-agnostic — it dispatches on the
  * ID prefix via `entityTypeFromId`, so no `type` query param is needed.
  *
- * Accepts an optional `signal` (review patch P5) so callers (notably
+ * Accepts an optional `signal` so callers (notably
  * TanStack `useQuery`'s `queryFn: ({signal}) => …`) can abort in-flight
  * fetches on unmount.
  *
  * The Attachment entity carries `local_path`, `kind`, `mime`, `size_bytes`,
- * etc. — the data `<PDFViewer>`, `<AttachmentSlot>` and future Story 14.2
+ * etc. — the data `<PDFViewer>`, `<AttachmentSlot>` and the
  * audio/video/transcript renderers need to dispatch on.
  */
 export function getAttachmentEntity(
@@ -178,7 +178,7 @@ export function getBacklinks(id: string): Promise<ApiResult<BacklinksResponse>> 
   return apiGet<BacklinksResponse>(`/api/get_backlinks?${params.toString()}`);
 }
 
-// ── Story 7.3: review queue list ────────────────────────────────────────
+// ── Review queue list ────────────────────────────────────────
 
 export interface ListStagedWritesArgs {
   status?: Array<'proposed' | 'approved' | 'rejected'> | undefined;
@@ -198,7 +198,7 @@ export interface StagedWriteRowDto {
   proposed_by_agent: string;
   proposed_at: string;
   target_entity: string | null;
-  /** Story 32.4: the target's name, when it is in the archive. */
+  /** The target's name, when it is in the archive. */
   target_name?: string | null;
   operation: string;
   file_path: string;
@@ -211,15 +211,15 @@ export interface ListStagedWritesResponse {
 }
 
 /**
- * Story 7.3 — fetch the review queue list. Translates the SPA's camelCase
+ * Fetch the review queue list. Translates the SPA's camelCase
  * args to the HTTP boundary's snake_case via URLSearchParams. Status array
  * is comma-joined per the server's existing convention.
  */
-// ── Story 7.4: single staged-write detail fetch ────────────────────────
+// ── Single staged-write detail fetch ────────────────────────
 
 /**
- * Story 7.4 — full-detail shape for one staged write. Mirrors the server
- * route `GET /api/get_staged_write` 1:1 (AC2). The `payload` is `unknown`
+ * Full-detail shape for one staged write. Mirrors the server
+ * route `GET /api/get_staged_write` 1:1. The `payload` is `unknown`
  * because its shape varies per `operation`; per-op forms in the
  * `<EditApproveDialog>` whitelist narrow it at use sites.
  */
@@ -230,16 +230,16 @@ export interface StagedWriteDetailDto {
   proposed_by: { kind: 'agent'; model: string; version: string; prompt_template_id: string };
   proposed_at: string;
   target_entity: string | null;
-  /** Story 32.4: the target's name, when it is in the archive. */
+  /** The target's name, when it is in the archive. */
   target_name?: string | null;
-  /** Story 32.4: names of the records the target and payload mention, by ID. */
+  /** Names of the records the target and payload mention, by ID. */
   names?: Record<string, string>;
   operation: string;
   payload: unknown;
   human_decision: 'approve' | 'reject' | null;
   human_reasoning: string | null;
   updated: string;
-  /** Story 35.9 — who last changed the file: the proposer, an editor (35.7) or whoever decided; `user` when known. */
+  /** Who last changed the file: the proposer, an editor or whoever decided; `user` when known. */
   updated_by:
     | { kind: 'human'; user?: string }
     | { kind: 'agent'; model: string; version: string; prompt_template_id: string; user?: string };
@@ -248,7 +248,7 @@ export interface StagedWriteDetailDto {
 }
 
 /**
- * Story 7.4 — fetch the full detail for ONE staged write. The list endpoint
+ * Fetch the full detail for ONE staged write. The list endpoint
  * returns row metadata only; the proposed payload + markdown body live on
  * disk and are surfaced here for the detail page.
  */
@@ -291,7 +291,7 @@ export function listStagedWrites(
 }
 
 /**
- * Story 2.6 — "human-shaped" agent provenance for SPA-initiated writes.
+ * "human-shaped" agent provenance for SPA-initiated writes.
  * The operations layer requires agent provenance (model/version/template);
  * for human edits we send a stable, semantically-honest identifier that
  * round-trips as the proposer in staged-write metadata.
@@ -311,22 +311,22 @@ export interface UpdateConclusionArgs {
   conclusion_id: string;
   /**
    * Optional new reasoning text. At least one of `reasoning` / `preferred`
-   * must be supplied per Story 12.5 AC12 (the original Story 2.6 contract
+   * must be supplied (the original contract
    * was reasoning-only; the field is now optional but at-least-one-of is
    * enforced server-side).
    */
   reasoning?: string;
   /**
-   * Story 12.5 AC12 — optional preferred toggle. When `true`, the server
+   * Optional preferred toggle. When `true`, the server
    * atomically demotes sibling conclusions on the same `fact` to
    * `preferred: false` in the same write transaction.
    */
   preferred?: boolean;
-  /** Story 21.5 — shallow merge into the fact's object value (null removes a key). */
+  /** Shallow merge into the fact's object value (null removes a key). */
   value_patch?: Record<string, unknown>;
-  /** Story 21.5 — media on the fact; replaces the list ([] clears). */
+  /** Media on the fact; replaces the list ([] clears). */
   attachment_ids?: string[];
-  /** Story 21.5 — evidence citations; replaces the list. */
+  /** Evidence citations; replaces the list. */
   evidence_refs?: string[];
   _batch_id?: string;
 }
@@ -335,7 +335,7 @@ export interface StagedWriteResponse {
   request_id: string;
   status: string;
   /**
-   * Story 6.1 patch D1: stable id of the entity that will be created or
+   * Stable id of the entity that will be created or
    * updated when this staged write is approved. Surfaced server-side from
    * `op.targetEntity(args)` so the SPA can render an EntityLink immediately
    * — eg. the inbox's staged-Source row.
@@ -347,10 +347,10 @@ export interface StagedWriteResponse {
 }
 
 /**
- * Update a Person Conclusion's reasoning. Story 2.6 — first SPA write path.
+ * Update a Person Conclusion's reasoning. First SPA write path.
  * The write is STAGED (FR60); the human must approve via approve_staged_write.
  *
- * `requestId` (Story 2.6 review patch P11): caller-provided ULID so a
+ * `requestId` (patch P11): caller-provided ULID so a
  * double-click or retry doesn't fire two distinct staged writes. Server's
  * `processed_requests` dedupe table (Top-10 Rule 8) treats same-id retries
  * as idempotent.
@@ -369,7 +369,7 @@ export function updateConclusion(
   );
 }
 
-/** Story 21.7 — delete a Person Conclusion (a fact). */
+/** Delete a Person Conclusion (a fact). */
 export interface DeleteConclusionArgs {
   entity_id: string;
   conclusion_id: string;
@@ -377,7 +377,7 @@ export interface DeleteConclusionArgs {
 }
 
 /**
- * Delete a Person Conclusion (Story 21.7). STAGED like every write (FR60);
+ * Delete a Person Conclusion. STAGED like every write (FR60);
  * approving it removes the fact in one git commit.
  */
 export function deleteConclusion(
@@ -395,11 +395,11 @@ export function deleteConclusion(
 }
 
 /**
- * Story 2.6 review patch P15: split approve and reject arg types. The shapes
+ * Split approve and reject arg types. The shapes
  * are identical today but separating them prevents silent drift if a future
  * story adds e.g. `reject_reason_code` to the reject path.
  *
- * Story 3.2 review D2: `approval_request_id` / `rejection_request_id` are
+ * `approval_request_id` / `rejection_request_id` are
  * optional client-supplied ULIDs for retry-after-disconnect idempotency. The
  * server's `processed_requests` table dedupes on this id so a re-click after
  * a transport drop returns the original result instead of a terminal-state
@@ -410,7 +410,7 @@ export interface ApproveStagedWriteArgs {
   human_reasoning: string;
   approval_request_id?: string;
   /**
-   * Story 7.4 — when present, the server merges these fields into the
+   * When present, the server merges these fields into the
    * staged payload and writes the merged version to the canonical store.
    * Validated server-side via the operation's existing `parseArgs` (catches
    * invariants like FR44's "AI cannot self-elevate to surety: certain").
@@ -434,7 +434,7 @@ export interface UpdateSourceRegionsArgs {
 }
 
 /**
- * Story 3.2 — replace a Source's regions[] array atomically.
+ * Replace a Source's regions[] array atomically.
  *
  * Caller is responsible for a stable `requestId` per debounce window so
  * rapid Annotorious edits coalesce into one staged write via the server's
@@ -473,7 +473,7 @@ export function rejectStagedWrite(
   );
 }
 
-// ── Story 7.5: bulk-approve / bulk-reject ──────────────────────────────
+// ── Bulk-approve / bulk-reject ──────────────────────────────
 
 export interface BulkProblemDetails {
   type: string;
@@ -550,12 +550,12 @@ export function bulkRejectStagedWrites(
   );
 }
 
-// ── Story 3.3 — create_evidence (claim attachment, step 1 of two) ────
+// ── create_evidence (claim attachment, step 1 of two) ────
 
 export type ClaimSurety = 'negligible' | 'low' | 'medium' | 'high';
 
 /**
- * Story 3.3 — create_evidence arguments. The SPA's two-step claim attachment
+ * create_evidence arguments. The SPA's two-step claim attachment
  * flow mints `evidence_id` client-side via ulid() so the same id can be
  * threaded through the subsequent `update_source_regions` write. The server
  * accepts the supplied id (and validates the EV-<ULID> shape).
@@ -586,7 +586,7 @@ export function createEvidence(
   );
 }
 
-// ── Story 5.1 — Place read + write ───────────────────────────────────
+// ── Place read + write ───────────────────────────────────
 
 export function getPlaceById(id: string): Promise<ApiResult<PlaceResponse>> {
   const params = new URLSearchParams({ id });
@@ -594,7 +594,7 @@ export function getPlaceById(id: string): Promise<ApiResult<PlaceResponse>> {
 }
 
 /**
- * Story 5.1 — Place metadata patch. Mirrors `update-place-metadata.ts`'s
+ * Place metadata patch. Mirrors `update-place-metadata.ts`'s
  * server-side `EDITABLE_FIELDS`. `names` / `hierarchy` are array-typed in the
  * patch and are REPLACED wholesale at apply-time (form-as-authoritative).
  */
@@ -630,7 +630,7 @@ export function updatePlaceMetadata(
   );
 }
 
-// ── Story 5.3 — query?slug + mark_disambiguation_relation ────────────
+// ── query?slug + mark_disambiguation_relation ────────────
 
 export interface QueryBySlugArgs {
   slug: string;
@@ -665,7 +665,7 @@ export function markDisambiguationRelation(
   );
 }
 
-// ── Story 4.1 — Artifact read + create + update ──────────────────────
+// ── Artifact read + create + update ──────────────────────
 
 export interface GetArtifactsListArgs {
   limit?: number;
@@ -721,11 +721,11 @@ export type ArtifactMetadataPatch = {
   tags?: string[];
   visibility?: 'private' | 'family_only' | 'public';
   condition_notes?: string;
-  // Story 4.2 — full-array replace.
+  // Full-array replace.
   custody_chain?: import('../features/person/types').CustodyChainEntry[];
-  // Story 4.3 — full-array replace.
+  // Full-array replace.
   acquisition_records?: import('../features/person/types').AcquisitionRecord[];
-  /** Story 12.7 review patch — primary photo basename under `attachments/img/`. */
+  /** Primary photo basename under `attachments/img/`. */
   attachment_id?: string;
 };
 
@@ -748,7 +748,7 @@ export function updateArtifactMetadata(
   );
 }
 
-// ── Story 12.3 — create_note (NotesTab "Add note") ──
+// ── create_note (NotesTab "Add note") ──
 
 export interface CreateNoteArgs {
   target_id: string;
@@ -756,11 +756,11 @@ export interface CreateNoteArgs {
 }
 
 /**
- * Story 12.3 — Wrap the existing `create_note` operation (Story 1.x)
+ * Wrap the existing `create_note` operation (Story 1.x)
  * for the Person profile NotesTab. Staged via MCP boundary — the
  * server's create_note requires AI provenance; the SPA forwards
  * the human-shaped HUMAN_UI_PROVENANCE_HEADERS that round-trip as the
- * proposer (per Story 2.6's `updateConclusion` pattern).
+ * proposer (per the `updateConclusion` pattern).
  *
  * The note appears in the Review queue tab until approved; on
  * approval, the entity body is appended with a `## Note (timestamp,
@@ -776,10 +776,10 @@ export function createNote(
   });
 }
 
-// ── Story 6.1: inbox ingest ──
+// ── Inbox ingest ──
 
 /**
- * Story 6.2 — EXIF metadata extracted server-side at inbox ingest. Shape
+ * EXIF metadata extracted server-side at inbox ingest. Shape
  * mirrors the `exif:` sub-object in `source.schema.json`. All fields
  * optional; missing fields are omitted (never zero-padded or guessed).
  */
@@ -794,7 +794,7 @@ export interface ExifPayload {
 }
 
 export interface UploadAttachmentResponse {
-  // ── Story 13.3 + 13.6 primary fields ──
+  // ── Primary fields ──
   /** Fresh AT-<ULID> minted by the upload route. */
   attachment_id: string;
   /** Hex SHA-256 of the full file content. */
@@ -805,18 +805,18 @@ export interface UploadAttachmentResponse {
   mime: string;
   /** Bytes actually written to disk. */
   size_bytes: number;
-  /** Story 26.4 — `blob` (in the blob store, no `local_path`) or `git` (file under attachments/). */
+  /** `blob` (in the blob store, no `local_path`) or `git` (file under attachments/). */
   storage?: 'blob' | 'git' | undefined;
   /** Relative path under data-repo root (git uploads only). */
   local_path?: string | undefined;
   /** Sanitized filename (basename only). */
   original_filename: string;
-  /** Story 13.6 — batch_id (caller-supplied or server-minted). Always populated. */
+  /** batch_id (caller-supplied or server-minted). Always populated. */
   batch_id: string;
   /** Soft warnings (e.g., size above practical_max). */
   warnings?: readonly string[];
 
-  // ── Back-compat fields (Story 6.x consumers) ──
+  // ── Back-compat fields (older consumers) ──
   /** Set ONLY when `kind === 'img'`; omitted for non-image uploads. */
   image_local_path?: string;
   /** @deprecated — alias of `size_bytes`. */
@@ -824,22 +824,22 @@ export interface UploadAttachmentResponse {
   /** @deprecated — alias of `mime` (detected, not declared). */
   content_type: string;
   suggested_create_source_request_id: string;
-  /** Story 6.2 — server-extracted EXIF; absent when the file carries none. */
+  /** Server-extracted EXIF; absent when the file carries none. */
   exif?: ExifPayload;
 }
 
 /**
- * Story 6.1 / 13.3 / 13.6 — Upload one binary file. Multipart POST.
+ * Upload one binary file. Multipart POST.
  *
- * Story 13.6: optional `batchId` is sent as the `_batch_id` form field
+ * Optional `batchId` is sent as the `_batch_id` form field
  * BEFORE the file part (busboy stalls on undrained file streams; the
  * server's parts() iterator requires field-before-file ordering).
  *
  * Optional `signal` (AbortSignal) is threaded into `apiPost` so the modal
  * can cancel an in-flight upload when the user closes the dialog (closes
- * the Story 12.7 deferred-work "AbortController on uploadAttachment" item).
+ * the old "AbortController on uploadAttachment" gap).
  *
- * Story 13.4 + 13.5 still see this call as NOT a staged write — the
+ * Still see this call as NOT a staged write — the
  * binary lives in `attachments/<kind>/` outside the staging pipeline.
  */
 export function uploadAttachment(
@@ -849,7 +849,7 @@ export function uploadAttachment(
   signal?: AbortSignal,
 ): Promise<ApiResult<UploadAttachmentResponse>> {
   const form = new FormData();
-  // Story 13.6 — field FIRST so the parts() iterator captures it before
+  // Field FIRST so the parts() iterator captures it before
   // hitting the file part (which it breaks on).
   if (batchId !== undefined) form.append('_batch_id', batchId);
   // Field name must be `file` to match the server's accessor.
@@ -861,15 +861,15 @@ export function uploadAttachment(
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// Story 13.4 — `create_attachment` staged write (binary → entity)
-// Story 13.5 — `attach_to_entity` staged write (binds Attachment to parent)
+// `create_attachment` staged write (binary → entity)
+// `attach_to_entity` staged write (binds Attachment to parent)
 // ──────────────────────────────────────────────────────────────────────
 
 export interface CreateAttachmentArgs {
   attachment_id: string;
   kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin';
   mime: string;
-  /** Story 26.4 — as returned by upload_attachment. */
+  /** As returned by upload_attachment. */
   storage?: 'blob' | 'git' | undefined;
   /** Git uploads only; never sent for a blob upload. */
   local_path?: string | undefined;
@@ -881,14 +881,14 @@ export interface CreateAttachmentArgs {
   width_px?: number;
   height_px?: number;
   extracted_text_sha256?: string;
-  /** Story 13.6 — chain to upload + attach_to_entity via shared batch. */
+  /** Chain to upload + attach_to_entity via shared batch. */
   _batch_id?: string;
-  /** Story 26.4b — apply at once (human edit from the web app). */
+  /** Apply at once (human edit from the web app). */
   direct_execute?: true;
 }
 
 /**
- * Story 26.4b — the content fields of `create_attachment`, from an upload
+ * The content fields of `create_attachment`, from an upload
  * response: `storage: 'blob'` for a blob upload (no `local_path`), else the
  * `local_path` exactly as before (no `storage` key, so requests without a
  * blob store are unchanged). Key order matches the pre-26.4b requests.
@@ -910,14 +910,14 @@ export function createAttachmentFieldsFromUpload(
 }
 
 /**
- * Story 26.4b — the uploaded file is in the blob store (no `local_path`).
+ * The uploaded file is in the blob store (no `local_path`).
  * Only an explicit `storage: 'blob'` counts: anything else (an older server,
  * `storage: 'git'`) is the git flow exactly as before.
  */
 export const isBlobUpload = (up: Pick<UploadAttachmentResponse, 'storage'>): boolean => up.storage === 'blob';
 
 /**
- * Story 13.4 — Stage a `create_attachment` op via the HTTP route.
+ * Stage a `create_attachment` op via the HTTP route.
  * The matching MCP tool is auto-published via the registry. SPA uses
  * HUMAN provenance headers (the human curator is initiating).
  */
@@ -948,14 +948,14 @@ export interface AttachToEntityArgs {
   attachment_id: string;
   role?: AttachmentRole;
   caption?: string;
-  /** Story 13.6 — chain to upload + create_attachment via shared batch. */
+  /** Chain to upload + create_attachment via shared batch. */
   _batch_id?: string;
-  /** Story 26.4b — apply at once (human edit from the web app). */
+  /** Apply at once (human edit from the web app). */
   direct_execute?: true;
 }
 
 /**
- * Story 13.5 — Stage an `attach_to_entity` op (post-Story-13.5 shape:
+ * Stage an `attach_to_entity` op (post-Story-13.5 shape:
  * stable AT-ULID, no inline binary). Appends `{attachment_id, role?, caption?}`
  * to the target entity's `attachments[]` frontmatter array.
  */
@@ -979,24 +979,24 @@ export interface CreateSourceArgs {
   image_local_path?: string;
   ancestry_source_id?: string;
   /**
-   * Story 6.2 — forwarded from the upload response. Validated again at the
+   * Forwarded from the upload response. Validated again at the
    * server's create_source boundary.
    */
   exif?: ExifPayload;
-  /** Story 6.3 — initial tag set at create time. */
+  /** Initial tag set at create time. */
   tags?: string[];
   /**
-   * Story 12.7 review patch — client-minted `S-<ULID>` for post-save
+   * Client-minted `S-<ULID>` for post-save
    * navigation + chained createEvidence linkage. Server validates the
    * pattern; when omitted, the server mints one.
    */
   source_id?: string;
-  /** Story 26.4b — chain with create_attachment + attach_to_entity (bulk approve applies the batch in order). */
+  /** Chain with create_attachment + attach_to_entity (bulk approve applies the batch in order). */
   _batch_id?: string;
 }
 
 /**
- * Story 6.1 — Stage a Source-stub with only `image_local_path` set. All other
+ * Stage a Source-stub with only `image_local_path` set. All other
  * fields are optional (Source schema permits a stub with just the
  * frontmatter-base required keys + the path). The stub appears in the review
  * queue for the user to triage later.
@@ -1011,16 +1011,16 @@ export function createSource(
   });
 }
 
-// ── Story 6.3: bulk-tag inbox items ──
+// ── Bulk-tag inbox items ──
 
 export interface UpdateStagedPayloadArgs {
   staged_request_id: string;
   op: 'create_source';
   patch: { tags?: string[] };
   /**
-   * Story 6.3 P1 review patch: client-minted bulk-apply correlation id.
+   * Client-minted bulk-apply correlation id.
    * Echoed back in the response so callers can stitch parallel calls into
-   * a single user-visible operation. Story 7.3's review queue will use it
+   * a single user-visible operation. The review queue will use it
    * for grouping.
    */
   _batch_id?: string;
@@ -1029,13 +1029,13 @@ export interface UpdateStagedPayloadArgs {
 export interface UpdateStagedPayloadResponse {
   request_id: string;
   staged_request_id: string;
-  /** Review 35.7 — `unchanged` when the patch left the payload as it was (no commit). */
+  /** `unchanged` when the patch left the payload as it was (no commit). */
   status: 'updated' | 'unchanged';
   batch_id?: string;
 }
 
 /**
- * Story 6.3 — Modify a still-`proposed` staged write's payload in place. v0.5
+ * Modify a still-`proposed` staged write's payload in place. v0.5
  * use case: bulk-tag inbox items pre-approval. Each call mutates one staged
  * write; callers issue N calls sharing a `_batch_id` for review-queue grouping.
  *
@@ -1056,7 +1056,7 @@ export function updateStagedPayload(
   );
 }
 
-// ── Story 12.4 — Person editing backend wrappers ──
+// ── Person editing backend wrappers ──
 
 export type PersonSex = 'male' | 'female' | 'unknown' | 'other';
 export type Visibility = 'private' | 'family_only' | 'public';
@@ -1080,10 +1080,10 @@ export interface CreatePersonArgs {
   tags?: string[];
   living?: boolean;
   /**
-   * Story 12.4 Task 4: when true, the route bypasses staging and creates
+   * When true, the route bypasses staging and creates
    * the Person immediately with HumanProvenance. Response shape becomes
    * `{person_id, status: 'created'}` instead of `{request_id, status: 'staged'}`.
-   * Used by AddRelativeModal (Story 12.7) "Create new" mode where the
+   * Used by AddRelativeModal "Create new" mode where the
    * chained update_person_relations(action:'add') needs the new id back.
    */
   direct_execute?: boolean;
@@ -1095,7 +1095,7 @@ export interface CreatedPersonResponse {
 }
 
 /**
- * Story 12.4 — Mint a new Person entity. Standard mode stages the write;
+ * Mint a new Person entity. Standard mode stages the write;
  * `direct_execute: true` creates immediately with HumanProvenance.
  */
 export function createPerson(
@@ -1127,7 +1127,7 @@ export interface UpdatePersonMetadataArgs {
 }
 
 /**
- * Story 12.4 — Patch a Person's editable metadata fields. Mirrors the
+ * Patch a Person's editable metadata fields. Mirrors the
  * `update_source_metadata` wrapper. Staged write (FR60); curator
  * approves via the Review queue tab.
  */
@@ -1162,7 +1162,7 @@ export interface CreateConclusionArgs {
 }
 
 /**
- * Story 12.4 — Append a new Conclusion to a Person's conclusions[].
+ * Append a new Conclusion to a Person's conclusions[].
  * When `preferred: true`, the server atomically demotes sibling
  * Conclusions on the same fact. Surety-divergence rule: when
  * `evidence_refs` is non-empty and surety differs from cited evidence
@@ -1183,7 +1183,7 @@ export function createConclusion(
 }
 
 /**
- * Story 12.6 — Relation qualifiers extend conclusion qualifiers with
+ * Relation qualifiers extend conclusion qualifiers with
  * `end_reason` (free-text context for why the relation ended, e.g.
  * "divorced", "his death"). Schema-allowlisted on the server.
  */
@@ -1200,7 +1200,7 @@ export interface UpdatePersonRelationsAddArgs {
   evidence_refs?: string[];
   qualifiers?: RelationQualifiers;
   reasoning?: string;
-  /** Story 18.1 — parent/child relations only. */
+  /** parent/child relations only. */
   pedigree?: RelationPedigree;
   auto_mirror?: boolean;
 }
@@ -1238,7 +1238,7 @@ export type UpdatePersonRelationsArgs =
   | UpdatePersonRelationsDeleteArgs;
 
 /**
- * Story 12.4 — Add / update / delete a relation on a Person. The
+ * Add / update / delete a relation on a Person. The
  * `auto_mirror` flag (default ON) queues a paired write on the other
  * person in the same transaction so both directions land atomically.
  * Mirror failure for update/delete is best-effort (server logs warning,
@@ -1263,7 +1263,7 @@ export interface AttachPortraitToPersonArgs {
   /** Relative basename under `attachments/img/` (e.g. '01HX2YZ3AB04-otto-portrait.jpg'). */
   attachment_id: string;
   /**
-   * Story 12.7 portrait-fix — when true, the server bypasses staging
+   * Portrait-fix — when true, the server bypasses staging
    * and applies the patch immediately with HumanProvenance. Used by
    * `PhotoUploadModal` so the curator's own portrait pick lands on the
    * page without a review-queue round-trip. The route-only field is
@@ -1279,12 +1279,12 @@ export interface AttachedPortraitResponse {
 }
 
 /**
- * Story 12.4 — Link an existing attachment as a Person's portrait.
+ * Link an existing attachment as a Person's portrait.
  * The image must be a jpg/png/heic/tiff ≤25 MB stored under
  * `attachments/img/` (uploaded via the existing `upload-attachment`
  * route). Server validates file existence + MIME + size cap on apply.
  *
- * Story 12.7 portrait-fix — Pass `direct_execute: true` to bypass the
+ * Portrait-fix — Pass `direct_execute: true` to bypass the
  * review queue (SPA-initiated, human-driven). Server requires HumanProvenance.
  */
 export function attachPortraitToPerson(
@@ -1302,7 +1302,7 @@ export function attachPortraitToPerson(
 }
 
 
-// ── Story 21.6 — person gallery ───────────────────────────────────────
+// ── Person gallery ───────────────────────────────────────
 
 export interface GalleryFactRef {
   conclusion_id: string;
@@ -1315,10 +1315,10 @@ export interface GalleryItem {
   attachment_id: string;
   kind: 'img' | 'doc' | 'audio' | 'video' | 'text' | 'gedcom' | 'bin' | string;
   mime?: string;
-  /** Story 26.4 — `blob` records have no `local_path`. */
+  /** `blob` records have no `local_path`. */
   storage?: 'blob' | 'git' | undefined;
   local_path?: string;
-  /** Story 26.4b — for the "waiting to upload" badge. */
+  /** For the "waiting to upload" badge. */
   sha256?: string | undefined;
   original_filename?: string;
   size_bytes?: number;

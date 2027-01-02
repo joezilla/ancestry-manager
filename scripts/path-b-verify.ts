@@ -11,7 +11,7 @@
  *   - For each row, the resulting canonical entity (or referenced target)
  *     exists in the canonical store
  *
- * Exit codes (Story 1.10 AC5, AC7):
+ * Exit codes:
  *   0 — PASS
  *   2 — FAIL (assertions failed)
  *   1 — script error (missing batch, no data repo)
@@ -158,7 +158,7 @@ async function checkRowProvenance(
   dataRepoRoot: string,
   row: StagedWriteRow,
 ): Promise<ProvenanceCheck> {
-  // Story 26.9: a decided write's file is deleted by its decision commit;
+  // A decided write's file is deleted by its decision commit;
   // read it from disk or, failing that, from git history.
   let fm: StagedWriteFrontmatter;
   try {
@@ -201,7 +201,7 @@ async function checkRowEntityExists(
     }
   }
   if (!entityId) return null; // no specific entity to verify (rare; tolerate)
-  // Story 35.5 review: core's prefix map (artifacts are `AR-` or the older `A-`).
+  // core's prefix map (artifacts are `AR-` or the older `A-`).
   const prefix = entityId.split('-', 1)[0];
   const type = prefix !== undefined ? entityTypeFromPrefix(prefix) : null;
   if (!type) return `unknown entity prefix in '${entityId}'`;

@@ -17,19 +17,19 @@ The UX design specification (`_bmad-output/planning-artifacts/ux-design-specific
 | `useListKeyboard` (`packages/web/src/ui/useListKeyboard.ts`) | (foundational hook — not in UX §10.2 component table; consumed by Inbox + Review Queue) | Story 3.5.7. |
 | `<ConflictPair>` (`packages/web/src/features/person/ConflictPair.tsx`) | `<ConflictPair>` | Same. Story 3.5.4 extracted it from `<FactsPanel>` as a dedicated visual primitive. (`<FactsPanel>`, `<EvidenceClaim>` and `<ReasoningEditor>` were unused and removed in Story 35.10.) |
 | `<PendingReviewChip>` (`packages/web/src/features/person/PendingReviewChip.tsx`) | (transitional surface — Epic 7 Review Queue replaces it as the canonical pending-write surface) | Story 2.6 added it as a per-entity pending-write indicator while the full Review Queue is unbuilt. |
-| `<BacklinksPanel>` (`packages/web/src/features/person/BacklinksPanel.tsx`) | `<BacklinksPanel>` | Same. |
+| `<BacklinksPanel>` (`packages/web/src/features/backlinks/BacklinksPanel.tsx`) | `<BacklinksPanel>` | Same. |
 | `<PersonView>` (`packages/web/src/features/person/PersonView.tsx`) | (route-form of `<PersonDrawer>`) | UX spec proposes `<PersonDrawer>` for the tree-canvas peek + `<PersonNode>` for tree-canvas nodes. The shipped `<PersonView>` is the canonical detail-route surface; `<PersonDrawer>` and `<PersonNode>` are not yet built (await tree-canvas story). |
 | `<PeopleListView>` (`packages/web/src/features/person/PeopleListView.tsx`) | (no direct equivalent in UX §10.2 — list-view of Person entities) | Implicit in UX §8.4 IA. |
-| `<SourceView>` (`packages/web/src/features/source/SourceView.tsx`) | (route-form of Source detail — composes `<SourceImageViewer>`, `<RegionList>`, etc. per UX §10.2) | The shipped `<SourceView>` is the route-detail composition. |
+| `<SourceView>` (`packages/web/src/features/source/SourceView.tsx`) | (route-form of Source detail — composes `<SourceImageViewer>` etc. per UX §10.2; the old `<RegionList>` was unused and removed in Story 35.10) | The shipped `<SourceView>` is the route-detail composition. |
 | `<SourcesListView>` (`packages/web/src/features/source/SourcesListView.tsx`) | (no direct equivalent — list-view of Source entities) | Implicit in UX §8.4 IA. |
 | `<SourceMetadata>` (`packages/web/src/features/source/SourceMetadata.tsx`) | (sub-component of `<SourceView>`) | Story 3.1 sub-component. |
 | `<RegionAnnotator>` (`packages/web/src/features/source/RegionAnnotator.tsx`) | `<SourceImageViewer>` | Same intent. The shipped `<RegionAnnotator>` wraps Annotorious + a read-only SVG overlay; the UX spec's `<SourceImageViewer>` is the same primitive. |
-| `<RecentEdits>` (`packages/web/src/features/dashboard/RecentEdits.tsx`) | `<RecentEditsCard>` | Same. Story 2.7. |
+| `<RecentEdits>` (was `packages/web/src/features/dashboard/RecentEdits.tsx`) | `<RecentEditsCard>` | Story 2.7; removed with the old dashboard when the Rootline shell made every page reachable. |
 | `<RootlineShell>` (`packages/web/src/shell/RootlineShell.tsx`) | (composition; UX spec §11.4 as rewritten for Rootline 2.0: one header, no app-wide left rail) | Replaced the old `<AppShell>` (Epic 18 shell, `docs/design/rootline-app/APP_SHELL.md`). |
 | `<IdCopy>` (`packages/web/src/ui/IdCopy.tsx`) | `IdCopy` (UX spec §11.8) | Epic 32, planned (Story 32.4). Tag icon that shows and copies a record's ID. |
 | `<BranchSwitcher>` (`packages/web/src/shell/BranchSwitcher.tsx`) | branch switcher (UX spec §11.4) | Epic 32, planned (Story 32.2). Replaces `<BranchBadge>` and the "Family research" stub. |
 | `<HistoryPage>` (`packages/web/src/features/history/HistoryPage.tsx`) | `SnapshotList` (git-refs spec §7) | Story 29.2. Branches and snapshots at `/history` in the Library layout (side column, year list, reader detail); holds the snapshot list, the snapshot and branch detail views and the change lists. Replaced the Settings `<BranchPanel>`. |
-| `<CompareDialog>` (`packages/web/src/features/history/CompareDialog.tsx`) | `SnapshotCompareDialog` | Story 29.2. One record at two points (a snapshot and main now, or main and a branch) with `<EntityDiff>`; full screen on phones. |
+| `<CompareDialog>` (`packages/web/src/ui/CompareDialog.tsx`, moved to `ui/` in Story 35.13) | `SnapshotCompareDialog` | Story 29.2. One record at two points (a snapshot and main now, or main and a branch) with `<EntityDiff>`; full screen on phones. |
 | `<NewSnapshotDialog>`, `<NewBranchDialog>` (`packages/web/src/features/history/HistoryDialogs.tsx`) | (snapshot and branch create dialogs) | Story 29.2. Title with the `snap/<name>` preview and a required "why". |
 | `useUrlState` (`packages/web/src/ui/useUrlState.ts`) | (UX spec §11.9) | Epic 32, planned (Story 32.3). The only way to read and write URL state. |
 
@@ -47,8 +47,8 @@ These appear in the UX spec but do not yet exist as shipped components. They wil
 | `<InboxDropZone>`, `<InboxGrid>`, `<BulkTagDialog>` | Stories 6.1–6.4 |
 | `<EntityDiff>` (one record's changes, field by field; `ProposedDiff` renders through it) | Story 29.3 |
 | `<ReviewQueueList>`, `<ReviewQueueFilters>`, `<BatchHeader>`, `<ProposedDiff>`, `<ApproveDialog>`, `<EditApproveDialog>`, `<RejectDialog>`, `<BulkActionBar>`, `<SpotCheckModal>` | Epic 7 (Stories 7.1–7.6) |
-| `<TranscriptionEditor>`, `<RegionList>` | Stories 3.3, 3.4 |
-| `<CommandPalette>`, `<GlobalSearchBar>`, `<SmartGroupSidebarItem>`, `<SmartGroupResultsView>`, `<EmbeddedQuery>` | Epic 8 (v1.0) |
+| `<TranscriptionEditor>`, `<RegionList>` | Stories 3.3, 3.4 (a first `<RegionList>` was built, never used, and removed in Story 35.10) |
+| `<CommandPalette>`, `<GlobalSearchBar>` (built, then replaced by the shell's `<ShellSearch>` and removed in Story 35.10), `<SmartGroupSidebarItem>`, `<SmartGroupResultsView>`, `<EmbeddedQuery>` | Epic 8 (v1.0) |
 | `<TriageQueueCard>`, `<DashboardLayout>`, `<TreeSnippet>`, `<LastPushBadge>` | Epic 9 (v1.0) |
 | `<BackupStatusPanel>`, `<RestoreFromBackupDialog>`, `<MergeEntitiesDialog>` | Epic 10 (v1.0) |
 | `<ImportWizard>`, `<FidelityReportView>` | Future v0.5 / v1.0 story tied to Story 7.7 GEDCOM 7 export |

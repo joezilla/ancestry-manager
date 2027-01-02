@@ -1,5 +1,5 @@
 /**
- * Story 23.1 — the tree-quality check catalogue.
+ * The tree-quality check catalogue.
  *
  * Each check belongs to one area. A person's area score starts at 100 and
  * loses `weight` points per issue, at most `cap` points per check.

@@ -1,5 +1,5 @@
 /**
- * Story 14.6 review patch P10 — single source of truth for entity-prefix →
+ * Single source of truth for entity-prefix →
  * detail-page route mapping. Previously duplicated 3x across
  * `SearchResultItem.tsx`, `AttachmentSearchResultItem.tsx`, and
  * `EntityLink.tsx`'s prefix map. Drift risk: adding/moving a route required

@@ -17,29 +17,29 @@ import type {
 } from './types.js';
 
 /**
- * Story 4.1 — `create_artifact`.
+ * `create_artifact`.
  *
- * Pattern follows `create_source` (Story 1.x) plus Story 3.3's P3 lesson:
+ * Pattern follows `create_source`, and it can
  * accept an optional client-minted `artifact_id` so future two-step flows
  * (e.g., "create artifact + immediately attach photo") can share one id
  * across the staged writes.
  *
  * Required fields at the boundary: `description` (non-empty after trim) and
- * `current_custodian_id` (P-<ULID>). Story 3.4 P7 lesson: whitespace-only
+ * `current_custodian_id` (P-<ULID>). Whitespace-only
  * `display_name` rejects at the boundary; `display_name` itself is optional
  * (falls back to "Untitled artifact").
  */
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
-// Story 14.5 review patch — accept BOTH the legacy single-char `A-` prefix
+// Accept BOTH the legacy single-char `A-` prefix
 // (pre-Story-13.2 entities) AND the migrated `AR-` prefix. Matches the
 // canonical schema's `^(A|AR)-...$` pattern (artifact.schema.json:12) and
 // the `attach_to_entity` route's accepted target prefix. Without this,
-// Story 14.5's chained-pipeline modal that mints AR- artifacts (post-13.2
+// 's chained-pipeline modal that mints AR- artifacts (post-13.2
 // canonical prefix) cannot create them.
 const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
 /**
- * Story 35.5 review: `A-X` and `AR-X` would be two artifacts with one ULID, so
+ * `A-X` and `AR-X` would be two artifacts with one ULID, so
  * a client-supplied id is refused when the same body exists under the other
  * artifact prefix (ids are never renamed, so neither may be "normalised").
  */
@@ -66,7 +66,7 @@ export interface CreateArtifactArgs {
   artifact_type?: string;
   tags?: string[];
   visibility?: Visibility;
-  /** Story 3.3 P3 — optional client-minted id for two-step flows. */
+  /** Optional client-minted id for two-step flows. */
   artifact_id?: string;
 }
 
@@ -259,7 +259,7 @@ export const createArtifactOperation: OperationDefinition<
     return null;
   },
   apply(tx: TransactionContext, payload: CreateArtifactPayload, ctx: ServerContext): void {
-    // Story 35.5 review: approval may come later (or twice); never overwrite an
+    // Approval may come later (or twice); never overwrite an
     // existing artifact or make a twin of one.
     const taken = takenBy(ctx.index, payload.artifact_id);
     if (taken) throw new Error(`create_artifact.apply: artifact ${taken} already exists`);

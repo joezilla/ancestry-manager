@@ -5,7 +5,7 @@ import { ProblemDetailsDisplay } from '../../ui';
 import { bulkApproveStagedWrites, bulkRejectStagedWrites } from '../../api/entities';
 
 /**
- * Story 26.4b — approve or reject an inbox item's batch as one unit: the
+ * Approve or reject an inbox item's batch as one unit: the
  * blob flow stages three writes (create_attachment, create_source,
  * attach_to_entity) that only make sense together. Bulk approve applies them
  * in dependency order on the server.

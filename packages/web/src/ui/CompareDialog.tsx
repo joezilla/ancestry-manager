@@ -9,8 +9,8 @@ import { unknownLabel } from './record-labels';
 import { EntityDiff } from './EntityDiff';
 
 /**
- * Story 29.2 (AC23) — one record at two points, side by side: a snapshot
- * beside main now, or main beside a branch. The diff from Story 29.3 in a
+ * One record at two points, side by side: a snapshot
+ * beside main now, or main beside a branch. The History diff in a
  * dialog (not in the URL, ui-rules §2.2), full screen on phones (§4.4).
  * Opened from the snapshot banner on a record page and from the change lists
  * on the History screen.
@@ -34,7 +34,7 @@ export function CompareDialog({
   toLabel: string;
   /** Column headings of the diff. */
   columns: { before: string; after: string };
-  /** Story 29.8 — what to say when the record is the same at both points. */
+  /** What to say when the record is the same at both points. */
   unchangedText?: string;
   onClose: () => void;
 }) {
@@ -46,7 +46,7 @@ export function CompareDialog({
     retry: false,
   });
   const d = q.data?.data;
-  // Review 35.9 (ui-rules §3.3) — the name or a type label, never the bare ID.
+  // ui-rules §3.3: the name or a type label, never the bare ID.
   const name = d ? (d.names[id] ?? d.change.name ?? unknownLabel(id)) : null;
   return (
     <AppDialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="snap-compare-title" data-testid="snapshot-compare">

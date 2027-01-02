@@ -1,6 +1,6 @@
 /**
  * `update_source_attachments`: edit the entries of a source's
- * file list (`attachments[]`) — derived from update_person_attachments (Story 21.6): caption, role, or remove from the source.
+ * file list (`attachments[]`) — derived from update_person_attachments: caption, role, or remove from the source.
  *
  * Removing an entry only unlinks the Attachment from the source; the
  * Attachment record (and its file) stays, since facts or sources may still

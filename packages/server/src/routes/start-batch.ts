@@ -13,7 +13,7 @@ import { ERROR_TYPES, isProblemDetails, problem } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 7.1 — `POST /api/start_batch`.
+ * `POST /api/start_batch`.
  *
  * Requires AI provenance via `x-ai-*` headers (Top-10 Rule 2). Body:
  * `{ description?: string }`. Returns `{ batch_id, started_at, description }`.
@@ -38,7 +38,7 @@ export function registerStartBatchRoute(app: FastifyInstance, ctx: ServerContext
       sendProblem(reply, parsed);
       return;
     }
-    // P6 review patch: surface DuplicateBatchError as 409. Astronomically
+    // Surface DuplicateBatchError as 409. Astronomically
     // improbable with server-minted ULIDs, but a clock-rollback or a
     // generator bug shouldn't return 500.
     try {

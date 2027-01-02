@@ -1,5 +1,5 @@
 /**
- * Story 23.2 — load the archive for the quality engine and cache the result.
+ * Load the archive for the quality engine and cache the result.
  *
  * People and sources are read through mtime-keyed caches, so after the first
  * run a recompute only re-parses files that changed. The analysis is marked
@@ -48,7 +48,7 @@ interface State {
   generation: number;
 }
 
-// Story 29.4 — one cache per branch (keyed by the branch's index).
+// One cache per branch (keyed by the branch's index).
 const cache = perBranchState<State>(
   () => ({ base: null, sourceStats: null, stale: true, inflight: null, computedAt: null, byHome: new Map(), sources: new Map(), unsubscribe: null, generation: 0 }),
   (st) => {
@@ -71,7 +71,7 @@ const ids = (ctx: ServerContext, type: string): string[] =>
   (ctx.index.db.prepare('SELECT id FROM entities WHERE type = ? ORDER BY id').all(type) as Array<{ id: string }>).map((r) => r.id);
 
 async function loadSource(ctx: ServerContext, st: State, id: string): Promise<SourceInfo | null> {
-  // Story 26.6: wherever the file is (either folder layout).
+  // Wherever the file is (either folder layout).
   // ENOENT-class misses are null; any other error (EACCES, a bad layout marker) is thrown, not read as "deleted".
   const found = await statEntity(ctx.dataRepoRoot, 'source', id);
   if (!found) {
@@ -112,7 +112,7 @@ async function compute(ctx: ServerContext, st: State): Promise<BaseAnalysis> {
       if (fm) people.set(id, fm);
     } catch (err) {
       // An unreadable file is skipped rather than failing the whole page —
-      // but a broken layout marker is not one file's problem (26.6 review).
+      // but a broken layout marker is not one file's problem.
       if (err instanceof RepoLayoutError) throw err;
     }
   });

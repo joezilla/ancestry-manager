@@ -1,5 +1,5 @@
 /**
- * Story 29.2 (git-refs-spec §6, §7) — snapshots: named points of the research.
+ * git-refs-spec §6, §7: snapshots: named points of the research.
  *
  *   GET    /api/snapshots                        every snapshot, newest first (read)
  *   POST   /api/snapshots {title, reasoning, at?} take one (write; applied at once)
@@ -41,10 +41,10 @@ function snapshotFail(err: unknown, requestId: string): ProblemDetails {
 }
 
 /**
- * Review 29.2 — provenance of an HTTP create, as other routes read it: the
+ * Provenance of an HTTP create, as other routes read it: the
  * `x-ai-*` headers name an agent (validated, 400 when incomplete); none, or
  * the web app's `x-ai-model: human-ui`, is the human — for a person: a token's
- * call is the token's own provenance (Story 35.3, `refProvenance`).
+ * call is the token's own provenance (`refProvenance`).
  */
 export function snapshotProvenanceFromHeaders(headers: Record<string, string | string[] | undefined>, requestId: string): SnapshotProvenance | ProblemDetails {
   const model = headers['x-ai-model'];

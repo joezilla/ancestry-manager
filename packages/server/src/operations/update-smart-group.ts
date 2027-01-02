@@ -21,7 +21,7 @@ import {
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
- * Story 8.2 — `update_smart_group` operation (Task 5).
+ * `update_smart_group` operation (Task 5).
  *
  * Patches `name`, `description`, and/or `query.text`. At least one must be
  * present. Direct-execute; kind:'human'. Reads the existing entity, merges
@@ -175,7 +175,7 @@ export async function executeUpdateSmartGroup(
 ): Promise<UpdateSmartGroupResult | ProblemDetails> {
   const start = Date.now();
 
-  // P4 review patch: pre-flight read for the 404 path only. The
+  // Pre-flight read for the 404 path only. The
   // authoritative read happens INSIDE the transaction closure to close the
   // TOCTOU window where two concurrent PATCHes against the same SG could
   // see stale views of each other and silently clobber.
@@ -260,7 +260,7 @@ export async function executeUpdateSmartGroup(
 
   if (!result.ok) {
     const firstError = result.errors?.[0]?.message ?? 'unknown error';
-    // P12 review patch: schema-validation failures from `validator.validate`
+    // Schema-validation failures from `validator.validate`
     // surface with paths starting with the entity id, whereas internal/git
     // failures use literal '/' path. Branch the error_class accordingly so
     // downstream log-search can distinguish.

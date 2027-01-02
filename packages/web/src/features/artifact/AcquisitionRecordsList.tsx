@@ -26,7 +26,7 @@ import { AcquisitionRecordEditor } from './AcquisitionRecordEditor';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 4.3 — read-side list for `acquisition_records[]`. Sorts by `date`
+ * Read-side list for `acquisition_records[]`. Sorts by `date`
  * (open-ended `date` sorts to the bottom); within same-date, by `id`.
  * Hosts the `<AcquisitionRecordEditor>` dialog for add/edit and a confirm
  * dialog for delete. Backstory renders as plain text in v0.5 (markdown

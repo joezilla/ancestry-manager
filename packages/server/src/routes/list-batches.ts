@@ -8,7 +8,7 @@ import { isProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 7.1 — `POST /api/list_batches` and `GET /api/list_batches`.
+ * `POST /api/list_batches` and `GET /api/list_batches`.
  *
  * Read tool — no provenance required. Args:
  * `{ status?: 'open' | 'closed' | 'all', limit?, offset? }`.
@@ -29,7 +29,7 @@ export function registerListBatchesRoute(app: FastifyInstance, ctx: ServerContex
     '/api/list_batches',
     async (request: FastifyRequest, reply: FastifyReply) => {
       // GET query strings arrive as strings — coerce limit/offset.
-      // P9 review patch: use `Number()` instead of `parseInt()`. parseInt
+      // Use `Number` instead of `parseInt`. parseInt
       // is lenient: `parseInt("3abc", 10) === 3`, `parseInt("0.5", 10) === 0`.
       // `Number("3abc")` returns NaN; `Number("0.5")` returns 0.5 (caught
       // by the Number.isInteger check). Strict.

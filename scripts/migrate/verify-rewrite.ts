@@ -1,5 +1,5 @@
 /**
- * Story 26.7 — `migrate:verify-rewrite`: prove a history rewrite (spec §9)
+ * `migrate:verify-rewrite`: prove a history rewrite (spec §9)
  * kept everything but the binaries.
  *
  *   pnpm migrate:verify-rewrite --old <old repo> --new <rewritten repo> [--branch <name>] [--max-mb 150]

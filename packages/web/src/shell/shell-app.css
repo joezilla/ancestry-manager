@@ -14,7 +14,7 @@
 .sh-user { display: inline-flex; padding: 0; margin-left: var(--space-1); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .sh-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sh-user .material-symbols-rounded { font-size: 18px; }
-/* Story 32.8 — GitHub has changes this copy hasn't got yet. */
+/* GitHub has changes this copy hasn't got yet. */
 .sh-user { position: relative; }
 .sh-user.is-behind::after { content: ""; position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--secondary-60); box-shadow: 0 0 0 2px var(--surface); }
@@ -41,7 +41,7 @@
 .sh-search { min-width: 200px; }
 
 /* =========================================================
-   Rootline 2.0, Story 32.2 — header that never overflows, branch switcher,
+   Rootline 2.0 — header that never overflows, branch switcher,
    menu drawer below md. Breakpoints from docs/ui/ui-rules.md §4.2.
    ========================================================= */
 .sh-top { min-width: 0; }
@@ -104,7 +104,7 @@
   .sh-search kbd { display: none; }
 }
 
-/* Rootline 2.0, Story 32.5 — pages on phones (docs/ui/ui-rules.md §4). */
+/* Rootline 2.0 — pages on phones (docs/ui/ui-rules.md §4). */
 .sh-page.has-subnav { --sh-sticky-top: 41px; }
 @media (max-width: 599.98px) {
   .sh-page { padding: var(--space-4); }
@@ -118,7 +118,7 @@
 
 .sh-menu-count { margin-left: auto; padding-left: var(--space-3); color: var(--fg-3); font-size: 12px; }
 
-/* Review 29.2 — the tree screen stacks the branch notice (when off main) above the chart, which fills the rest. */
+/* The tree screen stacks the branch notice (when off main) above the chart, which fills the rest. */
 .sh-screen.sh-tree-screen { display: flex; flex-direction: column; }
 .sh-screen.sh-tree-screen[hidden] { display: none; }
 .sh-tree-screen > .x4-shell { flex: 1 1 auto; min-height: 0; height: auto; }

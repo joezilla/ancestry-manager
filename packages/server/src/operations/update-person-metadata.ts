@@ -21,7 +21,7 @@ const VISIBILITY_VALUES = ['private', 'family_only', 'public'] as const;
 type Visibility = (typeof VISIBILITY_VALUES)[number];
 
 /**
- * Story 12.4 Task 5 — fields the Person edit page (Story 12.5) is allowed
+ * Fields the Person edit page is allowed
  * to patch through this operation. Mirrors `update-source-metadata.ts`:
  * whitelisted at parseArgs so callers cannot sneak `id`, `conclusions`,
  * `relations`, `portrait_attachment_id` (use `attach_portrait_to_person`),
@@ -59,7 +59,7 @@ const argsSchema: JsonSchemaFragment = {
     entity_id: { type: 'string', pattern: PERSON_ID_PATTERN.source },
     frontmatter: {
       type: 'object',
-      // Review patch (MED): advertise the whitelist to MCP tool discovery
+      // Advertise the whitelist to MCP tool discovery
       // instead of `additionalProperties: true`. The parseArgs runtime
       // re-validates regardless, but this makes the contract self-documenting
       // and prevents AI peers from being told arbitrary fields are allowed.
@@ -238,7 +238,7 @@ export const updatePersonMetadataOperation: OperationDefinition<
     // Merge semantics — scalars REPLACE; tags REPLACE wholly (form is
     // authoritative, never concat). Same pattern as update_source_metadata.
     //
-    // Review patch (H6): defense-in-depth. Story 6.3's `update_staged_payload`
+    // Defense-in-depth. The `update_staged_payload`
     // can mutate staged payloads in-place after parseArgs has run; the apply
     // re-plucks only the whitelisted EDITABLE_FIELDS keys to ensure no
     // smuggled `id` / `conclusions` / `relations` / `portrait_attachment_id`

@@ -1,13 +1,13 @@
 import { Box, FormControlLabel, Switch, Typography } from '@mui/material';
 
 /**
- * Story 12.5 AC9 — `<LivingToggle>`: a switch above the "Died" section
+ * `<LivingToggle>`: a switch above the "Died" section
  * that gates whether death conclusions are surfaced on the edit page.
  *
  * Persists via `update_person_metadata({frontmatter: {living: <bool>}})`.
  * `undefined` (the schema default for legacy persons) treats as `false`
  * visually but does NOT auto-persist on first render — only when the
- * curator explicitly toggles (mirrors Story 12.4 Pitfall 10).
+ * curator explicitly toggles.
  *
  * When `true`, the parent edit page hides the Died section's
  * VitalConclusionCard list and replaces it with a "Marked as still

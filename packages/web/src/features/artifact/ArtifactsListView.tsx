@@ -23,13 +23,13 @@ import { CreateArtifactDialog } from './CreateArtifactDialog';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 4.1 — Artifacts list page.
+ * Artifacts list page.
  *
  * Mirrors `<SourcesListView>` shape — paginated table sorted by created_desc
  * (when artifacts were first added, regardless of later metadata edits).
  *
  * Empty state: render a friendly card with the "+ New artifact" button
- * promoted as the primary action (AC10).
+ * promoted as the primary action.
  */
 
 export function ArtifactsListView() {

@@ -3,7 +3,7 @@ import { Icon } from '../../ui';
 import { formatBytes } from './format';
 
 /**
- * Story 32.7 — the answer first: are all files there, and is there anything
+ * The answer first: are all files there, and is there anything
  * to do. Amber with the count when files need attention, green when all is
  * well, and a row of figures under it.
  */

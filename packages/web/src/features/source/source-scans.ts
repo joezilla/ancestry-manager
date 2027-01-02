@@ -4,15 +4,15 @@ import { sortByRolePriority } from '../attachments';
 import type { Region, SourceFrontmatter } from '../person/types';
 
 /**
- * Story 20.5 — the images of a Source that regions can be drawn on.
+ * The images of a Source that regions can be drawn on.
  *
  * A Source has at most one legacy image (`image_local_path` /
  * `external_image_url`, pre-Epic 13) plus any image Attachments in
- * `attachments[]`. The Story 13.2 migration kept `image_local_path` and also
+ * `attachments[]`. The attachments migration kept `image_local_path` and also
  * created an Attachment for the same file, so that pair is ONE scan.
  *
  * Regions name their scan with `attachment_id`. Regions without one (drawn
- * before Story 20.5) belong to the default scan: the legacy image if there is
+ * before regions named a scan) belong to the default scan: the legacy image if there is
  * one, else the first image attachment by role priority.
  */
 export interface Scan {
@@ -31,7 +31,7 @@ export interface Scan {
 
 export interface ImageAttachmentInfo {
   id: string;
-  /** Git records only (Story 26.4: blob records have none); used to match the legacy image. */
+  /** Git records only (blob records have none); used to match the legacy image. */
   local_path?: string | undefined;
   label: string;
   caption?: string;
@@ -51,7 +51,7 @@ export function buildScans(
       key: img.id,
       label: img.label,
       ...(img.caption ? { caption: img.caption } : {}),
-      // Story 26.4b: by id — works for blob records too.
+      // By id — works for blob records too.
       imageUrl: attachmentFileUrl({ attachment_id: img.id }),
       attachmentId: img.id,
       isDefault: false,
@@ -111,7 +111,7 @@ export function looksLikeImageUrl(url: string): boolean {
 }
 
 /**
- * Story 3.1 review P5 (moved here in Story 20.5): only allow `http(s):` URLs
+ * Moved here: only allow `http(s):` URLs
  * for `external_image_url`; `data:`/`javascript:`/`file:` are dropped.
  */
 export function isSafeExternalImageUrl(url: string): boolean {

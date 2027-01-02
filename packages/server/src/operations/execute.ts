@@ -38,7 +38,7 @@ import { LOCAL_PRINCIPAL } from '@ancestry-manager/core';
 import { identityConfigArgs, viaTokenTrailerArgs } from '@ancestry-manager/core';
 
 /**
- * Story 20.1 — stable digest of an operation call. Keys are sorted at every
+ * Stable digest of an operation call. Keys are sorted at every
  * level so `{a,b}` and `{b,a}` hash the same. Used to tell a genuine retry
  * (same request id, same arguments) from a reused request id.
  */
@@ -65,13 +65,13 @@ export interface StageOperationOptions {
   rawArgs: unknown;
   batchId?: string;
   /**
-   * Review 29.5 — the call came from the web app over HTTP with a session (not
+   * The call came from the web app over HTTP with a session (not
    * a token, not MCP), so its `human-ui` provenance shim may stand for the
    * person. Anyone else sending `human-ui` is recorded as the agent it is.
    */
   humanShim?: boolean;
   /**
-   * Review 35.10 — the payload field a person's write on a branch is stamped on
+   * The payload field a person's write on a branch is stamped on
    * (default `proposed_by`); create_person's is `created_by`, as on its direct path.
    */
   humanProvenanceField?: 'proposed_by' | 'created_by';
@@ -79,9 +79,9 @@ export interface StageOperationOptions {
 
 export interface StageOperationSuccess {
   request_id: string;
-  /** Story 29.5 — `applied` on a branch (spec §4): writes there apply at once. */
+  /** `applied` on a branch (spec §4): writes there apply at once. */
   status: 'staged' | 'unchanged' | 'exists' | 'already_proposed' | 'applied';
-  /** Story 29.5 — the branch an applied write landed on. */
+  /** The branch an applied write landed on. */
   branch?: string;
 }
 
@@ -90,7 +90,7 @@ export interface StageOperationSuccess {
  * sequence and returns either the typed `{request_id, status: "staged"}`
  * response or a ProblemDetails.
  *
- * Shared by every HTTP write route AND every MCP write tool. AC10 — one
+ * Shared by every HTTP write route AND every MCP write tool. One
  * implementation per transport.
  */
 export async function stageOperation(
@@ -102,28 +102,28 @@ export async function stageOperation(
   if (isProblemDetails(parsed)) return parsed;
   const fingerprint = requestFingerprint(op.name, rawArgs);
 
-  // Story 27.3: in auth mode the proposal records the account it came from.
+  // In auth mode the proposal records the account it came from.
   const proposer = actingUsername();
-  // Story 35.3 — a token's proposal or branch write is the token's: its `human-ui` shim (or
+  // A token's proposal or branch write is the token's: its `human-ui` shim (or
   // no envelope) records the token's own provenance, never "you" (direct-write-policy.ts).
   const acting = actingPrincipal();
   const agentProvenance =
     acting?.kind === 'token' ? tokenWriteProvenance(provenance, acting) : { ...envelopeToAgentProvenance(provenance), ...(proposer ? { user: proposer } : {}) };
   const batchId = options.batchId ?? defaultBatchId(ctx);
-  // Story 29.5 (git-refs-spec §4) — on a branch nothing is staged: the write
+  // git-refs-spec §4: on a branch nothing is staged: the write
   // applies at once with its provenance, and the branch is reviewed as a whole.
   const branch = actingBranchOf(ctx);
 
   // Who may write on this ref (main, a branch, someone's ai/ or work/ branch) was decided
-  // by the branch-write policy before this call (app.ts wrapper, MCP dispatcher; Story 35.3).
+  // by the branch-write policy before this call (app.ts wrapper, MCP dispatcher).
 
-  // Story 7.1 AC5: if `batchId` matches an existing row in the `batches`
+  // If `batchId` matches an existing row in the `batches`
   // table AND that row is closed, reject with 409. If the id is unknown
-  // (free-form / legacy `_batch_id` from F6/F8 / Story 6.3 bulk-tag flow),
+  // (free-form / legacy `_batch_id`, e.g. The inbox bulk-tag flow),
   // ACCEPT — the batches table is opt-in, not gating.
-  // Story 29.4 — a batch takes writes only on the branch it was started on.
+  // A batch takes writes only on the branch it was started on.
   let batchBranch = batchBranchOf(ctx, batchId);
-  // Review 29.5 — a batch started on main (not remembered after a restart) is
+  // A batch started on main (not remembered after a restart) is
   // still main's: its row is in main's index, which a branch never writes.
   if (batchBranch === undefined && branch !== undefined && options.batchId !== undefined && ctx.main && getBatch(ctx.main.index, batchId)) {
     batchBranch = MAIN_BRANCH;
@@ -147,10 +147,10 @@ export async function stageOperation(
       requestId,
     });
   }
-  // Story 7.2: chunked-commit grouping is opt-in via the `batches` table.
+  // Chunked-commit grouping is opt-in via the `batches` table.
   // An OPEN lifecycle-managed batch row → defer this stage's git commit.
   // Free-form `_batch_id` ids (no `batches` row) keep commit-per-write
-  // behavior for backwards compatibility with Story 6.3's bulk-tag flow.
+  // behavior for backwards compatibility with the bulk-tag flow.
   const useBatchedFlush = batchRow !== undefined && batchRow.finished_at === null;
 
   const ectx = {
@@ -161,27 +161,27 @@ export async function stageOperation(
     principal: actingPrincipal() ?? LOCAL_PRINCIPAL,
   };
 
-  // Story 35.4 — on main, a retry whose first call was applied directly (the token has since
+  // On main, a retry whose first call was applied directly (the token has since
   // lost `approve`, or a workspace was turned on) is 409, before `existing` could answer `unchanged`.
-  // Review 35.4: before `validateAsync` too, which could refuse what the first call already made.
+  // Before `validateAsync` too, which could refuse what the first call already made.
   if (branch === undefined) {
     const modeChanged = stagedRetryOfDirect(requestId, op.name, fingerprint, ledgerPrincipalOf(ectx.principal), getProcessedRequest(ctx.index, requestId));
     if (modeChanged) return modeChanged;
   }
 
-  // Story 13.4 — optional async validation hook (file I/O, SHA-256, etc.).
+  // Optional async validation hook (file I/O, SHA-256, etc.).
   // Existing ops leave `validateAsync` undefined and skip this entirely.
   if (op.validateAsync) {
     try {
       const asyncProblem = await op.validateAsync(parsed, ectx);
       if (asyncProblem !== null) return asyncProblem;
     } catch (err) {
-      // Story 26.4 — the blob store being unreachable is retryable (503), not a validation failure.
+      // The blob store being unreachable is retryable (503), not a validation failure.
       if (err instanceof BlobUnavailableError) {
         ctx.logger.warn({ operation: op.name, request_id: requestId, err: err.message }, 'validateAsync: blob store unavailable');
         return blobUnavailableProblem(requestId, err.message);
       }
-      // Story 13.4 review P8: log the raw error for forensics but do NOT
+      // Log the raw error for forensics but do NOT
       // leak the stderr-style message to the client. The op-level mapFsError
       // helper already converts common errno codes to 4xx; anything reaching
       // here is genuinely unexpected.
@@ -197,7 +197,7 @@ export async function stageOperation(
     }
   }
 
-  // Review 29.5 — on a branch a retry answers from the ledger (the first
+  // On a branch a retry answers from the ledger (the first
   // result, or 409 for other arguments or another branch) before `existing`
   // could answer `exists`/`unchanged` without the ids the first call minted.
   // A request id used on another branch throws RequestIdReusedError (409).
@@ -248,11 +248,11 @@ export async function stageOperation(
     });
   }
 
-  // P4 review patch: pin `proposedAt` ONCE up front and thread it through
+  // Pin `proposedAt` ONCE up front and thread it through
   // both `stage()` (which honors `args.proposedAt` and uses it for the
   // staging row's frontmatter) AND the event payload. Without this, the
   // event's proposed_at was a fresh `ctx.now()` call AFTER stage() and
-  // didn't match the staging row's timestamp — Story 7.6 SSE consumers
+  // didn't match the staging row's timestamp — SSE consumers
   // would have seen drift.
   const proposedAt = ctx.now();
 
@@ -273,7 +273,7 @@ export async function stageOperation(
         proposedAt,
         fingerprint,
       },
-      // Story 7.2: defer the git commit when this stage belongs to an
+      // Defer the git commit when this stage belongs to an
       // open lifecycle batch. The chunk-flush trigger below handles the
       // commit.
       flushStrategy: useBatchedFlush ? 'batched' : 'immediate',
@@ -287,13 +287,13 @@ export async function stageOperation(
     );
   }
 
-  // Story 7.2 AC1 + AC10: on idempotent replay, short-circuit. The
+  // On idempotent replay, short-circuit. The
   // staging row already exists, was already counted on the original
   // call, and an event was already published. Re-running any of those
   // would double-count and emit duplicate SSE notifications. Just emit
   // the replay log and return the original response shape.
   if (result.replayed) {
-    // Story 20.1: a replay is only safe when it is the SAME call. The
+    // A replay is only safe when it is the SAME call. The
     // request id may have been used for a different operation, different
     // arguments, or a non-staging write (an approval) — refuse those.
     const originalRow = getStagedWriteRow(ctx.index, requestId);
@@ -314,7 +314,7 @@ export async function stageOperation(
         requestId,
       });
     }
-    // P13 review patch: forensics — surface BOTH the original batch_id
+    // Forensics — surface BOTH the original batch_id
     // (from the persisted staged_writes row) and the request's batch_id.
     // An AI peer retrying with a different `_batch_id` should be
     // detectable from the log; we don't trust the current request's
@@ -336,7 +336,7 @@ export async function stageOperation(
     };
   }
 
-  // AC6: emit an info-level log with the operation-scoped fields per
+  // Emit an info-level log with the operation-scoped fields per
   // architecture.md > Logging table.
   ctx.logger.info(
     {
@@ -350,9 +350,9 @@ export async function stageOperation(
     'staged',
   );
 
-  // P3 review patch: publish the `staged` event BEFORE attempting the
+  // Publish the `staged` event BEFORE attempting the
   // batches counter UPDATE. If the increment throws (SQLITE_BUSY, schema
-  // drift, etc.), we still want Story 7.6 SSE consumers to learn about
+  // drift, etc.), we still want SSE consumers to learn about
   // the durable staging row. Ordering: event first → counter second.
   ctx.eventHub.publish({
     type: 'staged',
@@ -364,7 +364,7 @@ export async function stageOperation(
     proposed_at: proposedAt,
   });
 
-  // P3 review patch: counter UPDATE wrapped in try/catch. A failed
+  // Counter UPDATE wrapped in try/catch. A failed
   // increment must NOT propagate as 500 — the stage already succeeded
   // durably (file + git + index commit + processed_requests row), and
   // returning 500 would mislead the client into retrying. P1 review
@@ -393,20 +393,20 @@ export async function stageOperation(
     );
   }
 
-  // Story 7.2: append to the per-batch commit buffer + maybe flush. Only
+  // Append to the per-batch commit buffer + maybe flush. Only
   // when this stage opted into batched mode (open lifecycle batch). The
   // staging file path comes from `stage()`'s data payload. A failed
   // append/flush must NOT propagate as 500 — the file is durable; the
   // recovery hook on next startup will commit it.
   if (useBatchedFlush && result.data) {
     try {
-      // Story 25.2 review: the post-stage batch re-check, the append and the
+      // The post-stage batch re-check, the append and the
       // flush run under the repo write lock, so end_batch (which flushes,
       // drops the buffer and closes the batch under the same lock) can't
       // interleave and orphan this file.
       const stagedFilePath = result.data.filePath;
       await withRepoWriteLock(ctx.dataRepoRoot, 'stage_batch', async () => {
-        // P2 review patch: re-check the batch state AFTER stage() returns.
+        // Re-check the batch state AFTER stage returns.
         // If `end_batch` landed between our up-front open-check and now,
         // appending to the buffer would orphan the file (the batch's
         // buffer was drained + removed; no future flush will pick it up).
@@ -419,7 +419,7 @@ export async function stageOperation(
             { batch_id: batchId, request_id: requestId },
             'batch closed during in-flight stage — forcing single-file commit to prevent orphan',
           );
-          // Story 25.2: under the repo write lock, committing only this file.
+          // Under the repo write lock, committing only this file.
           const filePath = stagedFilePath;
           await withRepoWriteLock(ctx.dataRepoRoot, 'stage_post_close', async () => {
             await gitAdd(ctx.dataRepoRoot, [filePath]);
@@ -429,7 +429,7 @@ export async function stageOperation(
             await git(ctx.dataRepoRoot, args);
           });
         } else {
-          // Story 27.3: remember who staged it, so the flush commits it as them.
+          // Remember who staged it, so the flush commits it as them.
           const stagedBy = actingIdentity(ctx);
           const { shouldFlush } = ctx.batchCommitBuffer.appendPending(batchId, {
             relPath: stagedFilePath,
@@ -448,7 +448,7 @@ export async function stageOperation(
     }
   }
 
-  // Story 6.1 patch D1: surface the target entity id so the SPA can render an
+  // Surface the target entity id so the SPA can render an
   // EntityLink for newly-staged Sources (and other entities) without waiting
   // for the review-queue approval. `target` may be undefined for write ops
   // that don't have a single entity target (e.g., approve_staged_write).
@@ -462,8 +462,8 @@ export async function stageOperation(
 /**
  * Default batch_id when the caller doesn't supply one. F6: one batch per
  * REQUEST in v0.1 — the date prefix is a human-readable convenience, not a
- * grouping mechanism. Story 7.1 introduces caller-driven
- * `start_batch`/`end_batch` for true cross-request batching; until then,
+ * grouping mechanism. `start_batch`/`end_batch` give caller-driven
+ * cross-request batching; without them,
  * any caller that wants multiple writes in the same batch must pass an
  * explicit `_batch_id`.
  */

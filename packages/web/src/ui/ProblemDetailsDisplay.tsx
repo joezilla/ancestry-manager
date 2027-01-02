@@ -5,7 +5,7 @@ import { AUTH_ERROR_TYPES } from '../api/auth-hooks';
 import { NoAccess } from '../auth/NoAccess';
 import { Icon } from './Icon';
 
-/** Story 27.7 — the server refused for the signed-in role. */
+/** The server refused for the signed-in role. */
 export function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.problem.type === AUTH_ERROR_TYPES.forbidden;
 }
@@ -15,7 +15,7 @@ const DETAIL_MAX_LENGTH = 1000;
 /**
  * Severity values accepted by this display. `'success'` is intentionally
  * excluded — this is an error surface; rendering a success-styled chip would
- * mislead users (Story 2.4 review patch P10).
+ * mislead users (patch P10).
  */
 type AlertSeverity = 'error' | 'warning' | 'info';
 
@@ -62,7 +62,7 @@ function normalizeError(error: unknown): Normalized {
 }
 
 function severityForStatus(status: number | undefined): AlertSeverity {
-  // Story 2.4 review patch P1/P11: explicit branches across the full HTTP
+  // /P11: explicit branches across the full HTTP
   // status range. Earlier code fell through to `'error'` for 1xx/2xx and
   // for undefined status, which mis-rendered 200-with-soft-warnings as red.
   if (status === undefined) return 'error';
@@ -96,12 +96,12 @@ export interface ProblemDetailsDisplayProps {
  */
 export function ProblemDetailsDisplay({ error, severity }: ProblemDetailsDisplayProps) {
   const [open, setOpen] = useState(false);
-  // Story 2.4 review patch P2: `error: null` / `error: undefined` means
+  // `error: null` / `error: undefined` means
   // "nothing to render," not "render an Unknown error." Early-return so
   // callers can pass `query.error` (which is `null` while idle) without
   // wrapping in a conditional.
   if (error == null) return null;
-  // Story 27.7 (AC 8): a 403 forbidden is a role limit, not a fault.
+  // A 403 forbidden is a role limit, not a fault.
   if (isForbidden(error)) return <NoAccess />;
   const normalized = normalizeError(error);
   const resolvedSeverity = severity ?? severityForStatus(normalized.status);

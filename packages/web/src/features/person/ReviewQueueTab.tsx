@@ -25,11 +25,11 @@ import { Can } from '../../auth/Can';
 import { hrefWithBranch } from '../../branch/branch-store';
 
 /**
- * Story 12.3 — ReviewQueueTab.
+ * ReviewQueueTab.
  *
  * Person-scoped staged-write list. Reuses the
  * `['staged-writes', 'by-target', personId, 'proposed']` cache key shared
- * with Story 12.1's StagedWritesBanner and Story 12.2's tab badge so
+ * with the StagedWritesBanner and the tab badge so
  * Accept/Reject here invalidates all three surfaces.
  *
  * Diff rendering is restricted to update_* operations; other op types
@@ -148,7 +148,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
   const [error, setError] = useState<string | null>(null);
 
   async function submit(action: 'accept' | 'reject') {
-    // Review patch: short-circuit double-submit at the handler level —
+    // Short-circuit double-submit at the handler level —
     // disabling the button alone is racy in React 18 between the
     // setSubmitting(true) and the next render.
     if (submitting) return;
@@ -297,7 +297,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
               size="small"
               onClick={() => {
                 setMode(null);
-                // Review patch: reset stale error so it doesn't pop back
+                // Reset stale error so it doesn't pop back
                 // into the next Accept/Reject form.
                 setError(null);
               }}
@@ -327,7 +327,7 @@ function StagedWriteCard({ row, detail, personId }: StagedWriteCardProps) {
 }
 
 function DiffRenderer({ detail }: { detail: StagedWriteDetailDto | null }) {
-  // Review patch (AC6 Pitfall 9): fetch the current entity for
+  // Fetch the current entity for
   // `update_conclusion` proposals so we can render a real Before
   // column — the spec calls for a two-column Before|After diff and
   // the prior implementation only showed Proposed.
@@ -444,7 +444,7 @@ function DiffRenderer({ detail }: { detail: StagedWriteDetailDto | null }) {
   );
 }
 
-// Review patch: render diff cells without crashing on circular refs,
+// Render diff cells without crashing on circular refs,
 // surface `null`/`undefined` as a visible em-dash rather than the
 // literal string "undefined".
 function renderDiffValue(value: unknown): React.ReactNode {

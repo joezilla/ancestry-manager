@@ -1,5 +1,5 @@
 /**
- * Story 26.4 — `blobs:gc`: list (default) or delete unreferenced blobs older
+ * `blobs:gc`: list (default) or delete unreferenced blobs older
  * than the grace period (default 7 days). Absorbs 15-4.
  *
  *   pnpm --filter @ancestry-manager/scripts blobs:gc --repo <data repo> [--grace-days N]

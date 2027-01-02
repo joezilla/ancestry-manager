@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0, Story 32.4 — POST /api/resolve_names {ids}: names for up to
+ * Rootline 2.0 — POST /api/resolve_names {ids}: names for up to
  * 200 records at once, so the web app never shows a bare ID where a name is
  * known (docs/ui/ui-rules.md §3.5) and never asks one ID at a time.
  * Unknown or nameless IDs are simply left out of the answer.

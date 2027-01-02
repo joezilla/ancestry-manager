@@ -4,7 +4,7 @@ import path from 'node:path';
 import { configDir, configFilePath, readAppSettings } from '@ancestry-manager/core';
 
 /**
- * Story 25.1 — the load test must NEVER write to the real data repo.
+ * The load test must NEVER write to the real data repo.
  *
  * `perf:prepare` writes a marker into the throwaway clone; `perf:baseline`
  * refuses to run unless the marker is valid and the sandbox neither is,
@@ -95,7 +95,7 @@ export async function protectedRepoPaths(
   } catch {
     // no toml — nothing to protect from it
   }
-  // Story 28.2: a data repo set up through the app-written settings is protected too.
+  // A data repo set up through the app-written settings is protected too.
   try {
     const app = await readAppSettings(configDir(env, appRoot));
     if (app.data_repo_root) found.push({ p: app.data_repo_root, base: appRoot });

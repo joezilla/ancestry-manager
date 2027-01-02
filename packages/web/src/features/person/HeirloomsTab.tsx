@@ -11,7 +11,7 @@ import type { ArtifactFrontmatter, ArtifactResponse, CustodyChainEntry } from '.
 import { Can } from '../../auth/Can';
 
 /**
- * Story 12.3 — HeirloomsTab.
+ * HeirloomsTab.
  *
  * Renders artifacts where this Person appears in `custody_chain[]`.
  * Client-side reverse-walk via `getArtifactsList` + `getArtifactById`
@@ -19,9 +19,9 @@ import { Can } from '../../auth/Can';
  * detail page). N+1 caveat documented; capped at 50 results.
  *
  * Delete is wired to `update_artifact_metadata` (custody_chain IS in
- * the EDITABLE_FIELDS whitelist per Story 4.2).
+ * the EDITABLE_FIELDS whitelist).
  *
- * "Add artifact" disabled with Story 12.7 tooltip.
+ * "Add artifact" disabled with a tooltip.
  */
 
 const ARTIFACT_LIST_LIMIT = 500;
@@ -44,7 +44,7 @@ function artifactTypeIcon(type: string | undefined): string {
   return ARTIFACT_TYPE_ICON[type.toLowerCase()] ?? 'inventory_2';
 }
 
-// Story 12.7 review patch (LOW-P24): derive 2-letter initials for the
+// Derive 2-letter initials for the
 // ArtifactUploadModal hold-span avatar.
 function initialsFromName(name: string | null | undefined): string {
   if (!name) return '?';
@@ -66,7 +66,7 @@ export interface HeirloomsTabProps {
 }
 
 export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
-  // Story 12.7 — ArtifactUploadModal trigger state.
+  // ArtifactUploadModal trigger state.
   const [addArtifactOpen, setAddArtifactOpen] = useState(false);
   const focalNameResolved = usePersonName(personId);
 
@@ -76,7 +76,7 @@ export function HeirloomsTab({ personId, isLoading }: HeirloomsTabProps) {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Review patch: defend against rows missing `id` so we never fire
+  // Defend against rows missing `id` so we never fire
   // `getArtifactById(undefined)` which would hit `?id=undefined` and
   // flood the server with 400s. Empty strings are also rejected.
   const rowIds = (listQuery.data?.data.rows ?? [])

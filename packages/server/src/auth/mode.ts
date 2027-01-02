@@ -3,7 +3,7 @@ import { parseTomlTable } from '@ancestry-manager/core';
 import { isLoopbackHost } from '../transport/http-exposure.js';
 
 /**
- * Story 27.2 — auth mode from the environment and `[auth]` in
+ * Auth mode from the environment and `[auth]` in
  * `.ancestry-manager.toml` (spec §1). Pure, so the rules are unit-tested.
  *
  *   ANCESTRY_AUTH=on|off              [auth] enabled = true|false     default off
@@ -62,7 +62,7 @@ function parseDays(raw: string | undefined, name: string, dflt: number): number 
   return Number(raw);
 }
 
-/** Story 27.4: in auth mode /mcp takes personal tokens; an MCP_HTTP_TOKEN would be a shared back door. */
+/** In auth mode /mcp takes personal tokens; an MCP_HTTP_TOKEN would be a shared back door. */
 export function assertNoSharedMcpTokenInAuthMode(mode: AuthMode, env: Record<string, string | undefined>): void {
   if (mode.enabled && (env.MCP_HTTP_TOKEN ?? '').trim() !== '') {
     throw new AuthModeError(

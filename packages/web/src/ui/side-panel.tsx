@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { SheetHandle } from './PanelRow';
 
 /**
- * Story 35.13 — a screen's own left column (the Rootline design system's
+ * A screen's own left column (the Rootline design system's
  * LibraryPanel): hidden or shown on wide screens, remembered on this device;
  * a bottom sheet on phones. Albums, Sources, History and the tree's saved
  * views share it (ui-rules §1.1: no app-wide sidebar; §4.3: a sheet below the breakpoint).
@@ -50,7 +50,7 @@ export interface SidePanelState {
 export function useSidePanel({ storageKey, wide }: { storageKey: string; wide: boolean }): SidePanelState {
   const [hidden, toggleHidden] = usePanelHidden(storageKey);
   const [sheetOpen, setSheetOpen] = useState(false);
-  // Review 35.13 — a sheet left open when the window widens must not pop up again when it narrows.
+  // A sheet left open when the window widens must not pop up again when it narrows.
   useEffect(() => {
     if (wide) setSheetOpen(false);
   }, [wide]);

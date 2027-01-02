@@ -20,7 +20,7 @@ import { DeleteSmartGroupConfirm } from './DeleteSmartGroupConfirm';
 import { Can } from '../../auth/Can';
 
 /**
- * Story 8.2 — `/smart-groups/:id` route content.
+ * `/smart-groups/:id` route content.
  *
  * Loads the Smart Group definition, then runs its `query.text` through the
  * existing 8.1 search infrastructure (`useSearchQuery` → `<SearchResultItem>`).

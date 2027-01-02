@@ -22,7 +22,7 @@ import { UnusedFileDialog } from './UnusedFileDialog';
 import { formatBytes } from './format';
 
 /**
- * Story 26.4b — Storage maintenance. Story 32.7 reworked it overview first:
+ * Storage maintenance, overview first:
  * a status card (all good, or how many files need attention), then one card
  * per problem with its fix, then the unused files (each viewable and
  * reattachable; only ticked ones are deleted), then files uploaded more than
@@ -74,7 +74,7 @@ function StoreMaintenance() {
       void queryClient.invalidateQueries({ queryKey: ['blob-maintenance'] });
     },
   });
-  // Story 32.8 — where this copy stands against GitHub (asks GitHub; shared with the header cue).
+  // Where this copy stands against GitHub (asks GitHub; shared with the header cue).
   const syncStatus = useQuery({ queryKey: [...dataSyncKey, 'checked'], queryFn: ({ signal }) => getSyncStatus(true, { signal }), staleTime: 60_000, retry: false });
   const syncNow = useSyncNow();
   const refresh = () => {

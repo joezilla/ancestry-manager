@@ -173,7 +173,7 @@ function ScoreHeader({ s, onRag }: { s: QualitySummary; onRag: (rag: Rag) => voi
 
 function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Area | null; onSelect: (a: Area) => void }) {
   return (
-    // Story 35.15 — at 360 px the longest label ("Inconsistencies") widened a plain 1fr column past the
+    // At 360 px the longest label ("Inconsistencies") widened a plain 1fr column past the
     // screen. ui-rules §4.4: below sm the cards stack (one column); two from sm, four from md. Columns
     // may shrink below their content (minmax(0, 1fr)), so a label never pushes the page sideways.
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1.5, sm: 2 }, mt: 2 }}>

@@ -13,7 +13,7 @@ import { Icon } from '../ui';
 /** The branch's line in the menu: main holds the research; others say how far they've moved from it. */
 function branchMeta(b: BranchInfo, workspace: string | null = null): string {
   if (b.name === MAIN_BRANCH) return workspace ? 'read only for you' : 'your research';
-  // Story 29.9 — the signed-in user's workspace.
+  // The signed-in user's workspace.
   if (workspace !== null && b.name === workspace) return 'where your changes go';
   return b.ahead ? `${b.ahead} change${b.ahead === 1 ? '' : 's'}` : 'no changes';
 }
@@ -30,15 +30,15 @@ export function useBranches() {
 }
 
 /**
- * Rootline 2.0, Story 32.2; Story 29.4 — the header slot after the logo: the
+ * Rootline 2.0; the header slot after the logo: the
  * branch this tab is viewing, and a quick switch. Picking a branch opens the
  * same page on it (?branch=, push); nothing changes on the server. Creating
  * and discarding branches, and snapshots, live on the History screen
- * (/history, Story 29.2). Amber while not on main, so
+ * (/history). Amber while not on main, so
  * experiments are never mistaken for the research.
  */
 /**
- * Story 29.2 — whether the switcher shows: more than one branch, any snapshot,
+ * Whether the switcher shows: more than one branch, any snapshot,
  * or a branch other than main viewed. While it is hidden, the user menu offers
  * "Branches and snapshots" instead (one way in at a time, ui-rules §1.2).
  */
@@ -63,8 +63,8 @@ export function BranchSwitcher({
   const navigate = useNavigate();
   const goTo = useGoToBranch();
   const current = useViewedBranch();
-  // Story 29.9 — a user with a workspace views it by default; main is read only for them
-  // (review 29.9: from the session, also while the workspace is being opened or couldn't be).
+  // A user with a workspace views it by default; main is read only for them
+  // (from the session, also while the workspace is being opened or couldn't be).
   const workspace = useMyWorkspace();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!shown || !Array.isArray(s?.branches)) return null;
@@ -81,7 +81,7 @@ export function BranchSwitcher({
   // The five newest, and the one viewed if it is older.
   const listed = (snapshots ?? []).filter((x, i) => i < 5 || x.name === current);
   const onWorkspace = workspace !== null && current === workspace;
-  // Review 29.9 — someone else's workspace by its title (names first; the name stays in History).
+  // Someone else's workspace by its title (names first; the name stays in History).
   const otherWorkspace = !onWorkspace && info?.kind === 'work';
   const shownName = onSnapshot ? (snap?.title ?? snapshotSlugOf(current)) : onWorkspace ? 'Your workspace' : otherWorkspace ? info?.title || UNTITLED_WORKSPACE : current;
 

@@ -2,7 +2,7 @@ import { getStagedWriteRow, type IndexDatabase, type Principal } from '@ancestry
 import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js';
 
 /**
- * Story 35.4 — what a direct write (`direct_execute`, applied at once on
+ * What a direct write (`direct_execute`, applied at once on
  * main) records in the request ledger: its operation, the fingerprint of its
  * arguments and the answer it gave, so a retry with the same `_request_id`
  * answers exactly that (the first call's ids, never ones minted by the retry).
@@ -12,7 +12,7 @@ import { ERROR_TYPES, problem, type ProblemDetails } from '../problem-details.js
  * `409 request_mode_changed`: the first call was staged and nothing was
  * applied, or it was applied and the retry would only be a proposal.
  *
- * Review 35.4 — the row also names who made the call (`principal`, the
+ * The row also names who made the call (`principal`, the
  * account: two tokens of one person are one principal). Another principal's
  * id is `409 request_id_reused` without saying what it was used for; an
  * answer is only ever replayed to the one who got it first.
@@ -22,12 +22,12 @@ export interface DirectLedgerData {
   operation: string;
   fingerprint: string;
   answer: Record<string, unknown>;
-  /** Review 35.4 — `ledgerPrincipalOf` of the caller (absent on rows written before the review). */
+  /** `ledgerPrincipalOf` of the caller (absent on rows written before the review). */
   principal?: string;
 }
 
 /**
- * Review 35.4 — who a ledger row belongs to: the account (a user and all of its tokens; unlike
+ * Who a ledger row belongs to: the account (a user and all of its tokens; unlike
  * `principalKey` in branch-write-policy, which tells tokens apart), local, or a share.
  */
 export function ledgerPrincipalOf(p: Principal | null | undefined): string {
@@ -51,7 +51,7 @@ function directDataOf(prior: unknown): DirectLedgerData | null {
   return data as DirectLedgerData;
 }
 
-/** Review 35.4 — a write applied on a branch (apply-on-branch: `{ operation, fingerprint, ids }`). */
+/** A write applied on a branch (apply-on-branch: `{ operation, fingerprint, ids }`). */
 export interface AppliedLedgerData {
   operation: string;
   fingerprint: string;
@@ -84,7 +84,7 @@ function reusedProblem(requestId: string, usedFor: string | null, sameOperation:
   } as ProblemDetails;
 }
 
-/** Review 35.4 — another principal's request id: refused, without naming what it was used for. */
+/** Another principal's request id: refused, without naming what it was used for. */
 export function otherPrincipalProblem(requestId: string): ProblemDetails {
   return reusedProblem(requestId, null, false);
 }
@@ -118,7 +118,7 @@ export function directReplay(
     if (data.operation === operation && data.fingerprint === fingerprint) return { answer: data.answer };
     return reusedProblem(requestId, data.operation, data.operation === operation);
   }
-  // Review 35.4 — on a branch a staged-form call applies too (apply-on-branch): the same call
+  // On a branch a staged-form call applies too (apply-on-branch): the same call
   // answers what it applied, as a direct write answers.
   const applied = appliedDataOf(prior);
   if (applied) {
@@ -126,7 +126,7 @@ export function directReplay(
     if (applied.operation === operation && applied.fingerprint === fingerprint) return { answer: { status: 'applied', ...applied.ids } };
     return reusedProblem(requestId, applied.operation, applied.operation === operation);
   }
-  // Review 35.4 — a staged call is known by its ledger row (`status: 'staged'`, with its fingerprint)
+  // A staged call is known by its ledger row (`status: 'staged'`, with its fingerprint)
   // as well as by its staged-write row, which approving or rejecting the proposal removes.
   const stagedData = dataOf(prior);
   const staged = stagedData?.status === 'staged' ? stagedData : null;
@@ -162,7 +162,7 @@ export function stagedRetryOfDirect(requestId: string, operation: string, finger
 }
 
 /**
- * Review 35.4 — direct calls with one request id run one after the other in
+ * Direct calls with one request id run one after the other in
  * this process, so a retry sent while the first call is still running waits
  * for it and then answers from the ledger, instead of racing it through
  * `validateAsync`/`existing` (which would see the first call's change and

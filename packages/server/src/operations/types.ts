@@ -18,7 +18,7 @@ export interface OperationExecutionCtx {
   requestId: string;
   provenance: AgentProvenance;
   batchId: string;
-  /** Story 27.3 — who the call acts as (`local` with auth off). */
+  /** Who the call acts as (`local` with auth off). */
   principal: Principal;
 }
 
@@ -47,7 +47,7 @@ export interface OperationDefinition<TArgs, TPayload> {
   /** Parse + validate raw input into typed args. Errors → ProblemDetails. */
   parseArgs: (input: unknown, requestId: string) => TArgs | ProblemDetails;
   /**
-   * Story 13.4 — optional async validation hook. Runs AFTER `parseArgs`
+   * Optional async validation hook. Runs AFTER `parseArgs`
    * succeeds and BEFORE `buildPayload`. Use this when validation requires
    * I/O (file existence checks, hash verification, etc.) that doesn't
    * belong in pure-sync `parseArgs`.
@@ -82,7 +82,7 @@ export interface OperationDefinition<TArgs, TPayload> {
    */
   apply: (tx: TransactionContext, payload: TPayload, ctx: ServerContext) => Promise<void> | void;
   /**
-   * Story 25.2 review — optional expensive preparation (hashing, metadata,
+   * Optional expensive preparation (hashing, metadata,
    * text extraction) that approval runs BEFORE taking the repo write lock.
    * `apply` must still be correct without it (it may recompute).
    */

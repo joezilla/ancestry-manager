@@ -1,7 +1,7 @@
 /**
- * Story 35.5 — `artifacts:prefix-check`: how many artifact files a data repo
+ * `artifacts:prefix-check`: how many artifact files a data repo
  * holds per id prefix. New artifacts get `AR-`; artifacts created before
- * Story 35.5 may carry the legacy `A-`, which stays valid forever and is never
+ * May carry the legacy `A-`, which stays valid forever and is never
  * renamed (ids are stable, NFR13). Read-only: changes nothing, so it runs
  * while the server is up.
  *
@@ -26,7 +26,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     const repo = path.resolve(expandHome(values.repo));
     const st = await stat(repo).catch(() => null);
     if (!st?.isDirectory()) throw new UsageError('--repo must be an existing directory');
-    // Story 35.5 review: a mistyped path (or the home folder) would count 0 and
+    // A mistyped path (or the home folder) would count 0 and
     // look like a clean archive; a data repo has record folders.
     const folders = await Promise.all(
       Object.values(ENTITY_DIRECTORIES).map((d) => stat(path.join(repo, d)).then((s) => s.isDirectory(), () => false)),

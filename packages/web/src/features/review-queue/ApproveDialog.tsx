@@ -14,14 +14,14 @@ import { invalidatePersonQueries } from '../person/person-query-keys';
 import { isPersonId } from '../../ui/record-ids';
 
 /**
- * Story 7.4 — Approve dialog for the single staged-write detail page.
+ * Approve dialog for the single staged-write detail page.
  *
- * Behavior (AC6, AC11, AC12):
+ * Behavior:
  *   - Mints `approval_request_id` ULID once per `open=true` transition (idempotency).
  *   - Optional reasoning; defaults to `'approved'` when blank (UX 9.6 line 970).
  *   - Optimistic update: snapshot + flip status to `approved` immediately;
  *     roll back on Problem-Details error.
- *   - On success: invalidate caches per AC12; navigate back to /review-queue
+ *   - On success: invalidate caches; navigate back to /review-queue
  *     preserving the prior search string.
  *   - On Problem-Details error: render inline; keep dialog open.
  */
@@ -55,7 +55,7 @@ export function ApproveDialog({
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Mint a fresh approval_request_id once per dialog OPEN transition (AC6).
+  // Mint a fresh approval_request_id once per dialog OPEN transition.
   // Reset on close so a future open gets a new ULID.
   const approvalRequestIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -104,7 +104,7 @@ export function ApproveDialog({
           },
         };
       });
-      // AC11: optimistically mark the matching row in any cached
+      // Optimistically mark the matching row in any cached
       // `['review-queue', ...]` list as approved. Snapshot per-key for
       // rollback on error.
       const previousLists: Array<[readonly unknown[], unknown]> = [];
@@ -137,7 +137,7 @@ export function ApproveDialog({
       }
     },
     onSuccess: () => {
-      // AC12 cache invalidations.
+      // Cache invalidations.
       void queryClient.invalidateQueries({ queryKey: ['review-queue'] });
       void queryClient.invalidateQueries({ queryKey: detailKey });
       if (targetEntity !== null) {

@@ -9,7 +9,7 @@ import { TranscriptionPane } from './TranscriptionPane';
 import { useCan } from '../../auth/use-can';
 
 /**
- * Story 21.5/21.6 — the media viewer shared by fact cards and the person
+ * The media viewer shared by fact cards and the person
  * Gallery: images full size, other kinds in the attachment viewer (PDF,
  * audio, video, transcript). Previous/next with buttons or ← →. An optional
  * side panel shows details and actions for the item on screen.
@@ -80,7 +80,7 @@ function Viewer({
 }: Omit<MediaViewerDialogProps, 'current'> & { current: string; showText: boolean; onToggleText: () => void }) {
   const detail = useAttachmentDetail(current);
   const canWrite = useCan('write');
-  // Story 26.4b review: an image that can't load falls back to the file row.
+  // An image that can't load falls back to the file row.
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const fm = detail.data?.data.frontmatter;
   const body = detail.data?.data.body ?? '';

@@ -1,10 +1,10 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * Story 8.1 AC13 — install a global `cmd+k` / `ctrl+k` keyboard shortcut
+ * Install a global `cmd+k` / `ctrl+k` keyboard shortcut
  * that focuses the search input.
  *
- * Per AC13 the shortcut fires even when the focused element is an input or
+ * The shortcut fires even when the focused element is an input or
  * contenteditable (matches Linear / GitHub / Notion). `preventDefault()`
  * suppresses browser defaults (Mac Safari's "Clear console" etc.).
  *

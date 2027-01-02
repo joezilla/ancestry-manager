@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getHealth, type OutboxStatus } from '../api/health';
 
 /**
- * Story 26.3 — "N uploads waiting" in the app header, shown only while files
+ * "N uploads waiting" in the app header, shown only while files
  * wait to upload to the blob store (or were refused by it). Polls
  * `/api/health`: every 30 s, every 5 s while something is queued.
  */

@@ -4,18 +4,18 @@ import { usePersonName } from './use-person-name';
 import type { DateValue, SourceFrontmatter } from '../person/types';
 
 /**
- * Story 3.1 — Source metadata panel.
+ * Source metadata panel.
  *
  * Renders the Source's frontmatter as a list of label-value rows. Missing
  * optional fields render as em-dash (—), never "undefined". `author` may be
  * a Person reference in the `[[person:P-...]]` form — when it matches, we
  * surface an EntityLink; otherwise plain text.
  *
- * Story 3.4 will toggle this into edit mode (RHF + Zod from source schema).
+ * Will toggle this into edit mode (RHF + Zod from source schema).
  */
 
 /**
- * Story 3.1 review P8: tolerate leading/trailing whitespace AND the wikilink
+ * Tolerate leading/trailing whitespace AND the wikilink
  * alias form `[[person:P-...|Otto Reppot]]`. The id is captured group 1; the
  * (optional) alias is captured group 2 so callers can prefer the alias as a
  * display label before falling back to the resolved Person's display_name.

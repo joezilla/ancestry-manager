@@ -3,16 +3,16 @@ import { EntityLink } from './EntityLink';
 import { usePlaceHistoricalName } from '../features/person/use-place-historical-name';
 
 /**
- * Story 12.1 — Small chip-style place reference that resolves to the
+ * Small chip-style place reference that resolves to the
  * place's contemporaneous name for the given year (e.g., "Skibbereen,
  * Cork, UKGBI (1894)") with a tooltip showing the present-day name
  * when they differ.
  *
  * Renders nothing when `placeId` is undefined or the place fetch fails.
- * Renders a low-opacity skeleton while loading (Story 12.1 P-MED6 review)
+ * Renders a low-opacity skeleton while loading
  * to reserve layout space and avoid the vitals-strip flicker.
  *
- * Story 12.1 P-MED-AC8 (review): composes `<EntityLink>` for hover /
+ * Composes `<EntityLink>` for hover /
  * disambiguation parity with other entity-reference renderers.
  */
 
@@ -74,7 +74,7 @@ export function PlacePill({ placeId, year }: PlacePillProps) {
     </Box>
   );
 
-  // Story 12.1 P-LOW5 (review): only wrap with a Tooltip when there's
+  // Only wrap with a Tooltip when there's
   // actually a "now <displayName>" hint to surface — avoids
   // duplicate-content tooltips that screen readers re-announce.
   if (isHistorical && displayName) {

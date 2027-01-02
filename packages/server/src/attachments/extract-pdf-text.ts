@@ -1,5 +1,5 @@
 /**
- * Story 14.3 — `extractPdfText`: pure async PDF text extraction.
+ * `extractPdfText`: pure async PDF text extraction.
  *
  * Wraps `unpdf`'s `extractText` with:
  *   - 30s timeout via `Promise.race` (cancelable via injected `AbortSignal`)
@@ -50,7 +50,7 @@ export interface ExtractPdfTextOptions {
   /** Defaults to 200. PDFs with more pages reject with `TOO_MANY_PAGES`. */
   maxPages?: number;
   /**
-   * Story 14.3 review P5 — hard byte cap. Defaults to 100 MiB. The function
+   * Hard byte cap. Defaults to 100 MiB. The function
    * `stat`s the file first and rejects with `TOO_MANY_PAGES` (re-using the
    * code; could add a CODE if it matters downstream) when the file exceeds
    * this. Guards against OOM on the queue path (large PDFs queued by
@@ -74,8 +74,8 @@ const DEFAULT_MAX_BYTES = 100 * 1024 * 1024; // 100 MiB
  * pdfjs decode work continues in the background until it settles. The file
  * buffer (`Uint8Array` up to ~100 MiB) is referenced by that promise's
  * closure until then. Practical impact: a long-stuck PDF can hold its
- * buffer for the remainder of the process lifetime. Story-14.3 review P6
- * — flagged for follow-up; would require either upstream `unpdf` change
+ * buffer for the remainder of the process lifetime. Flagged
+ * for follow-up; would require either upstream `unpdf` change
  * or switching to `definePDFJSModule` with a custom AbortSignal-aware
  * driver.
  *
@@ -83,7 +83,7 @@ const DEFAULT_MAX_BYTES = 100 * 1024 * 1024; // 100 MiB
  *         TOO_MANY_PAGES, UNKNOWN}
  */
 export async function extractPdfText(
-  /** A file path, or (Story 26.4) the bytes themselves, e.g. from `readAttachmentBuffer`. */
+  /** A file path, or the bytes themselves, e.g. from `readAttachmentBuffer`. */
   source: string | Buffer,
   opts: ExtractPdfTextOptions = {},
 ): Promise<PdfExtractResult> {
@@ -91,7 +91,7 @@ export async function extractPdfText(
   const maxPages = opts.maxPages ?? DEFAULT_MAX_PAGES;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  // Story 14.3 review P5 — stat first; reject oversize before allocating
+  // Stat first; reject oversize before allocating
   // a Buffer. Guards the queue path, which has no upstream size gate beyond
   // the upload route's NFR15a hard_max (100 MiB for doc kind matches the
   // default here).
@@ -185,7 +185,7 @@ export async function extractPdfText(
   // Detect image-only PDFs (no embedded text layer). unpdf returns one
   // empty string per page when no text layer is present. If every page is
   // empty (after trimming), treat as NO_TEXT_LAYER so search results can
-  // surface "image-only PDF — text search not available" (Story 14.6).
+  // surface "image-only PDF — text search not available".
   const pages = result.text;
   const allBlank = pages.every((p) => p.trim().length === 0);
   if (allBlank) {

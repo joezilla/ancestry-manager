@@ -1,5 +1,5 @@
 /**
- * Story 14.2 — sort priority for Attachment refs by their `role`.
+ * Sort priority for Attachment refs by their `role`.
  *
  * The `AttachmentRole` union is re-exported from `api/entities.ts` (the
  * single source of truth on the web side; mirrors core's canonical list at

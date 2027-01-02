@@ -12,7 +12,7 @@ import { isProblemDetails } from '../problem-details.js';
 import { sendProblem } from '../plugins/error-handler.js';
 
 /**
- * Story 7.1 — `POST /api/end_batch`.
+ * `POST /api/end_batch`.
  *
  * Requires AI provenance via `x-ai-*` headers. Body: `{ batch_id }`.
  * Returns `{ batch_id, finished_at, total_writes }`. 404 if batch missing,

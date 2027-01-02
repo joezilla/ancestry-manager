@@ -89,7 +89,7 @@ export function PersonTagsEditor({ personId, tags }: { personId: string; tags: r
 
   const label = tags.length === 0 ? 'Add tags' : `${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}`;
 
-  // Story 27.7 — viewers see the tags, not the editor.
+  // Viewers see the tags, not the editor.
   if (!canWrite) {
     if (tags.length === 0) return null;
     return (

@@ -532,7 +532,7 @@ So that the foundation for plain-text durability is in place.
 **When** I complete this work
 **Then** `core/ids/` exports `newPersonId()`, `newSourceId()`, etc., each generating a type-prefixed ULID (e.g., `P-01HX5K3J9P0E2VKQ8M2NWNZA0X`)
 **And** `core/canonical-store/` exposes `readEntity(id)` and `writeEntity(type, id, frontmatter, body)` that round-trip markdown + YAML frontmatter via `gray-matter`
-**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions
+**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions *(2027-01-01: `gitRevert` never got a production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`)*
 **And** integration tests use real ephemeral git repos in tmpdirs, asserting commits are atomic
 **And** branded TypeScript types (`PersonId`, `SourceId`, etc.) prevent passing one ID type where another is expected at compile time
 
@@ -2330,7 +2330,7 @@ As the owner, I want entity folders split into 32 even buckets, so that the repo
   - Every reader and writer uses them: `withTransaction`, `rebuildIndex`, staging, migrations, quality, export/import, and 26.8's `countAtRev`.
   - **The counting rule stays identical to `listEntityFiles`.**
 - Reads find files in both layouts (flat and bucketed) until the reshard; writes are bucketed after it.
-- `gitRevert` of a commit from before the reshard that touches flat entity paths is refused with a clear message.
+- `gitRevert` of a commit from before the reshard that touches flat entity paths is refused with a clear message. *(Built; `gitRevert` was removed in Story 35.11 as unused.)*
 - The SPEC.md layout section is updated.
 - No data moves in this story; the move is 26.7 stage C.
 

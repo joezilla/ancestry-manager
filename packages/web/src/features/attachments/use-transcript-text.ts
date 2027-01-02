@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { getAttachmentTextContent } from '../../api/entities';
 
 /**
- * Story 14.2 — fetch the text body of an Attachment (kind === 'text') for
+ * Fetch the text body of an Attachment (kind === 'text') for
  * `<TranscriptViewer>`. Mirrors `useAttachmentDetail`'s `staleTime: Infinity`
  * + AbortSignal threading: Attachment binaries are immutable after upload
  * (modification → new AT-ULID), so the response cache lives forever.

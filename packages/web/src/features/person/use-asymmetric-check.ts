@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getPersonById } from '../../api/entities';
 
 /**
- * Story 12.3 — Asymmetric-relation detector for `<FamilyCard>`.
+ * Asymmetric-relation detector for `<FamilyCard>`.
  *
  * Returns one of four states so FamilyCard can distinguish a verified
  * asymmetry from "could-not-verify" (e.g., the other person's record

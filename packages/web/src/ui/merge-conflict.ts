@@ -4,8 +4,8 @@ import { isEntityId } from './record-ids';
 
 /**
  * One field that main and a branch both changed: its words and the choices a
- * person can make (Story 29.7; shared by the branch review and History's
- * *Update from main*, Story 35.13).
+ * person can make (shared by the branch review and History's
+ * *Update from main*).
  */
 
 const TRANSLATION = /^file:translations\/[^/]+\/([^/]+)\.md$/;
@@ -21,7 +21,7 @@ export function conflictLabel(path: string, names: Record<string, string> = {}):
 }
 
 const isTextish = (v: unknown) => v === undefined || v === null || typeof v === 'string';
-/** Review 29.7 — a record or item id (optionally `P-…#CO-…`): a reference, chosen, not typed. */
+/** A record or item id (optionally `P-…#CO-…`): a reference, chosen, not typed. */
 const isRecordId = (v: unknown) => typeof v === 'string' && isEntityId(v.split('#')[0]);
 
 /**

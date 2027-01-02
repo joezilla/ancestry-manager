@@ -33,33 +33,37 @@ This file is the LLM-optimized rules digest. It is auto-loaded as a persistent f
 
 ---
 
-## Technology Stack & Pinned Versions (verified May 2026)
+## Technology Stack & Pinned Versions (as built, checked against the manifests 2027-01-01)
 
-Don't upgrade without an ADR. Versions:
+Don't upgrade a major without an ADR; Dependabot proposes minor and patch updates (grouped) against `dev`. Versions (the `package.json` files are the source of truth):
 
 | Component | Version |
 |---|---|
-| Node.js | LTS |
-| TypeScript | `^5.x` (strict mode across all packages) |
-| pnpm | `^9.x` (no Turborepo in MVP) |
-| `@modelcontextprotocol/sdk` | `^1.29.0` (v1 line — v2 anticipated Q1 2026 but not stable) |
-| Fastify | `^5.x` |
-| `better-sqlite3` | `^11.x` (FTS5 enabled) |
-| `ulid` | `^2.x` |
-| `argon2` | `^0.40.x` |
-| `gray-matter` | `^4.x` |
-| `pino` | `^9.x` |
-| Ajv | `^8.x` (JSON Schema 2020-12) |
-| React | `19.x` |
-| `@mui/material` | `^9.0.0` |
-| Vite | latest (from `npm create vite@latest`) |
-| Vitest | latest |
-| `@tanstack/react-query` | `^5.x` |
-| `zustand` | `^5.x` |
-| `react-router` | `^7.x` |
-| `react-hook-form` | `^7.x` |
-| `zod` | `^3.x` |
-| `@annotorious/react` | `^3.x` |
+| Node.js | 24 (`engines: >=24`, `.nvmrc`; the Docker image is `node:24-trixie-slim`) |
+| TypeScript | `^5.9` (strict mode across all packages) |
+| pnpm | `9.15.9` (`packageManager`; no Turborepo) |
+| `@modelcontextprotocol/sdk` | `^1.32` (v1 line) |
+| Fastify | `^5.12` (`@fastify/multipart`, `@fastify/static`, `@fastify/cookie`) |
+| `better-sqlite3` | `^13` (FTS5 enabled; N-API) |
+| `ulid` | `^2.4` |
+| `@node-rs/argon2` | `^2.2` (password and token hashing; ADR-P4 D7 replaced `argon2`) |
+| `gray-matter` | `^4` |
+| `pino` | `^9.14` |
+| Ajv | `^8.20` (JSON Schema 2020-12, `ajv-formats`) |
+| `zod` | `^4.6` (server only: MCP tool argument schemas) |
+| AWS SDK v3 (`@aws-sdk/client-s3`, `lib-storage`, `s3-request-presigner`) | `~3.1197` (blob store, ADR-P1) |
+| React | `^19.3` |
+| `@mui/material` | `^9.6` |
+| Vite | `^8.4` |
+| Vitest | `^5.1` |
+| `@tanstack/react-query` | `^5` |
+| `zustand` | `^5` |
+| `react-router` | `^7` |
+| `@annotorious/react` | `^3` |
+| `react-pdf` / `pdfjs-dist` | `^9.2` / `4.8.69` (lazy-loaded PDF viewer) |
+| ffprobe | external binary, optional natively; in the Docker image (Debian `ffmpeg`) for audio/video metadata |
+
+Not used (older plans named them): `react-hook-form`, `json-schema-to-zod`, `argon2`, `fluent-ffmpeg`.
 
 ---
 
@@ -106,21 +110,24 @@ schema  ← core  ← server
 
 #### Fastify (server)
 
-- Every endpoint is `POST /api/<operation_name>` with JSON body. Idempotent reads may also use `GET`. *No REST verb gymnastics.*
+- Endpoints are mostly `POST /api/<operation_name>` with a JSON body; reads also use `GET` (e.g. `GET /api/albums/:id`) and a few resource routes use `DELETE` (e.g. `DELETE /api/snapshots/:slug`). Every method + path is listed in `server/src/auth/permissions.ts`; follow the neighbours of the route you add.
 - Operation names are `snake_case`, identical between HTTP routes and MCP tools (`create_source`, `approve_staged_write`, `start_batch`).
 - **Never throw past a handler.** All errors return Problem Details (RFC 9457) with structured `type / title / status / detail / instance`. The Fastify error handler converts unhandled exceptions to Problem-Details + `level: error` log.
 - Every request carries an `x-request-id` header (ULID). Generate server-side if absent. Echo in response.
 - **No CORS, ever.** Single origin: localhost natively, or the server container itself on the home network (ADR-P5: it serves the SPA, API, `/mcp` and `/s/*`). No Vercel rewrite in v1.5; any later remote or cloud setup (Epic 30) must keep one origin. Don't add CORS middleware "just in case."
 - **A network bind of the web app or REST API only with auth on** (ADR-P4). With auth off, only the token-protected `/mcp` may be exposed (Story 11.4).
-- **Every route and MCP tool has an entry in the permission table** (`server/src/auth/permissions.ts`, from 27.3). Unlisted means denied; the completeness test fails on a missing entry.
+- **Every route and MCP tool has an entry in the permission table** (`server/src/auth/permissions.ts`, from 27.3). Unlisted means denied; the server refuses to start with a route missing (`assertRouteListed`), and tests pin the MCP tool list and the local-mode route list.
+- **One branch-write policy** (`server/src/auth/branch-write-policy.ts`, `decideBranchWrite`, Story 35.3) decides who may change what on which ref — read-only refs, main, `work/<user>/…`, `ai/…` (by `opened_by_id`), `hypo/…` and plain branches. The app.ts route wrapper, the MCP dispatcher and the branch routes all call it; every non-read route declares its write kind in the policy's table (startup stops otherwise). Don't add an ownership check in a handler.
+- **Direct writes by tokens** (`server/src/auth/direct-write-policy.ts`, Story 35.2): a session (and local mode) may write main directly with `direct_execute: true`; a personal token only when it also holds `approve` — a write-only token's `direct_execute` is staged for review, like its MCP writes. Every token write is recorded as the token (agent provenance + `user`, `Via-Token` trailer), never as a person.
 - **Everyone with an account sees everything; roles limit changes, not reads** (ADR-P4). Don't add per-role read filtering.
-- **Share links are the only redacted surface:** a share principal may call only the share endpoints, and their output goes through `redactForShare()` (`core/src/access/share.ts`, from 27.5). Never let a share token reach any other route or MCP tool (FR73, NFR32).
+- **Share links (planned, Stories 27.5/27.6 — not built yet):** they will be the only redacted surface. A share principal may call only the share endpoints, whose output goes through a `redactForShare()` in core (no such module exists today; `core/src/access/` holds only `principal.ts`). The `share_read` capability is wired but has no routes. Never let a share token reach any other route or MCP tool (FR73, NFR32).
 - **Never log** passwords, tokens, session ids, CSRF tokens, share tokens or signed URLs.
 
 #### MCP Server
 
 - Tool names match HTTP operation names exactly.
-- Tool argument schemas are JSON Schema 2020-12 lifted from `packages/schema/spec/json-schema/mcp-tools/`.
+- Tool argument schemas live with each operation: zod `argsSchema` / JSON Schema fragments in `server/src/operations/*.ts`, published as JSON Schema by `tools/list`. The MCP surface is one table (`server/src/mcp-tools/tool-table.ts`, `buildToolTable`) with a shared problem mapper (`server/src/problem-mapper.ts`); add a tool there, not as a hand-written handler. (There is no `json-schema/mcp-tools/` folder.)
+- **Writes over MCP:** on main a record write is staged for review; on a branch it applies at once with full provenance (ADR-P6). To-dos, uploads (`upload_attachment` stores bytes at once), batches and the GEDCOM export are direct. There are no record deletes over MCP; `delete_conclusion` (staged) removes a fact, not a record file.
 - **Required AI-provenance fields on every write tool:** `model`, `version`, `prompt_template_id`. Server validates; **fail closed** with Problem-Details if any are absent. *Do not* invent permissive defaults.
 - **AI-originated Evidence defaults to `surety: medium`** unless the AI explicitly specifies higher. *Never* auto-promote AI Evidence to a Conclusion — Conclusion promotion is an explicit human action through the UI or a user-driven `approve_staged_write` call.
 - Tool results: structured JSON for success; Problem-Details for errors. *No plain-text "say to user" content* — the AI client formats output, not the tool.
@@ -136,13 +143,15 @@ schema  ← core  ← server
 - **Optimistic updates: only for surety changes and approve/reject decisions.** *Don't* optimistic-update for entity creation/update — server may return edits, validation errors, or staging behavior the optimistic update can't anticipate.
 - **Pages render MUI Skeleton during initial load.** No blank pages. No full-page spinners.
 - **Use semantic HTML and MUI components for accessibility-not-precluded.** `<button>` not `<div onclick>`. `<nav>` for navigation. Headings in order. Even though WCAG is not an MVP target, don't bake in mouse-only interactions or non-keyboardable controls — share-link recipients (post-MVP) will need accessibility.
-- **Forms: React Hook Form + Zod.** Zod schemas derive from JSON Schema via `json-schema-to-zod`. Server-side validation always re-validates against the same JSON Schema.
+- **Forms: plain controlled MUI inputs with hand validation** (no form library in the web app; `react-hook-form` and `json-schema-to-zod` were never adopted). Send only changed fields; the server is the authoritative validator and re-validates against the JSON Schema.
+- **Shared building blocks live in `web/src/ui/`** (Story 35.13): reason/confirm/merge dialogs (`AppDialog`, `ConfirmDialog`, `MergeConflictField`), `format-relative-time.ts`, the side-panel toggle, `IdCopy`, `EntityLink`, `useUrlState`. Reuse them; a component used by two features moves to `ui/`.
+- **Routes are code-split** (Story 35.14): screens load through `lazyScreen()` (`web/src/lazy-screen.ts`, `router.tsx`) and the PDF viewer is lazy (`LazyPDFViewer`). Production builds ship no source maps (`ROOTLINE_SOURCEMAP=1` turns them on for a local build).
 - **Region annotation: Annotorious only.** No custom Canvas. Use `@annotorious/react@^3.x`.
 - **UI rules (Rootline 2.0): `docs/ui/ui-rules.md` is binding for every screen.** In short: one menu per destination and no dead controls; everything worth coming back to lives in the URL, read and written only through `useUrlState` (push for a different thing, replace for refinements); a record's name is its label and the ID sits behind `IdCopy` (never a bare ID, `EntityLink` always gets `displayName`); every page works from 360 px with no sideways scroll, 40 px touch targets, MUI breakpoints only. Lint enforces the checkable parts.
 
 ### Testing Rules
 
-- **Vitest across all packages.** No Jest, no Mocha. `vitest.workspace.ts` orchestrates cross-package.
+- **Vitest across all packages.** No Jest, no Mocha. The root `vitest.config.ts` lists the packages as `test.projects` (there is no `vitest.workspace.ts`). Web end-to-end checks are Playwright (`packages/web/e2e/`, `playwright.config.ts`: phone, tablet, desktop and a tagged `phone-360` subset).
 - **Tests co-located with source.** `canonical-store.test.ts` next to `canonical-store.ts`. **No `__tests__/` directory. No top-level `tests/` directory at the package level.**
 - **`core` package tests use real ephemeral git repos.** Each test creates a tmpdir, `git init`s, runs the operation, asserts. **Never mock git operations.** The whole point of `withTransaction()` is git's transactional semantics — mocking it defeats the test.
 - **Server tests use Fastify's `inject()` method** to exercise routes without a real network port.
@@ -152,23 +161,25 @@ schema  ← core  ← server
 
 ### Code Quality & Style Rules
 
-- **ESLint + Prettier from root config** (`.eslintrc.cjs`, `.prettierrc.json`). Single source of truth across all 4 packages.
+- **ESLint + Prettier from root config** (`eslint.config.js` flat config, `.prettierrc.json`). Single source of truth across all 4 packages; lint also enforces the checkable UI rules.
+- **Comments say why, not which story asked for it.** No `Story N.N`, `Review N.N`, `AC n` markers in source comments (guards: `packages/core/src/comment-markers.test.ts`, `scripts/repo/comment-markers.test.ts`); spec sections, ADRs, FR/NFR and finding ids are fine.
 - **`typescript-eslint` for type-aware linting.** All projects on strict.
 - **No `any` types.** Already noted; reinforced.
 - **Public API only via `<package>/src/index.ts`.** Consumers import from the package root, not deep paths. Each package's `index.ts` is the documented API.
 - **Organize source by feature, not by file type.** Within a feature directory, files include logic + types + helpers + tests. Do *not* create top-level `components/`, `hooks/`, `utils/` directories.
 - **Schema changes require a migration.** Bumping `schema_version` in frontmatter requires a corresponding migration script in `packages/core/src/migrations/`. Migrations are idempotent and forward-only.
-- **Logging fields are standardized:** `time`, `level`, `msg`, `request_id`, `operation`, `entity_id` (hashed by the logger), `provenance`, `batch_id`. **Never log canonical-store content** — privacy floor (NFR21). Log shape, not raw bodies. Story 35.6: the server's loggers redact every line — `entity_id` and any other record id print as `P-#<hash>` (the logger hashes them; pass the id, never strip it yourself), data-repo paths as `<data-repo>/…`, no URLs/query strings, no git argv. Never put names or record content into a log line or a 5xx detail (5xx `internal` bodies leave as a generic text; 4xx details may echo the caller's own input).
+- **Logging fields are standardized:** `time`, `level`, `msg`, `request_id`, `operation`, `entity_id` (hashed by the logger), `provenance`, `batch_id`. **Never log canonical-store content** — privacy floor (NFR21). Log shape, not raw bodies. Story 35.6: the server's loggers redact every line — `entity_id` and any other record id print as `P-#<hash>` (the logger hashes them; pass the id, never strip it yourself), data-repo paths as `<data-repo>/…`, no URLs/query strings, no git argv. Never put names or record content into a log line or a 5xx detail (5xx `internal` bodies leave as a generic text; 4xx details may echo the caller's own input). The redactor is `server/src/log-redaction.ts` (request logs go through it too); git errors pass core's redactor (`core/src/redact/`) before they reach a log or a body.
 
 ### Development Workflow Rules
 
-- **Solo developer cadence (~8–12 hrs/week).** No CI in MVP. Local `pnpm test` + `pnpm build` is the gate before commit. GitHub Actions added when there's a second contributor (post-MVP).
+- **Solo developer cadence (~8–12 hrs/week).** CI is GitHub Actions (`.github/workflows/ci.yml`, `docs/operating/ci-cd.md`): install, build, typecheck, lint, Vitest, a runtime-dependency audit and Playwright on every push and pull request; pushes to `dev`, `main` and `v*` tags also build, smoke-test and publish the Docker image to GHCR. `main` changes only through a pull request with the check green. Run build, typecheck, lint and tests locally before pushing.
 - **Standard git only.** No `git-lfs`, no submodules, no signed-commits-as-required. Solo dev may opt in to commit signing locally; the repo never requires it.
 - **Two repos.** Public app code + private user data. The data repo's path is configured in `.ancestry-manager.toml`. Don't accidentally commit user data to the public repo.
 - **Push:** local mode pushes when the user asks (Settings → GitHub sync, Story 32.8); server mode pushes on the scheduler (ADR-P5 decision 7). Never a rebase, never a force-push of main. From 29.10, sync also pushes the other branches (with a lease) and the `snap/`, `discarded/` and `merged/` tags (ADR-P6).
-- **Refs (ADR-P6):** everything the app keeps lives under `refs/heads/*` (`main`, `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, plain names) or `refs/tags/*` (`snap/…`, `discarded/…`, `merged/…`). No other persistent refs, no git notes. Main stays the checkout; other branches open as worktrees under `stateDir/worktrees/` through `openBranchContext`; handlers use the request's branch context, never `ctx.dataRepoRoot` directly for branch work.
+- **Refs (ADR-P6):** everything the app keeps lives under `refs/heads/*` (`main`, `ai/<principal>/…`, `hypo/…`, `work/<user>/…`, plain names) or `refs/tags/*` (`snap/…`, `discarded/…`, `merged/…`). No other persistent refs, no git notes. Main stays the checkout; other branches open as worktrees under `stateDir/worktrees/<key>/` through core's `BranchPool` (`core/src/git/branch-context.ts`: at most 8 open, closed after 30 min idle).
+- **Branch context (as built, 29.4):** every request and MCP call runs inside its branch (`X-Rootline-Branch` header or `?branch=`, MCP `branch` argument; absent = main) through AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `runInMain`, `actingBranch`, `actingBranchOf`). `ctx.dataRepoRoot` and `ctx.index` are accessors that **return the acting branch's** worktree and index, so handlers simply use them. Work that must be main's (sync, GC, backfills, app state) uses `ctx.main` (`MainHandles`) or `runInMain`. There is no `openBranchContext` / `resolveBranchContext`.
 - **Routing rule (ADR-P6):** staging is main's inbox: MCP writes on main are staged. On a branch, writes apply at once with full provenance and the branch is reviewed as a whole; no new staged proposals off main. Bulk or coherent agent work (an import, a family line, more than about 20 writes) goes on an `ai/` branch. A merge into main is field-level and lands as one single-parent commit with per-entity decision lines; never a git merge commit on main.
-- **Pinned versions are pinned.** "Upgrading for fun" requires an ADR in `docs/adrs/`. Security patches and bugfix-only updates are fine without an ADR.
+- **Pinned versions are pinned.** A major upgrade requires an ADR; ADRs live in `architecture.md` (§ "v1.5 Platform decisions", ADR-P1…P6; there is no `docs/adrs/`). Security patches and minor/patch updates (Dependabot) are fine without an ADR.
 - **Pre-commit hook (optional but recommended):** runs ESLint + Prettier on staged files via `lefthook` or `husky`.
 
 ---
@@ -179,7 +190,7 @@ These are the rules most likely to be violated. Treat them as non-negotiable.
 
 ### 1. Single-Write-Path Discipline (highest priority)
 
-**Every write to the canonical store goes through `core/withTransaction()`. No exceptions** — except for the one narrow case below.
+**Every write to the canonical store goes through `core/withTransaction()`. No exceptions** — except for the one narrow case below. In the server, a record write is an operation in the registry (`server/src/operations/`: `parseArgs` → `validateAsync` → optional `existing` → `buildPayload` → `apply`), registered for HTTP with `registerWriteRoute` (`allowDirect` for the web app's direct edits) and for MCP through the tool table; don't hand-write a second direct-write path. `withTransaction` holds the per-repo write lock (ADR-P3) and advances `index-head` on the app's own commits.
 
 Direct `fs.writeFile`, direct git CLI invocations, direct SQLite writes are all forbidden outside `core`. If a feature needs a capability the data-access library doesn't expose, *add it to `core`, write tests, then call it.*
 
@@ -312,4 +323,4 @@ If you find yourself wanting to violate a rule for "just this one case," the ans
 - Remove rules that become so obvious to current models they no longer add value. The goal is signal, not exhaustiveness.
 - The architecture document is the source of design rationale. This file is the agent-facing distillation. Don't duplicate.
 
-Last Updated: 2026-05-10
+Last Updated: 2027-01-01 (Story 35.18: stack, paths, CI, branch context, write pipeline and the Epic 35 policies brought in line with the code)

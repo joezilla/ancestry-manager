@@ -2,9 +2,9 @@ import { Box } from '@mui/material';
 import type { Surety } from '../features/person/types';
 
 /**
- * Story 12.3 — 5-bar variant of `<SuretyBadge>`.
+ * 5-bar variant of `<SuretyBadge>`.
  *
- * The badge form (Story 2.4) is a text-labeled chip — great when the
+ * The badge form is a text-labeled chip — great when the
  * surety is the focal signal of a row. The meter form is denser: 5
  * small horizontal bars where the leftmost N are tinted by the surety
  * level (per the SURETY_EDGE_COLOR map from FactCard). Used by

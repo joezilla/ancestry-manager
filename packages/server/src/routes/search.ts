@@ -12,7 +12,7 @@ interface SearchInput {
   text?: string;
   limit?: number;
   /**
-   * Story 14.6 — opt-in flag to include `attachmentHits` (matches from
+   * Opt-in flag to include `attachmentHits` (matches from
    * inside PDF/transcript attachment bodies via the `attachment_text`
    * FTS5 table) in the response. Default `false` for Epic 8 back-compat;
    * existing consumers (Smart Groups, etc.) don't expect the new field.
@@ -22,7 +22,7 @@ interface SearchInput {
 }
 
 /**
- * Story 14.6 — parse the include_attachments flag from POST body OR GET
+ * Parse the include_attachments flag from POST body OR GET
  * query-string. POST sends boolean; GET sends string.
  */
 function parseIncludeAttachments(raw: unknown): boolean {
@@ -34,16 +34,16 @@ function parseIncludeAttachments(raw: unknown): boolean {
   return false;
 }
 
-/** Story 8.1 — FTS5 query length cap. Exported in Story 8.2 so the
+/** FTS5 query length cap. Exported so the
  * `create_smart_group` validator can use the same number when checking
  * `query.text` saved on a Smart Group entity. */
 export const MAX_TEXT_LENGTH = 1024;
 
 /**
- * Story 8.1 AC1 — parse and validate raw user search input.
+ * Parse and validate raw user search input.
  *
  * Replaces the prior force-quote behaviour (which broke FTS5 operators per
- * AC4). The trimmed text is passed straight through to FTS5 so phrase
+ * ). The trimmed text is passed straight through to FTS5 so phrase
  * (`"…"`), boolean (`AND`/`OR`/`NOT`), prefix (`*`), and grouping (`()`)
  * all work as users expect. The helper only enforces safety floors:
  * non-empty, no NUL byte, length cap, and an unbalanced-quote degradation
@@ -70,7 +70,7 @@ export function parseSearchQuery(
     return validationProblem(requestId, 'search: text is required (non-empty string)');
   }
 
-  // AC1 unbalanced-quote rule: an odd number of unescaped `"` makes FTS5's
+  // Unbalanced-quote rule: an odd number of unescaped `"` makes FTS5's
   // parser throw. Rather than reject, degrade to phrase-mode: escape internal
   // `"` to `""` and wrap the whole string in `"…"`. This treats the malformed
   // input as a literal phrase match — strictly more permissive than rejecting.
@@ -170,7 +170,7 @@ export async function executeSearch(
 ): Promise<
   { hits: unknown[]; attachmentHits?: AttachmentHitWithParent[] } | ProblemDetails
 > {
-  // Story 8.1 AC19 — logs flow through ctx.logger (not request.log) so tests
+  // Logs flow through ctx.logger (not request.log) so tests
   // can attach a `vi.spyOn(ctx.logger, 'info' | 'warn')` to verify the field
   // shape. Each line carries `request_id` explicitly, matching the structured-
   // field discipline used elsewhere in the project.
@@ -201,11 +201,11 @@ export async function executeSearch(
   let attachmentHitsRaw: ReturnType<typeof searchAttachments> = [];
   try {
     if (includeAttachments) {
-      // Story 14.6 — parallel FTS5 calls. searchAttachments uses the same
+      // Parallel FTS5 calls. searchAttachments uses the same
       // FTS5 syntax (parsed.text already escapes unbalanced quotes for
       // phrase-mode degradation) so the same try/catch handles both.
       //
-      // Review patch P4 — widen the attachment-side limit so the dedup
+      // Widen the attachment-side limit so the dedup
       // cap-per-attachment in enrichAttachmentHits has enough raw rows
       // to work with. Without this, a 200-page PDF dominating the top-50
       // FTS results means we'd return 3 page-hits for that PDF and miss
@@ -252,7 +252,7 @@ export async function executeSearch(
     hits = [{ ...idHit, rank: rest.length > 0 ? Math.min(...rest.map((h) => h.rank)) - 1 : 0 }, ...rest].slice(0, limit);
   }
 
-  // Story 14.6 — enrich attachment hits with parents + Attachment metadata.
+  // Enrich attachment hits with parents + Attachment metadata.
   // Dedup caps per-attachment at 3 page-hits so a 200-page PDF doesn't flood.
   hits = await describeDocumentHits(ctx, hits);
 

@@ -1,8 +1,8 @@
 /**
- * Story 14.4 — `extractAvMetadata`: pure async audio/video metadata read
+ * `extractAvMetadata`: pure async audio/video metadata read
  * by running `ffprobe` with JSON output.
  *
- * Story 35.19 — runs the probed binary directly with `execFile` (no shell;
+ * Runs the probed binary directly with `execFile` (no shell;
  * the deprecated `fluent-ffmpeg` wrapper is gone). The input goes behind `-i`
  * (a local name as `file:<path>`), so it can never read as an option or pick
  * a protocol. Output is capped (`maxBuffer`), and the child is killed
@@ -73,7 +73,7 @@ const MAX_STDERR_CHARS = 500;
 /** Demuxers ffprobe may use: the formats KIND_RULES accepts for audio and video. */
 export const FFPROBE_FORMAT_WHITELIST = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,ogg,flac,aac';
 
-/** Story 26.5 review — the safety options for one ffprobe input. */
+/** The safety options for one ffprobe input. */
 export function ffprobeOptions(input: string): string[] {
   return ['-protocol_whitelist', isRemote(input) ? 'https,tls,tcp' : 'file', '-format_whitelist', FFPROBE_FORMAT_WHITELIST];
 }
@@ -84,7 +84,7 @@ function isRemote(input: string): boolean {
 }
 
 /**
- * Story 35.19 review — the input exactly as ffprobe receives it. A local name
+ * The input exactly as ffprobe receives it. A local name
  * gets an explicit `file:` protocol, so a name starting with `-` can't read as
  * an option and a name with a `:` (`subfile:…`, `data:…`) can't pick another
  * protocol. A signed https URL is passed unchanged.
@@ -94,7 +94,7 @@ export function ffprobeInput(input: string): string {
 }
 
 /**
- * Story 35.19 — the full ffprobe argument list for one input. The input comes
+ * The full ffprobe argument list for one input. The input comes
  * last, behind `-i`, so ffprobe always takes it as the input name, never as an
  * option.
  */
@@ -107,12 +107,12 @@ export function ffprobeArgs(input: string): string[] {
 }
 
 export async function extractAvMetadata(
-  /** A local file path, or (Story 26.5) an http(s) URL — a signed URL is a bearer link: never log it. */
+  /** A local file path, or an http(s) URL — a signed URL is a bearer link: never log it. */
   absPath: string,
   opts: ExtractAvMetadataOptions = {},
 ): Promise<AVMetadata> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  // Story 35.19 review — fail closed: an empty binary path never falls back to
+  // Fail closed: an empty binary path never falls back to
   // a PATH lookup, and a bad input never reaches execFile (whose own argument
   // errors would quote the value, i.e. the path or signed URL).
   const binary = opts.ffprobePath ?? 'ffprobe';
@@ -127,7 +127,7 @@ export async function extractAvMetadata(
 
   const stdout = await new Promise<string>((resolve, reject) => {
     let settled = false;
-    // Review patch P5 (M2) — detach the abort listener on completion (avoids
+    // Detach the abort listener on completion (avoids
     // leaking when the caller reuses an AbortController).
     let abortListener: (() => void) | undefined;
     const controller = new AbortController();
@@ -144,9 +144,9 @@ export async function extractAvMetadata(
         resolve(value ?? '');
       }
     };
-    // Review patch P18 — the message gives ms (tests assert on it) and seconds.
+    // The message gives ms (tests assert on it) and seconds.
     // Declared after `finish`, which only runs once this timer exists.
-    // Story 35.19 review — this timer is the only deadline (execFile gets no
+    // This timer is the only deadline (execFile gets no
     // `timeout` of its own), so a timeout always reports as one.
     const timeoutId = setTimeout(
       () => finish(new Error(`ffprobe: timeout after ${timeoutMs}ms (${timeoutMs / 1000}s)`)),
@@ -157,7 +157,7 @@ export async function extractAvMetadata(
       opts.signal.addEventListener('abort', abortListener, { once: true });
     }
     try {
-      // Story 26.5 (+ review) — never let a crafted "media" file make ffprobe
+      // Never let a crafted "media" file make ffprobe
       // reach anything else: a signed URL may only use https (tls, tcp); a
       // local file only `file`; and only real media demuxers (no playlists,
       // concat lists or image sequences that could name other sources).
@@ -194,7 +194,7 @@ export async function extractAvMetadata(
 }
 
 /**
- * Story 35.19 review — ffprobe's stderr usually starts with the input name
+ * ffprobe's stderr usually starts with the input name
  * (`<input>: Invalid data found…`). Replace the input (as given and as passed
  * to ffprobe) and any URL, so a thrown message carries neither the path nor a
  * signed URL. The caller still sanitises it before logging.
@@ -241,25 +241,25 @@ export function parseFfprobeOutput(data: FfprobeData | null | undefined): AVMeta
   const duration =
     typeof rawDuration === 'string' ? parseFloat(rawDuration) :
     typeof rawDuration === 'number' ? rawDuration : NaN;
-  // Review patch P13 — strict >0 (zero-second duration is garbage).
+  // Strict >0 (zero-second duration is garbage).
   if (Number.isFinite(duration) && duration > 0) {
     out.duration_seconds = duration;
   }
 
-  // format.bit_rate — string; review patch P16 uses parseFloat to handle
+  // format.bit_rate — string; parseFloat handles
   // scientific-notation values (`'1e10'`) that parseInt silently truncates
   // to 1. Then Math.trunc to integer.
   const rawBitrate: unknown = data.format?.bit_rate;
   const bitrate =
     typeof rawBitrate === 'string' ? parseFloat(rawBitrate) :
     typeof rawBitrate === 'number' ? rawBitrate : NaN;
-  // Review patch P6 — strict >0 (zero bps is meaningless; rendering "0 kbps"
+  // Strict >0 (zero bps is meaningless; rendering "0 kbps"
   // is worse than rendering nothing).
   if (Number.isFinite(bitrate) && bitrate > 0) {
     out.bitrate = Math.trunc(bitrate);
   }
 
-  // Review patch P9 (M8) — prefer the FIRST video stream when present.
+  // Prefer the FIRST video stream when present.
   // Re-muxed video files can have `[audio, video]` stream order; taking
   // streams[0] blindly would give the audio codec_name as the video
   // entity's `codec`. Falls back to streams[0] for audio-only files.
@@ -276,7 +276,7 @@ export function parseFfprobeOutput(data: FfprobeData | null | undefined): AVMeta
     if (typeof codec === 'string' && codec.length > 0) {
       out.codec = codec;
     }
-    // Review patch P8 (M7) — Math.trunc-then-check, not check-then-trunc,
+    // Math.trunc-then-check, not check-then-trunc,
     // so a fractional value in (0,1) trunc'd to 0 doesn't sneak through.
     const width = (primaryStream as { width?: unknown }).width;
     if (typeof width === 'number' && Number.isFinite(width)) {

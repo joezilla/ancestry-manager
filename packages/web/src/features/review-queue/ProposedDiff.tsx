@@ -6,9 +6,9 @@ import { apiGet } from '../../api';
 import { DiffNames, EntityDiff, ValueCell, type DiffField } from '../../ui/EntityDiff';
 
 /**
- * Story 7.4 — field-level diff for a staged write's proposed payload.
+ * Field-level diff for a staged write's proposed payload.
  *
- * v0.5 scope (per AC4 + Open Question 3): structured field-level diff,
+ * Scope: structured field-level diff,
  * NOT a markdown line-level diff. Three render branches:
  *
  *   1. `update_*` ops with a non-null `targetEntity` → two-column diff
@@ -26,7 +26,7 @@ export interface ProposedDiffProps {
   readonly operation: string;
   readonly payload: unknown;
   readonly targetEntity: string | null;
-  /** Story 32.4: names of the records the payload mentions, by ID (from get_staged_write). */
+  /** Names of the records the payload mentions, by ID (from get_staged_write). */
   readonly names?: Record<string, string>;
   readonly body: string;
 }
@@ -113,7 +113,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-/** Story 29.3: the staged-write rows, as `EntityDiff` fields (unchanged rows kept, dimmed). */
+/** The staged-write rows, as `EntityDiff` fields (unchanged rows kept, dimmed). */
 function proposedFields(current: Record<string, unknown>, projected: Record<string, unknown>): DiffField[] {
   return Object.entries(projected).map(([k, v]) => ({
     path: `/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`,
@@ -266,7 +266,7 @@ function ProposedDiffBody({ operation, payload, targetEntity, body }: ProposedDi
     );
   }
 
-  // Story 21.7 — delete_conclusion: show the fact being removed.
+  // delete_conclusion: show the fact being removed.
   if (isDeleteConclusion && targetEntity !== null) {
     return (
       <DeleteConclusionView

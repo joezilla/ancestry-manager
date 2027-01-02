@@ -11,12 +11,12 @@ export interface StagedWritesBannerProps {
 }
 
 /**
- * Story 12.1 — AI-staged-writes banner for the Person page.
+ * AI-staged-writes banner for the Person page.
  *
  * Renders nothing when the person has no proposed staged writes. When >0,
  * renders a collapsed tertiary-tinted banner; expanding lists each
  * proposal with disabled action buttons (full accept/reject lives in the
- * Story 12.3 Review queue tab).
+ * Review queue tab).
  *
  * Cache key namespaced as `['staged-writes', 'by-target', personId]` to
  * avoid invalidating the global review-queue query.
@@ -24,7 +24,7 @@ export interface StagedWritesBannerProps {
 export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
   const [expanded, setExpanded] = useState(false);
 
-  // Story 12.1 P-MED-LOW2 (review): forward the AbortSignal so in-flight
+  // Forward the AbortSignal so in-flight
   // requests cancel cleanly when `personId` changes during fast nav.
   const query = useQuery({
     queryKey: ['staged-writes', 'by-target', personId, 'proposed'] as const,
@@ -39,7 +39,7 @@ export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
   });
 
   if (query.isLoading) return null;
-  // Story 12.1 P-MED4 (review): silent error swallowing was a UX trap —
+  // Silent error swallowing was a UX trap —
   // user with N pending proposals saw no banner at all and assumed the
   // queue was empty. Render a low-key error chip with retry.
   if (query.isError) {
@@ -191,7 +191,7 @@ export function StagedWritesBanner({ personId }: StagedWritesBannerProps) {
               </Box>
             </Card>
           ))}
-          {/* Story 12.1 P-MED5 (review): truncation affordance — when
+          {/* Truncation affordance — when
               total exceeds the rows we fetched, point at the Review
               queue tab where the full list (and pagination) live. */}
           {data.total > rows.length && (

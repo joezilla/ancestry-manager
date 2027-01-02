@@ -3,7 +3,7 @@ import { Box, type SxProps, type Theme } from '@mui/material';
 import { attachmentFileUrl, getAttachmentThumbnailUrl } from '../../api/entities';
 
 /**
- * Story 26.5 — a tile-sized image for an Attachment: its server thumbnail
+ * A tile-sized image for an Attachment: its server thumbnail
  * (320 px, rendered once), falling back to the full image (e.g. a HEIC the
  * thumbnailer can't read), then to `fallback` (the caller's icon) when even
  * that fails (store offline, not cached).

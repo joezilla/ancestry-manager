@@ -1,16 +1,16 @@
 /**
- * Story 31.2, reworked by Stories 29.4 and 29.5 (ADR-P6) — branches of the data repo.
+ * Reworked by Stories 29.4 and 29.5 (ADR-P6) — branches of the data repo.
  *
  *   GET  /api/branches                      branches with ahead/behind main, whether open, and
- *                                           (29.5) title, purpose, kind, who opened it, review, pending proposals (read)
+ *                                           title, purpose, kind, who opened it, review, pending proposals (read)
  *   POST /api/branches {name?, title?, purpose?, kind?, from?}
  *                                           open a branch with its open commit (write);
  *                                           an agent (token) always gets ai/<principal>/<slug(title)>
  *   POST /api/branches/review {name, summary}
  *                                           ask for review of a branch (write: your own branch, else approve)
  *   GET  /api/branches/discarded?kind=&limit=
- *                                           (29.8) discarded tips (abandoned hypotheses) with their reasoning (read)
- *   POST /api/branches/workspace {}      (29.9) open the caller's workspace work/<username>/main when missing (write)
+ *                                           discarded tips (abandoned hypotheses) with their reasoning (read)
+ *   POST /api/branches/workspace {}      open the caller's workspace work/<username>/main when missing (write)
  *   POST /api/branches/discard {name, reasoning}
  *                                           throw a branch away; its tip is kept as a tag
  *                                           (write: your own branch, else approve).
@@ -56,7 +56,7 @@ import { branchActionRefusal, isOwnerPrincipal, ownsBranch, principalKey, princi
 
 export interface BranchListEntry extends BranchInfo {
   open: boolean;
-  /** Story 29.5 — from the open commit (null for main and for branches made before 29.5). */
+  /** From the open commit (null for main and for branches made before 29.5). */
   title: string | null;
   purpose: string | null;
   kind: BranchMeta['kind'];
@@ -65,7 +65,7 @@ export interface BranchListEntry extends BranchInfo {
   review: BranchMeta['review'];
   /** Proposals made on the branch that still wait for a decision (they block a merge). */
   pending_proposals: number;
-  /** Review 29.5 — the caller's own branch (they may discard it and ask for its review with `write`). */
+  /** The caller's own branch (they may discard it and ask for its review with `write`). */
   yours: boolean;
 }
 
@@ -83,7 +83,7 @@ export async function listBranches(ctx: ServerContext, opts: { reviewRequested?:
     }
     const meta: BranchMeta | null = read;
     if (meta === null) {
-      // Review 29.5 — a failed read is logged (by key only: git's message names the branch, NFR21),
+      // A failed read is logged (by key only: git's message names the branch, NFR21),
       // and the kind comes from the name; it is not shown as "no review, nothing waiting" for a fact.
       ctx.logger.warn({ branch_key: branchKey(`refs/heads/${b.name}`) }, 'list_branches: could not read a branch’s open commit');
     }
@@ -99,13 +99,13 @@ export async function listBranches(ctx: ServerContext, opts: { reviewRequested?:
       yours: meta !== null && ownsBranch(actingPrincipal(), b.name, meta),
     };
   });
-  // Story 29.7 — the review queue's branch items: the latest review request is newer than the latest write.
-  // Review 29.7 — main is never a review item, so a filtered answer leaves it out (true or false).
+  // The review queue's branch items: the latest review request is newer than the latest write.
+  // Main is never a review item, so a filtered answer leaves it out (true or false).
   if (opts.reviewRequested !== undefined) return { branches: branches.filter((b) => b.name !== MAIN_BRANCH && (b.review?.requested === true) === opts.reviewRequested) };
   return { branches };
 }
 
-/** Story 29.4 — one mapping of branch errors to problem types, for HTTP and MCP. */
+/** One mapping of branch errors to problem types, for HTTP and MCP. */
 export function branchErrorType(err: BranchError): string {
   if (err.code === 'not_your_branch') return ERROR_TYPES.forbidden;
   return err.status === 400 ? ERROR_TYPES.validation : err.status === 404 ? ERROR_TYPES.not_found : err.status === 503 ? ERROR_TYPES.busy : ERROR_TYPES.conflict;
@@ -113,7 +113,7 @@ export function branchErrorType(err: BranchError): string {
 
 /** The Problem Details for a BranchError (with `code`); shared by routes and MCP tools. */
 export function branchProblemDetails(err: BranchError, requestId: string, title = 'Branch not changed'): ProblemDetails {
-  // Story 29.5 — `not_your_branch` is a permission refusal (403, spec §6).
+  // `not_your_branch` is a permission refusal (403, spec §6).
   const status = err.code === 'not_your_branch' ? 403 : err.status;
   return { ...problem({ type: branchErrorType(err), title, status, detail: `${err.code}: ${err.message}`, requestId }), code: err.code } as ProblemDetails;
 }
@@ -123,7 +123,7 @@ export function branchProblem(request: FastifyRequest, reply: FastifyReply, err:
 }
 
 /**
- * Story 29.5 — who acts, as a name for `opened_by` and `ai/<principal>/`: the
+ * Who acts, as a name for `opened_by` and `ai/<principal>/`: the
  * token name for an agent's token, else the username, else `owner` (local mode,
  * stdio and the shared /mcp token), as snapshots record it.
  */
@@ -132,7 +132,7 @@ export function actingPrincipalName(): string {
 }
 
 /**
- * Review 29.5 — who acts, as a stable key recorded in the open commit
+ * Who acts, as a stable key recorded in the open commit
  * (`opened_by_id`) and compared for ownership (auth/branch-write-policy.ts).
  */
 export function actingPrincipalKey(): string {
@@ -140,21 +140,21 @@ export function actingPrincipalKey(): string {
 }
 
 /**
- * Story 29.5 (D2, spec §4 as built) — an agent: a personal token, or an HTTP
- * call with agent `x-ai-*` headers (review 29.5: the headers count too, so a
+ * Spec §4 as built: an agent: a personal token, or an HTTP
+ * call with agent `x-ai-*` headers (the headers count too, so a
  * script in local mode is not treated as a person). Web sessions are people.
  */
 export function actingIsAgent(provenance: SnapshotProvenance): boolean {
   return actingPrincipal()?.kind === 'token' || provenance.kind === 'agent';
 }
 
-/** Story 35.3 — may the acting principal `action` the branch `name`? The branch-write policy decides. */
+/** May the acting principal `action` the branch `name`? The branch-write policy decides. */
 function refusalFor(ctx: ServerContext, name: string, action: 'discard' | 'review', requestId: string, title: string): Promise<ProblemDetails | null> {
   return branchActionRefusal({ principal: actingPrincipal() ?? LOCAL_PRINCIPAL, mainRoot: mainRootOf(ctx), name, action, requestId, title });
 }
 
 /**
- * Story 29.5 (spec §4) — a branch with proposals that still wait can't be
+ * Spec §4: a branch with proposals that still wait can't be
  * merged: `409 branch_has_pending_proposals`. For 29.6's `merge_branch`.
  */
 export async function assertNoPendingProposals(mainRoot: string, name: string): Promise<void> {
@@ -167,7 +167,7 @@ export async function assertNoPendingProposals(mainRoot: string, name: string): 
 const ALLOWED_OPEN = ['name', 'title', 'purpose', 'kind', 'from'];
 
 /**
- * Story 29.5 — open a branch (HTTP and MCP). An agent (every MCP caller, or an
+ * Open a branch (HTTP and MCP). An agent (every MCP caller, or an
  * HTTP token) gets `ai/<principal>/<slug(title)>` and can't pick a name or a
  * kind; a person may give a name (as before) or a title.
  */
@@ -185,7 +185,7 @@ export async function executeOpenBranch(
   }
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   const title = typeof args.title === 'string' ? args.title.trim() : '';
-  // Story 35.6 (I-16) — a name from the body never reaches git as revision syntax (`main~1`).
+  // A name from the body never reaches git as revision syntax (`main~1`).
   if (name && !isBranchNameShape(name)) return invalidBranchProblem(requestId, 'name');
   if (typeof args.from === 'string' && args.from.trim() && !isBranchNameShape(args.from.trim())) return invalidBranchProblem(requestId, 'from');
   const kind = typeof args.kind === 'string' ? args.kind : undefined;
@@ -196,7 +196,7 @@ export async function executeOpenBranch(
       if (name) throw new BranchError(`an agent's branch is always named ${agentBranchPrefix(by)}<title>; give a title, not a name`, 409, 'not_your_branch');
       if (kind !== undefined && kind !== 'ai') throw new BranchError('an agent opens only its own ai/ branches', 409, 'not_your_branch');
     } else if (kind !== undefined && kind !== 'plain' && kind !== 'hypo' && kind !== 'work') {
-      // Story 29.8 — hypotheses open for people; Story 29.9 — workspaces too.
+      // Hypotheses open for people; workspaces too.
       throw new BranchError(kind === 'ai' ? 'ai/ branches are opened by agents' : `kind "${kind.slice(0, 20)}" is not a branch kind (plain, hypo or work)`, 400, 'invalid_kind');
     }
     let principal = by;
@@ -221,7 +221,7 @@ export async function executeOpenBranch(
 }
 
 /**
- * Story 29.9 (spec §2: a workspace is created by that user or the owner) —
+ * Spec §2: a workspace is created by that user or the owner
  * whose `work/<user>/` a person may open under: their own username; the owner
  * any valid username (given in `name`). Local mode has no accounts.
  */
@@ -244,7 +244,7 @@ export interface EnsuredWorkspace {
 }
 
 /**
- * Story 29.9 (spec §11) — open the caller's workspace (`work/<username>/main`)
+ * Spec §11: open the caller's workspace (`work/<username>/main`)
  * from main's tip when it is missing: the web calls it after sign-in, and after
  * a merge closed the workspace a fresh one starts. Session users only.
  */
@@ -257,7 +257,7 @@ export async function executeEnsureWorkspace(
   const extra = Object.keys(args).find(() => true);
   if (extra) return validationProblem(requestId, `branches: unexpected property '${extra.slice(0, 40)}' (none allowed)`);
   const p = actingPrincipal();
-  // Review 29.9 (AC3) — a token, or an agent calling over a session (`x-ai-*` headers, 29.5): the person opens it.
+  // A token, or an agent calling over a session (`x-ai-*` headers): the person opens it.
   if (p?.kind === 'token' || opts.agent) {
     return branchProblemDetails(new BranchError('a workspace is opened by its person in the web app, not with a token', 409, 'not_your_branch'), requestId, 'Workspace not opened');
   }
@@ -290,7 +290,7 @@ export async function executeEnsureWorkspace(
   }
 }
 
-/** Story 29.5 — ask for review of a branch: the review commit (HTTP and MCP). */
+/** Ask for review of a branch: the review commit (HTTP and MCP). */
 export async function executeRequestReview(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<{ name: string; commit: string; requested_at: string } | ProblemDetails> {
   const extra = Object.keys(args).find((k) => !['name', 'summary'].includes(k));
   if (extra) return validationProblem(requestId, `branches: unexpected property '${extra}' (allowed: name, summary)`);
@@ -317,7 +317,7 @@ export async function executeRequestReview(ctx: ServerContext, requestId: string
   }
 }
 
-/** Story 29.4, 29.5 — discard a branch (HTTP and MCP): your own with `write`, anyone's with `approve`. */
+/** Discard a branch (HTTP and MCP): your own with `write`, anyone's with `approve`. */
 export async function executeDiscardBranch(ctx: ServerContext, requestId: string, args: Record<string, unknown>): Promise<{ discarded_tag: string } | ProblemDetails> {
   const extra = Object.keys(args).find((k) => !['name', 'reasoning'].includes(k));
   if (extra) return validationProblem(requestId, `branches: unexpected property '${extra}' (allowed: name, reasoning)`);
@@ -341,7 +341,7 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
       },
     });
     forgetBranchBatches(ctx, name);
-    // Review 29.5 — its request ids go with it (a new branch may reuse the name).
+    // Its request ids go with it (a new branch may reuse the name).
     forgetBranchRequests(ctx.main?.index ?? ctx.index, name);
     return res;
   } catch (err) {
@@ -351,7 +351,7 @@ export async function executeDiscardBranch(ctx: ServerContext, requestId: string
 }
 
 /**
- * Story 35.6 (I-16) — 400 `invalid_branch` for a branch name in a body that is
+ * 400 `invalid_branch` for a branch name in a body that is
  * not a plain branch name (revision syntax, spaces, `..`, a leading `-`).
  * The caller's own input is not echoed.
  */
@@ -366,19 +366,19 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
   };
 
   app.get('/api/branches', async (request, reply) => {
-    // Story 29.7 — `?review_requested=true` lists the branches waiting for review (the review queue's items).
+    // `?review_requested=true` lists the branches waiting for review (the review queue's items).
     const raw = (request.query as Record<string, unknown> | undefined)?.review_requested;
     if (raw === undefined) return listBranches(ctx);
     if (raw !== 'true' && raw !== 'false') return sendProblem(reply, validationProblem(request.requestId, 'branches: review_requested must be true or false'));
     return listBranches(ctx, { reviewRequested: raw === 'true' });
   });
 
-  // Story 29.8 (D4) — what was discarded and why: abandoned hypotheses stay visible. HTTP only.
+  // What was discarded and why: abandoned hypotheses stay visible. HTTP only.
   app.get('/api/branches/discarded', async (request, reply) => {
     const q = (request.query ?? {}) as Record<string, unknown>;
     const extra = Object.keys(q).find((k) => k !== 'kind' && k !== 'limit' && k !== 'tag');
     if (extra) return sendProblem(reply, validationProblem(request.requestId, `branches: unexpected parameter '${extra.slice(0, 40)}' (allowed: kind, limit, tag)`));
-    // Review 29.8 — `tag` reads one discarded tag (a deep link older than the newest 200); unknown → an empty list.
+    // `tag` reads one discarded tag (a deep link older than the newest 200); unknown → an empty list.
     const tag = q.tag;
     if (tag !== undefined && (typeof tag !== 'string' || !tag.startsWith('discarded/') || tag.length > 400)) {
       return sendProblem(reply, validationProblem(request.requestId, 'branches: tag must be a discarded/… tag'));
@@ -407,7 +407,7 @@ export function registerBranchRoutes(app: FastifyInstance, ctx: ServerContext): 
     return reply.code(made.status === 'opened' ? 201 : 200).send(made);
   });
 
-  // Story 29.9 — open my workspace if it is missing (session users with a workspace).
+  // Open my workspace if it is missing (session users with a workspace).
   app.post('/api/branches/workspace', async (request, reply) => {
     const b = request.body === undefined || request.body === null ? {} : objectBody(request);
     if (!b) return sendProblem(reply, validationProblem(request.requestId, 'branches: body must be an object'));

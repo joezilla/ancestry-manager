@@ -29,7 +29,7 @@ export const faceName = (f: PhotoPerson) => f.person_name ?? f.label ?? 'Unknown
 
 export function PhotoStage(props: PhotoStageProps) {
   const { photo, side, sideBySide } = props;
-  // Story 26.4b: by id — blob images have no local_path.
+  // By id — blob images have no local_path.
   const front = imageRefUrl(photo.front);
   const back = imageRefUrl(photo.back);
 

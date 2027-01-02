@@ -9,10 +9,10 @@ import type { ApiError } from '../../api';
 const STALE_TIME_MS = 30_000;
 
 /**
- * Story 8.2 — fetch the saved-Smart-Groups list.
+ * Fetch the saved-Smart-Groups list.
  *
  * Powers both the left-rail sidebar (`<SmartGroupSidebar>`) and the
- * `/smart-groups` list page. `staleTime: 30s` matches Story 8.1's discipline.
+ * `/smart-groups` list page. `staleTime: 30s` matches the discipline.
  * Mutations (create/update/delete) invalidate the `['smart-groups']` key
  * tree, so the sidebar refreshes immediately after a save.
  */

@@ -25,7 +25,7 @@ const TYPE_LABEL: Record<EntityType, string> = {
   smart_group: 'Smart Groups',
 };
 
-// P-MED-4 review patch — render groups in this fixed order regardless of
+// Render groups in this fixed order regardless of
 // the order entities arrived in. Person first, then Source, then Artifact,
 // then Place, then Event, then Smart Group.
 const TYPE_ORDER: ReadonlyArray<EntityType> = [
@@ -48,13 +48,13 @@ function groupByType(rows: EntityQueryRow[]): Map<EntityType, EntityQueryRow[]> 
 }
 
 /**
- * Story 8.3 — `/categories/:tag` route content. Lists entities under the
+ * `/categories/:tag` route content. Lists entities under the
  * given category tag (exact + nested-via-`/`). Breadcrumb at top reflects
  * the `/`-split of the label.
  */
 export function CategoryBrowseView() {
   const { tag: rawTag } = useParams<{ tag: string }>();
-  // P-MED-3 review patch: react-router v7 already URL-decodes `useParams`;
+  // React-router v7 already URL-decodes `useParams`;
   // the prior belt-and-suspenders re-decode block was either dead (when `%`
   // was forbidden) or silently mangled valid `%`-containing tags. Use the
   // decoded param directly.
@@ -137,7 +137,7 @@ export function CategoryBrowseView() {
 
       {browse.isSuccess && browse.data.rows.length > 0 && (
         <Box>
-          {/* P-MED-4 review patch — iterate the canonical TYPE_ORDER so
+          {/* Iterate the canonical TYPE_ORDER so
               groups always render in the same order regardless of the
               response's row order. Empty types are skipped. */}
           {TYPE_ORDER.map((type) => {

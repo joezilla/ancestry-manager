@@ -15,7 +15,7 @@ function pluralize(n: number, singular: string, plural: string): string {
 }
 
 /**
- * Story 7.7 — GEDCOM 7 export surface.
+ * GEDCOM 7 export surface.
  *
  * One button, one path of execution. v0.5 does not expose `output_relative_path`
  * in the UI — that arg is HTTP/MCP-only (power-user / AI-peer feature).

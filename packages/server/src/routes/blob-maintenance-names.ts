@@ -1,5 +1,5 @@
 /**
- * Story 32.7 — names for the Storage maintenance screen, so it can say which
+ * Names for the Storage maintenance screen, so it can say which
  * file and which record each problem is about (never fingerprints alone).
  *
  * - `attachmentInfo`: for Attachment ids in the audit report, the file name

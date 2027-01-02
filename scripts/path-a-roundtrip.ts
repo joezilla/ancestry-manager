@@ -6,7 +6,7 @@
  * writes a unified roundtrip fidelity report to
  * `<data-repo>/reports/gedcom-roundtrip-<ISO-date>.md`.
  *
- * Exit codes (Story 1.10 AC1, AC7):
+ * Exit codes:
  *   0 — PASS (< 30% material loss)
  *   2 — FAIL (material-loss threshold exceeded; v0.1 rescope trigger)
  *   1 — script error (missing file, no data repo configured, etc.)
@@ -68,7 +68,7 @@ export async function runPathA(opts: RunPathAOptions): Promise<RunPathAResult> {
   const log = opts.log ?? ((line: string) => console.log(line));
   const err = opts.err ?? ((line: string) => console.error(line));
 
-  // Validate input file exists. F5 (AC7): print only the basename to avoid
+  // Validate input file exists. F5: print only the basename to avoid
   // leaking the user's full directory structure in error output.
   try {
     await access(opts.gedcomFilePath);

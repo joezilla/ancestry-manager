@@ -1,5 +1,5 @@
 /**
- * Rootline 2.0, Story 32.3 — the only way to read and write URL state
+ * Rootline 2.0 — the only way to read and write URL state
  * (docs/ui/ui-rules.md §2; lint warns on `useSearchParams` anywhere else).
  *
  * Every change says how it relates to history:
@@ -34,7 +34,7 @@ export function patchParams(
   return next;
 }
 
-/** Story 29.4 — replacing the whole query keeps the viewed branch (unless `next` names one). */
+/** Replacing the whole query keeps the viewed branch (unless `next` names one). */
 function keepBranch(prev: URLSearchParams, next: URLSearchParams): URLSearchParams {
   const branch = prev.get('branch');
   if (!branch || next.has('branch')) return next;

@@ -10,7 +10,7 @@ import { formatRelativeTimeShort } from '../../ui/format-relative-time';
 import { typePlural } from './branch-review';
 
 /**
- * Story 29.7 (AC1) — branches waiting for review, in the same queue as
+ * Branches waiting for review, in the same queue as
  * proposals (git-refs-spec §11): a branch whose latest review request is newer
  * than its latest write. One card per branch (the queue's card look); opening
  * one goes to its review page (push).

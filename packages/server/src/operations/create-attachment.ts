@@ -1,21 +1,21 @@
 /**
- * Story 13.4 — `create_attachment` operation.
+ * `create_attachment` operation.
  *
- * Staged-write operation that registers an already-uploaded binary (Story
- * 13.3's `POST /api/upload_attachment`) as a first-class Attachment entity
+ * Staged-write operation that registers an already-uploaded binary
+ * (from `POST /api/upload_attachment`) as a first-class Attachment entity
  * (`attachment-records/AT-<ULID>.md`). The AI peer's expected flow:
  *
  *   1. HTTP side-channel: upload the binary → receives
  *      `{attachment_id, sha256, kind, mime, local_path, size_bytes, ...}`.
  *   2. MCP: call `create_attachment` with those fields verbatim.
- *   3. (Story 13.6) atomic `_batch_id` chain to `attach_to_entity` so the
+ *   3. Atomic `_batch_id` chain to `attach_to_entity` so the
  *      review queue can bulk-approve/reject the upload + attachment-creation
  *      + parent-entity binding as one logical operation.
  *
- * Story 13.4 stays narrowly scoped: it does NOT implement the chained
+ * Stays narrowly scoped: it does NOT implement the chained
  * `attach_to_entity` write referenced in the epic's AC. If a caller passes
  * `target_entity` or `role`, the operation rejects with 400 and points at
- * Story 13.6 (see AC #11 in the story spec).
+ * `attach_to_entity`.
  *
  * Validation layers (parseArgs → validateAsync):
  *   - parseArgs: shape, regex patterns, cross-table consistency between
@@ -63,21 +63,21 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const LOCAL_PATH_PATTERN =
   /^attachments\/(img|doc|audio|video|text|gedcom|bin)\/[A-Za-z0-9._-]+\.[A-Za-z0-9]+$/;
 const ORIGINAL_FILENAME_MAX_LENGTH = 255;
-// Story 13.4 review P7: extend rejection to Unicode format/control category code points
+// Extend rejection to Unicode format/control category code points
 // (catches RTL override U+202E, ZWJ U+200D, bidi formatting, etc.) in addition to ASCII controls.
 const UNSAFE_FILENAME_CHARS_PATTERN = /[\p{C}]/u;
-// Story 13.4 review P11: reject hidden-dotfile basenames (e.g. `.hidden.png`, `..png`).
+// Reject hidden-dotfile basenames (e.g. `.hidden.png`, `..png`).
 const HIDDEN_DOTFILE_PATTERN = /^\./;
 
-/** Per-kind correlation rules for optional metadata fields (Story 13.4 review P5). */
+/** Per-kind correlation rules for optional metadata fields (review P5). */
 const KIND_PAGE_COUNT_VALID: ReadonlySet<AttachmentKind> = new Set(['doc']);
 const KIND_DURATION_VALID: ReadonlySet<AttachmentKind> = new Set(['audio', 'video']);
 const KIND_DIMENSIONS_VALID: ReadonlySet<AttachmentKind> = new Set(['img', 'video']);
 
 /**
- * Canonicalize a MIME string before storage (Story 13.4 review P6). Strips
+ * Canonicalize a MIME string before storage (review P6). Strips
  * RFC 6838 parameters (`; charset=…`), trims whitespace, and lowercases.
- * Story 13.3's upload route emits canonical MIMEs already; this normalizes
+ * 's upload route emits canonical MIMEs already; this normalizes
  * hand-crafted MCP-tool calls that might forward a `Content-Type` header
  * value verbatim.
  */
@@ -86,7 +86,7 @@ function canonicalizeMime(mime: string): string {
 }
 
 /**
- * Story 14.4 review patch P11 — sanitize ffprobe error messages before
+ * Sanitize ffprobe error messages before
  * logging. `extractAvMetadata`'s exit-error message is `ffprobe exited with
  * code N: <stderr>` and ffprobe's stderr commonly includes the absolute
  * file path: `/Users/.../private-file.m4a: Invalid data found...`. The
@@ -97,7 +97,7 @@ function canonicalizeMime(mime: string): string {
  * cost of a less-detailed error message is worth the privacy floor.
  */
 function sanitizeFfprobeError(message: string, dataRoot: string): string {
-  // Story 26.5: ffprobe may read a signed URL (a bearer link): never let it reach a log.
+  // Ffprobe may read a signed URL (a bearer link): never let it reach a log.
   let out = message.replace(/https?:\/\/\S+/gi, '<url>');
   if (dataRoot.length > 0) {
     out = out.split(dataRoot).join('<data_repo>');
@@ -114,7 +114,7 @@ export interface CreateAttachmentArgs {
   kind: AttachmentKind;
   mime: string;
   /**
-   * Story 26.4 — where the uploaded binary is: `blob` (the blob store, keyed
+   * Where the uploaded binary is: `blob` (the blob store, keyed
    * by sha256; no local_path) or `git` (the file at local_path). Absent on
    * proposals staged before 26.4, which are all git.
    */
@@ -168,7 +168,6 @@ const argsSchema: JsonSchemaFragment = {
  *   - `validateAsync` (propose time, via fd reuse for the in-validate race)
  *   - `apply` (approve time, to close the propose→approve TOCTOU window)
  *
- * Story 13.4 review D1+P13.
  */
 async function computeFileSha256(absPath: string): Promise<string> {
   const fh = await open(absPath, 'r');
@@ -186,7 +185,7 @@ async function computeFileSha256(absPath: string): Promise<string> {
 }
 
 /**
- * Story 13.4 review P8: map common filesystem errno codes to 4xx Problem
+ * Map common filesystem errno codes to 4xx Problem
  * Details instead of letting them surface as 500 with raw stderr-style
  * messages. Anything not in the allowlist re-throws so `stageOperation`'s
  * catch can convert it to `internalProblem` (which logs but does not leak).
@@ -257,7 +256,7 @@ interface ApplyInputs {
   identity?: { absPath: string; fileStat: { size: number; mtimeMs: number; ino: number } };
 }
 
-/** Story 26.4 — the record fields the content accessor needs, from a payload. */
+/** The record fields the content accessor needs, from a payload. */
 function contentRecord(payload: CreateAttachmentPayload): Record<string, unknown> {
   return {
     id: payload.attachment_id,
@@ -270,7 +269,7 @@ function contentRecord(payload: CreateAttachmentPayload): Record<string, unknown
 }
 
 /**
- * Story 26.4 — validate a blob upload at propose time: a store is configured
+ * Validate a blob upload at propose time: a store is configured
  * and holds the blob, complete and of the declared size. (No re-hash: the
  * store verified the bytes against sha256 on put.)
  */
@@ -298,7 +297,7 @@ async function validateBlobUpload(
       requestId: ectx.requestId,
     });
   }
-  // Review fix: kind and MIME must be what upload_attachment detected for
+  // Kind and MIME must be what upload_attachment detected for
   // these bytes (the same sniff), not whatever the caller claims — a stored
   // PDF can't become an image record (dedupe lets any stored sha be claimed).
   const sniffMismatch = await sniffStoredBlob(store, args.sha256, args.kind, args.mime);
@@ -339,7 +338,7 @@ async function sniffStoredBlob(store: NonNullable<ServerContext['blobStore']>, s
   return null;
 }
 
-/** Review fix: at approve, the blob must still be in the store (it may have been deleted since the proposal). */
+/** At approve, the blob must still be in the store (it may have been deleted since the proposal). */
 async function assertBlobPresent(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<void> {
   if (payload.storage !== 'blob') return;
   if (!ctx.blobStore) throw new AttachmentContentError('no_store', `${payload.attachment_id} is a blob upload, but no blob store is configured`);
@@ -354,15 +353,15 @@ async function assertBlobPresent(payload: CreateAttachmentPayload, ctx: ServerCo
  * The expensive part of approving an attachment: symlink check, SHA-256
  * re-verify (TOCTOU guard), ffprobe metadata and sync PDF text extraction.
  *
- * Story 25.2 review: this runs BEFORE the repo write lock is taken (via
+ * This runs BEFORE the repo write lock is taken (via
  * `prepareApply`), so a bulk chunk of attachments doesn't hold the lock for
  * minutes. Inside the lock, `apply` reuses the result only if the file is
  * provably unchanged (same inode, size and mtime); otherwise it recomputes.
  */
 async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerContext): Promise<ApplyInputs> {
-    // Story 26.4 — how this attachment's bytes are reached: a checked repo file
+    // How this attachment's bytes are reached: a checked repo file
     // (git) or the blob store through the content accessor (blob).
-    // Story 26.5 review: for ffprobe ONLY — the input is a local path or a signed
+    // For ffprobe ONLY — the input is a local path or a signed
     // URL (a bearer link: never log it; `sanitizeFfprobeError` scrubs URLs).
     let withProbeInput: <T>(fn: (input: { kind: 'path'; path: string } | { kind: 'url'; url: string }) => Promise<T>) => Promise<T>;
     let pdfSource: () => Promise<string | Buffer>;
@@ -371,13 +370,13 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     if (payload.storage === 'blob') {
       await assertBlobPresent(payload, ctx);
       const record = contentRecord(payload);
-      // Story 26.5: a local copy or a signed URL, never a whole-file copy unless there is no other way.
+      // A local copy or a signed URL, never a whole-file copy unless there is no other way.
       withProbeInput = (fn) => withAttachmentSource(ctx, record, fn, { signedUrlSeconds: ctx.signedUrlMediaSeconds ?? 21_600 });
       pdfSource = () => readAttachmentBuffer(ctx, record, { maxBytes: 10 * 1024 * 1024 });
     } else {
     const localPath = payload.local_path;
     if (localPath === undefined) throw new Error('create_attachment.apply: a git attachment payload has no local_path');
-    // Story 13.4 review D1/P13: re-verify SHA-256 at apply time. Closes the
+    // /P13: re-verify SHA-256 at apply time. Closes the
     // propose→approve TOCTOU window — the file on disk may have been
     // replaced, truncated, or symlink-redirected during the (potentially
     // long) review-queue dwell. Throwing here causes withTransaction to
@@ -409,17 +408,17 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
     identity = { absPath, fileStat: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino } };
     }
 
-    // Story 14.4 — Optional audio/video metadata extraction via ffprobe.
+    // Optional audio/video metadata extraction via ffprobe.
     // Gated on `ctx.ffprobeStatus.available === true`. Best-effort — any
     // throw or timeout leaves fields unset; the entity still writes. No
-    // impact on Story 14.3's `extraction_status` (that's PDF-only).
+    // impact on the `extraction_status` (that's PDF-only).
     let avFm: AVMetadata = {};
     if (
       (payload.kind === 'audio' || payload.kind === 'video') &&
       ctx.ffprobeStatus?.available === true
     ) {
-      // Review patch P1 (AC7) — explicit realpath + containment defense
-      // mirroring Story 14.3 patch P13 in extraction-queue.ts. The
+      // Explicit realpath + containment defense
+      // mirroring the one in extraction-queue.ts. The
       // upstream `absPath` is already realpath-resolved (line ~650) and
       // the SHA re-verify above proves the path actually points at the
       // legitimate binary, but defense-in-depth says assert containment
@@ -436,12 +435,12 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       } else {
         const ffprobeStart = performance.now();
         try {
-          // Story 35.19: run the binary the startup probe found (never a PATH re-search).
+          // Run the binary the startup probe found (never a PATH re-search).
           const ffprobePath = ctx.ffprobeStatus.binary_path;
           avFm = await withProbeInput((input) =>
             extractAvMetadata(input.kind === 'path' ? input.path : input.url, { timeoutMs: 30_000, ffprobePath }),
           );
-          // Review patch P7 (M4) — cover-art width/height pollution. MP3s
+          // Cover-art width/height pollution. MP3s
           // with embedded cover art expose a video stream `streams[0]`
           // with real JPEG dimensions; the entity would get spurious
           // `width_px`/`height_px`. Filter for audio kind.
@@ -461,7 +460,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
             'ffprobe_done',
           );
         } catch (err) {
-          // Review patch P11 (L11) — sanitize error message to remove
+          // Sanitize error message to remove
           // absPath fragments that ffprobe's stderr may have leaked
           // ("/Users/.../private-file.m4a: Invalid data..."). Strip
           // anything that looks like an absolute path.
@@ -481,8 +480,8 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
       }
     }
 
-    // Story 14.3 — PDF text extraction for `kind === 'doc'`.
-    // Routing (review patch P10/P11 — drop caller's untrusted page_count from
+    // PDF text extraction for `kind === 'doc'`.
+    // Routing (drop caller's untrusted page_count from
     // the gate; size_bytes alone decides sync vs deferred):
     //   - kind !== 'doc'          → extraction_status: 'not_applicable'
     //   - kind === 'doc' + small  → sync extract; write FTS rows; status='succeeded'
@@ -523,7 +522,7 @@ async function computeApplyInputs(payload: CreateAttachmentPayload, ctx: ServerC
                 );
           // P9 — TOO_MANY_PAGES on the sync path re-routes to pending so the
           // queue (with the same cap, but no time-budget contention against
-          // the request thread) can re-try. Story 26.4 review: so does a blob
+          // the request thread) can re-try. So does a blob
           // store that is unreachable right now (temporary, not a bad PDF).
           if (extractErr.code === 'TOO_MANY_PAGES' || err instanceof BlobUnavailableError) {
             outcome = { status: 'pending', enqueue: true };
@@ -553,7 +552,7 @@ async function takePreparedInputs(payload: CreateAttachmentPayload): Promise<App
   if (!entry) return undefined;
   prepared.delete(key);
   if (entry.expires < Date.now()) return undefined;
-  // Story 26.4 — blob content is immutable (keyed by sha256): nothing can have changed.
+  // Blob content is immutable (keyed by sha256): nothing can have changed.
   const identity = entry.inputs.identity;
   if (!identity) return entry.inputs;
   try {
@@ -582,7 +581,7 @@ export const createAttachmentOperation: OperationDefinition<
     }
     const v = input as Record<string, unknown>;
 
-    // Story 13.4 AC #11 + review P10: forward-compat — reject target_entity
+    // Forward-compat — reject target_entity
     // and role with stable language (no Story-number leakage into API surface).
     if (v.target_entity !== undefined) {
       return validationProblem(
@@ -625,9 +624,9 @@ export const createAttachmentOperation: OperationDefinition<
         `create_attachment: mime '${v.mime}' is not in the allowlist for kind '${kind}' (KIND_RULES.${kind}.mimes)`,
       );
     }
-    // Story 13.4 review P6: canonicalize mime before storage.
+    // Canonicalize mime before storage.
     const canonicalMime = canonicalizeMime(v.mime);
-    // Story 26.4 — storage: blob (no local_path) or git (local_path required).
+    // Storage: blob (no local_path) or git (local_path required).
     if (v.storage !== undefined && v.storage !== 'blob' && v.storage !== 'git') {
       return validationProblem(requestId, "create_attachment: storage must be 'blob' or 'git' (as returned by upload_attachment)");
     }
@@ -653,7 +652,7 @@ export const createAttachmentOperation: OperationDefinition<
         `create_attachment: local_path directory '${local_path.split('/').slice(0, 2).join('/')}/' does not match declared kind '${kind}' (expected '${expectedDirPrefix}')`,
       );
     }
-    // Story 13.4 review P11: reject hidden-dotfile basenames.
+    // Reject hidden-dotfile basenames.
     const basename = path.basename(local_path);
     if (HIDDEN_DOTFILE_PATTERN.test(basename)) {
       return validationProblem(
@@ -688,7 +687,7 @@ export const createAttachmentOperation: OperationDefinition<
         'create_attachment: size_bytes must be a positive integer',
       );
     }
-    // Story 13.4 review P2: enforce per-kind hard cap so an AI peer can't
+    // Enforce per-kind hard cap so an AI peer can't
     // hand-craft args with `size_bytes` above the upload route's ceiling.
     const hardCap = KIND_RULES[kind].hard_max;
     if (v.size_bytes > hardCap) {
@@ -728,7 +727,7 @@ export const createAttachmentOperation: OperationDefinition<
           `create_attachment: original_filename must be ≤${ORIGINAL_FILENAME_MAX_LENGTH} chars`,
         );
       }
-      // Story 13.4 review P7: reject Unicode format/control category code points
+      // Reject Unicode format/control category code points
       // (RTL override U+202E, ZWJ U+200D, bidi formatting, etc.) — closes
       // filename-spoofing surface beyond what an ASCII control-char check covers.
       if (UNSAFE_FILENAME_CHARS_PATTERN.test(v.original_filename)) {
@@ -739,7 +738,7 @@ export const createAttachmentOperation: OperationDefinition<
       }
       out.original_filename = v.original_filename;
     }
-    // Optional: page_count — only valid for kind: 'doc' (Story 13.4 review P5).
+    // Optional: page_count — only valid for kind: 'doc' (review P5).
     if (v.page_count !== undefined) {
       if (typeof v.page_count !== 'number' || !Number.isInteger(v.page_count) || v.page_count < 1) {
         return validationProblem(
@@ -825,7 +824,7 @@ export const createAttachmentOperation: OperationDefinition<
   },
 
   async validateAsync(args, ectx): Promise<ProblemDetails | null> {
-    // Story 13.4 review P4: reject caller-supplied AT-ULID collisions with
+    // Reject caller-supplied AT-ULID collisions with
     // existing Attachment entities. Catches the case where a peer
     // verbatim-forwards a stale attachment_id from a previous upload.
     const existing = getEntityRow(ectx.ctx.index, args.attachment_id);
@@ -847,7 +846,7 @@ export const createAttachmentOperation: OperationDefinition<
       });
     }
 
-    // Story 26.4 — a blob upload: the store must have it, complete and of the
+    // A blob upload: the store must have it, complete and of the
     // declared size. The store verified the bytes against sha256 on put, so
     // there is nothing to re-hash.
     if (args.storage === 'blob') return validateBlobUpload(args, ectx);
@@ -855,7 +854,7 @@ export const createAttachmentOperation: OperationDefinition<
       return validationProblem(ectx.requestId, 'create_attachment: a git attachment needs local_path');
     }
 
-    // Story 13.4 review P1: resolve realpath on BOTH the data root and the
+    // Resolve realpath on BOTH the data root and the
     // target path so symlinked subtrees (or a symlinked data_repo_root)
     // can't bypass the lexical containment check. Then use lstat to detect
     // any symlink at local_path itself and reject it before stat() would
@@ -916,7 +915,7 @@ export const createAttachmentOperation: OperationDefinition<
       return mapFsError(err as NodeJS.ErrnoException, ectx);
     }
 
-    // Story 13.4 review P3: open ONCE, then stat-via-fd and stream-hash-via-fd.
+    // Open ONCE, then stat-via-fd and stream-hash-via-fd.
     // Closes the in-validateAsync race where the file could be replaced
     // between a separate stat() call and createReadStream() open.
     let fh: FileHandle | null = null;
@@ -994,7 +993,7 @@ export const createAttachmentOperation: OperationDefinition<
       attachment_id: args.attachment_id,
       kind: args.kind,
       mime: args.mime,
-      // Review fix: with no store, a git payload stays byte-for-byte as before (no storage key).
+      // With no store, a git payload stays byte-for-byte as before (no storage key).
       ...(args.storage === 'blob' || (args.storage !== undefined && ectx.ctx.blobStore !== undefined) ? { storage: args.storage } : {}),
       ...(args.local_path !== undefined ? { local_path: args.local_path } : {}),
       sha256: args.sha256,
@@ -1020,7 +1019,7 @@ export const createAttachmentOperation: OperationDefinition<
   },
 
   /**
-   * Story 25.2 review: run the expensive checks and extraction before the
+   * Run the expensive checks and extraction before the
    * approval takes the repo write lock. Failures are not cached: `apply`
    * then recomputes inside the lock and fails the transaction as before.
    */
@@ -1045,7 +1044,7 @@ export const createAttachmentOperation: OperationDefinition<
     if (preparedInputs) await assertBlobPresent(payload, ctx);
     const { avFm, outcome, extractionStart } = preparedInputs ?? (await computeApplyInputs(payload, ctx));
 
-    // Story 26.4 — record v2 for blob uploads, and for git uploads once a store
+    // Record v2 for blob uploads, and for git uploads once a store
     // is configured (text stays in git); without a store, v1 exactly as before.
     const isBlob = payload.storage === 'blob';
     const v2 = isBlob || ctx.blobStore !== undefined;
@@ -1087,7 +1086,7 @@ export const createAttachmentOperation: OperationDefinition<
           : payload.page_count !== undefined
             ? { page_count: payload.page_count }
             : {}),
-        // Story 14.4 — ffprobe-derived av metadata (duration/codec/bitrate/
+        // Ffprobe-derived av metadata (duration/codec/bitrate/
         // width/height) overrides caller's payload when the ffprobe branch
         // ran successfully. ffprobe is authoritative; caller may have
         // supplied estimates.
@@ -1137,7 +1136,7 @@ export const createAttachmentOperation: OperationDefinition<
       }
     }
 
-    // Story 14.3 review P3 / P7 — emit structured logs for the sync path
+    // / P7 — emit structured logs for the sync path
     // matching the queue worker's shape. Privacy floor honored — no path,
     // filename, or extracted content in the log line.
     if (outcome.status === 'succeeded') {

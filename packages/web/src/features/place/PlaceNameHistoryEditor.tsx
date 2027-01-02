@@ -16,12 +16,12 @@ import type {
 import type { PlaceMetadataPatch } from '../../api/entities';
 
 /**
- * Story 5.1 — combined editor for `names[]` and `hierarchy[]`.
+ * Combined editor for `names[]` and `hierarchy[]`.
  *
  * Renders both arrays as editable lists with per-row add/remove. Each row's
- * `from` and `to` use `<DateInput>` (Story 5.2). Hierarchy rows take a raw
+ * `from` and `to` use `<DateInput>`. Hierarchy rows take a raw
  * `parent_id` text input — full Place-picker autocomplete is deferred to a
- * polish story (Story 8.1 search ships the underlying query infrastructure).
+ * polish story (search ships the underlying query infrastructure).
  *
  * The component is controlled: the parent passes initial values, the editor
  * tracks local working state, and the parent's `onSave` receives the

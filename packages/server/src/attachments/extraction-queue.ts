@@ -1,5 +1,5 @@
 /**
- * Story 14.3 — In-process FIFO extraction queue for large/deferred PDFs.
+ * In-process FIFO extraction queue for large/deferred PDFs.
  *
  * Concurrency: 1 (sequential worker). Process state only — no SQLite-backed
  * persistence. On server restart, `resumePendingExtractions()` (called once
@@ -31,7 +31,7 @@ export interface ExtractionQueueStatus {
 }
 
 export interface ExtractionQueueOptions {
-  /** Story 35.8 review — first pause before a text-only job is tried again when the store did not answer (doubles each try). */
+  /** First pause before a text-only job is tried again when the store did not answer (doubles each try). */
   textRestoreBackoffMs?: number;
   /** Tries of a text-only job while the store does not answer, before the run waits for the next start. */
   textRestoreMaxTries?: number;
@@ -67,14 +67,14 @@ export class ExtractionQueue {
   }
 
   enqueue(attachment_id: string): void {
-    // Story 25.2 review: `enqueue` is called from inside the attachment's
+    // `enqueue` is called from inside the attachment's
     // approval transaction (inside the repo write lock). Register the queue
     // step OUTSIDE that async context, so the later write takes the lock on
     // its own instead of inheriting "already held".
-    // Story 27.3 review: and outside the request's acting user, so the
+    // And outside the request's acting user, so the
     // extraction commit is authored by the configured identity, the same as a
     // job resumed after a restart.
-    // Story 29.4: the job runs on the branch it was queued on.
+    // The job runs on the branch it was queued on.
     const branch = actingBranchName();
     runOutsideWriteLock(() => outsideRequest(() => this.enqueueStep(attachment_id, branch)));
   }
@@ -82,7 +82,7 @@ export class ExtractionQueue {
   private readonly busyRetries = new Map<string, number>();
 
   /**
-   * Story 35.8 — text-only jobs: read an attachment's PDF again and index its
+   * Text-only jobs: read an attachment's PDF again and index its
    * text (no record change, no commit). A lane of its own, behind user work:
    * one job at a time, started only when no extraction is waiting or running,
    * so a mass restore never holds a new upload's text back and never sends
@@ -189,7 +189,7 @@ export class ExtractionQueue {
       this.inFlight = true;
       const start = performance.now();
       try {
-        // Story 29.4 — open the job's branch (main when none) and hold it while
+        // Open the job's branch (main when none) and hold it while
         // the job runs. A branch that is gone drops the job; a full pool retries
         // later (bounded), like an unreachable blob store.
         let lease;
@@ -259,13 +259,13 @@ export class ExtractionQueue {
     // enqueue and processing), log warn and skip — not fatal.
     let absPath: string | Buffer | undefined;
     let pageCountHint: number | undefined;
-    // Story 26.4 review: a blob that can't be read for good (too large, missing,
+    // A blob that can't be read for good (too large, missing,
     // damaged, no store) is an extraction failure, not a silent skip.
     let readFailure: unknown;
     try {
       const entity = await readEntity(this.ctx.dataRepoRoot, 'attachment', attachment_id);
       const fm = entity.frontmatter as Record<string, unknown>;
-      // Story 26.4 — a blob record: extract from its bytes via the content accessor.
+      // A blob record: extract from its bytes via the content accessor.
       if (fm.storage === 'blob') {
         pageCountHint = typeof fm.page_count === 'number' ? fm.page_count : undefined;
         try {
@@ -295,11 +295,11 @@ export class ExtractionQueue {
         );
         return 'skipped';
       }
-      // Story 14.3 review P13 — containment defense. `local_path` is read
+      // Containment defense. `local_path` is read
       // from the entity file on disk; a tampered entity could plant
       // `../../etc/passwd`. Resolve via path.resolve then realpath, then
       // assert the result lives under the data repo's realpath. Mirrors
-      // executeAttachment's prefix+realpath defense (Story 3.1).
+      // executeAttachment's prefix+realpath defense.
       const dataRootReal = await realpath(this.ctx.dataRepoRoot).catch(() =>
         path.resolve(this.ctx.dataRepoRoot),
       );
@@ -349,7 +349,7 @@ export class ExtractionQueue {
       );
       return 'succeeded';
     } catch (err) {
-      // Story 25.2 review: the write queue was busy — that is not an
+      // The write queue was busy — that is not an
       // extraction failure. Retry later (bounded) and leave the attachment
       // `pending` rather than writing `failed`.
       if (isRepoBusyError(err)) {

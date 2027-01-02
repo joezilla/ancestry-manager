@@ -10,7 +10,7 @@ import {
 import { actingHumanProvenance, actingIdentityOpt } from '../auth/acting.js';
 
 /**
- * Story 8.2 — `delete_smart_group` operation (Task 6).
+ * `delete_smart_group` operation (Task 6).
  *
  * Direct-execute; kind:'human'. Removes the canonical-store file AND the
  * derived-index row in one atomic git commit. The git history IS the audit
@@ -115,7 +115,7 @@ export async function executeDeleteSmartGroup(
 
   if (!result.ok) {
     const firstError = result.errors?.[0]?.message ?? 'unknown error';
-    // P15 review patch: align error_class with create/update — branch on
+    // Align error_class with create/update — branch on
     // whether the error path string indicates a schema-validation failure
     // (per-entity path) vs a generic internal failure (`/`).
     const firstPath = result.errors?.[0]?.path ?? '';
