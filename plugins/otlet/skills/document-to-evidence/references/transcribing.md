@@ -26,6 +26,8 @@ finds it.
 
 - One translation per language (`update_attachment_translation`, BCP 47 code such as `en`, `de`,
   `en-GB`). Translate the transcription, not your summary of it.
+- Check the attachment's `translations[]` (`get_entity`) first: to revise a translation, reuse its
+  language code exactly (`en-GB` and `en-gb` would make two files).
 - Keep names and places as written; you may add a modern form in brackets the first time
   ("Cöln [Köln, Cologne]").
 - Mark what is uncertain in the source the same way as in the transcription, and translator's notes
@@ -63,8 +65,10 @@ Evidence is one claim the document makes, on its source (`create_evidence`).
   `reasoning` says how the evidence supports it ("the register gives the date").
 - An existing fact the document supports: `update_conclusion` adding the ref to `evidence_refs`
   (send the existing refs too; the list is replaced).
-- An existing fact the document contradicts: don't change it. Propose an alternative conclusion
-  (not preferred) with its reasoning, or open a to-do (kind `inconsistent`), and say which in your
-  report.
+- An existing fact the document contradicts: record the document's version as evidence anyway,
+  and don't change the fact. Either propose an alternative conclusion (not preferred) with its
+  reasoning, or open a to-do (`list_todos` first, then `add_todo` kind `inconsistent`); say which
+  in your report.
 - The document is media for the fact too: `attachment_ids` on the conclusion puts the scan on the
-  fact card.
+  fact card. On `update_conclusion` that list **replaces** the current one: read the fact
+  (`get_entity` on the person) and send the attachment ids already there plus the new one.

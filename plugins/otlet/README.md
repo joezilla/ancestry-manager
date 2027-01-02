@@ -77,6 +77,11 @@ Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server
 - "Make a collection of Karl Reppot's letters to Anna and date them."
 - "Approve the batch you just made." (Claude approves only when you ask like this.)
 
+A new document or photo takes two rounds: Claude first proposes the file and the source (or the
+photo's files) and stops; once you approve them, it proposes the transcription, evidence and facts.
+"Add it" asks Claude to propose, not to approve: nothing changes in the archive until you approve,
+in the app or by asking Claude.
+
 Claude can only see the images and PDFs you give it (a file on your computer, or pasted into the
 chat); it uploads small files itself, while big scans are best uploaded in the app first.
 

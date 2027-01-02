@@ -1,6 +1,6 @@
 # Story 33.2: Records skills: documents, photos, collections
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-02 by bmad-create-story on lane-h (from dev at ba092a3). Source: epics.md Epic 33 (owner decisions 2026-12-31, cross-cutting ACs, Story 33.2), Story 33.1 (conventions, Review Findings, Completion Notes), project-context.md, CLAUDE.md, packages/server/src/mcp-text-format.ts (MCP_SERVER_INSTRUCTIONS), the MCP tool table (mcp-tools/__snapshots__/tools-list.json), the operations (create-source, create-evidence, attach-to-entity, create-conclusion, photos, collections, update-source-metadata), core DateValue validator, docs/operating/path-b-operating-kit/path-b-prompts.md. Tool behaviour checked on a throwaway server (port 3994, scratch data repo, invented names) before the story was written; results in Dev Notes "Verified behaviour". -->
 
@@ -50,6 +50,56 @@ so that when I hand Claude a scan, a letter or a box of photos, it files them th
 - [x] T5 Plugin README, guide, CHANGELOG, root README check (AC 7).
 - [x] T6 `claude plugin validate --strict` (AC 9).
 - [x] T7 Full checks (AC 9).
+
+### Review Findings
+
+Code review 2027-01-02 (three layers: Blind Hunter 19, Edge Case Hunter 18, Acceptance Auditor 8 findings, overlapping). After merging and deduplicating: **30 patch** (all applied, owner pre-approved), **1 defer** plus 8 server follow-ups in `deferred-work.md`, **0 dismissed**.
+
+**Verified on a throwaway server** (`E2E_PORT=3994 node packages/web/e2e/serve.mjs`, scratch data repo, invented Reppot names; writes staged through the app's `/api/<tool>` routes with an agent's `x-ai-model` header, which run the same operations registry as MCP, and approved as a human; server stopped, temp files removed):
+
+- **edge 1, confirmed (server bug):** `update_source_metadata` with `document_date` `{precision: exact, value: 1881-05-08}` and no `surety` is **staged**, and the approval then **fails** 400 ("document_date: must have required property 'surety'"). The same with `surety: high` stages and approves. Staging accepts what apply refuses: skills fixed (surety in every DateValue example, stated as required), server follow-up deferred.
+- **edge 3, confirmed:** `update_photo` `notes` replaces the whole notes body (a photo created with a researcher's note showed only the agent's text afterwards). Skills: reasoning goes in the report; if notes are wanted, send the existing notes plus the addition.
+- **edge 2 / blind 4, confirmed:** `people_add` of a person already tagged, approved, makes a **second face** for the same person. Two identical pending `update_photo` (`people_add` a label) and two identical pending `update_source_metadata` are **both staged** (no `already_proposed`), and `get_photo` shows nothing of pending proposals. Skills: `get_photo` before `people_add`, check `list_batches` / `list_staged_writes` for pending writes on the same target, reuse an upload's `attachment_id` on retry.
+- **edge 11, confirmed in part:** in one batch with a new album and collection, `create_photo` with the pending album in `album_ids` → 400 "album_ids[0] must be album ids"; `update_collection_items` on the pending collection → 400; `create_collection` with a pending source in `sources` and `update_source_people` on a pending source → 400 "no source"; `people_add` of a person id that doesn't exist → 400. But `create_album` with a pending `parent_id` and `update_source_metadata` on a pending source were staged, and the batch approved whole applied all five writes. Skills list exactly these.
+- **Also seen:** `create_album` never answers `exists`: a second album with the same title was created and applied (skills: `list_albums` first; server follow-up). The `/api` upload answer also carries `bytes_written`, `content_type` and `suggested_create_source_request_id`, which `create_attachment` must not get (skills list the exact fields).
+
+Patches (source → fix):
+
+- [x] [Review][Patch] blind 1, 19: photos worked example inferred the surname from the album title and tagged by `person_id` after one search → example now `get_photo` first, searches first names, finds two Annas, uses labels and lists candidates, sets no date because the photo has one [photos.md]
+- [x] [Review][Patch] blind 2: worked example's document date "written at the baptism" vs evidence "later copy" → the document is now a 1938 register extract; `document_date` is the extract's date (surety high), evidence medium as a later copy [steps.md]
+- [x] [Review][Patch] blind 3: `attachment_ids` on a conclusion replaces the list → resend existing ids [SKILL.md, steps.md, transcribing.md]
+- [x] [Review][Patch] blind 4, edge 2, edge 12 (verified): re-runs and pending proposals make duplicates; `person_id` must be approved → `get_photo` first, tag only people not yet on the photo, pending check with `list_batches` / `list_staged_writes`, label until approved then `people_update` [both skills]
+- [x] [Review][Patch] blind 5, edge 5: upload takes no `_provenance` / `_request_id`, is not idempotent, rejected uploads stay stored → stated; check the source's attachments first; reuse the first `attachment_id`; `find_unreferenced_attachments` [d-t-e SKILL.md, steps.md]
+- [x] [Review][Patch] blind 6, edge 6: a few hundred KB of base64 is beyond what an agent can emit → tens of KB, check the size first (`stat`), otherwise the researcher uploads in the app [d-t-e SKILL.md, steps.md]
+- [x] [Review][Patch] edge 7: file types → accepted types listed; HEIC/TIFF read through a JPEG copy (`sips`), original uploaded; other types refused before staging [both skills, steps.md]
+- [x] [Review][Patch] blind 7, 8, edge 17, auditor 3: guard matched only the JSON `prompt_template_id` → matches any `otlet/<skill>@<version>` in a skill folder (prose too): the skill must exist and the version equal the plugin version; a skill's own provenance block must name that skill; folders without `SKILL.md` skipped. Mutation-checked (wrong version in prose, unknown skill fail; another skill's id in prose and a stray folder pass) [claude-plugin.test.ts]
+- [x] [Review][Patch] blind 9, edge 17, auditor 8: "descriptions distinct" was trivial; both triggered on "letters" → test now requires each records skill's "Use when/for" trigger phrases to be absent from the other's (mutation-checked with "letters" in both); `document-to-evidence` no longer names letters, `photos-and-collections` says correspondence [test, both descriptions]
+- [x] [Review][Patch] blind 10, edge 15: `exists` on a generic title → `get_collection` it and ask before filling [p-a-c SKILL.md, collections.md]
+- [x] [Review][Patch] blind 11, auditor 2: "all need sources approved" was wrong for `update_source_metadata` → the exact list of writes that need approved records, with `update_source_metadata` as the exception [p-a-c SKILL.md, collections.md, steps.md]
+- [x] [Review][Patch] blind 12: new people only in steps.md → in d-t-e SKILL.md stage 1: own batch, approved, ids via `search`
+- [x] [Review][Patch] blind 13: contradiction rule differed → same rule in SKILL.md and transcribing.md (evidence anyway; alternative fact not preferred, or a to-do; say which)
+- [x] [Review][Patch] blind 14: "those fields verbatim" would pass `batch_id` / `blob_state` → exact field list [SKILL.md, steps.md]
+- [x] [Review][Patch] blind 15: README "Try it" looked one-shot → two rounds; "add it" proposes, doesn't approve [plugins/otlet/README.md]
+- [x] [Review][Patch] blind 16: ">20 writes use a branch" → suggest a branch, use it only if the researcher agrees, otherwise split batches [p-a-c SKILL.md]
+- [x] [Review][Patch] blind 17: `external_image_url` path → no upload / `create_attachment` / `attach_to_entity`; quote the entry in the evidence statement [d-t-e SKILL.md, steps.md]
+- [x] [Review][Patch] blind 18, auditor 6: `otlet-research` "every write has a reasoning or note field" → one line softened ("in a write's reasoning or note field (or your report)") [otlet-research SKILL.md]
+- [x] [Review][Patch] edge 1 (verified): DateValue examples lacked `surety` → every example carries it, stated as required [steps.md, collections.md, both SKILL.md]
+- [x] [Review][Patch] edge 3 (verified): `notes` replaces the body → new "Notes" section; reasoning in the report [p-a-c SKILL.md, photos.md]
+- [x] [Review][Patch] edge 4, auditor 1: `query` has no `ancestry_source_id` argument (and the field isn't indexed) → `search` by title words and names, `query` type `source`, compare titles. Also corrects D7 and the Completion Notes, which repeat the wrong check; Path B prompt 3 stays stale (deferred) [d-t-e SKILL.md]
+- [x] [Review][Patch] edge 8: a conclusion citing same-batch evidence fails if approved alone or the evidence is rejected → approve the batch whole or the evidence first [d-t-e SKILL.md, steps.md, example]
+- [x] [Review][Patch] edge 9: partial or rejected stage 1 → "Resuming": `list_batches` / `list_staged_writes`, continue only from approved items [d-t-e SKILL.md, steps.md, p-a-c SKILL.md]
+- [x] [Review][Patch] edge 10, auditor 4: on a branch writes apply at once → go on to stage 2; wait only on main [both skills, steps.md, photos.md]
+- [x] [Review][Patch] edge 11 (verified): album/collection in the same batch → albums and collections added to the approved-first list; approved sources go straight into `create_collection`; a sub-album may name a parent from the same batch approved whole [p-a-c SKILL.md, photos.md, collections.md]
+- [x] [Review][Patch] edge 13: photos without a back scan → "No back scan yet" (`has_back` false, upload, approve, `back_attachment_id`, then `back_text`) [photos.md]
+- [x] [Review][Patch] edge 14: photo created without `album_ids` → find with `untagged`, `person_id` or the approved write's payload [photos.md]
+- [x] [Review][Patch] edge 16: translation language code case → reuse the code in `translations[]` [d-t-e SKILL.md, steps.md, transcribing.md]
+- [x] [Review][Patch] edge 18: refusal mid-batch → fix and retry in the same batch with a fresh `_request_id`; if giving up, `end_batch` and name what to reject [d-t-e SKILL.md, steps.md]
+- [x] [Review][Patch] auditor 5: to-do subjects include artifacts [p-a-c SKILL.md]
+
+Deferred:
+
+- [x] [Review][Defer] auditor 7: the new skills reach installed plugins only with a version bump (CLAUDE.md Plugin rule); a release decision (3.0.1 or the next minor), not this story.
+- [x] [Review][Defer] Server follow-ups (from open questions 1 to 5 and 8, edge 1, edge 2, edge 4, auditor 1): see `deferred-work.md`, "Deferred from: code review of 33-2-records-skills".
 
 ## Dev Notes
 
@@ -122,6 +172,7 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-h (from dev at ba09
 - Drift guard: the new `describe` block was red (4 failures) before the skills existed, green after. Mutation check: a made-up `get_photo_back` and a wrong `prompt_template_id` in a reference file failed the guard with file and name; reverted.
 - `claude plugin validate --strict .` and `claude plugin validate --strict plugins/otlet`: passed (only the plugin-directory advice about a missing `privacyPolicyUrl`, as in 33.1).
 - Checks: `pnpm -s build` 0, `pnpm -s typecheck` 0, `pnpm lint` 0 (0 errors, 4 existing warnings elsewhere), `npx vitest --run --maxWorkers=4`: 523 files passed, 3 skipped; 5035 tests passed, 1 expected fail, 43 skipped.
+- Code review fixes (after merging dev into lane-h): server claims verified on a throwaway server (port 3994; see Review Findings). Checks: `pnpm install --frozen-lockfile` 0, `pnpm -s build` 0, `pnpm -s typecheck` 0, `pnpm lint` 0 (0 errors, 4 existing warnings), `npx vitest --run --maxWorkers=4`: 5035 passed, 1 expected fail, 43 skipped; `claude plugin validate --strict` passed on the repo root and `plugins/otlet`. SKILL.md lengths: document-to-evidence 123, photos-and-collections 126 lines.
 
 ### Completion Notes List
 
@@ -132,6 +183,8 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-h (from dev at ba09
 - Drift guard: one new `describe` block appended at the end of `claude-plugin.test.ts` (core tools named by each skill; every `prompt_template_id` in a skill folder = `otlet/<folder>@<app version>`, which also covers 33.3's skills if they give one; distinct descriptions; the records skills mention `otlet-research`). Existing tests untouched.
 - Docs: plugin README (third bullet, three "Try it" prompts, a line on what Claude can see, the skill commands), guide "What it contains" (two rows) and the maintainer note on `prompt_template_id` per skill, CHANGELOG Unreleased (one bullet under "Claude plugin"). Root README unchanged: it lists no skills and stays accurate.
 - No server changes, no new dependencies, routes or MCP tools; `permissions.ts`, `local-mode-routes.txt`, the MCP pin and the tools snapshot untouched. `sprint-status.yaml` is not in this worktree (gitignored), so not updated.
+
+- Review correction: the check "existing source by `query` with `ancestry_source_id`" (D7 and the Path B bullet above) was wrong; `query` has no such argument and the field isn't indexed. The skill now searches by title words and names. Open question 6 is done (one line softened in `otlet-research`). Open questions 1 to 5 and 8 are server follow-ups in `deferred-work.md`.
 
 **Open questions / decisions for the owner**
 
@@ -152,15 +205,17 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-h (from dev at ba09
 - `plugins/otlet/skills/photos-and-collections/SKILL.md` (new)
 - `plugins/otlet/skills/photos-and-collections/references/photos.md` (new)
 - `plugins/otlet/skills/photos-and-collections/references/collections.md` (new)
-- `plugins/otlet/skills/otlet-research/SKILL.md` (modified: links in "More")
+- `plugins/otlet/skills/otlet-research/SKILL.md` (modified: links in "More"; review: one line on reasoning softened)
 - `plugins/otlet/skills/otlet-research/references/tools.md` (modified: one paragraph points to the skills)
 - `plugins/otlet/README.md` (modified: skills, prompts, what Claude can see)
 - `docs/operating/claude-plugin.md` (modified: contents table, maintainer note)
 - `CHANGELOG.md` (modified: Unreleased bullet)
 - `packages/server/src/mcp-tools/claude-plugin.test.ts` (modified: Story 33.2 block appended)
 - `_bmad-output/implementation-artifacts/33-2-records-skills.md` (this story)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (review: server follow-ups)
 
 ## Change Log
 
 - 2027-01-02: Story created (bmad-create-story) on lane-h; status ready-for-dev.
 - 2027-01-02: Implemented (bmad-dev-story): two skills, cross-links, docs, drift-guard block; status review.
+- 2027-01-02: Code review (bmad-code-review): 30 patches applied to the skills, README, guide note, `otlet-research` (one line) and the drift guard; server behaviour behind four findings verified on a throwaway server; server follow-ups deferred; status done.

@@ -25,7 +25,11 @@ on arguments.
 | `limit`, `offset` | paging (up to 500) |
 
 `get_photo` with `photo_id` gives the details: front and back attachment ids, date, place, people
-(face id, person or label, face box), events, `back_text`, notes, albums and `event_options`.
+(face id, person or label, face box), events, `back_text`, notes, albums and `event_options`. Call
+it before every `update_photo`: that tool never answers `unchanged`, so whatever you send is staged.
+
+A photo created without `album_ids` isn't found by `album_id`: look for it with `untagged: true` (if
+nobody is tagged), `person_id`, or in the payload of its approved write (`list_staged_writes`).
 
 ## Transcribing a back
 
@@ -41,8 +45,23 @@ on arguments.
   back is already in it).
 - A stamp or printed studio name counts too ("Atelier Reppot, Musterstadt"): transcribe it; it dates
   and places the print.
+- Already transcribed (`has_back_text`, or `back_text` in `get_photo`)? Don't send it again; a
+  correction is a change to propose with your reason, not a silent rewrite.
 - Several photos: one `update_photo` per photo, all in one batch.
 - `back_text: null` clears a transcription; only when the researcher asks.
+
+### No back scan yet
+
+`back_untranscribed` lists only photos that have a back image. For a print whose back was never
+scanned (`has_back` false in `find_photos` rows): the researcher scans it, you upload it and
+`create_attachment` (the document-to-evidence skill), it is approved, then `update_photo` with
+`back_attachment_id`, then `back_text` (they can go in the same call once the file is approved).
+
+## Notes
+
+`notes` is Markdown about the picture, and `update_photo` `notes` **replaces** all of it. Your
+reasoning belongs in your report. If the researcher wants it on the photo, send the existing notes
+from `get_photo` with your addition below them, never your text alone.
 
 ## People in a photo
 
@@ -50,9 +69,15 @@ on arguments.
   with an optional `region` (the face box on the front, as fractions of width and height:
   `{ "x": 0.42, "y": 0.18, "w": 0.1, "h": 0.14 }`). Add a box only when you can see the front and
   tell which face is whom.
-- Use `person_id` only when the identification is sound: the back names them and the archive has
-  one matching person of the right age, or the researcher told you. Otherwise use a `label` with
-  the name as written ("Anna (back)") and say in your report who it might be.
+- Tag only people who aren't on the photo yet (`get_photo` `people`): the same person added twice
+  gets two tags.
+- Use `person_id` only when the identification is sound: the researcher told you, or the back
+  names them and a check of the candidates leaves exactly one: `search` the first name and the
+  surname as written (not a surname guessed from the album's title), and rule out every other
+  person of that name alive at the photo's date. Otherwise use a `label` with the name as written
+  ("Anna (back)") and list the candidates in your report.
+- `person_id` must be an approved person. Someone you just proposed gets a `label` now; after
+  approval, `people_update` sets their `person_id` on that face.
 - `people_update` changes a tagged face by its face `id` (from `get_photo`): set `person_id` once
   someone is identified, fix a `label`, move or clear a `region` (null clears).
 - `people_remove` takes face ids. Don't remove someone else's tag without the researcher's say.
@@ -75,12 +100,14 @@ when the photo has none, or propose a change with a reason in your report; never
 
 ## New photos
 
-1. Stage 1: `upload_attachment` + `create_attachment` for the front (and the back). Approval needed
-   before the next step.
+1. Stage 1: `upload_attachment` + `create_attachment` for the front (and the back), and
+   `create_album` if the photo goes in a new album. On main, approval is needed before the next
+   step; on a branch the writes apply at once.
 2. Stage 2: `create_photo` with `front_attachment_id` (required), `back_attachment_id`,
    `album_ids`, `title`, `date`, `place_ref` / `place_text`, `people` (same items as `people_add`),
    `back_text`, `events`, `notes`, `tags`, `original_artifact_id` (the physical print, if recorded).
-   The answer's `target_entity` is the album; find the photo with `find_photos` `album_id` or
+   The albums must be approved (a new album can be approved with the files in stage 1). The
+   answer's `target_entity` is the album; find the photo with `find_photos` `album_id` or
    `get_album`.
 
 `update_photo` can also set `front_attachment_id` or `back_attachment_id` later (e.g. the back was
@@ -95,7 +122,10 @@ scanned afterwards), once that file is approved.
 | Change one | `update_album`: `album_id` and any of `title`, `kind`, `description`, `date_range`, `parent_id` (null = top level), `cover_photo_id` (one of its photos), `original_artifact_id`; null clears |
 | Its photos | `update_album_items`: `album_id` with `add` (photo ids) and optional `position`, `remove`, or `order` (the full order) |
 
-A new album's id is in the staged payload, not the answer; after approval `list_albums` shows it.
+`create_album` never answers `exists`: the same title again makes a second album, so check
+`list_albums` (and pending writes) first. A sub-album may name a parent created in the same batch
+when the batch is approved whole. A new album's id is in the staged payload, not the answer; after
+approval `list_albums` shows it.
 Removing a photo from an album never deletes the photo; deleting albums or photos is done in the
 app, not over MCP.
 
@@ -105,12 +135,16 @@ The researcher: "Transcribe the backs in the Reppot album; the scans of the back
 
 1. `list_albums` → "Reppot family prints"; `find_photos` with `album_id` and
    `back_untranscribed: true` → 3 photos. Match each to a back scan by the file names the researcher
-   gave (ask if unclear).
-2. Read the backs. One says "Anna u. Karl / im Garten 1905".
-3. `search` "Reppot": one Anna Reppot (born 1881) and one Karl Reppot; a garden photo of 1905 fits
-   both, but nothing on the front shows which face is whom.
-4. `start_batch` ("Reppot album: 3 photo backs"); `update_photo` with `back_text` (as above),
-   `people_add` Anna and Karl by `person_id` without face boxes, `date` "1905"; the other two
-   photos likewise; `end_batch`.
-5. Report: each back quoted with its reading, who was tagged and why (and that no face boxes were
-   set), and the one back you couldn't read, left untouched for the researcher.
+   gave (ask if unclear). `list_staged_writes`: nothing pending for these photos.
+2. `get_photo` each: one has the date "1905" already, nobody is tagged on any of them.
+3. Read the backs. One says "Anna u. Karl / im Garten 1905".
+4. Candidates: `search` "Anna" and `search` "Karl" (the back gives no surname; the album's title is
+   not evidence of one). Two Annas were alive in 1905 (Anna Reppot, born 1881, and Anna Hoff, born
+   1870), one Karl (Karl Reppot). Nothing on the front shows which face is whom, and no one Anna is
+   left after the check.
+5. `start_batch` ("Reppot album: 3 photo backs"); `update_photo` with `back_text` (as above),
+   `people_add` `{ "label": "Anna (back)" }` and `{ "label": "Karl (back)" }`, no face boxes, no
+   `date` (the photo has one, which agrees); the other two photos likewise; `end_batch`.
+6. Report: each back quoted with its reading; the labels and the candidates for each (Karl Reppot
+   is the only Karl, so ask whether to tag him by id); that no face boxes were set; the one back you
+   couldn't read, left untouched for the researcher.

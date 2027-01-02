@@ -135,7 +135,8 @@ Claude stops and asks you to update it instead of retrying.
 - The plugin version must equal the app version in the root `package.json`, in both
   `plugins/otlet/.claude-plugin/plugin.json` and the marketplace entry, and in the skill's
   `prompt_template_id` (`otlet/<skill>@<version>`, in each skill's references, e.g.
-  `otlet/otlet-research@<version>` in `references/writing.md`). Bump them together; the drift guard
+  `otlet/otlet-research@<version>` in `references/writing.md`; the guard checks every
+  `otlet/<skill>@<version>` in a skill folder, prose included). Bump them together; the drift guard
   fails otherwise.
 - **Update delivery:** Claude Code offers an update only when the plugin's `version` changes; pushing
   commits with the same version changes nothing for installed users. So a plugin-only fix between
