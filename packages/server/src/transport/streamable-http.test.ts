@@ -123,7 +123,8 @@ describe('MCP over Streamable HTTP (/mcp)', () => {
     await expect(connect(url, { authorization: 'Bearer wrong-token-wrong-token-wrong-token-xx' })).rejects.toThrow();
     const r = await app!.inject({ method: 'POST', url: '/mcp', payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
     expect(r.statusCode).toBe(401);
-    expect(r.headers['www-authenticate']).toMatch(/^Bearer/);
+    // No resource_metadata: Otlet offers no OAuth, so clients shouldn't go looking for it.
+    expect(r.headers['www-authenticate']).toBe('Bearer realm="otlet-mcp"');
   });
 
   it('without a token, accepts loopback Host headers and rejects others (DNS rebinding)', async () => {

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -268,6 +268,47 @@ describe('personal tokens', () => {
     const raw = await h.app.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${edTok.plain}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
     expect(raw.statusCode).toBe(401);
     expect(h.store.listAudit({ limit: 200 }).some((r) => r.action === 'token.rejected')).toBe(true);
+  });
+
+  // Claude Desktop's Connect button looks for OAuth metadata after a 401. Otlet offers no OAuth:
+  // the 401 names no resource_metadata, and the discovery paths answer a JSON 404 without a login.
+  it('/mcp 401 offers no OAuth, and OAuth discovery paths answer a JSON 404 without a login', async () => {
+    const spa = await mkdtemp(path.join(tmpdir(), 'otlet-tok-spa-'));
+    await writeFile(path.join(spa, 'index.html'), '<!doctype html><title>spa</title>');
+    vi.stubEnv('STATIC_SPA_ROOT', spa);
+    try {
+      h = await harness();
+      for (const authorization of [undefined, 'Bearer amt_not_a_real_token_value_xxxxxxxxxxxx']) {
+        const r = await h.app.inject({ method: 'POST', url: '/mcp', headers: authorization ? { authorization } : {}, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+        expect(r.statusCode).toBe(401);
+        expect(r.headers['www-authenticate']).toBe('Bearer realm="otlet-mcp"');
+      }
+      const probes: Array<[string, string]> = [
+        ['GET', '/.well-known/oauth-protected-resource'],
+        ['GET', '/.well-known/oauth-protected-resource/mcp'],
+        ['GET', '/.well-known/oauth-authorization-server'],
+        ['GET', '/.well-known/openid-configuration'],
+        ['GET', '/mcp/.well-known/oauth-protected-resource'],
+        ['GET', '/mcp/'],
+        ['POST', '/mcp/'],
+        ['GET', '/authorize'],
+        ['POST', '/token'],
+        ['POST', '/register'],
+      ];
+      for (const authorization of [undefined, 'Bearer amt_not_a_real_token_value_xxxxxxxxxxxx']) {
+        for (const [method, url] of probes) {
+          const r = await h.app.inject({ method: method as 'GET', url, headers: authorization ? { authorization } : {}, ...(method === 'POST' ? { payload: { client_name: 'Claude' } } : {}) });
+          expect(r.statusCode, `${method} ${url}`).toBe(404);
+          expect(r.headers['content-type'], url).toContain('application/problem+json');
+          expect(r.json(), url).toMatchObject({ type: 'https://ancestry-manager.dev/errors/not-found' });
+        }
+      }
+      // The web app itself still loads without a login (it shows the sign-in page).
+      expect((await h.app.inject({ method: 'GET', url: '/people' })).headers['content-type']).toContain('text/html');
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(spa, { recursive: true, force: true });
+    }
   });
 
   it('imports the Story 11.4 Settings token as an owner token; the old value keeps working on /mcp; idempotent', async () => {

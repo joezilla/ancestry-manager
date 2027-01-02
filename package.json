@@ -1,6 +1,6 @@
 {
   "name": "otlet",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Personal-first, AI-peer-augmented, MCP-server-exposed ancestry and artifact archive. Plain-text + git canonical store.",
   "license": "Apache-2.0",
@@ -37,7 +37,8 @@
     "auth:list-users": "pnpm --filter @otlet/scripts auth:list-users",
     "auth:create-token": "pnpm --filter @otlet/scripts auth:create-token",
     "auth:list-tokens": "pnpm --filter @otlet/scripts auth:list-tokens",
-    "auth:revoke-token": "pnpm --filter @otlet/scripts auth:revoke-token"
+    "auth:revoke-token": "pnpm --filter @otlet/scripts auth:revoke-token",
+    "plugin:skill-zips": "pnpm --filter @otlet/scripts plugin:skill-zips"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

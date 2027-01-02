@@ -4,6 +4,10 @@ The Otlet MCP server can be reached over **Streamable HTTP** at `/mcp` on the se
 normal port, in addition to (or instead of) stdio. The tools, AI-provenance rules, staged writes,
 idempotency and batches are identical to stdio: it is the same server.
 
+Using Claude Code? The [Otlet plugin](claude-plugin.md) sets up this connection for you (address and
+token entered at install) and adds skills for the research method, documents and photos, reviewing
+people, the tree's quality list, and branches and review.
+
 ## The Settings screen (easiest)
 
 Open **Settings** from the user menu (avatar, top right):
@@ -12,7 +16,10 @@ Open **Settings** from the user menu (avatar, top right):
 - **Generate token / Rotate token / Remove token**: the token is shown **once**, with a copy button. The
   server keeps only a hash of it, in `<data repo>/.otlet-state/mcp-http.json` (never committed;
   that directory has its own `.gitignore`). Lost it? Rotate, and update your clients.
-- Copy-ready **Claude Code** and **Claude Desktop** configs, with the fresh token filled in.
+- The **Claude Code plugin** install lines and the server address to enter when it asks (the plugin
+  asks for the token itself, so these never show it).
+- Copy-ready **Claude Code** and **Claude Desktop** configs for adding the server by hand, with the fresh
+  token filled in.
 
 Environment variables win over the screen: with `MCP_TRANSPORT` or `MCP_HTTP_TOKEN` set, the screen shows
 them as "set by environment" and locks those controls. The network bind (`HOST`) needs a restart, so the
@@ -87,6 +94,10 @@ one of:
 
 ## Claude Desktop
 
+For the Claude plugin in Desktop's Code tab, a custom connector for Desktop's chat and claude.ai, and
+the skills, see [the plugin guide](claude-plugin.md). This section is the local bridge for Desktop's
+chat.
+
 Claude Desktop's config file (`claude_desktop_config.json`) launches local commands; it has no entry
 for "this URL with this header". Use a small stdio-to-HTTP bridge, the community package
 [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), so Desktop talks to the server you already run.
@@ -105,7 +116,7 @@ while your dev server is running.)
      "mcpServers": {
        "otlet": {
          "command": "/Users/<you>/.nvm/versions/node/v24.24.0/bin/npx",
-         "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+         "args": ["-y", "mcp-remote@latest", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
          "env": {
            "PATH": "/Users/<you>/.nvm/versions/node/v24.24.0/bin:/usr/bin:/bin",
            "AUTH_HEADER": "Bearer <MCP_HTTP_TOKEN>"
@@ -117,12 +128,19 @@ while your dev server is running.)
 
    Without a token on loopback, drop the `--header` pair and `AUTH_HEADER`. (`mcp-remote` substitutes
    `${AUTH_HEADER}` from `env`; this keeps the space in "Bearer <token>" out of the arguments.)
-   For a server on another machine, replace the URL (prefer an SSH tunnel or Tailscale, see above).
+   `--no-oauth` makes a refused token an error instead of a browser sign-in, which Otlet doesn't
+   offer (`@latest`: older `mcp-remote` versions lack it). `--allow-http` permits plain `http://` and
+   belongs only with a loopback address like this one (or an SSH tunnel to it). **Never combine it
+   with an `http://` address on your network**: the token would cross the network unencrypted. For a
+   server on another machine, use an SSH tunnel, Tailscale or an `https://` address without
+   `--allow-http` (see above).
 4. Quit Claude Desktop completely and reopen it. The Otlet tools appear under the tools (hammer /
    connector) menu; if not, check `~/Library/Logs/Claude/mcp-server-otlet.log`.
 
-Desktop's own "custom connector" UI is meant for remote servers it can reach directly over HTTPS
-(with OAuth), which a server on your own machine generally isn't; the bridge above avoids that.
+Desktop's own "custom connector" connects from Anthropic's cloud, so it needs a public HTTPS address
+(port 443), which a server on your own machine generally isn't; the bridge above avoids that. With
+a public address, see [claude.ai](claude-plugin.md#5-claudeai) in the plugin guide (sign-in method
+API key, sent as Authorization: Bearer).
 
 ## How it works
 
@@ -154,7 +172,7 @@ With the app running in Docker on your home server (server mode, [`unraid.md`](u
    claude mcp add --transport http otlet http://<server-ip>:3000/mcp --header "Authorization: Bearer <token>"
    ```
 
-   Claude Desktop uses the same URL and header in its remote MCP settings.
+   Claude Desktop: the plugin in its Code tab, or for its chat a custom connector or the bridge above ([the plugin guide](claude-plugin.md)).
 3. The agent acts as you, within your role. Its writes are attributed to you, with the token named in the commit (`Via-Token`).
 
 The MCP panel in **Settings** shows the address to use (the one your browser reached the server at). `MCP_HTTP_TOKEN` (the old shared token) is refused in server mode; use personal tokens.

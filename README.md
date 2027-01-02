@@ -53,6 +53,21 @@ For bigger jobs it works on **its own branch**: an import lands there, not on yo
 
 More in the guides: [connect an agent](https://getotlet.com/docs/ai/connect-an-agent/), [what agents can do](https://getotlet.com/docs/ai/what-agents-can-do/), [review and approval](https://getotlet.com/docs/ai/review-and-approval/), [branches and hypotheses](https://getotlet.com/docs/guide/branches-and-hypotheses/).
 
+### Agentic research with Claude
+
+The Otlet plugin for Claude connects Claude to your server and teaches it the archive's research method. The steps below are for Claude Code.
+
+1. In Otlet, open **Settings → MCP over HTTP**, switch it on and **Generate token** (with sign-in: **Settings → Personal tokens**, scopes read and write). Copy the token. The same page shows the lines below and your server address, ready to copy.
+2. In Claude Code, add the marketplace: `/plugin marketplace add joezilla/otlet`
+3. Install the plugin: `/plugin install otlet@otlet`
+4. Enter your server's address (e.g. `http://127.0.0.1:3000`) and the token when asked. The token is kept in the macOS keychain, otherwise in Claude Code's credentials file.
+5. Ask Claude: "What should I fix first?"
+
+- **Claude Desktop:** its Code tab uses the same plugin; if it doesn't ask for the address and token, set them in the plugin's options and don't press *Connect* ([guide](docs/operating/claude-plugin.md#3-claude-desktop-the-code-tab)). Its chat uses a custom connector or a local bridge ([guide](docs/operating/claude-plugin.md#4-claude-desktop-chat)).
+- **claude.ai:** a custom connector with your token (sign-in method API key) at a public HTTPS address, plus the skills from your Claude account's plugins page or as zips from `pnpm plugin:skill-zips` ([guide](docs/operating/claude-plugin.md#5-claudeai)).
+
+Claude proposes; you approve in the review queue, or ask Claude to approve for you. Setup details, tokens for the home server, and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md). The plugin needs Otlet 3.0.0 or later; installed copies update when the plugin's version changes, with Otlet releases.
+
 ## A tree you can work in
 
 <p align="center"><img src=".github/readme/tree.png" width="100%" alt="The family tree around one person: parents, spouse and three children, with birth and death years."></p>
@@ -97,7 +112,7 @@ Every page works from a 360-pixel phone up to a wide desktop, so you can look so
 | **On your Mac or PC** | Node 24 and pnpm, no Docker needed ([guide](https://getotlet.com/docs/install/from-source/)) |
 | **On a home server** | one Docker container, with logins for the whole family ([Docker](https://getotlet.com/docs/install/docker/), [Unraid](https://getotlet.com/docs/install/unraid/), [HTTPS](https://getotlet.com/docs/install/https-reverse-proxy/)) |
 | **Files** | Cloudflare R2, S3, or a local folder ([file storage](https://getotlet.com/docs/install/blob-storage/)) |
-| **AI peers** | Claude Code, Claude Desktop, or any MCP client ([connect an agent](https://getotlet.com/docs/ai/connect-an-agent/)) |
+| **AI peers** | Claude Code with the Otlet plugin ([plugin](https://getotlet.com/docs/ai/claude-plugin/), [repo guide](docs/operating/claude-plugin.md)), Claude Desktop, or any MCP client ([connect an agent](https://getotlet.com/docs/ai/connect-an-agent/)) |
 | **People** | owners, editors and viewers, with personal tokens for agents ([users and tokens](https://getotlet.com/docs/runbooks/users-and-tokens/)) |
 | **Tools** | backup and restore, index rebuild, users, storage checks ([command line](https://getotlet.com/docs/reference/command-line/), [runbooks](https://getotlet.com/docs/runbooks/backup-and-restore/)) |
 

@@ -1,0 +1,29 @@
+{
+  "name": "otlet",
+  "displayName": "Otlet",
+  "version": "3.0.1",
+  "description": "Research your Otlet family archive with Claude as a peer: connects to your Otlet server over MCP (URL and token you enter at install) and adds skills for the research method (otlet-research), documents and photos (document-to-evidence, photos-and-collections), and a healthy tree (person-review, tree-maintenance, branches-and-review). Writes wait for your review; Claude approves only when you ask.",
+  "author": {
+    "name": "Toppe//Digital",
+    "url": "https://github.com/joezilla"
+  },
+  "homepage": "https://github.com/joezilla/otlet/tree/main/plugins/otlet",
+  "repository": "https://github.com/joezilla/otlet",
+  "license": "Apache-2.0",
+  "keywords": ["genealogy", "family-history", "archive", "research", "mcp", "otlet"],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Otlet server address",
+      "description": "The address you open Otlet at, without /mcp, without a trailing slash and at the root of its host (no sub-path), e.g. http://127.0.0.1:3000 or https://otlet.example.net",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Otlet MCP token",
+      "description": "Paste the token only (no Bearer). From Otlet: Settings > MCP over HTTP > Generate token, or (with sign-in) Settings > Personal tokens. Kept in the macOS keychain, otherwise in Claude Code's credentials file.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

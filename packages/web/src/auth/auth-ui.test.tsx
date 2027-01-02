@@ -391,6 +391,28 @@ describe('users and tokens screens', () => {
     expect(screen.getByLabelText('Tokens').closest('.MuiTableContainer-root')).toBeTruthy();
   });
 
+  it('tokens: any signed-in user sees the plugin install lines and this address, never a token', async () => {
+    setSession({ user: VIEWER, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));
+    render(<Wrap><TokensPage /></Wrap>);
+    const plugin = within(screen.getByRole('region', { name: 'Use a token with the Claude Code plugin' }));
+    expect(plugin.getByTestId('plugin-line-marketplace').textContent).toContain('/plugin marketplace add joezilla/otlet');
+    expect(plugin.getByTestId('plugin-line-install').textContent).toContain('/plugin install otlet@otlet');
+    expect(plugin.getByTestId('plugin-server-address').textContent).toContain(window.location.origin);
+    expect(plugin.getByTestId('plugin-token-hint').textContent).toMatch(/the read scope \(your role can read only\)/);
+    expect(plugin.queryByText(/amt_/)).toBeNull();
+    // The block reads nothing from the server: only the token list was fetched.
+    expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/tokens'))).toBe(true);
+  });
+
+  it('tokens: an editor is told read and write for the plugin, approve optional', async () => {
+    setSession({ user: EDITOR, csrfToken: 'c' });
+    fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));
+    render(<Wrap><TokensPage /></Wrap>);
+    const hint = within(screen.getByRole('region', { name: 'Use a token with the Claude Code plugin' })).getByTestId('plugin-token-hint');
+    expect(hint.textContent).toMatch(/read and write scopes \(add approve only if/);
+  });
+
   it('tokens: an owner may choose “never”', async () => {
     setSession({ user: OWNER, csrfToken: 'c' });
     fetchMock.mockImplementation(() => Promise.resolve(json({ tokens: [] })));

@@ -2795,6 +2795,19 @@ Claude Code install, the Claude Desktop config (local) and the claude.ai custom 
 reachable HTTPS URL, so it depends on Epic 30 remote access or a tunnel the user runs; the doc says so. The
 root README section gains the Desktop and claude.ai steps.
 
+### Story 33.5: Wrap-up: every doc and getotlet.com say the same (owner request 2027-01-02)
+As someone setting up Otlet with Claude, I want the repo docs, the README, the app's Settings and getotlet.com to
+describe the plugin the same way, so that whichever I read first, the steps work.
+- Repo: README setup section, `docs/operating/claude-plugin.md`, `mcp-over-http.md`, CHANGELOG, the plugin README,
+  all matching what 33.1–33.4 shipped (Claude Code, Claude Desktop, claude.ai).
+- App: the Settings MCP panel offers the plugin install lines next to the `claude mcp add` snippet (deferred from
+  33.1).
+- getotlet.com (repo `joezilla/getotlet.com`): the *Working with AI* pages (connect an agent, Claude plugin, what
+  agents can do, review and approval) and the reference page of MCP tools and skills updated; the landing page
+  mentions the plugin; deployed and checked live.
+- CLAUDE.md: the plugin rules proposed in 33.1 applied, with the owner's OK.
+- The owner's own `person-review` project skill retired in favour of the plugin's (after 33.3), with the owner's OK.
+
 ## Epic 34: Documentation website (planned 2026-12-31; 34.1–34.4 now, 34.5–34.6 after Epic 33)
 
 A public docs site on its own domain (getotlet.com) is the main home for Otlet's documentation, for search,
@@ -3260,3 +3273,35 @@ captions without me writing the prompt.
 ### Story 38.5 (later): Import from SD cards and USB sticks
 A Lightroom-style import window in the companion: detects a card or stick, shows only what Otlet doesn't have, grid
 with stars and reject, album picker, front/back pairing for scans, then the same upload and hand-off as 38.3/38.4.
+
+## Epic 39: Otlet in Unraid's app store (planned 2027-01-02, owner request; after 3.0.0 and Epic 33)
+
+List Otlet in Unraid **Community Applications (CA)** so it installs from the Apps tab. CA reads template XML from a
+public, active GitHub repository submitted at https://ca.unraid.net/submit (sign-in with the owner's Unraid account);
+moderators review it, and approved templates appear within a couple of hours. References:
+https://ca.unraid.net/submit/help/repository-xml and https://ca.unraid.net/submit/help/xml-field-reference.
+
+**Order (owner, 2027-01-02):** after the 3.0.0 release (template, icon and image links point at `main` and
+`:latest`, which must be Otlet first) and after the Claude plugin (Epic 33) is done and published, so the listing
+and its forum thread can point at both.
+
+**Owner actions (need the owner's accounts):** post the forum support thread, sign in to ca.unraid.net and submit,
+answer moderator requests.
+
+### Story 39.1: Template ready for Community Applications
+As a person browsing Unraid's Apps tab, I want a clean Otlet template, so that installing it just works.
+- One Otlet template only: CA scans every XML in the repo, so retire `docker/unraid/ancestry-manager.xml` (or keep
+  store templates in a separate repo such as `joezilla/unraid-templates`; decide in the story).
+- Template fields checked against the CA field reference: `Support` = the forum thread, `Project` = getotlet.com,
+  `Icon` = the PNG on `main`, `Category`, `Overview` (plain, short), `TemplateURL`, `Requires` if any, no secrets or
+  personal defaults; variables `OTLET_*` with blank values as optional overrides.
+- Passes the CA validator and scanner at /submit/new; the Unraid install guide on getotlet.com says "install from
+  Apps" first, the manual template second.
+
+### Story 39.2: Forum thread and submission
+As the owner, I want the support thread text and a submission checklist, so that I can publish the listing in one
+sitting.
+- Draft of the "[Support] Otlet" forum post: what it is, links (getotlet.com, repo, changelog), first-run notes,
+  backups, where to report problems.
+- Submission checklist; after approval, the README and docs site mention the Apps tab, and the listing is tested
+  with a fresh install from the Apps tab on the owner's box.

@@ -1,6 +1,6 @@
 {
   "name": "@otlet/web",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "React + Material UI single-page application for Otlet. Calls the @otlet/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
   "license": "Apache-2.0",

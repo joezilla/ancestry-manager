@@ -1,6 +1,6 @@
 {
   "name": "@otlet/scripts",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "v0.1 acceptance-gate CLI tooling: Path A roundtrip, Path B verifier, acceptance-gate orchestrator (Story 1.10). Perf load test (Story 25.1). Full export and import (Story 26.8).",
   "license": "Apache-2.0",
@@ -30,7 +30,8 @@
     "auth:list-users": "tsx auth/list-users.ts",
     "auth:create-token": "tsx auth/create-token.ts",
     "auth:list-tokens": "tsx auth/list-tokens.ts",
-    "auth:revoke-token": "tsx auth/revoke-token.ts"
+    "auth:revoke-token": "tsx auth/revoke-token.ts",
+    "plugin:skill-zips": "tsx plugin/skill-zips.ts"
   },
   "dependencies": {
     "@otlet/core": "workspace:*",

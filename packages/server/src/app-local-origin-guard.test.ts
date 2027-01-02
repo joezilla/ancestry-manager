@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FormData from 'form-data';
 import type { FastifyInstance } from 'fastify';
 import { createLocalBlobStore, type BlobStore } from '@otlet/core';
@@ -210,5 +210,68 @@ describe('local-mode Host/Origin guard (Story 35.1)', () => {
     expect((await a.inject({ method: 'GET', url: '/api/health', remoteAddress: '192.168.1.20', headers: { host: '192.168.1.5:3000' } })).statusCode).toBe(403);
     // Review P5: and the owner on this machine still reaches it by localhost.
     expect((await a.inject({ method: 'GET', url: '/api/health', headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' } })).statusCode).toBe(200);
+  });
+
+  // An MCP client's Connect looks for OAuth metadata and then for /authorize, /token and
+  // /register. Otlet has none: every mode answers a JSON 404 there, never the web app, a
+  // 403 or a login problem (a non-404 reads as a broken or different sign-in).
+  describe('OAuth discovery paths answer a JSON 404 in local mode', () => {
+    const PROBES: Array<[string, string]> = [
+      ['GET', '/.well-known/oauth-protected-resource'],
+      ['GET', '/.well-known/oauth-protected-resource/mcp'],
+      ['GET', '/.well-known/oauth-authorization-server'],
+      ['GET', '/.well-known/openid-configuration'],
+      ['GET', '/mcp/.well-known/oauth-protected-resource'],
+      ['GET', '/mcp/.well-known/openid-configuration'],
+      ['GET', '/mcp/'],
+      ['POST', '/mcp/'],
+      ['GET', '//.well-known/openid-configuration'],
+      ['GET', '/authorize?response_type=code'],
+      ['POST', '/token'],
+      ['POST', '/register'],
+    ];
+    let spa: string;
+    beforeEach(async () => {
+      spa = await mkdtemp(path.join(tmpdir(), 'otlet-guard-spa-'));
+      await writeFile(path.join(spa, 'index.html'), '<!doctype html><title>spa</title>');
+      vi.stubEnv('STATIC_SPA_ROOT', spa);
+      vi.stubEnv('STATIC_SPA_DISABLED', '');
+      vi.stubEnv('NODE_ENV', 'test');
+    });
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      await rm(spa, { recursive: true, force: true });
+    });
+    const notFound = (res: { statusCode: number; headers: Record<string, unknown>; json: () => unknown }, what: string) => {
+      expect(res.statusCode, what).toBe(404);
+      expect(String(res.headers['content-type']), what).toContain('application/problem+json');
+      expect(res.json(), what).toMatchObject({ type: ERROR_TYPES.not_found, detail: expect.stringContaining('no OAuth'), error: 'invalid_request' });
+    };
+
+    it('on a loopback bind', async () => {
+      const a = await build({ MCP_TRANSPORT: 'streamable-http' });
+      for (const [method, url] of PROBES) {
+        const body = method === 'POST' ? { headers: { ...MCP_HEADERS, host: '127.0.0.1:3000' }, payload: { client_name: 'x' } } : { headers: { host: 'localhost:3000' } };
+        notFound(await a.inject({ method: method as 'GET', url, ...body }), `${method} ${url}`);
+      }
+      // The web app and /mcp itself are unchanged.
+      expect((await a.inject({ method: 'GET', url: '/people', headers: { host: 'localhost:3000' } })).headers['content-type']).toContain('text/html');
+      expect((await a.inject({ method: 'POST', url: '/mcp', headers: { ...MCP_HEADERS, host: '127.0.0.1:3000' }, payload: RPC })).statusCode).toBe(200);
+    });
+
+    it('on a network bind, from another machine and from this one; nothing else opens up', async () => {
+      const token = 'lan-token-0123456789abcdef0123456789abcdef';
+      const a = await build({ MCP_TRANSPORT: 'streamable-http', HOST: '0.0.0.0', MCP_HTTP_TOKEN: token });
+      for (const remoteAddress of ['192.168.1.20', '127.0.0.1']) {
+        for (const [method, url] of PROBES) {
+          const res = await a.inject({ method: method as 'GET', url, remoteAddress, headers: { ...MCP_HEADERS, host: '192.168.1.5:3000' }, ...(method === 'POST' ? { payload: { client_name: 'x' } } : {}) });
+          notFound(res, `${remoteAddress} ${method} ${url}`);
+        }
+      }
+      // From another machine the web app and the API stay refused.
+      for (const url of ['/people', '/api/health', '/.well-known-ish', '/mcpx']) {
+        expect((await a.inject({ method: 'GET', url, remoteAddress: '192.168.1.20', headers: { host: '192.168.1.5:3000' } })).statusCode, url).toBe(403);
+      }
+    });
   });
 });
