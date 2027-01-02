@@ -41,21 +41,47 @@ export class BlobConfigError extends BlobError {
 
 const PERMANENT_STATUS = new Set([400, 403, 413]);
 const PERMANENT_CODES = new Set(['EntityTooLarge', 'AccessDenied', 'InvalidAccessKeyId', 'SignatureDoesNotMatch', 'InvalidBucketName', 'NoSuchBucket']);
+/**
+ * Codes S3 and R2 answer with 400 or 403 that are not the blob's fault and
+ * clear up on their own (a stalled body on a slow uplink, a clock that is
+ * off, expired temporary credentials, throttling): retried, never "refused".
+ */
+const TRANSIENT_CODES = new Set([
+  'RequestTimeout',
+  'RequestTimeoutException',
+  'RequestTimeTooSkewed',
+  'RequestExpired',
+  'ExpiredToken',
+  'ExpiredTokenException',
+  'TokenRefreshRequired',
+  'IncompleteBody',
+  'BadDigest',
+  'SlowDown',
+  'Throttling',
+  'ThrottlingException',
+  'TooManyRequestsException',
+  'InternalError',
+  'ServiceUnavailable',
+]);
 
 /**
  * True when the remote refused a request for good (bad credentials, a bucket
  * policy, a size limit): retrying soon won't help, the owner has to fix the
  * cause. Looks at the error and its `cause` (the S3 driver wraps SDK errors
- * in BlobUnavailableError).
+ * in BlobUnavailableError). A known transient code wins over its HTTP status
+ * (S3 answers `RequestTimeout` with 400 and a skewed clock with 403).
  */
 export function isPermanentRefusal(err: unknown): boolean {
+  let permanent = false;
   for (let e: unknown = err, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
     const x = e as { name?: unknown; code?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: unknown } };
+    const codes = [x.name, x.code, x.Code].filter((c): c is string => typeof c === 'string');
+    if (codes.some((c) => TRANSIENT_CODES.has(c))) return false;
     const status = x.$metadata?.httpStatusCode;
-    if (typeof status === 'number' && PERMANENT_STATUS.has(status)) return true;
-    for (const c of [x.name, x.code, x.Code]) if (typeof c === 'string' && PERMANENT_CODES.has(c)) return true;
+    if (typeof status === 'number' && PERMANENT_STATUS.has(status)) permanent = true;
+    if (codes.some((c) => PERMANENT_CODES.has(c))) permanent = true;
   }
-  return false;
+  return permanent;
 }
 
 /** An error's message for status and logs: no URLs (they can carry signatures), no file paths, at most 200 characters. */

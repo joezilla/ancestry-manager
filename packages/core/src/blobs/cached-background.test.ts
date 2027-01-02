@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha } from './blob-store.conformance.js';
 import { createCachedBlobStore, STUCK_AFTER_FAILURES, type CachedBlobStore, type CachedBlobStoreOptions } from './cached.js';
 import { BlobUnavailableError, isPermanentRefusal, safeBlobErrorText } from './errors.js';
@@ -199,7 +199,7 @@ describe('cached store in background mode', () => {
     expect((await readFile(cacheFile)).equals(b)).toBe(true);
   });
 
-  it('across filesystems (EXDEV) the cache copy is copied into the outbox, verified', async () => {
+  it('across filesystems (EXDEV), or on any other link error, the bytes the caller sent are stored instead (verified)', async () => {
     const s = await make({ linkFile: async () => Promise.reject(Object.assign(new Error('cross-device link'), { code: 'EXDEV' })) });
     const b = bytes(3000, 3);
     await s.put(ref(b), Readable.from([b]));
@@ -278,7 +278,7 @@ describe('cached store in background mode', () => {
     expect((await s.outboxStatus()).online).toBe(true);
   });
 
-  it('a permanent refusal (403) is stuck after the first try: still queued, served and retried at the cap', async () => {
+  it('a permanent refusal (403) that repeats is stuck: still queued, served and retried at the cap', async () => {
     const s = await make();
     const b = bytes(800, 60);
     ctl.failFor.set(sha(b), () => permanent(403, 'AccessDenied'));
@@ -356,10 +356,12 @@ describe('cached store in background mode', () => {
     ctl.failFor.set(sha(b), () => permanent(413, 'EntityTooLarge'));
     await first.put(ref(b), Readable.from([b]));
     await first.drainNow();
+    expect(first.queueSnapshot()[0]).toMatchObject({ state: 'waiting', attempts: 1 }); // one refusal is not yet "stuck"
+    await first.drainNow();
     await first.close();
     open.splice(open.indexOf(first), 1);
     const second = await make();
-    expect(second.queueSnapshot()[0]).toMatchObject({ state: 'stuck', attempts: 1 });
+    expect(second.queueSnapshot()[0]).toMatchObject({ state: 'stuck', attempts: 2 });
     expect((await second.outboxStatus()).stuck).toBe(1);
   });
 
@@ -416,10 +418,8 @@ describe('cached store in background mode', () => {
     await writeFile(path.join(root, 'outbox', blobKey(sha(blobs[5]!))), bytes(blobs[5]!.length, 999));
     ctl.hold = false;
     await s.delete(sha(blobs[7]!));
-    const drainSome = async (): Promise<void> => {
-      await s.drainNow();
-    };
-    await drainSome();
+    await s.drainNow();
+    await s.drainNow(); // the refusal repeats: stuck
     const more = Array.from({ length: 3 }, (_, i) => bytes(64, 200 + i));
     ctl.unreachable = true;
     for (const b of more) await s.put(ref(b), Readable.from([b]));
@@ -459,5 +459,194 @@ describe('cached store in background mode', () => {
     expect(isPermanentRefusal(new BlobUnavailableError('x', { cause: { name: 'InvalidAccessKeyId' } }))).toBe(true);
     expect(isPermanentRefusal(new BlobUnavailableError('x', { cause: { name: 'TimeoutError' } }))).toBe(false);
     expect(isPermanentRefusal(permanent(503, 'SlowDown'))).toBe(false);
+  });
+  it('S3 answers that clear up on their own (RequestTimeout 400, a skewed clock 403, an expired token) are never "refused"', () => {
+    expect(isPermanentRefusal(permanent(400, 'RequestTimeout'))).toBe(false);
+    expect(isPermanentRefusal(permanent(403, 'RequestTimeTooSkewed'))).toBe(false);
+    expect(isPermanentRefusal(permanent(400, 'ExpiredToken'))).toBe(false);
+    expect(isPermanentRefusal(new BlobUnavailableError('x', { cause: { Code: 'TokenRefreshRequired', $metadata: { httpStatusCode: 403 } } }))).toBe(false);
+    expect(isPermanentRefusal(permanent(403, 'AccessDenied'))).toBe(true);
+    expect(isPermanentRefusal(permanent(400, 'EntityTooLarge'))).toBe(true);
+  });
+
+  it('a RequestTimeout (HTTP 400) on a slow uplink backs off and retries; it never makes the blob stuck', async () => {
+    const s = await make({ backoff: { initialMs: 1, maxMs: 5 } });
+    const b = bytes(500, 110);
+    ctl.failFor.set(sha(b), () => permanent(400, 'RequestTimeout'));
+    await s.put(ref(b), Readable.from([b]));
+    for (let i = 0; i < 3; i++) await s.drainNow();
+    expect(s.queueSnapshot()[0]).toMatchObject({ state: 'waiting', attempts: 3 });
+    ctl.failFor.clear();
+    await s.drainNow();
+    expect(await inner.has(sha(b))).toBe(true);
+  });
+
+  it('a re-upload never trusts a damaged cache copy: it is checked, evicted, and the bytes the caller sent are queued', async () => {
+    const s = await make();
+    const b = bytes(4000, 111);
+    await s.put(ref(b), Readable.from([b]));
+    await s.drainNow();
+    await inner.delete(sha(b)); // the bucket lost it
+    const cacheFile = path.join(root, 'cache', blobKey(sha(b)));
+    await writeFile(cacheFile, bytes(4000, 112)); // bit rot: same size, other bytes
+    ctl.calls.length = 0;
+    expect(await s.put(ref(b), Readable.from([b]))).toBe('existed');
+    expect(ctl.calls).toEqual([]); // still no round trip
+    const outboxFile = path.join(root, 'outbox', blobKey(sha(b)));
+    expect((await readFile(outboxFile)).equals(b)).toBe(true);
+    expect(await stat(cacheFile).catch(() => null)).toBeNull(); // the damaged copy left the cache (and its index)
+    await s.drainNow();
+    expect(s.isQueued(sha(b))).toBe(false);
+    expect((await readAll(await inner.get(sha(b)))).equals(b)).toBe(true);
+    expect((await readFile(cacheFile)).equals(b)).toBe(true);
+    expect(await walk(path.join(root, 'outbox', 'failed'))).toEqual([]);
+  });
+
+  it('link limits or permissions (EMLINK, EPERM) fall back to the bytes the caller sent', async () => {
+    for (const code of ['EMLINK', 'EPERM', 'EACCES']) {
+      const s = await make({ linkFile: async () => Promise.reject(Object.assign(new Error(code), { code })) });
+      const b = bytes(1500, code.length + 120);
+      await s.put(ref(b), Readable.from([b]));
+      await s.drainNow();
+      await inner.delete(sha(b));
+      expect(await s.put(ref(b), Readable.from([b]))).toBe('existed');
+      expect(s.isQueued(sha(b))).toBe(true);
+      await s.drainNow();
+      expect(await inner.has(sha(b))).toBe(true);
+      await s.close();
+      open.splice(open.indexOf(s), 1);
+    }
+  });
+
+  it('when file storage already has the blob, a damaged local copy is checked before it would become the cache copy, and dropped', async () => {
+    const s = await make();
+    const b = bytes(2500, 113);
+    await s.put(ref(b), Readable.from([b]));
+    await inner.put(ref(b), Readable.from([b])); // the remote got it another way
+    await writeFile(path.join(root, 'outbox', blobKey(sha(b))), bytes(2500, 114));
+    await s.drainNow();
+    expect(s.isQueued(sha(b))).toBe(false);
+    expect(await stat(path.join(root, 'cache', blobKey(sha(b)))).catch(() => null)).toBeNull();
+    expect(await walk(path.join(root, 'outbox', 'blobs'))).toEqual([]);
+    expect((await readAll(await s.get(sha(b)))).equals(b)).toBe(true); // read through from the remote's good copy
+  });
+
+  it('files another writer puts in the outbox (a script, the store being replaced) are found, shown and sent without a restart', async () => {
+    const s = await make({ rescanMs: 20 });
+    s.start();
+    const other = await make(); // same folders, not started (like a sync-mode script or the old store)
+    const b = bytes(900, 115);
+    ctl.hold = true;
+    await other.put(ref(b), Readable.from([b]), { contentType: 'image/png' }); // the running store is not told
+    await waitFor(() => s.isQueued(sha(b)));
+    expect((await s.outboxStatus()).pending).toBe(1);
+    await waitFor(() => ctl.held.length === 1);
+    ctl.hold = false;
+    ctl.held.shift()!.release();
+    await waitFor(() => !s.isQueued(sha(b)));
+    expect(await inner.has(sha(b))).toBe(true);
+  });
+
+  it('a rescan merges: it keeps entries still in the folder and drops only those really gone', async () => {
+    const s = await make();
+    const keep = bytes(300, 116);
+    const gone = bytes(300, 117);
+    await s.put(ref(keep), Readable.from([keep]));
+    await s.put(ref(gone), Readable.from([gone]));
+    await rm(path.join(root, 'outbox', blobKey(sha(gone)))); // removed by hand
+    await s.rescan();
+    expect(s.queueSnapshot().map((q) => q.sha256)).toEqual([sha(keep)]);
+  });
+
+  it('the startup sweep leaves recent meta files alone (another instance may be writing) and removes old leftovers', async () => {
+    const metaDir = path.join(root, 'outbox', 'meta');
+    await mkdir(metaDir, { recursive: true });
+    const recentTmp = path.join(metaDir, `${'a'.repeat(64)}.json.tmp-123`);
+    const recentOrphan = path.join(metaDir, `${'b'.repeat(64)}.json`);
+    const oldTmp = path.join(metaDir, `${'c'.repeat(64)}.json.tmp-456`);
+    const oldOrphan = path.join(metaDir, `${'d'.repeat(64)}.json`);
+    for (const f of [recentTmp, recentOrphan, oldTmp, oldOrphan]) await writeFile(f, '{}');
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await utimes(oldTmp, old, old);
+    await utimes(oldOrphan, old, old);
+    await make();
+    const left = (await readdir(metaDir)).sort();
+    expect(left).toEqual([path.basename(recentTmp), path.basename(recentOrphan)].sort());
+  });
+
+  it('a wall clock stepped back does not stall a backing-off blob past the cap', async () => {
+    const s = await make({ backoff: { initialMs: 50, maxMs: 200 } });
+    const b = bytes(400, 118);
+    ctl.failFor.set(sha(b), () => new Error('connection reset by peer'));
+    await s.put(ref(b), Readable.from([b]));
+    await s.drainNow(); // one failure: due again in about 50 ms (wall clock)
+    ctl.failFor.clear();
+    const realNow = Date.now.bind(Date);
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 6 * 60 * 60 * 1000); // NTP moves the clock 6 h back
+    try {
+      s.start();
+      await waitFor(() => !s.isQueued(sha(b)), 3000);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await inner.has(sha(b))).toBe(true);
+  });
+
+  it('when the cache cannot take a sent file, the outbox copy is dropped (the remote has it) instead of retrying every second', async () => {
+    const s = await make();
+    const b = bytes(700, 119);
+    // A folder where the cache file would go: the move into the cache fails.
+    await mkdir(path.join(root, 'cache', blobKey(sha(b)), 'x'), { recursive: true });
+    await s.put(ref(b), Readable.from([b]));
+    await s.drainNow();
+    expect(s.isQueued(sha(b))).toBe(false);
+    expect(await inner.has(sha(b))).toBe(true);
+    expect(await walk(path.join(root, 'outbox', 'blobs'))).toEqual([]);
+    expect(ctl.calls.filter((c) => c === 'put')).toHaveLength(1);
+  });
+
+  it('drainNow never runs more sends than the limit, even beside the running drainer', async () => {
+    const s = await make({ uploadConcurrency: 2 });
+    const blobs = Array.from({ length: 8 }, (_, i) => bytes(600, 130 + i));
+    for (const b of blobs) await s.put(ref(b), Readable.from([b]));
+    ctl.hold = true;
+    s.start();
+    await waitFor(() => ctl.held.length === 2);
+    const manual = s.drainNow();
+    const releaser = setInterval(() => ctl.held.shift()?.release(), 5);
+    try {
+      await manual;
+      await waitFor(() => s.queueSnapshot().length === 0);
+    } finally {
+      clearInterval(releaser);
+    }
+    expect(ctl.maxPutsInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it('a pending derived file survives a restart and an upload failure; with caching off its local copy goes once sent', async () => {
+    const first = await make({ maxBytes: 0 });
+    const b = bytes(800, 140);
+    await first.put(ref(b), Readable.from([b]));
+    await first.putDerived(sha(b), 'thumb-256.png', Buffer.from('thumb'), 'image/png');
+    await first.close(); // nothing sent yet
+    open.splice(open.indexOf(first), 1);
+    expect(await readdir(path.join(root, 'outbox', 'derived-pending', sha(b)))).toEqual(['thumb-256.png']);
+    let failures = 1;
+    const orig = remote.putDerived;
+    remote.putDerived = async (...a) => {
+      if (failures-- > 0) throw new BlobUnavailableError('blob store putDerived failed (TimeoutError)');
+      return orig(...a);
+    };
+    const second = await make({ maxBytes: 0, backoff: { initialMs: 10, maxMs: 50 } });
+    second.start();
+    await waitFor(() => hasDerived(inner, sha(b), 'thumb-256.png'), 5000);
+    await waitFor(async () => (await walk(path.join(root, 'outbox', 'derived-pending'))).length === 0);
+    await waitFor(async () => (await walk(path.join(root, 'cache', 'derived'))).length === 0);
+  });
+
+  it('free space of 0 (a filesystem that cannot tell) counts as unknown, not full', async () => {
+    const s = await make({ freeSpace: async () => 0 });
+    expect(await s.freeBytes()).toBeNull();
+    expect((await s.outboxStatus()).free_bytes).toBeUndefined();
   });
 });

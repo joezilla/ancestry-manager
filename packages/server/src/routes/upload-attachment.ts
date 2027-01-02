@@ -229,7 +229,18 @@ function diskFull(log: StoreUploadInput['log'], requestId: string, facts: Record
   return insufficientStorageProblem(requestId);
 }
 
-/** Free bytes on the outbox volume when a floor is set and the store has an outbox; null = don't check. */
+/** Read a stream to its end and drop the bytes; never throws. */
+async function discard(stream: NodeJS.ReadableStream): Promise<void> {
+  try {
+    for await (const _chunk of stream) {
+      // dropped
+    }
+  } catch {
+    // the client went away: nothing to answer
+  }
+}
+
+/** Free bytes on the outbox volume when a floor is set and the store has an outbox; null = don't check (also when the volume can't tell). */
 async function outboxFreeBytes(ctx: ServerContext): Promise<{ free: number; floor: number } | null> {
   const floor = ctx.blobOutboxMinFreeBytes ?? 0;
   if (!ctx.blobCache || floor <= 0) return null;
@@ -865,7 +876,9 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
   // Refuse before reading the body when the disk is already below the floor.
   const before = await outboxFreeBytes(ctx);
   if (before && before.free < before.floor) {
-    sniffed.passthrough.destroy();
+    // Read the rest of the body into nothing (bounded by the multipart size limit), so the client
+    // gets the 507 instead of a reset connection.
+    await discard(sniffed.passthrough);
     return diskFull(a.log, requestId, { free_bytes: before.free, min_free_bytes: before.floor });
   }
   const hasher = createHashingPassthrough();
@@ -893,9 +906,11 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
     // An empty file can never become a record (size_bytes ≥ 1); don't store an orphan.
     if (bytesWritten === 0) return validationProblem(requestId, 'upload_attachment: the file is empty');
     const sha256 = hasher.finalize();
-    // The outbox copy needs the file's size again, plus the floor.
+    // The outbox copy needs the file's size again, plus the floor (unless these bytes are here already).
     const after = await outboxFreeBytes(ctx);
-    if (after && after.free < bytesWritten + after.floor) return diskFull(a.log, requestId, { free_bytes: after.free, min_free_bytes: after.floor, size_bytes: bytesWritten });
+    if (after && after.free < bytesWritten + after.floor && !(await ctx.blobCache?.holdsLocally(sha256, bytesWritten).catch(() => false))) {
+      return diskFull(a.log, requestId, { free_bytes: after.free, min_free_bytes: after.floor, size_bytes: bytesWritten });
+    }
     const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
     try {
       // Shared side of the upload/GC gate, so a web clean-up can't

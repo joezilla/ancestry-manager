@@ -51,6 +51,13 @@ test('sending: a neutral chip and the queue figures on the Storage card', { tag:
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute('data-tone', 'sending');
   await chipSays(page, 'Sending 12 files to storage');
+  // Touch targets are at least 40 x 40 px below md; the chip is a button.
+  if ((page.viewportSize()?.width ?? 1280) < 900) {
+    const box = await chip.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(40);
+  }
+  await expect(page.getByRole('button', { name: /^Sending 12 files to storage\./ })).toBeVisible();
   const status = page.getByTestId('maintenance-status');
   await expect(status).toContainText('sending now');
   await expect(status).toContainText('sent in the last 10 min');

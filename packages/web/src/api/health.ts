@@ -12,8 +12,10 @@ export interface OutboxStatus {
   last_error?: string;
   next_attempt?: string;
   online: boolean;
-  /** Sending right now (absent on older servers). */
+  /** Sending right now; stuck files being retried count as stuck (absent on older servers). */
   in_flight?: number;
+  /** Backing off after a failed send, not stuck (absent on older servers). */
+  retrying?: number;
   /** Refused for good or failing again and again; still queued and retried. */
   stuck?: number;
   /** Why the oldest stuck file is stuck. */
@@ -65,6 +67,8 @@ export interface BlobQueueResponse {
   configured: boolean;
   queued: BlobQueueItem[];
   truncated?: boolean;
+  /** With `names`: the stuck files from the whole queue (at most 50), named where known. */
+  stuck?: BlobQueueItem[];
 }
 
 /** `names`: stuck files come with their attachment and name (the Storage card). */

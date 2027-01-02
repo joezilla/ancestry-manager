@@ -1,4 +1,5 @@
-import { Chip, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { useState } from 'react';
+import { Box, Chip, Tooltip, useMediaQuery, useTheme } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { getHealth, type OutboxStatus } from '../api/health';
 import { Icon } from '../ui';
@@ -8,7 +9,10 @@ import { Icon } from '../ui';
  * are stored on this server at once and sent to file storage in the
  * background; the chip shows that backlog:
  * - "Sending N files to storage" (neutral) while storage is reachable;
- * - "N files waiting: storage unreachable" (warning) while it is not;
+ * - "N files waiting: storage unreachable" (warning) while it is not (or
+ *   the queue is paused);
+ * - "N files waiting to retry" (warning) while storage answers but every
+ *   waiting file is backing off after a failed send (nothing is moving);
  * - "N uploads stuck" (error) when storage refuses some files or their
  *   bytes no longer match, with the reason in the tooltip.
  * Hidden when nothing waits. Polls `/api/health`: every 30 s, every 5 s
@@ -34,6 +38,7 @@ export function useOutboxStatus(): OutboxStatus | null {
     online: ob.online !== false,
     in_flight: count(ob.in_flight),
     stuck: count(ob.stuck),
+    retrying: count(ob.retrying),
     sent_last_10_min: count(ob.sent_last_10_min),
   };
 }
@@ -41,7 +46,7 @@ export function useOutboxStatus(): OutboxStatus | null {
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 export interface UploadQueueChipState {
-  tone: 'stuck' | 'offline' | 'sending';
+  tone: 'stuck' | 'offline' | 'retrying' | 'sending';
   label: string;
   /** The count alone, for phone widths (the full words are in the tooltip and the accessible name). */
   short: string;
@@ -72,7 +77,8 @@ export function uploadQueueChipState(ob: OutboxStatus): UploadQueueChipState | n
       ]),
     };
   }
-  if (!ob.online) {
+  // Paused (the whole queue waits out an outage): never "Sending".
+  if (!ob.online || ob.next_attempt) {
     return {
       tone: 'offline',
       label: `${plural(ob.pending, 'file', 'files')} waiting: storage unreachable`,
@@ -82,6 +88,20 @@ export function uploadQueueChipState(ob: OutboxStatus): UploadQueueChipState | n
         'File storage is unreachable. The files are safe on this server and are sent when it is back.',
         since,
         ob.last_error ? `Last problem: ${ob.last_error}` : null,
+      ]),
+    };
+  }
+  // Storage answers, but nothing is being sent and every waiting file is backing off after a failure.
+  const retrying = ob.retrying ?? 0;
+  if ((ob.in_flight ?? 0) === 0 && retrying > 0 && retrying >= ob.pending - stuckQueued) {
+    return {
+      tone: 'retrying',
+      label: `${plural(ob.pending, 'file', 'files')} waiting to retry`,
+      short: String(ob.pending),
+      icon: 'schedule',
+      lines: present([
+        'Sending failed for now; the files are safe on this server and are tried again shortly.',
+        since,
       ]),
     };
   }
@@ -100,25 +120,40 @@ export function uploadQueueChipState(ob: OutboxStatus): UploadQueueChipState | n
 
 export function UploadQueueChip() {
   const ob = useOutboxStatus();
-  const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
+  const below = useTheme().breakpoints.down;
+  const phone = useMediaQuery(below('sm'));
+  const touch = useMediaQuery(below('md'));
+  const [open, setOpen] = useState(false);
   const state = ob ? uploadQueueChipState(ob) : null;
   if (!state) return null;
-  // Phones: the count only (the header must not overflow); the words are in the tooltip (tap or focus).
+  // Phones: the count only (the header must not overflow); the words are in the tooltip (tap, click or focus).
   const tip = phone ? [state.label, ...state.lines] : state.lines;
   return (
-    <Tooltip enterTouchDelay={0} title={<span style={{ whiteSpace: 'pre-line' }}>{tip.join('\n')}</span>}>
-      <Chip
-        size="small"
-        color={state.tone === 'stuck' ? 'error' : state.tone === 'offline' ? 'warning' : 'default'}
-        variant="outlined"
-        data-testid="upload-queue-chip"
-        data-tone={state.tone}
-        tabIndex={0}
-        aria-label={`${state.label}. ${state.lines.join(' ')}`}
-        icon={<Icon name={state.icon} style={{ fontSize: 18 }} />}
-        label={phone ? state.short : state.label}
-        sx={{ alignSelf: 'center' }}
-      />
-    </Tooltip>
+    // A polite live region: a change to "stuck" or "unreachable" is announced.
+    <Box role="status" aria-live="polite" sx={{ display: 'inline-flex', alignSelf: 'center' }}>
+      <Tooltip
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        enterTouchDelay={0}
+        title={<span style={{ whiteSpace: 'pre-line' }}>{tip.join('\n')}</span>}
+      >
+        <Chip
+          size="small"
+          color={state.tone === 'stuck' ? 'error' : state.tone === 'offline' || state.tone === 'retrying' ? 'warning' : 'default'}
+          variant="outlined"
+          data-testid="upload-queue-chip"
+          data-tone={state.tone}
+          // A button that shows the details (tap on phones, click or Enter elsewhere).
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={`${state.label}. ${state.lines.join(' ')}`}
+          icon={<Icon name={state.icon} style={{ fontSize: 18 }} />}
+          label={phone ? state.short : state.label}
+          // Touch targets are at least 40 x 40 px below md.
+          sx={touch ? { minHeight: 40, minWidth: 40, borderRadius: 'var(--radius-full)' } : undefined}
+        />
+      </Tooltip>
+    </Box>
   );
 }

@@ -47,13 +47,19 @@ export function StatusCard({
     .join(' ');
   const queueTiles: Array<[string, string, boolean?]> = outbox
     ? (() => {
+        // The three add up to `pending` (a stuck file being retried counts as stuck, not as sending).
         const sending = outbox.in_flight ?? 0;
-        const stuck = (outbox.stuck ?? 0) + outbox.failed;
-        const waiting = Math.max(0, outbox.pending - sending - (outbox.stuck ?? 0));
-        return [
+        const stuck = outbox.stuck ?? 0;
+        const waiting = Math.max(0, outbox.pending - sending - stuck);
+        const tiles: Array<[string, string, boolean?]> = [
           [waiting.toLocaleString(), 'waiting to upload'],
           [sending.toLocaleString(), 'sending now'],
           [stuck.toLocaleString(), 'stuck', stuck > 0],
+        ];
+        // Set aside (checksum mismatch, blob-outbox/failed): not in the queue, so a figure of its own.
+        if (outbox.failed > 0) tiles.push([outbox.failed.toLocaleString(), 'set aside (checksum)', true]);
+        return [
+          ...tiles,
           [formatBytes(outbox.bytes), 'waiting in all'],
           [outbox.oldest ? formatRelativeTime(outbox.oldest) : '—', 'oldest waiting'],
           [(outbox.sent_last_10_min ?? 0).toLocaleString(), 'sent in the last 10 min'],

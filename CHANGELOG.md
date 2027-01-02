@@ -12,9 +12,10 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 
 ### Big imports stay fast
 - **Uploads answer at once** with file storage (R2): a file is stored on the server and usable right away (it opens, gets its thumbnail and can be attached), and is sent to R2 in the background, two at a time by default (`OTLET_BLOB_UPLOAD_CONCURRENCY`). Thumbnails of files still on their way are drawn on the server, so browsing stays fast during an import. The MCP answer says `blob_state: "queued"` until R2 has the file.
-- **The header chip** says "Sending N files to storage" while this happens, "N files waiting: storage unreachable" when R2 can't be reached, and "N uploads stuck" when R2 keeps refusing a file; Storage maintenance shows the queue and lists stuck files by name. A file that times out no longer holds up the others.
+- **The header chip** says "Sending N files to storage" while this happens, "N files waiting: storage unreachable" when R2 can't be reached, "N files waiting to retry" while every waiting file is between tries, and "N uploads stuck" when R2 keeps refusing a file; Storage maintenance shows the queue and lists stuck files by name. A file that times out no longer holds up the others.
 - **A full disk** is now a clear answer ("This server's disk is full; nothing was stored.") instead of a failed upload; new uploads stop while less than 2 GiB would be left (`OTLET_BLOB_OUTBOX_MIN_FREE_BYTES`).
-- **Backups** (`backup:export --with-blobs`) include files still waiting to go to R2.
+- **Backups** (`backup:export --with-blobs`) include files still waiting to go to R2, and refuse (instead of leaving them out) when the upload queue folder can't be read: run the export with the server's `OTLET_STATE_DIR`. A setup whose server never ran can add `--allow-missing-queue`.
+- **Network and FUSE shares** (Unraid user shares, some SMB, NFS and virtiofs mounts) that can't report their free space no longer refuse every upload as "disk full".
 
 ## 2.1.0 (2026-12-31)
 

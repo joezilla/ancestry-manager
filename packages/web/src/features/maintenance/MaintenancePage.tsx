@@ -82,10 +82,11 @@ function StoreMaintenance() {
   const outbox = useOutboxStatus();
   const stuckCount = outbox?.stuck ?? 0;
   const stuckList = useQuery({
-    queryKey: ['blob-queue', 'names'],
+    // Keyed by the count, so the list follows the figure when files get stuck or go through.
+    queryKey: ['blob-queue', 'names', stuckCount],
     queryFn: async () => (await getBlobQueue({ names: true })).data ?? null,
     enabled: stuckCount > 0,
-    staleTime: 30_000,
+    staleTime: 5_000,
     retry: false,
   });
   const refresh = () => {
@@ -129,7 +130,7 @@ function StoreMaintenance() {
         queued={a.totals.queued}
         freeable={freeable}
         outbox={outbox}
-        stuckFiles={stuckCount > 0 ? (stuckList.data?.queued ?? []).filter((q) => q.state === 'stuck') : []}
+        stuckFiles={stuckCount > 0 ? (stuckList.data?.stuck ?? (stuckList.data?.queued ?? []).filter((q) => q.state === 'stuck')) : []}
       />
 
       <NeedsAttention problems={problems} attachments={names} onFixed={refresh} />

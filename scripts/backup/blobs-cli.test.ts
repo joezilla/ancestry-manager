@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -30,7 +32,44 @@ import { main as importMain } from './import.js';
 
 const SCAN = Buffer.from('a synthetic scan, not a real document');
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const ENV_KEYS = ['OTLET_BLOB_DRIVER', 'OTLET_BLOB_DIR', 'OTLET_DATA_REPO_ROOT', 'OTLET_S3_ENDPOINT'] as const;
+const ENV_KEYS = [
+  'OTLET_BLOB_DRIVER',
+  'OTLET_BLOB_DIR',
+  'OTLET_DATA_REPO_ROOT',
+  'OTLET_S3_ENDPOINT',
+  'OTLET_S3_BUCKET',
+  'OTLET_S3_REGION',
+  'OTLET_S3_ACCESS_KEY_ID',
+  'OTLET_S3_SECRET_ACCESS_KEY',
+  'OTLET_STATE_DIR',
+] as const;
+
+/**
+ * A loopback stand-in for an S3 bucket (no network beyond this process):
+ * ListObjectsV2 and GetObject over the given objects, nothing else.
+ */
+async function fakeBucket(objects: Map<string, Buffer>): Promise<{ endpoint: string; server: Server }> {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (req.method === 'GET' && parts.length === 1 && url.searchParams.get('list-type') === '2') {
+      const contents = [...objects]
+        .map(([key, body]) => `<Contents><Key>${key}</Key><Size>${body.length}</Size><LastModified>2026-12-25T10:00:00.000Z</LastModified></Contents>`)
+        .join('');
+      const xml = `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${parts[0]}</Name><Prefix>blobs/</Prefix><KeyCount>${objects.size}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`;
+      res.writeHead(200, { 'content-type': 'application/xml' }).end(xml);
+      return;
+    }
+    const body = req.method === 'GET' ? objects.get(parts.slice(1).join('/')) : undefined;
+    if (body) {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': body.length }).end(body);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'application/xml' }).end('<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>none</Message></Error>');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server };
+}
 
 describe('backup CLI with blobs (Story 26.7 T10a)', () => {
   let root: string;
@@ -139,6 +178,47 @@ describe('backup CLI with blobs (Story 26.7 T10a)', () => {
 
     offline = true;
     await expect(exportArchive({ repoRoot: repo, outDir: path.join(root, 'offline'), blobSource: createOutboxUnionSource(remote, { outboxDir, cacheDir }) })).rejects.toBeInstanceOf(BlobUnavailableError);
+  });
+
+  it('backup:export --with-blobs (the CLI itself, S3 settings) includes the upload queue read only, and refuses when it cannot read it', async () => {
+    const { endpoint, server } = await fakeBucket(new Map([[blobKey(sha(SCAN)), SCAN]]));
+    try {
+      const state = path.join(root, 'server-state');
+      process.env.OTLET_BLOB_DRIVER = 's3';
+      process.env.OTLET_S3_ENDPOINT = endpoint;
+      process.env.OTLET_S3_BUCKET = 'test-bucket';
+      process.env.OTLET_S3_REGION = 'auto';
+      process.env.OTLET_S3_ACCESS_KEY_ID = 'test-key';
+      process.env.OTLET_S3_SECRET_ACCESS_KEY = 'test-secret';
+
+      // A shell without the server's OTLET_STATE_DIR: the queue folder isn't there, so the export refuses.
+      process.env.OTLET_STATE_DIR = path.join(root, 'elsewhere');
+      await exportMain(['--repo', repo, '--out', path.join(root, 'refused'), '--with-blobs']);
+      expect(process.exitCode).toBe(1);
+      expect(out.join('')).toContain('the upload queue (blob-outbox in the state folder) could not be read (ENOENT)');
+      expect(await stat(path.join(root, 'refused', 'manifest.json')).catch(() => null)).toBeNull();
+      process.exitCode = 0;
+      // A setup whose server never ran: accepted when asked.
+      await exportMain(['--repo', repo, '--out', path.join(root, 'no-queue'), '--with-blobs', '--allow-missing-queue']);
+      expect(process.exitCode ?? 0).toBe(0);
+
+      // The server's state folder, with one file still waiting to upload (only there).
+      process.env.OTLET_STATE_DIR = state;
+      const queued = Buffer.from('a synthetic photo only the upload queue holds');
+      await (await localStore(path.join(state, 'blob-outbox'))).put({ sha256: sha(queued), size: queued.length }, Readable.from([queued]));
+      await commitRecords([queued]);
+      const full = path.join(root, 'cli-full');
+      await exportMain(['--repo', repo, '--out', full, '--with-blobs']);
+      expect(process.exitCode ?? 0).toBe(0);
+      const manifest = JSON.parse(await readFile(path.join(full, 'manifest.json'), 'utf8')) as { blobs: Array<{ sha256: string }> };
+      expect(manifest.blobs.map((b) => b.sha256).sort()).toEqual([sha(SCAN), sha(queued)].sort());
+      expect((await readFile(path.join(full, blobKey(sha(queued))))).equals(queued)).toBe(true);
+      // Read only: the queued file stays, and nothing was recorded in the state folder.
+      expect((await readFile(path.join(state, 'blob-outbox', blobKey(sha(queued))))).equals(queued)).toBe(true);
+      expect(await stat(path.join(state, 'state-owner.json')).catch(() => null)).toBeNull();
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 
   async function localStore(dir: string) {

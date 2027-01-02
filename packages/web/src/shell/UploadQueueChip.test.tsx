@@ -98,4 +98,24 @@ describe('UploadQueueChip', () => {
     expect(await screen.findByText('1 upload stuck')).toBeTruthy();
     expect(screen.getByLabelText(/set aside \(blob-outbox\/failed\)/)).toBeTruthy();
   });
+  it('is a labelled button inside a polite live region (changes are announced; tap or Enter shows the details)', async () => {
+    renderWith(outbox({ pending: 2, bytes: 20, online: true, in_flight: 1 }));
+    const chip = await screen.findByRole('button', { name: /^Sending 2 files to storage\./ });
+    expect(chip.getAttribute('data-testid')).toBe('upload-queue-chip');
+    expect(chip.closest('[role="status"]')?.getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('never says "Sending" while the queue is paused', async () => {
+    renderWith(outbox({ pending: 3, bytes: 30, online: true, next_attempt: '2026-12-24T09:05:00.000Z' }));
+    expect(await screen.findByText('3 files waiting: storage unreachable')).toBeTruthy();
+    expect(screen.getByTestId('upload-queue-chip').getAttribute('data-tone')).toBe('offline');
+  });
+
+  it('when nothing is moving and every waiting file is backing off: "waiting to retry" (warning)', async () => {
+    renderWith(outbox({ pending: 4, bytes: 40, online: true, in_flight: 0, retrying: 4 }));
+    expect(await screen.findByText('4 files waiting to retry')).toBeTruthy();
+    const chip = screen.getByTestId('upload-queue-chip');
+    expect(chip.getAttribute('data-tone')).toBe('retrying');
+    expect(chip.className).toMatch(/colorWarning/);
+  });
 });

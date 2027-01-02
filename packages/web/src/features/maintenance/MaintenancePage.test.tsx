@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { MaintenancePage } from './MaintenancePage';
+import { StatusCard } from './StatusCard';
 
 /** Stories 26.4b and 32.7 — the Storage maintenance screen. */
 
@@ -312,5 +313,25 @@ describe('deleteUnreferencedBlobsInBatches (Story 26.4b review)', () => {
     expect(r.deleted).toHaveLength(DELETE_BATCH_MAX + 2);
     expect(r.reclaimed_bytes).toBe(DELETE_BATCH_MAX + 2);
     expect(r.report_path).toBe('r1.md, r2.md');
+  });
+  it('the queue figures add up: waiting + sending + stuck = pending; files set aside get a figure of their own', () => {
+    render(
+      <StatusCard
+        problems={0}
+        intactFiles={3}
+        checkedFiles={3}
+        records={3}
+        storedFiles={3}
+        storedBytes={300}
+        queued={10}
+        freeable={0}
+        outbox={{ pending: 10, bytes: 1000, failed: 2, online: true, in_flight: 3, stuck: 1, retrying: 0, sent_last_10_min: 0 }}
+      />,
+    );
+    const status = screen.getByTestId('maintenance-status');
+    expect(status).toHaveTextContent('6waiting to upload');
+    expect(status).toHaveTextContent('3sending now');
+    expect(status).toHaveTextContent('1stuck');
+    expect(status).toHaveTextContent('2set aside (checksum)');
   });
 });

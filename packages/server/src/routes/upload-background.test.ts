@@ -17,7 +17,9 @@ import type { BlobQueueResponse, HealthResponse } from './health.js';
 /**
  * Uploads answer from the local outbox; the remote fills in the background.
  * The remote is a real local-driver folder behind a double whose puts stall
- * (never resolve until released) or sleep 5 s each, and which counts every call.
+ * (never resolve until released) or are paced by the test (one completes
+ * after each answer, standing in for the 5 s-per-put remote without waiting
+ * on the wall clock), and which counts every call.
  */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -55,26 +57,44 @@ const p95 = (xs: number[]): number => {
 interface RemoteLog {
   calls: Array<{ method: string; at: number }>;
   putsCompleted: number[];
+  /** Per blob: when its put completed. */
+  putDone: Map<string, number>;
   release: () => void;
+  /** `paced`: let the oldest waiting put complete. */
+  releaseOne: () => void;
 }
 
-/** `stall`: puts never finish until `release()`; `sleep`: each put waits `sleepMs` first. */
-function slowRemote(inner: BlobStore, mode: 'stall' | 'sleep', sleepMs = 5000): { remote: BlobStore; log: RemoteLog } {
+/** `stall`: puts never finish until `release()`; `paced`: each put waits until `releaseOne()` lets it through. */
+function slowRemote(inner: BlobStore, mode: 'stall' | 'paced'): { remote: BlobStore; log: RemoteLog } {
   let releaseAll!: () => void;
   const released = new Promise<void>((r) => (releaseAll = r));
-  const log: RemoteLog = { calls: [], putsCompleted: [], release: () => releaseAll() };
+  const waiting: Array<() => void> = [];
+  let credits = 0;
+  const log: RemoteLog = {
+    calls: [],
+    putsCompleted: [],
+    putDone: new Map(),
+    release: () => releaseAll(),
+    releaseOne: () => {
+      const next = waiting.shift();
+      if (next) next();
+      else credits += 1;
+    },
+  };
   const rec = <T>(method: string, f: () => Promise<T>): Promise<T> => {
     log.calls.push({ method, at: performance.now() });
     return f();
   };
   const wait = (signal?: AbortSignal): Promise<void> =>
     new Promise<void>((resolve, reject) => {
-      const t = mode === 'sleep' ? setTimeout(resolve, sleepMs) : undefined;
       void released.then(() => resolve());
-      signal?.addEventListener('abort', () => {
-        if (t) clearTimeout(t);
-        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-      });
+      if (mode === 'paced') {
+        if (credits > 0) {
+          credits -= 1;
+          resolve();
+        } else waiting.push(resolve);
+      }
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     });
   const remote: BlobStore = {
     driver: 's3',
@@ -87,6 +107,7 @@ function slowRemote(inner: BlobStore, mode: 'stall' | 'sleep', sleepMs = 5000): 
         await wait(o?.signal);
         const r = await inner.put(ref, data, o);
         log.putsCompleted.push(performance.now());
+        log.putDone.set(ref.sha256, performance.now());
         return r;
       }),
     write: (s, n, d) => rec('write', () => inner.write(s, n, d)),
@@ -113,7 +134,7 @@ describe('uploads answer from the local outbox', () => {
   let inner: BlobStore;
   let log: RemoteLog;
 
-  async function setup(mode: 'stall' | 'sleep', extra: { freeSpace?: () => Promise<number>; minFree?: number } = {}): Promise<void> {
+  async function setup(mode: 'stall' | 'paced', extra: { freeSpace?: () => Promise<number>; minFree?: number } = {}): Promise<void> {
     root = await mkdtemp(path.join(tmpdir(), 'otlet-upload-bg-'));
     inner = await createLocalBlobStore({ dir: path.join(root, 'remote') });
     const slow = slowRemote(inner, mode);
@@ -164,53 +185,69 @@ describe('uploads answer from the local outbox', () => {
     return { ...r, ms: performance.now() - t0 };
   }
 
-  /** 50 HTTP + 50 MCP uploads of 1 MB images; each answers fast, and nothing on the way waits on (or even asks) the remote. */
-  async function fastUploads(): Promise<{ http: number; mcp: number }> {
+  /**
+   * 50 HTTP + 50 MCP uploads of 1 MB images; each answers fast, and nothing on
+   * the way asks the remote. `afterEach` runs after every answer (the paced
+   * variant lets one put complete there). Returns the p95s and, per blob, when
+   * its answer arrived.
+   */
+  async function fastUploads(afterEach: () => void = () => undefined): Promise<{ http: number; mcp: number; answered: Map<string, number> }> {
     const httpMs: number[] = [];
     const mcpMs: number[] = [];
-    const answeredAt: number[] = [];
+    const answered = new Map<string, number>();
     for (let i = 0; i < 50; i++) {
       const r = await httpUpload(megabyteImage());
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(r.body).toMatchObject({ storage: 'blob', blob_state: 'queued' });
       httpMs.push(r.ms);
-      answeredAt.push(performance.now());
+      answered.set(String(r.body.sha256), performance.now());
+      afterEach();
     }
     for (let i = 0; i < 50; i++) {
       const r = await mcpUpload(megabyteImage());
       expect(r.ok, JSON.stringify(r.body)).toBe(true);
       expect(r.body).toMatchObject({ storage: 'blob', blob_state: 'queued' });
       mcpMs.push(r.ms);
-      answeredAt.push(performance.now());
+      answered.set(String(r.body.sha256), performance.now());
+      afterEach();
     }
-    // No upload waited on the remote: no put finished before the responses, and no stat/has was asked.
-    const lastAnswer = Math.max(...answeredAt);
-    expect(log.putsCompleted.filter((t) => t <= lastAnswer)).toEqual([]);
+    // Nothing on the request path asks the remote: no stat or has at all; puts are the drainer's.
     expect(log.calls.filter((c) => c.method === 'stat' || c.method === 'has')).toEqual([]);
-    // The only remote calls are the drainer's background puts (at most 2 at once, all still hanging).
     expect(log.calls.every((c) => c.method === 'put')).toBe(true);
-    expect(log.calls.length).toBeLessThanOrEqual(2);
-    return { http: p95(httpMs), mcp: p95(mcpMs) };
+    // No answer waited for its own blob's send: a blob's put only ever completes after its answer.
+    for (const [sha256, doneAt] of log.putDone) expect(doneAt).toBeGreaterThan(answered.get(sha256) ?? Number.NEGATIVE_INFINITY);
+    return { http: p95(httpMs), mcp: p95(mcpMs), answered };
   }
 
+  /** The shipped path: the free-space guard on (2 GiB floor) over a volume reporting plenty. */
+  const guardOn = { freeSpace: async () => 500 * 1024 ** 3, minFree: 2 * 1024 ** 3 };
+
   it('AC 1 (stalled remote): 50 HTTP and 50 MCP uploads each answer with p95 under 300 ms', async () => {
-    await setup('stall');
-    const { http, mcp } = await fastUploads();
+    await setup('stall', guardOn);
+    const { http, mcp, answered } = await fastUploads();
     process.stdout.write(`[p95] stalled remote: HTTP ${http.toFixed(1)} ms, MCP ${mcp.toFixed(1)} ms\n`);
     expect(http).toBeLessThan(300);
     expect(mcp).toBeLessThan(300);
+    // No put completed before the last answer, and the drainer keeps to its limit of 2.
+    const lastAnswer = Math.max(...answered.values());
+    expect(log.putsCompleted.filter((t) => t <= lastAnswer)).toEqual([]);
+    expect(log.calls.length).toBeLessThanOrEqual(2);
     const st = (await app.inject({ method: 'GET', url: '/api/health' })).json() as HealthResponse;
     expect(st.blob_store.outbox).toMatchObject({ pending: 100, in_flight: 2, stuck: 0, online: true, sent_last_10_min: 0 });
   }, 120_000);
 
-  it('AC 1 (remote sleeping 5 s per put): the same bound holds', async () => {
-    await setup('sleep');
-    const t0 = performance.now();
-    const { http, mcp } = await fastUploads();
-    process.stdout.write(`[p95] 5 s remote: HTTP ${http.toFixed(1)} ms, MCP ${mcp.toFixed(1)} ms\n`);
+  it('AC 1 (a slow remote whose puts complete while uploads keep coming): the same bound holds', async () => {
+    await setup('paced', guardOn);
+    // One put completes after each answer: sends finish, move into the cache and the next start, all during the uploads.
+    const { http, mcp, answered } = await fastUploads(() => log.releaseOne());
+    process.stdout.write(`[p95] slow remote, sends completing meanwhile: HTTP ${http.toFixed(1)} ms, MCP ${mcp.toFixed(1)} ms\n`);
     expect(http).toBeLessThan(300);
     expect(mcp).toBeLessThan(300);
-    if (performance.now() - t0 < 5000) expect(log.putsCompleted).toEqual([]);
+    const lastAnswer = Math.max(...answered.values());
+    expect(log.putsCompleted.filter((t) => t <= lastAnswer).length).toBeGreaterThan(10);
+    log.release();
+    await cache.drainNow();
+    expect((await cache.outboxStatus()).pending).toBe(0);
   }, 120_000);
 
   it('AC 10: thumbnails of 20 pending images render locally (zero remote calls, p95 under 1 s) while 50 uploads are queued; serving streams locally', async () => {
@@ -356,15 +393,48 @@ describe('uploads answer from the local outbox', () => {
     const up = await httpUpload(megabyteImage());
     expect(up.body.blob_state).toBe('queued');
     await cache.drainNow();
+    await cache.drainNow(); // the refusal repeats: now it is stuck
     const health = (await app.inject({ method: 'GET', url: '/api/health' })).json() as HealthResponse;
     expect(health.blob_store.outbox).toMatchObject({ pending: 1, stuck: 1, online: true });
     expect(health.blob_store.outbox?.stuck_reason).toContain('AccessDenied');
     const q = (await app.inject({ method: 'GET', url: '/api/blob_queue' })).json() as BlobQueueResponse;
-    expect(q.queued[0]).toMatchObject({ state: 'stuck', attempts: 1, last_error: expect.stringContaining('HTTP 403') });
+    expect(q.queued[0]).toMatchObject({ state: 'stuck', attempts: 2, last_error: expect.stringContaining('HTTP 403') });
     // With names: the lookup runs (a file nobody has attached yet has no name).
     const named = (await app.inject({ method: 'GET', url: '/api/blob_queue?names=1' })).json() as BlobQueueResponse;
     expect(named.queued[0]).toMatchObject({ sha256: up.body.sha256, state: 'stuck' });
     expect(named.queued[0]).not.toHaveProperty('name');
+    expect(named.stuck).toHaveLength(1);
+    // An index that can't answer (busy, not built) never fails the whole list.
+    const db = h.ctx.index.db as unknown as { prepare: unknown };
+    const realPrepare = db.prepare;
+    db.prepare = () => {
+      throw new Error('database is locked');
+    };
+    try {
+      const r = await app.inject({ method: 'GET', url: '/api/blob_queue?names=1' });
+      expect(r.statusCode, r.body).toBe(200);
+    } finally {
+      db.prepare = realPrepare;
+    }
+  }, 30_000);
+
+  it('AC 13: free space the volume cannot tell (0) is "unknown": uploads go through; re-storing bytes already here needs no new space', async () => {
+    let free = 0;
+    await setup('stall', { freeSpace: async () => free, minFree: 2 * 1024 ** 3 });
+    const img = megabyteImage();
+    expect((await httpUpload(img)).status).toBe(200);
+    free = 2 * 1024 ** 3 + 1000; // the floor, but not a 1 MB file on top
+    expect((await httpUpload(img)).status).toBe(200); // the same bytes: a dedupe
+    expect((await mcpUpload(img)).ok).toBe(true);
+    expect((await httpUpload(megabyteImage())).status).toBe(507); // new bytes: refused
+  }, 60_000);
+
+  it('AC 13: an HTTP upload refused before its body is read still gets the 507 problem', async () => {
+    await setup('stall', { freeSpace: async () => 100, minFree: 2 * 1024 ** 3 });
+    const r = await httpUpload(megabyteImage());
+    expect(r.status).toBe(507);
+    expect(r.body).toMatchObject({ type: ERROR_TYPES.insufficient_storage, status: 507 });
+    expect((await cache.outboxStatus()).pending).toBe(0);
   }, 30_000);
 });
 

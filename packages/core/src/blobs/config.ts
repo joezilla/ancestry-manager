@@ -5,7 +5,7 @@ import { stateDir } from '../config/paths.js';
 import { blobStoreAppLayer, loadSettingsSnapshot } from '../config/settings.js';
 import { isInside, realpathDeep } from '../backup/repo-facts.js';
 import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
-import { createOutboxUnionSource } from './export-source.js';
+import { createOutboxUnionSource, type OutboxUnionOptions } from './export-source.js';
 import { createLocalBlobStore } from './local.js';
 import type { BlobSource, BlobStore } from './types.js';
 
@@ -251,9 +251,9 @@ export async function openConfiguredBlobStore(args: {
   return { store: cached, cached, describe, ...serving, outboxMinFreeBytes: config.upload.minFreeBytes };
 }
 
-/** Where an S3 setup keeps its upload queue and read cache. */
-export function cacheAndOutboxDirs(config: BlobStoreConfig, dataRepoRoot: string): { outboxDir: string; cacheDir: string } {
-  const state = stateDir(dataRepoRoot);
+/** Where an S3 setup keeps its upload queue and read cache. `readOnly`: resolve without renaming or recording anything (a reader). */
+export function cacheAndOutboxDirs(config: BlobStoreConfig, dataRepoRoot: string, o: { readOnly?: boolean } = {}): { outboxDir: string; cacheDir: string } {
+  const state = stateDir(dataRepoRoot, process.env, o);
   return { outboxDir: path.join(state, 'blob-outbox'), cacheDir: config.cache.dir ?? path.join(state, 'blob-cache') };
 }
 
@@ -262,10 +262,10 @@ export function cacheAndOutboxDirs(config: BlobStoreConfig, dataRepoRoot: string
  * is; for S3 the bucket plus the blobs still waiting in the outbox (read
  * only: no drainer, no cache writes; see `createOutboxUnionSource`).
  */
-export async function openBlobExportSource(config: BlobStoreConfig, dataRepoRoot: string): Promise<BlobSource> {
+export async function openBlobExportSource(config: BlobStoreConfig, dataRepoRoot: string, o: OutboxUnionOptions = {}): Promise<BlobSource> {
   const store = await createBlobStore(config, { dataRepoRoot });
   if (config.driver === 'local') return store;
-  return createOutboxUnionSource(store, cacheAndOutboxDirs(config, dataRepoRoot));
+  return createOutboxUnionSource(store, cacheAndOutboxDirs(config, dataRepoRoot, { readOnly: true }), o);
 }
 
 /**

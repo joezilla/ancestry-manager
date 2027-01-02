@@ -3,7 +3,7 @@ export * from './errors.js';
 export * from './keys.js';
 export * from './streams.js';
 export { createLocalBlobStore, type LocalBlobStoreOptions } from './local.js';
-export { createOutboxUnionSource } from './export-source.js';
+export { createOutboxUnionSource, OutboxUnreadableError, type OutboxUnionOptions } from './export-source.js';
 export { createCachedBlobStore, STUCK_AFTER_FAILURES, type BlobLogger, type CachedBlobStore, type CachedBlobStoreOptions, type OutboxStatus, type QueuedBlob } from './cached.js';
 export {
   cacheAndOutboxDirs,

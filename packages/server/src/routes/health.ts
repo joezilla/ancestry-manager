@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { currentBranch, describeBlobsFromHistory, type OutboxStatus } from '@otlet/core';
+import { currentBranch, describeBlobsFromHistory, readEntity, type OutboxStatus } from '@otlet/core';
+import { canReadAttachment } from '../attachments/serving-policy.js';
 import { buildInfo } from '../build-info.js';
 import type { ServerContext } from '../context.js';
 
@@ -84,6 +85,8 @@ export interface BlobQueueItem {
 export interface BlobQueueResponse {
   configured: boolean;
   queued: BlobQueueItem[];
+  /** With `?names=1`: the stuck files (from the whole queue, at most 50), named where known and readable. */
+  stuck?: BlobQueueItem[];
   /** True when more blobs are queued than listed. */
   truncated?: boolean;
 }
@@ -109,21 +112,56 @@ export function registerBlobQueueRoute(app: FastifyInstance, ctx: ServerContext)
       ...(b.last_error ? { last_error: b.last_error } : {}),
     }));
     // Stuck files by name (the Storage card): what the data repo knows about each file.
+    // From the whole queue (a stuck file may sit past the listed part), named only where the read hook allows.
+    let stuckNamed: BlobQueueItem[] | undefined;
     if (req.query?.names === '1') {
-      const stuck = queued.filter((q) => q.state === 'stuck').slice(0, BLOB_QUEUE_NAMES_MAX);
+      const stuckAll = all.filter((b) => b.state === 'stuck');
+      const stuck: BlobQueueItem[] = stuckAll.slice(0, BLOB_QUEUE_NAMES_MAX).map((b) => ({
+        sha256: b.sha256,
+        size: b.size,
+        since: b.since,
+        state: b.state,
+        attempts: b.attempts,
+        ...(b.last_error ? { last_error: b.last_error } : {}),
+      }));
       if (stuck.length > 0) {
-        const known = await describeBlobsFromHistory(ctx.main?.root ?? ctx.dataRepoRoot, stuck.map((q) => q.sha256)).catch((err: unknown) => {
+        const root = ctx.main?.root ?? ctx.dataRepoRoot;
+        const known = await describeBlobsFromHistory(root, stuck.map((q) => q.sha256)).catch((err: unknown) => {
           ctx.logger.warn({ err: (err as Error).message }, 'blob_queue: could not look up the names of stuck files');
           return new Map<string, { attachment_id: string | null; original_filename: string | null }>();
         });
         for (const q of stuck) {
           const k = known.get(q.sha256);
-          if (k?.attachment_id) q.attachment_id = k.attachment_id;
-          const name = (k?.attachment_id ? ctx.index.db.prepare<[string], { display_name: string | null }>('SELECT display_name FROM entities WHERE id = ?').get(k.attachment_id)?.display_name : null) ?? k?.original_filename;
-          if (name) q.name = name;
+          if (!k) continue;
+          try {
+            if (k.attachment_id) {
+              const record = (await readEntity(root, 'attachment', k.attachment_id).catch(() => null))?.frontmatter as Record<string, unknown> | undefined;
+              // A record the caller may not read: no name, no id.
+              if (record && !canReadAttachment(ctx, record, req)) continue;
+              if (record) q.attachment_id = k.attachment_id;
+            }
+            let name: string | null | undefined = k.original_filename;
+            if (q.attachment_id) {
+              try {
+                name = ctx.index.db.prepare<[string], { display_name: string | null }>('SELECT display_name FROM entities WHERE id = ?').get(q.attachment_id)?.display_name ?? name;
+              } catch {
+                // The index is busy or not built yet: the file name will do.
+              }
+            }
+            if (name) q.name = name;
+          } catch (err) {
+            ctx.logger.warn({ err: (err as Error).message }, 'blob_queue: could not name a stuck file');
+          }
         }
       }
+      stuckNamed = stuck;
+      // The listed items carry the same names.
+      const byId = new Map(stuck.map((q) => [q.sha256, q]));
+      for (let i = 0; i < queued.length; i++) {
+        const named = byId.get(queued[i]!.sha256);
+        if (named) queued[i] = named;
+      }
     }
-    return { configured: true, queued, ...(truncated ? { truncated } : {}) };
+    return { configured: true, queued, ...(truncated ? { truncated } : {}), ...(stuckNamed ? { stuck: stuckNamed } : {}) };
   });
 }
