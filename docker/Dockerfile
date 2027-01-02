@@ -35,8 +35,10 @@ ARG APP_VERSION=local
 LABEL org.opencontainers.image.title="ancestry-manager" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Ancestry manager server (server mode, ADR-P5)"
+# ffmpeg provides ffprobe (Debian has no ffprobe-only package): audio/video uploads get
+# duration, codec, bitrate and dimensions (extract-av-metadata.ts finds it in PATH at startup).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git openssh-client tini ca-certificates libnss-wrapper \
+ && apt-get install -y --no-install-recommends git openssh-client tini ca-certificates libnss-wrapper ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app /app
