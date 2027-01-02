@@ -30,6 +30,7 @@ import { listSmartGroups } from '../api/smart-groups';
 import { getRecentEdits } from '../api/entities';
 import { routeForEntity } from '../features/search/entity-route';
 import { useSearchKeyboard } from '../features/search/use-search-keyboard';
+import { ChangeMark } from '../ui/ChangeMark';
 
 interface PersonHit {
   id: string;
@@ -46,6 +47,8 @@ type Option =
       to: string;
       icon: string;
       meta?: string;
+      /** The record the option opens (its branch marker shows). */
+      record?: string;
     };
 
 const TYPE_ICON: Record<string, string> = {
@@ -96,6 +99,7 @@ function useQuickLinks(enabled: boolean): Option[] {
       to: routeForEntity(r.id)!,
       icon: TYPE_ICON[r.type] ?? 'description',
       meta: r.type,
+      record: r.id,
     });
   }
   out.push({
@@ -305,6 +309,7 @@ export function ShellSearch() {
                     </span>
                     <span>{o.label}</span>
                     {o.meta && <span className="sh-opt-m">{o.meta}</span>}
+                    {o.record && <ChangeMark id={o.record} iconOnly testId={`search-change-mark-${o.record}`} />}
                   </button>
                 </div>
               ) : o.kind === 'person' ? (
@@ -323,6 +328,9 @@ export function ShellSearch() {
                     person
                   </span>
                   <span>{o.p.name}</span>
+                  <span className="sh-opt-mark">
+                    <ChangeMark id={o.p.id} iconOnly testId={`search-change-mark-${o.p.id}`} />
+                  </span>
                 </button>
               ) : (
                 <div key="all" role="presentation">

@@ -247,4 +247,25 @@ describe('the banner count line', () => {
     show(<ChangeMark id={P1} iconOnly />, `/people?branch=${BRANCH}`);
     expect(await screen.findByRole('img', { name: 'New on this hypothesis' })).toBeInTheDocument();
   });
+  it('a record page: “See what changed” for a changed record, the “Only on this hypothesis” line for a new one; neither with the markers off', async () => {
+    useBranchStore.setState({ viewed: BRANCH });
+    mockFetch({
+      'GET /api/branches/changes': () => reply(changes({ [P1]: 'added', [P2]: 'modified' })),
+      'GET /api/branches': () => reply(branches()),
+      'GET /api/snapshots': () => reply({ snapshots: [] }),
+    });
+    const a = show(<BranchBanner />, `/people/${P2}?branch=${encodeURIComponent(BRANCH)}`);
+    expect(await screen.findByRole('button', { name: 'See what changed' })).toBeInTheDocument();
+    expect(screen.queryByTestId('banner-only-here')).toBeNull();
+    a.unmount();
+    const b = show(<BranchBanner />, `/people/${P1}?branch=${encodeURIComponent(BRANCH)}`);
+    expect(await screen.findByTestId('banner-only-here')).toHaveTextContent('Only on this hypothesis. It reaches main when the hypothesis is promoted.');
+    expect(screen.getByRole('button', { name: 'Compare with main' })).toBeInTheDocument();
+    b.unmount();
+    usePreferences.setState({ showBranchMarkers: false });
+    show(<BranchBanner />, `/people/${P2}?branch=${encodeURIComponent(BRANCH)}`);
+    await waitFor(() => expect(screen.getByTestId('branch-change-counts')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Compare with main' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See what changed' })).toBeNull();
+  });
 });

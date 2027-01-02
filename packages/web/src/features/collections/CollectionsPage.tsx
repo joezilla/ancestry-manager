@@ -14,6 +14,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
@@ -731,11 +732,20 @@ function SourceRow({ s, job, onOpen }: { s: LibrarySource; job: string | null; o
         <Box component="span" sx={{ fontSize: 15, fontWeight: 600, lineHeight: 1.45, overflowWrap: 'anywhere' }}>
           {s.title ?? 'Untitled source'}
         </Box>
-        <Box component="span" sx={{ fontSize: 14, lineHeight: 1.5, color: s.excerpt ? 'var(--fg-2)' : 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {line}
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 14, lineHeight: 1.5, color: s.excerpt ? 'var(--fg-2)' : 'var(--fg-3)' }}>
+          {/* Phones: the status area's flag is hidden, so the branch marker starts this line. */}
+          <Box component="span" sx={{ display: { xs: 'inline-flex', sm: 'none' }, '&:empty': { display: 'none' } }}>
+            <ChangeMark id={s.id} testId={`change-mark-line-${s.id}`} />
+          </Box>
+          <Box component="span" sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {line}
+          </Box>
         </Box>
       </Box>
       <Box component="span" sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 24 }}>
+        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, '&:empty': { display: 'none' } }}>
+          <ChangeMark id={s.id} />
+        </Box>
         {todo && (
           <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, fontSize: 12, fontWeight: 500, color: 'var(--secondary-60)' }}>
             Needs transcript

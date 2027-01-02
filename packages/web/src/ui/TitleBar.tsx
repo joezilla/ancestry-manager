@@ -1,4 +1,5 @@
 import { Box, ButtonBase, Fab, Typography } from '@mui/material';
+import { ChangeMark } from './ChangeMark';
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 import { IdCopy } from './IdCopy';
@@ -61,11 +62,12 @@ export function TitleBar({
       {head.toggle && <Box sx={{ pt: 0.5 }}>{head.toggle}</Box>}
       <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
         {above}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
           <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 'var(--text-headline)', lineHeight: 1.15, letterSpacing: '-0.01em', overflowWrap: 'anywhere', minWidth: 0 }}>
             {heading}
           </Typography>
           {idCopy && <IdCopy id={idCopy} />}
+          {idCopy && <ChangeMark id={idCopy} testId="record-change-mark" />}
         </Box>
         <Typography variant="body2" sx={{ mt: 0.25, color: 'var(--fg-3)' }} data-testid={metaTestId}>
           {meta}

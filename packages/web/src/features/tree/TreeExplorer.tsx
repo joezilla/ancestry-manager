@@ -44,6 +44,9 @@ import { Button } from '../../ui-kit/primitives';
 import { sameView, useHomePerson, useSavedViews, useTreeGraph } from './use-tree-data';
 import { useCan } from '../../auth/use-can';
 import { usePanelHidden } from '../../ui/side-panel';
+import { useBranchStatus } from '../../branch/branch-status';
+import { useShowBranchMarkers } from '../../preferences/preferences-store';
+import { CHANGE_MARK_STYLES, phraseInLabel } from '../../ui/ChangeMark';
 
 const ago = (iso: string) => {
   try {
@@ -84,6 +87,15 @@ const SIDE_HIDDEN_KEY = 'otlet.tree.savedViewsHidden';
 export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
+  // What the viewed branch did to each person: outlines on the cards (no chip), the word in the label and tooltip.
+  const branchStatus = useBranchStatus();
+  const showMarkers = useShowBranchMarkers();
+  const markOf = (id: string): { cls: string; phrase: string } | null => {
+    if (!branchStatus.active || !showMarkers) return null;
+    const k = Object.hasOwn(branchStatus.status, id) ? branchStatus.status[id] : undefined;
+    if (k !== 'added' && k !== 'modified') return null;
+    return { cls: k === 'added' ? ' is-branch-new' : ' is-branch-changed', phrase: `${CHANGE_MARK_STYLES[k].word} ${branchStatus.place}` };
+  };
   const onTreeRoute = /^\/tree(\/|$)/.test(location.pathname);
   const loc = useMemo(() => parseTreeLocation(location.pathname, location.search), [location.pathname, location.search]);
   const saved = useSavedViews();
@@ -704,6 +716,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                   const sd = handleSides(r, at.x, pos);
                   const sameSide = sd.partners === sd.siblings && r.partners.length > 0 && r.siblings.length > 0;
                   const av = id === view.center ? 'center' : p.sex === 'f' ? 'f' : p.sex === 'm' ? 'm' : 'u';
+                  const mark = markOf(id);
                   return (
                     <div key={id} className="x4-slot" style={{ left: at.x - V4.W / 2 - bounds.minX, top: at.y - bounds.minY, width: V4.W, height: V4.H }}>
                       <button
@@ -715,8 +728,10 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                           (id === selected ? ' is-selected' : '') +
                           (p.unknown ? ' is-unknown' : '') +
                           (drag?.id === id ? ' is-drag' : '') +
-                          (id in view.pinned ? ' is-pinned' : '')
+                          (id in view.pinned ? ' is-pinned' : '') +
+                          (mark?.cls ?? '')
                         }
+                        title={mark?.phrase}
                         // Any click opens the quick view (at the pointer; beside
                         // the card for keyboard activation). A drag that ends on
                         // the card is not a click.
@@ -739,7 +754,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
                         onContextMenu={(e) => openQuick(e, id)}
                         onPointerDown={(e) => cardDown(e, id)}
                         onKeyDown={(e) => onCardKey(e, id)}
-                        aria-label={`${displayName(p)}, ${displayYears(p)}${id === view.center ? ', center' : ''}`}
+                        aria-label={`${displayName(p)}, ${displayYears(p)}${id === view.center ? ', center' : ''}${mark ? `, ${phraseInLabel(mark.phrase)}` : ''}`}
                       >
                         <PersonAvatar p={p} variant={av} />
                         <span className="x4-card-t">

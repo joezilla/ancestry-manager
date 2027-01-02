@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChangeMark } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -131,11 +132,12 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         spacing={1}
         sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
           <Typography variant="h4" component="h1">
             {frontmatter.display_name}
           </Typography>
           <IdCopy id={frontmatter.id} size="medium" />
+          <ChangeMark id={frontmatter.id} testId="record-change-mark" />
         </Box>
         {pendingRequestId && (
           <PendingReviewChip

@@ -13,6 +13,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useEffect } from 'react';
 import { useSourcesList } from './use-sources-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
@@ -138,7 +139,7 @@ function SourceRow({ row }: SourceRowProps) {
         />
       </TableCell>
       <TableCell>
-        <EntityLink id={row.id} displayName={titleText} showId />
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5 }}><EntityLink id={row.id} displayName={titleText} showId /><ChangeMark id={row.id} /></Box>
       </TableCell>
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Tooltip title={row.created} describeChild>

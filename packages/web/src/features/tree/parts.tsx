@@ -8,6 +8,7 @@
  *   - Search also asks the server's full-text search, so people who are not
  *     loaded yet can be found (the prototype had the whole tree in memory).
  */
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from '../../ui/Link';
 import { searchEntities } from '../../api/search';
@@ -230,6 +231,7 @@ export function QuickView({ ix, view, id, at, shellRef, isCenter, onClose, onCen
           <div className="x4-q-g">{p.unknown ? 'Unknown' : p.given}</div>
           <div className="x4-q-s">{p.unknown ? 'partner' : p.surname}</div>
           {p.maiden && <div className="x4-q-m">née {p.maiden}</div>}
+          <ChangeMarkLine id={id} />
         </div>
         <IconButton icon="close" title="Close" onClick={onClose} />
       </div>
@@ -441,6 +443,16 @@ export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The quick view's branch marker: the full phrase ("New on this branch"), under the name. */
+function ChangeMarkLine({ id }: { id: string }) {
+  if (!useChangeMarker(id)) return null;
+  return (
+    <div className="x4-q-mark">
+      <ChangeMark id={id} long testId="quick-change-mark" />
     </div>
   );
 }

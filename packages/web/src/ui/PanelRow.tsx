@@ -2,6 +2,7 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import type { DragEvent, ReactNode } from 'react';
 import { Icon } from './Icon';
 import { IdCopy } from './IdCopy';
+import { ChangeMark } from './ChangeMark';
 import { Link } from './Link';
 
 /**
@@ -25,6 +26,7 @@ export function PanelRow({
   dropping,
   dropProps,
   idCopy,
+  mark,
 }: {
   to: string;
   selected: boolean;
@@ -40,6 +42,8 @@ export function PanelRow({
   dropProps?: object | undefined;
   /** The record's id behind a copy icon at the right, outside the link (ui-rules §3.2). */
   idCopy?: string | undefined;
+  /** The record whose branch marker (New / Changed) follows the name and count. */
+  mark?: string | undefined;
 }) {
   const row = (
     <ButtonBase
@@ -76,6 +80,7 @@ export function PanelRow({
           {sub}
         </Typography>
       </Box>
+      {mark && <ChangeMark id={mark} />}
       {chevron && <Icon name="chevron_right" style={{ color: 'var(--fg-3)' }} />}
     </ButtonBase>
   );

@@ -3,6 +3,7 @@ import { Link as RouterLink } from '../../ui/Link';
 import { sanitizeSnippet } from './sanitize-snippet';
 import { routeForEntity } from './entity-route';
 import type { SearchHit } from '../../api/search';
+import { ChangeMark } from '../../ui/ChangeMark';
 
 interface TypeChipSpec {
   label: string;
@@ -89,16 +90,29 @@ export function SearchResultItem({ hit }: SearchResultItemProps) {
     </Box>
   );
 
+  // The branch marker at the right: the chip, or the icon alone below 600 px (named by its phrase).
+  const mark = (
+    <>
+      <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, ml: 1, '&:empty': { display: 'none' } }}>
+        <ChangeMark id={hit.id} />
+      </Box>
+      <Box component="span" sx={{ display: { xs: 'inline-flex', sm: 'none' }, ml: 1, '&:empty': { display: 'none' } }}>
+        <ChangeMark id={hit.id} iconOnly testId={`change-mark-icon-${hit.id}`} />
+      </Box>
+    </>
+  );
   if (route) {
     return (
       <ListItemButton component={RouterLink} to={route} role="link">
         <ListItemText primary={content} />
+        {mark}
       </ListItemButton>
     );
   }
   return (
     <ListItem>
       <ListItemText primary={content} />
+      {mark}
     </ListItem>
   );
 }
