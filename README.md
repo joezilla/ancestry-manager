@@ -75,7 +75,7 @@ relations:
 Bookbinder in Altona. Wrote to his wife Elise for more than thirty years.
 ```
 
-Read it in any editor, keep its full history, and take it anywhere. Otlet imports and exports GEDCOM 7, and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
+Read it in any editor, keep its full history, and take it anywhere. Otlet exports GEDCOM 7 (and a command-line tool imports GEDCOM 5.5.1), and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
 
 More about the ideas behind it: [how it works](docs/how-it-works.md).
 
