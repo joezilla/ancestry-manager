@@ -57,8 +57,9 @@ export interface BlobStore extends BlobSource, BlobSink {
    * Store a blob atomically, verifying the bytes against `ref` while they
    * stream. On a mismatch nothing becomes visible and BlobIntegrityError is
    * thrown. Returns 'existed' when the blob was already present (dedupe).
+   * `signal` aborts a put in progress (shutdown); nothing becomes visible.
    */
-  put(ref: BlobRef, data: Readable, opts?: { contentType?: string }): Promise<'stored' | 'existed'>;
+  put(ref: BlobRef, data: Readable, opts?: { contentType?: string; signal?: AbortSignal }): Promise<'stored' | 'existed'>;
   /** BlobSink.write = put({ sha256, size }, data). */
   write(sha256: string, size: number, data: Readable): Promise<void>;
   /** Every stored source blob (never derived blobs or temporary files), with its store time when known. */

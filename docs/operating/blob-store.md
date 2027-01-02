@@ -33,6 +33,8 @@ Set environment variables, or put a `[blob_store]` table in `.otlet.toml`. The e
 | `OTLET_BLOB_REDIRECT` | `redirect` | `on` (default): R2 files are served by a redirect to a signed link; `off`: streamed through the server (see Serving files) |
 | `OTLET_BLOB_CACHE_DIR` | `cache_dir` | local cache folder (used from 26.3) |
 | `OTLET_BLOB_CACHE_MAX_BYTES` | `cache_max_bytes` | cache cap, default 10 GiB (used from 26.3) |
+| `OTLET_BLOB_UPLOAD_CONCURRENCY` | `upload_concurrency` | R2 only: files sent to R2 at once, 1 to 16, default 2. Lower it (1) on a slow uplink you also browse over; raise it (4) on a fast line |
+| `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` | `outbox_min_free_bytes` | R2 only: new uploads are refused (HTTP 507) while the state volume would keep less free space than this, default 2147483648 (2 GiB); 0 turns the check off |
 
 ## Setting up Cloudflare R2
 
@@ -67,11 +69,18 @@ For off-site backups (Story 28.5), create a second, **read-only** token.
 With the `s3` driver the app keeps a **local cache** and an **upload queue** (the "outbox"); the `local` driver needs neither.
 
 - **Cache:** files read from R2 are kept in `cache_dir` (default `<data repo>/.otlet-state/blob-cache/`), checked against their SHA-256 before they're kept. When it passes `cache_max_bytes` (default 10 GiB), the least recently used files are removed until it is at 90 %. Cached files keep opening while offline.
-- **Upload queue:** every new file is saved and checked in `<data repo>/.otlet-state/blob-outbox/` first, then uploaded. If R2 can't be reached it stays queued and the app retries (1 s, doubling, up to every 5 minutes), also after a restart. Queued files are never removed by the cache cleanup.
-- **The header chip** "N uploads waiting" appears while files are queued; its tooltip says whether R2 is reachable and since when files are waiting. `GET /api/health` shows the same (`blob_store.outbox`).
-- **"N uploads failed"** means a queued file's bytes no longer match its checksum (for example, disk damage). It is set aside in `blob-outbox/failed/<sha256>` with a `.reason.txt` and never uploaded or deleted automatically. Re-adding the original document uploads a good copy and clears the entry. Any other upload problem (R2 down, a wrong token, throttling) just keeps the file queued; it is retried automatically.
-- **Shutdown** saves your tree changes first, then gives uploads in progress a few seconds; anything unfinished stays queued and continues on the next start.
-- **Backups while offline:** `backup:export` needs R2 to list every file, so it refuses while R2 is unreachable instead of writing an incomplete backup. Queued files are always included.
+- **Upload queue:** every new file is saved and checked in `<data repo>/.otlet-state/blob-outbox/` first, and the upload (web or MCP `upload_attachment`) answers right then: the file is usable at once (it opens, gets its thumbnail and can be attached) while it is sent to R2 in the background, `upload_concurrency` files at a time, oldest first. The MCP answer says `blob_state: "queued"` until R2 has it. Queued files are never removed by the cache cleanup, and their thumbnails are drawn and kept locally until the file itself is in R2.
+- **Retries:** a file whose upload fails (a timeout, a 5xx, a dropped connection) waits on its own (1 s, doubling, up to every 5 minutes) while the others keep going. Only when R2 itself can't be reached does the whole queue pause and the app count as offline. Retry counts survive a restart.
+- **The header chip** (on phones just the count; tap it for the words):
+  - **"Sending N files to storage"** (neutral): normal during an import; the files are already safe on the server.
+  - **"N files waiting: storage unreachable"** (amber): R2 can't be reached; the files stay on the server and go up when it is back.
+  - **"N uploads stuck"** (red): R2 keeps refusing some files, or a file's bytes no longer match (see below). The tooltip gives the reason; **Storage maintenance** lists the stuck files by name.
+  `GET /api/health` shows the same (`blob_store.outbox`: `pending`, `in_flight`, `stuck`, `failed`, `sent_last_10_min`, `free_bytes`, …) and `GET /api/blob_queue` lists each queued file with its state, attempts and last error.
+- **Stuck uploads:** a file R2 refuses for good (HTTP 400, 403 or 413: a wrong or read-only token, a bucket policy, a size limit), or that failed 10 times in a row, is "stuck". It is never dropped: it stays queued, is served from this server and is retried every 5 minutes. Fix the cause (the R2 token's permissions, the bucket, the file size limit) and it goes up by itself; a restart retries at once.
+- **"Failed" files** are queued files whose bytes no longer match their checksum (for example, disk damage). They are set aside in `blob-outbox/failed/<sha256>` with a `.reason.txt` and never uploaded or deleted automatically; they count in the red chip. Re-adding the original document uploads a good copy and clears the entry.
+- **Disk full:** when the state volume would keep less than `outbox_min_free_bytes` (default 2 GiB) free, or a write fails because the disk is full, uploads answer **507** "This server's disk is full; nothing was stored." Nothing half-written is left. Free space on the state volume, or wait for the queue to drain (queued files move into the cache, which is trimmed to its cap). Health shows the free space (`free_bytes`).
+- **Shutdown** saves your tree changes first, then gives uploads in progress a few seconds and aborts the rest; anything unfinished stays queued and continues on the next start.
+- **Backups:** `backup:export --with-blobs` includes files still waiting in the upload queue (read only; it never drains or deletes them). It needs R2 to list every file, so it refuses while R2 is unreachable instead of writing an incomplete backup.
 - If you set `cache_dir`, it must not overlap the upload queue folder and must not be inside the data repo (outside its state folder); the server refuses to start otherwise.
 - Both folders are inside the state folder, which git ignores. Don't delete `blob-outbox/` while it holds files: those files exist only on this machine until they're uploaded.
 

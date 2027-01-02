@@ -34,6 +34,8 @@ export const ERROR_TYPES = {
   blob_missing: 'https://ancestry-manager.dev/errors/blob-missing',
   /** A blob's bytes don't match the record's sha256. */
   blob_integrity: 'https://ancestry-manager.dev/errors/blob-integrity',
+  /** The server's disk (the state volume) is too full to take an upload. */
+  insufficient_storage: 'https://ancestry-manager.dev/errors/insufficient-storage',
   /** Auth mode: no valid session (spec §10). */
   unauthenticated: 'https://ancestry-manager.dev/errors/unauthenticated',
   /** A cookie-authenticated write without a valid CSRF token or same-origin proof. */
@@ -105,6 +107,17 @@ export function blobUnavailableProblem(requestId: string, detail: string): Probl
     detail: `${detail}. The file isn't in the local cache; retry in ${BLOB_RETRY_AFTER_SECONDS} s.`,
     requestId,
     extras: { retry_after_seconds: BLOB_RETRY_AFTER_SECONDS },
+  });
+}
+
+/** 507 when the state volume is too full to take an upload; nothing was stored. */
+export function insufficientStorageProblem(requestId: string): ProblemDetails {
+  return problem({
+    type: ERROR_TYPES.insufficient_storage,
+    title: 'Server disk full',
+    status: 507,
+    detail: "This server's disk is full; nothing was stored. Free space on the state volume, or wait for pending uploads to finish.",
+    requestId,
   });
 }
 
@@ -253,6 +266,7 @@ const SAFE_5XX_TYPES: ReadonlySet<string> = new Set([
   ERROR_TYPES.blob_unavailable,
   ERROR_TYPES.blob_missing,
   ERROR_TYPES.blob_integrity,
+  ERROR_TYPES.insufficient_storage,
   ERROR_TYPES.setup_required,
   ERROR_TYPES.server_setup_required,
 ]);
@@ -265,7 +279,7 @@ const SAFE_5XX_TYPES: ReadonlySet<string> = new Set([
  */
 export function serverErrorLogLevel(pd: ProblemDetails): 'error' | 'warn' | null {
   if (pd.type === ERROR_TYPES.setup_required || pd.type === ERROR_TYPES.server_setup_required) return null;
-  if (pd.type === ERROR_TYPES.busy || pd.type === ERROR_TYPES.blob_unavailable) return 'warn';
+  if (pd.type === ERROR_TYPES.busy || pd.type === ERROR_TYPES.blob_unavailable || pd.type === ERROR_TYPES.insufficient_storage) return 'warn';
   return 'error';
 }
 

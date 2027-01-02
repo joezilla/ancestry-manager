@@ -81,7 +81,7 @@ export function applyIdentity(ctx: ServerContext, snapshot: SettingsSnapshot): v
 export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnapshot): Promise<{ driver: 'local' | 's3' | null }> {
   const config = loadBlobStoreConfig(process.env, snapshot.tomlText, blobStoreAppLayer(snapshot));
   const old = ctx.blobCache;
-  const configured = await openConfiguredBlobStore({ config, dataRepoRoot: ctx.dataRepoRoot, logger: ctx.logger });
+  const configured = await openConfiguredBlobStore({ config, dataRepoRoot: ctx.dataRepoRoot, logger: ctx.logger, uploadMode: 'background' });
   if (old) {
     await old.stop?.();
     await old.close().catch(() => undefined);
@@ -94,6 +94,8 @@ export async function applyBlobStore(ctx: ServerContext, snapshot: SettingsSnaps
   ctx.blobStore = configured.store;
   if (configured.cached) ctx.blobCache = configured.cached;
   else delete ctx.blobCache;
+  if (configured.outboxMinFreeBytes !== undefined) ctx.blobOutboxMinFreeBytes = configured.outboxMinFreeBytes;
+  else delete ctx.blobOutboxMinFreeBytes;
   ctx.signedUrlSeconds = configured.signedUrlSeconds;
   ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
   ctx.blobRedirect = configured.redirect;

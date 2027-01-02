@@ -92,6 +92,47 @@ describe('MaintenancePage (Stories 26.4b, 32.7)', () => {
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/blobs/'))).toBe(false);
   });
 
+  it('with file storage: the status shows the upload queue, and stuck files by name with the ID behind the copy icon', async () => {
+    const s3Health = {
+      ok: true,
+      version: 'x',
+      blob_store: {
+        configured: true,
+        driver: 's3',
+        outbox: { pending: 12, bytes: 3 * 1024 * 1024, failed: 0, online: true, in_flight: 2, stuck: 1, stuck_reason: 'refused by file storage: x', sent_last_10_min: 40, oldest: new Date(Date.now() - 5 * 60_000).toISOString() },
+      },
+    };
+    const fetchMock = server({
+      extra: (url) => {
+        if (url.includes('/api/health')) return json(s3Health);
+        if (url.includes('/api/blob_queue')) {
+          return json({
+            configured: true,
+            queued: [
+              { sha256: C, size: 2048, state: 'stuck', attempts: 3, last_error: 'refused by file storage: blob store put failed (EntityTooLarge, HTTP 413)', attachment_id: AT, name: 'film-1958.mp4' },
+              { sha256: B, size: 10, state: 'sending', attempts: 0 },
+            ],
+          });
+        }
+        return undefined;
+      },
+    });
+    renderPage();
+    const status = await screen.findByTestId('maintenance-status');
+    await waitFor(() => expect(status).toHaveTextContent('sending now'));
+    expect(status).toHaveTextContent('9waiting to upload');
+    expect(status).toHaveTextContent('2sending now');
+    expect(status).toHaveTextContent('1stuck');
+    expect(status).toHaveTextContent('3.0 MBwaiting in all');
+    expect(status).toHaveTextContent('40sent in the last 10 min');
+    const stuck = await screen.findByTestId('maintenance-stuck');
+    expect(within(stuck).getByText('film-1958.mp4')).toBeInTheDocument();
+    expect(stuck).toHaveTextContent('EntityTooLarge');
+    expect(stuck).not.toHaveTextContent(AT); // the ID sits behind IdCopy only
+    expect(stuck).not.toHaveTextContent(B); // only stuck files are listed
+    expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/blob_queue?names=1')).toBe(true);
+  });
+
   it('all good: the status says so, and unused files are listed by name with their last use', async () => {
     server();
     renderPage();

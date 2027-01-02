@@ -28,6 +28,7 @@ set -a; . ./.env; set +a
 | `OTLET_S3_ENDPOINT`, `OTLET_S3_BUCKET`, `OTLET_S3_ACCESS_KEY_ID`, `OTLET_S3_SECRET_ACCESS_KEY`, `OTLET_S3_REGION` | the S3/R2 bucket (region `auto` for R2) |
 | `OTLET_BLOB_DIR` | the folder for the `local` driver (absolute path, outside the data repo) |
 | `OTLET_BLOB_CACHE_DIR`, `OTLET_BLOB_CACHE_MAX_BYTES` | local cache of R2 files (default cap 10 GiB) |
+| `OTLET_BLOB_UPLOAD_CONCURRENCY`, `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` | R2 uploads sent at once in the background (default 2) and the free-space floor for new uploads (default 2 GiB) |
 | `OTLET_BLOB_REDIRECT`, `OTLET_SIGNED_URL_SECONDS`, `OTLET_SIGNED_URL_MEDIA_SECONDS` | how files are served: redirect to signed links (default) or streamed |
 | `PORT`, `HOST` | the server's port (default 3000) and bind address (default `127.0.0.1`) |
 | `MCP_ALLOWED_HOSTS` | other names this machine answers to on this machine, comma-separated (e.g. `mybox.local`). In local mode the server refuses any request not addressed to `localhost`, `127.0.0.1`, `[::1]`, another loopback address or one of these names; any request sent from another site, another port's page or a frame on another site; and any request that came through a proxy or tunnel (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`; `/mcp` excepted). Story 35.1: DNS rebinding, cross-site uploads, clickjacking. Open the app at `http://localhost:3000`; the local-mode web app is not reachable from other devices, and listing a proxy or tunnel name here does not change that (use auth mode for that) |

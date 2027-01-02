@@ -1,6 +1,6 @@
 # Story 37.1: Uploads answer from the local outbox; the remote store fills in the background
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2027-01-02 with bmad-create-story. Epic 37 "Big imports stay fast". Build after Story 33.0 (rename to Otlet). -->
 
@@ -61,31 +61,31 @@ Why, in the code as it is today:
 
 ## Tasks / Subtasks
 
-- [ ] **T1 Core: background mode in `CachedBlobStore`** (AC 1, 2, 4–8)
-  - [ ] Options `uploadMode: 'sync' | 'background'` (server uses `background`; tests and scripts may keep `sync`) and `uploadConcurrency` in `CachedBlobStoreOptions` (`cached.ts:53-69`); wire from config (T4).
-  - [ ] `put()` background path: after the verified outbox write, `wake()` and return; remove the `remote.has()` on the request path by linking a cache copy into the outbox (`fs.link`, copy with verification on `EXDEV`).
-  - [ ] Replace the sequential `runPass` with a small worker pool over the in-memory queue (at most N `upload()` in flight; `uploads` map keeps one send per sha).
-  - [ ] Per-blob state in meta (`attempts`, `lastError`, `nextAttemptAt`, `stuck`); extend `parseMeta` tolerant of old meta files (`cached.ts:126-133`; existing test "wrong-shaped meta still uploads", `cached.test.ts:507-514`).
-  - [ ] Outcome classification: `offline` only after a failed probe; timeouts and 5xx are per-blob `transient`; listed 4xx codes are `permanent` (stuck). Keep `integrity` → `parkFailed`.
-  - [ ] Abortable sends (AbortSignal through `remote.put`; S3 driver passes it to `client.send` / `Upload`) so `stop()`/`close()` return within their bound.
-  - [ ] In-memory queue index for status and dispatch; loaded at start from `outbox.list()` + meta.
-- [ ] **T2 Core: derived files local-first** (AC 9)
-  - [ ] `getDerived`: local derived copy first; if the blob is in the outbox, never ask the remote.
-  - [ ] `putDerived`: write to `cache.putDerived` whenever the blob is pending or cached; upload to the remote in the background (deduplicated, after blob uploads, best effort, logs on failure). On promote, upload any local derived files of that blob.
-  - [ ] Eviction still removes derived files with their blob (`cached.ts:264-275`); a pending blob's derived files are never evicted before promotion.
-- [ ] **T3 Server: upload route** (AC 1, 3, 11, 13)
-  - [ ] `storeToBlobStore` (`upload-attachment.ts:827-893`): free-space guard before streaming to the temp file (`fs.statfs` on the outbox folder), 507 `insufficient_storage` problem (new helper in `problem-details.ts` next to `blobUnavailableProblem`, `:100`), `ENOSPC`/`EDQUOT` mapped the same way.
-  - [ ] Keep `blobGcGate(ctx).shared` around `store.put` + `recordBlobUpload` (now local-only work). Add `blob_state` from the put result / `outboxStatus`-free check (`store.put` returns `'stored'` for queued; add a `'queued'` result or a `queued` flag on the cached store; do not widen the `BlobStore` interface for other drivers without need).
-  - [ ] MCP tool description (`packages/server/src/mcp-tools/upload-attachment-tool.ts:29-36`) and result type.
-- [ ] **T4 Config** (AC 4, 13, 16)
-  - [ ] `OTLET_BLOB_UPLOAD_CONCURRENCY` (1–16, default 2) and `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` (default 2 GiB, 0 disables the guard) in `packages/core/src/blobs/config.ts` (env map `:49-60`, parsing beside `cache_max_bytes` `:105-106`, settings-file keys), `describeBlobStoreConfig`, `config.test.ts`; Docker template / compose comments and `docs/operating/` env table (33.0 names).
-- [ ] **T5 Health, queue, web** (AC 14, 15)
-  - [ ] `OutboxStatus` fields (core and `packages/web/src/api/health.ts:7-48` mirror); `/api/blob_queue` item fields; `health.test.ts`.
-  - [ ] `UploadQueueChip` words and colours; `StatusCard` tiles and stuck list; Playwright at 390 / 768 / 1280 px on the maintenance page with a faked health response.
-- [ ] **T6 Backup export** (AC 12)
-  - [ ] `scripts/backup/cli.ts` `openConfiguredStore`: for an S3 config, return a read-only union source (remote ∪ outbox folder, opened with `createLocalBlobStore`, no drainer, no cache writes) with promote-race fallback; keep the offline refusal (26.3 owner decision). Tests in `scripts/backup/blobs-cli.test.ts`.
-- [ ] **T7 Docs** (AC 17): spec §3 as-built note, `docs/operating/blob-store.md`, CHANGELOG line.
-- [ ] **T8 Tests** (all ACs): see the test plan.
+- [x] **T1 Core: background mode in `CachedBlobStore`** (AC 1, 2, 4–8)
+  - [x] Options `uploadMode: 'sync' | 'background'` (server uses `background`; tests and scripts may keep `sync`) and `uploadConcurrency` in `CachedBlobStoreOptions` (`cached.ts:53-69`); wire from config (T4).
+  - [x] `put()` background path: after the verified outbox write, `wake()` and return; remove the `remote.has()` on the request path by linking a cache copy into the outbox (`fs.link`, copy with verification on `EXDEV`).
+  - [x] Replace the sequential `runPass` with a small worker pool over the in-memory queue (at most N `upload()` in flight; `uploads` map keeps one send per sha).
+  - [x] Per-blob state in meta (`attempts`, `lastError`, `nextAttemptAt`, `stuck`); extend `parseMeta` tolerant of old meta files (`cached.ts:126-133`; existing test "wrong-shaped meta still uploads", `cached.test.ts:507-514`).
+  - [x] Outcome classification: `offline` only after a failed probe; timeouts and 5xx are per-blob `transient`; listed 4xx codes are `permanent` (stuck). Keep `integrity` → `parkFailed`.
+  - [x] Abortable sends (AbortSignal through `remote.put`; S3 driver passes it to `client.send` / `Upload`) so `stop()`/`close()` return within their bound.
+  - [x] In-memory queue index for status and dispatch; loaded at start from `outbox.list()` + meta.
+- [x] **T2 Core: derived files local-first** (AC 9)
+  - [x] `getDerived`: local derived copy first; if the blob is in the outbox, never ask the remote.
+  - [x] `putDerived`: write to `cache.putDerived` whenever the blob is pending or cached; upload to the remote in the background (deduplicated, after blob uploads, best effort, logs on failure). On promote, upload any local derived files of that blob.
+  - [x] Eviction still removes derived files with their blob (`cached.ts:264-275`); a pending blob's derived files are never evicted before promotion.
+- [x] **T3 Server: upload route** (AC 1, 3, 11, 13)
+  - [x] `storeToBlobStore` (`upload-attachment.ts:827-893`): free-space guard before streaming to the temp file (`fs.statfs` on the outbox folder), 507 `insufficient_storage` problem (new helper in `problem-details.ts` next to `blobUnavailableProblem`, `:100`), `ENOSPC`/`EDQUOT` mapped the same way.
+  - [x] Keep `blobGcGate(ctx).shared` around `store.put` + `recordBlobUpload` (now local-only work). Add `blob_state` from the put result / `outboxStatus`-free check (`store.put` returns `'stored'` for queued; add a `'queued'` result or a `queued` flag on the cached store; do not widen the `BlobStore` interface for other drivers without need).
+  - [x] MCP tool description (`packages/server/src/mcp-tools/upload-attachment-tool.ts:29-36`) and result type.
+- [x] **T4 Config** (AC 4, 13, 16)
+  - [x] `OTLET_BLOB_UPLOAD_CONCURRENCY` (1–16, default 2) and `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` (default 2 GiB, 0 disables the guard) in `packages/core/src/blobs/config.ts` (env map `:49-60`, parsing beside `cache_max_bytes` `:105-106`, settings-file keys), `describeBlobStoreConfig`, `config.test.ts`; Docker template / compose comments and `docs/operating/` env table (33.0 names).
+- [x] **T5 Health, queue, web** (AC 14, 15)
+  - [x] `OutboxStatus` fields (core and `packages/web/src/api/health.ts:7-48` mirror); `/api/blob_queue` item fields; `health.test.ts`.
+  - [x] `UploadQueueChip` words and colours; `StatusCard` tiles and stuck list; Playwright at 390 / 768 / 1280 px on the maintenance page with a faked health response.
+- [x] **T6 Backup export** (AC 12)
+  - [x] `scripts/backup/cli.ts` `openConfiguredStore`: for an S3 config, return a read-only union source (remote ∪ outbox folder, opened with `createLocalBlobStore`, no drainer, no cache writes) with promote-race fallback; keep the offline refusal (26.3 owner decision). Tests in `scripts/backup/blobs-cli.test.ts`.
+- [x] **T7 Docs** (AC 17): spec §3 as-built note, `docs/operating/blob-store.md`, CHANGELOG line.
+- [x] **T8 Tests** (all ACs): see the test plan.
 
 ## Dev Notes
 
@@ -202,10 +202,78 @@ Why, in the code as it is today:
 
 ### Agent Model Used
 
+Claude Opus 5.5 (bmad-dev-story, worktree `am-lane-a`, branch `lane-a` on cee4ac1)
+
 ### Debug Log References
+
+- A FileHandle leak surfaced under GC in the integration run: a remote `put` answering `existed` (S3 HEAD, local driver) never read the body, so the outbox read stream stayed open. Fixed: the outbox source is destroyed after every put.
+- The header chip overflowed the phone header (390 px, Playwright): below `sm` it now shows the count only; the words are the accessible name and the tooltip (tap or focus).
+
+### Implementation Plan
+
+- Core `CachedBlobStore` gains `uploadMode` (`sync` default for scripts and old tests, `background` for the server) and `uploadConcurrency`. An in-memory queue index (loaded from the outbox at start) drives dispatch and status. Sends run through `upload()` (one per blob, verifying stream, `AbortSignal`), outcomes go to `settle()`: done / integrity (park) / failed (per-blob backoff, probe, stuck) / aborted (nothing).
+- Global pause only after a failed probe and only while the drainer runs; an outage never counts against a blob. Retry state persists in the meta file (`attempts`, `lastError`, `nextAttemptAt`, `stuck`), parsed tolerantly.
+- Background cache-copy dedupe hard-links the cache file into the outbox (copy on `EXDEV`/`EPERM`/`ENOTSUP`, stream fallback on `ENOENT`); `promote` handles the "same inode already in the cache" case (rename between two links is a no-op).
+- Derived files local-first (pending and cached blobs), uploaded by a one-at-a-time background lane behind blob sends; a pending blob's derived files are queued on promote; eviction skips queued blobs.
+- Server: 507 `insufficient_storage` (free-space floor before reading the body and again with the size known; `ENOSPC`/`EDQUOT`), `blob_state` from `isQueued`, `/api/blob_queue` from `queueSnapshot()` with `state/attempts/last_error` and optional `?names=1` for stuck files (history lookup).
+- Export: `createOutboxUnionSource` (read-only bucket ∪ outbox, promote-race fallback to the cache copy), used by `backup:export --with-blobs` via `openBlobExportSource`.
 
 ### Completion Notes List
 
 - 2027-01-02: story created (planning only). Ultimate context engine analysis completed - comprehensive developer guide created. Build after Story 33.0.
+- 2027-01-02 (dev): implemented all tasks T1–T8; status review.
+- **Defaults chosen overnight, owner to confirm** (the open questions): upload concurrency default **2** (1–16, `OTLET_BLOB_UPLOAD_CONCURRENCY`); the MCP/HTTP answer adds `blob_state: "queued" | "stored"` and the `upload_attachment` description gains one sentence; the web shows a neutral "Sending N files to storage" chip while online plus the existing per-tile badge; stuck after **10** consecutive failures (or a permanent 400/403/413); free-space floor **2 GiB** (`OTLET_BLOB_OUTBOX_MIN_FREE_BYTES`, 0 = off); **no backlog cap** in 37.1; `backup:export --with-blobs` **includes** outbox blobs.
+- AC 1 measured (full suite run, `CI=1 npx vitest --run --maxWorkers=3`): p95 with a stalled remote HTTP 67.9 ms / MCP 66.6 ms; with a 5 s-per-put remote HTTP 94.8 ms / MCP 60.8 ms (bound 300 ms). Zero remote `stat`/`has` on the request path; no put completed before the answers.
+- AC 10 measured: thumbnails of 20 pending images while 70 uploads are queued, p95 48.6 ms (bound 1 s), zero remote calls; `serve_attachment` 200 and ranged 206 from the outbox, no 302.
+- Deviations / choices worth a review:
+  - `put()` in background mode answers `'existed'` for a cache-copy dedupe (bytes were already local) while `isQueued` is true, so `blob_state` says `queued`; sync mode keeps the 26.3 `remote.has` check.
+  - Permanent refusals also include `SignatureDoesNotMatch`, `InvalidBucketName` and `NoSuchBucket` (the owner has to fix each).
+  - On phones (< 600 px) the chip shows only the count (the full words overflowed the header at 390 px); the words are its accessible name and tooltip (tap or focus).
+  - Stuck files are named through a new optional `?names=1` on `GET /api/blob_queue` (git-history lookup, only for stuck files, at most 50); the route and its permission are unchanged.
+  - `outboxStatus()` also reports `stuck_reason` (the oldest stuck blob's reason) for the chip tooltip.
+  - The global pause only applies while the drainer runs (a stopped store or a script keeps the blob queued without a pause), matching 26.3 where `schedule()` was a no-op before `start()`.
+  - Upload p95 numbers are printed by the integration test (`[p95] …` lines) so the owner can compare with `/api/perf_stats` on the box.
+- Tests added: `packages/core/src/blobs/cached-background.test.ts` (16), `packages/server/src/routes/upload-background.test.ts` (10), config, chip, maintenance page, backup export union, Playwright `e2e/upload-queue.spec.ts` (3 tests × 5 projects). All 26.3 cached-store tests pass unchanged in sync mode.
 
 ### File List
+
+- CHANGELOG.md
+- docker/docker-compose.yml
+- docker/stack.env.example
+- docker/unraid/otlet.xml
+- docs/design/blob-storage-spec.md
+- docs/design/server-deployment-spec.md
+- docs/operating/blob-store.md
+- docs/operating/running-natively.md
+- packages/core/src/blobs/cached.ts
+- packages/core/src/blobs/cached-background.test.ts (new)
+- packages/core/src/blobs/config.ts
+- packages/core/src/blobs/config.test.ts
+- packages/core/src/blobs/errors.ts
+- packages/core/src/blobs/export-source.ts (new)
+- packages/core/src/blobs/index.ts
+- packages/core/src/blobs/local.ts
+- packages/core/src/blobs/s3.ts
+- packages/core/src/blobs/types.ts
+- packages/server/src/context.ts
+- packages/server/src/mcp-tools/__snapshots__/tools-list.json
+- packages/server/src/mcp-tools/upload-attachment-tool.ts
+- packages/server/src/problem-details.ts
+- packages/server/src/routes/health.ts
+- packages/server/src/routes/upload-attachment.ts
+- packages/server/src/routes/upload-background.test.ts (new)
+- packages/server/src/server-setup/runtime.ts
+- packages/web/e2e/upload-queue.spec.ts (new)
+- packages/web/src/api/health.ts
+- packages/web/src/features/maintenance/MaintenancePage.test.tsx
+- packages/web/src/features/maintenance/MaintenancePage.tsx
+- packages/web/src/features/maintenance/StatusCard.tsx
+- packages/web/src/shell/UploadQueueChip.test.tsx
+- packages/web/src/shell/UploadQueueChip.tsx
+- scripts/backup/blobs-cli.test.ts
+- scripts/backup/cli.ts
+- scripts/backup/export.ts
+
+### Change Log
+
+- 2027-01-02: Story 37.1 implemented (background sending, per-blob backoff and stuck state, local-first derived files, 507 on a full disk, queue status in health / blob_queue / header chip / Storage card, export includes the outbox). Status → review.

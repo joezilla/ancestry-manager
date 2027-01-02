@@ -10,6 +10,12 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 - **Settings:** environment variables are `OTLET_*` (were `ANCESTRY_*`), the settings file is `.otlet.toml` and the state folder `.otlet-state/`. The old names keep working for one release with a warning in the log, and the state folder is renamed on the first start. Details and the full list: [moving to Otlet](docs/operating/moving-to-otlet.md).
 - **Unraid:** the template is now `docker/unraid/otlet.xml`; the old one points to it.
 
+### Big imports stay fast
+- **Uploads answer at once** with file storage (R2): a file is stored on the server and usable right away (it opens, gets its thumbnail and can be attached), and is sent to R2 in the background, two at a time by default (`OTLET_BLOB_UPLOAD_CONCURRENCY`). Thumbnails of files still on their way are drawn on the server, so browsing stays fast during an import. The MCP answer says `blob_state: "queued"` until R2 has the file.
+- **The header chip** says "Sending N files to storage" while this happens, "N files waiting: storage unreachable" when R2 can't be reached, and "N uploads stuck" when R2 keeps refusing a file; Storage maintenance shows the queue and lists stuck files by name. A file that times out no longer holds up the others.
+- **A full disk** is now a clear answer ("This server's disk is full; nothing was stored.") instead of a failed upload; new uploads stop while less than 2 GiB would be left (`OTLET_BLOB_OUTBOX_MIN_FREE_BYTES`).
+- **Backups** (`backup:export --with-blobs`) include files still waiting to go to R2.
+
 ## 2.1.0 (2026-12-31)
 
 ### Albums, redesigned

@@ -95,6 +95,8 @@ Precedence: **env > `.otlet.toml` > `server-settings.json` / `secrets.json` > de
 | S3 secret key | `OTLET_S3_SECRET_ACCESS_KEY` | `[blob_store] s3_secret_access_key` | `secrets.s3_secret_access_key` | 4 binaries | none | **yes** | L S |
 | Blob cache folder | `OTLET_BLOB_CACHE_DIR` | `[blob_store] cache_dir` | – | env only | `<state>/blob-cache` | no | L S |
 | Blob cache cap | `OTLET_BLOB_CACHE_MAX_BYTES` | `[blob_store] cache_max_bytes` | – | env only | 10 GiB | no | L S |
+| Uploads sent at once | `OTLET_BLOB_UPLOAD_CONCURRENCY` | `[blob_store] upload_concurrency` | – | env only | 2 (1–16) | no | L S |
+| Outbox free-space floor | `OTLET_BLOB_OUTBOX_MIN_FREE_BYTES` | `[blob_store] outbox_min_free_bytes` | – | env only | 2 GiB (0 = off) | no | L S |
 | Signed URL seconds | `OTLET_SIGNED_URL_SECONDS` | `[blob_store] signed_url_seconds` | – | env only | 900 | no | L S |
 | Signed media URL seconds | `OTLET_SIGNED_URL_MEDIA_SECONDS` | `[blob_store] signed_url_media_seconds` | – | env only | 21600 | no | L S |
 | Blob redirect | `OTLET_BLOB_REDIRECT` | `[blob_store] redirect` | – | env only | on | no | L S |

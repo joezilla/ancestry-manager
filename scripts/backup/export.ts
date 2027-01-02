@@ -14,7 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exportArchive } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
-import { UsageError, fail, openConfiguredStore, parseFlags, say } from './cli.js';
+import { UsageError, fail, openConfiguredExportSource, parseFlags, say } from './cli.js';
 
 const USAGE = 'usage: backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]';
 
@@ -25,10 +25,10 @@ export async function main(argv: readonly string[]): Promise<void> {
     const repoRoot = path.resolve(expandHome(values.repo));
     let blobSource;
     if (flags.has('with-blobs')) {
-      const configured = await openConfiguredStore(repoRoot);
+      const configured = await openConfiguredExportSource(repoRoot);
       if (!configured) throw new UsageError('--with-blobs needs a blob store: set OTLET_BLOB_DRIVER (and its settings) or [blob_store]');
       say(`full export: downloading every file from ${configured.describe}`);
-      blobSource = configured.store;
+      blobSource = configured.source;
     }
     const result = await exportArchive({
       repoRoot,

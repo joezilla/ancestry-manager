@@ -31,6 +31,7 @@ export const UPLOAD_TOOL_DEF = {
     'Send the bytes as base64. The server checks the real file type from its content and stores it: in the blob store when one is configured ' +
     '(storage: blob, no local_path; text files stay in git), else under attachments/<kind>/ (storage: git, with local_path). ' +
     'It returns attachment_id, sha256, kind, mime, size_bytes, storage, local_path (git only), original_filename and batch_id. ' +
+    'With file storage (R2/S3) the file is stored on the server at once and sent to file storage in the background: blob_state is queued until it arrives there, then stored; either way it is usable at once. ' +
     'This step is not staged. Next, call create_attachment with those fields verbatim (and the same _batch_id), then ' +
     'attach_to_entity to link it to a Source, Person, etc.; those two are staged and can be approved together. ' +
     'For larger files use the HTTP route POST /api/upload_attachment (multipart).',

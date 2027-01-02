@@ -1,10 +1,24 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBlobStore, git, gitInit, initializeDataRepo, newAttachmentId, newFrontmatterBase, writeEntityFile, type EntityFile } from '@otlet/core';
+import {
+  BlobUnavailableError,
+  blobKey,
+  createBlobStore,
+  createOutboxUnionSource,
+  exportArchive,
+  git,
+  gitInit,
+  initializeDataRepo,
+  newAttachmentId,
+  newFrontmatterBase,
+  writeEntityFile,
+  type BlobStore,
+  type EntityFile,
+} from '@otlet/core';
 import { main as exportMain } from './export.js';
 import { main as importMain } from './import.js';
 
@@ -67,6 +81,64 @@ describe('backup CLI with blobs (Story 26.7 T10a)', () => {
     }
     process.exitCode = 0;
     await rm(root, { recursive: true, force: true });
+  });
+
+  /** A blob record (committed) for each buffer. */
+  async function commitRecords(files: Buffer[]): Promise<void> {
+    for (const f of files) {
+      const id = newAttachmentId();
+      await writeEntityFile(repo, 'attachment', id, {
+        frontmatter: {
+          ...newFrontmatterBase({ id, type: 'attachment', schemaVersion: 2, now: '2026-12-25T10:00:00.000Z', by: { kind: 'human' } }),
+          kind: 'img',
+          mime: 'image/png',
+          sha256: sha(f),
+          size_bytes: f.length,
+          storage: 'blob',
+          extraction_status: 'not_applicable',
+        } as unknown as EntityFile['frontmatter'],
+        body: '',
+      });
+    }
+    await git(repo, ['add', '-A']);
+    await git(repo, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'more blob records']);
+  }
+
+  it('--with-blobs on S3 also exports blobs still in the upload queue, one moved into the cache mid-export; an unreachable remote still refuses', async () => {
+    // Stand-ins: a local-driver "bucket" holding SCAN, and the server's outbox and cache folders.
+    const bucket = await localStore(path.join(root, 'bucket'));
+    await bucket.put({ sha256: sha(SCAN), size: SCAN.length }, Readable.from([SCAN]));
+    const outboxDir = path.join(root, 'state', 'blob-outbox');
+    const cacheDir = path.join(root, 'state', 'blob-cache');
+    const queuedA = Buffer.from('a synthetic photo still waiting to upload');
+    const queuedB = Buffer.from('another synthetic photo still waiting');
+    await (await localStore(outboxDir)).put({ sha256: sha(queuedA), size: queuedA.length }, Readable.from([queuedA]));
+    await (await localStore(outboxDir)).put({ sha256: sha(queuedB), size: queuedB.length }, Readable.from([queuedB]));
+    await mkdir(cacheDir, { recursive: true });
+    await commitRecords([queuedA, queuedB]);
+
+    // While the bucket is listed, the server sends queuedB and moves it into the cache (the promote race).
+    let offline = false;
+    const remote: BlobStore = {
+      ...bucket,
+      list: async function* () {
+        if (offline) throw new BlobUnavailableError('blob store list failed (test double)');
+        const from = path.join(outboxDir, blobKey(sha(queuedB)));
+        const to = path.join(cacheDir, blobKey(sha(queuedB)));
+        await mkdir(path.dirname(to), { recursive: true });
+        await rename(from, to);
+        yield* bucket.list();
+      },
+    };
+    const source = createOutboxUnionSource(remote, { outboxDir, cacheDir });
+    const result = await exportArchive({ repoRoot: repo, outDir: path.join(root, 'with-queue'), blobSource: source });
+    expect(result.manifest.blobs.map((b) => b.sha256).sort()).toEqual([sha(SCAN), sha(queuedA), sha(queuedB)].sort());
+    for (const b of [SCAN, queuedA, queuedB]) expect((await readFile(path.join(root, 'with-queue', blobKey(sha(b))))).equals(b)).toBe(true);
+    // Read only: the outbox copy of queuedA is still there.
+    expect((await readFile(path.join(outboxDir, blobKey(sha(queuedA))))).equals(queuedA)).toBe(true);
+
+    offline = true;
+    await expect(exportArchive({ repoRoot: repo, outDir: path.join(root, 'offline'), blobSource: createOutboxUnionSource(remote, { outboxDir, cacheDir }) })).rejects.toBeInstanceOf(BlobUnavailableError);
   });
 
   async function localStore(dir: string) {

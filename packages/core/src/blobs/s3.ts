@@ -35,7 +35,7 @@ import type { BlobRef, BlobStore } from './types.js';
  *   a valid copy is `existed`; an invalid one (wrong size, no metadata) is
  *   overwritten. Servers without conditional puts get a plain put (HEAD
  *   already showed no valid copy).
- * - At or above it: multipart via `lib-storage` (8 MiB parts, 4 in flight), fed through a verifying
+ * - At or above it: multipart via `lib-storage` (8 MiB parts, 4 in flight by default), fed through a verifying
  *   stream that fails before it ends on a mismatch, so the upload is aborted
  *   and never completed (the object only becomes visible on completion).
  * - Every object carries `x-amz-meta-sha256`; `has`/`stat` require it.
@@ -49,6 +49,8 @@ export interface S3BlobStoreOptions {
   secretAccessKey: string;
   /** Default 64 MiB. Tests lower it (S3's minimum part size is 5 MiB). */
   multipartThresholdBytes?: number;
+  /** Parts of one multipart upload in flight (default 4; lower it when several uploads run at once). */
+  multipartQueueSize?: number;
 }
 
 const MAX_SIGNED_SECONDS = 604_800; // R2 and S3 SigV4 maximum (7 days)
@@ -137,11 +139,12 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
   const client = new S3Client(config);
   const Bucket = opts.bucket;
   const threshold = opts.multipartThresholdBytes ?? DEFAULT_MULTIPART;
+  const queueSize = opts.multipartQueueSize ?? 4;
 
-  async function head(sha256: string): Promise<BlobRef | null> {
+  async function head(sha256: string, signal?: AbortSignal): Promise<BlobRef | null> {
     assertSha256(sha256);
     try {
-      const r = await client.send(new HeadObjectCommand({ Bucket, Key: blobKey(sha256) }));
+      const r = await client.send(new HeadObjectCommand({ Bucket, Key: blobKey(sha256) }), signal ? { abortSignal: signal } : {});
       if (r.Metadata?.sha256 !== sha256 || typeof r.ContentLength !== 'number') return null;
       return { sha256, size: r.ContentLength };
     } catch (err) {
@@ -151,12 +154,12 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
   }
 
   /** Re-check after a conditional put was refused: a valid copy is 'existed', anything else must be replaced. */
-  async function validCopy(ref: BlobRef): Promise<boolean> {
-    const h = await head(ref.sha256);
+  async function validCopy(ref: BlobRef, signal?: AbortSignal): Promise<boolean> {
+    const h = await head(ref.sha256, signal);
     return h !== null && h.size === ref.size;
   }
 
-  async function putSmall(ref: BlobRef, data: Readable, contentType: string): Promise<'stored' | 'existed'> {
+  async function putSmall(ref: BlobRef, data: Readable, contentType: string, signal?: AbortSignal): Promise<'stored' | 'existed'> {
     // Verify everything before a single byte is sent (a mismatch throws BlobIntegrityError).
     const scratch = await mkdtemp(path.join(tmpdir(), 'ancestry-s3put-'));
     const tmp = path.join(scratch, 'blob');
@@ -175,19 +178,20 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
             ChecksumSHA256: Buffer.from(ref.sha256, 'hex').toString('base64'),
             ...(conditional ? { IfNoneMatch: '*' } : {}),
           }),
+          signal ? { abortSignal: signal } : {},
         );
       } finally {
         body.destroy();
       }
     };
     try {
-      await pipeline(data, verifyingStream(ref.sha256, ref.size), createWriteStream(tmp));
+      await pipeline(data, verifyingStream(ref.sha256, ref.size), createWriteStream(tmp), signal ? { signal } : {});
       try {
         await send(true);
         return 'stored';
       } catch (err) {
         if (isPreconditionConflict(err)) {
-          if (await validCopy(ref)) return 'existed';
+          if (await validCopy(ref, signal)) return 'existed';
           // An object without our metadata, or of the wrong size, sits at the key: replace it.
         } else if (!isConditionalUnsupported(err)) {
           throw isStoreError(err) ? unavailable('put', err) : err;
@@ -204,7 +208,7 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
     }
   }
 
-  async function putLarge(ref: BlobRef, data: Readable, contentType: string): Promise<'stored'> {
+  async function putLarge(ref: BlobRef, data: Readable, contentType: string, signal?: AbortSignal): Promise<'stored'> {
     const checked = verifyingStream(ref.sha256, ref.size);
     let sourceError: unknown;
     data.on('error', (e) => {
@@ -215,11 +219,14 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
     const upload = new Upload({
       client,
       params: { Bucket, Key: blobKey(ref.sha256), Body: checked, ContentType: contentType, Metadata: { sha256: ref.sha256 } },
-      queueSize: 4,
+      queueSize: queueSize,
       partSize: Math.max(MIN_PART, Math.min(threshold, MAX_PART)),
       leavePartsOnError: false,
     });
+    const onAbort = (): void => void upload.abort().catch(() => undefined);
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
+      if (signal?.aborted) onAbort();
       await upload.done();
       return 'stored';
     } catch (err) {
@@ -228,6 +235,7 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
       if (!isStoreError(err)) throw err;
       throw unavailable('multipart put', err);
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       data.destroy();
     }
   }
@@ -291,12 +299,13 @@ export function createS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
         assertSha256(ref.sha256);
         if (!Number.isSafeInteger(ref.size) || ref.size < 0) throw new TypeError(`invalid blob size ${ref.size}`);
         // Skip the upload when a complete copy (our metadata, the right size) is already stored.
-        if (await validCopy(ref)) {
+        const signal = putOpts?.signal;
+        if (await validCopy(ref, signal)) {
           data.destroy();
           return 'existed';
         }
         const contentType = putOpts?.contentType ?? 'application/octet-stream';
-        return await (ref.size >= threshold ? putLarge(ref, data, contentType) : putSmall(ref, data, contentType));
+        return await (ref.size >= threshold ? putLarge(ref, data, contentType, signal) : putSmall(ref, data, contentType, signal));
       } catch (err) {
         data.destroy();
         throw err;
