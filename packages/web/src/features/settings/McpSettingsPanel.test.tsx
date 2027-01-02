@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { mockFetch, reply, type FetchStub } from '../../test-utils/fetch';
 import { renderWithProviders } from '../../test-utils/render';
-import { claudeCodeCommand, claudeDesktopConfig, McpSettingsPanel } from './McpSettingsPanel';
+import { claudeCodeCommand, claudeDesktopConfig, McpSettingsPanel, PLUGIN_INSTALL_LINES, pluginServerAddress } from './McpSettingsPanel';
 import type { McpHttpStatus } from '../../api/settings';
 
 const TOKEN = 'tok_0123456789abcdefghijklmnopqrstuvwxyzABCDE';
@@ -103,5 +103,42 @@ describe('McpSettingsPanel', () => {
       env: { AUTH_HEADER: 'Bearer T' },
     });
     expect(JSON.parse(claudeDesktopConfig('http://h/mcp', null)).mcpServers.otlet.env).toBeUndefined();
+  });
+
+  it('offers the plugin install lines and the server address, with copy buttons', async () => {
+    renderPanel();
+    const copyLines = await screen.findByRole('button', { name: 'Copy Claude Code plugin' });
+    expect(copyLines.parentElement?.textContent).toContain('/plugin marketplace add joezilla/otlet');
+    expect(copyLines.parentElement?.textContent).toContain('/plugin install otlet@otlet');
+    fireEvent.click(copyLines);
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(PLUGIN_INSTALL_LINES);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Server address (the plugin asks for it)' }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('http://127.0.0.1:3000');
+    expect(screen.getByTestId('mcp-plugin-token-hint').textContent).toMatch(/Generate token above/);
+  });
+
+  it('never puts the token in the plugin lines, even a fresh one', async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate token' }));
+    expect(await screen.findByText(/Copy this token now/)).toBeDefined();
+    const pluginBlock = screen.getByRole('button', { name: 'Copy Claude Code plugin' }).parentElement!;
+    const addressBlock = screen.getByRole('button', { name: 'Copy Server address (the plugin asks for it)' }).parentElement!;
+    expect(pluginBlock.textContent).not.toContain(TOKEN);
+    expect(addressBlock.textContent).not.toContain(TOKEN);
+    expect(screen.getByTestId('mcp-plugin-token-hint').textContent).not.toContain(TOKEN);
+  });
+
+  it('in auth mode, points the plugin at a personal token and the address this browser used', async () => {
+    current = { ...status({ http: { enabled: true, network_exposed: true, host: '0.0.0.0' } }), auth_mode: true };
+    renderPanel();
+    expect((await screen.findByTestId('mcp-plugin-token-hint')).textContent).toMatch(/personal token/);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Server address (the plugin asks for it)' }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(window.location.origin);
+  });
+
+  it('derives the plugin address from the MCP address', () => {
+    expect(pluginServerAddress('http://127.0.0.1:3000/mcp', '/mcp')).toBe('http://127.0.0.1:3000');
+    expect(pluginServerAddress('https://otlet.example.net/mcp', '/mcp')).toBe('https://otlet.example.net');
+    expect(PLUGIN_INSTALL_LINES).not.toMatch(/Bearer|token/i);
   });
 });

@@ -5,7 +5,8 @@ normal port, in addition to (or instead of) stdio. The tools, AI-provenance rule
 idempotency and batches are identical to stdio: it is the same server.
 
 Using Claude Code? The [Otlet plugin](claude-plugin.md) sets up this connection for you (address and
-token entered at install) and adds the research-method skill.
+token entered at install) and adds skills for the research method, documents and photos, reviewing
+people, the tree's quality list, and branches and review.
 
 ## The Settings screen (easiest)
 
@@ -15,7 +16,10 @@ Open **Settings** from the user menu (avatar, top right):
 - **Generate token / Rotate token / Remove token**: the token is shown **once**, with a copy button. The
   server keeps only a hash of it, in `<data repo>/.otlet-state/mcp-http.json` (never committed;
   that directory has its own `.gitignore`). Lost it? Rotate, and update your clients.
-- Copy-ready **Claude Code** and **Claude Desktop** configs, with the fresh token filled in.
+- The **Claude Code plugin** install lines and the server address to enter when it asks (the plugin
+  asks for the token itself, so these never show it).
+- Copy-ready **Claude Code** and **Claude Desktop** configs for adding the server by hand, with the fresh
+  token filled in.
 
 Environment variables win over the screen: with `MCP_TRANSPORT` or `MCP_HTTP_TOKEN` set, the screen shows
 them as "set by environment" and locks those controls. The network bind (`HOST`) needs a restart, so the

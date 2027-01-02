@@ -27,6 +27,9 @@ Needs **Otlet 3.0.0 or later**; the plugin's version follows Otlet's.
 
 ## Before you install: turn on MCP and get a token
 
+Otlet's **Settings → MCP over HTTP** also shows the install lines below and the server address to
+enter, ready to copy.
+
 Otlet without sign-in (local mode):
 
 1. Open Otlet, then **Settings** (user menu, top right) → **MCP over HTTP**.
@@ -110,12 +113,26 @@ In Claude Code the plugin's tools are named `mcp__plugin_otlet_otlet__<tool>`, e
 skills. If you also added Otlet by hand (`claude mcp add`), remove that entry: the skill uses only the
 plugin's tools, and two entries may carry two different tokens.
 
+## If something goes wrong
+
+- `/plugin marketplace add` fails, or the `otlet` marketplace points at a folder you deleted (from
+  testing a local checkout): run `claude plugin marketplace remove otlet` in a terminal, then add
+  `joezilla/otlet` again.
+- 404 on `/mcp`: the address ends in `/` or `/mcp`; enter it without.
+- 401: the token is wrong or was rotated, or it was pasted with `Bearer ` in front.
+
 ## Change the address or token
 
 `/plugin` → **Installed** → **otlet** → **Configure options**. The token field is masked; leave it
 blank to keep the saved one. From a shell: `claude plugin configure otlet@otlet` shows which options
 are set. Restart Claude Code after a change. Rotated the token in Otlet? Enter the new one here (the
 dialog is the safest way: the token never touches your shell history or a file).
+
+## Update
+
+`claude plugin marketplace update otlet`, then `claude plugin update otlet@otlet` (or `/plugin` →
+Installed → Update). Installed copies update only when the plugin's version changes, which happens
+with Otlet releases.
 
 ## Remove
 

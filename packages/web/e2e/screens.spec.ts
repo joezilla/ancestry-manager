@@ -56,7 +56,7 @@ const ROUTES = (s: Seed): Array<[string, (string | RegExp)?]> => [
   ['/history'],
   ['/timeline'],
   ['/collaborators'],
-  ['/settings'],
+  ['/settings', 'Claude Code plugin'], // the MCP panel's plugin install lines
   ['/settings/server', AUTH_ONLY],
   ['/settings/tokens', AUTH_ONLY],
   ['/settings/users', AUTH_ONLY],

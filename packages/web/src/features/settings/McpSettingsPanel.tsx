@@ -1,6 +1,7 @@
 /**
  * Settings → MCP over HTTP: switch the /mcp endpoint on or off, generate /
- * rotate / remove its bearer token, and copy ready-made client configs.
+ * rotate / remove its bearer token, and copy the Claude Code plugin install
+ * lines and ready-made client configs.
  *
  * The server stores only a hash of the token, so a freshly generated token is
  * shown here once (kept in component state until you leave the page).
@@ -39,6 +40,12 @@ const KEY = ['settings', 'mcp'] as const;
 
 export function claudeCodeCommand(url: string, token: string | null): string {
   return `claude mcp add --transport http otlet ${url}` + (token ? ` \\\n  --header "Authorization: Bearer ${token}"` : '');
+}
+/** The Otlet plugin for Claude Code asks for the address and token itself, so its lines never carry the token. */
+export const PLUGIN_INSTALL_LINES = '/plugin marketplace add joezilla/otlet\n/plugin install otlet@otlet';
+/** The plugin's address option: the server's root, without the /mcp path the plugin adds. */
+export function pluginServerAddress(mcpUrl: string, mcpPath: string): string {
+  return mcpUrl.endsWith(mcpPath) ? mcpUrl.slice(0, mcpUrl.length - mcpPath.length) : mcpUrl;
 }
 export function claudeDesktopConfig(url: string, token: string | null): string {
   const args = ['-y', 'mcp-remote', url, ...(token ? ['--header', 'Authorization:${AUTH_HEADER}'] : [])];
@@ -210,6 +217,25 @@ export function McpSettingsPanel() {
               Connect a client
             </Typography>
             <Stack spacing={1.5}>
+              <Typography variant="body2" color="text.secondary">
+                The Otlet plugin for Claude Code connects to this archive and adds the research skills. Type these lines in
+                Claude Code:
+              </Typography>
+              <CopyBlock label="Claude Code plugin" text={PLUGIN_INSTALL_LINES} />
+              <CopyBlock label="Server address (the plugin asks for it)" text={pluginServerAddress(url, s.http.path)} />
+              <Typography variant="body2" color="text.secondary" data-testid="mcp-plugin-token-hint">
+                {s.auth_mode
+                  ? 'It then asks for the token: paste a personal token alone, without "Bearer". '
+                  : 'It then asks for the token: paste the one from Generate token above, alone, without "Bearer". '}
+                Claude Code keeps it in the macOS keychain, otherwise in its credentials file. To change either later:{' '}
+                <code>/plugin</code>, Installed, otlet, Configure options.{' '}
+                <Link href="https://getotlet.com/docs/ai/claude-plugin/" target="_blank" rel="noopener noreferrer">
+                  More about the plugin
+                </Link>
+              </Typography>
+              <Typography variant="subtitle2" component="h4" sx={{ pt: 1 }}>
+                Or add the server by hand
+              </Typography>
               <CopyBlock label="Claude Code" text={claudeCodeCommand(url, tokenForSnippet)} />
               <CopyBlock label="Claude Desktop (claude_desktop_config.json)" text={claudeDesktopConfig(url, tokenForSnippet)} />
               <Typography variant="caption" color="text.secondary">

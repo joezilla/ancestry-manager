@@ -54,6 +54,9 @@ network: use Tailscale, an SSH tunnel (`ssh -N -L 3000:127.0.0.1:3000 you@server
 /plugin install otlet@otlet
 ```
 
+Otlet's **Settings → MCP over HTTP** shows these two lines and the server address to enter, each with a
+copy button (never the token).
+
 From a shell: `claude plugin marketplace add joezilla/otlet`, then `claude plugin install otlet@otlet`.
 Claude Code 2.1.275 or later also takes one step: `/plugin install otlet --marketplace joezilla/otlet`
 (from a shell, `claude plugin install otlet --marketplace joezilla/otlet`, 2.1.292 or later).
@@ -123,13 +126,14 @@ Claude stops and asks you to update it instead of retrying.
 | Claude proposes but never approves | That is the rule: it approves only when you ask. In auth mode the token also needs the `approve` scope; a local-mode token can approve |
 | Approve refused (403) | In auth mode: the token lacks `approve`, or your account works in a workspace (`workspace_only`; Claude then writes on your `work/<user>/…` branch) |
 | Claude follows a different review routine | You may have your own skill with the same name (say a `person-review` skill of your own in your personal or project skills); Claude may pick either. Call the plugin's directly (`/otlet:person-review`), or rename or remove yours |
+| `/plugin marketplace add` fails, or the `otlet` marketplace points at a folder that no longer exists | A marketplace added from a local folder (`/plugin marketplace add ./…`) that was later deleted stays registered. In a terminal: `claude plugin marketplace remove otlet`, then add `joezilla/otlet` again |
 | A tool is missing / Claude says the server is older | The server is older than the plugin; update Otlet to 3.0.0 or later |
 
 ## 6. Update and remove
 
 - Update: `claude plugin marketplace update otlet`, then `claude plugin update otlet@otlet` (or
-  `/plugin` → Installed → Update). Claude Code offers an update when the plugin's version changes,
-  which happens with each Otlet release.
+  `/plugin` → Installed → Update). Installed copies update only when the plugin's version changes,
+  which happens with Otlet releases; a skill fixed on `main` without a new version doesn't reach you.
 - Disable for a while: `claude plugin disable otlet@otlet`.
 - Remove: `claude plugin uninstall otlet@otlet`. This deletes the saved address and token. Removing
   the marketplace (`claude plugin marketplace remove otlet`) uninstalls the plugin too.
