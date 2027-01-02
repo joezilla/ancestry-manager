@@ -326,19 +326,23 @@ describe('blob maintenance routes (Story 26.4b)', () => {
       atGate = true;
       return shared(fn);
     };
-    let uploaded = false;
-    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
-    const up = h.call('upload_attachment', { filename: 'during-gc.png', content_base64: PNG.toString('base64') }).then((r) => {
-      uploaded = true;
-      return r;
-    });
-    await until(() => expect(atGate).toBe(true));
-    await Promise.resolve();
-    expect(uploaded).toBe(false);
-    expect(gate.state.readers).toBe(0);
-    release();
-    await held;
-    expect((await up).ok).toBe(true);
+    try {
+      let uploaded = false;
+      const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
+      const up = h.call('upload_attachment', { filename: 'during-gc.png', content_base64: PNG.toString('base64') }).then((r) => {
+        uploaded = true;
+        return r;
+      });
+      await until(() => expect(atGate).toBe(true));
+      await Promise.resolve();
+      expect(uploaded).toBe(false);
+      expect(gate.state.readers).toBe(0);
+      release();
+      await held;
+      expect((await up).ok).toBe(true);
+    } finally {
+      Reflect.deleteProperty(gate, 'shared'); // review: back to the class method, never left patched
+    }
   });
 
   it('a staged write waits behind a running delete (the delete holds the repo write lock)', async () => {

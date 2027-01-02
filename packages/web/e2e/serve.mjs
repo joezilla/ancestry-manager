@@ -14,6 +14,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { setTimeout } from 'node:timers';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,8 +31,13 @@ const state = dir('state');
 const blobs = dir('blobs');
 const home = dir('home');
 
-/** Only what node, npx and git need to run; nothing else from the developer's shell. */
-const KEEP = ['PATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'SystemRoot', 'COMSPEC', 'PATHEXT'];
+/**
+ * Only what node, npx and git need to run; nothing else from the developer's shell.
+ * Review: also NODE_OPTIONS (a CI memory limit) and NODE_EXTRA_CA_CERTS (a corporate CA), which
+ * change how node runs but never what the app reads; CI and NODE_ENV stay out on purpose (the
+ * server must behave the same locally and on CI).
+ */
+const KEEP = ['PATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'SystemRoot', 'COMSPEC', 'PATHEXT'];
 const env = Object.fromEntries(KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
 Object.assign(env, {
   // A scratch home: no global git config, npm config or anything else of the developer's.
@@ -52,20 +58,34 @@ Object.assign(env, {
   ANCESTRY_GIT_EMAIL: 'e2e@example.invalid',
 });
 
-const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore', env });
-git('init', '-q', '-b', 'main');
-git('config', 'user.name', 'e2e');
-git('config', 'user.email', 'e2e@example.invalid');
-git('commit', '-q', '--allow-empty', '-m', 'init');
-// Story 35.15 — one invented place (no HTTP route creates places), so the place page is visited too.
-const E2E_PLACE_ID = 'PL-01JE2E00000000000000000PAA';
-mkdirSync(path.join(repo, 'places'), { recursive: true });
-writeFileSync(
-  path.join(repo, 'places', `${E2E_PLACE_ID}.md`),
-  `---\nid: ${E2E_PLACE_ID}\ntype: place\nschema_version: 1\ncreated: "2026-01-01T00:00:00Z"\nupdated: "2026-01-01T00:00:00Z"\nvisibility: private\ncreated_by:\n  kind: human\nupdated_by:\n  kind: human\ndisplay_name: Köln-Ehrenfeld, Rheinprovinz, with a long name that wraps on phones\n---\n\nAn invented place for the e2e checks.\n`,
-);
-git('add', '-A');
-git('commit', '-q', '-m', 'e2e: seed place');
+const cleanup = () => {
+  try {
+    rmSync(root, { recursive: true, force: true });
+  } catch (err) {
+    console.error(`e2e: could not remove ${root}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+};
+
+// Review: a failing seed step (git, a write) must not leave the temp folder behind.
+try {
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore', env });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'e2e');
+  git('config', 'user.email', 'e2e@example.invalid');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  // Story 35.15 — one invented place (no HTTP route creates places), so the place page is visited too.
+  const E2E_PLACE_ID = 'PL-01JE2E00000000000000000PAA';
+  mkdirSync(path.join(repo, 'places'), { recursive: true });
+  writeFileSync(
+    path.join(repo, 'places', `${E2E_PLACE_ID}.md`),
+    `---\nid: ${E2E_PLACE_ID}\ntype: place\nschema_version: 1\ncreated: "2026-01-01T00:00:00Z"\nupdated: "2026-01-01T00:00:00Z"\nvisibility: private\ncreated_by:\n  kind: human\nupdated_by:\n  kind: human\ndisplay_name: Köln-Ehrenfeld, Rheinprovinz, with a long name that wraps on phones\n---\n\nAn invented place for the e2e checks.\n`,
+  );
+  git('add', '-A');
+  git('commit', '-q', '-m', 'e2e: seed place');
+} catch (err) {
+  cleanup();
+  throw err;
+}
 
 const child = spawn('npx', ['tsx', 'src/index.ts'], {
   cwd: path.resolve(here, '../../server'),
@@ -74,15 +94,22 @@ const child = spawn('npx', ['tsx', 'src/index.ts'], {
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 
-const cleanup = () => rmSync(root, { recursive: true, force: true });
+/**
+ * Review: stop the server first, then remove the folder (removing it under a running server can
+ * fail with ENOTEMPTY). Playwright sends SIGTERM to the whole process group (`gracefulShutdown`
+ * in playwright.config.ts), so the server gets it too; `child.kill` covers a lone signal to this
+ * script. A server that does not exit within 5 s is killed.
+ */
+let stopping = false;
 const stop = () => {
+  if (stopping) return;
+  stopping = true;
   child.kill('SIGTERM');
-  cleanup();
-  process.exit(0);
+  setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
 };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 child.on('exit', (code) => {
   cleanup();
-  process.exit(code ?? 0);
+  process.exit(stopping ? 0 : (code ?? 0));
 });

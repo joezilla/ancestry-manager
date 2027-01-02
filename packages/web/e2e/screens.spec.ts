@@ -5,59 +5,68 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { SEED_FILE, type Seed } from './global-setup';
-import { expectNoSidewaysScroll, open } from './helpers';
+import { expectNoSidewaysScroll, expectScreenRendered, open } from './helpers';
 
 const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
 
 /**
- * Every screen, by path. Story 35.15 added the ones no check visited (edit
- * forms, places, an artifact, the photo viewer, a category, a smart group,
- * the placeholder sections, the settings sub-pages, the password page,
- * History and a saved tree view). `login` and `setup` are not listed: the
- * e2e server runs in local mode (no sign-in), where both only redirect.
+ * Every screen, by path, with what must be on it (Story 35.15 review: a
+ * sideways check on a "not found" page proves nothing, so each route also
+ * names a marker where the seed gives one). Story 35.15 added the ones no
+ * check visited (edit forms, places, an artifact, the photo viewer, a
+ * category, a smart group, the placeholder sections, the settings sub-pages,
+ * History and a saved tree view). `login`, `setup` and `account/password` are
+ * not listed: the e2e server runs in local mode (no sign-in), where all three
+ * only redirect. `/places` is checked in its empty state: the seeded place is
+ * a file serve.mjs writes before the server starts (no HTTP route creates
+ * places) and the list reads the index, which holds only what the app wrote;
+ * the place's own page reads the file. `settings/server`, `settings/tokens` and `settings/users` exist
+ * only in auth mode: in local mode they show a placeholder, and that
+ * placeholder is what is checked here (the pages themselves are not).
  */
-const ROUTES = (s: Seed) => [
-  `/tree/${s.person}`,
-  `/tree/views/${s.savedView}`,
-  '/people',
-  `/people/${s.person}`,
-  `/people/${s.person}?tab=facts`,
-  `/people/${s.person}?tab=documents`,
-  `/people/${s.person}/edit`,
-  `/people/${s.person}/edit-relationships`,
-  '/sources',
-  `/sources/${s.source}`,
-  '/collections',
-  `/collections/${s.collection}`,
-  '/places',
-  `/places/${s.place}`,
-  '/artifacts',
-  `/artifacts/${s.artifact}`,
-  '/albums',
-  `/albums/${s.album}`,
-  `/albums/${s.album}/photos/${s.photo}`,
-  `/photos/${s.photo}`,
-  '/review-queue',
-  `/review-queue/${s.proposal}`,
-  '/quality',
-  '/quality?view=people',
-  '/todos',
-  '/inbox',
-  '/search?q=Brandt',
-  '/history',
-  '/timeline',
-  '/collaborators',
-  '/settings',
-  '/settings/server',
-  '/settings/tokens',
-  '/settings/users',
-  '/account/password',
-  '/maintenance',
-  '/export',
-  '/smart-groups',
-  `/smart-groups/${s.smartGroup}`,
-  '/categories',
-  '/categories/letters',
+const AUTH_ONLY = /exist only in auth mode/;
+const ROUTES = (s: Seed): Array<[string, (string | RegExp)?]> => [
+  [`/tree/${s.person}`],
+  [`/tree/views/${s.savedView}`],
+  ['/people', /Brandt/],
+  [`/people/${s.person}`, /Brandt/],
+  [`/people/${s.person}?tab=facts`, /Brandt/],
+  [`/people/${s.person}?tab=documents`, /Brandt/],
+  [`/people/${s.person}/edit`],
+  [`/people/${s.person}/edit-relationships`],
+  ['/sources', /Letter from Karl to Elise/],
+  [`/sources/${s.source}`, /Letter from Karl to Elise/],
+  ['/collections', 'All collections'], // on a phone the collection list is in a sheet
+  [`/collections/${s.collection}`, 'Letters, 1898 to 1943'],
+  ['/places'],
+  [`/places/${s.place}`, /Köln-Ehrenfeld/],
+  ['/artifacts', 'Pocket watch'],
+  [`/artifacts/${s.artifact}`, 'Pocket watch'],
+  ['/albums', 'Wedding 1898'],
+  [`/albums/${s.album}`, 'Wedding 1898'],
+  [`/albums/${s.album}/photos/${s.photo}`],
+  [`/photos/${s.photo}`],
+  ['/review-queue'],
+  [`/review-queue/${s.proposal}`],
+  ['/quality'],
+  ['/quality?view=people'],
+  ['/todos'],
+  ['/inbox'],
+  ['/search?q=Brandt', /Brandt/],
+  ['/history'],
+  ['/timeline'],
+  ['/collaborators'],
+  ['/settings'],
+  ['/settings/server', AUTH_ONLY],
+  ['/settings/tokens', AUTH_ONLY],
+  ['/settings/users', AUTH_ONLY],
+  ['/maintenance'],
+  ['/export'],
+  ['/smart-groups', 'Everyone named Brandt'],
+  [`/smart-groups/${s.smartGroup}`, 'Everyone named Brandt'],
+  ['/categories', /letters/],
+  // A filled category: the seeded source is tagged category:letters.
+  [`/categories/${encodeURIComponent('category:letters')}`, /Letter from Karl to Elise/],
 ];
 
 /** The same list with placeholders: the test titles name the path, not a number. */
@@ -72,14 +81,15 @@ const TITLES = ROUTES({
   photo: ':photo',
   smartGroup: ':smartGroup',
   savedView: ':view',
-});
+}).map(([path]) => path);
 
 test.describe('no page scrolls sideways', () => {
   TITLES.forEach((title, i) => {
     test(title, { tag: '@narrow' }, async ({ page }, info) => {
-      const url = ROUTES(seed())[i]!;
+      const [url, marker] = ROUTES(seed())[i]!;
       info.annotations.push({ type: 'route', description: url });
       await open(page, url);
+      await expectScreenRendered(page, url, marker);
       await expectNoSidewaysScroll(page, url);
     });
   });

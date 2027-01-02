@@ -31,6 +31,8 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     env: { E2E_PORT: String(PORT) },
+    // Review: SIGTERM, not SIGKILL, so serve.mjs stops the server and removes its temp folder.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
   },
   projects: [
     // Story 35.15 — ui-rules: every page works from 360 px. The narrowest phones run

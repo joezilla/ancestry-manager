@@ -95,8 +95,9 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'a' });
-    // The Approve dialog title appears.
-    expect(await screen.findByText('Approve staged write')).toBeInTheDocument();
+    // The Approve dialog title appears, synchronously (Story 35.15 review: the negative
+    // checks below flush once and rely on that).
+    expect(screen.getByText('Approve staged write')).toBeInTheDocument();
   });
 
   it('"r" opens the Reject dialog', async () => {
@@ -111,7 +112,7 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'r' });
-    expect(await screen.findByText('Reject staged write')).toBeInTheDocument();
+    expect(screen.getByText('Reject staged write')).toBeInTheDocument(); // synchronous, as for "a"
   });
 
   it('"e" opens the Edit-then-approve dialog only for whitelisted ops', async () => {
@@ -130,9 +131,8 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     // approve" button text otherwise overlaps with the dialog title).
     expect(screen.queryByRole('button', { name: /^Save and approve$/ })).toBeNull();
     fireEvent.keyDown(document, { key: 'e' });
-    expect(
-      await screen.findByRole('button', { name: /^Save and approve$/ }),
-    ).toBeInTheDocument();
+    // Synchronous, as for "a": the "e" negative check below relies on it.
+    expect(screen.getByRole('button', { name: /^Save and approve$/ })).toBeInTheDocument();
   });
 
   it('"e" does NOT open the Edit dialog for non-whitelisted ops (attach_to_entity)', async () => {

@@ -174,8 +174,9 @@ function ScoreHeader({ s, onRag }: { s: QualitySummary; onRag: (rag: Rag) => voi
 function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Area | null; onSelect: (a: Area) => void }) {
   return (
     // Story 35.15 — at 360 px the longest label ("Inconsistencies") widened a plain 1fr column past the
-    // screen: the columns may shrink below their content, and cards are a little tighter on phones.
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1.5, sm: 2 }, mt: 2 }}>
+    // screen. ui-rules §4.4: below sm the cards stack (one column); two from sm, four from md. Columns
+    // may shrink below their content (minmax(0, 1fr)), so a label never pushes the page sideways.
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1.5, sm: 2 }, mt: 2 }}>
       {AREA_ORDER.map((a) => {
         const v = s.areas[a];
         const rag = ragOf(v.score);
@@ -203,7 +204,7 @@ function AreaCards({ s, selected, onSelect }: { s: QualitySummary; selected: Are
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'var(--fg-2)' }}>
               <Icon name={AREA_ICON[a]} style={{ fontSize: 18 }} />
-              <Typography variant="body2" sx={{ fontWeight: 500, minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography variant="body2" sx={{ fontWeight: 500, minWidth: 0 }}>
                 {v.label}
               </Typography>
             </Box>

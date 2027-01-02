@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UploadPendingBadge } from './UploadPendingBadge';
 import { whenQueriesSettle } from '../../test-utils/queries';
@@ -83,32 +83,40 @@ describe('UploadPendingBadge (Story 26.4b)', () => {
   });
 
   it('stops polling the queue once health reports no pending uploads', async () => {
-    let pending = 1;
-    const fetchMock = vi.fn((url: string) =>
-      Promise.resolve(
-        json(
-          url.includes('/api/blob_queue')
-            ? { configured: true, queued: pending ? [{ sha256: QUEUED, size: 3 }] : [] }
-            : { ok: true, version: 'x', blob_store: { configured: true, driver: 's3', outbox: { pending, bytes: 3, failed: 0, online: true } } },
+    // Story 35.15 review — a clock the test can move past the 5 s poll interval (real time still flows for the waits).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let pending = 1;
+      const fetchMock = vi.fn((url: string) =>
+        Promise.resolve(
+          json(
+            url.includes('/api/blob_queue')
+              ? { configured: true, queued: pending ? [{ sha256: QUEUED, size: 3 }] : [] }
+              : { ok: true, version: 'x', blob_store: { configured: true, driver: 's3', outbox: { pending, bytes: 3, failed: 0, online: true } } },
+          ),
         ),
-      ),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <UploadPendingBadge sha256={QUEUED} />
-      </QueryClientProvider>,
-    );
-    await screen.findByTestId('upload-pending-badge');
-    pending = 0;
-    await qc.refetchQueries({ queryKey: ['health'] });
-    await waitFor(() => expect(screen.queryByTestId('upload-pending-badge')).toBeNull());
-    const queueCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/blob_queue')).length;
-    const before = queueCalls();
-    expect(qc.getQueryCache().find({ queryKey: ['blob-queue'] })?.observers.every((o) => o.options.enabled === false)).toBe(true);
-    // Story 35.15 — every observer is disabled (above), so nothing can poll; once the queries settle the count holds.
-    await whenQueriesSettle(qc);
-    expect(queueCalls()).toBe(before);
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <UploadPendingBadge sha256={QUEUED} />
+        </QueryClientProvider>,
+      );
+      await screen.findByTestId('upload-pending-badge');
+      pending = 0;
+      await qc.refetchQueries({ queryKey: ['health'] });
+      await waitFor(() => expect(screen.queryByTestId('upload-pending-badge')).toBeNull());
+      const queueCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/blob_queue')).length;
+      const before = queueCalls();
+      expect(qc.getQueryCache().find({ queryKey: ['blob-queue'] })?.observers.every((o) => o.options.enabled === false)).toBe(true);
+      // Story 35.15 — every observer is disabled (above), so nothing can poll: once the queries settle,
+      // the count holds even after more than one poll interval (5 s) has passed.
+      await whenQueriesSettle(qc);
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      expect(queueCalls()).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -409,7 +409,8 @@ describe('Story 7.6 AC15 — idempotent replay does not double-broadcast', () =>
         .frames()
         .filter((f) => f.event === 'staged')
         .map((f) => (JSON.parse(f.data) as { request_id: string }).request_id);
-    await waitFor(() => stagedIds().includes(barrierId), 10_000);
+    // Review: wait for both frames the barrier write sends (its `staged` and its `changed`).
+    await waitFor(() => stagedIds().includes(barrierId) && conn.frames().filter((f) => f.event === 'changed').length >= 2, 10_000);
 
     // Story 21.2: the first stage also emits one `changed` frame; the
     // replay emits neither (the barrier write adds one of each).

@@ -187,20 +187,19 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     const big = bytes(3000, 8);
     await inner.put(ref(big), Readable.from([big]));
     let wholeGets = 0;
-    // Story 35.15 — the background fill starts with a stat; once that answered and the fill's next step ran, it has decided.
-    let bigStat: Promise<unknown> | undefined;
     const counting: BlobStore = {
       ...remote,
       get: async (s, r) => { if (!r) wholeGets += 1; return remote.get(s, r); },
-      stat: (s) => { const p = remote.stat(s); if (s === sha(big)) bigStat = p; return p; },
     };
+    // Story 35.15 review — a positive signal that the background fill has decided: close() waits
+    // for every fill in progress, so a fill that downloaded the big blob would have asked for it.
+    const probe = await createCachedBlobStore(counting, { cacheDir: path.join(root, 'cache-probe'), outboxDir: path.join(root, 'outbox-probe'), maxBytes: 1000 });
+    open.push(probe);
+    await readAll(await probe.get(sha(big), { start: 0, end: 9 }));
+    await probe.close();
+    expect(wholeGets).toBe(0); // never downloaded: it could not stay in a 1000-byte cache
     const small = await createCachedBlobStore(counting, { cacheDir: path.join(root, 'cache-small'), outboxDir: path.join(root, 'outbox-small'), maxBytes: 1000 });
     open.push(small);
-    await readAll(await small.get(sha(big), { start: 0, end: 9 }));
-    await waitFor(async () => bigStat !== undefined);
-    await bigStat;
-    await new Promise((r) => setImmediate(r)); // the fill's continuation after the stat (microtasks) has run
-    expect(wholeGets).toBe(0); // never downloaded: it could not stay in a 1000-byte cache
     const b = bytes(500, 9);
     await inner.put(ref(b), Readable.from([b]));
     await Promise.all([readAll(await small.get(sha(b), { start: 0, end: 9 })), readAll(await small.get(sha(b), { start: 10, end: 19 }))]);
@@ -476,7 +475,13 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     store.start();
     await waitFor(async () => sw.putsInFlight > 0);
     await store.stop();
+    // Story 35.15 review — first the positive signal: the upload in progress finished (one left the
+    // queue). Then a window of 2.5 simulated puts in which a drainer that kept going would have
+    // started the next one (a justified delay: a negative check, it can only pass vacuously).
+    await waitFor(async () => sw.putsInFlight === 0 && (await store.outboxStatus()).pending === 2);
+    const started = sw.puts;
     await new Promise((r) => setTimeout(r, 250));
+    expect(sw.puts).toBe(started);
     expect((await store.outboxStatus()).pending).toBe(2);
   });
 

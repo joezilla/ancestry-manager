@@ -30,7 +30,8 @@ export default defineConfig({
     globals: false,
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
-    setupFiles: ['./src/test-setup.ts'],
+    // Story 35.15 review: no inherited ANCESTRY_* or git variables here either.
+    setupFiles: ['../../test-support/clean-env.ts', './src/test-setup.ts'],
     // Force @annotorious/* through Vite's transformer so our alias applies.
     // Without this, Vitest's "externalize" optimization may bypass the alias
     // for node_modules packages.

@@ -58,6 +58,8 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   });
   const person = ((await get('/api/query?type=person')).rows as Array<{ id: string }>)[0]!.id;
   const source = ((await get('/api/query?type=source')).rows as Array<{ id: string }>)[0]!.id;
+  // Story 35.15 review — a filled category page: the source carries category:letters.
+  await approved('/api/update_source_metadata', { source_id: source, frontmatter: { tags: ['category:letters'] } });
   const collection = (
     await post('/api/create_collection', UI, {
       title: 'Letters, 1898 to 1943',
@@ -78,14 +80,14 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 
   // Written by serve.mjs before the server starts (the index lists only what the app wrote; the page reads the file).
   const place = 'PL-01JE2E00000000000000000PAA';
-  const artifact = (
-    await post('/api/create_artifact', UI, {
-      display_name: 'Pocket watch',
-      description: 'A silver pocket watch with an engraved lid, invented for the checks.',
-      current_custodian_id: person,
-      direct_execute: true,
-    })
-  ).artifact_id as string;
+  // Story 35.15 review: create_artifact has no direct route, so `direct_execute` only staged it and the
+  // checks visited /artifacts/undefined. Staged and approved like the people, then read back.
+  await approved('/api/create_artifact', {
+    display_name: 'Pocket watch',
+    description: 'A silver pocket watch with an engraved lid, invented for the checks.',
+    current_custodian_id: person,
+  });
+  const artifact = ((await get('/api/query?type=artifact')).rows as Array<{ id: string }>)[0]?.id as string;
   // The app's own upload: multipart, then create_attachment with the content fields it answered.
   const form = new FormData();
   form.append('file', new Blob([Buffer.from(TINY_PNG, 'hex')], { type: 'image/png' }), 'wedding-front.png');
@@ -127,5 +129,23 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   ).id;
 
   const seed: Seed = { person, source, collection, album, proposal, place, artifact, photo, smartGroup, savedView };
+  // Story 35.15 review — a renamed response field would store undefined and send the checks to
+  // `/smart-groups/undefined`; every ID must be there, with its type's prefix.
+  const PREFIX: Record<keyof Seed, RegExp> = {
+    person: /^P-/,
+    source: /^S-/,
+    collection: /^CL-/,
+    album: /^AL-/,
+    proposal: /^[0-9A-HJKMNP-TV-Z]{26}$/,
+    place: /^PL-/,
+    artifact: /^AR?-/,
+    photo: /^PH-/,
+    smartGroup: /^SG-/,
+    savedView: /^TV-/,
+  };
+  for (const [key, re] of Object.entries(PREFIX) as Array<[keyof Seed, RegExp]>) {
+    const id: unknown = seed[key];
+    if (typeof id !== 'string' || !re.test(id)) throw new Error(`e2e seed: ${key} is ${JSON.stringify(id)}, expected ${String(re)}`);
+  }
   writeFileSync(SEED_FILE, JSON.stringify(seed, null, 2));
 }

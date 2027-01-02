@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlobNotFoundError, BlobUnavailableError, blobKey, createCachedBlobStore, createLocalBlobStore, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -335,6 +335,8 @@ describe('Story 26.5 review fixes', () => {
     // Cache it, then lose the remote (a failed remote call records the outage).
     // Story 35.15 — read it to the end (was: resume() and a 50 ms sleep for the stream to finish).
     for await (const chunk of await cached.get(sha(BODY))) void chunk;
+    // Story 35.15 review — the end of the reader's stream is not the cache entry: wait until it is in place.
+    await vi.waitFor(async () => expect(await cached.localPath!(sha(BODY))).not.toBeNull(), { timeout: 5_000 });
     offline = true;
     await cached.stat('f'.repeat(64)).catch(() => undefined);
     expect(cached.reachable()).toBe(false);

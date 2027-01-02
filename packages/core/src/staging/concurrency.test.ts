@@ -17,7 +17,7 @@ import { withTransaction, type TransactionContext } from '../transaction/with-tr
 import { stage } from './stage.js';
 import { bulkApprove } from './bulk-approve.js';
 import { bulkReject } from './bulk-reject.js';
-import { isRepoWriteLocked, repoWriteLockWaiters, whenRepoIdle, withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { repoWriteLockWaiters, whenRepoIdle, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BatchCommitBuffer } from './batch-commit-buffer.js';
 import { flushBatchCommits } from './flush-batch-commits.js';
 import { getStagedWriteRow, upsertStagedWriteRow } from '../index-db/staged-writes.js';
@@ -255,8 +255,11 @@ describe('concurrent writers (Story 25.2)', () => {
       },
     );
     expect(r.ok).toBe(false);
-    // Nothing may still be landing after the call returned: no writer holds or waits for the lock.
+    // Nothing may still be landing after the call returned: no writer holds or waits for the lock,
+    // and a stray write still on its way (an fs callback, not a lock waiter) gets a short window to
+    // land. Story 35.15 review: justified delay (a negative check; it can only pass vacuously).
     await whenRepoIdle(dataRoot);
+    await new Promise((r) => setTimeout(r, 50));
     const status = await git(dataRoot, ['status', '--porcelain', '--untracked-files=all']);
     for (const id of ids) expect(status).not.toContain(id);
     expect(status.trim()).toBe('');
@@ -344,17 +347,24 @@ describe('concurrent writers (Story 25.2)', () => {
   it('a busy error part-way through a bulk approval returns a partial result', async () => {
     const prev = process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS;
     const items = await stageN(55, 'batch-busy', 'immediate'); // 2 chunks (50 + 5)
-    process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '100';
     try {
-      // Chunk 0 takes the lock straight away; this holder queues behind it,
-      // so chunk 1 waits past its 100 ms limit.
+      // Story 35.15 review — ordered by the lock queue, not by polling: a first holder
+      // keeps the lock while chunk 0 queues (with a long limit), a second holder queues
+      // behind chunk 0, and only then does the limit drop to 100 ms. Chunk 0 runs, then
+      // chunk 1 queues behind the second holder and times out. (Polling "the lock is held"
+      // could see chunk 1 instead of chunk 0 on a loaded machine.)
+      process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '60000';
+      let releaseFirst!: () => void;
+      const first = withRepoWriteLock(dataRoot, 'test_first', () => new Promise<void>((r) => (releaseFirst = r)));
       const approval = approveAll(items.map((i) => i.stagedRequestId));
-      // Story 35.15 — queue the holder only once chunk 0 holds the lock, and keep it until the
-      // approval returns (was: a 600 ms sleep that had to outlast chunk 0 under load).
-      await vi.waitFor(() => expect(isRepoWriteLocked(dataRoot)).toBe(true), { timeout: 10_000, interval: 1 });
+      await vi.waitFor(() => expect(repoWriteLockWaiters(dataRoot)).toBe(1), { timeout: 10_000, interval: 5 });
       let release!: () => void;
       const held = new Promise<void>((r) => (release = r));
       const holder = withRepoWriteLock(dataRoot, 'test_holder', () => held, { timeoutMs: 60_000 });
+      expect(repoWriteLockWaiters(dataRoot)).toBe(2);
+      process.env.ANCESTRY_WRITE_LOCK_TIMEOUT_MS = '100';
+      releaseFirst();
+      await first;
       const result = await approval;
       release();
       await holder;

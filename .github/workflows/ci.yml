@@ -1,6 +1,6 @@
 # Story 28.8 — test every push and pull request; publish the server image from dev and main.
 #
-#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright at phone/tablet/desktop width)
+#   pull request, push to dev/main  →  test (typecheck, lint, build, vitest, Playwright from 360 px phone to desktop width)
 #   push to dev                     →  image ghcr.io/<owner>/ancestry-manager:dev, :sha-<short>
 #   push to main                    →  image …:latest, :main, :sha-<short>
 #   push of a tag v1.2.3            →  image …:1.2.3
@@ -30,7 +30,8 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Story 35.15 review: 40 (was 30) for the 360 px project and the added routes; the e2e step has its own limit.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0; pnpm version from package.json "packageManager"
@@ -62,9 +63,12 @@ jobs:
       - run: npx vitest --run --maxWorkers=4
       # Rootline 2.0 (Story 32.6): real-browser checks at phone, tablet and desktop width
       # against a scratch archive with invented records (docs/ui/ui-rules.md §4.8).
+      # Story 35.15: plus a 360 px phone project (the @narrow checks), in an isolated server
+      # environment (temp config, state and blob folders); one retry on CI, run-unique names.
       - name: Install Chromium for Playwright
         run: pnpm --filter @ancestry-manager/web exec playwright install --with-deps chromium
       - name: Phone, tablet and desktop checks
+        timeout-minutes: 20
         run: pnpm --filter @ancestry-manager/web e2e
 
   image:

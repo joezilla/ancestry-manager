@@ -31,7 +31,9 @@ function track(page: Page): Set<unknown> {
   set = open;
   pending.set(page, open);
   page.on('request', (r) => {
-    if (r.resourceType() === 'fetch' || r.resourceType() === 'xhr') open.add(r);
+    // Review: the live-update stream never ends; it is left out by its URL too, not only because
+    // an EventSource is not a fetch (a fetch-based stream would otherwise never let a page settle).
+    if ((r.resourceType() === 'fetch' || r.resourceType() === 'xhr') && !/\/stream(\?|$)/.test(new URL(r.url()).pathname)) open.add(r);
   });
   const done = (r: unknown) => open.delete(r);
   page.on('requestfinished', done);
@@ -39,8 +41,11 @@ function track(page: Page): Set<unknown> {
   return open;
 }
 
-/** Loading states the app shows while a query runs. */
-const LOADING = '[role="progressbar"]:visible, .MuiSkeleton-root:visible, [aria-busy="true"]:visible';
+/**
+ * Loading states the app shows while a query runs. Review: only indeterminate progress (no
+ * `aria-valuenow`): a determinate bar (upload or batch progress, a score meter) is content.
+ */
+const LOADING = '[role="progressbar"]:not([aria-valuenow]):visible, .MuiSkeleton-root:visible, [aria-busy="true"]:visible';
 
 /**
  * Wait until the screen has settled: no API request in flight across two
@@ -69,6 +74,18 @@ export async function open(page: Page, url: string): Promise<void> {
   await page.locator('header.sh-top').waitFor();
   await page.locator('.sh-page, .x4-shell:not([hidden])').first().waitFor();
   await settled(page);
+}
+
+/**
+ * Story 35.15 review — the screen asked for is the one on screen: no redirect to another path,
+ * no "not found" or error state, and (when given) the record or text the seed put there.
+ */
+export async function expectScreenRendered(page: Page, url: string, marker?: string | RegExp): Promise<void> {
+  const want = new URL(url, 'http://x').pathname;
+  expect(decodeURIComponent(new URL(page.url()).pathname), `${url}: redirected`).toBe(decodeURIComponent(want));
+  await expect(page.getByText(/not found|something went wrong/i), `${url}: a not-found or error state`).toHaveCount(0);
+  await expect(page.locator('.MuiAlert-standardError:visible, .MuiAlert-filledError:visible, .MuiAlert-outlinedError:visible'), `${url}: an error alert`).toHaveCount(0);
+  if (marker !== undefined) await expect(page.getByText(marker).first(), `${url}: the seeded content`).toBeVisible();
 }
 
 /** The document and (when there is one) the page column never scroll sideways. */
