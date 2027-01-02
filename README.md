@@ -6,6 +6,7 @@
   <a href="#get-it"><b>Get it</b></a> ·
   <a href="docs/operating/running-with-docker.md">Docker</a> ·
   <a href="docs/operating/unraid.md">Unraid</a> ·
+  <a href="https://getotlet.com">Documentation</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/joezilla/otlet/releases">Releases</a>
@@ -32,7 +33,7 @@ Open http://localhost:3000. A short setup in the browser creates your account an
 
 On Unraid, install it from the template ([guide](docs/operating/unraid.md)). For the full Docker setup, see [running with Docker](docs/operating/running-with-docker.md). To run it on your own Mac or PC without Docker, see [running natively](docs/operating/running-natively.md).
 
-Set up before the rename to Otlet (after 2.1.0)? Servers, env files and folders from before keep working; see [moving to Otlet](docs/operating/moving-to-otlet.md).
+Upgrading from 2.x, from before the rename? Back up the state folder first: 3.0.0 upgrades it, and 2.x can't use it afterwards. Servers, env files and folders from before keep working; see [moving to Otlet](docs/operating/moving-to-otlet.md).
 
 ## Your whole archive in one place
 
@@ -47,6 +48,8 @@ People and their relationships, sources with their transcriptions and translatio
 Connect Claude over MCP from **Settings**, and it works in the archive the way a research partner would. It reads the tree and the documents, transcribes letters and the backs of photos, finds who is mentioned where, and flags what's missing. Every fact it proposes names its evidence and says how sure it is.
 
 Its changes wait in the **review queue** until you approve or reject them, one at a time or a whole batch. Your own edits apply at once. Each decision is a git commit, so you can always see who changed what, and why.
+
+For bigger jobs it works on **its own branch**: an import lands there, not on your research, and you review the branch record by record before it is merged. Branches are also for you: try a **hypothesis** beside main, give a family member a **workspace** whose edits you review, and take **snapshots** of your research to look back at. While you view a branch, new and changed records are marked in the tree, the lists and on each page.
 
 ## A tree you can work in
 
@@ -77,7 +80,7 @@ Bookbinder in Altona. Wrote to his wife Elise for more than thirty years.
 
 Read it in any editor, keep its full history, and take it anywhere. Otlet exports GEDCOM 7 (and a command-line tool imports GEDCOM 5.5.1), and its data format is written down in full in [`SPEC.md`](packages/schema/spec/SPEC.md). Large files go to storage you choose: Cloudflare R2, any S3 bucket, or a folder on your own disk. Backups check themselves before they report success.
 
-More about the ideas behind it: [how it works](docs/how-it-works.md).
+More about the ideas behind it: [how it works](docs/how-it-works.md). Guides for using and running Otlet: [getotlet.com](https://getotlet.com).
 
 ## Made for phones too
 
