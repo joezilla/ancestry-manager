@@ -48,6 +48,18 @@ Connect Claude over MCP from **Settings**, and it works in the archive the way a
 
 Its changes wait in the **review queue** until you approve or reject them, one at a time or a whole batch. Your own edits apply at once. Each decision is a git commit, so you can always see who changed what, and why.
 
+### Agentic research with Claude
+
+The Otlet plugin for Claude Code connects Claude to your server and teaches it the archive's research method.
+
+1. In Otlet, open **Settings → MCP over HTTP**, switch it on and **Generate token** (with sign-in: **Settings → Personal tokens**, scopes read and write). Copy the token.
+2. In Claude Code, add the marketplace: `/plugin marketplace add joezilla/otlet`
+3. Install the plugin: `/plugin install otlet@otlet` (or in one step: `/plugin install otlet --marketplace joezilla/otlet`)
+4. Enter your server's address (e.g. `http://127.0.0.1:3000`) and the token when asked. The token is kept in your system keychain.
+5. Ask Claude: "What should I fix first?"
+
+Claude proposes; you approve in the review queue, or ask Claude to approve for you. Setup details, tokens for the home server, and moving over from an MCP server you added by hand: [the plugin guide](docs/operating/claude-plugin.md).
+
 ## A tree you can work in
 
 <p align="center"><img src=".github/readme/tree.png" width="100%" alt="The family tree around one person: parents, spouse and three children, with birth and death years."></p>
@@ -92,7 +104,7 @@ Every page works from a 360-pixel phone up to a wide desktop, so you can look so
 | **On your Mac or PC** | Node 24 and pnpm, no Docker needed ([guide](docs/operating/running-natively.md)) |
 | **On a home server** | one Docker container, with logins for the whole family ([Docker](docs/operating/running-with-docker.md), [Unraid](docs/operating/unraid.md)) |
 | **Files** | Cloudflare R2, S3, or a local folder ([blob store](docs/operating/blob-store.md)) |
-| **AI peers** | Claude Code, Claude Desktop, or any MCP client ([MCP over HTTP](docs/operating/mcp-over-http.md)) |
+| **AI peers** | Claude Code with the Otlet plugin ([guide](docs/operating/claude-plugin.md)), Claude Desktop, or any MCP client ([MCP over HTTP](docs/operating/mcp-over-http.md)) |
 | **People** | owners, editors and viewers, with personal tokens for agents ([auth mode](docs/operating/auth-mode.md)) |
 | **Tools** | backup and restore, index rebuild, users, storage checks ([command line](docs/operating/cli.md)) |
 

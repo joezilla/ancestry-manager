@@ -1,0 +1,80 @@
+# Otlet plugin for Claude Code
+
+Research your [Otlet](https://github.com/joezilla/otlet) family archive with Claude as a peer. The
+plugin does two things:
+
+- **Connects Claude to your Otlet server** over MCP (`<your server>/mcp`), with the address and token
+  you enter at install. The token is kept in your system keychain, never in a file.
+- **Teaches Claude the archive's research method** with the `otlet-research` skill: evidence before
+  conclusions, careful surety, no silent corrections, provenance and request ids on every write,
+  batches, to-dos instead of guesses, and approving changes only when you ask.
+
+Claude's changes wait in Otlet's review queue until you approve them, in the app or by asking Claude.
+
+## Before you install: turn on MCP and get a token
+
+Otlet without sign-in (local mode):
+
+1. Open Otlet, then **Settings** (user menu, top right) → **MCP over HTTP**.
+2. Switch it on and click **Generate token**. Copy the token; it is shown once.
+
+Otlet with sign-in (auth mode, or the Docker/Unraid home server):
+
+1. Open **Settings → Personal tokens** and create a token.
+2. Pick the scopes: **read** and **write** for research. Add **approve** only if you want Claude to be
+   able to approve changes when you ask it to (a token with approve may also change main directly).
+   Copy the token; it is shown once.
+
+The server address is the one you open Otlet at, for example `http://127.0.0.1:3000`. For a server on
+another machine use an encrypted path (Tailscale, an SSH tunnel or HTTPS); see
+[MCP over HTTP](../../docs/operating/mcp-over-http.md#from-another-machine).
+
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add joezilla/otlet
+/plugin install otlet@otlet
+```
+
+(or in one step: `/plugin install otlet --marketplace joezilla/otlet`; from a shell:
+`claude plugin marketplace add joezilla/otlet` and `claude plugin install otlet@otlet`).
+
+Claude Code asks for two values:
+
+| Option | Enter |
+|---|---|
+| Otlet server address | e.g. `http://127.0.0.1:3000`, without `/mcp` and without a trailing slash |
+| Otlet MCP token | the token from Settings |
+
+Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server shows as
+`plugin:otlet:otlet`, connected.
+
+## Try it
+
+- "What should I fix first in my tree?"
+- "Review Anna Reppot: what is unsourced or missing?"
+- "Add what this baptism record says to Karl Reppot, then show me what you proposed."
+- "Approve the batch you just made." (Claude approves only when you ask like this.)
+
+You can also call the skill directly: `/otlet:otlet-research`.
+
+## Tool names
+
+In Claude Code the plugin's tools are named `mcp__plugin_otlet_otlet__<tool>`, e.g.
+`mcp__plugin_otlet_otlet__get_tree_quality`. Use that prefix in permission rules, hooks and your own
+skills.
+
+## Change the address or token
+
+`/plugin` → **Installed** → **otlet** → **Configure options**. The token field is masked; leave it
+blank to keep the saved one. From a shell: `claude plugin configure otlet@otlet` shows which options
+are set. Restart Claude Code after a change. Rotated the token in Otlet? Enter the new one here.
+
+## Remove
+
+`claude plugin uninstall otlet@otlet` (or `/plugin` → Installed). This deletes the saved address and
+token.
+
+More, including moving over from an MCP server you added by hand: [the plugin guide](../../docs/operating/claude-plugin.md).

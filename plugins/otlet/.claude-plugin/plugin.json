@@ -1,0 +1,29 @@
+{
+  "name": "otlet",
+  "displayName": "Otlet",
+  "version": "2.1.0",
+  "description": "Research your Otlet family archive with Claude as a peer: connects to your Otlet server over MCP (URL and token you enter at install) and adds the otlet-research skill (evidence, surety, staged writes, batches, to-dos, approving only when you ask).",
+  "author": {
+    "name": "Toppe//Digital",
+    "url": "https://github.com/joezilla"
+  },
+  "homepage": "https://github.com/joezilla/otlet/tree/main/plugins/otlet",
+  "repository": "https://github.com/joezilla/otlet",
+  "license": "Apache-2.0",
+  "keywords": ["genealogy", "family-history", "archive", "research", "mcp", "otlet"],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Otlet server address",
+      "description": "The address you open Otlet at, without /mcp and without a trailing slash, e.g. http://127.0.0.1:3000 or https://otlet.example.net",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Otlet MCP token",
+      "description": "From Otlet: Settings > MCP over HTTP > Generate token, or (with sign-in) Settings > Personal tokens. Stored in your system keychain.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

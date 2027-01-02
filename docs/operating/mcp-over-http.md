@@ -4,6 +4,9 @@ The Otlet MCP server can be reached over **Streamable HTTP** at `/mcp` on the se
 normal port, in addition to (or instead of) stdio. The tools, AI-provenance rules, staged writes,
 idempotency and batches are identical to stdio: it is the same server.
 
+Using Claude Code? The [Otlet plugin](claude-plugin.md) sets up this connection for you (address and
+token entered at install) and adds the research-method skill.
+
 ## The Settings screen (easiest)
 
 Open **Settings** from the user menu (avatar, top right):
