@@ -187,7 +187,8 @@ describe('Settings → Server', () => {
     const resume = vi.fn(() => json(sync, 202));
     routes['POST /api/server/sync/resume'] = resume;
     renderAt('/settings/server');
-    expect(await screen.findByRole('heading', { name: 'Server' })).toBeTruthy();
+    // The page loads on demand (Story 35.14): a longer wait on a loaded machine.
+    expect(await screen.findByRole('heading', { name: 'Server' }, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getByText(/2 commit\(s\) to push/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));

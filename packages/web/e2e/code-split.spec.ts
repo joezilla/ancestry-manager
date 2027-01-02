@@ -94,8 +94,76 @@ test('screen to screen, Back and Forward restore each screen without a loading f
   await page.goForward();
   await expect(page).toHaveURL(/\/review-queue\?status=rejected$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Review queue' })).toBeVisible();
+  // Review: the URL state is restored on screen too, not only in the address bar.
+  await expect(page.getByRole('button', { name: 'toggle rejected filter' })).toHaveAttribute('aria-pressed', 'true');
 
   expect(await fallbackSeen(page)).toBe(false);
+});
+
+/** Opens a section from the header: its tab on wide screens, the menu drawer below 900 px. */
+async function openSection(page: Page, name: string) {
+  const tab = page.getByRole('tab', { name: new RegExp(name) });
+  if (await tab.isVisible()) return tab.click();
+  await page.getByRole('button', { name: /^Menu/ }).click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('link', { name, exact: true }).first().click();
+}
+const pageShown = (page: Page) => page.locator('.sh-page:not([hidden]) main, .sh-page:not([hidden]) h1, .sh-page:not([hidden]) h2').first();
+
+test('review: leaving the tree for a screen by a real click keeps the tree until the screen is ready (no flash)', async ({ page }) => {
+  const seen = scripts(page);
+  await page.goto('/tree');
+  await page.locator('.x4-shell:not([hidden])').first().waitFor();
+  // The first download carries the shell and the tree, no screen.
+  expect(seen.filter((p) => /\/assets\/(people-list|people-detail|sources-list|review-queue|HistoryPage|AlbumsPage|CollectionsPage)-/.test(p))).toEqual([]);
+  await watchFallback(page);
+  await openSection(page, 'Sources'); // the Sources section opens on Collections
+  await expect(page).toHaveURL(/\/collections$/);
+  await expect(pageShown(page)).toBeVisible();
+  await expect(page.locator('.sh-tree-screen')).toBeHidden();
+  // Its code came as a chunk of its own, on demand.
+  expect(seen.some((p) => /\/assets\/CollectionsPage-/.test(p))).toBe(true);
+  expect(await fallbackSeen(page)).toBe(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/tree/);
+  await expect(page.locator('.x4-shell:not([hidden])').first()).toBeVisible();
+});
+
+test('review: a screen whose code is gone after a rebuild reloads the page once and opens', async ({ page }) => {
+  let refused = 0;
+  // The first request for the screen's chunk fails as an old hash would (404).
+  await page.route('**/assets/CollectionsPage-*.js', (route) => {
+    if (refused++ === 0) return route.fulfill({ status: 404, contentType: 'application/problem+json', body: '{}' });
+    return route.continue();
+  });
+  await page.goto('/tree');
+  await page.locator('.x4-shell:not([hidden])').first().waitFor();
+  const reloaded = page.waitForEvent('load');
+  await openSection(page, 'Sources');
+  await reloaded;
+  await expect(page).toHaveURL(/\/collections$/);
+  await expect(pageShown(page)).toBeVisible();
+  expect(refused).toBeGreaterThanOrEqual(2);
+  await expect(page.getByText('Something went wrong on this page')).toHaveCount(0);
+});
+
+test('review: while a screen’s code loads, the skeleton shows inside the shell, also at 360 px', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 360, height: 780 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route('**/assets/people-list-*.js', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto('/people');
+  const fallback = page.getByTestId('route-fallback');
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toHaveAttribute('role', 'status');
+  await expect(page.locator('header.sh-top')).toBeVisible();
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  release();
+  await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible();
+  await expect(fallback).toHaveCount(0);
 });
 
 test('a sub-page link keeps the shell and shows the new screen without a loading flash', async ({ page }) => {
@@ -143,8 +211,21 @@ test('a source with a PDF still shows the PDF viewer, fetched on demand', async 
     expect(r.ok(), await r.text()).toBe(true);
   }
 
+  // Review: hold the viewer's code to see its placeholder (at 360 px on the phone project).
+  if (test.info().project.name === 'phone') await page.setViewportSize({ width: 360, height: 780 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route('**/assets/PDFViewer-*.js', async (route) => {
+    await gate;
+    await route.continue();
+  });
   await page.goto(`/sources/${sourceId}`);
+  await expect(page.getByTestId('pdf-viewer-loading').first()).toBeVisible({ timeout: 20_000 });
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  release();
   await expect(page.getByTestId('pdf-viewer').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('pdf-viewer-loading')).toHaveCount(0);
   expect(seen.some((p) => /\/assets\/PDFViewer-/.test(p))).toBe(true);
 });
 
@@ -156,4 +237,8 @@ test('no source maps are served', async ({ request, page }) => {
   expect(entry).toBeTruthy();
   const js = await (await request.get(entry!)).text();
   expect(js).not.toMatch(/sourceMappingURL=/);
+  // Review: nor the map files, for the entry or a screen's chunk.
+  const chunk = seen.find((p) => /\/assets\/people-list-.*\.js$/.test(p));
+  expect(chunk).toBeTruthy();
+  for (const p of [entry!, chunk!]) expect((await request.get(`${p}.map`)).status()).toBe(404);
 });

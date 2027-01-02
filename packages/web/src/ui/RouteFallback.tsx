@@ -23,10 +23,11 @@ export function RouteFallback() {
         '@media (prefers-reduced-motion: reduce)': { animationDuration: '1ms' },
       }}
     >
-      <Skeleton variant="text" width="min(240px, 60%)" height={36} />
-      <Skeleton variant="text" width="min(160px, 40%)" sx={{ mb: 2 }} />
+      {/* Sizes from the spacing tokens (ui-rules §5), no raw px. */}
+      <Skeleton variant="text" width="min(calc(var(--space-12) * 2.5), 60%)" height="var(--space-8)" />
+      <Skeleton variant="text" width="min(calc(var(--space-12) * 1.5), 40%)" sx={{ mb: 2 }} />
       {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} variant="rectangular" height={48} sx={{ mb: 1, borderRadius: 'var(--radius-md)' }} />
+        <Skeleton key={i} variant="rectangular" height="var(--space-9)" sx={{ mb: 1, borderRadius: 'var(--radius-md)' }} />
       ))}
     </Box>
   );

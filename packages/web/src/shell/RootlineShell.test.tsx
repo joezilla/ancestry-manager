@@ -95,6 +95,24 @@ describe('sectionForPath', () => {
 });
 
 describe('RootlineShell', () => {
+  // Keep this first: it needs the Collections screen's code not loaded yet.
+  it('Story 35.14 review: leaving the tree for a screen still loading keeps the tree, no skeleton flash', async () => {
+    const router = renderAt('/tree/p-mo');
+    await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ });
+    fireEvent.click(tab('Sources'));
+    expect(router.state.location.pathname).toBe('/collections');
+    // A transition on an already shown boundary: the tree stays until the screen is ready.
+    expect(screen.queryByTestId('route-fallback')).toBeNull();
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('route-fallback')).toBeNull();
+        expect(screen.queryByRole('region', { name: 'Tree' })).toBeNull();
+      },
+      { timeout: 10_000 },
+    );
+    expect(document.querySelector('.sh-page:not([hidden])')).not.toBeNull();
+  });
+
   it('one header: menu button, logo, four tabs (Places, Timeline and Collaborators hidden), search, actions; no dead controls', () => {
     renderAt('/timeline');
     expect(screen.getByRole('link', { name: 'Rootline' })).toBeDefined();
@@ -165,7 +183,8 @@ describe('RootlineShell', () => {
     expect(screen.getByText('100%')).toBeDefined();
     fireEvent.click(tab('Albums'));
     expect(router.state.location.pathname).toBe('/albums');
-    expect(screen.queryByRole('region', { name: 'Tree' })).toBeNull(); // hidden, not unmounted
+    // Hidden, not unmounted (once the Albums screen's code has arrived: Story 35.14).
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Tree' })).toBeNull(), { timeout: 10_000 });
     fireEvent.click(tab('Tree'));
     expect(router.state.location.pathname).toBe('/tree/p-mo');
     expect(screen.getByText('100%')).toBeDefined();

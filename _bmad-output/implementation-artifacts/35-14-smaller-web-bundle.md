@@ -1,6 +1,6 @@
 # Story 35.14: Smaller web bundle
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story (Epic 35 worked story by story, lane B worktree ~/src/am-lane-b on branch lane/b from dev 775c34b; conservative choices recorded instead of stopping to ask). Source: epics.md Story 35.14 ("Code-split routes, lazy PDF viewer, no source maps in the production image. (C-6)"); architecture-review-2027-01-01.md C-6 (verified and re-measured below); deferred-work.md "Bundle grew 481→592 kB — investigate" (Story 12.x era, closed by this story); docs/ui/ui-rules.md; project-context ("Pages render MUI Skeleton during initial load. No blank pages. No full-page spinners."); previous story 35-13. -->
 
@@ -57,6 +57,29 @@ Why it is all in one chunk:
 - [x] T7 Playwright: deep links, Back/Forward, PDF viewer, 390/1280 (AC7).
 - [x] T8 After measurement + full verification (AC6, AC9); close the deferred-work bundle item.
 
+### Review Findings
+
+Code review 2027-01-01 (commit 311f3d6; Blind Hunter 14, Edge Case Hunter 10, Acceptance Auditor 9 → 15 patch, 2 defer, 6 dismissed after dedup and checks against the code). Would-be decisions resolved by the priorities (no screen breaks or loses behaviour > same content > first-download win > ui-rules > run.sh/Docker):
+
+- [x] [Review][Patch] A screen's chunk that fails to load (an open tab after a rebuild: the old hash answers 404 problem+json, `static-spa.ts`) broke that screen until a manual reload (`React.lazy` keeps the rejection) [router.tsx, new lazy-screen.ts] — `lazyScreen()` reloads the page once (the URL is already the target's), guarded by a sessionStorage stamp (30 s) and skipped offline, so no reload loop; a second failure goes to the shell's ErrorBoundary as before. Decision: reload rather than a "new version" notice — the user asked for that screen and the reload opens it. (blind+edge+auditor)
+- [x] [Review][Patch] The PDF viewer's chunk failing took down the whole screen, including an open SourceUploadModal with its typed data [LazyPDFViewer.tsx] — local ErrorBoundary: "The PDF viewer couldn't load." with Try again (a fresh `lazy`) and, for URL files, "Open the file". (edge+auditor)
+- [x] [Review][Patch] Leaving the tree for a screen not loaded yet flashed the skeleton (the page section, with its Suspense, was mounted fresh, and a new boundary shows its fallback even in a transition), against AC3 [shell/RootlineShell.tsx] — the page section stays mounted, `hidden` on the tree (banners/notice/subnav still only off the tree), so the tree stays until the screen is ready. (edge)
+- [x] [Review][Patch] `router.test.tsx` passed the 10 s timeout as a 4th argument (`findByRole(role, opts, undefined, LAZY)`), so it waited 1 s [router.test.tsx] — 3-argument form. (blind+edge)
+- [x] [Review][Patch] Other tests waiting on lazy content kept the 1 s default [server-setup.test.tsx (`/settings/server`), wiring.test.tsx (the viewer)] — 10 s waits. (edge)
+- [x] [Review][Patch] Guards too narrow: `sideEffects` unpinned (the entry shrink depends on it), a bare `import './x'` of a non-CSS module would be dropped from production only, router check single-line only, PDFViewer check on three files [bundle-split.test.ts] — pins the `sideEffects` list; fails on any side-effect-only import that is neither CSS nor listed; multi-line router imports; no module but the router imports a route module; no value import of `*/PDFViewer` anywhere in src; react-pdf/pdfjs imported only by PDFViewer and pdf-worker. Mutation-checked. (blind+edge+auditor)
+- [x] [Review][Patch] AC4's CSS clause not met and not recorded: react-pdf's two stylesheets stay in the one entry stylesheet (`cssCodeSplit: false`) [LazyPDFViewer.tsx comment; Completion Notes] — recorded as a deviation (as before the story, ~1 kB gz); the comment no longer claims they load with the viewer. (auditor+blind)
+- [x] [Review][Patch] "cascade order exactly as before" was not true [vite.config.ts comment; Completion Notes] — rule-by-rule diff of the before/after stylesheets: same 492 rules; only ui/markdown.css and react-pdf's CSS moved after the entry's own; no equal-specificity rule that can match the same element changes winner, dark.css (variables on `html.dark`) unaffected. Comment and notes corrected. (blind+edge)
+- [x] [Review][Patch] RouteFallback used raw px (AC2) [ui/RouteFallback.tsx] — `--space-*` tokens; test checks no px in its inline sizes. (auditor)
+- [x] [Review][Patch] The PDF placeholder dropped `data-attachment-id` (AC4 "same props") [LazyPDFViewer.tsx] — forwarded to the placeholder and the error slot. (auditor)
+- [x] [Review][Patch] AC7 e2e weaker than asked: only synthetic pushState navigations, the real-click test skipped at phone widths, URL state checked only in the address bar [e2e/code-split.spec.ts] — a real click from the tree at every width (tab, or the menu drawer below 900 px) with no skeleton and the screen's chunk fetched on demand; a cold /tree fetches no screen chunk; the restored `?status=rejected` is checked on the filter chip. (auditor+blind)
+- [x] [Review][Patch] 360 px not checked for the loading states [e2e/code-split.spec.ts] — the screen's and the viewer's chunks are held back: skeleton inside the shell, no sideways scroll, at 360 px on the phone project. (auditor)
+- [x] [Review][Patch] "No PDF viewer here" assertions passed vacuously with a lazy viewer [AttachmentSlot.test.tsx, AttachmentPDFViewer.test.tsx] — also assert no `pdf-viewer-loading`. (edge)
+- [x] [Review][Patch] Source-map check read one marker in one file [e2e/code-split.spec.ts] — the `.map` of the entry and of a screen chunk answer 404. (blind)
+- [x] [Review][Patch] run.sh losing source maps was noted only in the story [CLAUDE.md] — one line under Commands. (auditor)
+- [x] [Review][Defer] No pending feedback while a chunk downloads (old screen stays interactive) — needs a UI decision; deferred-work.md. (blind+edge)
+- [x] [Review][Defer] No prefetch of likely next screens — out of Scope; deferred-work.md. (blind)
+- Dismissed (6): other pdfjs users needing the worker (none: only PDFViewer and pdf-worker import react-pdf/pdfjs, now pinned); non-transition navigations showing the skeleton (`<Navigate>`, `useUrlState`, `useAppNavigate` all go through the router's `startTransition`; the one `flushSync` wraps a setState, not a navigation); `?branch=` switching before the screen (a branch change remounts the app under its own QueryClientProvider, `main.tsx`, so screen and branch change together); skeleton height for string `maxHeight` (the viewer's own placeholder uses the same formula; the one caller passes 360); barrel keeps the name `PDFViewer` (AC4 asks for it); `ROOTLINE_SOURCEMAP` accepting only `1` (documented value).
+
 ## Dev Notes
 
 ### Current state (read before changing)
@@ -111,7 +134,7 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree.
 - **Routes (AC1):** `router.tsx` — every screen inside the shell is `React.lazy` (named exports via `.then((m) => ({ default: m.X }))`); paths, wrappers and `buildRouteTree()` unchanged. Auth screens and `setup/server` eager; tree eager (shell-rendered landing page).
 - **Loading state (AC2, AC3):** `ui/RouteFallback.tsx` (Skeleton title + rows, `role="status"` "Loading…", fades in after 150 ms) inside `<Suspense>` around the shell's `<Outlet>`, inside its `ErrorBoundary`; banners stay outside it. Navigations are transitions (React Router 7), so the old screen stays until the new code arrives — Playwright checks that the skeleton never appears on in-app navigation.
 - **Barrel tree-shaking (beyond the story text, same goal):** after the lazy routes the entry was still 1.11 MB because the `ui/` and `features/*` barrels imported from eager code (e.g. the shell's `../ui`, `../features/smart-groups`) kept whole screens' modules (Markdown stack, smart-group views…) in it. Declared `"sideEffects": ["*.css", "./src/main.tsx", "./src/features/attachments/pdf-worker.ts"]` in `packages/web/package.json` so Rolldown drops unused barrel re-exports: entry 1.11 MB → 0.87 MB. Checked: the only module-level side effects outside `main.tsx` are in modules imported for their values (`router.tsx` subscribe, `query-client.ts`, the toast and selection stores' `onUserReset`), and `pdf-worker.ts` is listed.
-- **CSS (AC3) — conservative choice:** `build.cssCodeSplit: false`. JS is split, CSS stays one 55 kB (11 kB gz) stylesheet in the entry, so the cascade order is exactly as before (split CSS would be appended after Emotion's styles) and no screen can render before its CSS.
+- **CSS (AC3) — conservative choice:** `build.cssCodeSplit: false`. JS is split, CSS stays one 55 kB (11 kB gz) stylesheet in the entry, so no screen can render before its CSS (split CSS would also be appended after Emotion's styles). Review correction: the order is not exactly as before — ui/markdown.css and react-pdf's two stylesheets, now reached only from lazy chunks, come after the entry's own; a rule-by-rule diff found no rule whose winner changes. **AC4 deviation (recorded at review):** react-pdf's TextLayer/AnnotationLayer CSS therefore stays in the one entry stylesheet (as before the story, ~1 kB gz), not in the PDF chunk.
 - **PDF (AC4):** `main.tsx` no longer imports `pdf-worker`; `PDFViewer.tsx` imports it; `LazyPDFViewer.tsx` (same props, Skeleton `pdf-viewer-loading` the viewer's height) is used by `AttachmentPDFViewer`, `SourceUploadModal` and exported by the barrel under the old name `PDFViewer`. react-pdf + pdfjs + their CSS: `PDFViewer-*.js` 344 kB, fetched only when a PDF shows (Playwright checks both ways).
 - **Source maps (AC5):** `build.sourcemap: process.env.ROOTLINE_SOURCEMAP === '1'`. Default builds (Docker, CI, run.sh) emit no `.map`; Playwright checks the served entry has no `sourceMappingURL`. Note for the owner: the run.sh watch build loses maps too; set `ROOTLINE_SOURCEMAP=1` to get them back.
 - **Sizes (AC6)** — same method, gzip -9:
@@ -130,6 +153,8 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree.
 - **Tests (AC7, AC8):** `router.test.tsx` awaits lazy screens (`findBy` / `waitFor`, 10 s timeout on a loaded machine) — no other test needed changes. New: `ui/RouteFallback.test.tsx`, `features/attachments/LazyPDFViewer.test.tsx`, `bundle-split.test.ts` (static guards: no screen import in the router, nothing loads react-pdf at boot), `e2e/code-split.spec.ts` (kept: cold deep link loads only its screen and no PDF code; push/Back/Forward restores screens and URL state with no skeleton flash; sub-page link; a source with a PDF attachment (invented, generated PDF) shows the viewer and fetches its chunk; no source maps) — 20/20 across 390/600/768/1280.
 - **Recorded, not done:** stale chunks after a deploy (an open tab requesting an old hash) end in the existing ErrorBoundary fallback; an automatic reload on `vite:preloadError` could come later (risk of reload loops offline). Manual vendor chunking and preloading on hover not done (Scope).
 - Sprint status went backlog → in-progress (skipped the ready-for-dev write since dev started at once) → review.
+- **Code review (2027-01-01), 15 patches:** `lazy-screen.ts` — a screen chunk that fails to load (old tab after a rebuild) reloads the page once (sessionStorage guard, not offline), then falls to the ErrorBoundary; `LazyPDFViewer` — local error slot with Try again / Open the file, forwards `data-attachment-id`; the shell keeps its page section (and Suspense) mounted, hidden on the tree, so leaving the tree never flashes the skeleton; `RouteFallback` on spacing tokens; guards in `bundle-split.test.ts` (sideEffects pinned, side-effect-only imports, multi-line imports, all of src for PDFViewer/react-pdf/route modules); router test timeouts fixed (the 10 s was a 4th argument); e2e: real click from the tree at every width, stale-chunk reload, skeleton and PDF placeholder at 360 px with the chunk held back, rendered URL state, `.map` 404s; CLAUDE.md notes the source-map switch. 2 deferred (pending indicator, prefetch), 6 dismissed (see Review Findings).
+- **Sizes after review** (same method): entry `index-*.js` 867,652 B / 266,285 gz (+563 B for the reload wrapper and the shell change); PDFViewer 344,192 / 100,961; all JS excl. worker 2,314,589 / 729,739 (94 files); CSS 55,029 / 10,842; no `.map`; `dist/` 3.8 MB.
 
 ### File List
 
@@ -147,13 +172,17 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, lane B worktree.
 - modified: `packages/web/src/features/person/modals/SourceUploadModal.tsx`
 - added: `packages/web/src/bundle-split.test.ts`
 - added: `packages/web/e2e/code-split.spec.ts`
+- review: added `packages/web/src/lazy-screen.ts`, `packages/web/src/lazy-screen.test.tsx`, `packages/web/src/features/attachments/LazyPDFViewer.error.test.tsx`
+- review: modified `packages/web/src/router.tsx`, `router.test.tsx`, `shell/RootlineShell.tsx`, `shell/RootlineShell.test.tsx`, `ui/RouteFallback.tsx`, `ui/RouteFallback.test.tsx`, `features/attachments/LazyPDFViewer.tsx`, `LazyPDFViewer.test.tsx`, `AttachmentSlot.test.tsx`, `AttachmentPDFViewer.test.tsx`, `wiring.test.tsx`, `features/server/server-setup.test.tsx`, `bundle-split.test.ts`, `packages/web/e2e/code-split.spec.ts`, `packages/web/vite.config.ts` (comment), `CLAUDE.md` (source-map note), `_bmad-output/implementation-artifacts/deferred-work.md` (2 items)
 
 ### Verification
 
 - `pnpm -s build` exit 0 (no `.map` in `packages/web/dist`); `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors, 4 warnings (the known `no-console` ones).
 - `npx vitest --run --maxWorkers=2`: 493 files passed, 2 skipped; 4617 tests passed, 39 skipped, 0 failed.
 - Full Playwright, `E2E_PORT=3995`, after the last change: 217 passed, 3 skipped, 0 failed (4.0 min), including the new `code-split.spec.ts` 20/20.
+- After code review: `pnpm -s build` exit 0 (no `.map`); `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors, 4 warnings (known `no-console`); `npx vitest --run --maxWorkers=2`: 494 files passed, 2 skipped, 1 failed (the known blob-maintenance "the delete waits for an upload holding the gate" flake; 18/18 alone) — 4627 tests passed, 39 skipped; full Playwright `E2E_PORT=3995` after the last change: 229 passed, 3 skipped, 0 failed (4.0 min), `code-split.spec.ts` 32/32.
 
 ## Change Log
 
 - 2027-01-01: Story 35.14 implemented — lazy routes with a Skeleton fallback, lazy PDF viewer, barrel tree-shaking via `sideEffects`, one stylesheet, source maps opt-in; entry 2.28 MB → 0.87 MB.
+- 2027-01-01: Code review: 15 patches applied, 2 deferred, 6 dismissed. Status → done.

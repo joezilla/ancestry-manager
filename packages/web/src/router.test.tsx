@@ -191,13 +191,13 @@ describe('router', () => {
   for (const { path, expectedHeading } of ROUTES) {
     it(`resolves ${path} → "${expectedHeading}"`, async () => {
       renderAt(path);
-      expect(await screen.findByRole('heading', { level: 2, name: expectedHeading }, undefined, LAZY)).toBeDefined();
+      expect(await screen.findByRole('heading', { level: 2, name: expectedHeading }, LAZY)).toBeDefined();
     });
   }
 
   it('renders the not-found component for an unknown path', async () => {
     renderAt('/this/path/does/not/exist');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Page not found' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Page not found' }, LAZY)).toBeDefined();
     // The location pathname is rendered inside a <code>.
     expect(screen.getByText('/this/path/does/not/exist')).toBeDefined();
   });
@@ -214,40 +214,40 @@ describe('router', () => {
     ['/collaborators', 'Collaborators'],
   ])('resolves %s → placeholder page "%s"', async (path, heading) => {
     renderAt(path);
-    expect(await screen.findByRole('heading', { level: 1, name: heading }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: heading }, LAZY)).toBeDefined();
   });
 
   it('resolves /inbox → InboxView (Story 6.1: h1 "Inbox" + drop zone region)', async () => {
     renderAt('/inbox');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' }, LAZY)).toBeDefined();
     expect(screen.getByRole('region', { name: /inbox drop zone/i })).toBeDefined();
   });
 
   it('resolves /review-queue → ReviewQueueView (Story 7.3: h1 "Review queue" + filter bar region)', async () => {
     renderAt('/review-queue');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Review queue' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Review queue' }, LAZY)).toBeDefined();
     expect(screen.getByRole('region', { name: /review queue filters/i })).toBeDefined();
   });
 
   it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.4: real StagedWriteDetailView)', async () => {
     // ULID must be Crockford-base32 — no I/L/O/U; uppercase + digits only.
     renderAt('/review-queue/01HX73TESTREQ0EST00000000AA');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Staged write' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Staged write' }, LAZY)).toBeDefined();
   });
 
   it('resolves /people → PeopleListView (renders the People h2 heading)', async () => {
     renderAt('/people');
-    expect(await screen.findByRole('heading', { level: 2, name: 'People' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'People' }, LAZY)).toBeDefined();
   });
 
   it('resolves /sources → SourcesListView (renders the Sources h2 heading)', async () => {
     renderAt('/sources');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sources' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sources' }, LAZY)).toBeDefined();
   });
 
   it('resolves /artifacts → ArtifactsListView (renders the Artifacts h2 heading)', async () => {
     renderAt('/artifacts');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Artifacts' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Artifacts' }, LAZY)).toBeDefined();
   });
 
   it('resolves /artifacts/:id → ArtifactView (fires the get_entity fetch with the correct id)', async () => {
@@ -275,7 +275,7 @@ describe('router', () => {
 
   it('resolves /export → ExportGedcom7View (Story 7.7: h1 "Export GEDCOM 7")', async () => {
     renderAt('/export');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Export GEDCOM 7' }, undefined, LAZY)).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Export GEDCOM 7' }, LAZY)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Export now' })).toBeDefined();
   });
 

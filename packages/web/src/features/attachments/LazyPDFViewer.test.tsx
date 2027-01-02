@@ -15,9 +15,11 @@ import { LazyPDFViewer } from './LazyPDFViewer';
 
 describe('LazyPDFViewer (Story 35.14)', () => {
   it('holds the place with a skeleton, then renders the real viewer', async () => {
-    render(<LazyPDFViewer file="http://test/doc.pdf" maxHeight={360} />);
+    render(<LazyPDFViewer file="http://test/doc.pdf" maxHeight={360} data-attachment-id="AT-01HXINVENTED0000000000000" />);
     const loading = screen.getByTestId('pdf-viewer-loading');
     expect(loading.getAttribute('role')).toBe('status');
+    // Review: the placeholder keeps the caller's data-attachment-id.
+    expect(loading.getAttribute('data-attachment-id')).toBe('AT-01HXINVENTED0000000000000');
     expect(await screen.findByTestId('pdf-viewer', undefined, { timeout: 10_000 })).toBeDefined();
     expect(screen.queryByTestId('pdf-viewer-loading')).toBeNull();
   });

@@ -453,38 +453,44 @@ export function RootlineShell() {
             </ErrorBoundary>
           </section>
         )}
-        {!onTree && (
-          <section className={'sh-screen sh-page' + (subnav ? ' has-subnav' : '') + (isFlushPath(location.pathname) ? ' is-flush' : '')}>
-            {subnav && (
-              <nav
-                className="sh-subnav"
-                aria-label={`${SECTIONS.find((x) => x.id === section)!.label} pages`}
-              >
-                {subnav.map((p) => (
-                  <NavLink
-                    key={p.to}
-                    to={p.to}
-                    className={() =>
-                      'sh-subtab' + (p.match.test(location.pathname) ? ' is-on' : '')
-                    }
-                    aria-current={p.match.test(location.pathname) ? 'page' : undefined}
-                  >
-                    {p.label}
-                  </NavLink>
-                ))}
-              </nav>
-            )}
-            <ErrorBoundary resetKey={location.pathname}>
-              <BranchBanner />
-              <SyncBanner />
-              {/* Story 35.14 — screens load on demand; the shell stays while one does. */}
-              <Suspense fallback={<RouteFallback />}>
-                <Outlet />
-              </Suspense>
-              <LiveChangeNotice />
-            </ErrorBoundary>
-          </section>
-        )}
+        {/* Story 35.14 review — the page section (and its <Suspense>) stays
+            mounted, hidden on the tree, so leaving the tree for a screen whose
+            code is not loaded yet is a transition on an already shown boundary:
+            the tree stays until the screen is ready (no skeleton flash). A new
+            boundary would show its fallback at once. */}
+        <section
+          className={onTree ? 'sh-screen sh-page' : 'sh-screen sh-page' + (subnav ? ' has-subnav' : '') + (isFlushPath(location.pathname) ? ' is-flush' : '')}
+          hidden={onTree}
+        >
+          {!onTree && subnav && (
+            <nav
+              className="sh-subnav"
+              aria-label={`${SECTIONS.find((x) => x.id === section)!.label} pages`}
+            >
+              {subnav.map((p) => (
+                <NavLink
+                  key={p.to}
+                  to={p.to}
+                  className={() =>
+                    'sh-subtab' + (p.match.test(location.pathname) ? ' is-on' : '')
+                  }
+                  aria-current={p.match.test(location.pathname) ? 'page' : undefined}
+                >
+                  {p.label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
+          <ErrorBoundary resetKey={location.pathname}>
+            {!onTree && <BranchBanner />}
+            {!onTree && <SyncBanner />}
+            {/* Story 35.14 — screens load on demand; the shell stays while one does. */}
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+            {!onTree && <LiveChangeNotice />}
+          </ErrorBoundary>
+        </section>
       </div>
       <Snackbar
         open={toastMessage !== null}
