@@ -1,5 +1,5 @@
 /**
- * Story 12.4 — shared RECIPROCAL_KIND map.
+ * Shared RECIPROCAL_KIND map.
  *
  * Genealogy relations come in reciprocal pairs. When the `update_person_relations`
  * operation runs with `auto_mirror: true`, the reciprocal write on the OTHER

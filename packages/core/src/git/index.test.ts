@@ -10,8 +10,6 @@ import {
   gitCommit,
   gitInit,
   gitLog,
-  gitResetHard,
-  gitRevert,
   gitStatus,
 } from './index.js';
 
@@ -208,66 +206,5 @@ describe('git operations against real ephemeral repo', () => {
     const paths = status.map((e) => e.path).sort();
     expect(paths).toContain('a.md');
     expect(paths).toContain('b.md');
-  });
-
-  it('gitResetHard discards uncommitted changes', async () => {
-    await gitInit(repo);
-    await writeFile(path.join(repo, 'a.md'), 'original\n', 'utf8');
-    await gitAdd(repo, ['a.md']);
-    await gitCommit(
-      repo,
-      {
-        operation: 'op',
-        summary: 'commit',
-        requestId: newRequestId(),
-        provenance: { kind: 'human' },
-      },
-      TEST_IDENTITY,
-    );
-    await writeFile(path.join(repo, 'a.md'), 'modified\n', 'utf8');
-    expect(await gitStatus(repo)).not.toEqual([]);
-    await gitResetHard(repo);
-    expect(await gitStatus(repo)).toEqual([]);
-    const { readFile } = await import('node:fs/promises');
-    const content = await readFile(path.join(repo, 'a.md'), 'utf8');
-    expect(content).toBe('original\n');
-  });
-
-  it('gitRevert creates a new commit reverting the original', async () => {
-    await gitInit(repo);
-    await writeFile(path.join(repo, 'orig.md'), 'first\n', 'utf8');
-    await gitAdd(repo, ['orig.md']);
-    const firstSha = await gitCommit(
-      repo,
-      {
-        operation: 'op',
-        summary: 'first',
-        requestId: newRequestId(),
-        provenance: { kind: 'human' },
-      },
-      TEST_IDENTITY,
-    );
-
-    await writeFile(path.join(repo, 'orig.md'), 'second\n', 'utf8');
-    await gitAdd(repo, ['orig.md']);
-    const secondSha = await gitCommit(
-      repo,
-      {
-        operation: 'op',
-        summary: 'second',
-        requestId: newRequestId(),
-        provenance: { kind: 'human' },
-      },
-      TEST_IDENTITY,
-    );
-
-    const revertSha = await gitRevert(repo, secondSha, TEST_IDENTITY);
-    expect(revertSha).toMatch(/^[0-9a-f]{40}$/);
-    expect(revertSha).not.toBe(secondSha);
-    expect(revertSha).not.toBe(firstSha);
-
-    const { readFile } = await import('node:fs/promises');
-    const content = await readFile(path.join(repo, 'orig.md'), 'utf8');
-    expect(content).toBe('first\n');
   });
 });

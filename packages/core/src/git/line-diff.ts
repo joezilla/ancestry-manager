@@ -1,5 +1,5 @@
 /**
- * Story 29.3 — a small line diff (Myers, O((N+M)·D)) producing unified hunks
+ * A small line diff (Myers, O((N+M)·D)) producing unified hunks
  * for record bodies. No dependency: bodies are short Markdown texts.
  *
  * Lines are split on `\n` only, so a `\r` stays part of its line (CRLF files
@@ -8,7 +8,7 @@
 
 export const LINE_DIFF_MAX_LINES = 5000;
 /**
- * Review of 29.3: the Myers trace keeps one array of 2(N+M)+2 ints per edit
+ * The Myers trace keeps one array of 2(N+M)+2 ints per edit
  * step, so memory grows with D·(N+M). Past this many stored ints (~16 MB)
  * the bodies are reported as too different to compare line by line.
  */

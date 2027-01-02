@@ -11,7 +11,7 @@ import { verifyingStream } from './streams.js';
 import type { BlobRef, BlobStore } from './types.js';
 
 /**
- * Story 26.2 — the local-folder blob store (spec §2, ADR-P1).
+ * The local-folder blob store (spec §2, ADR-P1).
  *
  * Layout under `dir`: `blobs/<aa>/<bb>/<sha256>` and `derived/<sha256>/<variant>`.
  * Every write goes to a `.tmp-<random>` file in the destination folder, is

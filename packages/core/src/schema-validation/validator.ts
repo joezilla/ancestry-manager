@@ -32,7 +32,7 @@ import type { EntityType } from '../types/id.js';
  * MUST validate through this layer.
  *
  * Validation errors are returned in Problem-Details-compatible shape; the
- * server layer (Story 1.9) converts them to actual RFC 9457 responses.
+ * server layer converts them to actual RFC 9457 responses.
  */
 
 export interface ValidationError {
@@ -60,9 +60,9 @@ export const ENTITY_SCHEMA_NAMES: Record<EntityType, string> = {
   place: 'place.schema.json',
   event: 'event.schema.json',
   smart_group: 'smart-group.schema.json',
-  /** Story 13.1: first-class Attachment entity. */
+  /** First-class Attachment entity. */
   attachment: 'attachment.schema.json',
-  /** Story 18.1: saved tree-explorer view. */
+  /** Saved tree-explorer view. */
   saved_view: 'saved-view.schema.json',
   todo: 'todo.schema.json',
   album: 'album.schema.json',

@@ -6,13 +6,13 @@ export interface BlobRef {
   size: number;
 }
 
-/** Story 26.4 — a listed blob, with when it was stored (ISO; drives GC's grace period). */
+/** A listed blob, with when it was stored (ISO; drives GC's grace period). */
 export interface BlobListing extends BlobRef {
   modified?: string | undefined;
 }
 
 /**
- * Story 26.8 — the blob section of an export. Epic 26's BlobStore drivers
+ * The blob section of an export. Epic 26's BlobStore drivers
  * (26.2) implement these; until then exports carry no blobs (binaries are
  * still inside git) and only tests use them.
  */
@@ -23,7 +23,7 @@ export interface BlobSource {
 }
 
 /**
- * Where an import puts blobs. Contract (Story 26.8 review):
+ * Where an import puts blobs. Contract:
  * - `write` must be atomic: a blob becomes visible under `sha256` only once
  *   all its bytes are stored (temp file + rename, or a conditional put), so a
  *   failed or interrupted write never leaves a truncated object behind;
@@ -39,12 +39,12 @@ export interface BlobSink {
 }
 
 /**
- * Story 26.2 — the blob store (spec `docs/design/blob-storage-spec.md` §1,
+ * The blob store (spec `docs/design/blob-storage-spec.md` §1,
  * ADR-P1). Blobs are immutable and addressed by SHA-256; a blob becomes
  * visible only once all its bytes are stored and verified.
  */
 export interface BlobStore extends BlobSource, BlobSink {
-  /** `cached` = a local cache + outbox around a remote store (Story 26.3). */
+  /** `cached` = a local cache + outbox around a remote store. */
   readonly driver: 'local' | 's3' | 'cached';
   /** Complete and verified copy present. */
   has(sha256: string): Promise<boolean>;
@@ -65,13 +65,13 @@ export interface BlobStore extends BlobSource, BlobSink {
   list(): AsyncIterable<BlobListing>;
   /** GC only (behind the human-gated delete). Removes the blob and its derived files. Idempotent. */
   delete(sha256: string): Promise<void>;
-  /** A time-limited GET URL (S3); null for the local driver. Story 26.5: `disposition` (default inline). */
+  /** A time-limited GET URL (S3); null for the local driver. `disposition` (default inline). */
   signedUrl(
     sha256: string,
     opts: { expiresSeconds: number; contentType: string; filename?: string; disposition?: 'inline' | 'attachment' | undefined },
   ): Promise<string | null>;
   /**
-   * Story 26.5 — a read-only local file holding the complete blob, when this
+   * A read-only local file holding the complete blob, when this
    * store has one (the local driver; the cached store's outbox or cache copy);
    * null otherwise. For tools that need a path (ffprobe). Never write to it.
    */

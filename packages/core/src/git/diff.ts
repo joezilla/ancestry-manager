@@ -1,5 +1,5 @@
 /**
- * Story 29.3 (ADR-P6, git-refs-spec §8) — what changed in each record between
+ * ADR-P6, git-refs-spec §8 — what changed in each record between
  * two points of the archive (main, a branch, a tag, a commit).
  *
  * - Summary: one `git diff --raw -z --no-renames` over the entity folders,
@@ -14,14 +14,16 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { ENTITY_DIRECTORIES, entityRelPath, InvalidEntityIdError, isEntityRelPath } from '../canonical-store/paths.js';
+import { ENTITY_DIRECTORIES, isEntityRelPath } from '../canonical-store/paths.js';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { entityTypeFromPrefix } from '../ids/index.js';
 import { pickDisplayName } from '../index-db/upsert.js';
 import { defaultSchemaDir, ENTITY_SCHEMA_NAMES } from '../schema-validation/validator.js';
 import type { FrontmatterBase } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
-import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
+import { BranchError, MAIN_BRANCH } from './branches.js';
+import { existingBranchName, TAG_NAME_INPUT_MAX } from './ref-names.js';
+import { candidatePaths, revParseCommit } from './refs-util.js';
 import { git, gitBytes } from './exec.js';
 import { unifiedLineDiff } from './line-diff.js';
 
@@ -103,20 +105,13 @@ const TAG_PREFIXES = ['snap/', 'discarded/', 'merged/'];
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-export async function revParseCommit(mainRoot: string, rev: string): Promise<string | null> {
-  try {
-    const out = (await git(mainRoot, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`])).trim();
-    return FULL_SHA.test(out) ? out : null;
-  } catch {
-    return null;
-  }
-}
+export { revParseCommit } from './refs-util.js';
 
 function assertSafeRef(ref: unknown): asserts ref is string {
   if (
     typeof ref !== 'string' ||
     ref.length === 0 ||
-    ref.length > 250 ||
+    ref.length > TAG_NAME_INPUT_MAX ||
     ref.startsWith('-') ||
     ref.includes('..') ||
     ref.includes('@{') ||
@@ -137,7 +132,7 @@ export async function resolveDiffRef(mainRoot: string, ref: string): Promise<{ r
   if (ref === MAIN_BRANCH) sha = await revParseCommit(mainRoot, 'refs/heads/main');
   else if (TAG_PREFIXES.some((p) => ref.startsWith(p))) sha = await revParseCommit(mainRoot, `refs/tags/${ref}`);
   else {
-    const isBranch = await validBranchName(mainRoot, ref);
+    const isBranch = existingBranchName(ref);
     if (isBranch) sha = await revParseCommit(mainRoot, `refs/heads/${ref}`);
     if (!sha && HEX_SHA.test(ref)) sha = await revParseCommit(mainRoot, ref);
     if (!sha && !isBranch && !HEX_SHA.test(ref)) throw new BranchError('not a branch, tag or commit', 400, 'invalid_ref');
@@ -150,7 +145,7 @@ export async function resolveDiffRef(mainRoot: string, ref: string): Promise<{ r
 export async function resolveBranchTip(mainRoot: string, name: string): Promise<string> {
   assertSafeRef(name);
   if (name === MAIN_BRANCH) throw new BranchError('main has no changes against itself', 400, 'invalid_ref');
-  if (TAG_PREFIXES.some((p) => name.startsWith(p)) || !(await validBranchName(mainRoot, name))) {
+  if (TAG_PREFIXES.some((p) => name.startsWith(p)) || !existingBranchName(name)) {
     throw new BranchError('not a branch name', 400, 'invalid_ref');
   }
   const sha = await revParseCommit(mainRoot, `refs/heads/${name}`);
@@ -685,7 +680,7 @@ export async function diffBranch(mainRoot: string, branch: string, opts: DiffRef
 }
 
 /**
- * Review 29.8 — what a discarded branch changed (an abandoned hypothesis'
+ * What a discarded branch changed (an abandoned hypothesis'
  * page): from where its kept tip (`discarded/<branch>/<time>`) left main to
  * that tip. Discarded tags only; a cursor is tied to the tag.
  */
@@ -706,25 +701,15 @@ export async function diffDiscarded(mainRoot: string, tag: string, opts: DiffRef
 // ─── One entity ────────────────────────────────────────────────────────────
 
 /**
- * The record type of an id, by its prefix; null for anything else. Story 35.5:
+ * The record type of an id, by its prefix; null for anything else:
  * through `entityTypeFromPrefix`, so an artifact is one with either prefix
- * (`AR-`, or `A-` from before 35.5) — deriving it from `ID_PREFIXES` alone
+ * (`AR-`, or the legacy `A-`) — deriving it from `ID_PREFIXES` alone
  * left every `AR-` artifact out of diffs and merges.
  */
 export function entityTypeOfId(id: string): EntityType | null {
   const dash = id.indexOf('-');
   if (dash <= 0) return null;
   return entityTypeFromPrefix(id.slice(0, dash));
-}
-
-function candidatePaths(type: EntityType, id: string): string[] {
-  const out = [entityRelPath(type, id, 'flat')];
-  try {
-    out.push(entityRelPath(type, id, 'bucketed-v1'));
-  } catch (err) {
-    if (!(err instanceof InvalidEntityIdError)) throw err;
-  }
-  return out;
 }
 
 /** The first of `paths` that exists at `sha`, with its blob id (one `cat-file --batch-check`). */

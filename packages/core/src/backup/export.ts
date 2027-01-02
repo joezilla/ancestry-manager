@@ -31,11 +31,11 @@ import {
 } from './repo-facts.js';
 
 /**
- * Story 26.8 — full export of a data repo: a git bundle of every local
+ * Full export of a data repo: a git bundle of every local
  * branch and tag (plus HEAD), the blob-store blobs, and a manifest with
  * checksums and entity counts.
  *
- * Story 26.7 T10a — two modes:
+ * Two modes:
  * - with a `blobSource` (**full**): every blob the source lists is copied and
  *   verified, and every blob an attachment record at HEAD needs must be among
  *   them (else `blobs_incomplete`), so the export restores into an empty blob
@@ -72,7 +72,7 @@ const DIRTY_LIST_MAX = 20;
 const SPACE_FACTOR = 1.1;
 
 export function appVersion(): string {
-  // Story 28.4: the Docker image records its build version (git describe) here.
+  // The Docker image records its build version (git describe) here.
   const fromImage = process.env.ANCESTRY_APP_VERSION?.trim();
   if (fromImage) return fromImage;
   try {

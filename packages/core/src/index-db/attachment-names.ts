@@ -8,7 +8,7 @@ import { upsertEntity } from './upsert.js';
 const BACKFILL_KEY = 'attachment_names_v1';
 
 /**
- * Story 32.7 — one-time re-index of the Attachment records of an index built
+ * One-time re-index of the Attachment records of an index built
  * before attachments were named by their file name (they had no display name,
  * so every list showed "Unknown attachment"). Reads only the attachment
  * records; the data repo is not changed. A marker in index_meta records it.

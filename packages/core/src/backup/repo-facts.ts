@@ -7,7 +7,7 @@ import { git } from '../git/exec.js';
 import { BackupError } from './manifest.js';
 
 /**
- * Story 26.8 — facts about a data repo that export and import both need,
+ * Facts about a data repo that export and import both need,
  * read from git (committed state), never from the working tree or the index.
  */
 
@@ -20,7 +20,7 @@ export interface TreeCounts {
 /**
  * Entity files per type, staging files and all files at `rev`.
  *
- * Story 26.6: entities are counted with THE counting rule
+ * Entities are counted with THE counting rule
  * (`countEntityRelPaths`, the same one `rebuildIndex` indexes by): `.md` files
  * directly in an entity folder (flat) or in one of its 32 bucket folders,
  * each id once, misplaced files not counted.
@@ -34,7 +34,7 @@ export async function countAtRev(repo: string, rev: string): Promise<TreeCounts>
 }
 
 /**
- * Story 26.7 T10a — the distinct blobs the attachment records at `rev` need
+ * The distinct blobs the attachment records at `rev` need
  * (`storage: blob`), read from git with one `cat-file --batch`. Records point
  * at their file by sha256 and size only (no bucket, key or URL), which is
  * what lets an export be restored into a different blob store.

@@ -7,8 +7,7 @@ import { upsertAttachmentTextSource } from './attachment-text.js';
 
 /**
  * Upsert an entity into the derived index. Called as part of the same
- * transaction that writes the canonical markdown file (see withTransaction in
- * Story 1.6).
+ * transaction that writes the canonical markdown file (see withTransaction).
  *
  * Updates four index tables atomically:
  *   - entities (the main row)
@@ -31,24 +30,24 @@ export function upsertEntity(idx: IndexDatabase, args: UpsertArgs): void {
     upsertEntityRow(idx, type, filePath, fm);
     replaceTags(idx, fm.id, fm.tags ?? []);
     replaceBacklinks(idx, fm.id, file.body, fm);
-    // Story 22.1: to-dos stay out of full-text search (search results are
+    // To-dos stay out of full-text search (search results are
     // records with a page); they have their own table instead.
     if (type === 'todo') upsertTodoRow(idx, fm);
     else upsertFts(idx, fm.id, type, fm, ftsBody(type, fm, file.body));
-    // Story 24.1 — album tree/items and photo people/events tables.
+    // Album tree/items and photo people/events tables.
     if (type === 'album') upsertAlbumRows(idx, fm);
     if (type === 'photo') upsertPhotoRows(idx, fm);
     // Collections: collection membership; a source's people by role and its document date.
     if (type === 'collection') upsertCollectionRows(idx, fm);
     if (type === 'source') upsertSourceCollectionRows(idx, fm);
-    // Story 14.6 — reconcile entity_attachment_refs from frontmatter.attachments[].
+    // Reconcile entity_attachment_refs from frontmatter.attachments[].
     replaceAttachmentRefs(idx, fm.id, fm);
-    // Story 35.8 — which attachments should have PDF text (the rebuild restores it).
+    // Which attachments should have PDF text (the rebuild restores it).
     if (type === 'attachment') upsertAttachmentTextSource(idx, fm.id, fm as unknown as Record<string, unknown>);
   });
 }
 
-/** Story 22.1 — the derived `todos` row for a to-do. */
+/** The derived `todos` row for a to-do. */
 function upsertTodoRow(idx: IndexDatabase, fm: FrontmatterBase): void {
   const f = fm as unknown as Record<string, unknown>;
   const str = (k: string, d = '') => (typeof f[k] === 'string' ? (f[k] as string) : d);
@@ -77,7 +76,7 @@ function upsertTodoRow(idx: IndexDatabase, fm: FrontmatterBase): void {
 }
 
 /**
- * Story 14.6 — Reconcile `entity_attachment_refs` from
+ * Reconcile `entity_attachment_refs` from
  * `frontmatter.attachments[]`. DELETE existing rows for this entity then
  * INSERT one row per ref. Mirrors the FTS5 delete-then-insert pattern in
  * upsertFts (SQLite virtual tables and our compound-PK table both benefit
@@ -104,7 +103,7 @@ function replaceAttachmentRefs(
     if (ref === null || typeof ref !== 'object') continue;
     const r = ref as { attachment_id?: unknown; role?: unknown };
     if (typeof r.attachment_id !== 'string' || !ATTACHMENT_ID_RE.test(r.attachment_id)) {
-      // Story 14.6 review patch P7 — surface visibility for malformed
+      // Surface visibility for malformed
       // refs. The JSON schema (attachment-ref.schema.json) rejects bad
       // shapes at write time; reaching this branch means a hand-edited
       // YAML or a schema regression. We'd lose search-by-attachment for
@@ -116,7 +115,7 @@ function replaceAttachmentRefs(
         ? ((r as { attachment_id?: string }).attachment_id ?? '<missing>')
         : '<missing-or-non-string>';
        
-      // Review 35.6 — the id redacted (prefix + hash) and the bad value not echoed (hand-edited free text).
+      // The id redacted (prefix + hash) and the bad value not echoed (hand-edited free text).
       console.warn(
         `upsertEntity: skipping malformed attachment ref on ${redactText(entityId)} (attachment_id ${badRef === '<missing-or-non-string>' ? 'missing or not text' : `of ${badRef.length} characters`} does not match AT-<ULID> shape)`,
       );
@@ -134,7 +133,7 @@ function upsertEntityRow(
   fm: FrontmatterBase,
 ): void {
   const displayName = pickDisplayName(fm, type);
-  // Story 3.1: surface Source.source_type for list-page rendering. Only Sources
+  // Surface Source.source_type for list-page rendering. Only Sources
   // legitimately carry this field; for other entity types we store NULL so the
   // column stays a `type='source'` projection. The frontmatter index signature
   // makes the field accessible without a `Record<string, unknown>` cast.
@@ -190,13 +189,13 @@ function replaceTags(idx: IndexDatabase, entityId: string, tags: string[]): void
   }
 }
 
-// Story 6.4 review P1: an entity ID prefix anchored at the start of the
+// An entity ID prefix anchored at the start of the
 // id string. Used to filter raw subject_refs / target_source_id ids for
 // shape-validity before indexing them as explicit backlinks.
 const ENTITY_ID_RE = /^[A-Z]+-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
- * Story 6.4 review P1: gather explicit backlink targets from a Source's
+ * Gather explicit backlink targets from a Source's
  * `frontmatter.evidence[]` array. Each evidence entry's `subject_refs`
  * is a list of Person/Source/Artifact/etc. ids that the claim is about —
  * these ARE explicit backlinks from the Source to each subject, even
@@ -229,12 +228,12 @@ function collectEvidenceSubjectRefs(fm: FrontmatterBase, out: Set<string>): void
  * Recompute backlinks for an entity:
  *   - 'explicit' links from `[[type:ID]]` syntax in the body
  *   - 'explicit' links from Source `frontmatter.evidence[].subject_refs`
- *     (Story 6.4 review P1) — Evidence ties a Source to a Person/etc.
+ *     — Evidence ties a Source to a Person/etc.
  *     even when the markdown body has no `[[person:P-...]]` ref. Without
  *     this, approving a promoted Evidence wouldn't suppress the
  *     originating tag_match row, breaking 6.4's promote → row-vanishes
  *     contract.
- *   - 'tag_match' links are NOT stored — Story 6.4 computes them at query
+ *   - 'tag_match' links are NOT stored — they are computed at query
  *     time via UNION/JOIN in `getBacklinks` / `getBacklinksWithDisplayNames`.
  *     Storing them would create a write-amplification problem (every tag
  *     change rewrites N rows for every other tagged entity) and a stale-
@@ -263,9 +262,9 @@ function replaceBacklinks(
     targets.add(targetId);
   }
 
-  // Story 6.4 review P1: also harvest evidence.subject_refs for Sources.
+  // Also harvest evidence.subject_refs for Sources.
   collectEvidenceSubjectRefs(fm, targets);
-  // Story 24.1: a photo links to the people in it, its place and events.
+  // A photo links to the people in it, its place and events.
   collectPhotoRefs(fm, targets);
   targets.delete(sourceId); // Defensive self-skip after the merge.
 
@@ -295,34 +294,34 @@ function upsertFts(
 
 /**
  * Remove an entity from the index entirely. Used by index rebuild when a
- * canonical file is deleted (e.g., by a merge operation in Story 10.4).
+ * canonical file is deleted (e.g., by a merge operation).
  */
 export function deleteEntity(idx: IndexDatabase, entityId: string): void {
   idx.transaction(() => {
     idx.db.prepare('DELETE FROM entity_fts WHERE id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entity_backlinks WHERE source_id = ?').run(entityId);
-    // Story 14.6 — clear attachment refs alongside other per-entity rows.
+    // Clear attachment refs alongside other per-entity rows.
     idx.db.prepare('DELETE FROM entity_attachment_refs WHERE entity_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM todos WHERE id = ?').run(entityId);
     clearPhotoAlbumRows(idx, entityId);
     clearCollectionRows(idx, entityId);
-    // Story 35.8 — a deleted attachment's PDF text leaves search with it.
+    // A deleted attachment's PDF text leaves search with it.
     idx.db.prepare('DELETE FROM attachment_text_sources WHERE attachment_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM attachment_text WHERE attachment_id = ?').run(entityId);
     idx.db.prepare('DELETE FROM entities WHERE id = ?').run(entityId);
   });
 }
 
-/** The display name the index records for a file (Story 29.3: exported so a diff names records the same way). */
+/** The display name the index records for a file (exported so a diff names records the same way). */
 export function pickDisplayName(fm: FrontmatterBase, type: EntityType): string | null {
   if (typeof fm.display_name === 'string') return fm.display_name;
   if (typeof fm.title === 'string' && fm.title.trim()) return fm.title;
-  // Story 24.1 — an untitled photo is named by its date.
+  // An untitled photo is named by its date.
   if (type === 'photo') {
     const date = (fm as Record<string, unknown>)['date'];
     return typeof date === 'string' && date.trim() ? `Photo, ${date.trim()}` : 'Untitled photo';
   }
-  // Story 32.7 — an attachment is named by its original file name (else the
+  // An attachment is named by its original file name (else the
   // file name of its git path), never left nameless.
   if (type === 'attachment') {
     const f = fm as Record<string, unknown>;
@@ -332,11 +331,11 @@ export function pickDisplayName(fm: FrontmatterBase, type: EntityType): string |
     if (typeof local === 'string' && local.trim()) return local.trim().split('/').pop() ?? null;
     return null;
   }
-  // Story 8.2 — Smart Groups carry `name` instead of `title`/`display_name`.
+  // Smart Groups carry `name` instead of `title`/`display_name`.
   // The fallthrough is gated on `type === 'smart_group'` (P8 review patch) so
   // a stray `name` field on a non-SG entity does NOT silently change its
   // indexed display name.
-  // Story 18.1 — Saved Views carry `name` the same way.
+  // Saved Views carry `name` the same way.
   if (
     (type === 'smart_group' || type === 'saved_view') &&
     typeof (fm as Record<string, unknown>)['name'] === 'string'
@@ -352,7 +351,7 @@ function serializeAgent(p: Provenance): string | null {
 }
 
 /* ------------------------------------------------------------------
-   Story 24.1 — photo albums
+   Photo albums
    ------------------------------------------------------------------ */
 type Rec = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);

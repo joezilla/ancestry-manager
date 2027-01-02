@@ -7,7 +7,7 @@ import { STATE_DIR_GITIGNORE } from '../index-db/database.js';
 import { stateDir } from '../config/paths.js';
 
 /**
- * Story 27.2 — the identity store `auth.db` (ADR-P4 decision 2, spec §2).
+ * The identity store `auth.db` (ADR-P4 decision 2, spec §2).
  *
  * It lives in `<data repo>/.ancestry-manager-state/auth.db` (mode 0600), is
  * never committed (the state dir's .gitignore is `*`), and is separate from
@@ -36,7 +36,7 @@ export interface UserRow {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Story 29.9 — the user's workspace (`work/<username>/main`), or null (off, the default). */
+  /** The user's workspace (`work/<username>/main`), or null (off, the default). */
   default_branch: string | null;
 }
 
@@ -54,7 +54,7 @@ export interface PublicUser {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Story 29.9 — the stored workspace branch (acts only for editors; see `effectiveWorkspace`). */
+  /** The stored workspace branch (acts only for editors; see `effectiveWorkspace`). */
   default_branch: string | null;
 }
 
@@ -195,19 +195,19 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, addr)
   );
   `,
-  /* 3 (Story 29.9) — a per-user workspace: that user's web writes go to
+  /* 3 — a per-user workspace: that user's web writes go to
      work/<username>/main. Nullable, no default: off for everyone. */ `
   ALTER TABLE users ADD COLUMN default_branch TEXT;
   `,
 ];
 
-/** Story 29.9 — the one workspace branch a user may be given: `work/<username>/main`. */
+/** The one workspace branch a user may be given: `work/<username>/main`. */
 export function workspaceBranchName(username: string): string {
   return `work/${username}/main`;
 }
 
 /**
- * Story 29.9 — can git use this username as one path part of a ref? Usernames
+ * Can git use this username as one path part of a ref? Usernames
  * are lower case `[a-z0-9._-]`; git refuses `..` and a part ending `.lock`.
  */
 export function usernameFitsRef(username: string): boolean {
@@ -215,7 +215,7 @@ export function usernameFitsRef(username: string): boolean {
 }
 
 /**
- * Story 29.9 — the workspace that acts for a user: the stored one, for editors
+ * The workspace that acts for a user: the stored one, for editors
  * only (an owner's changes are not reviewed; a viewer changes nothing).
  */
 export function effectiveWorkspace(u: { role: Role; default_branch?: string | null }): string | null {
@@ -243,7 +243,7 @@ export interface UserPatch {
   commit_email?: string;
   role?: Role;
   status?: UserStatus;
-  /** Story 29.9 — `work/<username>/main` (only for an editor) or null. */
+  /** `work/<username>/main` (only for an editor) or null. */
   default_branch?: string | null;
 }
 
@@ -430,7 +430,7 @@ export class AuthStore {
         status: patch.status ?? u.status,
         default_branch: patch.default_branch !== undefined ? patch.default_branch : (u.default_branch ?? null),
       };
-      // Story 29.9 — a workspace is `work/<username>/main`, given to an editor only.
+      // A workspace is `work/<username>/main`, given to an editor only.
       if (patch.default_branch !== undefined && patch.default_branch !== null) {
         if (patch.default_branch !== workspaceBranchName(u.username)) throw new AuthStoreError(`the workspace must be ${workspaceBranchName(u.username)}`, 'invalid');
         if (next.role !== 'editor') throw new AuthStoreError('workspaces are for editors: an owner’s changes are not reviewed, a viewer changes nothing', 'invalid');
@@ -463,8 +463,8 @@ export class AuthStore {
   }
 
   /**
-   * Count a failed login for this user FROM this client address (27.2 review:
-   * per user + address, so a stranger can only lock themselves out). Failures
+   * Count a failed login for this user FROM this client address
+   * (per user + address, so a stranger can only lock themselves out). Failures
    * older than `windowMs` no longer count. At `limit` the pair is locked for
    * `lockMs`. Returns true when this failure locked it.
    */
@@ -549,7 +549,7 @@ export class AuthStore {
     return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(this.iso()).changes;
   }
 
-  /* ---------------- personal tokens (Story 27.4) ---------------- */
+  /* ---------------- personal tokens ---------------- */
 
   /** Create a token row (the caller hashes the plain token). Enforces `maxActive` in the same transaction. */
   createToken(r: { userId: string; name: string; scopes: Scope[]; sha256: string; hint: string; expiresAt: string | null; source?: TokenSource; createdAt?: string }, maxActive = 20): TokenRow {
@@ -567,7 +567,7 @@ export class AuthStore {
         throw err;
       }
       return this.getToken(id)!;
-    }).immediate(); // 27.4 review: IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
+    }).immediate(); // IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
   }
 
   getToken(id: string): TokenRow | undefined {
@@ -599,7 +599,7 @@ export class AuthStore {
       .get(userId, this.iso())!.n;
   }
 
-  /** Revoke every active token of a user (27.4 review: on a password reset). Returns how many. */
+  /** Revoke every active token of a user (on a password reset). Returns how many. */
   revokeAllTokens(userId: string): number {
     return this.db.prepare('UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(this.iso(), userId).changes;
   }

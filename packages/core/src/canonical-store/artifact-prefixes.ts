@@ -1,5 +1,5 @@
 /**
- * Story 35.5 — a read-only count of the artifact files a data repo holds, by
+ * A read-only count of the artifact files a data repo holds, by
  * id prefix. New artifacts get `AR-`; artifacts created before 35.5 may carry
  * the legacy `A-`, which stays valid forever (ids never change, NFR13). The
  * count tells the owner how many legacy ids an archive has; it never renames,

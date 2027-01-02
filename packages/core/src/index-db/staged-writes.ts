@@ -16,7 +16,7 @@ export interface StagedWriteRow {
   operation: string;
   file_path: string;
   /**
-   * Story 7.3: denormalized from `payload.surety` at stage time for review-
+   * Denormalized from `payload.surety` at stage time for review-
    * queue filtering. NULL for operations without a surety field (e.g.,
    * create_source, update_*_metadata). Populated by stage() in the staging
    * pipeline; not user-settable directly on the row.
@@ -85,14 +85,14 @@ export function getStagedWriteRow(
 }
 
 /**
- * Story 13.6 — fetch all staged_writes rows for a given batch + operation.
+ * Fetch all staged_writes rows for a given batch + operation.
  * Used by `attach_to_entity.validateAsync` to detect a sibling
  * `create_attachment` proposal in the same batch (so a chained
  * upload → create_attachment → attach_to_entity flow can validate
  * before the Attachment is in the canonical store). Also used by
  * bulk-reject to find binary-cleanup targets and orphan-risk siblings.
  *
- * Story 13.6 review P8: optional `status` filter pushed into the SQL so
+ * Optional `status` filter pushed into the SQL so
  * callers that want only `proposed` rows don't pay for terminal-status
  * row reads + their staged-file follow-ups.
  */
@@ -118,7 +118,7 @@ export function getStagedWritesByBatchAndOperation(
 
 /** Clear the entire staged_writes table. Used by rebuild(). */
 /**
- * Story 20.3 — request ids of every still-`proposed` write in a batch, in the
+ * Request ids of every still-`proposed` write in a batch, in the
  * order they were proposed (rowid breaks timestamp ties). Bulk approval of a
  * whole batch applies them in this order, so a write that depends on an
  * earlier one (create_person, then update_person_relations naming it) lands

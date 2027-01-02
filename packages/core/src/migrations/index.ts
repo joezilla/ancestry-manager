@@ -1,5 +1,5 @@
 /**
- * Migration framework (Story 13.2).
+ * Migration framework.
  *
  * Per `_bmad-output/project-context.md`: schema changes require a migration
  * script in this directory. Migrations are forward-only and idempotent.
@@ -18,7 +18,7 @@ export type {
 
 export { migration as migration_2026_05_18_attachments_as_entities } from './2026-05-18-attachments-as-entities.js';
 
-// Story 26.7 — the one-time migration to the blob store and the new layout.
+// The one-time migration to the blob store and the new layout.
 export {
   blobStageA,
   blobStageB,

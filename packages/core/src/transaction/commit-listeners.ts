@@ -4,7 +4,7 @@ import type { EntityType } from '../types/id.js';
 import type { Provenance } from '../types/frontmatter.js';
 
 /**
- * Story 21.1 — one signal after every successful canonical-store write.
+ * One signal after every successful canonical-store write.
  *
  * `withTransaction` calls the listeners registered for its data repo once
  * the files, the index and (unless deferred) the git commit have all
@@ -36,7 +36,7 @@ export interface CommitInfo {
   requestId: string;
   provenance: Provenance;
   commitSha?: string;
-  /** Story 29.4 — the branch the write landed on; absent means main. */
+  /** The branch the write landed on; absent means main. */
   branch?: string;
 }
 
@@ -83,7 +83,7 @@ export function notifyCommitted(dataRepoRoot: string, info: CommitInfo): void {
 }
 
 /**
- * Review 29.10 — a signal that branches or tags changed without a
+ * A signal that branches or tags changed without a
  * transaction commit (a branch opened, created or discarded, a review asked
  * on a branch, a snapshot taken), so the sync scheduler backs them up soon.
  * Separate from `onCommitted`: no entity changed, so nothing is refreshed.

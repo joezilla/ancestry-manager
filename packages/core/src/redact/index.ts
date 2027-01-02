@@ -1,5 +1,5 @@
 /**
- * Story 35.6 — one redactor for everything that leaves the data repo as text
+ * One redactor for everything that leaves the data repo as text
  * an operator or a support paste may see: log lines, 5xx bodies, git error
  * summaries, CLI failure output.
  *
@@ -40,7 +40,7 @@ const RECORD_PREFIXES = [...new Set([...Object.values(ID_PREFIXES), ...ARTIFACT_
 export const RECORD_ID_RE = new RegExp(`(?<!(?<!%[0-9A-Fa-f])[A-Za-z0-9])(${RECORD_PREFIXES.join('|')})-([0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})(?![A-Za-z0-9])`, 'gi');
 
 /**
- * Review 35.6 — the longest text redacted in full; longer text (an upload's
+ * The longest text redacted in full; longer text (an upload's
  * base64 in a debug line) is cut here first, so one log call stays cheap.
  */
 export const MAX_REDACT_TEXT = 64 * 1024;
@@ -182,7 +182,7 @@ const MAX_GIT_LINES = 20;
 const MAX_GIT_LINE = 500;
 
 /**
- * Review 35.6 — git's stderr names files relative to the repo
+ * Git's stderr names files relative to the repo
  * (`CONFLICT (content): Merge conflict in people/…`, `pathspec '…'`, indented
  * file lists), which no root matches. Each such path is cut after its first
  * folder, to the end of the line or the closing quote (file names hold
@@ -303,11 +303,11 @@ export function safeErrorSummary(err: unknown): string {
 }
 
 const MAX_DEPTH = 8;
-/** Review 35.6 — items of one array, keys of one object, redacted in a log value; the rest are counted. */
+/** Items of one array, keys of one object, redacted in a log value; the rest are counted. */
 const MAX_BREADTH = 100;
 
 /**
- * Review 35.6 — keys whose value is a secret wherever they sit (pino's `redact`
+ * Keys whose value is a secret wherever they sit (pino's `redact`
  * paths stop at four levels): compared in lower case without `-`/`_`, so
  * `S3_SECRET_ACCESS_KEY`, `private_key` and `x-api-key` match too.
  */

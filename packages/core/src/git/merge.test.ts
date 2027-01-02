@@ -459,6 +459,11 @@ describe('review 29.6 — merge edge cases', () => {
     expect(parseMergeMessage(msg)).toMatchObject({ branch: 'ai/x/y', title: 'Keller (1900): letters', tip: '0123456789abcdef0123456789abcdef01234567' });
   });
 
+  it('reads the reasoning as merges always have: indented lines below a key line still count (Story 35.11 review)', () => {
+    const msg = ['merge(ai/x/y): Letters', '', 'reasoning: |', '  first', '', '  second', 'merged_from: refs/heads/ai/x/y@0123456789abcdef0123456789abcdef01234567', '  third', 'merge_decisions_json: []', '', 'Via-Token: t'].join('\n');
+    expect(parseMergeMessage(msg)!.reasoning).toBe('first\n\nsecond\nthird');
+  });
+
   it('writes decisions as parts when their UTF-8 bytes pass 256 KB, even under 256 K characters', () => {
     const many = Array.from({ length: 700 }, (_, i) => ({ id: P(i % 90), decision: 'reject', reasoning: `${'ä'.repeat(200)} ${i}` }));
     expect(JSON.stringify(many).length).toBeLessThan(256 * 1024);

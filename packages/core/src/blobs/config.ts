@@ -9,12 +9,12 @@ import { createLocalBlobStore } from './local.js';
 import type { BlobStore } from './types.js';
 
 /**
- * Story 26.2 — blob-store configuration (spec §2, ADR-P1 i).
+ * Blob-store configuration (spec §2, ADR-P1 i).
  *
  * Read from the environment, or from `[blob_store]` in
  * `.ancestry-manager.toml`; the environment wins. Secrets are never put in
  * error messages. No driver configured → no blob store (`null`): the app
- * keeps using binaries in git until Story 26.4.
+ * keeps using binaries in git.
  */
 
 export type BlobStoreConfig =
@@ -27,14 +27,14 @@ export type BlobStoreConfig =
       accessKeyId: string;
       secretAccessKey: string;
       signedUrlSeconds: number;
-      /** Story 26.5 review — signed URL lifetime for audio, video and PDF (players keep using the link while seeking). */
+      /** Signed URL lifetime for audio, video and PDF (players keep using the link while seeking). */
       signedUrlMediaSeconds: number;
-      /** Story 26.5 — serve S3 blobs by redirecting to a signed URL (default on). */
+      /** Serve S3 blobs by redirecting to a signed URL (default on). */
       redirect: boolean;
       cache: CacheConfig;
     };
 
-/** Read now, used by Story 26.3. */
+/** The local blob cache. */
 export interface CacheConfig {
   dir?: string;
   maxBytes: number;
@@ -73,7 +73,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const toml = tomlText ? parseBlobStoreToml(tomlText) : {};
   const get = (k: EnvKey): string | undefined => {
     // An empty environment variable counts as unset, so it doesn't hide the toml value.
-    // Story 28.2: the app-written settings (`blobStoreAppLayer`) are the lowest layer.
+    // The app-written settings (`blobStoreAppLayer`) are the lowest layer.
     const e = env[k];
     const t = toml[KEYS[k]];
     const v = e !== undefined && e !== '' ? e : t !== undefined && t !== '' ? t : app?.[KEYS[k]];
@@ -167,21 +167,21 @@ export async function createBlobStore(config: BlobStoreConfig, ctx: { dataRepoRo
   });
 }
 
-/** Story 26.3 — the store the app runs with: S3 behind the cache + outbox; local bare. */
+/** The store the app runs with: S3 behind the cache + outbox; local bare. */
 export interface ConfiguredBlobStore {
   store: BlobStore;
   /** Present for S3: the cache + outbox (start/stop its drainer, `outboxStatus()`). */
   cached?: CachedBlobStore | undefined;
   /** Secret-free one-liner for logs. */
   describe: string;
-  /** Story 26.5 — signed URL lifetime, and whether S3 blobs are served by redirect. */
+  /** Signed URL lifetime, and whether S3 blobs are served by redirect. */
   signedUrlSeconds: number;
   signedUrlMediaSeconds: number;
   redirect: boolean;
 }
 
 /**
- * Story 26.3 — build the configured store for the app (spec §3):
+ * Build the configured store for the app (spec §3):
  * - no driver → `null`;
  * - `local` → the local driver, bare (no cache, no outbox);
  * - `s3` → the S3 driver wrapped in a `CachedBlobStore`; cache in `cache_dir`
@@ -223,7 +223,7 @@ export async function openConfiguredBlobStore(args: {
 }
 
 /**
- * Story 28.2 — the blob-store settings for a CLI or the server, from all
+ * The blob-store settings for a CLI or the server, from all
  * sources (env > `.ancestry-manager.toml` > app-written files) in the config
  * folder (`ANCESTRY_CONFIG_DIR`, else `fallbackDir`).
  */

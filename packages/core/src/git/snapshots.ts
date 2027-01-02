@@ -1,16 +1,14 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { pushedRefKnown } from './sync-refs.js';
-import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
+import { BranchError, MAIN_BRANCH } from './branches.js';
+import { BRANCH_NAME_INPUT_MAX, existingBranchName, SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
-import { revParse } from './sync.js';
+import { indentBlock, oneLine, provenanceLines, readIndentedBlock, revParse, withMessageFile, type SnapshotProvenance } from './refs-util.js';
 
 /**
- * Story 29.2 (ADR-P6 decision 7, git-refs-spec §7) — snapshots: annotated tags
+ * ADR-P6 decision 7, git-refs-spec §7 — snapshots: annotated tags
  * `refs/tags/snap/<slug>` with a title, the reasoning, provenance and who made
  * them. Never moved; deleted by the owner only (web). Viewing one opens a
  * read-only context in the branch pool (`branch-context.ts`).
@@ -20,9 +18,9 @@ export const SNAPSHOT_PREFIX = 'snap/';
 export const SNAPSHOT_TITLE_MAX = 200;
 export const SNAPSHOT_REASONING_MAX = 2000;
 const SLUG_MAX = 60;
-export const SNAPSHOT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
+export { SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
 
-export type SnapshotProvenance = { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+export type { SnapshotProvenance } from './refs-util.js';
 
 export interface SnapshotInfo {
   slug: string;
@@ -72,7 +70,7 @@ export function isSnapshotName(name: string): boolean {
 }
 
 /**
- * Review 29.2 — a `snap/` view name is usable only as `snap/` + a slug
+ * A `snap/` view name is usable only as `snap/` + a slug
  * (`SNAPSHOT_SLUG_PATTERN`): anything else (`snap/x~1`, `snap/x@{1}`,
  * `snap/A`) is refused before it reaches git, `400 invalid_ref`.
  */
@@ -82,7 +80,7 @@ export function assertSnapshotName(name: string): void {
   }
 }
 
-/** C0 controls and DEL (review 29.2: they would break the list parsing). */
+/** C0 controls and DEL (they would break the list parsing). */
 // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
 const CONTROL = /[\x00-\x1F\x7F]/;
 // eslint-disable-next-line no-control-regex -- control characters are refused on purpose
@@ -90,7 +88,7 @@ const CONTROL_BUT_NEWLINE_TAB = /[\x00-\x08\x0B-\x1F\x7F]/;
 const SHORT_SHA = /^[0-9a-f]{7,40}$/i;
 
 /**
- * Review 29.2 — `at` is main, an existing local branch or a 7–40 hex commit
+ * `at` is main, an existing local branch or a 7–40 hex commit
  * SHA; never a tag (`v1`, `tags/…`, `refs/…`), a revision expression
  * (`~^@:`) or an option (leading `-`). Returns the commit.
  */
@@ -102,8 +100,8 @@ async function resolveAt(mainRoot: string, at: unknown): Promise<string> {
     if (!sha) throw new BranchError('main has no commits yet', 404, 'unknown_ref');
     return sha;
   }
-  if (!at || at.length > 100 || at.startsWith('-') || at.startsWith('refs/') || /[~^@:\\\s]/.test(at) || /^(snap|discarded|merged|tags)\//.test(at)) throw bad();
-  if (!(await validBranchName(mainRoot, at))) throw bad();
+  if (!at || at.length > BRANCH_NAME_INPUT_MAX || at.startsWith('-') || at.startsWith('refs/') || /[~^@:\\\s]/.test(at) || /^(snap|discarded|merged|tags)\//.test(at)) throw bad();
+  if (!existingBranchName(at)) throw bad();
   const branch = await revParse(mainRoot, `refs/heads/${at}`);
   if (branch) return branch;
   if (SHORT_SHA.test(at)) {
@@ -115,7 +113,7 @@ async function resolveAt(mainRoot: string, at: unknown): Promise<string> {
 }
 
 /**
- * Review 29.2 (Dev Notes) — how many local branches are named `snap/…`
+ * How many local branches are named `snap/…`
  * (made before 29.4 reserved the prefix). A `snap/` name always means the
  * snapshot, so these are shadowed; the count is logged at start, no names.
  */
@@ -124,15 +122,8 @@ export async function countShadowedSnapshotBranches(mainRoot: string): Promise<n
   return out.split('\n').filter((l) => l.trim()).length;
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
-
 function messageOf(title: string, reasoning: string, by: string, provenance: SnapshotProvenance): string {
-  const body = reasoning.split('\n').map((l) => `  ${l.replace(/\s+$/, '')}`).join('\n');
-  const prov =
-    provenance.kind === 'agent'
-      ? `provenance:\n  kind: agent\n  model: ${oneLine(provenance.model)}\n  version: ${oneLine(provenance.version)}\n  prompt_template_id: ${oneLine(provenance.prompt_template_id)}`
-      : 'provenance: human';
-  return `${title}\n\nreasoning: |\n${body}\n${prov}\ncreated_by: ${oneLine(by) || 'owner'}\n`;
+  return `${title}\n\nreasoning: |\n${indentBlock(reasoning)}\n${provenanceLines(provenance)}\ncreated_by: ${oneLine(by) || 'owner'}\n`;
 }
 
 /** Read AC4's body back: reasoning, provenance kind and created_by. Unknown lines are ignored. */
@@ -144,12 +135,9 @@ function parseBody(body: string): { reasoning: string | null; created_by: string
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (line === 'reasoning: |') {
-      const out: string[] = [];
-      while (i + 1 < lines.length && (lines[i + 1]!.startsWith('  ') || lines[i + 1] === '')) {
-        i++;
-        out.push(lines[i]!.startsWith('  ') ? lines[i]!.slice(2) : '');
-      }
-      reasoning = out.join('\n').replace(/\n+$/, '');
+      const block = readIndentedBlock(lines, i);
+      reasoning = block.text;
+      i = block.end - 1;
     } else if (line === 'provenance: human') provenance_kind = 'human';
     else if (line === 'provenance:') provenance_kind = 'agent';
     else if (line.startsWith('created_by: ')) created_by = line.slice('created_by: '.length).trim() || null;
@@ -171,7 +159,7 @@ export async function listSnapshots(mainRoot: string): Promise<SnapshotInfo[]> {
     const [ref, type, peeled, object, taggerDate, creatorDate, subject, body] = rec.split(FIELD);
     if (!ref?.startsWith('refs/tags/snap/')) continue;
     const slug = ref.slice('refs/tags/snap/'.length);
-    // Review 29.2 — a tag made by hand with another name can't be viewed, diffed or deleted: not listed.
+    // A tag made by hand with another name can't be viewed, diffed or deleted: not listed.
     if (!SNAPSHOT_SLUG_PATTERN.test(slug)) continue;
     if (type === 'tag') {
       const parsed = parseBody(body ?? '');
@@ -217,29 +205,26 @@ export async function createSnapshot(mainRoot: string, opts: CreateSnapshotOptio
       if (have.commit === sha && have.title === title) return { ...have, status: 'exists' as const };
       throw new BranchError(`a snapshot named "${slug}" already exists`, 409, 'snapshot_exists');
     }
-    // Review 29.10 — deleted here, but its copy stays on GitHub: a new one of that name could never be sent.
+    // Deleted here, but its copy stays on GitHub: a new one of that name could never be sent.
     if (await pushedRefKnown(mainRoot, `refs/tags/${tag}`)) {
       throw new BranchError(`a snapshot named "${slug}" was deleted here but is still on GitHub; give this one another title (or delete the old one on GitHub and sync first)`, 409, 'snapshot_exists');
     }
-    const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-snap-'));
     try {
-      const msg = path.join(dir, 'msg');
-      await writeFile(msg, messageOf(title, reasoning, opts.by, opts.provenance));
       // --cleanup=verbatim keeps the reasoning exactly (no comment stripping); never -f.
       const date = opts.now?.();
-      await git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', '--cleanup=verbatim', tag, '-F', msg, sha], date ? { env: { GIT_COMMITTER_DATE: date.toISOString() } } : {});
+      await withMessageFile(messageOf(title, reasoning, opts.by, opts.provenance), (msg) =>
+        git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', '--cleanup=verbatim', tag, '-F', msg, sha], date ? { env: { GIT_COMMITTER_DATE: date.toISOString() } } : {}),
+      );
     } catch (err) {
       if (err instanceof BranchError) throw err;
       if (/already exists|cannot lock ref/i.test((err as Error).message)) throw new BranchError(`a snapshot named "${slug}" already exists`, 409, 'snapshot_exists');
       throw err;
-    } finally {
-      await rm(dir, { recursive: true, force: true });
     }
     const created = await snapshotBySlug(mainRoot, slug);
     if (!created) throw new Error('the snapshot tag was not found after creating it');
     return { ...created, status: 'created' as const };
   });
-  if (made.status === 'created') notifyRefsChanged(mainRoot); // review 29.10: backed up soon
+  if (made.status === 'created') notifyRefsChanged(mainRoot); // Backed up soon
   return made;
 }
 
@@ -247,7 +232,7 @@ export interface DeleteSnapshotOptions {
   /** Closes and removes the snapshot's worktree and index; throws while it is in use. */
   forget: (name: string) => Promise<void>;
   /**
-   * Review 29.2 — resolves once an open of this name in progress has finished
+   * Resolves once an open of this name in progress has finished
    * (`BranchPool.settled`). Awaited before main's lock is taken: an open waits
    * for that lock, so waiting for it inside the lock would deadlock.
    */

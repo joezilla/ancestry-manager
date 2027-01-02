@@ -5,7 +5,7 @@ import { configDir, configFilePath } from './paths.js';
 import { parseTomlTable } from './toml-table.js';
 
 /**
- * Story 28.2 — one place that resolves settings from their four sources
+ * One place that resolves settings from their four sources
  * (ADR-P5 decision 4, server-deployment-spec §3):
  *
  *   environment  >  .ancestry-manager.toml  >  server-settings.json / secrets.json  >  default
@@ -39,7 +39,7 @@ export async function readConfigToml(env: Env = process.env, fallback: string = 
   try {
     return await readFile(file, 'utf8');
   } catch (err) {
-    // 28.2 review: only a missing file counts as "no toml"; an unreadable one (EACCES on a
+    // Only a missing file counts as "no toml"; an unreadable one (EACCES on a
     // mounted /config) must not silently drop [auth] and [blob_store].
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw new SettingsError(`.ancestry-manager.toml cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}): check its owner and mode`);
@@ -89,7 +89,7 @@ function pick<T>(envV: T | undefined, tomlV: T | undefined, appV: T | undefined,
 
 export function resolveDataRepoRoot(snap: SettingsSnapshot, env: Env = process.env): Resolved<string> {
   let toml = readTomlTopString(snap.tomlText, 'data_repo_root') || undefined;
-  // 28.2 review: with ANCESTRY_CONFIG_DIR set, a relative toml path is relative to that folder
+  // With ANCESTRY_CONFIG_DIR set, a relative toml path is relative to that folder
   // (without it, the historical start-folder behaviour stays).
   if (toml !== undefined && !path.isAbsolute(toml) && envValue(env, 'ANCESTRY_CONFIG_DIR') !== undefined) toml = path.resolve(snap.configDir, toml);
   return pick(envValue(env, 'ANCESTRY_DATA_REPO_ROOT'), toml, snap.app.data_repo_root);
@@ -119,7 +119,7 @@ export function resolvePushIntervalMinutes(snap: SettingsSnapshot, env: Env = pr
   );
 }
 
-/** Story 29.4 (git-refs-spec §3) — the branch pool's limits. */
+/** git-refs-spec §3 — the branch pool's limits. */
 export const DEFAULT_MAX_OPEN_BRANCHES_SETTING = 8;
 export const DEFAULT_BRANCH_IDLE_MINUTES = 30;
 
@@ -175,7 +175,7 @@ function tomlTopRaw(text: string | undefined, key: string): string | undefined {
  */
 export function blobStoreAppLayer(snap: SettingsSnapshot, env: Env = process.env): Record<string, string> {
   const out: Record<string, string> = {};
-  // 28.2 review: the app-written blob store (and its keys) is used as a whole or not at all.
+  // The app-written blob store (and its keys) is used as a whole or not at all.
   // Once the environment or the toml sets any blob-store setting, the wizard's values are
   // ignored, so saved credentials are never sent to an endpoint someone else configured.
   if (blobStoreSetOutsideApp(snap, env) !== null) return out;

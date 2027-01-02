@@ -16,15 +16,15 @@ export type ArtifactId = Brand<string, 'ArtifactId'>;
 export type PlaceId = Brand<string, 'PlaceId'>;
 export type EventId = Brand<string, 'EventId'>;
 export type SmartGroupId = Brand<string, 'SmartGroupId'>;
-/** Story 13.1: first-class file-attachment entity. ID format: `AT-<26-char-ULID>`. */
+/** First-class file-attachment entity. ID format: `AT-<26-char-ULID>`. */
 export type AttachmentId = Brand<string, 'AttachmentId'>;
-/** Story 18.1: saved tree-explorer view. ID format: `TV-<26-char-ULID>`. */
+/** Saved tree-explorer view. ID format: `TV-<26-char-ULID>`. */
 export type SavedViewId = Brand<string, 'SavedViewId'>;
-/** Story 22.1: research to-do (an issue to resolve). ID format: `TD-<26-char-ULID>`. */
+/** Research to-do (an issue to resolve). ID format: `TD-<26-char-ULID>`. */
 export type TodoId = Brand<string, 'TodoId'>;
-/** Story 24.1: photo album (`AL-<ULID>`), nestable. */
+/** Photo album (`AL-<ULID>`), nestable. */
 export type AlbumId = Brand<string, 'AlbumId'>;
-/** Story 24.1: a photo — front, optional back, people, events, notes (`PH-<ULID>`). */
+/** A photo — front, optional back, people, events, notes (`PH-<ULID>`). */
 export type PhotoId = Brand<string, 'PhotoId'>;
 /** A titled, nestable set of sources, e.g. a family's letters (`CL-<ULID>`). */
 export type CollectionId = Brand<string, 'CollectionId'>;
@@ -41,7 +41,7 @@ export type AcquisitionRecordId = Brand<string, 'AcquisitionRecordId'>;
 export type RequestId = Brand<string, 'RequestId'>;
 export type BatchId = Brand<string, 'BatchId'>;
 
-/** Discriminated union of top-level entity types. ('attachment' added in Story 13.1.) */
+/** Discriminated union of top-level entity types. */
 export type EntityType =
   | 'person'
   | 'source'

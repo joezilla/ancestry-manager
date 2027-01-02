@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 
 /**
- * Story 25.1 — performance instrumentation for core, without a logger.
+ * Performance instrumentation for core, without a logger.
  *
  * Core stays free of pino: it only emits timing events. The server
  * subscribes with `onPerf()` and does all logging and aggregation (same

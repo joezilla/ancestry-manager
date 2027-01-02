@@ -10,7 +10,7 @@ import { serializeFrontmatter } from './parse-frontmatter.js';
  *
  * This is the LOW-LEVEL writer — it writes the file to disk but does NOT
  * commit to git, validate against schemas, or update the derived index. The
- * `withTransaction()` wrapper in Story 1.6 composes all four into atomic
+ * `withTransaction()` wrapper composes all four into atomic
  * logical operations.
  *
  * Direct callers of writeEntityFile() are forbidden outside core. See
@@ -35,7 +35,7 @@ export async function writeEntityFile(
  * Initialize the canonical-store directory structure under a fresh data repo.
  * Creates every entity folder (`ENTITY_DIRECTORIES`), `inbox/`, `staging/`,
  * `attachments/{img,doc}/` and `reports/` per SPEC.md § 2. A new repo
- * starts in the flat layout (no `.ancestry-layout.json`); Story 26.7's
+ * starts in the flat layout (no `.ancestry-layout.json`); the blob migration's
  * reshard is the one switch to buckets. Bucket folders are created on
  * demand by writes.
  *

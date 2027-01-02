@@ -1,5 +1,5 @@
 /**
- * Story 29.6 (git-refs-spec §9.2) — the three-way merge of one record, field
+ * git-refs-spec §9.2 — the three-way merge of one record, field
  * by field. Pure: no git, no I/O.
  *
  * `ours` is the side being written to (main for `merge_branch`, the branch
@@ -54,7 +54,7 @@ const same = (a: unknown, b: unknown) => (isNil(a) && isNil(b)) || deepEqual(a, 
 const orNull = (v: unknown) => (v === undefined ? null : v);
 
 /**
- * Review 29.6 — a set member's key that ignores object key order (`{a,b}` and
+ * A set member's key that ignores object key order (`{a,b}` and
  * `{b,a}` are one member); Dates by their ISO text, as the diff shows them.
  */
 export function canonicalMemberKey(v: unknown): string {
@@ -139,7 +139,7 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
         for (const k of keys) {
           const itemPtr = `${ptr}/${seg(k)}`;
           let v = mergeValue(itemPtr, [...pattern, '*'], kb.get(k), ko.get(k), kt.get(k));
-          // Review 29.6 — a resolution may not change an item's key (its `id` or
+          // A resolution may not change an item's key (its `id` or
           // `kind:other_id`): that would move or duplicate the item. Such a
           // resolution settles nothing (400 invalid_resolution) and main's item stays.
           if (v !== undefined && v !== null && itemKey(v) !== k) {
@@ -167,7 +167,7 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
     const ct = count(t);
     const want = new Map<string, number>();
     for (const k of new Set([...cb.keys(), ...co.keys(), ...ct.keys()])) {
-      // Review 29.6 — three-way per member: the side that changed its count wins;
+      // Three-way per member: the side that changed its count wins;
       // added on both sides is added once (never `ours + theirs - base`, which
       // doubled a member both sides added).
       const nb = cb.get(k) ?? 0;
@@ -252,7 +252,7 @@ export function merge3(type: EntityType, base: MergeDoc | null, ours: MergeDoc |
 }
 
 /**
- * Story 29.6 — a non-entity file that travels with a record (a translation):
+ * A non-entity file that travels with a record (a translation):
  * taken from the side that changed it; changed differently on both → conflict
  * `file:<path>`. `null` = absent. Returns the content to keep (null = absent).
  */

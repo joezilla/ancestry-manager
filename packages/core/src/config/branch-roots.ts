@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 /**
- * Story 29.4 — open branch worktrees and the main checkout they belong to.
+ * Open branch worktrees and the main checkout they belong to.
  *
  * A worktree is a second checkout of the data repo, but app state (the state
  * folder: upload spools, ledgers, thumbnails, auth, settings) belongs to main.

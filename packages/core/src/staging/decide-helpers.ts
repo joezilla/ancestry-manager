@@ -5,7 +5,7 @@ import { gitAdd } from '../git/commit.js';
 import { identityConfigArgs, type CommitIdentity } from '../git/identity.js';
 
 /**
- * Story 26.9 — commit staging files that git has not recorded yet (an
+ * Commit staging files that git has not recorded yet (an
  * unflushed batched proposal, or a modified one) BEFORE their decision
  * deletes them. Otherwise the proposal would never appear in history and an
  * index rebuild could not recover the decided row.
@@ -41,7 +41,7 @@ export async function commitUntrackedProposals(
     `batch_id: ${batches.length === 1 ? batches[0] : '(mixed)'}`,
     `files: ${pending.length}`,
   ].join('\n');
-  // 27.4 review: these are someone else's proposals, so no Via-Token of the
+  // These are someone else's proposals, so no Via-Token of the
   // decider's token on this commit (the decider still authors it).
   const args = [...identityConfigArgs(identity), 'commit', '-m', message, '--pathspec-from-file=-', '--pathspec-file-nul'];
   await git(dataRepoRoot, args, { input: pending.join('\0') });

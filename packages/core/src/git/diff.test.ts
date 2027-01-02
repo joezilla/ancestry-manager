@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as exec from './exec.js';
 import { git } from './exec.js';
-import { diffBranch, diffEntity, diffFrontmatter, diffRefs, entityTypeOfId, mergeBase, resolveDiffRef } from './diff.js';
+import { diffBranch, diffEntity, diffFrontmatter, diffRefs, entityTypeOfId, mergeBase, resolveBranchTip, resolveDiffRef } from './diff.js';
 import { TEST_GIT } from './test-repo.js';
 import { referencedIds } from './merge-graph.js';
 
@@ -52,11 +52,20 @@ describe('resolveDiffRef', () => {
     expect((await resolveDiffRef(root, 'e2e/try')).sha).toBe(sha);
     expect((await resolveDiffRef(root, 'snap/before-dna')).sha).toBe(sha);
     expect((await resolveDiffRef(root, sha.slice(0, 10))).sha).toBe(sha);
-    for (const bad of ['-x', 'a..b', 'HEAD@{1}', 'x:y', '', 'a b', 'x'.repeat(251), 'snap/before-dna~1', 'snap/before-dna^', 'e2e/*', 'a?b', 'a[b', 'a\\b']) {
+    for (const bad of ['-x', 'a..b', 'HEAD@{1}', 'x:y', '', 'a b', 'x'.repeat(1025), 'snap/before-dna~1', 'snap/before-dna^', 'e2e/*', 'a?b', 'a[b', 'a\\b']) {
       await expect(resolveDiffRef(root, bad)).rejects.toMatchObject({ status: 400, code: 'invalid_ref' });
     }
     await expect(resolveDiffRef(root, 'no-such-branch')).rejects.toMatchObject({ status: 404, code: 'unknown_ref' });
     await expect(resolveDiffRef(root, 'snap/nope')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a branch over 100 characters made outside the app resolves (Story 35.11)', async () => {
+    await put(`people/${id('P', 1)}.md`, person(id('P', 1), 'Brandt, Karl'));
+    const sha = await commit();
+    const long = `e2e/${'l'.repeat(150)}`;
+    await git(root, ['branch', long]);
+    expect((await resolveDiffRef(root, long)).sha).toBe(sha);
+    expect(await resolveBranchTip(root, long)).toBe(sha);
   });
 
   it('mergeBase is where the branch left main', async () => {

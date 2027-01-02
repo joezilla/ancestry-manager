@@ -1,5 +1,5 @@
 /**
- * Migration framework types (Story 13.2).
+ * Migration framework types.
  *
  * Convention: each migration is a single TypeScript file named
  * `<ISO-date>-<kebab-case-slug>.ts` exporting a default `Migration`.
@@ -44,7 +44,7 @@ export interface MigrationCounts {
   readonly persons_migrated: number;
   readonly citations_rewritten: number;
   readonly subdirs_created: number;
-  /** Per-AttachmentKind breakdown of newly-created Attachment entities (Story 13.2 AC #9). */
+  /** Per-AttachmentKind breakdown of newly-created Attachment entities. */
   readonly attachments_created_by_kind: Readonly<Record<AttachmentKind, number>>;
   /** Total entity files (across people/sources/artifacts/places/events) before the run. */
   readonly pre_entity_count: number;

@@ -1,9 +1,9 @@
-// Public surface of the core/staging module (Story 1.8).
+// Public surface of the core/staging module.
 //
 // AI-peer staged writes live as markdown files at
 // `staging/<batch-id>/<request-id>.md` in the data repo, mirrored in the
 // SQLite `staged_writes` table for fast review-queue queries.
-// Story 26.9: only OPEN proposals stay in staging/; a decision deletes the
+// Only OPEN proposals stay in staging/; a decision deletes the
 // file in its commit, and rebuild recovers decided rows from git history.
 //
 // All four entry points (stage / approve / reject / rebuild) ride through
@@ -12,7 +12,7 @@
 
 export {
   stage,
-  // Story 7.3: surety extractor shared by stage/approve/reject/rebuild +
+  // Surety extractor shared by stage/approve/reject/rebuild +
   // update_staged_payload's payload mutation path.
   extractSuretyFromPayload,
   type StageArgs,
@@ -31,7 +31,7 @@ export {
   type RejectOptions,
   type RejectResult,
 } from './reject.js';
-// Story 35.7 — edit an open proposal's payload as one committed write.
+// Edit an open proposal's payload as one committed write.
 export {
   updateStagedPayload,
   type UpdateStagedPayloadOptions,
@@ -57,7 +57,7 @@ export {
   validateStagedWriteFrontmatter,
 } from './serialize.js';
 export { loadStagingFile, StagedWriteDecidedError } from './load-staging-file.js';
-// Story 26.9 — decided proposals live in git history.
+// Decided proposals live in git history.
 export {
   decidedFromHistory,
   forEachDecidedFromHistory,
@@ -78,7 +78,7 @@ export {
   type ArchiveDecidedResult,
 } from './archive.js';
 
-// Story 13.6 — same-batch staged-Attachment detection for chained
+// Same-batch staged-Attachment detection for chained
 // upload → create_attachment → attach_to_entity flow.
 export {
   findStagedAttachmentInBatch,
@@ -86,7 +86,7 @@ export {
   findStagedPayloadInBatch,
 } from './find-staged.js';
 
-// Story 7.2 — chunked-commit infrastructure.
+// Chunked-commit infrastructure.
 export {
   BatchCommitBuffer,
   type AppendResult,
@@ -100,7 +100,7 @@ export {
   type FlushSuccessInfo,
 } from './flush-batch-commits.js';
 
-// Story 7.5 — bulk-approve / bulk-reject (chunked git commits).
+// Bulk-approve / bulk-reject (chunked git commits).
 export {
   bulkApprove,
   buildBulkChunkCommitMessage,

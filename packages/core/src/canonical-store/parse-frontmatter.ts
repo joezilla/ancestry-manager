@@ -60,7 +60,7 @@ export function parseFrontmatter(raw: string): EntityFile {
  * The serializer writes a trailing newline at end of file to keep diffs clean.
  */
 export function serializeFrontmatter(file: EntityFile): string {
-  // Review 35.2 — `noRefs`: an object shared by two fields (e.g. `created_by` and
+  // `noRefs`: an object shared by two fields (e.g. `created_by` and
   // `updated_by` from one provenance) is written out twice, never as a YAML
   // anchor/alias (`&ref_0` / `*ref_0`), which hand-editing and diffs can't follow.
   // gray-matter passes its options on to js-yaml's dump.

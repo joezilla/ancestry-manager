@@ -8,7 +8,7 @@
  * The mapping is purely in-memory. Disk writes happen in `parser-551.ts`
  * inside a single `withTransaction()` call.
  *
- * Tag-coverage scope (Story 1.7 Task 3.1):
+ * Tag-coverage scope:
  *   - 0 INDI    → Person
  *   - 0 SOUR    → Source
  *   - 0 FAM     → Person-to-Person relations (parent/child/spouse)

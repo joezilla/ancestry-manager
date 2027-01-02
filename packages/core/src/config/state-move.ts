@@ -6,7 +6,7 @@ import { lockHolderAlive, parseServerLock, serverLockContent } from './server-lo
 import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, stateDir } from './paths.js';
 
 /**
- * Story 28.2 — move a state folder to a new place (`pnpm state:move`,
+ * Move a state folder to a new place (`pnpm state:move`,
  * server-deployment-spec §5). The old folder is renamed, never deleted, so a
  * mistake is recoverable; the owner deletes it.
  *
@@ -14,7 +14,7 @@ import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, st
  *   (the WAL is folded in, the copy is consistent) and checked with
  *   `integrity_check`; other files are copied with their mode, checked by size.
  * - The repo's server lock is held for the whole move, so a server can't
- *   start halfway (28.2 review).
+ *   start halfway.
  * - On failure, what this run created in the target is removed again; the old
  *   folder is untouched.
  */
@@ -122,7 +122,7 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
           if (name === 'server.lock' || name === STATE_OWNER_FILE) continue; // per repo / re-recorded on first use
           created.push(d);
         }
-        // Story 29.4 — a branch worktree is a checkout, not state: it is not
+        // A branch worktree is a checkout, not state: it is not
         // copied (reopened from git on next use); one with uncommitted changes stops the move.
         if (name === 'tree' && /^worktrees[\\/][0-9a-f]{12}$/.test(rel)) {
           const dirty = (await git(s, ['status', '--porcelain', '--untracked-files=all']).catch(() => '')).trim();
@@ -176,7 +176,7 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     throw new StateMoveError(`the copy failed (${code ?? (err as Error).message}); nothing was changed in the old folder`);
   }
 
-  // Story 29.4 review — unregister the old worktrees now, so a branch can reopen
+  // Unregister the old worktrees now, so a branch can reopen
   // at the new folder even if the old one can't be renamed below (git refuses a
   // branch that is still checked out somewhere else).
   for (const t of trees) await git(args.dataRepoRoot, ['worktree', 'remove', '--force', t]).catch(() => undefined);
@@ -191,7 +191,7 @@ export async function moveStateDir(args: { dataRepoRoot: string; to: string; env
     movedAside = null;
     warning = `the copy is complete, but the old folder could not be renamed (${(err as NodeJS.ErrnoException).code ?? 'error'}); rename or remove ${from} by hand before starting the server`;
   }
-  // Story 29.4 — the old worktrees moved aside with the folder: forget them in git.
+  // The old worktrees moved aside with the folder: forget them in git.
   await git(args.dataRepoRoot, ['worktree', 'prune']).catch(() => undefined);
   await release();
   return { from, to, movedAside, databases, files, bytes, ...(warning ? { warning } : {}) };

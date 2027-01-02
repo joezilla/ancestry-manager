@@ -5,7 +5,7 @@ import type { EntityType } from './id.js';
  * Mirror of packages/schema/spec/json-schema/frontmatter-base.schema.json.
  *
  * Per-entity-type extensions live in their own types files (added as features
- * land). Until the Ajv-backed validator (Story 1.4) types are generated, this
+ * land). Until the Ajv-backed validator types are generated, this
  * minimal shape is the runtime contract for canonical-store I/O.
  */
 export interface FrontmatterBase {
@@ -27,7 +27,7 @@ export type Provenance = HumanProvenance | AgentProvenance;
 
 export interface HumanProvenance {
   kind: 'human';
-  /** Story 27.3 — the account that made the change (auth mode only). */
+  /** The account that made the change (auth mode only). */
   user?: string;
 }
 
@@ -36,7 +36,7 @@ export interface AgentProvenance {
   model: string;
   version: string;
   prompt_template_id: string;
-  /** Story 27.3 — the account the agent acted for (auth mode only). */
+  /** The account the agent acted for (auth mode only). */
   user?: string;
 }
 

@@ -26,7 +26,7 @@ import { identityConfigArgs, viaTokenTrailerArgs, type CommitIdentity } from '..
 export { BULK_CHUNK_SIZE, BULK_MAX_ITEMS };
 
 /**
- * Story 7.5 — bulk-reject a set of staged writes via chunked git commits.
+ * Bulk-reject a set of staged writes via chunked git commits.
  * Mirrors `bulkApprove` minus the canonical-store write. The staging file
  * is flipped to `status: rejected`; the canonical store stays untouched.
  */
@@ -43,7 +43,7 @@ export interface BulkRejectOptions {
   index: IndexDatabase;
   validator: SchemaValidator;
   identity?: CommitIdentity;
-  /** Story 27.3 — the deciding user's username (auth mode): recorded as a `decided_by` trailer. */
+  /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
   args: BulkRejectArgs;
@@ -77,7 +77,7 @@ interface PreflightClassification {
         operation: string;
         batch_id: string;
         target_entity: string | null;
-        /** Story 26.9 review: the staging path (for the pre-decision commit). */
+        /** The staging path (for the pre-decision commit). */
         file_path: string;
       }
     | undefined;
@@ -177,7 +177,7 @@ export async function bulkReject(
     try {
       r = await processChunk(opts, chunkClassifications, chunkIndex, perItem);
     } catch (err) {
-      // Story 25.2 review: this chunk waited too long for the write lock.
+      // This chunk waited too long for the write lock.
       // Earlier chunks are committed, so return a partial result: this
       // chunk's items fail as "busy" (retryable), and the next chunk tries
       // again with its own wait.
@@ -226,7 +226,7 @@ export async function bulkReject(
 }
 
 /**
- * Story 25.2 — each chunk (transaction + commit + recovery) runs under the
+ * Each chunk (transaction + commit + recovery) runs under the
  * repo write lock, so other writers can interleave between chunks but never
  * inside one. The single-item retry inside re-enters the lock.
  */
@@ -262,7 +262,7 @@ async function processChunkLocked(
     perItemRejectionIds.set(c.stagedRequestId, newRequestId());
   }
 
-  // Story 25.3: load the chunk's staging files concurrently up front (still
+  // Load the chunk's staging files concurrently up front (still
   // under the chunk's lock, read-only). The loop below uses them; a failed
   // load is retried there so the item fails with the same error as before.
   type Prefetched = Awaited<ReturnType<typeof loadStagingFile>>;
@@ -276,7 +276,7 @@ async function processChunkLocked(
       }
     }),
   );
-  // Story 26.9: proposals git has not recorded yet are committed before the
+  // Proposals git has not recorded yet are committed before the
   // decision deletes them (an error fails the chunk below, as a load would).
   let precommitError: Error | null = null;
   try {
@@ -291,7 +291,7 @@ async function processChunkLocked(
     precommitError = err as Error;
   }
 
-  // Story 26.9 review: the decision time is taken once, before the chunk's
+  // The decision time is taken once, before the chunk's
   // transaction (recorded as `decided_at`).
   const decidedAt = opts.now?.() ?? new Date().toISOString();
   const chunkTransactionRequestId = newRequestId();
@@ -327,7 +327,7 @@ async function processChunkLocked(
             `staging row ${c.stagedRequestId} is already ${loaded.frontmatter.status}; terminal`,
           );
         }
-        // Story 26.9: the decision commit deletes the staged file.
+        // The decision commit deletes the staged file.
         tx.deleteFile(loaded.relativePath);
         tx.upsertStagedWrite({
           request_id: c.stagedRequestId,
@@ -383,14 +383,14 @@ async function processChunkLocked(
     ...(opts.decidedBy ? { decidedBy: opts.decidedBy } : {}),
   });
 
-  // Story 25.2 review: only paths git can commit.
+  // Only paths git can commit.
   const chunkPaths = await committablePaths(opts.dataRepoRoot, txResult.writtenPaths ?? []);
   let commitSha: string | undefined;
   try {
-    // Story 25.2: stage exactly what this chunk's transaction wrote (never
+    // Stage exactly what this chunk's transaction wrote (never
     // `git add -A`, which swept in other batches' pending staging files).
     await gitAdd(opts.dataRepoRoot, chunkPaths);
-    // Story 26.9 review: the message goes in a file (a long reasoning must
+    // The message goes in a file (a long reasoning must
     // not exceed the per-argument limit).
     await withCommitMessageFile(message, async (messageArgs) => {
     const commitArgs = [...identityConfigArgs(opts.identity), 'commit', ...messageArgs, ...viaTokenTrailerArgs(opts.identity)];
@@ -408,7 +408,7 @@ async function processChunkLocked(
     const recoveryErrors: Array<{ step: string; message: string }> = [];
     countEvent('tx.rollback_restore', { reason: 'bulk_reject' });
     try {
-      // Story 25.2: put this chunk's paths back exactly as they were before
+      // Put this chunk's paths back exactly as they were before
       // the transaction (contents and index); nothing else is touched.
       if (!txResult.rollback) throw new Error('transaction result has no rollback');
       await txResult.rollback();
@@ -435,7 +435,7 @@ async function processChunkLocked(
     }
     if (recoveryErrors.length > 0) {
       try {
-        // Story 25.2: resync only this chunk's staging rows. A full rebuild
+        // Resync only this chunk's staging rows. A full rebuild
         // (~36k files on the real repo) took minutes under load — the hung
         // approval of the 25.1 baseline.
         await resyncStagedWriteRows(

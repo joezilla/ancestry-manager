@@ -1,5 +1,5 @@
 /**
- * Story 35.6 (review) — the secret patterns of the redactor, in a module with
+ * The secret patterns of the redactor, in a module with
  * no imports so `git/exec.ts` can strip them from a `GitError`'s message
  * (which 4xx bodies and wrapper errors may quote) without an import cycle.
  *

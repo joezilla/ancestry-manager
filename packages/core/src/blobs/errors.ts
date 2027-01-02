@@ -1,4 +1,4 @@
-/** Story 26.2 — blob-store errors (spec §1). `code` is stable for callers and HTTP mapping. */
+/** Blob-store errors (spec §1). `code` is stable for callers and HTTP mapping. */
 
 export class BlobError extends Error {
   constructor(

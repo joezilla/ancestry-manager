@@ -23,7 +23,7 @@ import {
 import { stateDir } from '../config/paths.js';
 
 /**
- * Story 26.8 — restore a full export into a fresh folder and prove it.
+ * Restore a full export into a fresh folder and prove it.
  *
  *   1. Verify the export without touching the target: manifest, sha256 of
  *      the bundle and every blob, the manifest's refs against the bundle's
@@ -39,7 +39,7 @@ import { stateDir } from '../config/paths.js';
  *   4. Only then write blobs to the blob store, each verified while it
  *      streams, so a failed restore never changes the store.
  *
- * Story 26.7 T10a — records name their files by sha256 and size only, so the
+ * Records name their files by sha256 and size only, so the
  * sink can be any blob store (the new system's R2 bucket, another bucket, a
  * local folder). `skipBlobs` restores git only (the blobs are still checked
  * in step 1). A data-only export reports how many files the records need that
@@ -73,7 +73,7 @@ export interface ImportReport {
     written: number;
     already_present: number;
     total: number;
-    /** `full`, `data-only`, or `unknown` for exports made before Story 26.7 T10a. */
+    /** `full`, `data-only`, or `unknown` for exports made before the mode was recorded. */
     mode: 'full' | 'data-only' | 'unknown';
     /** Blobs in the export that were verified but not written (`skipBlobs`). */
     skipped: number;
@@ -306,7 +306,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     const restoredHead = await git(target, ['rev-parse', 'HEAD']);
     if (restoredHead !== headSha) problems.push(`HEAD: expected ${headSha}, got ${restoredHead}`);
 
-    // Story 28.2: the restore is verified with a scratch index in the restored repo's own
+    // The restore is verified with a scratch index in the restored repo's own
     // state folder, never in ANCESTRY_STATE_DIR (that may be a live server's).
     const restoreState = stateDir(target, {});
     await mkdir(restoreState, { recursive: true });
@@ -329,7 +329,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
     try {
       const built = await rebuildIndex(index, target);
       const staging = await rebuildStaging(index, target);
-      // Story 26.9: staging_rows counts open AND decided proposals (decided
+      // Staging_rows counts open AND decided proposals (decided
       // ones are recovered from history); it is not compared with
       // staging_count (files at HEAD = open proposals). A staging deletion
       // in history that recorded no decision is shown, not a failure.
@@ -343,7 +343,7 @@ export async function importArchive(opts: ImportOptions): Promise<ImportReport> 
         errors: built.errors.length,
         staging_rows: staging.count,
         staging_skipped: staging.skipped.length,
-        // Story 26.6 review: duplicates / misplaced files — shown, not a failure.
+        // Duplicates / misplaced files — shown, not a failure.
         ...(warnings.length > 0 ? { warnings } : {}),
       };
       const expectedEntities = Object.values(manifest.entity_counts).reduce((s, n) => s + n, 0);

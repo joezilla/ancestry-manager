@@ -4,7 +4,7 @@ import type { EntityFile } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 
 /**
- * Story 20.3 — read-your-own-writes inside a transaction.
+ * Read-your-own-writes inside a transaction.
  *
  * `withTransaction` queues entity writes and only puts them on disk after the
  * callback returns. Operations' `apply()` load the entity they change with

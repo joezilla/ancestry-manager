@@ -8,7 +8,7 @@ import { git, gitEnv, GitError } from './exec.js';
 import { classifyGitNetworkError, isGitWorkTree } from './sync.js';
 
 /**
- * Story 28.5 — get the server's data repo ready (used by the first-run setup,
+ * Get the server's data repo ready (used by the first-run setup,
  * 28.6; server-deployment-spec §6): clone from GitHub, adopt an existing
  * checkout, or start an empty archive. Plus a connection test that proves read
  * AND write access before anything is configured.
@@ -48,7 +48,7 @@ export function validateRemoteUrl(url: string): string {
 }
 
 /**
- * 28.6 review: a `.git` without any commit (a setup interrupted after `git init`) and a stale
+ * A `.git` without any commit (a setup interrupted after `git init`) and a stale
  * `.clone-*` folder are leftovers, not data: remove them so the folder counts as empty again.
  */
 async function dropLeftovers(dir: string): Promise<void> {
@@ -121,7 +121,7 @@ export async function prepareDataRepo(opts: PrepareRepoOptions): Promise<{ mode:
     if (!(await isEmptyDir(dir))) throw new PrepareRepoError(`${dir} is not empty; choose "use the existing folder" or empty it first`);
     await mkdir(dir, { recursive: true });
     for (const n of await readdir(dir)) if (n.startsWith('.clone-')) await rm(path.join(dir, n), { recursive: true, force: true });
-    // 28.5 review: clone the main branch (the server syncs main); refuse a remote without one.
+    // Clone the main branch (the server syncs main); refuse a remote without one.
     let heads = '';
     try {
       heads = await git(dir, [...ssh, 'ls-remote', '--heads', url], { timeoutMs: opts.networkTimeoutMs ?? 60_000 });

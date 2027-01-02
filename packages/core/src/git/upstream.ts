@@ -1,13 +1,14 @@
 import { git } from './exec.js';
+import { leftRightCounts } from './refs-util.js';
 
 /**
- * Story 26.4b — how this clone stands against its upstream, for blob GC
- * (moved from `scripts/blobs/store-cli.ts`, 26.4 review decision 2). The blob
+ * How this clone stands against its upstream, for blob GC
+ * (moved from `scripts/blobs/store-cli.ts`). The blob
  * store may be shared by other clones, whose records and proposals GC cannot
  * see; deleting is only allowed while this clone is level with its upstream.
  * Never prints.
  *
- * Review fixes (26.4b): a clone that HAS remotes but no usable upstream
+ * A clone that HAS remotes but no usable upstream
  * (detached HEAD, a branch that tracks nothing, or tracks a local branch) is
  * refused rather than treated as "the only clone"; the remote comes from git's
  * own `%(upstream:remotename)` (names may contain '/'); the fetch is bounded;
@@ -66,13 +67,13 @@ export async function upstreamName(repo: string): Promise<{ upstream: string; re
 
 /** Ahead/behind counts against an already fetched upstream (local only: cheap, safe to repeat inside a lock). */
 export async function aheadBehind(repo: string, upstream: string): Promise<{ ahead: number; behind: number }> {
-  let out: string;
+  let counts: { ahead: number; behind: number };
   try {
-    out = (await git(repo, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`])).trim();
+    counts = await leftRightCounts(repo, 'HEAD', upstream);
   } catch (err) {
     throw new UpstreamFetchError(null, `could not compare this clone with ${upstream} (${firstLine(err)})`);
   }
-  const [ahead = Number.NaN, behind = Number.NaN] = out.split(/\s+/).map(Number);
+  const { ahead, behind } = counts;
   if (!Number.isSafeInteger(ahead) || !Number.isSafeInteger(behind)) throw new UpstreamFetchError(null, `could not compare this clone with ${upstream}`);
   return { ahead, behind };
 }

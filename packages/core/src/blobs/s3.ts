@@ -22,7 +22,7 @@ import { verifyingStream } from './streams.js';
 import type { BlobRef, BlobStore } from './types.js';
 
 /**
- * Story 26.2 — the S3-compatible blob store (Cloudflare R2 by default;
+ * The S3-compatible blob store (Cloudflare R2 by default;
  * AWS S3 and MinIO work the same). Spec §2, ADR-P1.
  *
  * Loaded only through `createBlobStore` (dynamic import), so setups without
@@ -104,7 +104,7 @@ function unavailable(what: string, err: unknown): BlobUnavailableError {
 }
 
 /**
- * RFC 6266 / 5987 `Content-Disposition` with a UTF-8 filename. Story 26.5:
+ * RFC 6266 / 5987 `Content-Disposition` with a UTF-8 filename:
  * `attachment` for anything the serving policy won't show inline.
  */
 export function contentDisposition(type: 'inline' | 'attachment', filename?: string): string {

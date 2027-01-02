@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { countEvent, perfEnabled, recordSpan } from '../perf/index.js';
 
 /**
- * Story 25.2 — one write lock per data repo.
+ * One write lock per data repo.
  *
  * Every write that touches git or the canonical store takes this lock, so two
  * writers (two agents, an agent and the UI, a flush and an approval) never run

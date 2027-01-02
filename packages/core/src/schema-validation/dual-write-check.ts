@@ -1,8 +1,8 @@
 /**
- * Dual-write detector for legacy image fields vs. the new `attachments[]` array (Story 13.1, D3).
+ * Dual-write detector for legacy image fields vs. the new `attachments[]` array (D3).
  *
  * Schemas mark `image_local_path`, `external_image_url`, `attachment_id`, and
- * `portrait_attachment_id` as `deprecated: true` but still accept them — Story 13.2's
+ * `portrait_attachment_id` as `deprecated: true` but still accept them — the attachments
  * migration is what clears them. During the migration window (and for any
  * future writes that bypass the migration), an entity can theoretically carry
  * BOTH a legacy field AND an `attachments[]` entry, which creates a

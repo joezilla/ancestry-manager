@@ -1,5 +1,5 @@
 /**
- * Story 27.2 — the 10,000 most common passwords that meet the length rule
+ * The 10,000 most common passwords that meet the length rule
  * (12+ characters), in frequency order, lowercased. Taken from SecLists
  * "xato-net-10-million-passwords-1000000.txt" (MIT licence,
  * https://github.com/danielmiessler/SecLists). Shorter passwords are refused

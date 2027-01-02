@@ -502,7 +502,7 @@ describe('staging.bulkApprove', () => {
     (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare =
       originalPrepare;
 
-    // Files are 'proposed' (gitResetHard reverted them), and rebuild from
+    // Files are 'proposed' (the failed chunk was rolled back), and rebuild from
     // disk has resynced SQLite to match — no zombie row.
     for (const s of seeded) {
       const stagedPath = path.join(

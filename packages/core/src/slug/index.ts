@@ -1,5 +1,5 @@
 /**
- * Story 5.3 — slugifyDisplayName.
+ * SlugifyDisplayName.
  *
  * Deterministic normalization of an entity display name into a URL-safe
  * slug for the `/disambiguation/:slug` route.

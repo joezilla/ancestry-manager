@@ -1,14 +1,14 @@
 /**
- * Per-kind validation rules for Attachment entities (Story 13.1).
+ * Per-kind validation rules for Attachment entities.
  *
  * Single authoritative table — imported by:
  *   - Server upload route (`packages/server/src/routes/upload-attachment.ts`)
- *     for content-type sniff + size cap enforcement (Story 13.3).
- *   - Server `create_attachment` operation (Story 13.4) for entity-shape
+ *     for content-type sniff + size cap enforcement.
+ *   - Server `create_attachment` operation for entity-shape
  *     validation cross-checks.
  *   - Web modals (`packages/web/src/features/person/modals/*`) for
- *     client-side `<input accept>` + size pre-check (Story 13.7 + 14.5).
- *   - Data migration (Story 13.2) for legacy-field-to-Attachment translation.
+ *     client-side `<input accept>` + size pre-check.
+ *   - Data migration for legacy-field-to-Attachment translation.
  *
  * Values mirror the table in
  * `_bmad-output/planning-artifacts/architecture.md` § "Attachment entity &
@@ -134,7 +134,7 @@ export function maxSizeFor(kind: AttachmentKind): { practical: number; hard: num
 /**
  * Reverse lookup: find the AttachmentKind whose MIME allowlist contains `mime`,
  * or `null` if the MIME is not in any kind's allowlist. Used by the upload route
- * to classify a detected MIME into its destination subdirectory (Story 13.3).
+ * to classify a detected MIME into its destination subdirectory.
  *
  * If a MIME appears in multiple kinds' allowlists (shouldn't happen with the
  * current table, but defensively), returns the first match by canonical kind

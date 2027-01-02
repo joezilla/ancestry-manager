@@ -13,10 +13,11 @@ import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lo
 import { notifyCommitted, type CommittedEntityChange } from '../transaction/commit-listeners.js';
 import type { Provenance } from '../types/frontmatter.js';
 import { git } from './exec.js';
+import { countsOrZero, isAncestor, leftRightCounts, revParse } from './refs-util.js';
 import { syncRefs, type RefsSyncResult } from './sync-refs.js';
 
 /**
- * Story 28.5 — keep a server's checkout in step with its GitHub remote
+ * Keep a server's checkout in step with its GitHub remote
  * (ADR-P5 decision 7, server-deployment-spec §6). One run:
  *
  *   fetch → up to date | ahead (push) | behind (fast-forward) | both moved (merge commit, push)
@@ -40,7 +41,7 @@ export interface SyncResult {
   /** A plain message for the owner (never raw stderr, never a URL with credentials). */
   error?: string;
   /**
-   * Story 29.10 — the branches and tags step after a successful main run
+   * The branches and tags step after a successful main run
    * (absent when it was skipped). Never changes main's outcome.
    */
   refs?: RefsSyncResult;
@@ -58,7 +59,7 @@ export interface SyncOptions {
   lockTimeoutMs?: number;
   /** Shutdown: push what we have, no fetch or merge. */
   pushOnly?: boolean;
-  /** Story 29.10 — push branches and tags after main (default true; the scheduler passes false while that step backs off). */
+  /** Push branches and tags after main (default true; the scheduler passes false while that step backs off). */
   refs?: boolean;
 }
 
@@ -85,13 +86,7 @@ async function hasRemote(repo: string, remote: string): Promise<boolean> {
   return remotes.includes(remote);
 }
 
-export async function revParse(repo: string, ref: string): Promise<string | null> {
-  try {
-    return (await git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).trim() || null;
-  } catch {
-    return null;
-  }
-}
+export { revParse } from './refs-util.js';
 
 async function treeIsClean(repo: string): Promise<boolean> {
   return (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).trim() === '';
@@ -154,7 +149,7 @@ export async function refreshIndexForPaths(
       gone.push({ posix, id: m.id, type: m.type });
     }
   }
-  // 28.5 review: deletions first, and only when the index points at THIS path; a moved
+  // Deletions first, and only when the index points at THIS path; a moved
   // file (old path gone, new path present) must never lose its entity.
   const changes: CommittedEntityChange[] = [];
   const skipped: string[] = [];
@@ -194,7 +189,7 @@ export async function refreshIndexForPaths(
 const INDEX_HEAD_FILE = 'index-head';
 
 /**
- * Story 29.4 — where an index keeps its `index-head`. Main uses the repo's state
+ * Where an index keeps its `index-head`. Main uses the repo's state
  * folder; a branch worktree passes its own folder (never `stateDir(worktreeRoot)`,
  * which points inside the worktree or throws under `ANCESTRY_STATE_DIR`).
  */
@@ -227,7 +222,7 @@ export async function writeIndexHead(dataRepoRoot: string, sha: string, opts: St
 }
 
 /**
- * Story 28.5 AC 4 — at server start, make the index match HEAD: a fresh clone
+ * At server start, make the index match HEAD: a fresh clone
  * (no record, empty index) is rebuilt in full; a recorded HEAD that differs
  * refreshes only the changed paths; no record with a filled index records HEAD.
  */
@@ -236,7 +231,7 @@ export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string, o
   if (!head) return { action: 'none' };
   const recorded = await readIndexHead(dataRepoRoot, opts);
   if (recorded === head) return { action: 'none' };
-  // 28.5 review: with no record (first server start, or an index kept elsewhere) or a recorded
+  // With no record (first server start, or an index kept elsewhere) or a recorded
   // commit that no longer exists (history rewrite), only a full rebuild is safe.
   const known = recorded === null ? null : await revParse(dataRepoRoot, recorded);
   if (known === null) {
@@ -249,12 +244,6 @@ export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string, o
   await refreshIndexForPaths(index, dataRepoRoot, paths, { from: known, to: head });
   await writeIndexHead(dataRepoRoot, head, opts);
   return { action: 'refreshed', paths: paths.length };
-}
-
-async function aheadBehind(repo: string, local: string, remoteRef: string): Promise<{ ahead: number; behind: number }> {
-  const out = (await git(repo, ['rev-list', '--left-right', '--count', `${local}...${remoteRef}`])).trim();
-  const [a, b] = out.split(/\s+/).map((n) => Number.parseInt(n, 10));
-  return { ahead: a ?? 0, behind: b ?? 0 };
 }
 
 export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
@@ -275,7 +264,7 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
   const run = async (attempt: number): Promise<SyncResult> => {
     if (!(await hasRemote(repo, remote))) return { ...base, outcome: 'no-remote' };
     const before = await revParse(repo, remoteRef);
-    // Network outside the write lock (28.5 review): writes never wait on a slow fetch.
+    // Network outside the write lock: writes never wait on a slow fetch.
     if (!opts.pushOnly) {
       try {
         await git(repo, [...ssh, 'fetch', '--quiet', '--no-tags', remote, `+refs/heads/${branch}:${remoteRef}`], net);
@@ -286,9 +275,9 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
       }
     }
 
-    // Story 35.4 (I-4) — `pushSha` is main's tip resolved inside the lock: the push sends it and the
+    // I-4 — `pushSha` is main's tip resolved inside the lock: the push sends it and the
     // remote-tracking ref records it, so a write committing during the push is never recorded as pushed.
-    // Review 35.4 — `tracked` is the remote-tracking ref as read inside the lock (null: none yet).
+    // `tracked` is the remote-tracking ref as read inside the lock (null: none yet).
     let locked: SyncResult & { push?: boolean; pushSha?: string | null; tracked?: string | null };
     try {
       locked = await withRepoWriteLock(
@@ -302,13 +291,13 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
           // An earlier pull whose index refresh failed is finished first.
           if ((await readIndexHead(repo)) !== head) await catchUpIndex(opts.index, repo);
           const theirs = await revParse(repo, remoteRef);
-          // 28.5 review: a rewritten remote history must never be merged back in (that would undo the rewrite).
+          // A rewritten remote history must never be merged back in (that would undo the rewrite).
           if (before && theirs && before !== theirs && !(await isAncestor(repo, before, theirs))) {
             return { ...base, outcome: 'blocked' as const, error: "GitHub's history was rewritten; re-clone this copy (see the runbook) instead of merging" };
           }
           let pulled = 0;
           let outcome: SyncOutcome = 'up-to-date';
-          let { ahead, behind } = theirs ? await aheadBehind(repo, 'HEAD', remoteRef) : { ahead: Number.POSITIVE_INFINITY, behind: 0 };
+          let { ahead, behind } = theirs ? countsOrZero(await leftRightCounts(repo, 'HEAD', remoteRef)) : { ahead: Number.POSITIVE_INFINITY, behind: 0 };
           if (behind > 0 && !opts.pushOnly) {
             if (!(await treeIsClean(repo))) return { ...base, ahead, behind, outcome: 'blocked' as const, error: 'this copy has uncommitted changes to tracked files; commit or discard them in the data folder, then sync again' };
             if (ahead === 0) {
@@ -335,7 +324,7 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
             const refreshed = await refreshIndexForPaths(opts.index, repo, await changedPaths(repo, head, newHead), head ? { from: head, to: newHead } : undefined);
             await writeIndexHead(repo, newHead);
             notify(refreshed.changes);
-            ({ ahead, behind } = await aheadBehind(repo, 'HEAD', remoteRef));
+            ({ ahead, behind } = countsOrZero(await leftRightCounts(repo, 'HEAD', remoteRef)));
           }
           const now = await revParse(repo, 'HEAD');
           if (now) await writeIndexHead(repo, now).catch(() => undefined);
@@ -360,18 +349,18 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
       if (/\[rejected\]|Updates were rejected|non-fast-forward|fetch first|incorrect old value|cannot lock ref/i.test(text) && attempt === 0 && !opts.pushOnly) return run(1);
       return { ...base, ahead: locked.ahead, behind: locked.behind, pulled: locked.pulled, ...classifyGitNetworkError(err) };
     }
-    // Review 35.4 — only over the value read in the lock: a newer tip another fetch recorded meanwhile is
+    // Only over the value read in the lock: a newer tip another fetch recorded meanwhile is
     // kept, never moved back (a failure leaves the ref for the next fetch to put right).
     await git(repo, ['update-ref', remoteRef, pushSha, locked.tracked ?? '0'.repeat(pushSha.length)]).catch(() => '');
     // A commit that landed during the push is still ahead (the next run, which its commit schedules, sends it).
-    // Review 35.4: counted against the sha that was pushed, not a ref whose update may have failed.
-    const after = await aheadBehind(repo, 'HEAD', pushSha).catch(() => ({ ahead: 0, behind: 0 }));
+    // Counted against the sha that was pushed, not a ref whose update may have failed.
+    const after = await leftRightCounts(repo, 'HEAD', pushSha).then(countsOrZero, () => ({ ahead: 0, behind: 0 }));
     return { ...base, ahead: after.ahead, behind: 0, pulled: locked.pulled, pushed: true, outcome: locked.outcome === 'up-to-date' ? 'pushed' : locked.outcome };
   };
 
   const result = await run(0);
   if (opts.refs === false || !MAIN_SYNCED.has(result.outcome)) return result;
-  // Story 29.10 — after main, and never blocking it: a failure here is counted, not thrown.
+  // After main, and never blocking it: a failure here is counted, not thrown.
   let refs: RefsSyncResult;
   try {
     refs = await syncRefs({ dataRepoRoot: repo, remote, sshArgs: ssh, networkTimeoutMs: net.timeoutMs, fetchSnapshots: !opts.pushOnly, classify: classifyGitNetworkError, mainBranch: branch });
@@ -381,20 +370,11 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
   return { ...result, refs };
 }
 
-/** Main outcomes after which branches and tags are pushed (Story 29.10). */
+/** Main outcomes after which branches and tags are pushed. */
 const MAIN_SYNCED = new Set<SyncOutcome>(['up-to-date', 'pushed', 'pulled', 'merged']);
 
 /** The `operation` of the commit notification a pull sends (the scheduler ignores its own). */
 export const SYNC_OPERATION = 'git-sync';
-
-async function isAncestor(repo: string, a: string, b: string): Promise<boolean> {
-  try {
-    await git(repo, ['merge-base', '--is-ancestor', a, b]);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Test helper: forget the recorded index HEAD. */
 export async function clearIndexHead(dataRepoRoot: string, opts: StateFolderOption = {}): Promise<void> {
