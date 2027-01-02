@@ -4,7 +4,7 @@ Guidance for Claude Code (claude.ai/code) in this repository.
 
 ## What this is
 
-**ancestry-manager** (UI name "Rootline"): a personal genealogy archive. People, sources with evidence, places, artifacts, photos, albums and collections are plain Markdown files with YAML frontmatter in a separate **data repo** (a git repository). This app reads and writes them, keeps a derived SQLite index for search and lists, and lets AI agents work in the archive over **MCP** as research peers. Agent writes to main are staged for human review; on a branch they apply at once and the branch is reviewed when merged (ADR-P6). The user's own edits in the web app apply at once.
+**Otlet** (called ancestry-manager and Rootline before the rename; repo `joezilla/otlet`): a personal genealogy archive. People, sources with evidence, places, artifacts, photos, albums and collections are plain Markdown files with YAML frontmatter in a separate **data repo** (a git repository). This app reads and writes them, keeps a derived SQLite index for search and lists, and lets AI agents work in the archive over **MCP** as research peers. Agent writes to main are staged for human review; on a branch they apply at once and the branch is reviewed when merged (ADR-P6). The user's own edits in the web app apply at once.
 
 The planning side is a BMad Method workspace (`_bmad/`, `_bmad-output/`), see the end of this file.
 
@@ -35,7 +35,7 @@ npx vitest --run --maxWorkers=4     # full suite; one file: npx vitest --run pat
 ./run.sh                            # build, then server (tsx --watch) + web (vite build --watch) on :3000
 ```
 
-`run.sh` points at the owner's data repo and loads `.env` (blob store keys; never committed) or the file in `ANCESTRY_ENV_FILE`. After changing `packages/core`, rebuild it (`cd packages/core && npx tsc -b`) before running server code. Web builds (run.sh's watch build, Docker, CI) emit no source maps; `ROOTLINE_SOURCEMAP=1` turns them on for debugging.
+`run.sh` points at the owner's data repo and loads `.env` (blob store keys; never committed) or the file in `OTLET_ENV_FILE`. Environment variables are `OTLET_*`; the old `ANCESTRY_*` names, `.ancestry-manager.toml` and `.ancestry-manager-state/` are still read for one release (`docs/operating/moving-to-otlet.md`); don't add new uses of them (`scripts/repo/old-names.test.ts` fails on old names outside its allowlist). After changing `packages/core`, rebuild it (`cd packages/core && npx tsc -b`) before running server code. Web builds (run.sh's watch build, Docker, CI) emit no source maps; `OTLET_SOURCEMAP=1` turns them on for debugging.
 
 CI (`.github/workflows/ci.yml`) runs install, build, typecheck, lint and tests on every push and pull request; pushes to `dev`, `main` and `v*` tags also build, smoke-test and publish the Docker image to GHCR (`docs/operating/ci-cd.md`).
 
@@ -51,7 +51,7 @@ CI (`.github/workflows/ci.yml`) runs install, build, typecheck, lint and tests o
 
 ## Branches
 
-- `main`: released; CI publishes `ghcr.io/joezilla/ancestry-manager:latest`. Protected by a GitHub ruleset: changes land only through a pull request with the `Test` check green; direct pushes and force pushes are rejected.
+- `main`: released; CI publishes `ghcr.io/joezilla/otlet:latest` (and, for now, the same image as `ghcr.io/joezilla/ancestry-manager`). Protected by a GitHub ruleset: changes land only through a pull request with the `Test` check green; direct pushes and force pushes are rejected.
 - `dev` (worktree `~/src/ancestry_manager-dev`): v1.5 platform work; publishes `:dev`. To release, open a PR from `dev` to `main` (`gh pr create --base main --head dev`) and merge it with **Create a merge commit** (not rebase or squash, which rewrite the SHAs and make `dev` diverge). Then in `~/src/ancestry_manager` run `git pull`, `pnpm install --frozen-lockfile`, rebuild core, and check `curl localhost:3000/api/health`.
 
 ## BMad planning workspace
