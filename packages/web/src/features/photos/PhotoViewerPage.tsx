@@ -10,6 +10,7 @@ import { getAlbum, getPhoto, photoKeys, updatePhoto, type Region } from '../../a
 import { useCan } from '../../auth/use-can';
 import { PhotoStage, type Side } from './PhotoStage';
 import { PhotoDetailsPanel } from './PhotoDetailsPanel';
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 
 /**
  * Epic 24 — one photo, full page: the picture on a dark stage (flip it with
@@ -74,7 +75,7 @@ export function PhotoViewerPage() {
   };
 
   const d = q.data?.data;
-  return (
+  const viewer = (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 400px' }, minHeight: 'calc(100dvh - 60px)' }} data-testid="photo-viewer">
       <Box sx={{ backgroundColor: '#1d1c1a', color: '#eee', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
@@ -132,6 +133,9 @@ export function PhotoViewerPage() {
       </Box>
     </Box>
   );
+  // Off main, a photo the branch deleted (or main added later) says so instead of "not found".
+  if (q.isError && isNotFoundError(q.error)) return <MissingRecord id={photoId} fallback={viewer} />;
+  return viewer;
 }
 
 function ToolButton({ icon, label, onClick, active, disabled, testId }: { icon: string; label: string; onClick: () => void; active?: boolean; disabled?: boolean; testId?: string }) {

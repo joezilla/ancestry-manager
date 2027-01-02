@@ -4,6 +4,8 @@ import type { LibraryCollection } from '../../api/collections';
 import { useCan } from '../../auth/use-can';
 import { Icon } from '../../ui';
 import { LibIcon, PanelRow } from '../../ui/PanelRow';
+import { BranchCountSuffix, ChangedTile } from '../../branch/ChangedParts';
+import { changedTitle, libraryCount, useLibraryChanges } from '../../branch/changed-view';
 import { collectionCount, countLabel, isFiltered, matches, NEEDS, setCount, sourceCount, type Library, type NeedKey, type SourceFilter } from './source-library';
 
 /**
@@ -12,7 +14,7 @@ import { collectionCount, countLabel, isFiltered, matches, NEEDS, setCount, sour
  * collection with collections inside opens them in the panel, with a way back.
  */
 
-export type SourcesView = { kind: 'home' } | { kind: 'all' } | { kind: 'collection'; id: string };
+export type SourcesView = { kind: 'home' } | { kind: 'all' } | { kind: 'changed' } | { kind: 'collection'; id: string };
 
 export const SOURCES_PANEL_WIDTH = 280;
 
@@ -43,6 +45,7 @@ export function SourcesPanel({
   fullWidth?: boolean | undefined;
 }) {
   const canWrite = useCan('write');
+  const changed = useLibraryChanges('source');
   const selected = view.kind === 'collection' ? view.id : null;
   const home = (id: string | null) => (id ? ((lib.kids.get(id) ?? []).length ? id : (lib.colById.get(id)?.parent_id ?? null)) : null);
   const [folder, setFolder] = useState<string | null>(() => home(selected));
@@ -70,7 +73,16 @@ export function SourcesPanel({
         dim={filtered && hits === 0}
         thumb={<YearTile year={first ?? null} />}
         title={name ?? c.title}
-        sub={filtered && hits === 0 ? 'No matches' : countLabel(list, filter) + (more && !filtered ? ` · ${setCount(subs)}` : '')}
+        sub={
+          filtered && hits === 0 ? (
+            'No matches'
+          ) : (
+            <>
+              {countLabel(list, filter) + (more && !filtered ? ` · ${setCount(subs)}` : '')}
+              <BranchCountSuffix ids={list.map((s) => s.id)} />
+            </>
+          )
+        }
         chevron={more}
         onClick={() => {
           if (more) setFolder(c.id);
@@ -94,6 +106,9 @@ export function SourcesPanel({
           <PanelRow to={`/collections?${allSearch.toString()}`} selected={view.kind === 'all' && !job} thumb={<LibIcon name="article" on={view.kind === 'all' && !job} />} title="All sources" sub={sourceCount(lib.sources.length)} onClick={() => onNavigate?.(false)} testId="library-sources" />
           <PanelRow to="/collections?view=sources&needs=text" selected={job === 'text'} thumb={<LibIcon name="subject" on={job === 'text'} />} title="Needs a transcript" sub={sourceCount(lib.sources.filter(NEEDS.text.test).length)} onClick={() => onNavigate?.(false)} testId="library-needs-text" />
           <PanelRow to="/collections?view=sources&needs=date" selected={job === 'date'} thumb={<LibIcon name="event_busy" on={job === 'date'} />} title="Needs a date" sub={sourceCount(lib.sources.filter(NEEDS.date.test).length)} onClick={() => onNavigate?.(false)} testId="library-needs-date" />
+          {changed.active && (
+            <PanelRow to="/collections?view=changed" selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.loaded ? libraryCount(changed.changes.total, 'source') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
+          )}
           <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, pl: 1.25 }}>
             <Typography component="h2" sx={{ flex: 1, fontSize: 16, fontWeight: 600 }}>
               Your collections

@@ -33,7 +33,8 @@ export function PanelRow({
   dim?: boolean | undefined;
   thumb: ReactNode;
   title: string;
-  sub: string;
+  /** The count line (a node: a branch's "· 2 new" is bold). */
+  sub: ReactNode;
   chevron?: boolean | undefined;
   onClick?: (() => void) | undefined;
   testId?: string | undefined;

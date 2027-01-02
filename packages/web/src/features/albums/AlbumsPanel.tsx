@@ -5,6 +5,8 @@ import { Icon } from '../../ui';
 import type { AlbumNode, LibraryPhoto } from '../../api/photos';
 import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { useCan } from '../../auth/use-can';
+import { BranchCountSuffix, ChangedTile } from '../../branch/ChangedParts';
+import { changedTitle, libraryCount, useLibraryChanges } from '../../branch/changed-view';
 import { ALBUM_DRAG_TYPE, descendants } from './album-tree';
 import { albumCount, countLabel, coverPhotos, isFiltered, matches, NEEDS, photoCount, type Library, type PhotoFilter } from './library';
 
@@ -15,7 +17,7 @@ import { albumCount, countLabel, coverPhotos, isFiltered, matches, NEEDS, photoC
  * inside, or onto a heading to move it up.
  */
 
-export type AlbumsView = { kind: 'gallery' } | { kind: 'photos' } | { kind: 'album'; albumId: string };
+export type AlbumsView = { kind: 'gallery' } | { kind: 'photos' } | { kind: 'changed' } | { kind: 'album'; albumId: string };
 
 export const PANEL_WIDTH = 280;
 
@@ -44,6 +46,7 @@ export function AlbumsPanel({
   fullWidth?: boolean | undefined;
 }) {
   const canWrite = useCan('write');
+  const changed = useLibraryChanges('photo');
   const byId = new Map(albums.map((a) => [a.album_id, a]));
   const selected = view.kind === 'album' ? view.albumId : null;
   // The panel shows the albums inside the open album, or beside it when it has none.
@@ -96,7 +99,16 @@ export function AlbumsPanel({
         dim={filtered && n === 0}
         thumb={<Thumb photo={cover} />}
         title={name ?? a.title}
-        sub={filtered && n === 0 ? 'No matches' : countLabel(photos, filter) + (more && !filtered ? ` · ${albumCount(subs)}` : '')}
+        sub={
+          filtered && n === 0 ? (
+            'No matches'
+          ) : (
+            <>
+              {countLabel(photos, filter) + (more && !filtered ? ` · ${albumCount(subs)}` : '')}
+              <BranchCountSuffix ids={photos.map((p) => p.id)} />
+            </>
+          )
+        }
         chevron={more}
         onClick={() => {
           if (more) setFolder(a.album_id);
@@ -148,6 +160,9 @@ export function AlbumsPanel({
             onClick={() => onNavigate?.(false)}
             testId="library-needs-date"
           />
+          {changed.active && (
+            <PanelRow to="/albums?view=changed" selected={view.kind === 'changed'} thumb={<ChangedTile />} title={changedTitle(changed.place)} sub={changed.loaded ? libraryCount(changed.changes.total, 'photo') : ' '} onClick={() => onNavigate?.(false)} testId="library-changed" />
+          )}
           <Box
             {...dropProps(null, '__root')}
             sx={{ display: 'flex', alignItems: 'center', mt: 2, pl: 1.25, borderRadius: 'var(--radius-md)', outline: over === '__root' ? '2px dashed var(--secondary-50)' : 'none' }}

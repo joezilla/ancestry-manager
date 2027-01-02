@@ -7,6 +7,7 @@ import { AttachmentThumb } from '../attachments/AttachmentThumb';
 import { UploadPendingBadge } from '../attachments/UploadPendingBadge';
 import { aspect } from './library';
 import { CHANGE_MARK_STYLES, useChangeMarker } from '../../ui/ChangeMark';
+import type { ChangeStatus } from '../../api/diff';
 
 /**
  * Albums redesign — photos edge to edge in rows of even height, each at its
@@ -22,8 +23,11 @@ export function PhotoWall({
   selected,
   onToggle,
   onReorder,
+  forceMarks = false,
 }: {
   photos: LibraryPhoto[];
+  /** Show the branch badges whatever the preference says (the Changed view). */
+  forceMarks?: boolean;
   hrefOf: (p: LibraryPhoto) => string;
   coverId?: string | null;
   /** With these two, photos can be selected (a check box on each). */
@@ -108,7 +112,7 @@ export function PhotoWall({
                 />
               )}
               <Box sx={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 0.5, pointerEvents: 'none' }}>
-                <ChangeBadge id={p.id} />
+                <ChangeBadge id={p.id} force={forceMarks} />
                 {coverId === p.id && <Badge icon="star" title="Album cover" />}
                 {p.has_back && <Badge icon="flip" title={p.has_back_text ? 'Back scanned and transcribed' : 'Back scanned, not transcribed'} warn={!p.has_back_text} />}
                 {p.people_count > 0 && <Badge icon="face" title={`${p.people_count} ${p.people_count === 1 ? 'person' : 'people'} tagged`} text={String(p.people_count)} />}
@@ -165,8 +169,8 @@ function Badge({ icon, title, text, warn }: { icon: string; title: string; text?
  * surface ground) in the kind's ink, with its filled icon and word; on phones
  * the icon alone, named by the phrase ("New on this branch").
  */
-function ChangeBadge({ id }: { id: string }) {
-  const marker = useChangeMarker(id);
+export function ChangeBadge({ id, kind, force = false }: { id: string; kind?: ChangeStatus; force?: boolean }) {
+  const marker = useChangeMarker(id, kind, { force });
   if (!marker) return null;
   const s = CHANGE_MARK_STYLES[marker.status];
   return (

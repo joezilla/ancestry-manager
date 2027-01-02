@@ -1,3 +1,4 @@
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 import { useState } from 'react';
 import { ChangeMark } from '../../ui/ChangeMark';
 import {
@@ -335,7 +336,8 @@ export function ArtifactView({ id }: ArtifactViewProps) {
     );
   }
   if (entityQuery.isError) {
-    return <ProblemDetailsDisplay error={entityQuery.error} />;
+    const problem = <ProblemDetailsDisplay error={entityQuery.error} />;
+    return isNotFoundError(entityQuery.error) ? <MissingRecord id={id} fallback={problem} /> : problem;
   }
   const data = entityQuery.data?.data;
   if (!data) return null;

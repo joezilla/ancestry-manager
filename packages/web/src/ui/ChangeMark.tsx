@@ -2,6 +2,7 @@ import { Box, Tooltip } from '@mui/material';
 import type { ChangeStatus } from '../api/diff';
 import { useBranchStatus, useChangeStatus } from '../branch/branch-status';
 import { useShowBranchMarkers } from '../preferences/preferences-store';
+import type { ChangePlace } from '../branch/branch-words';
 import { Icon } from './Icon';
 
 /**
@@ -44,24 +45,36 @@ export interface ChangeMarkProps {
    * row's accessible name instead (a tab stop there would be nested).
    */
   focusable?: boolean;
+  /**
+   * Show it whatever the preference and the viewed branch say: a screen that
+   * lists a branch's changes on purpose (the Changed view, History).
+   */
+  force?: boolean;
+  /** The words for where the change is, when not the viewed branch's (History's page of another branch). */
+  place?: ChangePlace;
   testId?: string;
 }
 
+export interface ChangeMarkerOptions {
+  force?: boolean | undefined;
+  place?: ChangePlace | undefined;
+}
+
 /** What the viewed branch did to a record, with its phrase, or null (main, snapshot, preference off, unchanged). */
-export function useChangeMarker(id: string | null | undefined, kind?: ChangeStatus): { status: ChangeStatus; phrase: string } | null {
+export function useChangeMarker(id: string | null | undefined, kind?: ChangeStatus, opts: ChangeMarkerOptions = {}): { status: ChangeStatus; phrase: string } | null {
   const { active, place } = useBranchStatus();
   const fromMap = useChangeStatus(id);
   const show = useShowBranchMarkers();
   const status = kind ?? fromMap;
-  if (!active || !show || !status) return null;
-  return { status, phrase: `${CHANGE_MARK_STYLES[status].word} ${place}` };
+  if (!status || (!opts.force && (!active || !show))) return null;
+  return { status, phrase: `${CHANGE_MARK_STYLES[status].word} ${opts.place ?? place}` };
 }
 
 /** The lower-case phrase for a label that carries on ("Anna Keller, new on this branch"). */
 export const phraseInLabel = (phrase: string): string => phrase.charAt(0).toLowerCase() + phrase.slice(1);
 
-export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable = false, testId }: ChangeMarkProps) {
-  const marker = useChangeMarker(id, kind);
+export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable = false, force = false, place: placeWords, testId }: ChangeMarkProps) {
+  const marker = useChangeMarker(id, kind, { force, place: placeWords });
   if (!marker) return null;
   const { status, phrase } = marker;
   const s = CHANGE_MARK_STYLES[status];

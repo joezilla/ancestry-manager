@@ -82,5 +82,6 @@ docker/ancestry-manager.env
 
 # Playwright (Otlet 2.0, Story 32.6)
 packages/web/e2e/.seed.json
+packages/web/e2e/.repo-path
 packages/web/test-results/
 packages/web/playwright-report/

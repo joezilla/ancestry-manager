@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { Box, type SxProps, type Theme } from '@mui/material';
 import { attachmentFileUrl, getAttachmentThumbnailUrl } from '../../api/entities';
+import { BRANCH_PARAM } from '../../branch/branch-store';
+
+/** A server URL read on main, whatever branch is viewed (a record the viewed branch deleted). */
+function onMain(url: string): string {
+  const u = new URL(url, 'http://local');
+  u.searchParams.delete(BRANCH_PARAM);
+  return u.pathname + u.search;
+}
 
 /**
  * A tile-sized image for an Attachment: its server thumbnail
@@ -14,8 +22,11 @@ export function AttachmentThumb({
   sx,
   fallback = null,
   testId,
+  fromMain = false,
 }: {
   attachmentId: string;
+  /** Read main's copy (a photo the viewed branch deleted). */
+  fromMain?: boolean;
   alt: string;
   sx?: SxProps<Theme>;
   fallback?: React.ReactNode;
@@ -26,7 +37,8 @@ export function AttachmentThumb({
   const stage = state.id === attachmentId ? state.stage : 'thumb';
   const setStage = (next: (s: 'thumb' | 'full' | 'failed') => 'thumb' | 'full' | 'failed') => setState({ id: attachmentId, stage: next(stage) });
   if (stage === 'failed') return <>{fallback}</>;
-  const src = stage === 'thumb' ? getAttachmentThumbnailUrl(attachmentId) : attachmentFileUrl({ attachment_id: attachmentId });
+  const url = stage === 'thumb' ? getAttachmentThumbnailUrl(attachmentId) : attachmentFileUrl({ attachment_id: attachmentId });
+  const src = fromMain ? onMain(url) : url;
   return (
     <Box
       component="img"

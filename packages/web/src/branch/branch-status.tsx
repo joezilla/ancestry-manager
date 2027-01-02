@@ -28,9 +28,11 @@ export interface BranchStatus {
   status: Readonly<Record<string, ChangeStatus>>;
   /** Where the changes are, in words ("on this hypothesis"). */
   place: ChangePlace;
+  /** Where the branch left main (the merge base the map is counted from), once the map is in. */
+  fromSha: string | null;
 }
 
-const EMPTY: BranchStatus = Object.freeze({ active: false, loaded: false, status: Object.freeze({}), place: 'on this branch' });
+const EMPTY: BranchStatus = Object.freeze({ active: false, loaded: false, status: Object.freeze({}), place: 'on this branch', fromSha: null });
 
 const BranchStatusContext = createContext<BranchStatus>(EMPTY);
 
@@ -45,7 +47,10 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: branchStatusKey(branch),
-    queryFn: async ({ signal }) => (await getBranchChanges(branch, { limit: 1 }, { signal })).data.summary?.status ?? {},
+    queryFn: async ({ signal }) => {
+      const d = (await getBranchChanges(branch, { limit: 1 }, { signal })).data;
+      return { status: d.summary?.status ?? {}, fromSha: d.from_sha ?? null };
+    },
     enabled: active,
     retry: false,
     staleTime: 30_000,
@@ -78,7 +83,7 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
   const place = changePlaceOf(info ?? { name: branch }, !!me && workspaceUserOf(branch) === me.toLowerCase());
   const data = q.data;
   const value = useMemo<BranchStatus>(
-    () => (active ? { active, loaded: data !== undefined, status: data ?? EMPTY.status, place } : EMPTY),
+    () => (active ? { active, loaded: data !== undefined, status: data?.status ?? EMPTY.status, place, fromSha: data?.fromSha ?? null } : EMPTY),
     [active, data, place],
   );
   return <BranchStatusContext.Provider value={value}>{children}</BranchStatusContext.Provider>;

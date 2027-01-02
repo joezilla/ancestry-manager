@@ -1,3 +1,4 @@
+import { MissingRecord } from '../../branch/MissingRecord';
 import { Box, Paper, Typography } from '@mui/material';
 import { useCallback } from 'react';
 import { useParams } from 'react-router';
@@ -78,7 +79,7 @@ export function PersonView() {
     const err = entityQuery.error;
     const apiErr = err instanceof ApiError ? err : null;
     if (apiErr && apiErr.problem.type === ERROR_TYPES.not_found) {
-      return <NotFoundSurface id={id} />;
+      return <MissingRecord id={id} fallback={<NotFoundSurface id={id} />} />;
     }
     return <ProblemDetailsDisplay error={err} />;
   }

@@ -30,6 +30,12 @@ const config = dir('config');
 const state = dir('state');
 const blobs = dir('blobs');
 const home = dir('home');
+/**
+ * Where the scratch data repo is, for a check that must make git history the app
+ * has no route for (a branch that deleted a person or a source). Removed on exit.
+ */
+const REPO_PATH_FILE = path.join(here, '.repo-path');
+writeFileSync(REPO_PATH_FILE, repo);
 
 /**
  * Only what node, npx and git need to run; nothing else from the developer's shell.
@@ -59,6 +65,7 @@ Object.assign(env, {
 });
 
 const cleanup = () => {
+  rmSync(REPO_PATH_FILE, { force: true });
   try {
     rmSync(root, { recursive: true, force: true });
   } catch (err) {

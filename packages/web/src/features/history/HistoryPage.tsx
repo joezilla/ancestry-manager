@@ -19,7 +19,8 @@ import {
   type MergeResult,
   type UpdateResult,
 } from '../../api/branches';
-import { branchTitle, isHypothesis, isWorkspace, isYours, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE, whoseLine } from '../../branch/branch-words';
+import { branchTitle, changePlaceOf, isHypothesis, isWorkspace, isYours, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE, whoseLine, type ChangePlace } from '../../branch/branch-words';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { PersonPicker } from '../../ui/PersonPicker';
 import { dropQueryClient, queryClient as mainQueryClient, refreshQueryClient } from '../../api/query-client';
 import {
@@ -698,19 +699,26 @@ function KindFilter({ value, onChange }: { value: ChangeStatus | null; onChange:
   );
 }
 
-/** A diff page's records, each opening the compare dialog; "Show more" loads the next page. */
+/**
+ * A diff page's records, each opening the compare dialog; "Show more" loads
+ * the next page. A branch's list (`marks`: where its changes are, in words)
+ * carries each record's branch marker, whatever the viewed branch and the
+ * markers preference are: the list is what the branch did.
+ */
 function ChangeList({
   heading,
   queryKey,
   load,
   empty,
   onCompare,
+  marks,
 }: {
   heading: string;
   queryKey: unknown[];
   load: (cursor: string | undefined, signal: AbortSignal) => Promise<SnapshotChanges | BranchChanges>;
   empty: string;
   onCompare: (c: EntityChange, name: string) => void;
+  marks?: ChangePlace;
 }) {
   const first = useQuery({ queryKey, queryFn: ({ signal }) => load(undefined, signal), retry: false });
   // A "Show more" request is aborted when the list unmounts or its first page changes.
@@ -728,6 +736,8 @@ function ChangeList({
   const names = Object.assign({}, ...all.map((p) => p.names)) as Record<string, string>;
   const next = all.length ? all[all.length - 1]!.next_cursor : null;
   const total = first.data?.summary?.total;
+  // Phones: the chip's icon alone (named by its phrase), so the name keeps its room.
+  const narrow = useMediaQuery(useTheme().breakpoints.down('sm'));
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
@@ -762,6 +772,7 @@ function ChangeList({
                       {changeLine(c)}
                     </Box>
                   </Box>
+                  {marks && c.change !== 'moved' && c.change !== 'unchanged' && <ChangeMark id={c.id} kind={c.change} force place={marks} iconOnly={narrow} testId={`history-mark-${c.id}`} />}
                   <Box component="span" sx={{ color: 'var(--accent)', fontSize: 14, fontWeight: 500, px: 1 }}>
                     Compare
                   </Box>
@@ -1049,6 +1060,7 @@ function BranchDetail({
           load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), ...(kind ? { kinds: [kind] } : {}), limit: 50 }, { signal })).data}
           empty={kind ? KIND_EMPTY[kind] : 'No changes of its own yet.'}
           onCompare={(c) => setComparing({ id: c.id })}
+          marks={changePlaceOf(b, work && isYours(b, me))}
         />
       )}
       {comparing && <CompareDialog id={comparing.id} from={MAIN_BRANCH} to={b.name} fromLabel="main" toLabel={title} columns={columns} onClose={() => setComparing(null)} />}
@@ -1169,6 +1181,7 @@ function AbandonedDetail({ d, me, onBack }: { d: DiscardedBranch; me: string | n
         load={async (cursor, signal) => (await getBranchChanges(d.tag, { ...(cursor ? { cursor } : {}), limit: 50 }, { signal })).data}
         empty="It changed no records."
         onCompare={(c) => setComparing(c.id)}
+        marks="on this hypothesis"
       />
       {comparing && compare(comparing, () => setComparing(null))}
     </Box>

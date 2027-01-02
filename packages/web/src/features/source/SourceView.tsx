@@ -1,3 +1,4 @@
+import { MissingRecord } from '../../branch/MissingRecord';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChangeMark } from '../../ui/ChangeMark';
 import {
@@ -70,7 +71,7 @@ export function SourceView() {
     const err = entityQuery.error;
     const apiErr = err instanceof ApiError ? err : null;
     if (apiErr && apiErr.problem.type === ERROR_TYPES.not_found) {
-      return <NotFoundSurface id={id} />;
+      return <MissingRecord id={id} fallback={<NotFoundSurface id={id} />} />;
     }
     return <ProblemDetailsDisplay error={err} />;
   }

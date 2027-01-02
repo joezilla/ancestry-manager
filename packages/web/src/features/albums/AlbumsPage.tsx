@@ -48,7 +48,13 @@ import { Can } from '../../auth/Can';
 import { useCan } from '../../auth/use-can';
 import { AlbumsPanel, PANEL_WIDTH, type AlbumsView } from './AlbumsPanel';
 import { FilterPopover } from './FilterPopover';
-import { PhotoWall } from './PhotoWall';
+import { ChangeBadge, PhotoWall } from './PhotoWall';
+import { CompareDialog } from '../../ui/CompareDialog';
+import { DeletedHeading, DeletedOverflow } from '../../branch/ChangedParts';
+import { useBranchCompareProps } from '../../branch/use-branch-compare';
+import { changedEmpty, changedMeta, changedTitle, deletedFront, deletedHeading, libraryCount, useDeletedRecords, useLibraryChanges, type LibraryChanges } from '../../branch/changed-view';
+import type { ChangePlace } from '../../branch/branch-words';
+import { MissingRecord, isNotFoundError } from '../../branch/MissingRecord';
 import {
   activeChips,
   albumCount,
@@ -73,7 +79,8 @@ import {
  * Upload by dropping files on an album. Your own edits apply at once.
  *
  * URL: /albums (gallery), /albums?view=photos (all photos), /albums/:albumId;
- * filters: from, to, people, places, needs (comma lists).
+ * filters: from, to, people, places, needs (comma lists); off main,
+ * /albums?view=changed shows what the viewed branch changed.
  */
 
 const PANEL_KEY = 'otlet.albums.panelHidden';
@@ -92,7 +99,14 @@ export function AlbumsPage() {
   const albums = useMemo(() => tree.data?.data.albums ?? [], [tree.data]);
   const lib = useMemo(() => buildLibrary(libQ.data?.data, albums), [libQ.data, albums]);
   const filter = readFilter(url.get);
-  const view: AlbumsView = albumId ? { kind: 'album', albumId } : url.get('view') === 'photos' ? { kind: 'photos' } : { kind: 'gallery' };
+  const changed = useLibraryChanges('photo');
+  const viewParam = url.get('view');
+  const view: AlbumsView = albumId ? { kind: 'album', albumId } : viewParam === 'photos' ? { kind: 'photos' } : viewParam === 'changed' && changed.active ? { kind: 'changed' } : { kind: 'gallery' };
+  // The Changed view is only off main: on main or a snapshot the parameter leaves the URL (ui-rules §2.4).
+  const staleChanged = !albumId && viewParam === 'changed' && !changed.active;
+  useEffect(() => {
+    if (staleChanged) url.set({ view: null }, 'replace');
+  }, [staleChanged, url]);
   const filterSearch = new URLSearchParams(Object.entries(filterParams(filter)).filter((e): e is [string, string] => !!e[1])).toString();
 
   const side = useSidePanel({ storageKey: PANEL_KEY, wide });
@@ -156,6 +170,8 @@ export function AlbumsPage() {
         </Box>
       ) : view.kind === 'album' ? (
         <AlbumView key={view.albumId} albumId={view.albumId} lib={lib} libLoading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNewSub={() => setDialog({ parent: view.albumId })} />
+      ) : view.kind === 'changed' ? (
+        <ChangedPhotosView lib={lib} loading={loading} changes={changed.changes} loaded={changed.loaded} place={changed.place} filter={filter} setFilter={setFilter} head={head} search={filterSearch} />
       ) : (
         <LibraryView kind={view.kind} albums={albums} lib={lib} loading={loading} filter={filter} setFilter={setFilter} head={head} search={filterSearch} onNew={() => setDialog({ parent: null })} />
       )}
@@ -374,6 +390,124 @@ function LibraryView({
   );
 }
 
+/**
+ * What the viewed branch changed among the photos: its new and changed ones
+ * on the wall (the filter still refines them), then the ones it deleted as
+ * faded tiles (main's image), each opening the comparison with main. The
+ * badges show whatever the markers preference says: this view is asked for.
+ */
+function ChangedPhotosView({
+  lib,
+  loading,
+  changes,
+  loaded,
+  place,
+  filter,
+  setFilter,
+  head,
+  search,
+}: {
+  lib: Library;
+  loading: boolean;
+  changes: LibraryChanges;
+  loaded: boolean;
+  place: ChangePlace;
+  filter: PhotoFilter;
+  setFilter: (f: PhotoFilter) => void;
+  head: Head;
+  search: string;
+}) {
+  const ids = new Set([...changes.added, ...changes.modified]);
+  const scope = lib.all.filter((p) => ids.has(p.id));
+  const ui = useFilterUi(scope, filter, setFilter, lib);
+  const hits = scope.filter((p) => matches(p, filter));
+  const deleted = useDeletedRecords('photo', changes.deleted.length);
+  const compare = useBranchCompareProps();
+  const [comparing, setComparing] = useState<string | null>(null);
+  const filtered = isFiltered(filter);
+  const ready = loaded && !loading;
+  return (
+    <Box data-testid="changed-view">
+      <TitleBar
+        titleTestId="albums-title-button"
+        metaTestId="albums-meta"
+        head={head}
+        title={changedTitle(place)}
+        meta={ready ? changedMeta(changes, 'photo') : ' '}
+        above={head.phone && <BackLink to={search ? `/albums?${search}` : '/albums'} label="All albums" />}
+        filterButton={ui.button}
+      />
+      {ui.chips}
+      {!ready ? (
+        <Box sx={{ px: 2.5 }}>
+          <Skeleton variant="rectangular" height={240} sx={{ borderRadius: 'var(--radius-lg)' }} />
+        </Box>
+      ) : changes.total === 0 ? (
+        <Typography variant="body2" sx={{ px: 2.5, py: 4, color: 'var(--fg-3)' }} data-testid="changed-empty">
+          {changedEmpty(place, 'photo')}
+        </Typography>
+      ) : (
+        <Box sx={{ pb: { xs: 12, sm: 5 } }}>
+          {hits.length > 0 ? <PhotoWall photos={hits} hrefOf={(p) => `/photos/${p.id}`} forceMarks /> : filtered && scope.length > 0 ? <NoMatches onClear={() => setFilter(CLEAR)} /> : null}
+          {deleted.list.length > 0 && (
+            <Box component="section" aria-label={deletedHeading(place)} data-testid="deleted-group" sx={{ mt: 1 }}>
+              <DeletedHeading title={deletedHeading(place)} count={`${libraryCount(changes.deleted.length, 'photo')} · opens the comparison with main`} />
+              <Box sx={{ '--row': { xs: '112px', sm: '150px', lg: '180px' }, display: 'flex', flexWrap: 'wrap', gap: '4px', pt: 0.5 } as object}>
+                {deleted.list.map((c) => {
+                  const name = deleted.names[c.id] ?? c.name ?? 'Untitled photo';
+                  const front = deletedFront(c);
+                  return (
+                    <ButtonBase
+                      key={c.id}
+                      onClick={() => setComparing(c.id)}
+                      aria-label={`${name}, deleted ${place}. Compare with main`}
+                      data-testid={`deleted-tile-${c.id}`}
+                      sx={{ position: 'relative', flex: '1 1 calc(var(--row) * 1.33)', maxWidth: 'calc(var(--row) * 2)', height: 'var(--row)', overflow: 'hidden', backgroundColor: 'var(--surface-variant)', '&.Mui-focusVisible': { outline: '2px solid var(--accent)', outlineOffset: -2 } }}
+                    >
+                      <Box sx={{ position: 'absolute', inset: 0, opacity: 0.45 }}>
+                        {front ? (
+                          <AttachmentThumb attachmentId={front} alt="" fromMain fallback={<GhostFallback />} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                        ) : (
+                          <GhostFallback />
+                        )}
+                      </Box>
+                      <Box sx={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 0.5, pointerEvents: 'none' }}>
+                        <ChangeBadge id={c.id} kind="deleted" force />
+                      </Box>
+                      {/* The name on the badge ground, so it reads on a faded image in both themes. */}
+                      <Box sx={{ position: 'absolute', left: 6, right: 6, bottom: 6, display: 'flex' }}>
+                        <Typography variant="caption" noWrap sx={{ minWidth: 0, px: 0.75, borderRadius: 999, backgroundColor: 'var(--surface)', color: 'var(--fg-2)', fontWeight: 500 }}>
+                          {name}
+                        </Typography>
+                      </Box>
+                    </ButtonBase>
+                  );
+                })}
+                <Box aria-hidden sx={{ flex: '1000 1 0px', height: 0 }} />
+              </Box>
+              <DeletedOverflow shown={deleted.list.length} total={changes.deleted.length} />
+            </Box>
+          )}
+          {deleted.error != null && (
+            <Box sx={{ px: 2.5, py: 2 }}>
+              <ProblemDetailsDisplay error={deleted.error} />
+            </Box>
+          )}
+        </Box>
+      )}
+      {comparing && <CompareDialog id={comparing} {...compare} onClose={() => setComparing(null)} />}
+    </Box>
+  );
+}
+
+function GhostFallback() {
+  return (
+    <Box sx={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'var(--fg-3)' }}>
+      <Icon name="hide_image" />
+    </Box>
+  );
+}
+
 function EmptyLibrary({ onNew }: { onNew: () => void }) {
   return (
     <Box sx={{ mx: { xs: 2, sm: 2.5 }, p: 5, textAlign: 'center', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--border-2)' }}>
@@ -503,7 +637,10 @@ function AlbumView({
   const filterKey = JSON.stringify(filter);
   useEffect(() => setSelected(new Set()), [filterKey]);
 
-  if (q.isError) return <Box sx={{ p: 3 }}>{head.toggle}<ProblemDetailsDisplay error={q.error} /></Box>;
+  if (q.isError) {
+    const problem = <Box sx={{ p: 3 }}>{head.toggle}<ProblemDetailsDisplay error={q.error} /></Box>;
+    return isNotFoundError(q.error) ? <MissingRecord id={albumId} fallback={problem} /> : problem;
+  }
   const d = q.data?.data;
   if (!d || libLoading) return <Box sx={{ p: 2.5 }}><Skeleton variant="rectangular" height={320} sx={{ borderRadius: 'var(--radius-lg)' }} /></Box>;
 
