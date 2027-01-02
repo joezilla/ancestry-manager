@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
  *
  * Asset misses (paths with a non-html file extension like `.css`, `.png`,
  * `.js`) get a real 404 Problem-Details instead of the SPA HTML — so
- * browsers can detect broken `<link>`/`<img>`/`<script>` references.
+ * browsers can detect broken `<link>`/`<img>`/`<script>` references. So do
+ * `/.well-known/…` and `/mcp/…` (see `isNeverSpaPath`).
  *
  * Environment knobs:
  *   STATIC_SPA_DISABLED   accepts '1'|'true'|'yes'|'on' (case-insensitive)
@@ -31,6 +32,25 @@ import { fileURLToPath } from 'node:url';
  */
 
 const ASSET_EXT_PATTERN = /\.[a-z0-9]{1,8}$/i;
+
+/**
+ * Paths no web-app route uses, which MCP clients probe while looking for
+ * OAuth: `/.well-known/…` (protected-resource and authorization-server
+ * metadata) and anything under `/mcp/` (the spec also tries
+ * `<mcp path>/.well-known/…`). Otlet offers no OAuth (clients send a bearer
+ * token), so these answer a JSON 404: served the web app's HTML instead, a
+ * client such as Claude Desktop's Connect failed with a JSON parse error.
+ */
+export function isNeverSpaPath(url: string): boolean {
+  let p = url.split('?', 1)[0]?.split('#', 1)[0] ?? url;
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    return true;
+  }
+  p = p.toLowerCase();
+  return p === '/.well-known' || p.startsWith('/.well-known/') || p.startsWith('/mcp/');
+}
 
 function envTruthy(value: string | undefined): boolean {
   if (typeof value !== 'string') return false;
@@ -98,7 +118,7 @@ export async function registerStaticSpaPlugin(app: FastifyInstance): Promise<voi
       return ext !== '.html' && ext !== '.htm';
     })();
 
-    if (request.method === 'GET' && !isApiRoute && !looksLikeAsset) {
+    if (request.method === 'GET' && !isApiRoute && !looksLikeAsset && !isNeverSpaPath(request.url)) {
       return reply.type('text/html').sendFile('index.html');
     }
 

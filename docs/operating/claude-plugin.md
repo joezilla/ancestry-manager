@@ -18,8 +18,14 @@ What it contains:
 | Skill `tree-maintenance` | The quality worklist across the tree, duplicates and placeholders, what can be deleted over MCP and what only in the app |
 | Skill `branches-and-review` | Knowing the branch, snapshots, the review queue, branches for bulk work, approving, rejecting and merging only when asked |
 
-This guide covers Claude Code. Claude Desktop and claude.ai come later (Story 33.4); until then, use
-the bridge in [MCP over HTTP](mcp-over-http.md#claude-desktop) for Desktop.
+Where you use Claude decides how it connects:
+
+| Claude app | Tools (the connection) | Skills | Section |
+|---|---|---|---|
+| Claude Code (terminal, IDE) | the plugin | the plugin | [2](#2-install-in-claude-code) |
+| Claude Desktop, **Code** tab | the same plugin (it shares Claude Code's settings) | the plugin | [3](#3-claude-desktop-the-code-tab) |
+| Claude Desktop, **chat** | a custom connector, or a local bridge | uploaded, or the plugin from your Claude account | [4](#4-claude-desktop-chat) |
+| claude.ai (web, mobile) | a custom connector (needs a public HTTPS address) | uploaded, or the plugin from your Claude account | [5](#5-claudeai) |
 
 ## 1. Turn on MCP and get a token
 
@@ -71,7 +77,134 @@ without installing it. Without `#…`, the marketplace reads the default branch 
 Run `/reload-plugins` or restart Claude Code, then `/mcp`: `plugin:otlet:otlet` should be connected.
 Ask "What should I fix first in my tree?" to try it.
 
-## 3. Moving over from an MCP server you added by hand
+## 3. Claude Desktop: the Code tab
+
+Desktop's **Code** tab runs Claude Code and shares its settings folder (`~/.claude`): a marketplace
+and plugin installed in a terminal appear in Desktop, and the other way round. You can add the
+marketplace from Desktop's plugin screen too (`joezilla/otlet`, or `joezilla/otlet#dev` to test a
+branch).
+
+**Installing from Desktop may not ask for the address and token.** The server then answers 401 and
+Desktop shows a **Connect** button. **Don't press Connect**: it starts an OAuth sign-in, which Otlet
+doesn't offer (Otlet uses the token). Instead:
+
+1. Set the plugin's two options, **Otlet server address** and **Otlet MCP token**: in Desktop's
+   plugin screen (the plugin's options), or in a terminal with `/plugin` → **Installed** → **otlet**
+   → **Configure options** (both write the same settings).
+2. Quit Desktop completely and open it again. The plugin connects without Connect.
+
+If Claude in the Code tab can't reach your server by a network name that works in your browser
+(`http://nas.local:3000`), try its IP address (`http://<server IP>:3000`). Not tested yet: this would
+apply if Desktop runs Claude Code in a sandbox with its own name lookup.
+
+## 4. Claude Desktop: chat
+
+Desktop's chat (and Cowork) doesn't use the Claude Code plugin's connection: a plugin's MCP server
+whose address comes from your options is skipped there. Connect the tools one of two ways, then add
+the skills as for claude.ai ([5.3](#53-the-skills)).
+
+**A. The same custom connector as claude.ai** ([5.2](#52-add-otlet-as-a-custom-connector)). Connectors
+belong to your Claude account, so one added on claude.ai also works in Desktop's chat and on your
+phone. It needs a public HTTPS address.
+
+**B. A local bridge** (this computer only; works with a server on your own network, no public
+address). Desktop starts the community package [`mcp-remote`](https://github.com/geelen/mcp-remote),
+which talks to Otlet with your token. Not tested with Otlet's plugin setup yet; the same bridge has
+been in [MCP over HTTP](mcp-over-http.md#claude-desktop) for a while.
+
+1. Claude Desktop → **Settings → Developer → Edit Config** opens `claude_desktop_config.json`
+   (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`).
+2. Add Otlet (keep any servers already there):
+
+   ```json
+   {
+     "mcpServers": {
+       "otlet": {
+         "command": "npx",
+         "args": ["-y", "mcp-remote", "http://127.0.0.1:3000/mcp", "--header", "Authorization:${AUTH_HEADER}", "--allow-http", "--no-oauth"],
+         "env": { "AUTH_HEADER": "Bearer <token>" }
+       }
+     }
+   }
+   ```
+
+   - Replace `http://127.0.0.1:3000` with your server's address and `<token>` with your token (keep
+     `Bearer ` in front). `mcp-remote` fills in `${AUTH_HEADER}` from `env`, which keeps the space out
+     of the arguments (Desktop on Windows doesn't quote them).
+   - `--allow-http` lets it use plain `http://`; drop it for an `https://` address. Across a network,
+     prefer an encrypted path ([MCP over HTTP](mcp-over-http.md#from-another-machine)).
+   - `--no-oauth` makes a wrong token a plain error instead of a browser window asking you to sign in.
+   - The token sits in this file in plain text, readable by anything that runs as you. Use a token with
+     only the scopes you need, and rotate it in Otlet if the file leaks.
+   - Desktop needs Node 18 or later on its `PATH`. With nvm, give the full path to `npx` and set `PATH`
+     in `env`, as in [MCP over HTTP](mcp-over-http.md#claude-desktop).
+3. Quit Desktop completely and open it again. The Otlet tools appear in the chat's tools menu; if
+   not, see `~/Library/Logs/Claude/mcp-server-otlet.log` (macOS).
+
+A bridge only serves Desktop's chat on this computer; claude.ai and your phone don't see it.
+
+## 5. claude.ai
+
+claude.ai doesn't run the plugin's connection either. It needs two things: Otlet as a **custom
+connector** (the tools) and the **skills** (the method). Not tested end to end with Otlet yet; the
+steps follow Anthropic's documentation as of January 2027.
+
+### 5.1 A public HTTPS address
+
+claude.ai connects to your server **from Anthropic's cloud**, not from your computer. So Otlet's
+`/mcp` must be reachable from the internet:
+
+- over **HTTPS on port 443** (an address with another port, such as `:8443`, doesn't connect);
+- at the root of its own host name, e.g. `https://otlet.example.net/mcp`;
+- with **sign-in on** (auth mode, as the Docker and Unraid home server runs) and a personal token.
+  Don't put Otlet without sign-in on the internet.
+
+Ways to get there: a reverse proxy with a certificate in front of Otlet
+([Behind a reverse proxy](auth-mode.md#behind-a-reverse-proxy-hosting)), or a tunnel service you run
+(for example Cloudflare Tunnel or Tailscale Funnel; not tested with Otlet). Remote access built into
+Otlet is planned (Epic 30). Without a public address, use Claude Code, Desktop's Code tab or the local
+bridge ([4 B](#4-claude-desktop-chat)) instead.
+
+Check it from outside your network: `curl -i https://otlet.example.net/mcp` should answer
+`401` with a JSON body (not a web page and not a timeout).
+
+### 5.2 Add Otlet as a custom connector
+
+In Otlet, create a personal token (**Settings → Personal tokens**, scopes `read` + `write`, and
+`approve` only if Claude may approve when you ask). Then in Claude:
+
+1. Open the connectors page (**Settings → Connectors**), choose **Add** → **Add custom connector**.
+2. Enter `https://<your Otlet address>/mcp` and **Continue**; check the name (e.g. `Otlet`).
+3. **Sign-in method: API key**. Paste the token and set **Send as** to **Authorization: Bearer**
+   (Claude adds `Bearer ` itself, so paste the token alone).
+4. **Add**. In a chat, turn the connector on in the tools menu.
+
+Plans: Free accounts get one custom connector. On Team and Enterprise an Owner adds the connector
+once, and **everyone who uses it works with that one token**, so Otlet records their changes as that
+token's user; use an account and scopes that fit everyone, or give each person Claude Code instead.
+
+### 5.3 The skills
+
+The skills teach Claude the research method; without them Claude has the tools but not the rules
+(staged writes, approving only when asked). Two ways, pick one:
+
+- **The plugin from your Claude account:** on claude.ai open **Customize → Plugins**, add the
+  marketplace `joezilla/otlet` (a GitHub repository) and install **otlet**. Its skills load in chat;
+  its own connection is skipped there (the connector from 5.2 supplies the tools). Updates come with
+  the marketplace. Not tested yet. A plugin added to your account also appears in Claude Code at its
+  next start; if you installed it from a terminal too, keep one of the two.
+- **Upload the skills:** in a clone of this repository run `pnpm plugin:skill-zips`. It writes one zip
+  per skill, with the skill's folder at the top as the upload expects, and `otlet-plugin.zip` (the
+  whole plugin), into `dist/claude-skills/`; it refuses a skill whose name or description breaks the
+  upload rules. In Claude: **Customize → Skills → Add → Upload skill**, one zip at a time, starting
+  with `otlet-research.zip` (the others build on it). If the menu only offers **Upload plugin**, use
+  `otlet-plugin.zip`. Skills need code execution (**Settings → Capabilities**). Uploaded skills don't
+  update themselves: upload them again after each Otlet update.
+
+Then ask "What should I fix first in my tree?". Claude's changes wait in the review queue, as in
+Claude Code.
+
+## 6. Moving over from an MCP server you added by hand
 
 If you added Otlet before with `claude mcp add … otlet …` (the Settings snippet) or under an older
 name such as `ancestry`, you now have the same tools twice, under two prefixes:
@@ -101,7 +234,7 @@ Once the plugin connects:
 Skills shipped in this plugin name tools by their bare names (`get_entity`), which match either set;
 a test keeps those names in step with the server.
 
-## 4. Change the address or token
+## 7. Change the address or token
 
 `/plugin` → **Installed** → **otlet** → **Configure options** (the token field is masked; blank keeps
 it). This is the way to rotate a token: paste the new one in the dialog, so it never lands in a file
@@ -112,7 +245,7 @@ Restart Claude Code afterwards.
 Rotated or removed the token in Otlet? Claude's calls fail with 401 until you enter the new one;
 Claude stops and asks you to update it instead of retrying.
 
-## 5. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Check |
 |---|---|
@@ -123,9 +256,16 @@ Claude stops and asks you to update it instead of retrying.
 | Claude proposes but never approves | That is the rule: it approves only when you ask. In auth mode the token also needs the `approve` scope; a local-mode token can approve |
 | Approve refused (403) | In auth mode: the token lacks `approve`, or your account works in a workspace (`workspace_only`; Claude then writes on your `work/<user>/…` branch) |
 | Claude follows a different review routine | You may have your own skill with the same name (say a `person-review` skill of your own in your personal or project skills); Claude may pick either. Call the plugin's directly (`/otlet:person-review`), or rename or remove yours |
+| Adding the marketplace again fails: "A marketplace with the same name as this repository already exists" | An earlier `otlet` marketplace is still registered (often one added from a local folder that has since been deleted). In a terminal: `claude plugin marketplace remove otlet`, then add it again (Desktop's `/plugin marketplace remove otlet` may not clear it). Last resort, with Claude Code and Desktop closed: remove the `otlet` entry from `~/.claude/plugins/known_marketplaces.json` |
+| Desktop shows **Connect**, or "SDK auth failed: JSON Parse error" after pressing it | The plugin has no address or token yet, and Connect tries an OAuth sign-in Otlet doesn't offer. Don't press Connect: set the two options and restart Desktop ([3](#3-claude-desktop-the-code-tab)). Older Otlet versions answered the OAuth lookup with the web page, hence the parse error; current ones answer 404 |
+| Installed in Desktop, never asked for the address and token | Set them in the plugin's options, then restart Desktop ([3](#3-claude-desktop-the-code-tab)) |
+| Desktop's Code tab can't reach the server by name | Try the server's IP address instead of a `.local` or network name (not tested yet) |
+| claude.ai: the connector doesn't connect | The address must be public `https://` on port 443 and end in `/mcp`; sign-in method **API key**, sent as **Authorization: Bearer**, with a personal token. Check with `curl -i https://<address>/mcp` from outside your network: it should answer 401 JSON ([5.1](#51-a-public-https-address)) |
+| claude.ai: Claude has the tools but ignores the method (approves unasked, writes without a batch) | The skills aren't there or are off: add them ([5.3](#53-the-skills)) and turn them on under Customize → Skills |
+| A skill upload is refused | Use the zips from `pnpm plugin:skill-zips` (folder at the top, names checked); turn on code execution; **Upload plugin** takes `otlet-plugin.zip`, not a single skill |
 | A tool is missing / Claude says the server is older | The server is older than the plugin; update Otlet to 3.0.0 or later |
 
-## 6. Update and remove
+## 9. Update and remove
 
 - Update: `claude plugin marketplace update otlet`, then `claude plugin update otlet@otlet` (or
   `/plugin` → Installed → Update). Claude Code offers an update when the plugin's version changes,
@@ -153,9 +293,16 @@ Claude stops and asks you to update it instead of retrying.
   snake_case name that starts with a tool verb, in code spans, code blocks or prose, unless it is an
   argument name of some tool), uses another `mcp__…__` prefix in Markdown or the plugin's JSON, or
   when the version, the MCP wiring or the options drift. Renaming or removing an MCP tool means
-  updating the skills in the same change. Text that must show an old prefix (like §3) sits between
+  updating the skills in the same change. Text that must show an old prefix (like §6) sits between
   the markers `<!-- plugin-guard: allow-foreign-prefix begin -->` and `… end -->`; keep such regions
   small, since the guard doesn't check prefixes inside them.
 - Check the manifests with `claude plugin validate --strict .` from the repository root.
 - Skills stay short (`SKILL.md` under 150 lines) with details in `references/`; examples use invented
   names only.
+- Skills must also upload to claude.ai and Claude Desktop: `name` in lowercase letters, digits and
+  single hyphens, at most 64 characters and equal to the folder, without "anthropic" or "claude";
+  `description` at most 1,024 characters, without `<` or `>`. The drift guard and
+  `pnpm plugin:skill-zips` check the same rules (`scripts/plugin/skill-rules.ts`).
+- Otlet offers no OAuth. The server answers `/.well-known/…` and `/mcp/…` with a JSON 404 (not the web
+  app), and its 401 on `/mcp` names no `resource_metadata`, so MCP clients don't go looking for a
+  sign-in. Keep it that way unless Otlet gains OAuth.

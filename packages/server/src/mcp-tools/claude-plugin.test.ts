@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { parseFrontmatter } from '@otlet/core';
 import { buildDefaultRegistry } from '../operations/index.js';
 import { buildToolTable } from './tool-table.js';
+// The same rules `pnpm plugin:skill-zips` applies before packaging (one source).
+import { skillUploadProblems } from '../../../../scripts/plugin/skill-rules.js';
 
 /**
  * Story 33.1: the Claude plugin (plugins/otlet/) stays in step with the server.
@@ -334,6 +336,13 @@ describe('the Claude plugin (plugins/otlet) agrees with the server', () => {
       expect(typeof fm.description === 'string' ? fm.description.length : 0, `${rel(file)} description`).toBeGreaterThan(40);
       expect(text.split('\n').length, `${rel(file)} stays short; move details to references/`).toBeLessThanOrEqual(SKILL_MAX_LINES);
     }
+  });
+
+  // Story 33.4: a skill that loads in Claude Code but can't be uploaded to claude.ai or Claude
+  // Desktop (name and description limits) fails here, before anyone tries the upload.
+  it('every skill meets the upload rules of claude.ai and Claude Desktop (name, description)', () => {
+    const problems = skillFolders(skillsDir).flatMap((s) => skillUploadProblems(s, skillFrontmatter(readText(join(skillsDir, s, 'SKILL.md')))).map((p) => `${s}: ${p}`));
+    expect(problems).toEqual([]);
   });
 
   it('plugin, marketplace entry, skill provenance and app carry the same version and name', () => {

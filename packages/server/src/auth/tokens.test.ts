@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -268,6 +268,34 @@ describe('personal tokens', () => {
     const raw = await h.app.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${edTok.plain}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
     expect(raw.statusCode).toBe(401);
     expect(h.store.listAudit({ limit: 200 }).some((r) => r.action === 'token.rejected')).toBe(true);
+  });
+
+  // Claude Desktop's Connect button looks for OAuth metadata after a 401. Otlet offers no OAuth:
+  // the 401 names no resource_metadata, and the discovery paths answer a JSON 404 without a login.
+  it('/mcp 401 offers no OAuth, and OAuth discovery paths answer a JSON 404 without a login', async () => {
+    const spa = await mkdtemp(path.join(tmpdir(), 'otlet-tok-spa-'));
+    await writeFile(path.join(spa, 'index.html'), '<!doctype html><title>spa</title>');
+    const before = process.env.STATIC_SPA_ROOT;
+    process.env.STATIC_SPA_ROOT = spa;
+    try {
+      h = await harness();
+      for (const authorization of [undefined, 'Bearer amt_not_a_real_token_value_xxxxxxxxxxxx']) {
+        const r = await h.app.inject({ method: 'POST', url: '/mcp', headers: authorization ? { authorization } : {}, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+        expect(r.statusCode).toBe(401);
+        expect(r.headers['www-authenticate']).toBe('Bearer realm="otlet-mcp"');
+      }
+      for (const url of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server']) {
+        const r = await h.app.inject({ method: 'GET', url });
+        expect(r.statusCode, url).toBe(404);
+        expect(r.headers['content-type'], url).toContain('application/problem+json');
+      }
+      // The web app itself still loads without a login (it shows the sign-in page).
+      expect((await h.app.inject({ method: 'GET', url: '/people' })).headers['content-type']).toContain('text/html');
+    } finally {
+      if (before === undefined) delete process.env.STATIC_SPA_ROOT;
+      else process.env.STATIC_SPA_ROOT = before;
+      await rm(spa, { recursive: true, force: true });
+    }
   });
 
   it('imports the Story 11.4 Settings token as an owner token; the old value keeps working on /mcp; idempotent', async () => {

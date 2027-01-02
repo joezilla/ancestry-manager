@@ -1,4 +1,4 @@
-# Otlet plugin for Claude Code
+# Otlet plugin for Claude
 
 Research your [Otlet](https://github.com/joezilla/otlet) family archive with Claude as a peer. The
 plugin does two things:
@@ -121,5 +121,17 @@ dialog is the safest way: the token never touches your shell history or a file).
 
 `claude plugin uninstall otlet@otlet` (or `/plugin` → Installed). This deletes the saved address and
 token.
+
+## Claude Desktop and claude.ai
+
+- **Claude Desktop, Code tab:** it shares Claude Code's plugins, so the steps above apply. If Desktop
+  doesn't ask for the address and token and shows **Connect**, don't press it (Otlet has no OAuth
+  sign-in): set the two options in the plugin's settings and restart Desktop.
+- **Claude Desktop chat and claude.ai:** the plugin's connection isn't used there. Add Otlet as a
+  custom connector (a public HTTPS address; sign-in method API key, sent as Authorization: Bearer) or,
+  in Desktop only, a local bridge; then add the skills from your Claude account's plugins page or as
+  zips (`pnpm plugin:skill-zips`).
+
+Step by step: [the plugin guide](../../docs/operating/claude-plugin.md).
 
 More, including moving over from an MCP server you added by hand: [the plugin guide](../../docs/operating/claude-plugin.md).
