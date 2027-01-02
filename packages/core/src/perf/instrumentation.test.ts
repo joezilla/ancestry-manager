@@ -120,7 +120,7 @@ describe('perf instrumentation (Story 25.1)', () => {
       'tx.total',
       'git.add',
       'git.commit',
-      'git.rev-list', // the commit's sha and parent in one call (35.17)
+      'git.log', // the commit's sha, parent and changed paths in one call (35.17 review)
     ]) {
       expect(names, n).toContain(n);
     }

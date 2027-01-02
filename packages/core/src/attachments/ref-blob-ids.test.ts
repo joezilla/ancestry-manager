@@ -5,6 +5,7 @@
  */
 import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ENTITY_DIRECTORIES } from '../canonical-store/paths.js';
@@ -111,6 +112,37 @@ describe('refBlobIds (35.17)', () => {
     await git(repo, ['update-ref', 'refs/heads/broken', c]);
     await unlink(path.join(repo, '.git', 'objects', tree.slice(0, 2), tree.slice(2)));
     await expect(refBlobIds(repo)).rejects.toThrow(/cannot read a branch or tag tip/);
+  });
+
+  it('fails for a ref whose commit object is missing (never skipped as "not a commit")', async () => {
+    const c = (await git(repo, [...GITC, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'soon gone'])).trim();
+    await git(repo, ['update-ref', 'refs/tags/snap/lost', c]);
+    await unlink(path.join(repo, '.git', 'objects', c.slice(0, 2), c.slice(2)));
+    await expect(refBlobIds(repo)).rejects.toThrow(/cannot read a branch or tag tip/);
+  });
+
+  it('counts blobs with a legacy mode (100664) on a ref other than the base', async () => {
+    const raw = (args: string[], input: Buffer) => execFileSync('git', args, { cwd: repo, input }).toString().trim();
+    const blob = (await git(repo, ['hash-object', '-w', '--stdin'], { input: `---\nsha256: ${hex(600)}\n---\n` })).trim();
+    const entry = (mode: string, name: string, oid: string) => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(oid, 'hex')]);
+    const dirTree = raw(['hash-object', '-t', 'tree', '--literally', '-w', '--stdin'], entry('100664', 'AT-legacy.md', blob));
+    const rootTree = raw(['hash-object', '-t', 'tree', '--literally', '-w', '--stdin'], entry('40000', DIR, dirTree));
+    const c = (await git(repo, [...GITC, 'commit-tree', rootTree, '-m', 'an old tree'])).trim();
+    await git(repo, ['update-ref', 'refs/heads/legacy', c]);
+    const got = await refBlobIds(repo);
+    expect(got.has(blob)).toBe(true);
+    expect([...got].sort()).toEqual([...(await perRef(repo))].sort());
+  });
+
+  it('many refs: diffs against main in bounded batches and still finds exactly the per-ref union', async () => {
+    for (let n = 0; n < 40; n++) {
+      await git(repo, ['checkout', '-q', '-b', `many-${n}`, 'main']);
+      await put(`${DIR}/AT-many-${n}.md`, `---\nsha256: ${hex(1000 + n)}\n---\n`);
+      await commit(`many ${n}`);
+    }
+    await git(repo, ['checkout', '-q', 'main']);
+    const got = await refBlobIds(repo);
+    expect([...got].sort()).toEqual([...(await perRef(repo))].sort());
   });
 });
 

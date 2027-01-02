@@ -53,10 +53,14 @@ describe('listBranchesWithMeta (35.17)', () => {
       ['branch(update): from main'],
     ]);
     await branch('empty', []);
+    // A purpose with a \x01 byte (user text) must not shift other branches' bodies.
+    await branch('work/ctrl-char', [['branch(open): Odd\n\nbranch_title: Odd\nbranch_kind: work\nbranch_purpose: |\n  has \u0001 in it\nopened_by: owner']]);
     await commit(root, 'update_person(x): main moves on', 'people/e.md');
     await commit(root, 'update_person(x): and again', 'people/f.md');
     // A ref that is a tag of the same short name must not confuse the names.
     await git(root, ['tag', 'other-tag']);
+    // A tag named like a branch: `refname:short` would print `heads/empty`.
+    await git(root, ['tag', 'empty']);
   });
 
   afterAll(async () => {
@@ -81,6 +85,14 @@ describe('listBranchesWithMeta (35.17)', () => {
     expect(ai.meta?.changes).toBe(2); // the empty subject counts as a change in the meta…
     expect(ai.ahead).toBe(1); // …but not in `ahead` (as `countWorkSubjects` counts lines)
     expect(got.branches.find((b) => b.name === 'empty')!.behind).toBe(2);
+    expect(got.branches.map((b) => b.name)).not.toContain('heads/empty');
+    expect(got.branches.find((b) => b.name === 'work/ctrl-char')!.meta?.purpose).toBe('has \u0001 in it');
+    expect(hypo.meta?.title).toBe('Reppot line');
+  });
+
+  it('reads every branch the same one branch at a time (the bound is an option)', async () => {
+    const got = await listBranchesWithMeta(root, { concurrency: 1 });
+    expect(got.branches.filter((b) => b.meta === null)).toEqual([]);
   });
 
   it('uses fewer git calls than the per-branch reads', async () => {

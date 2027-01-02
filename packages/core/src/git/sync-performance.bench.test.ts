@@ -15,7 +15,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { IndexDatabase } from '../index-db/database.js';
+import { IndexDatabase, indexDatabasePath } from '../index-db/database.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { SchemaValidator } from '../schema-validation/validator.js';
 import { initializeDataRepo, newFrontmatterBase, writeEntityFile } from '../canonical-store/write.js';
@@ -93,7 +93,8 @@ async function makeArchive(validator: SchemaValidator, people: number): Promise<
   }
   await git(root, ['add', '-A']);
   await git(root, [...GITC, 'commit', '-q', '-m', 'generated archive']);
-  const index = await IndexDatabase.openInMemory();
+  // The index file beside its index-head, as the server keeps it (an in-memory index never moves index-head).
+  const index = await IndexDatabase.open(indexDatabasePath(root));
   await rebuildIndex(index, root);
   await rebuildStaging(index, root);
   await writeIndexHead(root, (await git(root, ['rev-parse', 'HEAD'])).trim());
@@ -177,6 +178,8 @@ describe.skipIf(!RUN)('sync and index performance bench', () => {
         await catchUpIndex(a.index, a.root);
         const w = await appWrites(a, validator, WRITES);
         perWrite.push(w.perWriteMs);
+        // Every app commit proved its changes were indexed, so index-head followed them.
+        expect.soft(await readIndexHead(a.root)).toBe((await git(a.root, ['rev-parse', 'HEAD'])).trim());
         const live = dump(a.index);
         // The sync step: catch up when index-head is behind HEAD.
         let t = performance.now();
@@ -216,6 +219,7 @@ describe.skipIf(!RUN)('sync and index performance bench', () => {
           },
         );
         if (!r.ok) throw new Error('import failed');
+        expect.soft(await readIndexHead(a.root)).toBe((await git(a.root, ['rev-parse', 'HEAD'])).trim());
         const live = dump(a.index);
         const t = performance.now();
         await catchUpIndex(a.index, a.root);

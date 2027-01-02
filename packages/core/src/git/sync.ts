@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseFrontmatter } from '../canonical-store/parse-frontmatter.js';
 import { isEntityRelPath } from '../canonical-store/paths.js';
 import type { IndexDatabase } from '../index-db/database.js';
-import { readIndexHead, trackIndexHead, writeIndexHead, type StateFolderOption } from './index-head.js';
+import { readIndexHead, trackIndexHead, untrackIndexHead, writeIndexHead, type StateFolderOption } from './index-head.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { deleteEntity, upsertEntity } from '../index-db/upsert.js';
 import { rebuild as rebuildStaging, refreshStagedWritesForRange } from '../staging/rebuild.js';
@@ -193,11 +193,31 @@ export { readIndexHead, writeIndexHead, clearIndexHead, type StateFolderOption }
  * refreshes only the changed paths; no record with a filled index records HEAD.
  */
 export async function catchUpIndex(index: IndexDatabase, dataRepoRoot: string, opts: StateFolderOption = {}): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
-  // From here on, the app's own commits in this checkout move its index-head.
-  trackIndexHead(dataRepoRoot, index, opts);
+  try {
+    const done = await catchUp(index, dataRepoRoot, opts);
+    // From here on (the index is in line with HEAD), the app's own commits in this checkout move its index-head.
+    trackIndexHead(dataRepoRoot, index, opts);
+    return done;
+  } catch (err) {
+    untrackIndexHead(dataRepoRoot);
+    throw err;
+  }
+}
+
+/**
+ * True when the index holds no record at all: a deleted or replaced index.db
+ * next to a kept `index-head`. Such an index is never trusted to match the
+ * recorded commit (it is rebuilt), so app writes never build on it.
+ */
+export function indexLooksEmpty(index: IndexDatabase): boolean {
+  return index.db.prepare('SELECT 1 FROM entities LIMIT 1').get() === undefined && index.db.prepare('SELECT 1 FROM staged_writes LIMIT 1').get() === undefined;
+}
+
+async function catchUp(index: IndexDatabase, dataRepoRoot: string, opts: StateFolderOption): Promise<{ action: 'none' | 'rebuilt' | 'refreshed'; paths?: number }> {
   const head = await revParse(dataRepoRoot, 'HEAD');
   if (!head) return { action: 'none' };
-  const recorded = await readIndexHead(dataRepoRoot, opts);
+  let recorded = await readIndexHead(dataRepoRoot, opts);
+  if (recorded !== null && indexLooksEmpty(index)) recorded = null;
   if (recorded === head) return { action: 'none' };
   // With no record (first server start, or an index kept elsewhere) or a recorded
   // commit that no longer exists (history rewrite), only a full rebuild is safe.
@@ -259,8 +279,8 @@ export async function syncWithRemote(opts: SyncOptions): Promise<SyncResult> {
           // An earlier pull whose index refresh failed, or a commit that did not move
           // index-head (made by hand, a merge), is caught up first. The app's own
           // commits move index-head, so after them there is nothing to do here.
-          trackIndexHead(repo, opts.index);
-          if ((await readIndexHead(repo)) !== head) await catchUpIndex(opts.index, repo);
+          if ((await readIndexHead(repo)) !== head || indexLooksEmpty(opts.index)) await catchUpIndex(opts.index, repo);
+          else trackIndexHead(repo, opts.index); // index-head = HEAD: this index is in line with it
           const theirs = await revParse(repo, remoteRef);
           // A rewritten remote history must never be merged back in (that would undo the rewrite).
           if (before && theirs && before !== theirs && !(await isAncestor(repo, before, theirs))) {

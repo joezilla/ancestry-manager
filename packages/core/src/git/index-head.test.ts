@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { IndexDatabase } from '../index-db/database.js';
+import { IndexDatabase, indexDatabasePath } from '../index-db/database.js';
 import { rebuildIndex } from '../index-db/rebuild.js';
 import { diffIndexDumps, dumpIndexTables } from '../index-db/table-dump.js';
 import { SchemaValidator } from '../schema-validation/validator.js';
@@ -25,8 +25,10 @@ import { BatchCommitBuffer } from '../staging/batch-commit-buffer.js';
 import { flushBatchCommits } from '../staging/flush-batch-commits.js';
 import { rebuild as rebuildStaging } from '../staging/rebuild.js';
 import { git } from './exec.js';
-import { advanceIndexHead, readIndexHead, trackIndexHead, untrackIndexHead, writeIndexHead } from './index-head.js';
+import { advanceIndexHead, gitBlobId, headCommit, readIndexHead, trackIndexHead, untrackIndexHead, writeIndexHead, type CommitChange } from './index-head.js';
+import { emptyIndexedWrites, writesCoverCommit } from './index-coverage.js';
 import { catchUpIndex, changedPaths, refreshIndexForPaths, syncWithRemote } from './sync.js';
+import { catchUpLocalIndex } from './branches.js';
 
 const ID = { name: 'Test', email: 'test@example.invalid' };
 const AGENT = { kind: 'agent' as const, model: 'test-model', version: '1', prompt_template_id: 'test-v1' };
@@ -61,7 +63,8 @@ describe('index-head follows the app’s own commits (35.17)', () => {
     }
     await git(root, ['add', '-A']);
     await git(root, [...GITC, 'commit', '-q', '-m', 'start']);
-    index = await IndexDatabase.openInMemory();
+    // A file index beside its index-head, as the server keeps it (an in-memory one never advances).
+    index = await IndexDatabase.open(indexDatabasePath(root));
     await rebuildIndex(index, root);
     await writeIndexHead(root, await head(root));
   });
@@ -108,19 +111,151 @@ describe('index-head follows the app’s own commits (35.17)', () => {
     expect(index.db.prepare('SELECT 1 FROM entities WHERE id = ?').get(id)).toBeDefined();
   });
 
-  it('never moves for another index, a merge commit or a bad sha', async () => {
+  it('never moves for another index, a merge commit, a bad sha or an unproven commit', async () => {
     trackIndexHead(root, index);
     const other = await IndexDatabase.openInMemory();
+    const yes = { covers: () => true };
     try {
       const h = await head(root);
       const recorded = await readIndexHead(root);
-      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!] }, other)).toBe(false);
-      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!, h] }, index)).toBe(false);
-      expect(await advanceIndexHead(root, { sha: 'not-a-sha', parents: [recorded!] }, index)).toBe(false);
+      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!], changes: [] }, { ...yes, index: other })).toBe(false);
+      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!, h], changes: [] }, { ...yes, index })).toBe(false);
+      expect(await advanceIndexHead(root, { sha: 'not-a-sha', parents: [recorded!], changes: [] }, { ...yes, index })).toBe(false);
+      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!], changes: [] }, { index, covers: () => false })).toBe(false);
+      expect(await advanceIndexHead(root, { sha: 'f'.repeat(40), parents: [recorded!], changes: [] }, { index, covers: () => Promise.reject(new Error('boom')) })).toBe(false);
       expect(await readIndexHead(root)).toBe(recorded);
+      // The same checkout spelled another way is the same entry.
+      expect(await advanceIndexHead(`${root}/.`, { sha: 'e'.repeat(40), parents: [recorded!], changes: [] }, { ...yes, index })).toBe(true);
     } finally {
       other.close();
     }
+  });
+
+  it('an in-memory index, or one kept in another folder, never moves index-head (it is not the index beside the file)', async () => {
+    const mem = await IndexDatabase.openInMemory();
+    const elsewhere = path.join(root, '..', `${path.basename(root)}-elsewhere`);
+    extra.push(elsewhere);
+    const moved = await IndexDatabase.open(path.join(elsewhere, 'index.db'));
+    try {
+      for (const idx of [mem, moved]) {
+        await rebuildIndex(idx, root);
+        trackIndexHead(root, idx);
+        const before = await readIndexHead(root);
+        expect((await write(root, idx)).ok).toBe(true);
+        expect(await readIndexHead(root)).toBe(before);
+      }
+    } finally {
+      mem.close();
+      moved.close();
+    }
+  });
+
+  it('moves after an empty commit (allowEmptyCommit)', async () => {
+    await catchUpIndex(index, root);
+    const r = await withTransaction(
+      { dataRepoRoot: root, index, validator, identity: ID, allowEmptyCommit: true, meta: { operation: 'noop', summary: 'empty', requestId: newRequestId(), provenance: { kind: 'human' } } },
+      () => undefined,
+    );
+    expect(r.ok && r.commitSha).toBeTruthy();
+    expect(await readIndexHead(root)).toBe(await head(root));
+  });
+
+  it('stays behind when the commit records other content than was indexed (a clean filter here; an edit in between alike)', async () => {
+    await catchUpIndex(index, root);
+    const before = await readIndexHead(root);
+    await writeFile(path.join(root, '.git', 'info', 'attributes'), '*.md filter=upper\n');
+    await git(root, ['config', 'filter.upper.clean', 'tr a-z A-Z']);
+    expect((await write()).ok).toBe(true);
+    expect(await readIndexHead(root)).toBe(before);
+  });
+
+  it('writesCoverCommit: only exactly what was indexed', () => {
+    const w = emptyIndexedWrites();
+    const p = `people/${newPersonId()}.md`;
+    const text = 'text\n';
+    const blob = gitBlobId(text, 'a'.repeat(40));
+    w.written.set(p, text);
+    w.entityPaths.add(p);
+    w.written.set('reports/r.md', 'r\n');
+    const ok: CommitChange = { path: p, status: 'A', newMode: '100644', newBlob: blob };
+    const report: CommitChange = { path: 'reports/r.md', status: 'A', newMode: '100644', newBlob: gitBlobId('r\n', blob) };
+    expect(writesCoverCommit(w, [ok, report])).toBe(true);
+    expect(writesCoverCommit(w, [{ ...ok, newBlob: gitBlobId('other\n', blob) }])).toBe(false); // other content
+    expect(writesCoverCommit(w, [{ ...ok, path: 'people/untouched.md' }])).toBe(false); // a path the write did not make
+    expect(writesCoverCommit(w, [{ ...ok, status: 'D', newMode: '000000', newBlob: '0'.repeat(40) }])).toBe(false); // not removed by the write
+    expect(writesCoverCommit(w, [{ ...ok, newMode: '120000' }])).toBe(false); // a symlink
+    w.entityPaths.delete(p);
+    expect(writesCoverCommit(w, [ok])).toBe(false); // a record file with no index row
+    const staging = 'staging/b-one/01ARZ3NDEKTSV4RRFFQ69G5FAV.md';
+    w.removed.add(staging);
+    const decided: CommitChange = { path: staging, status: 'D', newMode: '000000', newBlob: '0'.repeat(40) };
+    expect(writesCoverCommit(w, [decided])).toBe(false); // a proposal whose row the write did not set
+    w.stagedRequestIds.add('01ARZ3NDEKTSV4RRFFQ69G5FAV');
+    expect(writesCoverCommit(w, [decided])).toBe(true);
+  });
+
+  it('headCommit reads the sha, the parent and every changed path with its blob id', async () => {
+    const id = newPersonId();
+    await writeEntityFile(root, 'person', id, person(id, 'Reppot, Paul'));
+    await git(root, ['add', '-A', 'people']);
+    await git(root, [...GITC, 'commit', '-q', '-m', 'one more']);
+    const c = await headCommit(root);
+    expect(c.sha).toBe(await head(root));
+    expect(c.parents).toEqual([(await git(root, ['rev-parse', 'HEAD~1'])).trim()]);
+    expect(c.changes).toEqual([{ path: `people/${id}.md`, status: 'A', newMode: '100644', newBlob: (await git(root, ['rev-parse', `HEAD:people/${id}.md`])).trim() }]);
+  });
+
+  it('is tracked only after a catch-up succeeded', async () => {
+    const recorded = (await readIndexHead(root))!;
+    const other = await IndexDatabase.open(indexDatabasePath(root));
+    const probe = () => advanceIndexHead(root, { sha: 'e'.repeat(40), parents: [recorded], changes: [] }, { covers: () => true });
+    await catchUpIndex(other, root);
+    other.close();
+    // A hand commit, then a catch-up that fails (the index is closed): no longer tracked.
+    const id = newPersonId();
+    await writeEntityFile(root, 'person', id, person(id, 'Reppot, By Hand'));
+    await git(root, ['add', '-A', 'people']);
+    await git(root, [...GITC, 'commit', '-q', '-m', 'by hand']);
+    await expect(catchUpIndex(other, root)).rejects.toThrow();
+    expect(await probe()).toBe(false);
+    expect(await readIndexHead(root)).toBe(recorded);
+  });
+
+  it('local mode: a checkout whose HEAD was only recorded (nothing indexed) is not tracked', async () => {
+    await rm(path.join(root, '.ancestry-manager-state', 'index-head'));
+    expect((await catchUpLocalIndex(root, index)).action).toBe('recorded');
+    const recorded = await readIndexHead(root);
+    expect((await write()).ok).toBe(true);
+    expect(await readIndexHead(root)).toBe(recorded);
+  });
+
+  it('an empty index next to an index-head equal to HEAD is rebuilt, never trusted', async () => {
+    index.db.prepare('DELETE FROM entities').run();
+    expect(index.db.prepare('SELECT 1 FROM staged_writes LIMIT 1').get()).toBeUndefined();
+    expect((await catchUpIndex(index, root)).action).toBe('rebuilt');
+    expect((index.db.prepare('SELECT COUNT(*) AS n FROM entities').get() as { n: number }).n).toBe(2);
+  });
+
+  it('a lost or different proposal row keeps a batch flush from moving index-head', async () => {
+    await catchUpIndex(index, root);
+    const before = await readIndexHead(root);
+    const requestId = newRequestId();
+    const p = newPersonId();
+    const s = await stage({
+      dataRepoRoot: root,
+      index,
+      validator,
+      identity: ID,
+      now: () => NOW,
+      flushStrategy: 'batched',
+      args: { requestId, batchId: 'b-lost', proposedBy: AGENT, targetEntity: p, operation: 'create_person', payload: { id: p, display_name: 'Reppot, Ida' } },
+    });
+    expect(s.ok).toBe(true);
+    index.db.prepare('UPDATE staged_writes SET surety = ? WHERE request_id = ?').run('changed', requestId);
+    const buffer = new BatchCommitBuffer({ chunkSize: 10 });
+    buffer.appendPending('b-lost', { relPath: s.data!.filePath, requestId, operation: 'create_person' });
+    await flushBatchCommits({ dataRepoRoot: root, buffer, identity: ID }, 'b-lost');
+    expect(await readIndexHead(root)).toBe(before);
   });
 
   it('a failure to write index-head never fails the write', async () => {
@@ -139,14 +274,32 @@ describe('index-head follows the app’s own commits (35.17)', () => {
     const folder = path.join(root, '..', `${path.basename(root)}-wt-state`);
     extra.push(tree, folder);
     await git(root, ['worktree', 'add', '-q', '-b', 'topic', tree, 'main']);
-    const branchIndex = await IndexDatabase.openInMemory();
+    await mkdir(folder, { recursive: true });
+    const branchIndex = await IndexDatabase.open(path.join(folder, 'index.db'));
     try {
       await rebuildIndex(branchIndex, tree);
-      await mkdir(folder, { recursive: true });
       await writeIndexHead(tree, await head(tree), { stateFolder: folder });
       await catchUpIndex(branchIndex, tree, { stateFolder: folder });
       registerBranchRoot(tree, root, 'topic'); // stateDir(tree) now names MAIN's folder
       expect((await write(tree, branchIndex)).ok).toBe(true);
+      expect(await readIndexHead(tree, { stateFolder: folder })).toBe(await head(tree));
+      expect(await readIndexHead(root)).toBe(mainRecorded);
+      // A batch flush in the branch (no index of its own: the branch's tracked one) moves the branch's too.
+      const requestId = newRequestId();
+      const p = newPersonId();
+      const s = await stage({
+        dataRepoRoot: tree,
+        index: branchIndex,
+        validator,
+        identity: ID,
+        now: () => NOW,
+        flushStrategy: 'batched',
+        args: { requestId, batchId: 'b-branch', proposedBy: AGENT, targetEntity: p, operation: 'create_person', payload: { id: p, display_name: 'Reppot, Berta' } },
+      });
+      expect(s.ok).toBe(true);
+      const buffer = new BatchCommitBuffer({ chunkSize: 10 });
+      buffer.appendPending('b-branch', { relPath: s.data!.filePath, requestId, operation: 'create_person' });
+      await flushBatchCommits({ dataRepoRoot: tree, buffer, identity: ID }, 'b-branch');
       expect(await readIndexHead(tree, { stateFolder: folder })).toBe(await head(tree));
       expect(await readIndexHead(root)).toBe(mainRecorded);
     } finally {

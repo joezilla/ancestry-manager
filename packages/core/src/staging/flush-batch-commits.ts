@@ -1,6 +1,7 @@
 import { committablePaths, gitAdd } from '../git/commit.js';
 import { timeSpan } from '../perf/index.js';
-import { advanceIndexHead, headWithParents } from '../git/index-head.js';
+import { advanceIndexHead, headCommit } from '../git/index-head.js';
+import { proposalsCoverCommit } from './rebuild.js';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { git } from '../git/exec.js';
 import type { BatchCommitBuffer, PendingStagingEntry } from './batch-commit-buffer.js';
@@ -138,11 +139,12 @@ async function doFlush(
   args.push('--', ...pendingPaths);
   await git(opts.dataRepoRoot, args);
   // P6 review patch: trim trailing newline from git rev-parse output.
-  const commit = await headWithParents(opts.dataRepoRoot);
+  const commit = await headCommit(opts.dataRepoRoot);
   const commitSha = commit.sha;
-  // These proposals' rows were indexed when they were staged (in the index this
-  // checkout's catch-up tracks): index-head moves with the commit (I-13).
-  await advanceIndexHead(opts.dataRepoRoot, commit);
+  // These proposals' rows were indexed when they were staged. The flush has no
+  // index of its own: index-head moves only when each committed file's row in
+  // the index this checkout's catch-up tracks is what a re-index gives (I-13).
+  await advanceIndexHead(opts.dataRepoRoot, commit, { covers: (changes, idx) => proposalsCoverCommit(idx, opts.dataRepoRoot, changes) });
 
   // P7 review patch: now that commit succeeded, bump the chunk counter.
   opts.buffer.commitChunkIndex(batchId);

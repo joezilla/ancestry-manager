@@ -37,7 +37,8 @@ import type { EntityFile, Provenance } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { claimRequest, getProcessedRequest, getProcessedRequestRow, recordProcessedRequest } from './idempotency.js';
 import type { CommitIdentity } from '../git/identity.js';
-import { advanceIndexHead } from '../git/index-head.js';
+import { advanceIndexHead, type AppCommit } from '../git/index-head.js';
+import { emptyIndexedWrites, writesCoverCommit, type IndexedWrites } from '../git/index-coverage.js';
 import { gitCommitDetailed, gitCommitEmptyDetailed } from '../git/commit.js';
 
 /**
@@ -215,6 +216,12 @@ export interface TransactionResult<T = unknown> {
    * were before it (contents and index), touching nothing else.
    */
   rollback?: () => Promise<void>;
+  /**
+   * For `skipGitCommit` callers that commit themselves: what this
+   * transaction put into the index, path by path, so their commit can move
+   * index-head only when it records exactly that (I-13). Absent on replay.
+   */
+  indexed?: IndexedWrites;
 }
 
 /**
@@ -477,6 +484,24 @@ async function runTransaction<T>(
   // as a newline). Sync no longer re-indexes the app's own commits (I-13), so
   // the live index must already equal the re-indexed one.
   const readBack = new Map<(typeof writes)[number], EntityFile>();
+  // What the index is given, by path: the final text of each written path,
+  // the removed paths, and which paths' index rows this transaction sets.
+  // An index-head advance checks the commit against it (I-13).
+  const indexed = emptyIndexedWrites();
+  const wrote = (abs: string, text: string, entity: boolean): void => {
+    const rel = toRel(abs);
+    indexed.written.set(rel, text);
+    indexed.removed.delete(rel);
+    if (entity) indexed.entityPaths.add(rel);
+    else indexed.entityPaths.delete(rel);
+  };
+  const removed = (abs: string, entity: boolean): void => {
+    const rel = toRel(abs);
+    indexed.removed.add(rel);
+    indexed.written.delete(rel);
+    if (entity) indexed.entityPaths.add(rel);
+    else indexed.entityPaths.delete(rel);
+  };
   for (const w of writes) {
     const abs = writePaths.get(w)!;
     let text: string;
@@ -487,6 +512,7 @@ async function runTransaction<T>(
       failed('validate');
       return { ok: false, errors: [{ path: String(w.file.frontmatter.id), message: `the entity does not read back: ${(err as Error).message}` }] };
     }
+    wrote(abs, text, true);
     lastOp.set(abs, {
       abs,
       run: async () => {
@@ -497,13 +523,16 @@ async function runTransaction<T>(
   }
   for (const d of deletes) {
     const abs = deletePath(d);
+    removed(abs, true);
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
   }
   // Other-layout copies are removed only AFTER every
   // write has landed, so a reader probing both layouts never finds neither.
   const strayOps: FsOp[] = strays.filter((abs) => !ops.has(opKey(abs))).map((abs) => ({ abs, run: () => rm(abs, { force: true }) }));
+  for (const op of strayOps) removed(op.abs, true);
   for (const f of fileWrites) {
     const abs = path.join(dataRepoRoot, f.relativePath);
+    wrote(abs, f.contents, false);
     lastOp.set(abs, {
       abs,
       run: async () => {
@@ -514,7 +543,14 @@ async function runTransaction<T>(
   }
   for (const rel of fileDeletes) {
     const abs = path.join(dataRepoRoot, rel);
+    removed(abs, false);
     lastOp.set(abs, { abs, run: () => rm(abs, { force: true }) });
+  }
+  for (const op of stagedWriteOps) {
+    if (op.kind === 'upsert') {
+      indexed.stagedPaths.add(op.row.file_path.split(path.sep).join('/'));
+      indexed.stagedRequestIds.add(op.row.request_id);
+    } else indexed.stagedRequestIds.add(op.requestId);
   }
   try {
     // mapLimit stops on the first error and waits for in-flight writes, so
@@ -601,7 +637,7 @@ async function runTransaction<T>(
       // Only paths git can commit (a deleted-but-never-tracked path has
       // nothing to commit, and an empty list must not commit anything).
       const relPaths = await committablePaths(dataRepoRoot, writtenPaths.map(toRel));
-      let commit: { sha: string; parents: string[] } | undefined;
+      let commit: AppCommit | undefined;
       if (relPaths.length > 0) {
         await gitAdd(dataRepoRoot, relPaths);
         commit = await gitCommitDetailed(
@@ -620,8 +656,9 @@ async function runTransaction<T>(
       }
       if (commit) {
         commitSha = commit.sha;
-        // The index already holds this commit's changes: move index-head with it (I-13).
-        await advanceIndexHead(dataRepoRoot, commit, index);
+        // The index already holds this commit's changes: index-head moves with it,
+        // only when the commit records exactly what was indexed (I-13).
+        await advanceIndexHead(dataRepoRoot, commit, { index, covers: (changes) => writesCoverCommit(indexed, changes) });
       }
     } catch (err) {
       // Best-effort rollback. Index is harder to roll back from here without a
@@ -686,7 +723,7 @@ async function runTransaction<T>(
     ...result,
     changes,
     writtenPaths: writtenPaths.map(toRel),
-    ...(opts.skipGitCommit ? { rollback: () => restoreSnapshot(dataRepoRoot, snapshot) } : {}),
+    ...(opts.skipGitCommit ? { rollback: () => restoreSnapshot(dataRepoRoot, snapshot), indexed } : {}),
   };
 }
 

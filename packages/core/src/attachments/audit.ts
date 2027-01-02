@@ -205,20 +205,22 @@ async function refReferences(dataRepoRoot: string, extraTips: readonly string[] 
 }
 
 const ZERO_OID = /^0+$/;
-/** Modes of entries that are blobs (files, executables, symlinks); a gitlink (160000) is not. */
-const BLOB_MODES = new Set(['100644', '100755', '120000']);
+/** Modes of entries that are not blobs: a gitlink (submodule) and "no file". Every other mode (legacy 100664 included) is a blob. */
+const NOT_BLOB_MODES = new Set(['160000', '000000', '040000']);
+/** Trees diffed against the base per `diff-tree --stdin` call, so one call's output stays bounded. */
+const DIFF_TREES_PER_CALL = 16;
 
 /**
  * Tests only (exported for them): the ids of every blob under the attachment
  * records and `staging/` folders at the tip of every local branch, remote-tracking
  * ref, `discarded/`, `merged/` and `snap/` tag, and of each remote tip in
  * `extraTips`: the union of one `ls-tree -r` per ref, read with a bounded
- * amount of work (I-14). One ref's folders are listed in full; every other
- * distinct tree only for what differs from it (`diff-tree --stdin`, one
- * process). A file equal to the listed ref's is in that listing, so the union
- * is the same. A ref that names no commit (made by hand) is skipped; a commit
- * or remote tip that can't be read fails the audit (skipping it would make its
- * files look unused).
+ * amount of work (I-14). One tree (main's when it has one) is listed in full;
+ * every other distinct tree only for what differs from it (`diff-tree --stdin`,
+ * a bounded number of trees per call). A file equal to the listed tree's is
+ * in that listing, so the union is the same. A ref that names no commit or
+ * tree (made by hand) is skipped; a ref or remote tip whose object, commit or
+ * tree is missing fails the audit (skipping it would make its files look unused).
  */
 export async function refBlobIds(dataRepoRoot: string, extraTips: readonly string[] = []): Promise<Set<string>> {
   const blobs = new Set<string>();
@@ -226,62 +228,77 @@ export async function refBlobIds(dataRepoRoot: string, extraTips: readonly strin
   // Storage review (2027-01-01): main's tip too. The checkout on disk may be on
   // another branch, and then files used only on main would look unused. A git
   // error here fails the audit: skipping the refs would make their files look unused.
-  const refs = [
-    ...new Set(
-      (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
-        .split('\n')
-        .map((t) => t.trim())
-        .filter(Boolean)
-        .map((t) => t.slice(t.lastIndexOf(' ') + 1)),
-    ),
-  ];
+  const listed = (await git(dataRepoRoot, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/', 'refs/tags/discarded/', 'refs/tags/merged/', 'refs/tags/snap/', 'refs/remotes/']))
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => ({ name: t.slice(0, t.lastIndexOf(' ')), oid: t.slice(t.lastIndexOf(' ') + 1) }));
+  const refs = [...new Set(listed.map((r) => r.oid))];
   const tips = [...new Set(extraTips)];
   if (refs.length === 0 && tips.length === 0) return blobs;
-  const trees = await resolveTrees(dataRepoRoot, [...refs, ...tips]);
+  const objects = await resolveObjects(dataRepoRoot, [...new Set([...refs, ...tips])]);
   const distinct = new Set<string>();
   for (const ref of refs) {
-    const tree = trees.get(ref);
-    if (tree) distinct.add(tree);
-    else if ((await resolveTrees(dataRepoRoot, [ref], '^{commit}')).get(ref)) {
+    const o = objects.get(ref)!;
+    // A missing object (corrupt ref, partial clone, gc race) is an error, never skipped.
+    if (o.type === 'missing' || o.peeled === 'missing') throw new Error('blob audit: cannot read a branch or tag tip (its object is missing)');
+    if (o.peeled === 'commit' || o.peeled === 'tree') {
       // A commit whose tree can't be read is an error, never skipped.
-      throw new Error('blob audit: cannot read a branch or tag tip (its tree is missing)');
+      if (!o.tree) throw new Error('blob audit: cannot read a branch or tag tip (its tree is missing)');
+      distinct.add(o.tree);
     }
-    // else: a ref that names no commit can't hold attachments; the audit goes on.
+    // else: a ref that names a blob (made by hand) can't hold attachments; the audit goes on.
   }
   // The remote's tips (read by the caller): one that can't be read is fatal, never skipped.
   for (const tip of tips) {
-    const tree = trees.get(tip);
+    const tree = objects.get(tip)?.tree;
     if (!tree) throw new Error('blob audit: cannot read a branch or tag tip from the remote (the commit is missing)');
     distinct.add(tree);
   }
   if (distinct.size === 0) return blobs;
   const folders = ['--', `${ENTITY_DIRECTORIES.attachment}/`, 'staging/'];
-  const [base, ...others] = [...distinct];
-  const listing = await git(dataRepoRoot, ['ls-tree', '-r', base!, ...folders]);
+  // Main's tree as the base: most refs differ from it least (branches open from it).
+  const mainOid = listed.find((r) => r.name === 'refs/heads/main')?.oid;
+  const mainTree = mainOid ? objects.get(mainOid)?.tree : undefined;
+  const base = mainTree && distinct.has(mainTree) ? mainTree : [...distinct][0]!;
+  const others = [...distinct].filter((t) => t !== base);
+  const listing = await git(dataRepoRoot, ['ls-tree', '-r', base, ...folders]);
   for (const line of listing.split('\n')) {
     const m = /^\d+ blob ([0-9a-f]{40,64})\t/.exec(line);
     if (m) blobs.add(m[1]!);
   }
-  if (others.length > 0) {
+  for (let at = 0; at < others.length; at += DIFF_TREES_PER_CALL) {
+    const batch = others.slice(at, at + DIFF_TREES_PER_CALL);
     // `<base> <tree>` per line; raw output, one `:<old mode> <new mode> <old> <new> <status>\t<path>` line per change.
-    const diff = await git(dataRepoRoot, ['diff-tree', '--stdin', '-r', '--no-renames', '--no-commit-id', ...folders], { input: others.map((t) => `${base} ${t}`).join('\n') + '\n' });
+    const diff = await git(dataRepoRoot, ['diff-tree', '--stdin', '-r', '--no-renames', '--no-commit-id', ...folders], { input: batch.map((t) => `${base} ${t}`).join('\n') + '\n' });
     for (const line of diff.split('\n')) {
       const m = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]{40,64}) [A-Z]/.exec(line);
-      if (m && BLOB_MODES.has(m[1]!) && !ZERO_OID.test(m[2]!)) blobs.add(m[2]!);
+      if (m && !NOT_BLOB_MODES.has(m[1]!) && !ZERO_OID.test(m[2]!)) blobs.add(m[2]!);
     }
   }
   return blobs;
 }
 
-/** `<name><peel>` → object id for each name, in one `cat-file --batch-check` (absent: it does not resolve or the object is missing). */
-async function resolveTrees(dataRepoRoot: string, names: readonly string[], peel = '^{tree}'): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (names.length === 0) return out;
-  const text = await git(dataRepoRoot, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: names.map((n) => `${n}${peel}`).join('\n') + '\n' });
-  const lines = text.split('\n');
-  for (const [i, name] of names.entries()) {
-    const m = /^([0-9a-f]{40,64}) (\w+)$/.exec((lines[i] ?? '').trim());
-    if (m && m[2] === (peel === '^{tree}' ? 'tree' : 'commit')) out.set(name, m[1]!);
+/**
+ * For each object id, in one `cat-file --batch-check`: its own type, the type
+ * it peels to (`^{}`: a tag's target) and its tree (`^{tree}`). `missing` means
+ * git can't find that object; a tree is absent when the object peels to no
+ * commit or tree, or that tree is missing.
+ */
+async function resolveObjects(dataRepoRoot: string, oids: readonly string[]): Promise<Map<string, { type: string; peeled: string; tree: string | null }>> {
+  const out = new Map<string, { type: string; peeled: string; tree: string | null }>();
+  if (oids.length === 0) return out;
+  const input = oids.flatMap((o) => [o, `${o}^{}`, `${o}^{tree}`]).join('\n') + '\n';
+  const lines = (await git(dataRepoRoot, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input })).split('\n');
+  const typeOf = (line: string | undefined): { oid: string; type: string } => {
+    const m = /^([0-9a-f]{40,64}) (\w+)$/.exec((line ?? '').trim());
+    return m ? { oid: m[1]!, type: m[2]! } : { oid: '', type: 'missing' };
+  };
+  for (const [i, oid] of oids.entries()) {
+    const own = typeOf(lines[i * 3]);
+    const peeled = typeOf(lines[i * 3 + 1]);
+    const tree = typeOf(lines[i * 3 + 2]);
+    out.set(oid, { type: own.type, peeled: peeled.type, tree: tree.type === 'tree' ? tree.oid : null });
   }
   return out;
 }

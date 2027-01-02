@@ -15,7 +15,8 @@ import { loadStagingFile } from './load-staging-file.js';
 import { mapLimit } from '../util/map-limit.js';
 import { resyncStagedWriteRows } from './rebuild.js';
 import { isRepoBusyError, withRepoWriteLock } from '../transaction/repo-write-lock.js';
-import { advanceIndexHead, headWithParents } from '../git/index-head.js';
+import { advanceIndexHead, headCommit } from '../git/index-head.js';
+import { writesCoverCommit } from '../git/index-coverage.js';
 import { commitUntrackedProposals, removeEmptyBatchFolders } from './decide-helpers.js';
 import { encodeTrailerJson } from './history.js';
 import { extractSuretyFromPayload } from './stage.js';
@@ -548,10 +549,12 @@ async function processChunkLocked(
     commitArgs.push('--', ...chunkPaths);
     await git(opts.dataRepoRoot, commitArgs);
     });
-    const commit = await headWithParents(opts.dataRepoRoot);
+    const commit = await headCommit(opts.dataRepoRoot);
     commitSha = commit.sha;
-    // The chunk's transaction indexed what this commit records: index-head moves with it (I-13).
-    await advanceIndexHead(opts.dataRepoRoot, commit, opts.index);
+    // The chunk's transaction indexed what this commit records: index-head moves
+    // with it, only when the commit records exactly that (I-13).
+    const indexed = txResult.indexed;
+    await advanceIndexHead(opts.dataRepoRoot, commit, { index: opts.index, covers: (changes) => indexed !== undefined && writesCoverCommit(indexed, changes) });
   } catch (err) {
     // The withTransaction succeeded (files + index written, per-chunk
     // requestId recorded). Try to roll back the working-tree writes so a
