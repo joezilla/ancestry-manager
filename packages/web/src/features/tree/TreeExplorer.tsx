@@ -107,6 +107,8 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
   const suppressClick = useRef(false);
   const scrollRef = useRef<HTMLElement>(null), shellRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef<{ minX: number; minY: number } | null>(null);
+  // The chart box's size the scroll position was last set for (see the resize effect below).
+  const boxRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   /* ---------- what to load: on screen, pending, and every saved view ---------- */
   const neededIds = useMemo(() => {
@@ -248,6 +250,7 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
         top: (p.y + V4.H / 2 - bounds.minY) * z - el.clientHeight / 2,
         behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto',
       };
+      boxRef.current = { w: el.clientWidth, h: el.clientHeight };
       if (typeof el.scrollTo === 'function') el.scrollTo(opts);
     },
     [target, bounds, z],
@@ -256,6 +259,25 @@ export function TreeExplorer({ embedded = false }: TreeExplorerProps = {}) {
     if (view && scrollKey) scrollToPerson(view.center, false);
     // only when a view is opened or started
   }, [scrollKey, ready]);
+  // When the chart's box changes size (the branch strip above it grows as its data arrives, a phone
+  // turns), the point in its middle stays in its middle, so the person it was centred on stays centred
+  // whichever arrived first. Centring records the size it used, so a resize it already allowed for is
+  // not applied twice. A hidden screen (no size) is skipped.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    boxRef.current = { w: el.clientWidth, h: el.clientHeight };
+    const ro = new ResizeObserver(() => {
+      const { w, h } = boxRef.current, nw = el.clientWidth, nh = el.clientHeight;
+      if (w && h && nw && nh) {
+        if (nw !== w) el.scrollLeft += (w - nw) / 2;
+        if (nh !== h) el.scrollTop += (h - nh) / 2;
+      }
+      boxRef.current = { w: nw, h: nh };
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);

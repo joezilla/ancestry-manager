@@ -130,7 +130,8 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         }}
         data-testid="branch-banner"
         action={
-          // The tree's strip: on a narrow phone its buttons wrap rather than overflow.
+          // The tree's strip: on a narrow phone its buttons wrap rather than overflow. Every button is
+          // 40 px tall there, so the row keeps its height when the count or Compare arrives.
           <Box sx={{ display: 'flex', columnGap: 0.5, flexWrap: compact ? 'wrap' : 'nowrap', justifyContent: 'flex-end' }}>
             {compact && counts}
             {canCompare &&
@@ -139,7 +140,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
                   See what changed
                 </Button>
               ) : (
-                <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setComparing(recordId)} aria-label="Compare with main" data-testid="banner-compare">
+                <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', minHeight: compact ? 40 : undefined }} onClick={() => setComparing(recordId)} aria-label="Compare with main" data-testid="banner-compare">
                   {/* The tree's strip on a phone: the short word, so the count fits on the same row. */}
                   Compare
                   <Box component="span" sx={compact ? { display: { xs: 'none', sm: 'inline' } } : undefined}>
@@ -147,7 +148,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
                   </Box>
                 </Button>
               ))}
-            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => goTo(MAIN_BRANCH)}>
+            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: compact ? 40 : undefined }} onClick={() => goTo(MAIN_BRANCH)}>
               Back to main
             </Button>
           </Box>

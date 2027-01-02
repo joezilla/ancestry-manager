@@ -110,25 +110,68 @@ test('tree: a changed person has the solid outline, a new one the dashed outline
 
 test('tree: the outlines take no space; no card moves when the markers are turned off', { tag: '@narrow' }, async ({ page, request }) => {
   const person = NEW_PERSON;
-  const boxes = async () =>
-    page.locator('.x4-card').evaluateAll((els) =>
-      Object.fromEntries(els.map((el) => {
+  // Each card's box on screen and within the chart (the outlines take no space there), and the
+  // branch strip's height: turning the markers off hides the outlines only, the strip keeps its count.
+  const measure = async () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector('.x4-canvas')!.getBoundingClientRect();
+      const screen: Record<string, string> = {};
+      const inChart: Record<string, string> = {};
+      for (const el of document.querySelectorAll('.x4-card')) {
         const r = el.getBoundingClientRect();
-        return [el.getAttribute('data-id'), [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(',')];
-      })),
-    );
+        const id = el.getAttribute('data-id') ?? '';
+        screen[id] = [r.x, r.y, r.width, r.height].map(Math.round).join(',');
+        inChart[id] = [r.x - canvas.x, r.y - canvas.y, r.width, r.height].map(Math.round).join(',');
+      }
+      const strip = document.querySelector('[data-testid="branch-banner"]')!.getBoundingClientRect().height;
+      return { screen, inChart, strip };
+    });
   await open(page, `/tree/${person}?branch=${enc}`);
   await expect(card(page, person)).toHaveClass(/is-branch-new/);
+  await expect(page.getByTestId('branch-change-counts')).toBeVisible();
   await page.waitForTimeout(600); // the layout animation settles
-  const on = await boxes();
-  expect(Object.keys(on).length).toBeGreaterThan(1);
+  const on = await measure();
+  expect(Object.keys(on.screen).length).toBeGreaterThan(1);
   const off = await request.patch('/api/me/preferences', { headers: UI, data: { show_branch_markers: false } });
   expect(off.ok()).toBe(true);
   await open(page, `/tree/${person}?branch=${enc}`);
   await expect(card(page, person)).toBeVisible();
   await expect(card(page, person)).not.toHaveClass(/is-branch-new/);
+  await expect(page.getByTestId('branch-change-counts')).toBeVisible();
   await page.waitForTimeout(600);
-  expect(await boxes()).toEqual(on);
+  const after = await measure();
+  expect(after.strip, 'the branch strip keeps its height').toBe(on.strip);
+  expect(after.inChart).toEqual(on.inChart);
+  expect(after.screen).toEqual(on.screen);
+});
+
+test('tree: the person stays centred when the branch strip fills in after the chart', { tag: '@narrow' }, async ({ page }) => {
+  const person = NEW_PERSON;
+  const centre = async () =>
+    page.evaluate((id) => {
+      const main = document.querySelector('.x4-main')!.getBoundingClientRect();
+      const c = document.querySelector(`.x4-card[data-id="${id}"]`)!.getBoundingClientRect();
+      return Math.round(c.y + c.height / 2 - (main.y + main.height / 2));
+    }, person);
+  await open(page, `/tree/${person}?branch=${enc}`);
+  await expect(page.getByTestId('branch-change-counts')).toBeVisible();
+  await page.waitForTimeout(600);
+  const settled = await centre();
+  // The branch's changes arrive late: the strip gains its count after the chart has been centred.
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/api\/branches\/changes\?/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  // Not `open`: it waits for the network to go quiet, and the changes are held back.
+  await page.goto(`/tree/${person}?branch=${enc}`);
+  await expect(card(page, person)).toBeVisible();
+  await page.waitForTimeout(300);
+  release();
+  await expect(page.getByTestId('branch-change-counts')).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(Math.abs((await centre()) - settled)).toBeLessThanOrEqual(1);
 });
 
 test('tree quick view: the chip with the full phrase (docked at the bottom on phones)', { tag: '@narrow' }, async ({ page }) => {
