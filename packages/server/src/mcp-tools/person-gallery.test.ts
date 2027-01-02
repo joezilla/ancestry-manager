@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { makeHarness, PROV, type Harness } from './test-harness.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { makeHarness, makeHarnessTemplate, PROV, type Harness, type HarnessTemplate } from './test-harness.js';
 import { buildPersonGallery } from '../routes/person-gallery.js';
 
 /** Story 21.6 — person gallery (read) and update_person_attachments (write). */
@@ -16,8 +16,20 @@ const PNG = (n: number) =>
 
 describe('Story 21.6 — person gallery', () => {
   let h: Harness;
+  /** The archive `seed` builds through the real tools, once per file; each test starts from a copy. */
+  let template: HarnessTemplate;
+  let seeded: Awaited<ReturnType<typeof seed>>;
+  beforeAll(async () => {
+    template = await makeHarnessTemplate(async (t) => {
+      h = t;
+      seeded = await seed();
+    });
+  });
+  afterAll(async () => {
+    await template?.dispose();
+  });
   beforeEach(async () => {
-    h = await makeHarness();
+    h = await makeHarness({ template });
   });
   afterEach(async () => {
     await h.close();
@@ -37,7 +49,7 @@ describe('Story 21.6 — person gallery', () => {
     return attachment_id as string;
   }
 
-  async function setup() {
+  async function seed() {
     await approve(await h.call('create_person', { display_name: 'Haußmann, Bernhard Theodor', _provenance: PROV }));
     const pid = await first('person');
     const own = await image('signature.png', 1);
@@ -62,7 +74,7 @@ describe('Story 21.6 — person gallery', () => {
   }
 
   it('merges own and fact media, lists the facts using each, and groups source scans', async () => {
-    const { pid, sid, own, onFact, scan } = await setup();
+    const { pid, sid, own, onFact, scan } = seeded;
     const g = (await buildPersonGallery(h.ctx, pid))!;
     const byId = Object.fromEntries(g.items.map((i) => [i.attachment_id, i]));
     expect(Object.keys(byId).sort()).toEqual([own, onFact].sort());
@@ -73,7 +85,7 @@ describe('Story 21.6 — person gallery', () => {
   });
 
   it('update_person_attachments: caption, role, clear caption, remove (record stays)', async () => {
-    const { pid, own, onFact } = await setup();
+    const { pid, own, onFact } = seeded;
     await approve(
       await h.call('update_person_attachments', {
         person_id: pid,
@@ -95,7 +107,7 @@ describe('Story 21.6 — person gallery', () => {
   });
 
   it('Story 26.4b review: making an entry the portrait demotes the other portrait, clears the legacy filename portrait, and only one item is the profile photo', async () => {
-    const { pid, own } = await setup();
+    const { pid, own } = seeded;
     const second = await image('second.png', 9);
     await approve(await h.call('attach_to_entity', { target_entity: pid, attachment_id: second, role: 'portrait', _provenance: PROV }));
     // A legacy filename portrait, as Story 12.4 wrote it.
@@ -114,7 +126,7 @@ describe('Story 21.6 — person gallery', () => {
   });
 
   it('Story 26.4b review: with two role-portrait entries (older data), only the first is the profile photo', async () => {
-    const { pid, own } = await setup();
+    const { pid, own } = seeded;
     const second = await image('second.png', 8);
     await approve(await h.call('attach_to_entity', { target_entity: pid, attachment_id: second, role: 'other', _provenance: PROV }));
     // Older data: both entries say portrait (written before the one-portrait rule).
@@ -126,7 +138,7 @@ describe('Story 21.6 — person gallery', () => {
   });
 
   it('refuses ids not in the gallery, roles not allowed for a person, and empty edits', async () => {
-    const { pid, onFact } = await setup();
+    const { pid, onFact } = seeded;
     const notMine = await h.call('update_person_attachments', { person_id: pid, edits: [{ attachment_id: onFact, caption: 'x' }], _provenance: PROV });
     expect(notMine.ok).toBe(false);
     expect(String(notMine.body.detail)).toMatch(/not in .*gallery/);

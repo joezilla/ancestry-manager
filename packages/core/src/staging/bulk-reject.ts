@@ -48,6 +48,8 @@ export interface BulkRejectOptions {
   /** The deciding user's username (auth mode): recorded as a `decided_by` trailer. */
   decidedBy?: string;
   now?: () => string;
+  /** Items per chunk commit (default {@link BULK_CHUNK_SIZE}); a positive integer. Lets tests split a few items into several chunks. */
+  chunkSize?: number;
   args: BulkRejectArgs;
 }
 
@@ -171,8 +173,9 @@ export async function bulkReject(
 
   let chunkCount = 0;
   let hadChunkFailure = false;
-  for (let cursor = 0; cursor < eligible.length; cursor += BULK_CHUNK_SIZE) {
-    const chunkClassifications = eligible.slice(cursor, cursor + BULK_CHUNK_SIZE);
+  const chunkSize = opts.chunkSize !== undefined && Number.isSafeInteger(opts.chunkSize) && opts.chunkSize > 0 ? opts.chunkSize : BULK_CHUNK_SIZE;
+  for (let cursor = 0; cursor < eligible.length; cursor += chunkSize) {
+    const chunkClassifications = eligible.slice(cursor, cursor + chunkSize);
     const chunkIndex = chunkCount;
     chunkCount += 1;
     let r: { ok: boolean };

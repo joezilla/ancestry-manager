@@ -175,8 +175,8 @@ describe('staging.bulkApprove', () => {
     );
   });
 
-  it(`120 eligible items → 3 chunks (BULK_CHUNK_SIZE=${BULK_CHUNK_SIZE}) → 3 bulk-chunk commits`, { timeout: 60_000 }, async () => {
-    const seeded = await seedN(120);
+  it('10 eligible items with chunkSize 4 → 3 chunks (4/4/2) → 3 bulk-chunk commits, every item approved', async () => {
+    const seeded = await seedN(10);
     const bulkRequestId = newRequestId();
     const result = await bulkApprove({
       dataRepoRoot: dataRoot,
@@ -184,6 +184,7 @@ describe('staging.bulkApprove', () => {
       validator,
       identity: TEST_IDENTITY,
       now: () => LATER,
+      chunkSize: 4,
       applyFnFactory: makeApplyFactory(),
       args: {
         stagedRequestIds: seeded.map((s) => s.stagedRequestId),
@@ -192,25 +193,23 @@ describe('staging.bulkApprove', () => {
       },
     });
 
-    expect(result.succeeded).toBe(120);
+    expect(result.succeeded).toBe(10);
     expect(result.failed).toBe(0);
     expect(result.chunks).toBe(3);
 
-    const log = await gitLog(dataRoot, { limit: 200 });
-    // 120 stage commits + 3 bulk-chunk commits = 123
-    expect(log).toHaveLength(123);
-    const bulkSubjects = log
-      .slice(0, 3)
-      .map((c) => c.subject);
-    expect(bulkSubjects[0]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    expect(bulkSubjects[1]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    expect(bulkSubjects[2]).toMatch(/^approve\(bulk-chunk\): \d+ writes/);
-    // Chunk sizes sum to 120, distributed as 50/50/20.
-    const expectedSizes = [BULK_CHUNK_SIZE, BULK_CHUNK_SIZE, 120 - 2 * BULK_CHUNK_SIZE];
-    const sizes = bulkSubjects
-      .map((s) => Number.parseInt(s.match(/^approve\(bulk-chunk\): (\d+) writes/)?.[1] ?? '0', 10))
-      .sort((a, b) => b - a);
-    expect(sizes).toEqual([...expectedSizes].sort((a, b) => b - a));
+    const log = await gitLog(dataRoot, { limit: 50 });
+    // 10 stage commits + 3 bulk-chunk commits = 13
+    expect(log).toHaveLength(13);
+    expect(log.slice(0, 3).map((c) => c.subject.replace(` — bulk ${bulkRequestId}`, ''))).toEqual([
+      'approve(bulk-chunk): 2 writes chunk 2',
+      'approve(bulk-chunk): 4 writes chunk 1',
+      'approve(bulk-chunk): 4 writes chunk 0',
+    ]);
+    for (const s of seeded) expect(getEntityRow(idx, s.personId)).toBeDefined();
+  });
+
+  it('the default chunk is BULK_CHUNK_SIZE (50), the flushBatchCommits ceiling', () => {
+    expect(BULK_CHUNK_SIZE).toBe(50);
   });
 
   it('mixed: 3 eligible + 1 already-approved + 1 unregistered-operation → succeeded=3, skipped=1, failed=1', async () => {

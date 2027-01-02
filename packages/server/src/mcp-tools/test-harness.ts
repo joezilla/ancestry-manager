@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
@@ -7,6 +7,7 @@ import {
   IndexDatabase,
   SchemaValidator,
   StagedWritesEventHub,
+  git,
   gitInit,
   initializeDataRepo,
   type BlobStore,
@@ -33,18 +34,41 @@ export interface Harness {
   ctx: ServerContext;
   client: Client;
   call: (name: string, args: Record<string, unknown>) => Promise<{ ok: boolean; body: Record<string, unknown> }>;
+  /** The test clock's counter (each `ctx.now()` adds one). */
+  clock: () => number;
   close: () => Promise<void>;
 }
 
-/** Story 26.4 — `blobStore` gives the ctx a blob store (uploads then go to it). */
-export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise<Harness> {
+/**
+ * A seeded starting state, built once per file with {@link makeHarnessTemplate}:
+ * the data repo folder, the index image and the clock, so each test's harness
+ * starts there without replaying the writes.
+ */
+export interface HarnessTemplate {
+  dir: string;
+  index: Buffer;
+  clock: number;
+  dispose: () => Promise<void>;
+}
+
+/**
+ * Story 26.4 — `blobStore` gives the ctx a blob store (uploads then go to it).
+ * `template` starts from a copy of a seeded state.
+ */
+export async function makeHarness(opts: { blobStore?: BlobStore; template?: HarnessTemplate } = {}): Promise<Harness> {
   const dataRepoRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-epic20-'));
-  await initializeDataRepo(dataRepoRoot);
-  await gitInit(dataRepoRoot);
-  const index = await IndexDatabase.openInMemory();
+  let index: IndexDatabase;
+  if (opts.template) {
+    await cp(opts.template.dir, dataRepoRoot, { recursive: true, verbatimSymlinks: true });
+    index = await IndexDatabase.openInMemoryFrom(opts.template.index);
+  } else {
+    await initializeDataRepo(dataRepoRoot);
+    await gitInit(dataRepoRoot);
+    index = await IndexDatabase.openInMemory();
+  }
   const validator = new SchemaValidator();
   await validator.init();
-  let n = 0;
+  let n = opts.template?.clock ?? 0;
   const ctx: ServerContext = {
     dataRepoRoot,
     index,
@@ -69,6 +93,7 @@ export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise
   return {
     ctx,
     client,
+    clock: () => n,
     async call(name, args) {
       const res = (await client.callTool({ name, arguments: args })) as {
         content: Array<{ text: string }>;
@@ -86,3 +111,23 @@ export async function makeHarness(opts: { blobStore?: BlobStore } = {}): Promise
   };
 }
 
+
+/**
+ * Build a {@link HarnessTemplate}: a harness seeded by `seed` (through the
+ * real tools), then copied with everything in the folder (uploaded files
+ * too). The seed must leave every write committed (no open batch): the
+ * template refuses changed tracked files.
+ */
+export async function makeHarnessTemplate(seed: (h: Harness) => Promise<void>): Promise<HarnessTemplate> {
+  const h = await makeHarness();
+  try {
+    await seed(h);
+    const dirty = (await git(h.ctx.dataRepoRoot, ['status', '--porcelain', '--untracked-files=no'])).trim();
+    if (dirty !== '') throw new Error(`harness template: the seed left uncommitted changes:\n${dirty}`);
+    const dir = await mkdtemp(path.join(tmpdir(), 'ancestry-harness-template-'));
+    await cp(h.ctx.dataRepoRoot, dir, { recursive: true, verbatimSymlinks: true });
+    return { dir, index: h.ctx.index.snapshot(), clock: h.clock(), dispose: () => rm(dir, { recursive: true, force: true }) };
+  } finally {
+    await h.close();
+  }
+}

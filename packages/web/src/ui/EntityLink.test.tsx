@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { mockFetch, reply } from '../test-utils/fetch';
+import { renderWithProviders } from '../test-utils/render';
 import { EntityLink } from './EntityLink';
 
 function renderInRouter(children: ReactNode) {
@@ -42,22 +43,19 @@ describe('EntityLink', () => {
   });
 
   it('looks the name up when none is given (batched resolve_names), inside a query client', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ names: { 'P-01HXPERSON00000000000000A': 'Karl Brandt' } }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': '01HXTEST000000000000000000' } }),
-    );
-    globalThis.fetch = fetchMock;
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter>
+    const api = mockFetch({ 'POST /api/resolve_names': () => reply<{ names: Record<string, string> }>({ names: { 'P-01HXPERSON00000000000000A': 'Karl Brandt' } }) });
+    try {
+      renderWithProviders(
+        <>
           <EntityLink id="P-01HXPERSON00000000000000A" />
           <EntityLink id="P-01HXPERSON00000000000000A" displayName={null} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(await screen.findAllByRole('link', { name: 'Karl Brandt' })).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/resolve_names');
+        </>,
+      );
+      expect(await screen.findAllByRole('link', { name: 'Karl Brandt' })).toHaveLength(2);
+      expect(api.calls.map((c) => c.route)).toEqual(['POST /api/resolve_names']);
+    } finally {
+      api.restore();
+    }
   });
 
   it('showId puts the copy control after the name', () => {

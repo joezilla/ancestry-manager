@@ -60,6 +60,22 @@ export class IndexDatabase {
     return new IndexDatabase(db);
   }
 
+  /**
+   * An in-memory copy of an image taken with {@link snapshot}: a test starts
+   * from a seeded index without replaying the writes that made it.
+   */
+  static async openInMemoryFrom(image: Buffer): Promise<IndexDatabase> {
+    const db = new Database(image);
+    db.pragma('foreign_keys = ON');
+    if (perfEnabled()) installStatementTiming(db);
+    return new IndexDatabase(db);
+  }
+
+  /** The whole database as one image (see {@link openInMemoryFrom}). */
+  snapshot(): Buffer {
+    return this.db.serialize();
+  }
+
   close(): void {
     this.db.close();
   }
