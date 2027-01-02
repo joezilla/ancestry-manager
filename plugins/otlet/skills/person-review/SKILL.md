@@ -17,7 +17,7 @@ tools: never read the archive's files or call Otlet's HTTP API yourself.
 Provenance for this skill's writes (the rest of the envelope as in `otlet-research`):
 
 ```json
-{ "model": "<your model id>", "version": "<your model's version, or today's date>", "prompt_template_id": "otlet/person-review@3.0.0" }
+{ "model": "<your model id>", "version": "<your model's version, or today's date>", "prompt_template_id": "otlet/person-review@3.0.1" }
 ```
 
 ## 1. Audit (read only)

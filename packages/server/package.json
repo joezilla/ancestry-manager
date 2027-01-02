@@ -1,6 +1,6 @@
 {
   "name": "@otlet/server",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Node + TypeScript server: Fastify HTTP API + co-resident Anthropic MCP server. Both surfaces share the @otlet/core data-access library.",
   "license": "Apache-2.0",

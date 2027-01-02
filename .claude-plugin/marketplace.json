@@ -10,7 +10,7 @@
       "name": "otlet",
       "source": "./plugins/otlet",
       "description": "Research your Otlet family archive with Claude: connects to your server's MCP endpoint and adds skills for the research method, documents and photos, reviewing people, the tree's quality list, and branches and review.",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "productivity",
       "tags": ["genealogy", "family-history", "archive", "mcp"]
     }

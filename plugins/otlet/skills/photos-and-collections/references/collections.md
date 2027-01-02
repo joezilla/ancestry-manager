@@ -1,6 +1,6 @@
 # Collections, document dates and people on a document
 
-Every write takes `_provenance` (with `prompt_template_id` `otlet/photos-and-collections@3.0.0`, as
+Every write takes `_provenance` (with `prompt_template_id` `otlet/photos-and-collections@3.0.1`, as
 in [photos.md](photos.md#provenance-for-this-skill)), `_request_id` and `_batch_id`, plus `branch` on
 a branch.
 

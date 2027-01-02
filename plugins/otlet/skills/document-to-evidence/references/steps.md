@@ -8,7 +8,7 @@ the tool descriptions the server sends when unsure; they are the authority.
 ## Provenance for this skill
 
 ```json
-{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/document-to-evidence@3.0.0" }
+{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/document-to-evidence@3.0.1" }
 ```
 
 Same rules as in the otlet-research skill: exact model id, one `version` for the whole session. The

@@ -3,7 +3,9 @@
 The Otlet plugin connects Claude to your Otlet server and teaches it how to research in the archive.
 It lives in this repository (`plugins/otlet/`, marketplace file `.claude-plugin/marketplace.json`) and
 has the same version as the app. It needs **Otlet 3.0.0 or later** (older servers lack tools the
-skill uses; Claude then says which tool is missing instead of improvising).
+skill uses; Claude then says which tool is missing instead of improvising). Otlet 3.0.1 also answers
+OAuth lookups with a JSON 404, so a client's **Connect** button gets a clear "no OAuth sign-in"
+instead of a parse error ([8](#8-troubleshooting)); nice to have, not required.
 
 What it contains:
 
@@ -304,7 +306,7 @@ Claude stops and asks you to update it instead of retrying.
 | Approve refused (403) | In auth mode: the token lacks `approve`, or your account works in a workspace (`workspace_only`; Claude then writes on your `work/<user>/…` branch) |
 | Claude follows a different review routine | You may have your own skill with the same name (say a `person-review` skill of your own in your personal or project skills); Claude may pick either. Call the plugin's directly (`/otlet:person-review`), or rename or remove yours |
 | Adding the marketplace again fails: "A marketplace with the same name as this repository already exists" | An earlier `otlet` marketplace is still registered (often one added from a local folder that has since been deleted). In a terminal: `claude plugin marketplace remove otlet`, then add it again (Desktop's `/plugin marketplace remove otlet` may not clear it). Last resort, with Claude Code and Desktop closed: remove the `otlet` entry from `~/.claude/plugins/known_marketplaces.json` |
-| Desktop shows **Connect**, or "SDK auth failed: JSON Parse error" after pressing it | The plugin has no address or token yet, and Connect tries an OAuth sign-in Otlet doesn't offer. Don't press Connect: set the two options and restart Desktop ([3](#3-claude-desktop-the-code-tab)). Older Otlet versions answered the OAuth lookups with the web page, hence the parse error. Current ones answer them with a JSON 404; with the MCP SDK's own client, Connect then ends with "Otlet has no OAuth sign-in. Give the client your Otlet token instead: …". Not yet retried in Desktop itself, which may word its error differently |
+| Desktop shows **Connect**, or "SDK auth failed: JSON Parse error" after pressing it | The plugin has no address or token yet, and Connect tries an OAuth sign-in Otlet doesn't offer. Don't press Connect: set the two options and restart Desktop ([3](#3-claude-desktop-the-code-tab)). Otlet 3.0.0 answered the OAuth lookups with the web page, hence the parse error. From 3.0.1 it answers them with a JSON 404; with the MCP SDK's own client, Connect then ends with "Otlet has no OAuth sign-in. Give the client your Otlet token instead: …". Not yet retried in Desktop itself, which may word its error differently |
 | Installed in Desktop, never asked for the address and token | Set them in the plugin's options, then restart Desktop ([3](#3-claude-desktop-the-code-tab)) |
 | Desktop's Code tab can't reach the server by name | Try the server's IP address instead of a `.local` or network name (not tested yet) |
 | claude.ai: the connector doesn't connect | The address must be public `https://` on port 443 and end in `/mcp`; sign-in method **API key**, sent as **Authorization: Bearer**, with a personal token. Check with `curl -i https://<address>/mcp` from outside your network: it should answer 401 JSON ([5.1](#51-a-public-https-address)) |
@@ -331,7 +333,7 @@ Claude stops and asks you to update it instead of retrying.
   fails otherwise.
 - **Update delivery:** Claude Code offers an update only when the plugin's `version` changes; pushing
   commits with the same version changes nothing for installed users. So a plugin-only fix between
-  releases needs a patch bump (app and plugin together, e.g. 3.0.0 → 3.0.1) to reach anyone.
+  releases needs a patch bump (app and plugin together, e.g. 3.0.1 → 3.0.2) to reach anyone.
 - The `.mcp.json` server key `otlet` is a public contract: it is part of every tool name
   (`mcp__plugin_otlet_otlet__…`) that users put in permission rules, hooks and skills. Don't rename
   it.

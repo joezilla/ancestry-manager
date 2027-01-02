@@ -7,7 +7,7 @@ on arguments.
 ## Provenance for this skill
 
 ```json
-{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/photos-and-collections@3.0.0" }
+{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/photos-and-collections@3.0.1" }
 ```
 
 ## Finding photos

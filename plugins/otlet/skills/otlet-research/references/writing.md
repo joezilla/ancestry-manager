@@ -10,7 +10,7 @@ even where the server says an agent may do more.
 Every write tool requires `_provenance`:
 
 ```json
-{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/otlet-research@3.0.0" }
+{ "model": "<your model id>", "version": "<your model's version, or today's date as YYYY-MM-DD>", "prompt_template_id": "otlet/otlet-research@3.0.1" }
 ```
 
 - `model`: the exact model id you run as (e.g. the id Claude Code reports), not a family name.

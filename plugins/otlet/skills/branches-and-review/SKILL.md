@@ -17,7 +17,7 @@ bare names; in Claude Code they are `mcp__plugin_otlet_otlet__<tool>`. Work only
 Provenance for this skill's writes (the rest of the envelope as in `otlet-research`):
 
 ```json
-{ "model": "<your model id>", "version": "<your model's version, or today's date>", "prompt_template_id": "otlet/branches-and-review@3.0.0" }
+{ "model": "<your model id>", "version": "<your model's version, or today's date>", "prompt_template_id": "otlet/branches-and-review@3.0.1" }
 ```
 
 ## Know where you are

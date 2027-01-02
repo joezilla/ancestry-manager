@@ -1,7 +1,7 @@
 {
   "name": "otlet",
   "displayName": "Otlet",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Research your Otlet family archive with Claude as a peer: connects to your Otlet server over MCP (URL and token you enter at install) and adds skills for the research method (otlet-research), documents and photos (document-to-evidence, photos-and-collections), and a healthy tree (person-review, tree-maintenance, branches-and-review). Writes wait for your review; Claude approves only when you ask.",
   "author": {
     "name": "Toppe//Digital",
