@@ -6,8 +6,8 @@ What changed for the people using Otlet (called Rootline and ancestry-manager be
 
 ### Rootline is now Otlet
 - **The app is called Otlet** everywhere: the app, the tab title, About, the MCP server (which now reports the app's real version), GEDCOM exports and the docs. Your archive, backups, tokens and sign-ins don't change, and nobody is signed out.
-- **Image and repo:** `ghcr.io/joezilla/otlet` and `github.com/joezilla/otlet`. The image is also published under the old name `ghcr.io/joezilla/ancestry-manager` for at least two more releases; this changelog will say when that stops.
-- **Settings:** environment variables are `OTLET_*` (were `ANCESTRY_*`), the settings file is `.otlet.toml` and the state folder `.otlet-state/`. The old names keep working for one release with a warning in the log, and the state folder is renamed on the first start. Details and the full list: [moving to Otlet](docs/operating/moving-to-otlet.md).
+- **Image and repo:** `ghcr.io/joezilla/otlet` and `github.com/joezilla/otlet`. The image is also published under the old name `ghcr.io/joezilla/ancestry-manager` with this release and the next one; it stops with the release after next, which will say so here.
+- **Settings:** environment variables are `OTLET_*` (were `ANCESTRY_*`), the settings file is `.otlet.toml` and the state folder `.otlet-state/`. The old names keep working for one release with a warning in the log, and the state folder is renamed on the first start; an older version started on the same data repo afterwards refuses to start instead of starting empty (going back is described on the moving page). Details and the full list: [moving to Otlet](docs/operating/moving-to-otlet.md).
 - **Unraid:** the template is now `docker/unraid/otlet.xml`; the old one points to it.
 
 ## 2.1.0 (2026-12-31)

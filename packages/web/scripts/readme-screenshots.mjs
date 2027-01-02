@@ -6,9 +6,10 @@
  *   pnpm build
  *   cd packages/web && node scripts/readme-screenshots.mjs [--keep <folder>]
  *
- * It creates a scratch data repo in a temp folder (or in --keep, left in place
- * for a look afterwards), starts the built server on it (port README_PORT,
- * default 3996, local mode, with its own config, state and blob folders),
+ * It creates a scratch data repo in a temp folder (or in --keep, a new or
+ * empty folder, never cleared, left in place for a look afterwards), starts
+ * the built server on it (port README_PORT, default 3996, local mode, with
+ * its own config, state and blob folders),
  * fills it through the app's own API (the Reppot family over three
  * generations, letters in a collection with sub-collections, an album with
  * generated placeholder pictures, and four proposals from an AI peer), then
@@ -16,7 +17,7 @@
  * committing it.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -30,8 +31,16 @@ const PORT = Number(process.env.README_PORT ?? 3996);
 const BASE = `http://localhost:${PORT}`;
 
 const keepAt = process.argv.indexOf('--keep');
+if (keepAt > 0 && !process.argv[keepAt + 1]) {
+  console.error('--keep needs a folder: a new or empty one (it is never cleared)');
+  process.exit(2);
+}
 const root = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : mkdtempSync(path.join(tmpdir(), 'otlet-readme-'));
-rmSync(root, { recursive: true, force: true });
+// Never delete a folder this script did not create: --keep takes a new or empty folder only.
+if (keepAt > 0 && existsSync(root) && readdirSync(root).length > 0) {
+  console.error(`--keep ${root}: the folder is not empty; give a new or empty folder`);
+  process.exit(2);
+}
 const dir = (name) => {
   const p = path.join(root, name);
   mkdirSync(p, { recursive: true });
