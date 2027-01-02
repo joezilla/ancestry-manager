@@ -463,8 +463,8 @@ export class AuthStore {
   }
 
   /**
-   * Count a failed login for this user FROM this client address (27.2 review:
-   * per user + address, so a stranger can only lock themselves out). Failures
+   * Count a failed login for this user FROM this client address
+   * (per user + address, so a stranger can only lock themselves out). Failures
    * older than `windowMs` no longer count. At `limit` the pair is locked for
    * `lockMs`. Returns true when this failure locked it.
    */
@@ -567,7 +567,7 @@ export class AuthStore {
         throw err;
       }
       return this.getToken(id)!;
-    }).immediate(); // 27.4 review: IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
+    }).immediate(); // IMMEDIATE, so a CLI and the server racing at the limit wait instead of failing
   }
 
   getToken(id: string): TokenRow | undefined {
@@ -599,7 +599,7 @@ export class AuthStore {
       .get(userId, this.iso())!.n;
   }
 
-  /** Revoke every active token of a user (27.4 review: on a password reset). Returns how many. */
+  /** Revoke every active token of a user (on a password reset). Returns how many. */
   revokeAllTokens(userId: string): number {
     return this.db.prepare('UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(this.iso(), userId).changes;
   }

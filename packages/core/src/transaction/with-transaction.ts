@@ -465,7 +465,7 @@ async function runTransaction<T>(
   // earlier one's changes).
   const writtenPaths: string[] = [];
   type FsOp = { abs: string; run: () => Promise<unknown> };
-  // 25.3 review: on case-insensitive file systems (macOS, Windows) two
+  // On case-insensitive file systems (macOS, Windows) two
   // spellings of one file must collapse to one op, never run concurrently.
   const foldCase = process.platform === 'darwin' || process.platform === 'win32';
   const opKey = (abs: string): string => (foldCase ? abs.normalize('NFC').toLowerCase() : abs.normalize('NFC'));

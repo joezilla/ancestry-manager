@@ -14,7 +14,7 @@ import { branchOfRoot } from './branch-roots.js';
  *   `ANCESTRY_STATE_DIR`, else `<data repo>/.ancestry-manager-state` (today).
  * - `serverLockPath()` is always in the repo's own state folder, whatever
  *   `ANCESTRY_STATE_DIR` says, so every process (server, CLI) finds it
- *   regardless of its environment (28.2 review).
+ *   regardless of its environment.
  *
  * With neither variable set, every path is exactly what it was before 28.2.
  * This module is the only place that may name the state folder (a grep test
@@ -93,7 +93,7 @@ const ownerChecked = new Map<string, string>();
 
 /**
  * Tie an ANCESTRY_STATE_DIR folder to one data repo: the first use records the
- * repo's real path; a later use with another repo is refused (28.2 review — a
+ * repo's real path; a later use with another repo is refused (a
  * CLI run on a clone must never rebuild the live server's index).
  */
 function checkStateOwner(dir: string, repoReal: string): void {

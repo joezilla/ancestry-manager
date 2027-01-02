@@ -361,7 +361,7 @@ export interface HistoryWalkOptions {
  * path, handing each to `onDecided` as soon as it is read. The newest
  * deletion of a path is used; when it recorded no decision (a revert of a
  * revert, a manual `git rm`), the newest OLDER deletion that did is used and
- * reported in `warnings` (owner decision, 26.9 review). Paths with no
+ * reported in `warnings` (owner decision). Paths with no
  * decision at all (message NO_DECISION), unreadable files and deleted `.md`
  * files outside `staging/<batch>/<request_id>.md` are returned in `skipped`.
  *

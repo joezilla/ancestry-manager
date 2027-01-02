@@ -41,7 +41,7 @@ export async function commitUntrackedProposals(
     `batch_id: ${batches.length === 1 ? batches[0] : '(mixed)'}`,
     `files: ${pending.length}`,
   ].join('\n');
-  // 27.4 review: these are someone else's proposals, so no Via-Token of the
+  // These are someone else's proposals, so no Via-Token of the
   // decider's token on this commit (the decider still authors it).
   const args = [...identityConfigArgs(identity), 'commit', '-m', message, '--pathspec-from-file=-', '--pathspec-file-nul'];
   await git(dataRepoRoot, args, { input: pending.join('\0') });

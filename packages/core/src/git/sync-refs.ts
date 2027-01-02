@@ -4,7 +4,8 @@ import path from 'node:path';
 import { stateDir } from '../config/paths.js';
 import { writeFileAtomic0600 } from '../config/app-settings.js';
 import { git } from './exec.js';
-import { existingBranchName, RESERVED_BRANCH_PREFIX, SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
+import { PUSH_NAME_MAX_BYTES, pushableBranchName, RESERVED_BRANCH_PREFIX, SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
+import { isAncestor } from './refs-util.js';
 
 /**
  * Back up every persistent branch and tag to the remote
@@ -90,7 +91,7 @@ const CHUNK = 100;
 const FETCH_NS = 'refs/rootline-fetch/';
 
 const CONFLICT_MESSAGE = 'GitHub has a branch or snapshot of the same name with other history; it was not overwritten (rename it on one side, or delete it there)';
-const NAME_MESSAGE = 'a branch whose name git does not accept was not sent; rename it';
+const NAME_MESSAGE = `a branch whose name the app does not send (longer than ${PUSH_NAME_MAX_BYTES} bytes, or not a usable branch name) was not sent; rename it`;
 
 interface Ledger {
   version: 1;
@@ -289,7 +290,7 @@ async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
   }
   const lkey = await pushedRefsKey(repo, opts.remote);
   const pushed: Record<string, string> = { ...(ledger.remotes[lkey] ?? {}) };
-  /** Before the 29.10 review the ledger kept entries under the bare remote name. */
+  /** Older versions kept the ledger entries under the bare remote name. */
   const legacy = lkey !== opts.remote ? ledger.remotes[opts.remote] : undefined;
   const changes = new Map<string, string | null>();
   const set = (ref: string, sha: string): void => {
@@ -396,7 +397,7 @@ async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
       continue;
     }
     if (!isBranch(ref)) continue;
-    if (!existingBranchName(ref.slice('refs/heads/'.length))) {
+    if (!pushableBranchName(ref.slice('refs/heads/'.length))) {
       conflict(1, NAME_MESSAGE);
       continue;
     }
@@ -444,7 +445,7 @@ async function syncRefsOnce(opts: RefsSyncOptions): Promise<RefsSyncResult> {
     } catch {
       safe = false; // the commit is gone here: nothing vouches for it
     }
-    if (!safe && remoteMain) safe = await git(repo, ['merge-base', '--is-ancestor', sha, remoteMain]).then(() => true, () => false);
+    if (!safe && remoteMain) safe = await isAncestor(repo, sha, remoteMain);
     if (!safe) {
       result.kept += 1;
       continue;

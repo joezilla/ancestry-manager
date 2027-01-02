@@ -14,7 +14,7 @@ import { STATE_OWNER_FILE, isInsideOrEqual, realpathDeepSync, serverLockPath, st
  *   (the WAL is folded in, the copy is consistent) and checked with
  *   `integrity_check`; other files are copied with their mode, checked by size.
  * - The repo's server lock is held for the whole move, so a server can't
- *   start halfway (28.2 review).
+ *   start halfway.
  * - On failure, what this run created in the target is removed again; the old
  *   folder is untouched.
  */

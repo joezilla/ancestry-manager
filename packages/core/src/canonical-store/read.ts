@@ -23,7 +23,7 @@ export async function readEntity(
   type: EntityType,
   id: string,
 ): Promise<EntityFile> {
-  // 26.6 review: the candidates never throw for an odd id (a non-bucketable
+  // The candidates never throw for an odd id (a non-bucketable
   // id can only be flat), so a missing entity is always ENOENT.
   const candidates = entityPathCandidates(dataRepoRoot, type, id);
   const filePath = candidates[0]!;

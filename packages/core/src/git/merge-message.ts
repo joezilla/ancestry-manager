@@ -6,7 +6,6 @@
 import { MAIN_BRANCH } from './branches.js';
 import { git } from './exec.js';
 import type { Resolutions } from './merge-engine.js';
-import { findIndentedBlock } from './refs-util.js';
 
 /** Decisions JSON above this is written as parts (spec §9.5). */
 export const MERGE_DECISIONS_INLINE_MAX = 256 * 1024;
@@ -72,7 +71,12 @@ export function parseMergeMessage(message: string): ParsedMerge | null {
   } catch {
     decisions = [];
   }
-  const reasoning = findIndentedBlock(lines, 'reasoning');
+  // Every indented line below `reasoning: |`, wherever it is (an empty line only
+  // when an indented one follows): the reading merges have always had, so
+  // `listMerges` gives the same text for every merge commit already written.
+  // (The shared `findIndentedBlock` stops at the first other line.)
+  const at = lines.indexOf('reasoning: |');
+  const reasoning = at >= 0 ? lines.slice(at + 1).filter((l, i, a) => l.startsWith('  ') || (l === '' && a.slice(i).some((x) => x.startsWith('  ')))).map((l) => l.slice(2)).join('\n').replace(/\n+$/, '') || null : null;
   const fromAt = mergedFrom.lastIndexOf('@');
   return {
     branch: m[1]!,

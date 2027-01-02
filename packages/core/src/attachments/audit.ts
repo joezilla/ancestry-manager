@@ -27,7 +27,7 @@ import { stateDir } from '../config/paths.js';
  * proposals ∪ blobs queued in the outbox (a cached store), which exist only on
  * this machine.
  *
- * Review fix: the grace period also protects RECENT USE, not only a blob's
+ * The grace period also protects RECENT USE, not only a blob's
  * stored age — a blob a record referenced within the grace period (git history
  * of `attachment-records/`) or that was uploaded within it (the upload ledger)
  * is never deletable, however old the blob is.

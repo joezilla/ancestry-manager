@@ -154,7 +154,7 @@ export function isEntityRelPath(relPath: string): EntityRelPathMatch | null {
   const name = parts[parts.length - 1] ?? '';
   if (!name.endsWith('.md')) return null;
   const id = name.slice(0, -3);
-  // 26.6 review: only ID-shaped names (`<PREFIX>-<rest>`) are entity files;
+  // Only ID-shaped names (`<PREFIX>-<rest>`) are entity files;
   // a README or notes file in an entity folder is ignored by every rule.
   if (!ID_SHAPE.test(id)) return null;
   if (parts.length === 2) return { type, id, layout: 'flat', misplaced: false };

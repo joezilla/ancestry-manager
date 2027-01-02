@@ -4,7 +4,7 @@
  * request load (each await waits for its turn on the event loop); a bounded
  * pool keeps it fast without opening thousands of files at once.
  *
- * Failure semantics (25.3 review): after the first error no new item is
+ * Failure semantics: after the first error no new item is
  * started, and the call only rejects once every item already in flight has
  * settled — so a caller that rolls back on error never races with writes
  * that are still running. It rejects with the first error.

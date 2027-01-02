@@ -1,6 +1,6 @@
 # Story 35.11: Core git utilities
 
-Status: review
+Status: done
 
 <!-- Created 2027-01-01 by bmad-create-story in lane C (worktree ~/src/am-lane-c, branch lane/c from dev at 42247f4; other lanes work in parallel on server routes 35.10, web 35.13, deps 35.19). Conservative choices recorded instead of stopping to ask. Source: epics.md Story 35.11 ("One module for the git helpers repeated across packages/core/src/git/; merge.ts split; 'Review 29.x' comment archaeology removed repo-wide"; C-3, C-4); architecture-review-2027-01-01.md C-3, C-4 and the 35.11 row; deferred-work.md (35.6 review: pre-existing 100-character caps). Surveyed at 42247f4. -->
 
@@ -50,6 +50,29 @@ so that a fix to one helper fixes every caller, the merge code can be read a par
 - [x] T6 comment markers in core source (AC 7)
 - [x] T7 verification (AC 8)
 - [x] T8 dead code lane A left in `git/` (coordinator, 2027-01-01): `changesAhead`, `gitRevert`/`RevertRefusedError`, `gitResetHard`, `BRANCH_OPERATION` and their test-only uses removed (nothing else referenced them)
+
+### Review Findings
+
+Code review 2027-01-01 (Blind Hunter 11, Edge Case Hunter 6, Acceptance Auditor 8 → 18 after merging duplicates): 12 patch, 5 defer, 1 dismissed. Would-be decisions resolved by the review's priorities (behaviour identical except the 1,024-character change, which must not break anything downstream): the merge reasoning reader, `oneLine`, the branch-list counts and the sync counts were put back to their old behaviour; the 1,024 change was narrowed where a downstream path could fail (parts over 255 bytes; the refs backup to 255 bytes) and widened where it left tags behind (the tag bound); T8's removal was kept (coordinator request, no caller anywhere) and the planning docs that still name `gitRevert` were deferred.
+
+- [x] [Review][Patch] Discarded and merged tags of branches over ~990 characters could not be looked up or diffed (the 1,024 bound was applied to the whole tag): `TAG_NAME_INPUT_MAX` (1,024 + 64), `isTagNameShape`, `existingDiscardedTagName`; `assertSafeRef` and `listDiscardedBranches({tag})` use them [packages/core/src/git/ref-names.ts, diff.ts:110, branches.ts:274]
+- [x] [Review][Patch] The 1,024 change opened merge/update/plan and the refs made under a branch name (`merged/<name>/…`, a pushed copy) to names whose `/` parts exceed the 255-byte file-name limit: `existingBranchName` now also requires each part ≤ 255 UTF-8 bytes past 100 characters (names up to 100 keep the old rule); a long branch still plans (test). The merge lock is in-memory (keyed by path), so no ENAMETOOLONG there [packages/core/src/git/ref-names.ts]
+- [x] [Review][Patch] The refs backup pushed every name git accepts, so a branch the remote refuses would count as `failed` on every run and keep the refs step backing off: `pushableBranchName` (≤ 255 bytes), longer names reported once as `conflicted`; `NAME_MESSAGE` no longer blames git for names git stored [packages/core/src/git/sync-refs.ts:93, :400]
+- [x] [Review][Patch] `parseMergeMessage` read `reasoning:` with the shared block rule, changing `listMerges` text for existing merge commits with indented lines after a key line: the old reader restored in merge-message.ts (pinned by a test) [packages/core/src/git/merge-message.ts:75]
+- [x] [Review][Patch] `oneLine` in branch-open and snapshots also folded control characters, so a retried open or review request after the upgrade could stop matching the commit it wrote: `oneLine(text, { controls })`, whitespace-only by default; the discard tag passes `controls: true` [packages/core/src/git/refs-util.ts, branches.ts:214, :218]
+- [x] [Review][Patch] `leftRightCounts` NaN reached `SyncResult.ahead`/`behind` where sync used to fall back to 0 (and the Dev Notes said it still did): `countsOrZero` at the three sync call sites [packages/core/src/git/sync.ts:300, :327, :357]
+- [x] [Review][Patch] `counts()` changed its error handling (a failing log no longer zeroed both counts) and refs-util hard-coded `'main'`: `countWorkCommitsAhead` (throws) used by the branch list, `workCommitsAhead` keeps its 0-on-error wrapper; `MAIN_BRANCH` now lives in ref-names.ts (branches.ts re-exports it) [packages/core/src/git/branches.ts:60, refs-util.ts]
+- [x] [Review][Patch] refs-util.ts imported `SnapshotProvenance` from snapshots.ts (a type-level cycle, against its leaf contract): the type moved to refs-util.ts, snapshots.ts re-exports it; a test pins refs-util's imports [packages/core/src/git/refs-util.ts:7]
+- [x] [Review][Patch] 32 story/review markers were left in core comments (`NN.N review:`, `(NN.N review)`, `Review fix:`, `Review of 29.3`, `Review fixes (26.4b)`): stripped in 18 files, the why kept; checked comment-only (transpiled output and directive comments identical); `comment-markers.test.ts` keeps it that way (runtime strings allow-listed) [packages/core/src]
+- [x] [Review][Patch] `readBranchMeta` kept the work-subject rule inline: it uses `isWorkSubject` now, which became prefix-only (`countWorkSubjects` drops the empty log lines itself), so both count exactly as before [packages/core/src/git/branch-open.ts:358, refs-util.ts]
+- [x] [Review][Patch] sync-refs.ts kept its own `merge-base --is-ancestor` copy: uses `isAncestor`. (`migrateDiscardedRefs`' raw `rev-parse <ref>` stays: `revParse` peels to the commit, which would change what is kept for a non-commit ref.) [packages/core/src/git/sync-refs.ts:448]
+- [x] [Review][Patch] deferred-work.md called the 35.6 caps "resolved" although the MCP schemas still cap at 200/250 and snapshot `at` still refuses `@` and whitespace: the note now says exactly what changed [_bmad-output/implementation-artifacts/deferred-work.md]
+- [x] [Review][Defer] MCP tool schemas cap branch/ref names at 200/250 while core takes 1,024 [packages/server/src/mcp-tools/register.ts:399] — deferred, server is lane A's (35.10) now
+- [x] [Review][Defer] A packed-refs-only branch with a part over 255 bytes fails discard after `forget()` [packages/core/src/git/branches.ts discardBranch] — deferred, pre-existing
+- [x] [Review][Defer] New branch names counted in UTF-16 units can exceed the 255-byte part limit (raw git error, not 400) [packages/core/src/git/ref-names.ts isNewBranchNameBasic] — deferred, pre-existing
+- [x] [Review][Defer] `RESERVED_BRANCH_PREFIX` is case-sensitive; snapshot `at` keeps its own stricter rules [packages/core/src/git/ref-names.ts, snapshots.ts:103] — deferred, pre-existing
+- [x] [Review][Defer] T8 removed `gitRevert` and friends; epics.md (Stories 1.3, 26.6) and the FR55 trace still name it [_bmad-output/planning-artifacts/epics.md] — deferred, planning docs
+- Dismissed: `trailer` (merge messages) and `readKeyLine` read key lines differently (untrimmed, `''` vs trimmed, `null`): both keep the behaviour their callers had; no defect, only a hazard for a future dedupe.
 
 ## Dev Notes
 
@@ -113,6 +136,8 @@ Claude Opus 5.5 (lane C, worktree ~/src/am-lane-c, branch lane/c from dev at 422
 - **T8 (coordinator request from lane A):** removed `changesAhead` (branch-open), `gitRevert` + `RevertRefusedError` (log.ts), `gitResetHard` (commit.ts), `BRANCH_OPERATION` (branches.ts), their `git/index.ts` exports, `revert-layout.test.ts` and the two `index.test.ts` cases. No caller in core, server, web or scripts. `clearBatches`, `getAlbumRow`, `getPhotoRow`, `countOpenTodos`, `readLevel` not reintroduced.
 - **Verification (final, after T8):** `pnpm -s build` 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); vitest 491 files passed / 2 skipped, 4,596 tests passed / 38 skipped, 0 failed (an earlier full run before T8 hit only the known blob-maintenance gate flake, green on rerun); Playwright on E2E_PORT=3994: 193 passed, 3 skipped.
 - No server changes were needed (no signature changed). No new dependencies; permissions.ts, local-mode-routes.txt and the MCP pin untouched.
+- **Code review (2027-01-01):** 12 patches applied (see Review Findings), 5 deferred, 1 dismissed. Behaviour back to identical where the refactor had drifted (merge reasoning reader, `oneLine` in branch-open/snapshots, branch-list counts, sync NaN counts); the 1,024 change narrowed where a downstream path could fail (`/` parts ≤ 255 bytes past 100 characters; push ≤ 255 bytes, longer reported once as a name to change) and widened for tags (`TAG_NAME_INPUT_MAX`). The 35.4 discard order (message folder → `forget` → tip read) is untouched. Remaining review markers stripped (comment-only, checked by transpiling). New exports from `git/` modules (not from `git/index.ts`): `MAIN_BRANCH`/`TAG_NAME_INPUT_MAX`/`PUSH_NAME_MAX_BYTES`/`isTagNameShape`/`existingDiscardedTagName`/`pushableBranchName` (ref-names), `countWorkCommitsAhead`/`countsOrZero`/`SnapshotProvenance` (refs-util).
+- **Verification after review:** `pnpm -s build` 0; `pnpm -s typecheck` exit 0; `pnpm lint` 0 errors (4 pre-existing warnings in scripts); vitest 491 files passed / 2 skipped, 4,606 tests passed / 38 skipped, 1 failed: the known blob-maintenance gate flake, 18/18 green rerun alone; Playwright on E2E_PORT=3994: 193 passed, 3 skipped.
 
 ### File List
 
@@ -121,8 +146,10 @@ Deleted: `packages/core/src/git/revert-layout.test.ts`.
 Modified (code): `packages/core/src/git/{merge,branches,branch-open,branch-context,snapshots,sync,sync-refs,upstream,diff,commit,log,index}.ts`, `git/{diff,sync-refs,index}.test.ts`, `staging/bulk-approve.test.ts` (comment).
 Modified (comments only): 100 further files under `packages/core/src` (incl. `index-db/schema.sql`).
 Docs: `_bmad-output/implementation-artifacts/deferred-work.md`, this story.
+Code review: `packages/core/src/git/{ref-names,refs-util,branches,branch-open,snapshots,sync,sync-refs,diff,merge-message}.ts`, `git/{ref-names,refs-util,sync-refs,merge}.test.ts`, new `packages/core/src/comment-markers.test.ts`; comments only: `packages/core/src/{attachments/audit,attachments/content,auth/store,canonical-store/paths,canonical-store/read,config/app-settings,config/paths,config/settings,config/state-move,git/line-diff,git/prepare,git/upstream,index-db/rebuild,migrations/blob-migration,staging/decide-helpers,staging/history,transaction/with-transaction,util/map-limit}.ts`.
 
 ## Change Log
 
 - 2027-01-01: story created (ready-for-dev).
 - 2027-01-01: implemented (refs-util, ref-names, merge split, existing-branch rule, core comment pass, lane A dead code); status review.
+- 2027-01-01: Code review: 12 patches applied, 5 deferred, 1 dismissed. Status → done.

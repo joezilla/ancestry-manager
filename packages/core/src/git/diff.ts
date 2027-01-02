@@ -22,7 +22,7 @@ import { defaultSchemaDir, ENTITY_SCHEMA_NAMES } from '../schema-validation/vali
 import type { FrontmatterBase } from '../types/frontmatter.js';
 import type { EntityType } from '../types/id.js';
 import { BranchError, MAIN_BRANCH } from './branches.js';
-import { BRANCH_NAME_INPUT_MAX, existingBranchName } from './ref-names.js';
+import { existingBranchName, TAG_NAME_INPUT_MAX } from './ref-names.js';
 import { candidatePaths, revParseCommit } from './refs-util.js';
 import { git, gitBytes } from './exec.js';
 import { unifiedLineDiff } from './line-diff.js';
@@ -111,7 +111,7 @@ function assertSafeRef(ref: unknown): asserts ref is string {
   if (
     typeof ref !== 'string' ||
     ref.length === 0 ||
-    ref.length > BRANCH_NAME_INPUT_MAX ||
+    ref.length > TAG_NAME_INPUT_MAX ||
     ref.startsWith('-') ||
     ref.includes('..') ||
     ref.includes('@{') ||

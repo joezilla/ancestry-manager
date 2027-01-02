@@ -3,12 +3,12 @@ import { leftRightCounts } from './refs-util.js';
 
 /**
  * How this clone stands against its upstream, for blob GC
- * (moved from `scripts/blobs/store-cli.ts`, 26.4 review decision 2). The blob
+ * (moved from `scripts/blobs/store-cli.ts`). The blob
  * store may be shared by other clones, whose records and proposals GC cannot
  * see; deleting is only allowed while this clone is level with its upstream.
  * Never prints.
  *
- * Review fixes (26.4b): a clone that HAS remotes but no usable upstream
+ * A clone that HAS remotes but no usable upstream
  * (detached HEAD, a branch that tracks nothing, or tracks a local branch) is
  * refused rather than treated as "the only clone"; the remote comes from git's
  * own `%(upstream:remotename)` (names may contain '/'); the fetch is bounded;

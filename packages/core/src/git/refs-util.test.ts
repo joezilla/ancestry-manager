@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { git } from './exec.js';
 import {
   candidatePaths,
+  countsOrZero,
+  countWorkCommitsAhead,
   countWorkSubjects,
   findIndentedBlock,
   indentBlock,
@@ -22,6 +24,8 @@ import {
   workCommitsAhead,
 } from './refs-util.js';
 import { commitTestPlace, makeTestRepo, TEST_GIT, testPlaceId, type TestRepo } from './test-repo.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const commitEmpty = async (root: string, subject: string) => {
   await git(root, [...TEST_GIT, 'commit', '-q', '--allow-empty', '-m', subject]);
@@ -87,8 +91,25 @@ describe('refs-util git helpers (Story 35.11)', () => {
     expect(await workCommitsAhead(repo.root, 'main')).toBe(0);
     expect(await workCommitsAhead(repo.root, 'nope')).toBe(0);
     expect(countWorkSubjects('branch(open): a\nedit: b\n\nbranch(review): c\nbranch(update): d\nmerge(x): y\n')).toBe(2);
-    expect(isWorkSubject('')).toBe(false);
+    // An empty subject is a commit that changed something (readBranchMeta counts it);
+    // countWorkSubjects drops empty lines, which separate `git log` output.
+    expect(isWorkSubject('')).toBe(true);
+    expect(countWorkSubjects('\n\n')).toBe(0);
     expect(isWorkSubject('branch(openx): y')).toBe(true);
+  });
+
+  it('countWorkCommitsAhead: a git failure propagates (the branch list then shows 0/0 for both counts)', async () => {
+    await git(repo.root, ['checkout', '-q', '-b', 'dev']);
+    await commitEmpty(repo.root, 'edit(person): a change');
+    await git(repo.root, ['checkout', '-q', 'main']);
+    expect(await countWorkCommitsAhead(repo.root, 'dev')).toBe(1);
+    expect(await countWorkCommitsAhead(repo.root, 'main')).toBe(0);
+    await expect(countWorkCommitsAhead(repo.root, 'nope')).rejects.toThrow(/git log failed/);
+  });
+
+  it('countsOrZero: an unreadable count is 0 (the sync rule), real counts unchanged', () => {
+    expect(countsOrZero({ ahead: Number.NaN, behind: Number.NaN })).toEqual({ ahead: 0, behind: 0 });
+    expect(countsOrZero({ ahead: 3, behind: 1 })).toEqual({ ahead: 3, behind: 1 });
   });
 });
 
@@ -132,9 +153,18 @@ describe('refs-util pure helpers (Story 35.11)', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  it('oneLine: whitespace runs and control characters become one space', () => {
-    expect(oneLine('  Anna \n Reppot\t\x01x\x7f ')).toBe('Anna Reppot x');
+  it('oneLine: whitespace runs become one space; control characters only with controls: true', () => {
+    // Branch-open and snapshot messages keep the old whitespace-only rule (a retry matches the commit it wrote).
+    expect(oneLine('  Anna \n Reppot\t\x01x\x7f ')).toBe('Anna Reppot \x01x\x7f');
+    expect(oneLine('  Anna \n Reppot\t\x01x\x7f ', { controls: true })).toBe('Anna Reppot x');
     expect(oneLine('')).toBe('');
+    expect(provenanceLines({ kind: 'agent', model: 'm\x01', version: '1', prompt_template_id: 'p' })).toContain('model: m\x01\n');
+  });
+
+  it('is a leaf module: no import from a module that imports the ref code', () => {
+    const src = readFileSync(fileURLToPath(new URL('./refs-util.ts', import.meta.url)), 'utf8');
+    const imports = [...src.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]).sort();
+    expect(imports).toEqual(['../canonical-store/paths.js', '../types/id.js', './exec.js', './ref-names.js', 'node:fs/promises', 'node:os', 'node:path']);
   });
 
   it('indentBlock: two spaces; trailing whitespace dropped unless kept', () => {

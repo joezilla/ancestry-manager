@@ -89,7 +89,7 @@ function cleanSettings(raw: Record<string, unknown>, file: string, warn?: Settin
     if (!isStr(v)) bad(key);
     out[key] = v as string;
   }
-  // 28.2 review: paths the app writes are absolute (no dependence on the start folder).
+  // Paths the app writes are absolute (no dependence on the start folder).
   if (out.data_repo_root !== undefined && !path.isAbsolute(out.data_repo_root)) throw new AppSettingsError(`${file}: "data_repo_root" must be an absolute path`);
   const interval = raw.push_interval_minutes;
   if (interval !== undefined && interval !== null) {
@@ -183,7 +183,7 @@ function writeError(err: unknown, file: string): AppSettingsError {
 
 type Patch<T> = { [K in keyof T]?: T[K] | null };
 
-/** 28.2 review: one write at a time per file, so two saves can't drop each other's changes. */
+/** One write at a time per file, so two saves can't drop each other's changes. */
 const queues = new Map<string, Promise<unknown>>();
 function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(key) ?? Promise.resolve();

@@ -6,7 +6,7 @@ import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { assertSnapshotName, isSnapshotName, snapshotSlug, type SnapshotProvenance } from './snapshots.js';
 import { RESERVED_BRANCH_PREFIX } from './ref-names.js';
-import { findIndentedBlock, indentBlock, oneLine, provenanceLines, readKeyLine, revParse, withMessageFile } from './refs-util.js';
+import { findIndentedBlock, indentBlock, isWorkSubject, oneLine, provenanceLines, readKeyLine, revParse, withMessageFile } from './refs-util.js';
 
 /**
  * git-refs-spec §2, §4, §11 — a branch opened for a piece of
@@ -355,7 +355,7 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
   }
   // An update from main is bookkeeping: it neither counts as a change nor withdraws a review request.
   const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT) && !c.subject.startsWith(UPDATE_SUBJECT));
-  meta.changes = work.filter((c) => !c.subject.startsWith(REVIEW_SUBJECT)).length;
+  meta.changes = commits.filter((c) => isWorkSubject(c.subject)).length;
   const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
   const bodies = await commitBodies(mainRoot, [open?.sha, lastReview?.sha].filter((x): x is string => !!x));
   if (open) {

@@ -77,7 +77,7 @@ export async function rebuildIndex(
   for (const [type, dir] of Object.entries(ENTITY_DIRECTORIES) as [EntityType, string][]) {
     // Both layouts, by THE counting rule (`countAtRev` counts the same files).
     const scan = await scanEntityFiles(dataRepoRoot, type);
-    // 26.6 review (owner): duplicates and misplaced files are warnings, not
+    // Owner decision: duplicates and misplaced files are warnings, not
     // errors — the index and countAtRev still agree, and a backup of a
     // slightly messy repo must still restore. Repo-relative paths.
     for (const d of scan.duplicates) {

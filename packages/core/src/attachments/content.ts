@@ -239,7 +239,7 @@ export async function withAttachmentSource<T>(
     try {
       return await fn({ kind: 'path', path: local });
     } catch (err) {
-      // Review fix: a cache or outbox copy can disappear while the tool reads it
+      // A cache or outbox copy can disappear while the tool reads it
       // (evicted, or promoted after upload). Then use a private verified copy.
       if (!(await exists(local))) return withAttachmentFile(ctx, fm, (p) => fn({ kind: 'path', path: p }));
       throw err;

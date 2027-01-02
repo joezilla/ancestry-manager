@@ -4,18 +4,21 @@ import path from 'node:path';
 import { entityRelPath, InvalidEntityIdError } from '../canonical-store/paths.js';
 import type { EntityType } from '../types/id.js';
 import { git } from './exec.js';
-import type { SnapshotProvenance } from './snapshots.js';
+import { MAIN_BRANCH } from './ref-names.js';
 
 /**
  * Small git helpers shared by the branch, merge, snapshot and sync modules.
- * A leaf module: it imports only `exec.ts` (every call goes through `git()`,
- * so its error redaction applies) and never a module that imports the ref
- * code, so any git module can use it without an import cycle.
+ * A leaf module: besides node and types it imports only `exec.ts` (every call
+ * goes through `git()`, so its error redaction applies), `ref-names.ts` and
+ * `canonical-store/paths.ts`, never a module that imports the ref code, so any
+ * git module can use it without an import cycle.
  */
+
+/** Who a branch-open or snapshot commit is made for (the provenance lines of its message). */
+export type SnapshotProvenance = { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
 
 // ─── Refs ──────────────────────────────────────────────────────────────────
 
-const MAIN = 'main';
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
 /** The commit `ref` names, or null (missing, not a commit, or git refused it). */
@@ -58,28 +61,38 @@ export async function leftRightCounts(repo: string, left: string, right: string)
   return { ahead, behind };
 }
 
+/** {@link leftRightCounts} with a count git's output doesn't give read as 0 (the sync's rule). */
+export function countsOrZero(c: { ahead: number; behind: number }): { ahead: number; behind: number } {
+  return { ahead: Number.isNaN(c.ahead) ? 0 : c.ahead, behind: Number.isNaN(c.behind) ? 0 : c.behind };
+}
+
 /** Subjects of a branch's bookkeeping commits (spec §11): open, review request, update from main. */
 const BOOKKEEPING_SUBJECTS = ['branch(open): ', 'branch(review): ', 'branch(update): '];
 
 /** A commit subject that records work, not a branch's open, review or update commit (judged by the subject only). */
 export function isWorkSubject(subject: string): boolean {
-  return !!subject && !BOOKKEEPING_SUBJECTS.some((p) => subject.startsWith(p));
+  return !BOOKKEEPING_SUBJECTS.some((p) => subject.startsWith(p));
 }
 
-/** Count the work commits among `git log --format=%s` lines. */
+/** Count the work commits among `git log --format=%s` lines (empty lines are not commits). */
 export function countWorkSubjects(subjects: string): number {
-  return subjects.split('\n').filter(isWorkSubject).length;
+  return subjects.split('\n').filter((s) => s && isWorkSubject(s)).length;
 }
 
 /**
  * The commits on branch `name` that main lacks and that changed something
  * (open, review and update commits left out). `--grep` is not used: it would
- * match a line anywhere in a body. 0 for main and when git fails.
+ * match a line anywhere in a body. 0 for main; a git failure propagates.
  */
+export async function countWorkCommitsAhead(repo: string, name: string): Promise<number> {
+  if (name === MAIN_BRANCH) return 0;
+  return countWorkSubjects(await git(repo, ['log', '--format=%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]));
+}
+
+/** {@link countWorkCommitsAhead}, 0 when git fails. */
 export async function workCommitsAhead(repo: string, name: string): Promise<number> {
-  if (name === MAIN) return 0;
   try {
-    return countWorkSubjects(await git(repo, ['log', '--format=%s', `refs/heads/${MAIN}..refs/heads/${name}`]));
+    return await countWorkCommitsAhead(repo, name);
   } catch {
     return 0;
   }
@@ -126,9 +139,16 @@ export function withMessageFile<T>(text: string, fn: (file: string) => Promise<T
 
 // ─── Message text ──────────────────────────────────────────────────────────
 
-/** One line for a message field: whitespace runs and ASCII control characters become one space. */
-// eslint-disable-next-line no-control-regex -- control characters are removed on purpose
-export const oneLine = (text: string): string => text.replace(/[\s\x00-\x1F\x7F]+/g, ' ').trim();
+/**
+ * One line for a message field: whitespace runs become one space; with
+ * `controls: true` ASCII control characters too (the discard tag's fields,
+ * which the discarded list parses). Branch-open and snapshot messages keep
+ * the whitespace-only rule, so a retry still matches the commit it wrote.
+ */
+export function oneLine(text: string, opts: { controls?: boolean } = {}): string {
+  // eslint-disable-next-line no-control-regex -- control characters are removed on purpose
+  return text.replace(opts.controls ? /[\s\x00-\x1F\x7F]+/g : /\s+/g, ' ').trim();
+}
 
 /** The lines of a `key: |` block: each indented two spaces, trailing whitespace dropped unless `trimEnd: false`. */
 export function indentBlock(text: string, opts: { trimEnd?: boolean } = {}): string {

@@ -4,9 +4,9 @@ import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
-import { existingBranchName, isNewBranchNameBasic, RESERVED_BRANCH_PREFIX } from './ref-names.js';
+import { existingDiscardedTagName, isNewBranchNameBasic, MAIN_BRANCH, RESERVED_BRANCH_PREFIX } from './ref-names.js';
 import { changedPaths, readIndexHead, refreshIndexForPaths, writeIndexHead } from './sync.js';
-import { indentBlock, oneLine, readIndentedBlock, revParse, withScratchMessage, workCommitsAhead } from './refs-util.js';
+import { countWorkCommitsAhead, indentBlock, oneLine, readIndentedBlock, revParse, withScratchMessage } from './refs-util.js';
 import { kindOfName, readBranchMeta, type BranchKind } from './branch-open.js';
 
 /**
@@ -18,7 +18,7 @@ import { kindOfName, readBranchMeta, type BranchKind } from './branch-open.js';
  * `discarded/<branch>/<time>` tag), the start-up check that the checkout is
  * on main, and the move of 31.2's `refs/discarded/*` to tags.
  */
-export const MAIN_BRANCH = 'main';
+export { MAIN_BRANCH } from './ref-names.js';
 
 export class BranchError extends Error {
   constructor(
@@ -64,7 +64,7 @@ async function counts(repo: string, branch: string): Promise<{ ahead: number; be
     // open and review commits (empty, spec §11) are left out.
     // Judged by the subject only (`--grep` matches any body line).
     const [ahead, behindOut] = await Promise.all([
-      workCommitsAhead(repo, branch),
+      countWorkCommitsAhead(repo, branch),
       git(repo, ['rev-list', '--count', `refs/heads/${branch}..refs/heads/${MAIN_BRANCH}`]),
     ]);
     return { ahead, behind: Number.parseInt(behindOut.trim(), 10) || 0 };
@@ -211,11 +211,11 @@ export async function discardBranch(mainRoot: string, name: string, opts: Discar
         .find(Boolean);
       const body = indentBlock(reasoning, { trimEnd: false });
       const extra = [
-        meta.title ? `branch_title: ${oneLine(meta.title)}\n` : '',
+        meta.title ? `branch_title: ${oneLine(meta.title, { controls: true })}\n` : '',
         meta.open_commit ? `branch_kind: ${meta.kind}\n` : '',
         promoted ? `promoted_before: ${promoted}\n` : '',
       ].join('');
-      const msg = await writeMessage(`branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${oneLine(opts.by)}\n${extra}`);
+      const msg = await writeMessage(`branch(discard): ${name}\n\nreasoning: |\n${body}\ndiscarded_by: ${oneLine(opts.by, { controls: true })}\n${extra}`);
       await git(mainRoot, [...identityConfigArgs(opts.identity), 'tag', '-a', tag, '-F', msg, tip]);
     });
     await git(mainRoot, ['branch', '-D', name]);
@@ -271,7 +271,7 @@ function readDiscardMessage(contents: string): { reasoning: string | null; field
  * `tag` reads that one tag only (a deep link to one older than the list's limit).
  */
 export async function listDiscardedBranches(mainRoot: string, opts: { kind?: BranchKind; limit?: number; tag?: string } = {}): Promise<DiscardedBranch[]> {
-  if (opts.tag !== undefined && (!opts.tag.startsWith('discarded/') || !existingBranchName(opts.tag))) return [];
+  if (opts.tag !== undefined && !existingDiscardedTagName(opts.tag)) return [];
   // Fields end with NUL; a record ends with NUL, SOH, NUL (a lone
   // control character in a hand-made tag's message can't split a record).
   const SEP = '\u0000';

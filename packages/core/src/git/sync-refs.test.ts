@@ -399,6 +399,14 @@ describe('syncWithRemote — branches and tags (29.10)', () => {
     expect((await remoteRefs()).has(`refs/heads/${long}`)).toBe(true);
   });
 
+  it('a branch over 255 bytes is reported once as a name to change, never sent, and is no failure (review)', async () => {
+    const long = `${'a'.repeat(200)}/${'b'.repeat(100)}`;
+    await commitOn(server, long, 'long');
+    const r = await sync();
+    expect(r.refs).toMatchObject({ conflicted: 1, pushed: 0, failed: 0 });
+    expect((await remoteRefs()).has(`refs/heads/${long}`)).toBe(false);
+  });
+
   it('a branch name git does not accept is not sent, and is reported', async () => {
     const head = (await git(server, ['rev-parse', 'HEAD'])).trim();
     await git(server, ['update-ref', 'refs/heads/HEAD', head]);

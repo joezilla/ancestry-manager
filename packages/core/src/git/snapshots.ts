@@ -5,7 +5,7 @@ import { BranchError, MAIN_BRANCH } from './branches.js';
 import { BRANCH_NAME_INPUT_MAX, existingBranchName, SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
-import { indentBlock, oneLine, provenanceLines, readIndentedBlock, revParse, withMessageFile } from './refs-util.js';
+import { indentBlock, oneLine, provenanceLines, readIndentedBlock, revParse, withMessageFile, type SnapshotProvenance } from './refs-util.js';
 
 /**
  * ADR-P6 decision 7, git-refs-spec §7 — snapshots: annotated tags
@@ -20,7 +20,7 @@ export const SNAPSHOT_REASONING_MAX = 2000;
 const SLUG_MAX = 60;
 export { SNAPSHOT_SLUG_PATTERN } from './ref-names.js';
 
-export type SnapshotProvenance = { kind: 'human' } | { kind: 'agent'; model: string; version: string; prompt_template_id: string };
+export type { SnapshotProvenance } from './refs-util.js';
 
 export interface SnapshotInfo {
   slug: string;
