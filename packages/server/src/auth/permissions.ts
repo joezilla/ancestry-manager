@@ -62,6 +62,10 @@ export const HTTP_PERMISSIONS: Readonly<Record<string, Capability>> = {
   'GET /api/events': 'read',
   'GET /api/get_backlinks': 'read',
   'GET /api/get_entity': 'read',
+  // A person's own display preferences (routes/preferences.ts): `read`, so a session,
+  // the person's own tokens and local mode reach them; they change nothing in the archive.
+  'GET /api/me/preferences': 'read',
+  'PATCH /api/me/preferences': 'read',
   'GET /api/person_documents/:id': 'read',
   'POST /api/resolve_names': 'read',
   'GET /api/person_gallery': 'read',

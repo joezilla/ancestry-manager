@@ -1,0 +1,94 @@
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getBranchChanges, type ChangeStatus } from '../api/diff';
+import { isSnapshotName } from '../api/snapshots';
+import { useLiveUpdates } from '../live/LiveUpdatesProvider';
+import { useSession } from '../auth/session-store';
+import { workspaceUserOf } from '../auth/use-can';
+import { useBranches } from '../shell/BranchSwitcher';
+import { MAIN_BRANCH, useViewedBranch } from './branch-store';
+import { changePlaceOf, type ChangePlace } from './branch-words';
+
+/**
+ * What the viewed branch added, changed and deleted, by record id: one status
+ * map per branch (the first page of `GET /api/branches/changes`, `limit=1`, no
+ * filter, so the summary covers every type). It drives the banner's count
+ * line and every branch marker (`ChangeMark`). Fetched only off main and off
+ * snapshots; refreshed on the live `changed` events of the viewed branch, and
+ * with the branch's whole cache after Update from main (History). The key
+ * sits under `['branch-changes', branch]`, so History's refreshes of that
+ * branch's changes reach it too.
+ */
+export interface BranchStatus {
+  /** The viewed branch has its own changes to show (not main, not a snapshot). */
+  active: boolean;
+  /** The map is in. */
+  loaded: boolean;
+  status: Readonly<Record<string, ChangeStatus>>;
+  /** Where the changes are, in words ("on this hypothesis"). */
+  place: ChangePlace;
+}
+
+const EMPTY: BranchStatus = Object.freeze({ active: false, loaded: false, status: Object.freeze({}), place: 'on this branch' });
+
+const BranchStatusContext = createContext<BranchStatus>(EMPTY);
+
+export const branchStatusKey = (branch: string) => ['branch-changes', branch, 'status'] as const;
+
+/** Live events come in bursts (a bulk approval): refresh at most this often. */
+const REFRESH_MS = 500;
+
+export function BranchStatusProvider({ children }: { children: ReactNode }) {
+  const branch = useViewedBranch();
+  const active = branch !== MAIN_BRANCH && !isSnapshotName(branch);
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: branchStatusKey(branch),
+    queryFn: async ({ signal }) => (await getBranchChanges(branch, { limit: 1 }, { signal })).data.summary?.status ?? {},
+    enabled: active,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const live = useLiveUpdates();
+  useEffect(() => {
+    if (!active || !live) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // Only the viewed branch's events reach subscribers (LiveUpdatesProvider).
+    const stop = live.subscribe((event) => {
+      if (event.type !== 'changed' || timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void qc.invalidateQueries({ queryKey: branchStatusKey(branch) });
+      }, REFRESH_MS);
+    });
+    return () => {
+      stop();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [active, live, qc, branch]);
+  const branches = useBranches();
+  const me = useSession((s) => s.user?.username ?? null);
+  const info = active ? branches?.branches.find((b) => b.name === branch) : undefined;
+  const place = changePlaceOf(info ?? { name: branch }, !!me && workspaceUserOf(branch) === me.toLowerCase());
+  const data = q.data;
+  const value = useMemo<BranchStatus>(
+    () => (active ? { active, loaded: data !== undefined, status: data ?? EMPTY.status, place } : EMPTY),
+    [active, data, place],
+  );
+  return <BranchStatusContext.Provider value={value}>{children}</BranchStatusContext.Provider>;
+}
+
+/** The viewed branch's status map (empty on main, on a snapshot, and without a provider). */
+export const useBranchStatus = (): BranchStatus => useContext(BranchStatusContext);
+
+/** One record's kind of change on the viewed branch, or null. */
+export function useChangeStatus(id: string | null | undefined): ChangeStatus | null {
+  const { status } = useBranchStatus();
+  return (id && Object.hasOwn(status, id) ? status[id] : null) ?? null;
+}
+
+/** A fixed status map (tests, and screens that show another branch's changes). */
+export function BranchStatusValue({ value, children }: { value: Partial<BranchStatus>; children: ReactNode }) {
+  const v = useMemo<BranchStatus>(() => ({ ...EMPTY, ...value }), [value]);
+  return <BranchStatusContext.Provider value={v}>{children}</BranchStatusContext.Provider>;
+}

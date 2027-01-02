@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
-import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo } from '@otlet/core';
+import { AuthStore, BatchCommitBuffer, IndexDatabase, SchemaValidator, StagedWritesEventHub, gitInit, hashPassword, initializeDataRepo, issueToken } from '@otlet/core';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
 import type { ServerContext } from '../context.js';
@@ -547,5 +547,75 @@ describe('startAuth (real auth.db)', () => {
     expect(printed2).toHaveLength(0);
     b.close();
     await rm(repo, { recursive: true, force: true });
+  });
+});
+
+describe('display preferences (GET/PATCH /api/me/preferences)', () => {
+  let h: Harness;
+  afterEach(async () => h?.cleanup());
+
+  it('auth mode: per person, for a session and the person\'s own token; validated; CSRF; signed out refused', async () => {
+    h = await harness();
+    const viewer = h.store.createUser({ username: 'vera', display_name: 'Vera', role: 'viewer', password_hash: await hashPassword('viewer pass phrase 1') });
+    const owner = await login(h, 'owner', OWNER_PW);
+    const vera = await login(h, 'vera', 'viewer pass phrase 1');
+    const get = async (headers: Record<string, string>) => h.app.inject({ method: 'GET', url: '/api/me/preferences', headers });
+    const patch = async (headers: Record<string, string>, payload: unknown) => h.app.inject({ method: 'PATCH', url: '/api/me/preferences', headers, payload: payload as Record<string, unknown> });
+
+    expect((await get(authed(owner.cookie))).json()).toEqual({ preferences: {} });
+    const saved = await patch(authed(owner.cookie, owner.csrf), { color_mode: 'dark', show_branch_markers: false });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ preferences: { color_mode: 'dark', show_branch_markers: false } });
+    expect(saved.headers['cache-control']).toBe('no-store');
+    // Another person's preferences are their own.
+    expect((await get(authed(vera.cookie))).json()).toEqual({ preferences: {} });
+    expect((await patch(authed(vera.cookie, vera.csrf), { show_branch_markers: true })).statusCode).toBe(200);
+    expect(h.store.getPreferences(viewer.id)).toEqual({ show_branch_markers: true });
+    // Null clears a key; unknown keys and bad values are 400.
+    expect((await patch(authed(owner.cookie, owner.csrf), { color_mode: null })).json()).toEqual({ preferences: { show_branch_markers: false } });
+    const unknown = await patch(authed(owner.cookie, owner.csrf), { font: 'big' });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.body).toMatch(/unknown preference/);
+    expect((await patch(authed(owner.cookie, owner.csrf), { color_mode: 'purple' })).statusCode).toBe(400);
+    // A session's change needs its CSRF token.
+    expect((await patch(authed(owner.cookie), { color_mode: 'light' })).statusCode).toBe(403);
+    // The person's own token (read scope) reads and saves the same record.
+    const ownerId = h.store.getUserByUsername('owner')!.id;
+    const token = issueToken(h.store, { userId: ownerId, name: 'reader', scopes: ['read'], expiresDays: null }).plain;
+    const viaToken = await get({ authorization: `Bearer ${token}` });
+    expect(viaToken.statusCode, viaToken.body).toBe(200);
+    expect(viaToken.json()).toEqual({ preferences: { show_branch_markers: false } });
+    expect((await patch({ authorization: `Bearer ${token}` }, { color_mode: 'system' })).json()).toEqual({ preferences: { show_branch_markers: false, color_mode: 'system' } });
+    // Signed out: 401.
+    expect((await get({ origin: ORIGIN })).statusCode).toBe(401);
+  });
+});
+
+describe('display preferences in local mode', () => {
+  it('one shared record in the state folder, same routes and rules', async () => {
+    const dataRepoRoot = await mkdtemp(path.join(tmpdir(), 'ancestry-prefs-local-'));
+    await initializeDataRepo(dataRepoRoot);
+    await gitInit(dataRepoRoot);
+    const index = await IndexDatabase.openInMemory();
+    const validator = new SchemaValidator();
+    await validator.init();
+    const ctx = { dataRepoRoot, index, validator, eventHub: new StagedWritesEventHub(), batchCommitBuffer: new BatchCommitBuffer(), logger: pino({ level: 'silent' }), port: 0, now: () => new Date().toISOString() } as ServerContext;
+    const app = await buildApp({ ctx, registry: buildDefaultRegistry() });
+    try {
+      const headers = { host: 'localhost', origin: 'http://localhost' };
+      expect((await app.inject({ method: 'GET', url: '/api/me/preferences', headers })).json()).toEqual({ preferences: {} });
+      const saved = await app.inject({ method: 'PATCH', url: '/api/me/preferences', headers, payload: { show_branch_markers: false } });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect((await app.inject({ method: 'GET', url: '/api/me/preferences', headers })).json()).toEqual({ preferences: { show_branch_markers: false } });
+      expect((await app.inject({ method: 'PATCH', url: '/api/me/preferences', headers, payload: { nope: 1 } })).statusCode).toBe(400);
+      // A fresh app over the same repo reads the same record (the state folder, not memory).
+      const again = await buildApp({ ctx, registry: buildDefaultRegistry() });
+      expect((await again.inject({ method: 'GET', url: '/api/me/preferences', headers })).json()).toEqual({ preferences: { show_branch_markers: false } });
+      await again.close();
+    } finally {
+      await app.close();
+      index.close();
+      await rm(dataRepoRoot, { recursive: true, force: true });
+    }
   });
 });

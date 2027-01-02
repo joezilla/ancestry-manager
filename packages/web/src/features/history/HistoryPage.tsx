@@ -33,7 +33,7 @@ import {
   type SnapshotChanges,
   type SnapshotInfo,
 } from '../../api/snapshots';
-import { getBranchChanges, type BranchChanges, type EntityChange } from '../../api/diff';
+import { CHANGE_STATUSES, getBranchChanges, type BranchChanges, type ChangeStatus, type EntityChange } from '../../api/diff';
 import { mayMergeBranch, useCanOnMain } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { useViewedBranch } from '../../branch/branch-store';
@@ -164,7 +164,7 @@ export function HistoryPage() {
 
   const [making, setMaking] = useState<'snapshot' | 'branch' | 'hypothesis' | null>(null);
   const open = (patch: Record<string, string | null>) => {
-    url.set({ snapshot: null, branch_name: null, abandoned: null, ...patch }, 'push');
+    url.set({ snapshot: null, branch_name: null, abandoned: null, kind: null, ...patch }, 'push');
     closeSheetOnPhone();
   };
 
@@ -657,6 +657,39 @@ function changeLine(c: EntityChange): string {
   return `${word}: ${c.fields.length} field${c.fields.length === 1 ? '' : 's'}${c.body ? ' and the text' : ''}`;
 }
 
+const KIND_FILTERS: readonly { value: ChangeStatus | null; label: string }[] = [
+  { value: null, label: 'All' },
+  { value: 'added', label: 'New' },
+  { value: 'modified', label: 'Changed' },
+  { value: 'deleted', label: 'Deleted' },
+];
+const KIND_EMPTY: Record<ChangeStatus, string> = { added: 'No new records.', modified: 'No changed records.', deleted: 'No deleted records.' };
+
+/** Which changes of a branch to list (URL `kind`, replace: a refinement of the same page). */
+function KindFilter({ value, onChange }: { value: ChangeStatus | null; onChange: (k: ChangeStatus | null) => void }) {
+  return (
+    <Box role="group" aria-label="Show changes" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }} data-testid="history-kind-filter">
+      {KIND_FILTERS.map((f) => {
+        const on = f.value === value;
+        return (
+          <Button
+            key={f.label}
+            size="small"
+            variant={on ? 'contained' : 'outlined'}
+            disableElevation
+            aria-pressed={on}
+            onClick={() => onChange(f.value)}
+            data-testid={`history-kind-${f.value ?? 'all'}`}
+            sx={{ minHeight: 40, minWidth: 0, px: 1.75, borderRadius: 'var(--radius-full)' }}
+          >
+            {f.label}
+          </Button>
+        );
+      })}
+    </Box>
+  );
+}
+
 /** A diff page's records, each opening the compare dialog; "Show more" loads the next page. */
 function ChangeList({
   heading,
@@ -893,6 +926,10 @@ function BranchDetail({
     };
   }, [holding]);
   const isMain = b.name === MAIN_BRANCH;
+  // `?kind=`: only what the branch added, changed or deleted (the banner's counts link here).
+  const url = useUrlParams();
+  const kindParam = url.get('kind');
+  const kind = CHANGE_STATUSES.find((k) => k === kindParam) ?? null;
   // Your own branch with write, anyone's with approve (ADR-P6 decision 7).
   const mayDiscard = mayDiscardBranch(b, me, { approve: canApprove, write: canWrite, owner: isOwner });
   const title = hypo ? b.title || UNTITLED_HYPOTHESIS : work ? b.title || UNTITLED_WORKSPACE : branchTitle(b);
@@ -996,12 +1033,13 @@ function BranchDetail({
         />
       )}
       {isMain && <MergesSection />}
+      {!isMain && <KindFilter value={kind} onChange={(k) => url.set({ kind: k }, 'replace')} />}
       {!isMain && (
         <ChangeList
           heading={hypo ? 'What this hypothesis changed' : 'What this branch changed'}
-          queryKey={['branch-changes', b.name, b.ahead]}
-          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), limit: 50 }, { signal })).data}
-          empty="No changes of its own yet."
+          queryKey={['branch-changes', b.name, b.ahead, kind ?? 'all']}
+          load={async (cursor, signal) => (await getBranchChanges(b.name, { ...(cursor ? { cursor } : {}), ...(kind ? { kinds: [kind] } : {}), limit: 50 }, { signal })).data}
+          empty={kind ? KIND_EMPTY[kind] : 'No changes of its own yet.'}
           onCompare={(c) => setComparing({ id: c.id })}
         />
       )}

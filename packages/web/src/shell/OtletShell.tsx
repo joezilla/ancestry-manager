@@ -37,6 +37,7 @@ import {
 import { AppDialog } from '../ui/AppDialog';
 import { AboutDialog } from '../features/about/AboutDialog';
 import { useColorMode } from '../theme/color-mode';
+import { usePreferences } from '../preferences/preferences-store';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { logout, logoutAll } from '../api/auth';
 import { ApiError } from '../api/types';
@@ -139,6 +140,8 @@ export function OtletShell() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const colorMode = useColorMode((s) => s.mode);
   const toggleColorMode = useColorMode((s) => s.toggle);
+  const showMarkers = usePreferences((s) => s.showBranchMarkers);
+  const setShowMarkers = usePreferences((s) => s.setShowBranchMarkers);
   const qc = useQueryClient();
   const doLogout = async (all: boolean) => {
     // If the server didn't end the session(s), say so and stay
@@ -396,7 +399,9 @@ export function OtletShell() {
               </MenuItem>
             ) : null}
             <Divider />
-            <MenuSwitchItem icon="dark_mode" label="Dark mode" checked={colorMode === 'dark'} onToggle={toggleColorMode} />
+            <MenuSwitchItem icon="dark_mode" label="Dark mode" checked={colorMode === 'dark'} onToggle={toggleColorMode} testId="menu-dark-mode" />
+            {/* Hides the branch markers (chips, tree outlines, photo badges); the banner count stays. */}
+            <MenuSwitchItem icon="difference" label="Show branch markers" checked={showMarkers} onToggle={() => setShowMarkers(!showMarkers)} testId="menu-branch-markers" />
             <MenuItem
               onClick={() => {
                 setMenuEl(null);

@@ -16,7 +16,7 @@ Examples use invented names only (Anna Keller, Hartmut's letters).
 - Sub-navigation (`.sh-subnav`): 40 px on `--bg` with a `--border-1` rule, sticky at the top of the page. The current item has a 2 px `--accent` underline. Tree: Explorer, People. Sources: Collections, Artifacts, All Sources. Quality: Quality, To-dos.
 - Phone, below 900 px: menu, logo mark, space, search icon, bell, avatar. Tabs, the branch pill and Inbox move into the menu drawer (§1.4, §4.3). Off main, the menu button gets an 8 px amber dot.
 
-Rules: every destination in exactly one place (§1.2); the avatar menu holds only account, data, app, dark mode and About (§1.3); collapse order tab icons, then search, then the drawer (§1.4); no entry for something not built (§1.5).
+Rules: every destination in exactly one place (§1.2); the avatar menu holds only account, data, app, the display switches (Dark mode, Show branch markers) and About (§1.3); collapse order tab icons, then search, then the drawer (§1.4); no entry for something not built (§1.5).
 
 ## 2. Library side column
 

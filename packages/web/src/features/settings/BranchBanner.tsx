@@ -11,6 +11,9 @@ import { isHypothesis, isWorkspace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITL
 import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { reopenWorkspace, useWorkspaceStatus } from '../../branch/workspace-default';
+import { useBranchStatus } from '../../branch/branch-status';
+import { Link } from '../../ui/Link';
+import type { ChangeStatus } from '../../api/diff';
 
 /**
  * On every page while this tab views a branch other
@@ -93,6 +96,8 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : workspace ? UNTITLED_WORKSPACE : UNTITLED_BRANCH);
   const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
   const nameCopy = <IdCopy id={branch} />;
+  // What the branch did, counted from its status map (not on a snapshot, nor a branch that is gone).
+  const counts = !onSnapshot && !branchGone && !myWorkspaceGone ? <ChangeCounts branch={branch} /> : null;
   return (
     <>
       <Alert
@@ -159,6 +164,7 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch. {nameCopy}
           </>
         )}
+        {counts}
       </Alert>
       {comparing &&
         (onSnapshot ? (
@@ -167,5 +173,49 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
           <CompareDialog id={comparing} from={MAIN_BRANCH} to={branch} fromLabel="main" toLabel={branchTitle} columns={{ before: 'Main', after: hypothesis ? 'Hypothesis' : workspace ? 'Workspace' : 'Branch' }} unchangedText={hypothesis ? 'The same on main and on this hypothesis.' : workspace ? 'The same on main and in this workspace.' : 'The same on main and on this branch.'} onClose={() => setComparing(null)} />
         ))}
     </>
+  );
+}
+
+const COUNT_ORDER: readonly { kind: ChangeStatus; word: string }[] = [
+  { kind: 'added', word: 'new' },
+  { kind: 'modified', word: 'changed' },
+  { kind: 'deleted', word: 'deleted' },
+];
+
+/**
+ * The banner's second line: "12 records changed here: 3 new, 8 changed,
+ * 1 deleted." from the status map (moved records left out). Each count opens
+ * History's page for the branch, filtered to that kind (push). Shown while the
+ * markers preference is off too. Nothing until the map is in.
+ */
+function ChangeCounts({ branch }: { branch: string }) {
+  const { active, loaded, status } = useBranchStatus();
+  if (!active || !loaded) return null;
+  const n: Record<ChangeStatus, number> = { added: 0, modified: 0, deleted: 0 };
+  for (const k of Object.values(status)) n[k]++;
+  const total = n.added + n.modified + n.deleted;
+  const parts = COUNT_ORDER.filter((c) => n[c.kind] > 0);
+  return (
+    <Box component="span" sx={{ display: 'block', mt: 0.25 }} data-testid="branch-change-counts">
+      {total === 0 ? (
+        'No records changed yet.'
+      ) : (
+        <>
+          {total} {total === 1 ? 'record' : 'records'} changed here:{' '}
+          {parts.map((c, i) => (
+            <span key={c.kind}>
+              <Link
+                to={`/history?branch_name=${encodeURIComponent(branch)}&kind=${c.kind}`}
+                data-testid={`branch-count-${c.kind}`}
+                style={{ color: 'inherit', fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 40, textDecoration: 'underline', textUnderlineOffset: 2 }}
+              >
+                {n[c.kind]} {c.word}
+              </Link>
+              {i < parts.length - 1 ? ', ' : '.'}
+            </span>
+          ))}
+        </>
+      )}
+    </Box>
   );
 }

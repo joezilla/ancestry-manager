@@ -1,4 +1,4 @@
-import { DIFF_ENTITY_TYPES, getProcessedRequest, recordProcessedRequest, type SnapshotProvenance } from '@otlet/core';
+import { DIFF_ENTITY_TYPES, DIFF_STATUS_KINDS, getProcessedRequest, recordProcessedRequest, type SnapshotProvenance } from '@otlet/core';
 import type { ServerContext } from '../context.js';
 import { actingPrincipal } from '../auth/acting.js';
 import { refProvenance } from '../auth/direct-write-policy.js';
@@ -47,12 +47,13 @@ const BRANCH_TOOL_DEFS: ToolDef[] = [
   {
     name: 'get_branch_changes',
     description:
-      'What a branch changed, compared with where it left main: counts per record type and all changed ids (first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. The branch argument is not used here; pass the branch as `name`.',
+      'What a branch changed, compared with where it left main: counts per record type, all changed ids and each record\'s kind (summary.status: added, modified or deleted; first page), then the changes field by field, a page at a time. Pass the returned next_cursor to get the next page. `kinds` keeps only added, modified or deleted records (e.g. kinds: ["deleted"] lists what the branch deleted, with each record\'s name). The branch argument is not used here; pass the branch as `name`.',
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string', maxLength: 200, description: 'The branch (not main).' },
         types: { type: 'array', items: { type: 'string', enum: [...DIFF_ENTITY_TYPES] }, maxItems: DIFF_ENTITY_TYPES.length, description: 'Only these record types (person, source, place…).' },
+        kinds: { type: 'array', items: { type: 'string', enum: [...DIFF_STATUS_KINDS] }, maxItems: DIFF_STATUS_KINDS.length, description: 'Only these kinds of change: added, modified, deleted.' },
         cursor: { type: 'string', maxLength: 1000, description: 'next_cursor from the previous page.' },
         limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Changes per page (default 50).' },
       },
