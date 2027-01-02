@@ -309,7 +309,11 @@ export function ShellSearch() {
                     </span>
                     <span>{o.label}</span>
                     {o.meta && <span className="sh-opt-m">{o.meta}</span>}
-                    {o.record && <ChangeMark id={o.record} iconOnly testId={`search-change-mark-${o.record}`} />}
+                    {o.record && (
+                      <span className="sh-opt-mark">
+                        <ChangeMark id={o.record} iconOnly inRow testId={`search-change-mark-${o.record}`} />
+                      </span>
+                    )}
                   </button>
                 </div>
               ) : o.kind === 'person' ? (
@@ -329,7 +333,7 @@ export function ShellSearch() {
                   </span>
                   <span>{o.p.name}</span>
                   <span className="sh-opt-mark">
-                    <ChangeMark id={o.p.id} iconOnly testId={`search-change-mark-${o.p.id}`} />
+                    <ChangeMark id={o.p.id} iconOnly inRow testId={`search-change-mark-${o.p.id}`} />
                   </span>
                 </button>
               ) : (

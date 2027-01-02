@@ -7,7 +7,7 @@ vi.mock('./client', async (orig) => ({
   apiGet: vi.fn(() => Promise.resolve({ data: { snapshots: [] }, request_id: 'x' })),
 }));
 
-import { comparableIdOfPath, snapshotDate, snapshotsKey, useSnapshotsResult } from './snapshots';
+import { comparableIdOfLocation, comparableIdOfPath, snapshotDate, snapshotsKey, useSnapshotsResult } from './snapshots';
 
 /** Story 29.2 review — the snapshot helpers the banner and the History screen use. Invented ids only. */
 describe('comparableIdOfPath', () => {
@@ -29,6 +29,20 @@ describe('comparableIdOfPath', () => {
     expect(() => comparableIdOfPath('/people/%E0%A4%A')).not.toThrow();
     expect(comparableIdOfPath('/people/%E0%A4%A')).toBeNull();
     expect(comparableIdOfPath(`/people/${P}/%E0%A4%A`)).toBe(P);
+  });
+});
+
+describe('comparableIdOfLocation', () => {
+  const CL = 'CL-01AAAAAAAAAAAAAAAAAAAAAA01';
+  const S = 'S-01AAAAAAAAAAAAAAAAAAAAAA02';
+  it('the Sources reader source wins over the collection in the path', () => {
+    expect(comparableIdOfLocation(`/collections/${CL}`, `?read=${S}`)).toBe(S);
+    expect(comparableIdOfLocation('/collections', `?view=sources&read=${S}`)).toBe(S);
+  });
+  it('falls back to the path without a usable read=', () => {
+    expect(comparableIdOfLocation(`/collections/${CL}`, '')).toBe(CL);
+    expect(comparableIdOfLocation(`/collections/${CL}`, '?read=kaputt')).toBe(CL);
+    expect(comparableIdOfLocation('/collections', '')).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
+import { Box, Chip, ListItem, ListItemButton, ListItemText, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { Link as RouterLink } from '../../ui/Link';
 import { sanitizeSnippet } from './sanitize-snippet';
 import { routeForEntity } from './entity-route';
@@ -59,6 +59,7 @@ interface SearchResultItemProps {
 export function SearchResultItem({ hit }: SearchResultItemProps) {
   const chip = chipFor(hit.type);
   const route = routeForHit(hit);
+  const wide = useMediaQuery(useTheme().breakpoints.up('sm'));
   const sanitized = sanitizeSnippet(hit.snippet);
 
   const visibleName = hit.displayName || hit.id;
@@ -91,15 +92,12 @@ export function SearchResultItem({ hit }: SearchResultItemProps) {
   );
 
   // The branch marker at the right: the chip, or the icon alone below 600 px (named by its phrase).
+  // In a link row it is part of the row's name; a row with no page (an event) leaves it standing
+  // alone, so it is a tab stop there.
   const mark = (
-    <>
-      <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, ml: 1, '&:empty': { display: 'none' } }}>
-        <ChangeMark id={hit.id} />
-      </Box>
-      <Box component="span" sx={{ display: { xs: 'inline-flex', sm: 'none' }, ml: 1, '&:empty': { display: 'none' } }}>
-        <ChangeMark id={hit.id} iconOnly testId={`change-mark-icon-${hit.id}`} />
-      </Box>
-    </>
+    <Box component="span" sx={{ display: 'inline-flex', ml: 1, '&:empty': { display: 'none' } }}>
+      <ChangeMark id={hit.id} iconOnly={!wide} inRow={!!route} focusable={!route} testId={wide ? undefined : `change-mark-icon-${hit.id}`} />
+    </Box>
   );
   if (route) {
     return (

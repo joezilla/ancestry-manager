@@ -80,7 +80,7 @@ export function PanelRow({
           {sub}
         </Typography>
       </Box>
-      {mark && <ChangeMark id={mark} />}
+      {mark && <ChangeMark id={mark} inRow />}
       {chevron && <Icon name="chevron_right" style={{ color: 'var(--fg-3)' }} />}
     </ButtonBase>
   );

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChangeMark } from '../../ui/ChangeMark';
+import { ChangeMark, useChangeMarker } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -50,6 +50,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [isLocalSaving, setIsLocalSaving] = useState(false);
   const updateMetadata = useUpdateArtifactMetadata();
+  const marked = useChangeMarker(frontmatter.id) !== null;
   // Consume `?attachment_id=AT-...&page=N` deep-link params
   // (mirrors SourceView). Forwarded to the matching <AttachmentSlot> below
   // so its PDFViewer opens at the deep-linked page.
@@ -132,12 +133,12 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
         spacing={1}
         sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: marked ? 'wrap' : 'nowrap', gap: 0.5, flexGrow: 1, minWidth: 0 }}>
           <Typography variant="h4" component="h1">
             {frontmatter.display_name}
           </Typography>
           <IdCopy id={frontmatter.id} size="medium" />
-          <ChangeMark id={frontmatter.id} testId="record-change-mark" />
+          <ChangeMark id={frontmatter.id} focusable testId="record-change-mark" />
         </Box>
         {pendingRequestId && (
           <PendingReviewChip

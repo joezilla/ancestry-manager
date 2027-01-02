@@ -133,3 +133,5 @@
 /* A search option's branch marker (icon only, named by its phrase) at the right. */
 .sh-opt-mark { margin-left: auto; display: inline-flex; }
 .sh-opt-mark:empty { display: none; }
+/* After the type word (which takes the free space), the mark stays at the right edge too. */
+.sh-opt-m + .sh-opt-mark { margin-left: 0; }

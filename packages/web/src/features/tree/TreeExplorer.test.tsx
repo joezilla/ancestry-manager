@@ -371,15 +371,15 @@ describe('TreeExplorer branch markers', () => {
     place,
   });
 
-  it('a new person gets the dashed outline class, a changed one the solid one; the word is in the label and tooltip, no chip', async () => {
+  it('a new person gets the dashed outline class, a changed one the solid one; the word is in the label (no title repeating it), no chip', async () => {
     renderAt('/tree?person=p-mo', onBranch());
     const center = await screen.findByRole('button', { name: /center, changed on this branch$/ });
     expect(center.className).toContain('is-branch-changed');
-    expect(center.getAttribute('title')).toBe('Changed on this branch');
+    expect(center.hasAttribute('title')).toBe(false);
     const jk = card('James Kelleher');
     expect(jk.getAttribute('aria-label')).toMatch(/, new on this branch$/);
     expect(jk.className).toContain('is-branch-new');
-    expect(jk.getAttribute('title')).toBe('New on this branch');
+    expect(jk.hasAttribute('title')).toBe(false);
     expect(document.querySelector('.x4-card [data-kind]')).toBeNull();
   });
 

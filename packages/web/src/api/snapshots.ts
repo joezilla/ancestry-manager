@@ -125,3 +125,14 @@ export function comparableIdOfPath(pathname: string): string | null {
   }
   return null;
 }
+
+/**
+ * The record a screen shows: the Sources reader's `?read=S-…` when it names
+ * one that can be compared (it is the record on screen, over the collection in
+ * the path), else the path's record.
+ */
+export function comparableIdOfLocation(pathname: string, search: string): string | null {
+  const read = new URLSearchParams(search).get('read');
+  if (read && COMPARABLE_ID.test(read)) return read;
+  return comparableIdOfPath(pathname);
+}

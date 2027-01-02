@@ -25,12 +25,17 @@ export interface BranchStatus {
   active: boolean;
   /** The map is in. */
   loaded: boolean;
+  /** The map could not be read (after quiet retries): markers may be missing, so say so. */
+  failed: boolean;
+  /** Read the map again (after a failure). */
+  reload: () => void;
   status: Readonly<Record<string, ChangeStatus>>;
   /** Where the changes are, in words ("on this hypothesis"). */
   place: ChangePlace;
 }
 
-const EMPTY: BranchStatus = Object.freeze({ active: false, loaded: false, status: Object.freeze({}), place: 'on this branch' });
+const noop = () => undefined;
+const EMPTY: BranchStatus = Object.freeze({ active: false, loaded: false, failed: false, reload: noop, status: Object.freeze({}), place: 'on this branch' });
 
 const BranchStatusContext = createContext<BranchStatus>(EMPTY);
 
@@ -38,6 +43,8 @@ export const branchStatusKey = (branch: string) => ['branch-changes', branch, 's
 
 /** Live events come in bursts (a bulk approval): refresh at most this often. */
 const REFRESH_MS = 500;
+/** A failed read is retried twice at once, then quietly every minute. */
+const FAILED_RETRY_MS = 60_000;
 
 export function BranchStatusProvider({ children }: { children: ReactNode }) {
   const branch = useViewedBranch();
@@ -47,8 +54,10 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
     queryKey: branchStatusKey(branch),
     queryFn: async ({ signal }) => (await getBranchChanges(branch, { limit: 1 }, { signal })).data.summary?.status ?? {},
     enabled: active,
-    retry: false,
+    retry: 2,
+    retryDelay: 1_000,
     staleTime: 30_000,
+    refetchInterval: (query) => (query.state.status === 'error' ? FAILED_RETRY_MS : false),
   });
   const live = useLiveUpdates();
   useEffect(() => {
@@ -77,9 +86,13 @@ export function BranchStatusProvider({ children }: { children: ReactNode }) {
   const info = active ? branches?.branches.find((b) => b.name === branch) : undefined;
   const place = changePlaceOf(info ?? { name: branch }, !!me && workspaceUserOf(branch) === me.toLowerCase());
   const data = q.data;
+  // Only when there is nothing to show: an older map stays in use while a refresh fails.
+  const failed = active && q.isError && data === undefined;
+  const { refetch } = q;
+  const reload = useMemo(() => () => void refetch(), [refetch]);
   const value = useMemo<BranchStatus>(
-    () => (active ? { active, loaded: data !== undefined, status: data ?? EMPTY.status, place } : EMPTY),
-    [active, data, place],
+    () => (active ? { active, loaded: data !== undefined, failed, reload, status: data ?? EMPTY.status, place } : EMPTY),
+    [active, data, failed, reload, place],
   );
   return <BranchStatusContext.Provider value={value}>{children}</BranchStatusContext.Provider>;
 }

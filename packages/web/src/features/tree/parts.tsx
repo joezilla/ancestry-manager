@@ -447,9 +447,20 @@ export function TreeSearch({ people, onPick }: { people: TreePerson[]; onPick: (
   );
 }
 
+/**
+ * What the viewed branch did to a person on the tree: New or Changed with its
+ * phrase, or null (main, snapshot, markers off, unchanged; deleted people are
+ * not drawn). The card's outline and the quick view's chip both read it, so
+ * they always agree.
+ */
+export function useTreeMarker(id: string): { status: 'added' | 'modified'; phrase: string } | null {
+  const marker = useChangeMarker(id);
+  return marker && marker.status !== 'deleted' ? { status: marker.status, phrase: marker.phrase } : null;
+}
+
 /** The quick view's branch marker: the full phrase ("New on this branch"), under the name. */
 function ChangeMarkLine({ id }: { id: string }) {
-  if (!useChangeMarker(id)) return null;
+  if (!useTreeMarker(id)) return null;
   return (
     <div className="x4-q-mark">
       <ChangeMark id={id} long testId="quick-change-mark" />

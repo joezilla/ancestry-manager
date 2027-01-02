@@ -39,12 +39,18 @@ export interface ChangeMarkProps {
   /** Show the full phrase ("New on this branch") as the text (the tree's quick view). */
   long?: boolean;
   /**
-   * Icon only, standing alone (not inside a link or button): a tab stop, so the
-   * tooltip opens from the keyboard. Inside a row the phrase is part of the
-   * row's accessible name instead (a tab stop there would be nested).
+   * Standing alone (not inside a link or button, e.g. a record page's title):
+   * a tab stop, so the tooltip opens from the keyboard. Inside a row the phrase
+   * is part of the row's accessible name instead (a tab stop there would be nested).
    */
   focusable?: boolean;
-  testId?: string;
+  /**
+   * Inside a row that navigates on a tap (a list row, a search option): no
+   * tooltip on touch, so a tap opens the row and nothing lingers over the next
+   * view. The phrase is in the row's accessible name.
+   */
+  inRow?: boolean;
+  testId?: string | undefined;
 }
 
 /** What the viewed branch did to a record, with its phrase, or null (main, snapshot, preference off, unchanged). */
@@ -60,7 +66,7 @@ export function useChangeMarker(id: string | null | undefined, kind?: ChangeStat
 /** The lower-case phrase for a label that carries on ("Anna Keller, new on this branch"). */
 export const phraseInLabel = (phrase: string): string => phrase.charAt(0).toLowerCase() + phrase.slice(1);
 
-export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable = false, testId }: ChangeMarkProps) {
+export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable = false, inRow = false, testId }: ChangeMarkProps) {
   const marker = useChangeMarker(id, kind);
   if (!marker) return null;
   const { status, phrase } = marker;
@@ -81,7 +87,9 @@ export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable
     lineHeight: 1,
     whiteSpace: 'nowrap',
     ...(iconOnly ? { width: 20, justifyContent: 'center', px: 0 } : { pl: '4px', pr: '7px' }),
+    '&:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: 2 },
   } as const;
+  const tabIndex = focusable && !inRow ? 0 : undefined;
   // The host's icon rules (a search option's grey icons) must not recolour the mark.
   const icon = <Icon name={s.icon} filled style={{ fontSize: 14, color: 'inherit' }} />;
   const tid = testId ?? `change-mark-${id}`;
@@ -94,21 +102,21 @@ export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable
     );
   }
   return (
-    <Tooltip title={phrase} describeChild={!iconOnly} enterTouchDelay={0}>
+    <Tooltip title={phrase} describeChild={!iconOnly} enterTouchDelay={0} disableTouchListener={inRow}>
       {iconOnly ? (
         <Box
           component="span"
           role="img"
           aria-label={phrase}
-          tabIndex={focusable ? 0 : undefined}
-          sx={{ ...sx, '&:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: 2 } }}
+          tabIndex={tabIndex}
+          sx={sx}
           data-testid={tid}
           data-kind={status}
         >
           {icon}
         </Box>
       ) : (
-        <Box component="span" sx={sx} data-testid={tid} data-kind={status}>
+        <Box component="span" sx={sx} tabIndex={tabIndex} data-testid={tid} data-kind={status}>
           {icon}
           {s.word}
           <Box component="span" sx={visuallyHidden}>

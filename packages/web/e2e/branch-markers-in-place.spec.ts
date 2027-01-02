@@ -13,6 +13,7 @@ import { UI, expectNoSidewaysScroll, open, runTag } from './helpers';
 interface Seed {
   person: string;
   source: string;
+  collection: string;
   album: string;
   photo: string;
 }
@@ -24,6 +25,7 @@ let NEW_PERSON = '';
 let NEW_NAME = '';
 let NEW_ALBUM = '';
 let SNAP = '';
+let GONE_ALBUM = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -31,6 +33,10 @@ test.beforeAll(async ({ request }, info) => {
   const tag = runTag(info);
   BRANCH = `e2e/in-place-${tag}`;
   enc = encodeURIComponent(BRANCH);
+  // An album on main, deleted on the branch: deleted records are not listed, so nothing marks them.
+  const gone = await request.post('/api/create_album', { headers: UI, data: { title: `Altes Album ${tag}`, direct_execute: true } });
+  expect(gone.ok(), await gone.text()).toBe(true);
+  GONE_ALBUM = ((await gone.json()) as { album_id: string }).album_id;
   const made = await request.post('/api/branches', { headers: UI, data: { name: BRANCH } });
   expect(made.status(), await made.text()).toBe(201);
   const onBranch = { ...UI, 'x-otlet-branch': enc };
@@ -39,6 +45,12 @@ test.beforeAll(async ({ request }, info) => {
   const person = await request.post('/api/create_person', { headers: onBranch, data: { display_name: `Achterberg, ${NEW_NAME}`, direct_execute: true } });
   expect(person.ok(), await person.text()).toBe(true);
   NEW_PERSON = ((await person.json()) as { person_id: string }).person_id;
+  // A partner, so the new person's tree has a neighbour card.
+  const partner = await request.post('/api/create_person', { headers: onBranch, data: { display_name: `Achterberg, Partnerin ${tag.replace(/-/g, '')}`, direct_execute: true } });
+  expect(partner.ok(), await partner.text()).toBe(true);
+  const partnerId = ((await partner.json()) as { person_id: string }).person_id;
+  const rel = await request.post('/api/update_person_relations', { headers: onBranch, data: { entity_id: NEW_PERSON, action: 'add', kind: 'spouse', other_id: partnerId, surety: 'high', auto_mirror: true, direct_execute: true } });
+  expect(rel.ok(), await rel.text()).toBe(true);
   const album = await request.post('/api/create_album', { headers: onBranch, data: { title: `Neues Album ${tag}`, direct_execute: true } });
   expect(album.ok(), await album.text()).toBe(true);
   NEW_ALBUM = ((await album.json()) as { album_id: string }).album_id;
@@ -47,10 +59,14 @@ test.beforeAll(async ({ request }, info) => {
     ['/api/update_person_metadata', { entity_id: s.person, frontmatter: { tags: [`checked-${tag}`] } }],
     ['/api/update_source_metadata', { source_id: s.source, frontmatter: { tags: ['category:letters', `checked-${tag}`] } }],
     ['/api/update_photo', { photo_id: s.photo, place_text: `Köln-Deutz ${tag}` }],
+    ['/api/update_collection', { collection_id: s.collection, description: `Geprüft ${tag}` }],
   ] as const) {
     const r = await request.post(url, { headers: onBranch, data: { ...data, direct_execute: true } });
     expect(r.ok(), `${url}: ${await r.text()}`).toBe(true);
   }
+  const { 'content-type': _json, ...noBody } = onBranch;
+  const del = await request.delete(`/api/albums/${GONE_ALBUM}`, { headers: noBody });
+  expect(del.ok(), await del.text()).toBe(true);
   const snap = await request.post('/api/snapshots', { headers: UI, data: { title: `Markers snapshot ${tag}`, reasoning: 'e2e: nothing is marked on a snapshot.' } });
   expect(snap.status(), await snap.text()).toBe(201);
   SNAP = ((await snap.json()) as { name: string }).name;
@@ -68,9 +84,19 @@ test('tree: a changed person has the solid outline, a new one the dashed outline
   const changed = card(page, person);
   await expect(changed).toHaveClass(/is-branch-changed/);
   await expect(changed).toHaveAttribute('aria-label', /, changed on this branch$/);
-  await expect(changed).toHaveAttribute('title', 'Changed on this branch');
+  // The phrase is in the name only (a title repeating it would be read twice).
+  await expect(changed).not.toHaveAttribute('title');
   const before = await changed.evaluate((el) => getComputedStyle(el, '::before').borderTopStyle);
   expect(before).toBe('solid');
+  // An even gap all round (the thick left border included), well clear of the focus ring (5 px out).
+  const gaps = await changed.evaluate((el) => {
+    const c = getComputedStyle(el);
+    const b = getComputedStyle(el, '::before');
+    const gap = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => -parseFloat(b[side.toLowerCase() as 'top']) - parseFloat(c[`border${side}Width`]);
+    return { top: gap('Top'), right: gap('Right'), bottom: gap('Bottom'), left: gap('Left'), ring: parseFloat(c.outlineOffset) + 2 };
+  });
+  expect(new Set([gaps.top, gaps.right, gaps.bottom, gaps.left]).size, JSON.stringify(gaps)).toBe(1);
+  expect(gaps.top - 5).toBeGreaterThanOrEqual(3);
   await expect(page.locator('.x4-card [data-kind]')).toHaveCount(0);
   await expectNoSidewaysScroll(page, 'tree with a changed outline');
 
@@ -79,9 +105,30 @@ test('tree: a changed person has the solid outline, a new one the dashed outline
   await expect(fresh).toHaveClass(/is-branch-new/);
   await expect(fresh).toHaveAttribute('aria-label', /, new on this branch$/);
   expect(await fresh.evaluate((el) => getComputedStyle(el, '::before').borderTopStyle)).toBe('dashed');
-  // The outline sits outside the 184 px card and doesn't move it.
-  expect(await fresh.evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(184);
   await expectNoSidewaysScroll(page, 'tree with a new outline');
+});
+
+test('tree: the outlines take no space; no card moves when the markers are turned off', { tag: '@narrow' }, async ({ page, request }) => {
+  const person = NEW_PERSON;
+  const boxes = async () =>
+    page.locator('.x4-card').evaluateAll((els) =>
+      Object.fromEntries(els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return [el.getAttribute('data-id'), [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(',')];
+      })),
+    );
+  await open(page, `/tree/${person}?branch=${enc}`);
+  await expect(card(page, person)).toHaveClass(/is-branch-new/);
+  await page.waitForTimeout(600); // the layout animation settles
+  const on = await boxes();
+  expect(Object.keys(on).length).toBeGreaterThan(1);
+  const off = await request.patch('/api/me/preferences', { headers: UI, data: { show_branch_markers: false } });
+  expect(off.ok()).toBe(true);
+  await open(page, `/tree/${person}?branch=${enc}`);
+  await expect(card(page, person)).toBeVisible();
+  await expect(card(page, person)).not.toHaveClass(/is-branch-new/);
+  await page.waitForTimeout(600);
+  expect(await boxes()).toEqual(on);
 });
 
 test('tree quick view: the chip with the full phrase (docked at the bottom on phones)', { tag: '@narrow' }, async ({ page }) => {
@@ -99,25 +146,62 @@ test('People list and the Sources library mark their rows', { tag: '@narrow' }, 
   await expect(page.getByTestId(`change-mark-${NEW_PERSON}`)).toHaveText(/New/);
   await expectNoSidewaysScroll(page, 'people list with markers');
 
+  await open(page, `/sources?branch=${enc}`);
+  await expect(page.getByTestId(`change-mark-${source}`)).toHaveAttribute('data-kind', 'modified');
+  await expectNoSidewaysScroll(page, 'sources table with markers');
+
   await open(page, `/collections?view=sources&branch=${enc}`);
   const srow = page.getByTestId(`source-row-${source}`);
   const narrow = (page.viewportSize()?.width ?? 1280) < 600;
   // Wide: first in the status area, before the scan icon. Phones: it starts the second line.
   const mark = srow.getByTestId(narrow ? `change-mark-line-${source}` : `change-mark-${source}`);
   await expect(mark).toBeVisible();
+  // One mark per row, never a hidden twin.
+  await expect(srow.locator('[data-kind]')).toHaveCount(1);
+  await expect(srow).toHaveAccessibleName(/Changed on this branch/);
   await expect(mark).toHaveAttribute('data-kind', 'modified');
   await expect(mark).toHaveText(/Changed/);
   await expectNoSidewaysScroll(page, 'sources library with markers');
 });
 
-test('library column: a new album’s row; the photo wall badge for a changed photo', async ({ page }) => {
+test('library column: a new album’s row, none for a deleted one; the photo wall badge for a changed photo', { tag: '@narrow' }, async ({ page }) => {
   const { album, photo } = seed();
   await open(page, `/albums/${album}?branch=${enc}`);
-  await expect(page.getByTestId(`change-badge-${photo}`)).toHaveAttribute('aria-label', 'Changed on this branch');
+  const badge = page.getByTestId(`change-badge-${photo}`);
+  await expect(badge).toHaveAttribute('aria-label', 'Changed on this branch');
+  // The keyboard hears it through the tile's link.
+  await expect(page.getByTestId(`photo-tile-${photo}`).getByRole('link')).toHaveAccessibleName(/, changed on this branch$/);
+  if ((page.viewportSize()?.width ?? 1280) < 600) await expect(badge.getByText('Changed')).toBeHidden();
   await expectNoSidewaysScroll(page, 'photo wall with a badge');
   if ((page.viewportSize()?.width ?? 1280) >= 900) {
     await expect(page.getByTestId(`album-row-${NEW_ALBUM}`).getByTestId(`change-mark-${NEW_ALBUM}`)).toHaveText(/New/);
+    await expect(page.getByTestId(`album-row-${GONE_ALBUM}`)).toHaveCount(0);
+    await expect(page.locator('[data-kind="deleted"]')).toHaveCount(0);
   }
+});
+
+test('the Sources reader and a collection page: the chip by the title, and the banner speaks of the record on screen', { tag: '@narrow' }, async ({ page }) => {
+  const { source, collection } = seed();
+  await open(page, `/collections?view=sources&read=${source}&branch=${enc}`);
+  await expect(page.getByTestId('record-change-mark')).toHaveAttribute('data-kind', 'modified');
+  const see = page.getByTestId('branch-banner').getByRole('button', { name: 'See what changed' });
+  await expect(see).toBeVisible();
+  await expectNoSidewaysScroll(page, 'sources reader with the marker');
+  await see.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await open(page, `/collections/${collection}?branch=${enc}`);
+  await expect(page.getByTestId('record-change-mark')).toHaveAttribute('data-kind', 'modified');
+  await expect(page.getByTestId('branch-banner').getByRole('button', { name: 'See what changed' })).toBeVisible();
+  await expectNoSidewaysScroll(page, 'collection page with the marker');
+
+  await open(page, `/sources/${source}?branch=${enc}`);
+  const mark = page.getByTestId('record-change-mark');
+  await expect(mark).toHaveAttribute('data-kind', 'modified');
+  // Standing alone by the title: a tab stop whose tooltip gives the whole phrase.
+  await mark.focus();
+  await expect(page.getByRole('tooltip')).toHaveText('Changed on this branch');
 });
 
 test('record pages: a changed person says “See what changed”; a new one says it is only on this branch', { tag: '@narrow' }, async ({ page }) => {
@@ -134,6 +218,8 @@ test('record pages: a changed person says “See what changed”; a new one says
   await open(page, `/people/${NEW_PERSON}?branch=${enc}`);
   await expect(page.getByTestId('record-change-mark')).toHaveAttribute('data-kind', 'added');
   await expect(page.getByTestId('banner-only-here')).toHaveText('Only on this branch. It reaches main when the branch is merged.');
+  // Nothing on main to compare it with.
+  await expect(page.getByTestId('banner-compare')).toHaveCount(0);
   await expectNoSidewaysScroll(page, 'new person page');
 });
 
@@ -141,7 +227,13 @@ test('search (⌘K): a new person’s option carries the marker', async ({ page 
   test.skip((page.viewportSize()?.width ?? 1280) < 900, 'the search box is a button on phones; covered at wide widths');
   await open(page, `/people?branch=${enc}`);
   await page.getByRole('combobox', { name: 'Search people and sources' }).or(page.getByLabel('Search people and sources')).first().fill(NEW_NAME);
-  await expect(page.getByTestId(`search-change-mark-${NEW_PERSON}`)).toHaveAttribute('aria-label', 'New on this branch');
+  const mark = page.getByTestId(`search-change-mark-${NEW_PERSON}`);
+  await expect(mark).toHaveAttribute('aria-label', 'New on this branch');
+  await expect(page.getByRole('option', { name: /New on this branch/ }).first()).toBeVisible();
+  // At the option's right edge, like the marks on the "Recently edited" options.
+  const opt = await page.locator('.sh-opt', { has: mark }).boundingBox();
+  const box = await mark.boundingBox();
+  expect(opt!.x + opt!.width - (box!.x + box!.width)).toBeLessThan(24);
 });
 
 test('the preference off hides outlines, chips and badges; the banner count stays', { tag: '@narrow' }, async ({ page, request }) => {
@@ -151,7 +243,7 @@ test('the preference off hides outlines, chips and badges; the banner count stay
   await open(page, `/tree/${person}?branch=${enc}`);
   await expect(card(page, person)).toBeVisible();
   await expect(page.locator('.is-branch-new, .is-branch-changed')).toHaveCount(0);
-  await expect(card(page, person)).not.toHaveAttribute('title', /on this branch/);
+  await expect(card(page, person)).not.toHaveAttribute('aria-label', /on this branch/);
   await open(page, `/people/${person}?branch=${enc}`);
   await expect(page.getByTestId('branch-change-counts')).toBeVisible();
   await expect(page.getByTestId('record-change-mark')).toHaveCount(0);
