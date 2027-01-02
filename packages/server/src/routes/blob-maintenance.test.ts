@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { blobKey, createLocalBlobStore, git, recordBlobUpload, withRepoWriteLock, type BlobStore } from '@ancestry-manager/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { blobKey, createLocalBlobStore, git, recordBlobUpload, repoWriteLockWaiters, withRepoWriteLock, type BlobStore } from '@ancestry-manager/core';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { buildDefaultRegistry } from '../operations/index.js';
@@ -21,6 +21,12 @@ import { blobGcGate } from '../attachments/blob-gc-gate.js';
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 const DAY = 24 * 60 * 60 * 1000;
 const JSON_HEADERS = { 'content-type': 'application/json' };
+/**
+ * Story 35.15 — wait for a state the code under test reaches on its own time
+ * (git processes run first), never a fixed sleep: under load a sleep is too
+ * short (a flake) and on an idle machine it proves nothing.
+ */
+const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 10_000, interval: 5 });
 
 describe('blob maintenance routes (Story 26.4b)', () => {
   let h: Harness;
@@ -162,13 +168,15 @@ describe('blob maintenance routes (Story 26.4b)', () => {
     try {
       await git(repo, ['worktree', 'add', '-q', '-b', 'falk-letters', wt]);
       let release!: () => void;
-      const holder = withRepoWriteLock(wt, 'branch-write', () => new Promise<void>((r) => (release = r)));
+      const held = new Promise<void>((r) => (release = r));
+      const holder = withRepoWriteLock(wt, 'branch-write', () => held);
       let done = false;
       const deleting = del({ sha256s: [sha(orphan)], confirmed: true }).then((r) => {
         done = true;
         return r;
       });
-      await new Promise((r) => setTimeout(r, 100));
+      // The delete is queued for the worktree's write lock: it cannot finish before the write does.
+      await until(() => expect(repoWriteLockWaiters(wt)).toBe(1));
       expect(done).toBe(false);
       release();
       await holder;
@@ -218,9 +226,9 @@ describe('blob maintenance routes (Story 26.4b)', () => {
       done = true;
       return r;
     });
-    await new Promise((r) => setTimeout(r, 50));
+    // The route runs git (main check, upstream, remote tips) before it reaches the gate.
+    await until(() => expect(blobGcGate(h.ctx).state.writersWaiting).toBe(1));
     expect(done).toBe(false);
-    expect(blobGcGate(h.ctx).state.writersWaiting).toBe(1);
     release();
     await upload;
     const res = await deleting;
@@ -232,13 +240,14 @@ describe('blob maintenance routes (Story 26.4b)', () => {
 
   it('the delete holds the repo write lock (waits for a running write, blocks the next one)', async () => {
     let release!: () => void;
-    const holder = withRepoWriteLock(h.ctx.dataRepoRoot, 'test-holder', () => new Promise<void>((r) => (release = r)));
+    const held = new Promise<void>((r) => (release = r));
+    const holder = withRepoWriteLock(h.ctx.dataRepoRoot, 'test-holder', () => held);
     let done = false;
     const deleting = del({ sha256s: [sha(orphan)], confirmed: true }).then((r) => {
       done = true;
       return r;
     });
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => expect(repoWriteLockWaiters(h.ctx.dataRepoRoot)).toBe(1));
     expect(done).toBe(false);
     release();
     await holder;
@@ -307,37 +316,56 @@ describe('blob maintenance routes (Story 26.4b)', () => {
 
   it('a real upload_attachment waits while a delete holds the gate', async () => {
     let release!: () => void;
-    const held = blobGcGate(h.ctx).exclusive(() => new Promise<void>((r) => (release = r)));
-    let uploaded = false;
-    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
-    const up = h.call('upload_attachment', { filename: 'during-gc.png', content_base64: PNG.toString('base64') }).then((r) => {
-      uploaded = true;
-      return r;
-    });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(uploaded).toBe(false);
-    release();
-    await held;
-    expect((await up).ok).toBe(true);
+    const holding = new Promise<void>((r) => (release = r));
+    const gate = blobGcGate(h.ctx);
+    const held = gate.exclusive(() => holding);
+    // Note when the upload reaches the gate (a reader waiting has no counter of its own).
+    let atGate = false;
+    const shared = gate.shared.bind(gate);
+    gate.shared = (fn) => {
+      atGate = true;
+      return shared(fn);
+    };
+    try {
+      let uploaded = false;
+      const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da636400010000000500010d0a2db40000000049454e44ae426082', 'hex');
+      const up = h.call('upload_attachment', { filename: 'during-gc.png', content_base64: PNG.toString('base64') }).then((r) => {
+        uploaded = true;
+        return r;
+      });
+      await until(() => expect(atGate).toBe(true));
+      await Promise.resolve();
+      expect(uploaded).toBe(false);
+      expect(gate.state.readers).toBe(0);
+      release();
+      await held;
+      expect((await up).ok).toBe(true);
+    } finally {
+      Reflect.deleteProperty(gate, 'shared'); // review: back to the class method, never left patched
+    }
   });
 
   it('a staged write waits behind a running delete (the delete holds the repo write lock)', async () => {
     let releaseDelete!: () => void;
     const slow = new Promise<void>((r) => (releaseDelete = r));
+    let deleteStarted = false;
     const realDelete = store.delete.bind(store);
     store.delete = async (s) => {
+      deleteStarted = true;
       await slow;
       return realDelete(s);
     };
     try {
       const deleting = del({ sha256s: [sha(orphan)], confirmed: true });
-      await new Promise((r) => setTimeout(r, 100));
+      // The delete is inside the write lock once it deletes from the store.
+      await until(() => expect(deleteStarted).toBe(true));
       let staged = false;
       const write = h.call('create_source', { title: 'During the clean-up', _provenance: PROV }).then((r) => {
         staged = true;
         return r;
       });
-      await new Promise((r) => setTimeout(r, 100));
+      // The write is queued behind it.
+      await until(() => expect(repoWriteLockWaiters(h.ctx.dataRepoRoot)).toBe(1));
       expect(staged).toBe(false);
       releaseDelete();
       expect((await deleting).statusCode).toBe(200);

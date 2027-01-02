@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import type { ReactElement } from 'react';
@@ -29,12 +29,15 @@ const state = () => ({ filter: current });
  * filter bar. AC10 called for `ReviewQueueFilterBar.test.tsx`; this file
  * fills that gap.
  *
- * Note: P9 debounce assertions use real timers + `waitFor` rather than
- * fake timers because RTL's `waitFor` polling depends on the event loop;
- * fake timers stall the polling loop indefinitely.
+ * Story 35.15: the 300 ms debounce runs on fake timers, advanced inside
+ * `act` and asserted synchronously (no `waitFor`, which would poll a stalled
+ * clock), so the checks hold however slow the machine is.
  */
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Fake timers for one test; advance them inside act so React flushes the update. */
+const fakeClock = () => vi.useFakeTimers();
+const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+afterEach(() => vi.useRealTimers());
 
 describe('ReviewQueueFilterBar', () => {
   it('toggling the "approved" chip extends the status array', () => {
@@ -58,31 +61,30 @@ describe('ReviewQueueFilterBar', () => {
     );
   });
 
-  it('typing in Batch ID debounces the setter (P9)', async () => {
+  it('typing in Batch ID debounces the setter (P9)', () => {
+    fakeClock();
     render(<ReviewQueueFilterBar />);
     const input = screen.getByLabelText(/filter by batch id/i);
     fireEvent.change(input, { target: { value: '01HX73BATCH00000000000000A' } });
     // Setter has NOT fired immediately — local state holds the value but
-    // the store is still empty.
+    // the filter is still empty, and stays so until the 300 ms window ends.
     expect(state().filter.batchId).toBe('');
-    // Wait past the 300ms debounce window.
-    await sleep(350);
-    await waitFor(() =>
-      expect(state().filter.batchId).toBe(
-        '01HX73BATCH00000000000000A',
-      ),
-    );
+    advance(299);
+    expect(state().filter.batchId).toBe('');
+    advance(1);
+    expect(state().filter.batchId).toBe('01HX73BATCH00000000000000A');
   });
 
-  it('typing in AI peer debounces the setter (P9)', async () => {
+  it('typing in AI peer debounces the setter (P9)', () => {
+    fakeClock();
     render(<ReviewQueueFilterBar />);
     const input = screen.getByLabelText(/filter by AI peer identity/i);
     fireEvent.change(input, { target: { value: 'claude' } });
     expect(state().filter.proposedByAgent).toBe('');
-    await sleep(350);
-    await waitFor(() =>
-      expect(state().filter.proposedByAgent).toBe('claude'),
-    );
+    advance(299);
+    expect(state().filter.proposedByAgent).toBe('');
+    advance(1);
+    expect(state().filter.proposedByAgent).toBe('claude');
   });
 
   it('selecting an Entity type updates the store', () => {
@@ -142,13 +144,14 @@ describe('ReviewQueueFilterBar', () => {
 });
 
 describe('review 35.13 fixes', () => {
-  it('Clear all within the debounce drops the typed Batch ID instead of bringing it back', async () => {
+  it('Clear all within the debounce drops the typed Batch ID instead of bringing it back', () => {
+    fakeClock();
     render(<ReviewQueueFilterBar />, '/review-queue?surety=high');
     const input = screen.getByLabelText(/filter by batch id/i) as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: /clear all review queue filters/i }));
     expect(input.value).toBe('');
-    await sleep(400);
+    advance(1_000); // well past the debounce window
     expect(state().filter.batchId).toBe('');
     expect(search).toBe('');
   });

@@ -177,6 +177,15 @@ export function isRepoWriteLocked(dataRepoRoot: string): boolean {
   return q !== undefined && (q.held || q.waiters.length > 0);
 }
 
+/**
+ * How many writers are queued for the repo's lock (not counting the holder).
+ * Read-only, for tests and diagnostics: a test waits until a writer is queued
+ * instead of sleeping and hoping it got there.
+ */
+export function repoWriteLockWaiters(dataRepoRoot: string): number {
+  return queues.get(keyOf(dataRepoRoot))?.waiters.length ?? 0;
+}
+
 /** Resolves once nobody holds or waits for the repo's write lock. */
 export function whenRepoIdle(dataRepoRoot: string): Promise<void> {
   const q = queues.get(keyOf(dataRepoRoot));

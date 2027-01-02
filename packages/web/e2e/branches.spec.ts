@@ -7,23 +7,23 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { SEED_FILE } from './global-setup';
+import { UI, open, runTag } from './helpers';
 
-const BRANCH = 'e2e/try-out';
-const UI = { 'content-type': 'application/json', 'x-ai-model': 'human-ui', 'x-ai-version': '1', 'x-ai-prompt-template-id': 'e2e' };
-const enc = encodeURIComponent(BRANCH);
+/**
+ * Story 35.15 — the branch is this project's and this try's own (a CI retry of
+ * the serial group opens a fresh one instead of colliding with the first try's).
+ */
+let BRANCH = '';
+let enc = '';
 const person = (): string => (JSON.parse(readFileSync(SEED_FILE, 'utf8')) as { person: string }).person;
 
 test.describe.configure({ mode: 'serial' });
 
-async function open(page: Page, url: string) {
-  await page.goto(url);
-  await page.locator('header.sh-top').waitFor();
-  await page.waitForTimeout(500);
-}
-
-test.beforeAll(async ({ request }) => {
+test.beforeAll(async ({ request }, info) => {
+  BRANCH = `e2e/try-out-${runTag(info)}`;
+  enc = encodeURIComponent(BRANCH);
   const made = await request.post('/api/branches', { headers: UI, data: { name: BRANCH } });
-  expect([200, 201, 409]).toContain(made.status());
+  expect(made.status(), await made.text()).toBe(201);
   // an edit of an invented person, on the branch only (Story 29.5: applied at once on a branch;
   // a proposal, were one made, is approved there)
   const onBranch = { ...UI, 'x-rootline-branch': enc };
@@ -42,7 +42,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('a branch made on Branches and snapshots opens at once', async ({ page }, info) => {
-  const name = `e2e/ui-${info.project.name}`;
+  const name = `e2e/ui-${runTag(info)}`;
   await open(page, '/history');
   // Story 29.2: the History column is a sheet on phones
   if (!(await page.getByTestId('history-new-branch').isVisible())) await page.getByTestId('history-title-button').click();
@@ -75,7 +75,7 @@ test('in-app links keep the branch', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/people/${person()}.*branch=${enc}`));
 });
 
-test('no page scrolls sideways with the banner shown', async ({ page }) => {
+test('no page scrolls sideways with the banner shown', { tag: '@narrow' }, async ({ page }) => {
   for (const url of [`/people/${person()}?branch=${enc}`, `/albums?branch=${enc}`, `/settings?branch=${enc}`]) {
     await open(page, url);
     await expect(page.getByTestId('branch-banner')).toBeVisible();
@@ -94,13 +94,14 @@ test('the switcher opens the same page on another branch', async ({ page }) => {
   await expect(page.getByTestId('branch-banner')).toBeVisible();
 });
 
-test('Story 29.5: a branch opened with a title and purpose shows both on History, without sideways scroll', async ({ page, request }) => {
-  const made = await request.post('/api/branches', { headers: UI, data: { title: 'E2E letters import', purpose: 'Twelve invented letters, kept apart from main.' } });
-  expect([200, 201]).toContain(made.status());
+test('Story 29.5: a branch opened with a title and purpose shows both on History, without sideways scroll', async ({ page, request }, info) => {
+  const title = `E2E letters import ${runTag(info)}`;
+  const made = await request.post('/api/branches', { headers: UI, data: { title, purpose: 'Twelve invented letters, kept apart from main.' } });
+  expect(made.status(), await made.text()).toBe(201);
   const name = ((await made.json()) as { name: string }).name;
   await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
   const detail = page.getByTestId('branch-detail');
-  await expect(detail.locator('h1')).toHaveText('E2E letters import');
+  await expect(detail.locator('h1')).toHaveText(title);
   await expect(page.getByTestId('branch-purpose')).toHaveText('Twelve invented letters, kept apart from main.');
   // Review 29.5 (UI rule 3.7): the name is behind the copy button, not bare text.
   await expect(page.getByTestId('branch-meta')).not.toContainText(name);
@@ -110,10 +111,11 @@ test('Story 29.5: a branch opened with a title and purpose shows both on History
 });
 
 test('Story 29.6: merge a branch into main from History; the merge is listed on main, without sideways scroll', async ({ page, request }, info) => {
-  const name = `e2e/merge-${info.project.name}`;
-  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E merge ${info.project.name}` } });
-  expect([200, 201]).toContain(made.status());
-  const person = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Lindqvist, Probe ${info.project.name}`, direct_execute: true } });
+  const p = runTag(info);
+  const name = `e2e/merge-${p}`;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E merge ${p}` } });
+  expect(made.status(), await made.text()).toBe(201);
+  const person = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Lindqvist, Probe ${p}`, direct_execute: true } });
   expect(person.ok(), await person.text()).toBe(true);
 
   await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
@@ -126,20 +128,20 @@ test('Story 29.6: merge a branch into main from History; the merge is listed on 
   await dialog.getByTestId('merge-save').click();
   await expect(page).toHaveURL(/\/history\?branch_name=main$/);
   const merges = page.getByTestId('merges-section');
-  await expect(merges).toContainText(`E2E merge ${info.project.name}`);
-  await expect(merges).toContainText(`Lindqvist, Probe ${info.project.name} · Approved`);
+  await expect(merges).toContainText(`E2E merge ${p}`);
+  await expect(merges).toContainText(`Lindqvist, Probe ${p} · Approved`);
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   expect(m.doc, 'the document is wider than the window').toBeLessThanOrEqual(m.win);
 });
 
 test('Story 29.7: a branch waiting for review is decided record by record in the queue and merged, without sideways scroll', async ({ page, request }, info) => {
-  const p = info.project.name;
+  const p = runTag(info);
   const name = `e2e/review-${p}`;
   const onMain = await request.post('/api/create_person', { headers: UI, data: { display_name: `Keller, Anna ${p}`, direct_execute: true } });
   expect(onMain.ok(), await onMain.text()).toBe(true);
   const shared = ((await onMain.json()) as { person_id: string }).person_id;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E review ${p}` } });
-  expect([200, 201]).toContain(made.status());
+  expect(made.status(), await made.text()).toBe(201);
   const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
   for (const n of [`Keller, Emil ${p}`, `Keller, Unsure ${p}`]) {
     const r = await request.post('/api/create_person', { headers: onBranch, data: { display_name: n, direct_execute: true } });
@@ -205,10 +207,11 @@ test('Story 29.7: a branch waiting for review is decided record by record in the
 });
 
 test('Story 29.7: Back from a branch review returns to the queue', async ({ page, request }, info) => {
-  const name = `e2e/back-${info.project.name}`;
-  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E back ${info.project.name}` } });
-  expect([200, 201]).toContain(made.status());
-  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Holm, Back ${info.project.name}`, direct_execute: true } });
+  const p = runTag(info);
+  const name = `e2e/back-${p}`;
+  const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E back ${p}` } });
+  expect(made.status(), await made.text()).toBe(201);
+  const r = await request.post('/api/create_person', { headers: { ...UI, 'x-rootline-branch': encodeURIComponent(name) }, data: { display_name: `Holm, Back ${p}`, direct_execute: true } });
   expect(r.ok(), await r.text()).toBe(true);
   expect((await request.post('/api/branches/review', { headers: UI, data: { name, summary: 'One record' } })).ok()).toBe(true);
   await open(page, '/review-queue');
@@ -234,7 +237,7 @@ const noSideways = async (page: Page, what: string) => {
 };
 
 test('Story 29.8: start a hypothesis on History, compare a person side by side, abandon it with a reason; Back from the abandoned page', async ({ page, request }, info) => {
-  const p = info.project.name;
+  const p = runTag(info);
   const made = await request.post('/api/create_person', { headers: UI, data: { display_name: `Keller, Hartmut ${p}`, direct_execute: true } });
   expect(made.ok(), await made.text()).toBe(true);
   const personId = ((await made.json()) as { person_id: string }).person_id;
@@ -305,7 +308,7 @@ test('Story 29.8: start a hypothesis on History, compare a person side by side, 
 });
 
 test('Story 29.8: promote a hypothesis into main from History', async ({ page, request }, info) => {
-  const p = info.project.name;
+  const p = runTag(info);
   const made = await request.post('/api/branches', { headers: UI, data: { title: `Greta had a sister ${p}`, kind: 'hypo' } });
   expect(made.status(), await made.text()).toBe(201);
   const name = ((await made.json()) as { name: string }).name;
@@ -326,7 +329,7 @@ test('Story 29.8: promote a hypothesis into main from History', async ({ page, r
 });
 
 test('Story 35.9: Update from main settles a conflict in the dialog; a main that moved meanwhile is asked again; the viewed branch refreshes', async ({ page, request }, info) => {
-  const p = info.project.name;
+  const p = runTag(info);
   const name = `e2e/update-${p}`;
   const rename = async (headers: Record<string, string>, id: string, display: string) => {
     const r = await request.post('/api/update_person_metadata', { headers, data: { entity_id: id, frontmatter: { display_name: display }, direct_execute: true } });
@@ -341,7 +344,7 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
   expect(made0.ok(), await made0.text()).toBe(true);
   const shared = ((await made0.json()) as { person_id: string }).person_id;
   const made = await request.post('/api/branches', { headers: UI, data: { name, title: `E2E update ${p}` } });
-  expect([200, 201]).toContain(made.status());
+  expect(made.status(), await made.text()).toBe(201);
   const onBranch = { ...UI, 'x-rootline-branch': encodeURIComponent(name) };
   await rename(onBranch, shared, `Holm, Ida (letters) ${p}`);
   await rename(UI, shared, `Holm, Ida (main) ${p}`);
@@ -379,9 +382,9 @@ test('Story 35.9: Update from main settles a conflict in the dialog; a main that
 });
 
 test('Review 35.13: History panel copy buttons are 40 px on touch widths; a reason dialog keeps its actions on screen when its content scrolls', async ({ page, request }, info) => {
-  const p = info.project.name;
+  const p = runTag(info);
   const made = await request.post('/api/branches', { headers: UI, data: { title: `E2E copy target ${p}` } });
-  expect([200, 201]).toContain(made.status());
+  expect(made.status(), await made.text()).toBe(201);
   const name = ((await made.json()) as { name: string }).name;
   await open(page, `/history?branch_name=${encodeURIComponent(name)}`);
   const vw = page.viewportSize()!.width;

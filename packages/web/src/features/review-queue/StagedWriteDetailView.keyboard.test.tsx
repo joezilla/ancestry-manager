@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { StagedWriteDetailView } from './StagedWriteDetailView';
@@ -39,6 +39,9 @@ function harness() {
 }
 
 const STAGED_ID = '01HXSTAGED0000000000000000';
+
+/** Let pending microtasks and effects run (no timer). */
+const flush = () => act(async () => {});
 
 const PROPOSED_DETAIL_CREATE_SOURCE = {
   request_id: STAGED_ID,
@@ -92,8 +95,9 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'a' });
-    // The Approve dialog title appears.
-    expect(await screen.findByText('Approve staged write')).toBeInTheDocument();
+    // The Approve dialog title appears, synchronously (Story 35.15 review: the negative
+    // checks below flush once and rely on that).
+    expect(screen.getByText('Approve staged write')).toBeInTheDocument();
   });
 
   it('"r" opens the Reject dialog', async () => {
@@ -108,7 +112,7 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'r' });
-    expect(await screen.findByText('Reject staged write')).toBeInTheDocument();
+    expect(screen.getByText('Reject staged write')).toBeInTheDocument(); // synchronous, as for "a"
   });
 
   it('"e" opens the Edit-then-approve dialog only for whitelisted ops', async () => {
@@ -127,9 +131,8 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     // approve" button text otherwise overlaps with the dialog title).
     expect(screen.queryByRole('button', { name: /^Save and approve$/ })).toBeNull();
     fireEvent.keyDown(document, { key: 'e' });
-    expect(
-      await screen.findByRole('button', { name: /^Save and approve$/ }),
-    ).toBeInTheDocument();
+    // Synchronous, as for "a": the "e" negative check below relies on it.
+    expect(screen.getByRole('button', { name: /^Save and approve$/ })).toBeInTheDocument();
   });
 
   it('"e" does NOT open the Edit dialog for non-whitelisted ops (attach_to_entity)', async () => {
@@ -149,10 +152,10 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'e' });
-    // Wait briefly to ensure no dialog opens. The dialog title would appear
-    // synchronously if the shortcut fired; absence after a microtask flush
-    // confirms it didn't.
-    await new Promise((r) => setTimeout(r, 30));
+    // Story 35.15 — no sleep: a shortcut opens its dialog synchronously inside
+    // fireEvent's act (the "already open" test below pins that), so after a
+    // microtask flush its absence means it did not fire.
+    await flush();
     // The disabled "Edit then approve" button is rendered in the page (not
     // inside a dialog) — but the dialog itself shouldn't render the form
     // section "Save and approve" button. Use that as the negative signal.
@@ -176,7 +179,7 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     const input = screen.getByTestId('external-input');
     input.focus();
     fireEvent.keyDown(input, { key: 'a' });
-    await new Promise((r) => setTimeout(r, 30));
+    await flush();
     expect(screen.queryByText('Approve staged write')).toBeNull();
   });
 
@@ -192,10 +195,11 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
     );
     await waitFor(() => expect(screen.getByText('claude-sonnet-4-7')).toBeInTheDocument());
     fireEvent.keyDown(document, { key: 'a' });
-    expect(await screen.findByText('Approve staged write')).toBeInTheDocument();
+    // Synchronous: the dialog is there as soon as the key event returns.
+    expect(screen.getByText('Approve staged write')).toBeInTheDocument();
     // Now press 'r' — RejectDialog should NOT open because Approve is already open.
     fireEvent.keyDown(document, { key: 'r' });
-    await new Promise((r) => setTimeout(r, 30));
+    await flush();
     expect(screen.queryByText('Reject staged write')).toBeNull();
   });
 
@@ -221,7 +225,7 @@ describe('StagedWriteDetailView keyboard shortcuts', () => {
       expect(screen.getByText(/This staged write is in a terminal state/)).toBeInTheDocument(),
     );
     fireEvent.keyDown(document, { key: 'a' });
-    await new Promise((r) => setTimeout(r, 30));
+    await flush();
     expect(screen.queryByText('Approve staged write')).toBeNull();
   });
 });

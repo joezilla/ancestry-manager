@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate as useNavigateForTest } from 'react-router';
 import { ReviewQueueView } from './ReviewQueueView';
+import { whenQueriesSettle } from '../../test-utils/queries';
 
 /**
  * Story 7.3 — ReviewQueueView happy path + empty state + URL ↔ store sync.
@@ -42,7 +43,7 @@ function renderViewAt(
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const r = render(
     <MemoryRouter initialEntries={[initialUrl]}>
       <QueryClientProvider client={qc}>
         <Routes>
@@ -59,6 +60,7 @@ function renderViewAt(
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...r, qc };
 }
 
 describe('ReviewQueueView (Story 7.3)', () => {
@@ -357,9 +359,9 @@ describe('ReviewQueueView: branches waiting for review (Story 29.7)', () => {
   });
 
   it('hides them while the queue shows one batch', async () => {
-    renderViewAt('/review-queue?batch_id=01HXBATCH000000000000000000');
+    const { qc } = renderViewAt('/review-queue?batch_id=01HXBATCH000000000000000000');
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
+    await whenQueriesSettle(qc); // Story 35.15: every list answered (was: a 50 ms sleep)
     expect(screen.queryByTestId('branch-review-list')).toBeNull();
   });
 });

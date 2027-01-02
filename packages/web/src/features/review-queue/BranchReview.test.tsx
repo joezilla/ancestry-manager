@@ -30,6 +30,7 @@ import { BranchReviewView } from './BranchReviewView';
 import { BranchReviewList } from './BranchReviewList';
 import ReviewQueueBranch from '../../routes/review-queue-branch';
 import { useBranchStore } from '../../branch/branch-store';
+import { whenQueriesSettle } from '../../test-utils/queries';
 import { useSession } from '../../auth/session-store';
 
 /** Story 29.7 — branches in the review queue, decided record by record (invented names only). */
@@ -94,7 +95,7 @@ function renderAt(url: string, opts: { viewed?: string; route?: boolean } = {}) 
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...r, router };
+  return { ...r, router, qc };
 }
 const key = (k: string, opts: KeyboardEventInit = {}) => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...opts })));
 
@@ -357,13 +358,17 @@ describe('the branch review page (Story 29.7)', () => {
   });
 
   it('the plan does not reload by itself under the decisions (window focus)', async () => {
-    renderAt(url);
+    const { qc } = renderAt(url);
     await approveFirst();
+    await whenQueriesSettle(qc); // Story 35.15 review: the next record's diff has loaded first
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await new Promise((r) => setTimeout(r, 20));
+    // Story 35.15 — a refetch on focus would start at once; the plan is not fetching (was: a 20 ms sleep).
+    // Other queries may refetch on focus; only the plan must not.
+    expect(qc.isFetching({ queryKey: ['branch-review-plan'] })).toBe(0);
+    await whenQueriesSettle(qc); // a refetch scheduled a tick later would have run by now
     expect(api.planBranchMerge).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('1 of 3 decided');
     act(() => focusManager.setFocused(undefined));
