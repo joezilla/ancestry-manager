@@ -42,8 +42,8 @@ export const MAX_TEXT_LENGTH = 1024;
 /**
  * Parse and validate raw user search input.
  *
- * Replaces the prior force-quote behaviour (which broke FTS5 operators per
- * ). The trimmed text is passed straight through to FTS5 so phrase
+ * Replaces the prior force-quote behaviour (which broke FTS5 operators).
+ * The trimmed text is passed straight through to FTS5 so phrase
  * (`"…"`), boolean (`AND`/`OR`/`NOT`), prefix (`*`), and grouping (`()`)
  * all work as users expect. The helper only enforces safety floors:
  * non-empty, no NUL byte, length cap, and an unbalanced-quote degradation

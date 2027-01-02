@@ -14,8 +14,8 @@ export function useGoToBranch(): (branch: string, path?: string) => void {
   const location = useLocation();
   return useCallback(
     (branch: string, path?: string) => {
-      // A path may carry its own query (`/history?abandoned=…`).
-      // And a `#hash`; an empty path means "this page", as none does.
+      // A path may carry its own query (`/history?abandoned=…`) and a
+      // `#hash`; an empty path means "this page", as none does.
       const given = path || undefined;
       const hashAt = given?.indexOf('#') ?? -1;
       const hash = given === undefined ? '' : hashAt >= 0 ? given.slice(hashAt) : '';

@@ -955,7 +955,7 @@ export interface AttachToEntityArgs {
 }
 
 /**
- * Stage an `attach_to_entity` op (post-Story-13.5 shape:
+ * Stage an `attach_to_entity` op (current shape:
  * stable AT-ULID, no inline binary). Appends `{attachment_id, role?, caption?}`
  * to the target entity's `attachments[]` frontmatter array.
  */

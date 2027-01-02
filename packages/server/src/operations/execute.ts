@@ -367,8 +367,8 @@ export async function stageOperation(
   // Counter UPDATE wrapped in try/catch. A failed
   // increment must NOT propagate as 500 — the stage already succeeded
   // durably (file + git + index commit + processed_requests row), and
-  // returning 500 would mislead the client into retrying. P1 review
-  // patch: the underlying UPDATE now filters `finished_at IS NULL` so
+  // returning 500 would mislead the client into retrying. The
+  // underlying UPDATE now filters `finished_at IS NULL` so
   // in-flight stages that beat end_batch can no longer bump closed
   // batches' counters — 0-rows-affected is the soft signal.
   try {

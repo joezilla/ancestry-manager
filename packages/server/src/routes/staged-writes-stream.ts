@@ -98,7 +98,7 @@ export function registerStagedWritesStreamRoute(
   app.get('/api/staged-writes/stream', (request: FastifyRequest, reply: FastifyReply) => streamHandler(request, reply));
 
   async function streamHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    // + Open-Question #9: `reply.hijack()` must run BEFORE any await.
+    // Open-Question #9: `reply.hijack()` must run BEFORE any await.
     reply.hijack();
 
     const raw = reply.raw;

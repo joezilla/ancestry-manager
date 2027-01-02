@@ -423,7 +423,7 @@ visibility: private                       # private | family-only | public (FR68
 
 **Trade-off.** Native module compilation (`better-sqlite3` builds a C++ binding). Adds an install-time complication on uncommon platforms but is trivial on macOS/Linux/Windows.
 
-**Pinned version (May 2026):** `better-sqlite3@^11.x` (latest stable).
+**Pinned version (May 2026):** `better-sqlite3@^11.x` (latest stable). *(As built 2027-01-01: `^13.2`, see project-context.md.)*
 
 **Affects:** FR5, FR6, FR33, FR34, FR36, NFR1, NFR2, NFR3, NFR4.
 
@@ -723,7 +723,7 @@ The MCP server's tool catalog and behavior are identical across both transports 
 
 #### Forms
 
-**Decision:** **React Hook Form + Zod**. *(Superseded as built: forms are plain controlled MUI components with hand-written validation; neither library is a dependency, and `zod` is used only by the server for MCP tool argument schemas.)*
+**Decision:** **React Hook Form + Zod**. *(Superseded as built: forms are plain controlled MUI components with hand-written validation; neither library is a dependency. `zod` appears only in the server manifest, as a peer dependency of the MCP SDK; MCP tool argument schemas are plain JSON Schema fragments.)*
 
 **Rationale.** Standard 2026 stack. Zod schemas can be derived from JSON Schema (the canonical schema source) using `json-schema-to-zod`, keeping form validation aligned with server validation.
 
@@ -793,7 +793,7 @@ Native run is the lowest-friction path for the primary user (solo developer on m
 
 NFR16 holds: a network bind serves the web app and REST API only with auth on (ADR-P4), and server mode requires auth (ADR-P5 decision 2).
 
-**Dockerfile and compose.** The reference is `docs/design/server-deployment-spec.md` §9; the files are `docker/Dockerfile` and `docker/docker-compose.yml` (Story 28.4). Base `node:24-trixie-slim` with git, openssh-client and tini; runs as `user: "99:100"`; volumes `/config`, `/state`, `/data` (and optionally `/blobs`); `stop_grace_period: 120s` (the bounded shutdown steps add up to about 87 s); the image also installs `ffmpeg` for ffprobe (audio/video metadata); `HEALTHCHECK` runs `docker/healthcheck.mjs` against `/api/health` (start period 180 s).
+**Dockerfile and compose.** The reference is `docs/design/server-deployment-spec.md` §9; the files are `docker/Dockerfile` and `docker/docker-compose.yml` (Story 28.4). Base `node:24-trixie-slim` with git, openssh-client and tini; runs as `user: "99:100"`; volumes `/config`, `/state`, `/data` (and optionally `/blobs`); `stop_grace_period: 120s` in compose and `--stop-timeout 120` in the Unraid template (the bounded shutdown steps add up to about 87 s, server-deployment-spec §8); the image also installs `ffmpeg` for ffprobe (audio/video metadata); `HEALTHCHECK` runs `docker/healthcheck.mjs` against `/api/health` (start period 180 s).
 
 **Phase placement.** Docker server mode is a **v1.5 deliverable** (Epic 28). It was originally planned for v1.0 (Story 11.3, now superseded by 28.4).
 
@@ -1094,7 +1094,7 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 
 #### ADR-P3: Write serialization
 
-*Written down 2027-01-01 (Story 35.18) from what Story 25.2 built; earlier documents cite "ADR-P3" without a section. Status: accepted, as built.*
+*Written down 2027-01-01 (Story 35.18) from what Story 25.2 built; earlier documents cite "ADR-P3" without a section. Status: as built. This records the shipped design; there is no separate owner decision for it.*
 
 **Context.** Two writers (two agents, an agent and the web app, a batch flush and an approval) used to run git at the same time. The 25.1 baseline measured the result: `index.lock` conflicts, failed commits, and rollbacks that reset another writer's files. The event loop was not the bottleneck, so the fix is ordering, not threads.
 
@@ -1108,9 +1108,9 @@ All four answers are the recommendations, so the ADR text above stands unchanged
 7. **Helpers:** `holdsRepoWriteLock`, `isRepoWriteLocked`, `whenRepoIdle` (shutdown drains the queue before the final push and index close).
 
 **Consequences.**
-- The 25.1 two-agent scenario runs with 0 lock conflicts, 0 rollback resets and 0 timeouts.
+- The 25.1 two-agent scenario, re-run after 25.2, showed 0 lock conflicts, 0 rollback restores and 0 lock timeouts (`_bmad-output/implementation-artifacts/perf/25-2-after-2026-12-23T23-00-44-326Z.md`).
 - A very long write (a large batch approval) makes others wait up to 30 s and then answer `503` busy instead of hanging; clients retry.
-- A second process on the same checkout is not covered by this lock: `core/src/config/server-lock.ts` refuses to start a second server on the same data repo.
+- A second process on the same checkout is not covered by this lock. The server lock file (`server.lock` in the state folder, `core/src/config/server-lock.ts`) covers that instead: a second server refuses to start, and the CLIs that write the repo or its index (`index:rebuild`, `migrate:blobs`, `blobs:gc`, `state:move`) take the same file, so they refuse to run while the server runs. `backup:import` writes only into a new folder, and `backup:export` only reads.
 - The index stays in step with git through `index-head` (`core/src/git/index-head.ts`, `advanceIndexHead`, Story 35.17), advanced inside the same transaction.
 
 **Affects:** NFR8–15 (durability), FR39–53 (concurrent agents), ADR-P6 (branch worktrees have their own lock).
@@ -1790,7 +1790,7 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
   - The roughly 600 uses of `ctx.dataRepoRoot` and `ctx.index` go through one resolver (29.4).
   - Every core read path already takes a root, so the change is mostly in the server.
   - Background jobs (sync, GC, backfills, catch-up) keep using main's context explicitly.
-  - *As built (29.4, noted 2027-01-01):* the "one resolver" is an accessor model, not a function handlers call. `BranchPool` (`core/src/git/branch-context.ts`; default 8 open, 30 min idle) opens worktrees; the app.ts route wrapper and the MCP dispatcher acquire the request's branch and run the handler inside it with AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `actingBranch`, `runInMain`); `installBranchAccessors` turns `ctx.dataRepoRoot` and `ctx.index` into getters for the acting branch, and `ctx.main` holds main's root, index and state folder for background work. Who may write on which ref is one function, `decideBranchWrite` (`server/src/auth/branch-write-policy.ts`).
+  - *As built (29.4, noted 2027-01-01):* the "one resolver" is an accessor model, not a function handlers call. `BranchPool` (`core/src/git/branch-context.ts`; by default 8 open and 30 min idle, set by `max_open_branches` / `branch_idle_minutes`) opens worktrees; the app.ts route wrapper and the MCP dispatcher acquire the request's branch and run the handler inside it with AsyncLocalStorage (`server/src/branch/acting-branch.ts`: `runInBranch`, `actingBranch`, `runInMain`); `installBranchAccessors` turns `ctx.dataRepoRoot` and `ctx.index` into getters for the acting branch, and `ctx.main` holds main's root, index and state folder for background work. Who may write on which ref is one function, `decideBranchWrite` (`server/src/auth/branch-write-policy.ts`).
 - **What 31.2 users notice:**
   - the switcher looks the same but no longer moves HEAD;
   - switching is instant and refuses nothing (no "uncommitted changes" or "open batch" guard), because each branch has its own checkout;
@@ -1851,8 +1851,8 @@ Each was answered "accept the recommendation" (owner, 2026-12-25, standing instr
 2. **Who and where.** The auth plugin (`auth/plugin.ts`) resolves the principal; `auth/permissions.ts` names the capability of every route and tool; the request's branch (`X-Rootline-Branch`, `?branch=`, or the MCP `branch` argument; default main) is acquired from the `BranchPool` and the handler runs inside it (`branch/acting-branch.ts`), so `ctx.dataRepoRoot` and `ctx.index` are the acting branch's.
 3. **Policy.** `decideBranchWrite` (`auth/branch-write-policy.ts`) decides once, for both transports: refuse (read-only ref, someone else's branch, workspace-only user), stage, or apply. On main, whether a `direct_execute` call may apply at once is `mayWriteMainDirectly` (`auth/direct-write-policy.ts`): a person's session yes; a personal token only with `approve` (else staged); every token write is recorded as the token.
 4. **The operation.** `stageOperation` (`operations/execute.ts`) runs the registry entry (`operations/registry.ts`): `parseArgs` → `validateAsync` → optional `existing` (answers `unchanged`, `exists` or `already_proposed` instead of a duplicate) → `buildPayload`. The provenance envelope is validated fail-closed (`provenance/validate.ts`).
-5. **Routing rule (ADR-P6 §4).** On **main**: MCP writes and non-direct calls are **staged** (core `stage`, a proposal for the Review queue); a permitted `direct_execute` call is applied at once and recorded in the request ledger (`operations/direct-ledger.ts`). On a **branch**: the write is **applied at once** (`operations/apply-on-branch.ts`); the branch is reviewed as a whole when merged. Writes with no staged form (to-dos, saved views, smart groups, uploads, batch start/end, the GEDCOM export) are direct on any ref.
-6. **Apply.** `withTransaction` (core) takes the repo write lock (ADR-P3), writes the files, validates, commits with the provenance trailers, advances `index-head` and upserts the index, then notifies commit listeners (live `changed` events). Any failure rolls the files back.
+5. **Routing rule (ADR-P6 §4).** On **main**: MCP writes and non-direct calls are **staged** (core `stage`, a proposal for the Review queue); a permitted `direct_execute` call is applied at once and recorded in the request ledger (`operations/direct-ledger.ts`). On a **branch**: the write is **applied at once** (`operations/apply-on-branch.ts`); the branch is reviewed as a whole when merged. Writes with no staged form (to-dos, uploads, batch start/end and the GEDCOM export; over HTTP also saved views and smart groups) are never staged; the branch-write policy decides which of them a workspace-only user may do on main. A person's session and local mode may apply a `direct_execute` call on main; a token only with `approve`.
+6. **Apply.** `withTransaction` (core) takes the repo write lock (ADR-P3), validates the records and paths, writes the files, upserts the index (one SQLite transaction), commits with the provenance trailers, advances `index-head`, then notifies commit listeners (live `changed` events). Any failure rolls the files back.
 7. **Retries.** `_request_id`: the same id with the same arguments answers the first result; other arguments are `409 request_id_reused`; a retry whose write mode changed (staged then direct, or the reverse) is `409 request_mode_changed`.
 8. **Errors.** Expected thrown errors map to one Problem for both transports (`problem-mapper.ts`, `thrownProblem`): `503` busy, `503 blob_unavailable`, missing blobs, content problems. Logs and error bodies pass through the redaction module (`core/src/redact/`, `server/src/log-redaction.ts`): record ids are hashed and data-repo paths replaced.
 
@@ -1896,7 +1896,7 @@ The web UI (`packages/web`) is *not* in v0.1 scope per the PRD's "schema spec be
 | FR64–70 (Web App Surface) | Vite + React 19 + MUI v9 + React Router v7 + Zustand + TanStack Query SPA, Fastify localhost-only |
 | NFR1–7 (Performance) | SQLite + FTS5, derived index, atomic-commit-with-rollback, Vite build defaults |
 | NFR8–15 (Reliability/Durability) | Plain-text canonical, `core/withTransaction`, restore-test docs, Node + standard git only |
-| NFR16–22 (Security) | localhost-only Fastify natively; the LAN with auth on in Docker server mode (ADR-P4, ADR-P5), `node:crypto` AES-256-GCM, `argon2` KDF, no telemetry, separate data repo, visibility in data model |
+| NFR16–22 (Security) | localhost-only Fastify natively; the LAN with auth on in Docker server mode (ADR-P4, ADR-P5), `node:crypto` AES-256-GCM and an Argon2id KDF for backups (planned, Epic 10; not built), no telemetry, separate data repo, visibility in data model |
 | NFR23–29 (Integration) | MCP SDK pinned with stdio + Streamable HTTP transports, JSON Schema MCP tools published, custom GEDCOM parser with fidelity report, standard git only, gray-matter |
 
 ## Implementation Patterns & Consistency Rules
@@ -2088,7 +2088,7 @@ Standard log fields on every record:
 
 #### Validation timing
 
-- **Client-side validation: React Hook Form + Zod, derived from JSON Schema** (`json-schema-to-zod`). Catches obvious errors before submit.
+- **Client-side validation: React Hook Form + Zod, derived from JSON Schema** (`json-schema-to-zod`). Catches obvious errors before submit. *(Superseded as built: hand-written checks in plain controlled MUI inputs; see § Forms.)*
 - **Server-side validation: authoritative.** Even if the client validates, the server validates again against the same JSON Schema and returns Problem-Details on failure. The client never relies solely on its own validation.
 
 #### Tests
@@ -2407,6 +2407,8 @@ ancestry-manager-data/                      (user's private GitHub repo)
 
 ### Requirements to Structure Mapping
 
+*Note 2027-01-01: this mapping is from the v0.1 plan. Most paths exist; a few were never built (`core/backup/encrypt.ts`, `packages/schema/spec/json-schema/mcp-tools/`). The source tree above is as built.*
+
 #### Functional Requirements
 
 | FR cluster | Primary location | Secondary locations |
@@ -2498,10 +2500,10 @@ ancestry-manager-data/                      (user's private GitHub repo)
 |---|---|
 | Build configuration | Per-package (`tsconfig.json`, `vite.config.ts`, `vitest.config.ts`); shared in root (`tsconfig.base.json`, `tsconfig.json`, `vitest.config.ts` with `test.projects`) |
 | Linting/formatting | Root `eslint.config.js` (flat config), `.prettierrc.json` (shared across all packages) |
-| Environment configuration | `packages/server/src/config/` reads `.ancestry-manager.toml` from data repo (NOT from the application repo) |
+| Environment configuration | `packages/core/src/config/` reads `.ancestry-manager.toml` from data repo (NOT from the application repo) |
 | Static assets | `packages/web/public/` for SPA assets; user data binaries in `attachments/` of the data repo |
 | Documentation | `README.md` (root), `docs/operating/`, `docs/design/`, `docs/ui/`, `packages/schema/spec/SPEC.md`; ADRs are in this document (§ v1.5 Platform decisions), there is no `docs/adrs/` |
-| Test fixtures | Co-located with tests (`*.test.ts`); shared synthetic-ancestor fixtures in `packages/core/src/test-fixtures/` |
+| Test fixtures | Co-located with tests (`*.test.ts`) and in `__fixtures__/` / `test-utils/` folders next to them; shared test setup in `test-support/`; fixtures hold invented records only |
 | Migrations | `packages/core/src/migrations/`, one file per `schema_version` bump |
 
 ---

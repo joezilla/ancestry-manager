@@ -40,8 +40,8 @@ export interface CreatePersonPayload {
    * Provenance discipline: see update-conclusion.ts. The staged path
    * (`buildPayload` from the operation registry) always receives
    * AgentProvenance — even for SPA-initiated writes, which send the
-   * "human-shaped" agent provenance shim. A direct write (
-   * one path: `registerWriteRoute` with
+   * "human-shaped" agent provenance shim. A direct write (one
+   * path: `registerWriteRoute` with
    * `direct.provenanceField: 'created_by'`) and a person's write on a branch
    * replace it with the person's (or a token's) provenance, so this field is
    * widened to Provenance.

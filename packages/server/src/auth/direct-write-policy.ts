@@ -5,9 +5,10 @@ import { envelopeFromHeaders, envelopeToAgentProvenance, validateProvenanceEnvel
 import { isProblemDetails } from '../problem-details.js';
 
 /**
- * (owner's decision 2027-01-01, ADR-P4 "Direct writes by tokens",
- * IA spec §6.7) — who may change main directly, and how a token's writes are
- * recorded. The one place this rule lives (builds on it).
+ * Who may change main directly, and how a token's writes are recorded (owner's
+ * decision 2027-01-01, ADR-P4 "Direct writes by tokens", IA spec §6.7). The one
+ * place this rule lives; the branch-write policy (branch-write-policy.ts) builds
+ * on it.
  *
  * No new setting: a personal token's `approve` capability is the switch.
  *   - a person's session (and local mode): yes, the web app's own edits;

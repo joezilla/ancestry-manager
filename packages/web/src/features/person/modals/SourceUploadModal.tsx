@@ -351,7 +351,7 @@ export function SourceUploadModal({
       // `image_local_path` for back-compat with EvidencePeek's existing
       // reader (Story 14.x migrates EvidencePeek to consume attachments[]).
       // Dual-population triggers a dual-write WARNING (not error) per
-      // 's dual-write-check; that's accepted during the migration.
+      // the dual-write check; that's accepted during the migration.
       if (!stagedOpsRef.current.has('createSource')) {
         const includeLegacyImagePath =
           uploadKindRef.current === 'img' && imagePathRef.current !== null;
@@ -419,8 +419,7 @@ export function SourceUploadModal({
       // the native AbortError in an `ApiError`, so a `DOMException` check
       // alone is too narrow. Either way, reset `submitting`
       // explicitly so the modal isn't stuck spinning if the abort came from
-      // somewhere other than handleClose (e.g., a programmatic cancel)
-      // .
+      // somewhere other than handleClose (e.g., a programmatic cancel).
       const isAbort =
         controller.signal.aborted ||
         (err instanceof Error && err.name === 'AbortError');

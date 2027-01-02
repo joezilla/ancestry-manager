@@ -26,7 +26,7 @@ function mediaErrorMessage(code: number | undefined): string {
  * route. The wrapper applies CSS `aspect-ratio` driven by the entity's
  * `width_px` / `height_px` so the video element reserves space before
  * metadata loads (no layout shift). When those fields are missing (e.g.,
- * pre-Story-14.4 uploads that didn't run ffprobe), falls back to 16:9.
+ * older uploads that didn't run ffprobe), falls back to 16:9.
  *
  * No poster frame: the player shows the browser's default until played.
  */

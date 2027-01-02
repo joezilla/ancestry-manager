@@ -12,8 +12,8 @@
  *   POST /api/branches/undo-merge {commit, id?, reasoning}
  *                            put back a merge (or one record of it) as a new commit on main (approve)
  *   GET  /api/branches/merge-plan?name=
- *                            the merge plan (a dry run) for everyone who may read (
- *                            the review page is read only without approve)
+ *                            the merge plan (a dry run) for everyone who may read
+ *                            (the review page is read only without approve)
  *   GET  /api/branches/merges?limit=
  *                            the merges on main, newest first, with what was undone since (read)
  *

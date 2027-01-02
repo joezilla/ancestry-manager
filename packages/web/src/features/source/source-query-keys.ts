@@ -5,8 +5,8 @@ import type { QueryClient } from '@tanstack/react-query';
  *
  * All TanStack Query keys used by the source feature live here so a single
  * grep finds every cache surface a future Source-write story will need to
- * invalidate. The mutation hooks that ship in Stories 3.3 + 3.4 (region
- * attachments, metadata edits) MUST call `invalidateSourceQueries` on
+ * invalidate. The source mutation hooks (region attachments, metadata
+ * edits) MUST call `invalidateSourceQueries` on
  * success — forgetting one key leaves the UI showing stale data after an
  * approved write.
  *

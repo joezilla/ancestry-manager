@@ -265,7 +265,7 @@ export const attachToEntityOperation: OperationDefinition<
 
   async validateAsync(args, ectx): Promise<ProblemDetails | null> {
     // Assert the Attachment entity exists in the canonical-store index.
-    // Extends this: when the Attachment isn't in the canonical
+    // When the Attachment isn't in the canonical
     // store yet, fall back to checking whether a sibling `create_attachment`
     // staged write in the SAME `_batch_id` proposes that AT-ULID. This
     // permits the chained `upload → create_attachment → attach_to_entity`

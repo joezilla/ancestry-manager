@@ -1,6 +1,6 @@
 # Backup and restore procedure
 
-Story 26.8 adds a full export and a verified import. Epic 10 builds on them: 10.2 encrypts an export and 10.3 restores an encrypted one. This page covers the unencrypted commands. Run them from the app's root folder.
+Story 26.8 adds a full export and a verified import. Epic 10 builds on them: 10.2 encrypts an export and 10.3 restores an encrypted one. This page covers the unencrypted commands. Encryption (10.2) is not built yet: an export is your whole archive in plain files, so keep it on storage only you can read. Run them from the app's root folder.
 
 ## Export
 

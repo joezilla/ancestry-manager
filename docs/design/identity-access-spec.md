@@ -120,7 +120,7 @@ export type Principal =
 
 *Only share links are redacted: every account holder and token sees everything (ADR-P4 section 7). The `readLevel(p)` helper sketched here was never called and was removed in Story 35.10.*
 
-- A Fastify `onRequest` hook (in `server/src/auth/plugin.ts`) resolves the principal once and sets `request.principal`: a session cookie, then a bearer token. The share-token step (only on `/s/*` and share-scoped API calls with `X-Share-Token`) arrives with share links (27.5/27.6, not built yet).
+- A Fastify `onRequest` hook (in `server/src/auth/plugin.ts`) resolves the principal once and sets `request.principal`: a bearer token first (an invalid one is a 401, never a fall back to the cookie); only a request without a bearer header is resolved from its session cookie. The share-token step (only on `/s/*` and share-scoped API calls with `X-Share-Token`) arrives with share links (27.5/27.6, not built yet).
 - With auth off, every request is `{ kind: 'local' }`, with no lookup.
 - The principal is passed to operations through `OperationExecutionCtx.principal` and to every core read function as the first argument.
 - For a token, `scopes` holds the **effective** scopes: granted ∩ the role cap (§6.3), computed by the hook on every request.

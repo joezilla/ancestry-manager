@@ -75,9 +75,9 @@ const KIND_DURATION_VALID: ReadonlySet<AttachmentKind> = new Set(['audio', 'vide
 const KIND_DIMENSIONS_VALID: ReadonlySet<AttachmentKind> = new Set(['img', 'video']);
 
 /**
- * Canonicalize a MIME string before storage (review P6). Strips
+ * Canonicalize a MIME string before storage. Strips
  * RFC 6838 parameters (`; charset=…`), trims whitespace, and lowercases.
- * 's upload route emits canonical MIMEs already; this normalizes
+ * The upload route emits canonical MIMEs already; this normalizes
  * hand-crafted MCP-tool calls that might forward a `Content-Type` header
  * value verbatim.
  */

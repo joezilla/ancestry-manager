@@ -3,8 +3,8 @@ import { git, workspaceUserOf } from '@ancestry-manager/core';
 /**
  * git-refs-spec §2, §6, §11; ADR-P6 decisions 6 and 13: per-person
  * workspaces. Who may change a workspace, and what a workspace user may do on
- * main, is decided by the branch-write policy (auth/branch-write-policy.ts,
- * ); this file keeps the repo helper the account routes need.
+ * main, is decided by the branch-write policy (auth/branch-write-policy.ts);
+ * this file keeps the repo helper the account routes need.
  */
 
 /**

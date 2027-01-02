@@ -233,8 +233,8 @@ export function registerUpdateStagedPayloadRoute(
           sendReplay(prior);
           return;
         }
-        // Commit the proposal's waiting batch as its proposer first (27.3
-        // review), so the edit's commit holds only the edit. Only
+        // Commit the proposal's waiting batch as its proposer first, so
+        // the edit's commit holds only the edit. Only
         // for an open proposal of this operation — a refused edit (unknown,
         // decided, other op) must not commit someone's open batch early.
         const row = getStagedWriteRow(ctx.index, parsed.staged_request_id);

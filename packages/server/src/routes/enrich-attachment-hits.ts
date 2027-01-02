@@ -1,6 +1,6 @@
 /**
- * Enrich `AttachmentHit[]` (from `searchAttachments` in
- * ) with parent-entity attribution + Attachment-entity metadata
+ * Enrich `AttachmentHit[]` (from core's `searchAttachments`)
+ * with parent-entity attribution + Attachment-entity metadata
  * (filename, kind, mime) so the SPA can render the "in Source S-XXXX"
  * deep-link rows on the search-results page.
  *

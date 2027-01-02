@@ -1,5 +1,5 @@
 /**
- * Thumbnails as derived blobs (spec §5; picks up Story 21-8).
+ * Thumbnails as derived blobs (spec §5).
  *
  * - PDFs: page 1 at 320 px, PNG (`pdf-p1-320.png`).
  * - Images (owner decision): 320 px wide, WebP (`thumb-320.webp`), drawn

@@ -28,8 +28,8 @@ export interface OverviewTabProps {
    * the same body for `## Note` sections (different parser, same input).
    *
    * REQUIRED so non-migrated callers can't silently pass an empty body and
-   * have embed directives drop on the floor (Rule 7 — no silent dropout;
-   * ). Pass `''` for entities with no body.
+   * have embed directives drop on the floor (Rule 7 — no silent dropout).
+   * Pass `''` for entities with no body.
    */
   body: string;
 }

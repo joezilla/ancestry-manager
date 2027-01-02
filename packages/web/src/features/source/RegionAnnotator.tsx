@@ -72,8 +72,8 @@ function ReadOnlyView({ imageUrl, alt, regions }: RegionAnnotatorProps) {
   const rectRegions = regions.filter((r) => r.shape.kind === 'rectangle');
   const unsupportedCount = regions.length - rectRegions.length;
 
-  // External vs local image: external URLs need referrerPolicy=no-referrer
-  // . Local /api/attachment URLs don't.
+  // External vs local image: external URLs need referrerPolicy=no-referrer.
+  // Local /api/attachment URLs don't.
   const isExternal = /^https?:\/\//.test(imageUrl) && !imageUrl.startsWith('/api/');
 
   if (loadError) {

@@ -1,5 +1,5 @@
 /**
- * Reworked by Stories 29.4 and 29.5 (ADR-P6) — branches of the data repo.
+ * Branches of the data repo (ADR-P6).
  *
  *   GET  /api/branches                      branches with ahead/behind main, whether open, and
  *                                           title, purpose, kind, who opened it, review, pending proposals (read)

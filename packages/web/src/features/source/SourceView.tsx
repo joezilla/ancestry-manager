@@ -287,7 +287,7 @@ function SourceImageWithAnnotation({ source, deepLink }: HeadingProps & { deepLi
     };
   }, [source.id]);
 
-  // + P5: single allocation site. Called with the regions
+  // Single allocation site. Called with the regions
   // payload to flush AND the request_id allocated at handleRegionsChange time
   // (passed explicitly so the timer's closure captures the right value).
   const flushSave = useCallback(

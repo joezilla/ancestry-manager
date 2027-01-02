@@ -22,7 +22,7 @@ import { useEntityName } from '../api/names';
 const ROUTE_FOR_PREFIX: Record<string, string> = {
   PL: '/places',
   SG: '/smart-groups',
-  AR: '/artifacts', // post-Story-13.2 canonical artifact prefix.
+  AR: '/artifacts', // canonical artifact prefix (after the prefix migration).
   P: '/people',
   S: '/sources',
   A: '/artifacts', // Legacy single-char artifact prefix; kept for back-compat.

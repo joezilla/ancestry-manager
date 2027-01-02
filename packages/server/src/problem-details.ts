@@ -275,7 +275,7 @@ export function serverErrorLogLevel(pd: ProblemDetails): 'error' | 'warn' | null
  *  - the caller-facing types (busy, blob_unavailable, blob_missing,
  *    blob_integrity, setup) and fixed-text 500s ({@link withSafeDetail}):
  *    their detail, redacted (record ids, paths, URL credentials, tokens);
- *    their extension members (retry hints, links) unchanged — 
+ *    their extension members (retry hints, links) unchanged:
  *    they are values the code set, which clients act on;
  *  - anything else (`internal` and any other type): a generic detail with the
  *    request id; extension members dropped except `code`.

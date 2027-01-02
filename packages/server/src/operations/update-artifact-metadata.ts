@@ -15,11 +15,11 @@ import { actingHumanProvenance } from '../auth/acting.js';
  *
  * Twin of `update_source_metadata` and `update_place_metadata`.
  * Whitelist + parseArgs + apply merge through `withTransaction`.
- * That apply by analogy:
+ * Checks carried over from `update_source_metadata`:
  *   - P3 / P5 / P7: reject empty patches and whitespace-only display_name / description.
  *   - P6: DateValue boundary validation on every entry-level `from` / `to` / `date`.
  *
- * Extends the whitelist with `custody_chain[]` (entries carry a
+ * The whitelist also covers `custody_chain[]` (entries carry a
  * REL-<ULID> id + entry-level provenance), and with
  * `acquisition_records[]` (ACQ-<ULID> id, optional link to a custody-chain
  * entry via `custody_chain_link`). Both use replace-semantics on the array.

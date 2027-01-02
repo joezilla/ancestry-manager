@@ -532,7 +532,7 @@ So that the foundation for plain-text durability is in place.
 **When** I complete this work
 **Then** `core/ids/` exports `newPersonId()`, `newSourceId()`, etc., each generating a type-prefixed ULID (e.g., `P-01HX5K3J9P0E2VKQ8M2NWNZA0X`)
 **And** `core/canonical-store/` exposes `readEntity(id)` and `writeEntity(type, id, frontmatter, body)` that round-trip markdown + YAML frontmatter via `gray-matter`
-**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions *(2027-01-01: `gitRevert` never got a production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`)*
+**And** `core/git/` exposes `gitCommit(message)`, `gitRevert(commit)`, and `gitLog(filter)` shelling out to standard git via `child_process` — no custom git extensions *(2027-01-01: `gitRevert` never got a production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard)*
 **And** integration tests use real ephemeral git repos in tmpdirs, asserting commits are atomic
 **And** branded TypeScript types (`PersonId`, `SourceId`, etc.) prevent passing one ID type where another is expected at compile time
 

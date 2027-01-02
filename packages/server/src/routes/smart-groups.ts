@@ -200,7 +200,7 @@ export function registerSmartGroupsRoutes(
           // slugifyDisplayName match in JS over `display_name`). Cap at
           // SMART_GROUP_SLUG_MAX_ITER defensively.
           // `queryEntities`' built-in slug filter
-          //  removes the SQL `LIMIT` when `filter.slug` is set —
+          // removes the SQL `LIMIT` when `filter.slug` is set —
           // it fetches ALL rows of the type, then JS-filters by slug. That
           // defeats the SMART_GROUP_SLUG_MAX_ITER cap at scale. Split into
           // two steps so the SQL stays bounded at the cap:

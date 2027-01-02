@@ -37,8 +37,8 @@ export interface AttachPortraitToPersonPayload {
   person_id: string;
   portrait_attachment_id: string;
   /**
-   * Direct-execute mode (portrait-fix; `registerWriteRoute` since
-   * ) replaces it with the person's (or a token's) provenance; the
+   * Direct-execute mode (the portrait fix, through `registerWriteRoute`)
+   * replaces it with the person's (or a token's) provenance; the
    * staged path receives AgentProvenance from the operation registry. Widened
    * to the union to support both modes (mirrors create-person.ts's
    * `created_by: Provenance`).

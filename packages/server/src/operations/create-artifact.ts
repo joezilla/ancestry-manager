@@ -32,11 +32,11 @@ import type {
 
 const PERSON_ID_PATTERN = /^P-[0-9A-HJKMNP-TV-Z]{26}$/;
 // Accept BOTH the legacy single-char `A-` prefix
-// (pre-Story-13.2 entities) AND the migrated `AR-` prefix. Matches the
+// (entities from before the prefix migration) AND the migrated `AR-` prefix. Matches the
 // canonical schema's `^(A|AR)-...$` pattern (artifact.schema.json:12) and
 // the `attach_to_entity` route's accepted target prefix. Without this,
-// 's chained-pipeline modal that mints AR- artifacts (post-13.2
-// canonical prefix) cannot create them.
+// the chained-pipeline modal that mints AR- artifacts (the canonical prefix)
+// cannot create them.
 const ARTIFACT_ID_PATTERN = /^(A|AR)-[0-9A-HJKMNP-TV-Z]{26}$/;
 /**
  * `A-X` and `AR-X` would be two artifacts with one ULID, so

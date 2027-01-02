@@ -71,7 +71,7 @@ export class ExtractionQueue {
     // approval transaction (inside the repo write lock). Register the queue
     // step OUTSIDE that async context, so the later write takes the lock on
     // its own instead of inheriting "already held".
-    // And outside the request's acting user, so the
+    // It also runs outside the request's acting user, so the
     // extraction commit is authored by the configured identity, the same as a
     // job resumed after a restart.
     // The job runs on the branch it was queued on.

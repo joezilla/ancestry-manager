@@ -28,7 +28,7 @@ export function distinctSourceIds(
 // promoted to this module so EnrichedIdentityHeader, OverviewTab, and the
 // new LifeArcV2 / TimelineV2 / FactCard never fork their own copies.
 //
-// 's P-DATA2 fix established the pattern: GEDCOM-imported data
+// The P-DATA2 fix established the pattern: GEDCOM-imported data
 // uses `fact: 'birth' / 'death'` while the schema doc lists `'born' /
 // 'died'`. Both must work. Marriage adds `'married' / 'marriage'` for
 // the same reason.

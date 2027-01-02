@@ -111,8 +111,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // for MCP JSON-RPC frames when the server runs under Claude Desktop's stdio
   // transport — any log byte there corrupts the protocol stream.
   const app = Fastify({
-    // Request-path logs are redacted like ctx.logger.
-    // And through the same redactor (log-redaction.ts).
+    // Request-path logs are redacted like ctx.logger, through the same
+    // redactor (log-redaction.ts).
     logger: { ...serverLoggerOptions(logLevel), stream: process.stderr },
     // A request logger's bindings skip the log hook: redacted here (ids, paths).
     childLoggerFactory: redactingChildLoggerFactory,

@@ -218,7 +218,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
 
       {/* Render attachments via the <AttachmentSlot> dispatcher
          for all kinds (img/doc/audio/video/text/gedcom/bin).
-         Legacy `attachment_id` field (pre-Story-13.2 migration) gets a
+         Legacy `attachment_id` field (from before the attachment migration) gets a
          single-image fallback so unmigrated artifacts still render. */}
       <Box sx={{ mb: 3 }}>
         <Typography variant="h6" component="h2" gutterBottom>
@@ -238,7 +238,7 @@ function ArtifactViewBody({ frontmatter }: { frontmatter: ArtifactFrontmatter })
             ));
           }
           if (frontmatter.attachment_id) {
-            // Legacy pre-Story-13.2 migration fallback. 
+            // Legacy fallback for artifacts from before the attachment migration.
             // out-of-band YAML edits could plant `../etc/passwd` or
             // similar; the server's path-route does its own defenses but
             // we shouldn't even render a broken-image icon for tampered

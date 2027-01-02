@@ -89,7 +89,7 @@ export function NewSnapshotDialog({ at = null, onClose, onSubmit }: { at?: strin
   );
 }
 
-/** 's "New branch from main", moved here from Settings. */
+/** "New branch from main", moved here from Settings. */
 export function NewBranchDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (name: string) => Promise<void> }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -238,7 +238,7 @@ export function NewHypothesisDialog({ onClose, onSubmit }: { onClose: () => void
  * with the merge, and a refusal that makes the plan stale fetches it again.
  * `gone` — the branch left the list while the dialog was open.
  */
-export function MergeDialog({ name, title, hypothesis = false, gone = false, onClose, onMerged }: { name: string; title: string; /** Promote words. */ hypothesis?: boolean; gone?: boolean; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
+export function MergeDialog({ name, title, hypothesis = false, gone = false, onClose, onMerged }: { name: string; title: string; /** A hypothesis branch: the dialog uses the promote wording. */ hypothesis?: boolean; gone?: boolean; onClose: () => void; onMerged: (res: MergeResult) => Promise<void> }) {
   const plan = useQuery({ queryKey: ['merge-plan', name], queryFn: async () => (await planBranchMerge(name)).data, retry: false, gcTime: 0 });
   const [why, setWhy] = useState('');
   const [keep, setKeep] = useState(false);

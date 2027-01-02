@@ -351,7 +351,7 @@ export default function EditCoreProfilePage() {
     // existing sex_as_recorded conclusion already exists; otherwise
     // create. Avoids unbounded duplicate growth on every save.
     // H10 patch: when surety >= high, include reasoning to satisfy
-    // 's unevidenced-high rule (server will 400 otherwise).
+    // the server's unevidenced-high rule (it answers 400 otherwise).
     if (
       pageState.sexState.as_recorded.trim().length > 0 &&
       pageState.sexState.as_recorded !== loadedSnapshot.sexState.as_recorded
@@ -416,8 +416,8 @@ export default function EditCoreProfilePage() {
       });
     }
 
-    // 4. delete_conclusion for every EXISTING conclusion the user removed
-    // . Matched by conclusion ID, like the patches above.
+    // 4. delete_conclusion for every EXISTING conclusion the user removed.
+    // Matched by conclusion ID, like the patches above.
     const removed = collectRemovedIds(pageState.nameStates, loadedSnapshot.nameStates, 'name')
       .concat(collectRemovedIds(pageState.bornStates, loadedSnapshot.bornStates, 'born'))
       .concat(collectRemovedIds(pageState.diedStates, loadedSnapshot.diedStates, 'died'));

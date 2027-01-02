@@ -35,7 +35,7 @@ const NO_EXIF_MIME: ReadonlySet<string> = new Set(['application/pdf', 'image/gif
 
 /** Reject NUL bytes + ASCII control chars in string fields — these would
  *  break the YAML frontmatter writer or become a stored-XSS vector when the
- *  field is rendered downstream.. */
+ *  field is rendered downstream. */
 const CONTROL_CHARS_PATTERN = /[\x00-\x1f]/;
 
 /**

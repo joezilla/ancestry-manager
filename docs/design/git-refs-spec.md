@@ -46,7 +46,7 @@ Rules:
     - a clean tree is checked out to main, and the log says the old branch can be opened from the switcher;
     - otherwise the start refuses, with 31.2's "uncommitted changes" message;
     - a detached HEAD is refused the same way.
-- **Opening a branch or snapshot** (as built: `BranchPool.open(name)` / `acquire(name)` in `core/src/git/branch-context.ts`; the plan called it `openBranchContext(ref)`):
+- **Opening a branch or snapshot** (as built: `BranchPool.open(name)` / `acquire(name)` in `core/src/git/branch-context.ts`, which the server calls through `acquireBranch` in `branch/acting-branch.ts`; the plan called it `openBranchContext(ref)`):
   1. `key` = the first 12 hex characters of sha256(ref name). Folder `stateDir/worktrees/<key>/`.
   2. If the worktree folder is missing: `git worktree add <folder>/tree <branch>`, or `--detach <tag>` for a snapshot. `git worktree prune` runs first.
   3. If `<folder>/index.db` is missing, seed it:

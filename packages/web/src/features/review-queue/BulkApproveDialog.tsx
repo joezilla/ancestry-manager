@@ -30,8 +30,7 @@ const DEFAULT_REASONING = 'approved in bulk';
  *  - Spot-check alert appears at count ≥ 50 (UX 9.6); dismissable.
  *  - On success: parent's `onSuccess(response)` callback fires; this dialog
  *    invalidates `['review-queue']` and per-entity caches.
- *  - Mounted-ref guard: skip side-effects if the dialog unmounted mid-flight
- *    (fix).
+ *  - Mounted-ref guard: skip side-effects if the dialog unmounted mid-flight.
  */
 export interface BulkApproveDialogProps {
   readonly open: boolean;

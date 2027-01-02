@@ -144,7 +144,7 @@ function decodedRequestPath(request: FastifyRequest): string {
 
 /**
  * SPA static files and client routes: a read whose route pattern AND decoded
- * request path are both outside /api and /mcp. (with the SPA
+ * request path are both outside /api and /mcp. (With the SPA
  * built, `GET /api/<unknown>` matches the `/*` wildcard; it must still be
  * treated as an API path, so it needs a login.)
  */
@@ -243,7 +243,7 @@ export function audit(rt: AuthRuntime, request: FastifyRequest | null, action: s
 const rejectedAt = new WeakMap<AuthRuntime, Map<string, number>>();
 
 /**
- * Audit a rejected token at most once a minute per client address (
+ * Audit a rejected token at most once a minute per client address (when it was
  * keyed by the caller-chosen hint, a flood of guesses grew memory and the audit
  * log without limit). Used by the API hook and by /mcp.
  */
@@ -267,8 +267,8 @@ export async function registerAuth(app: FastifyInstance, rt: AuthRuntime): Promi
     const path = decisionPath(request);
     const key = `${method} ${path}`;
 
-    // 1. /mcp checks its personal token itself (transport/streamable-http.ts,
-    // ), answering in JSON-RPC form as MCP clients expect.
+    // 1. /mcp checks its personal token itself (transport/streamable-http.ts),
+    // answering in JSON-RPC form as MCP clients expect.
     if (path === MCP_HTTP_PATH) return;
     const spa = isSpaRequest(request, method, path);
     // Public routes come from the permission table (one source).

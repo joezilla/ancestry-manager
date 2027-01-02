@@ -206,7 +206,7 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
 
 - **Every** reader and writer of entity paths uses these: `withTransaction`, `rebuildIndex`, staging (target lookups), migrations, `countAtRev` (26.8, which keeps its rule identical to `listEntityFiles`), quality, export and import.
 - Before stage C, the resolver reads both layouts (flat first, then bucketed); after stage C it writes bucketed only.
-- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message. *(`gitRevert` had no production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`. The rule stands for any revert the app adds later.)*
+- **`gitRevert` of a commit that touches flat entity paths after the reshard** is refused with a clear message. *(`gitRevert` had no production caller and was removed in Story 35.11; FR55 is served by standard git and, for merges, `undo_merge`. The rule stands for any revert the app adds later; a revert by hand (`git revert` in the data repo) has none of these checks: stop the server first (the index catches up from `index-head` at the next start) and don't revert a commit from before the reshard.)*
 - **The SPEC.md layout section is updated in 26.6.**
 
 *As built (2026-12-24):*
@@ -233,10 +233,10 @@ listEntityFiles(root, type): AsyncIterable<string>   // walks <dir>/<c>/*.md
   - **What counts as an entity file** (owner decision): ID-shaped names only. Symlinks are followed everywhere. Lowercase bucket folders are reported as misplaced.
   - **Warnings, not failures** (owner decision): `rebuildIndex` lists duplicates and misplaced files as `warnings`; backup import shows them and still succeeds.
   - **Blob audit:** it protects the blob of the ignored copy of a duplicate and counts each ID once.
-  - **`gitRevert`** runs under the lock, accepts only hex IDs, and refuses with a reason:
+  - **`gitRevert`** (removed in Story 35.11) ran under the lock, accepted only hex IDs, and refused with a reason:
     - `layout_uncommitted`: the working-tree marker differs from HEAD's;
     - `across_reshard`: entity paths in the layout HEAD doesn't use, in either direction, with an accurate message for pre-reshard commits and for post-reshard commits that removed a flat copy (owner decision: refuse);
-    - it re-reads the layout afterwards.
+    - it re-read the layout afterwards.
   - **`layoutAtRev`:** only a missing marker means flat.
   - **Guard test:** it also catches double quotes, a bare `join(`, `path.posix.join`, string concatenation, and a folder held in a variable. A `path.join(` call split over several lines is still not caught.
 - **Not covered:** per-entity history across layouts (`gitLog({path})` has no caller); Epic 29 will need both pathspecs.

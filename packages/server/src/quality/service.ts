@@ -1,5 +1,5 @@
 /**
- * Stories 23.2–23.6 — what the quality page, the person page and the MCP tool
+ * What the quality page, the person page and the MCP tool
  * ask for, built from the cached analysis (compute.ts).
  */
 import { countByType, listTodos, openTodoIndex, type Provenance } from '@ancestry-manager/core';
