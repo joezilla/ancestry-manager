@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeMark } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -214,7 +215,7 @@ function SourceHeading({ source }: HeadingProps) {
     <>
       {/* Page title in the display serif (design system: page titles). */}
       {/* Otlet 2.0 (docs/ui/ui-rules.md §3): the ID behind the tag icon next to the title. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
         <Typography
           variant="h4"
           component="h1"
@@ -223,6 +224,7 @@ function SourceHeading({ source }: HeadingProps) {
           {title}
         </Typography>
         <IdCopy id={source.id} size="medium" />
+        <ChangeMark id={source.id} testId="record-change-mark" />
       </Box>
     </>
   );

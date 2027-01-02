@@ -41,6 +41,26 @@ describe('ChangeMark', () => {
     expect(screen.getByRole('img', { name: 'New in your workspace' })).toBeTruthy();
   });
 
+  it('long: the full phrase as the text (the tree’s quick view)', () => {
+    render(
+      <BranchStatusValue value={{ active: true, loaded: true, status, place: 'on this branch' }}>
+        <ChangeMark id={P2} long />
+      </BranchStatusValue>,
+    );
+    expect(screen.getByTestId(`change-mark-${P2}`).textContent).toBe('editChanged on this branch');
+  });
+
+  it('icon only standing alone is a tab stop; inside a row it is not', () => {
+    render(
+      <BranchStatusValue value={{ active: true, loaded: true, status }}>
+        <ChangeMark id={P1} iconOnly focusable testId="alone" />
+        <ChangeMark id={P2} iconOnly testId="in-row" />
+      </BranchStatusValue>,
+    );
+    expect(screen.getByTestId('alone').getAttribute('tabindex')).toBe('0');
+    expect(screen.getByTestId('in-row').hasAttribute('tabindex')).toBe(false);
+  });
+
   it('nothing for an unchanged record, on main or a snapshot, or while the preference is off', () => {
     const { rerender, container } = render(
       <BranchStatusValue value={{ active: true, loaded: true, status }}>
@@ -116,6 +136,27 @@ describe('ChangeMark contrast (4.5:1, light and dark)', () => {
           expect(ratio(ink, ground)).toBeGreaterThanOrEqual(4.5);
         });
       }
+    }
+  }
+});
+
+describe('tree outlines and photo-wall badges (contrast, light and dark)', () => {
+  const light = block(designCss, /:root/);
+  const dark = { ...light, ...block(designCss, /\n\.dark/), ...block(darkCss, /html\.dark/) };
+  for (const [theme, vars] of [['light', light], ['dark', dark]] as const) {
+    // Outlines: 3:1 non-text contrast against the tree canvas and the card's own ground.
+    for (const ink of ['--accent', '--info']) {
+      for (const page of ['--bg', '--surface']) {
+        it(`${theme}: outline ${ink} on ${page} ≥ 3:1`, () => {
+          expect(ratio(color(vars, ink), color(vars, page))).toBeGreaterThanOrEqual(3);
+        });
+      }
+    }
+    // Photo-wall badges: the kind's ink on the Badge's --surface ground.
+    for (const [kind, s] of Object.entries(CHANGE_MARK_STYLES)) {
+      it(`${theme}: badge ${kind} (${s.ink} on --surface) ≥ 4.5:1`, () => {
+        expect(ratio(color(vars, s.ink), color(vars, '--surface'))).toBeGreaterThanOrEqual(4.5);
+      });
     }
   }
 });

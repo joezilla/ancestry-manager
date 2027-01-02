@@ -1,4 +1,5 @@
 import { Box, Button, IconButton, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router';
@@ -117,9 +118,12 @@ export function PhotoViewerPage() {
       <Box sx={{ borderLeft: '1px solid var(--border-1)', backgroundColor: 'var(--neutral-99)', p: 3, overflowY: 'auto', maxHeight: { lg: 'calc(100dvh - 60px)' } }}>
         {d ? (
           <>
-            <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2, mb: 2 }}>
-              {d.photo.display_name}
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 2 }}>
+              <Typography component="h1" sx={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-title)', lineHeight: 1.2 }}>
+                {d.photo.display_name}
+              </Typography>
+              <ChangeMark id={d.photo.id} testId="record-change-mark" />
+            </Box>
             <PhotoDetailsPanel detail={d} highlight={highlight} onHighlight={setHighlight} onShowBack={() => (setSideBySide(false), setSide('back'))} />
           </>
         ) : (

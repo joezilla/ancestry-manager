@@ -7,11 +7,12 @@ import { comparableIdOfPath, isSnapshotName, snapshotDate, snapshotSlugOf, useSn
 import { Icon, IdCopy } from '../../ui';
 import { CompareDialog } from '../../ui/CompareDialog';
 import { useBranches } from '../../shell/BranchSwitcher';
-import { isHypothesis, isWorkspace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE } from '../../branch/branch-words';
+import { isHypothesis, isWorkspace, type ChangePlace, UNTITLED_BRANCH, UNTITLED_HYPOTHESIS, UNTITLED_WORKSPACE } from '../../branch/branch-words';
 import { useMyWorkspace, workspaceUserOf } from '../../auth/use-can';
 import { useSession } from '../../auth/session-store';
 import { reopenWorkspace, useWorkspaceStatus } from '../../branch/workspace-default';
 import { useBranchStatus } from '../../branch/branch-status';
+import { useChangeMarker } from '../../ui/ChangeMark';
 import { Link } from '../../ui/Link';
 import type { ChangeStatus } from '../../api/diff';
 
@@ -48,6 +49,10 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   useEffect(() => {
     if (myWorkspaceGone) void reopenWorkspace();
   }, [myWorkspaceGone]);
+  // What the viewed branch did to the record on this page (null on main, a snapshot, or with the markers off).
+  const pageRecord = comparableIdOfPath(location.pathname);
+  const recordMark = useChangeMarker(pageRecord);
+  const { place } = useBranchStatus();
   if (branch === MAIN_BRANCH) {
     if (!mine) return null;
     // The workspace couldn't be opened: main stays (read only), with why and a retry.
@@ -95,6 +100,9 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
   const branchGone = !onSnapshot && branches !== null && !info;
   const branchTitle = info?.title || (hypothesis ? UNTITLED_HYPOTHESIS : workspace ? UNTITLED_WORKSPACE : UNTITLED_BRANCH);
   const recordId = !gone && !branchGone ? comparableIdOfPath(location.pathname) : null;
+  const mark = recordId && !compact ? recordMark : null;
+  // A changed record: comparing is the point of the visit, so the banner's main action says so.
+  const seeChanges = mark?.status === 'modified';
   const nameCopy = <IdCopy id={branch} />;
   // What the branch did, counted from its status map (not on a snapshot, nor a branch that is gone).
   // The tree's thin strip keeps its height: one short link among the actions, not a second line.
@@ -116,15 +124,20 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         action={
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'nowrap' }}>
             {compact && counts}
-            {recordId && (
-              <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setComparing(recordId)} aria-label="Compare with main" data-testid="banner-compare">
-                {/* The tree's strip on a phone: the short word, so the count fits on the same row. */}
-                Compare
-                <Box component="span" sx={compact ? { display: { xs: 'none', sm: 'inline' } } : undefined}>
-                  &nbsp;with main
-                </Box>
-              </Button>
-            )}
+            {recordId &&
+              (seeChanges ? (
+                <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => setComparing(recordId)} data-testid="banner-compare">
+                  See what changed
+                </Button>
+              ) : (
+                <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setComparing(recordId)} aria-label="Compare with main" data-testid="banner-compare">
+                  {/* The tree's strip on a phone: the short word, so the count fits on the same row. */}
+                  Compare
+                  <Box component="span" sx={compact ? { display: { xs: 'none', sm: 'inline' } } : undefined}>
+                    &nbsp;with main
+                  </Box>
+                </Button>
+              ))}
             <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }} onClick={() => goTo(MAIN_BRANCH)}>
               Back to main
             </Button>
@@ -170,6 +183,11 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
             Viewing branch <b>{branchTitle}</b>. Changes here stay on this branch. {nameCopy}
           </>
         )}
+        {mark?.status === 'added' && (
+          <Box component="span" sx={{ display: 'block', mt: 0.25 }} data-testid="banner-only-here">
+            {onlyHereLine(place)}
+          </Box>
+        )}
         {!compact && counts}
       </Alert>
       {comparing &&
@@ -180,6 +198,17 @@ export function BranchBanner({ compact = false }: { compact?: boolean }) {
         ))}
     </>
   );
+}
+
+/**
+ * A new record's line, in the words of the branch kind: "Only on this branch.
+ * It reaches main when the branch is merged."
+ */
+function onlyHereLine(place: ChangePlace): string {
+  if (place === 'on this hypothesis') return 'Only on this hypothesis. It reaches main when the hypothesis is promoted.';
+  if (place === 'in your workspace') return 'Only in your workspace. It reaches main when the workspace is merged.';
+  if (place === 'in this workspace') return 'Only in this workspace. It reaches main when the workspace is merged.';
+  return 'Only on this branch. It reaches main when the branch is merged.';
 }
 
 const COUNT_ORDER: readonly { kind: ChangeStatus; word: string }[] = [

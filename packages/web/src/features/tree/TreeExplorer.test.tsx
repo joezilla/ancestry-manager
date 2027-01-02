@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SAMPLE_LINKS, SAMPLE_PEOPLE, SAMPLE_UNIONS } from './__fixtures__/sample-data';
 import { TreeExplorer } from './TreeExplorer';
 import type { SavedViewDto } from '../../api/tree';
+import { BranchStatusValue, type BranchStatus } from '../../branch/branch-status';
+import { usePreferences } from '../../preferences/preferences-store';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -86,14 +88,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function renderAt(path: string) {
+function renderAt(path: string, branch?: Partial<BranchStatus>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([{ path: '/tree/*', element: <TreeExplorer /> }, { path: '*', element: <div>elsewhere</div> }], { initialEntries: [path] });
-  render(
+  const app = (
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  render(branch ? <BranchStatusValue value={branch}>{app}</BranchStatusValue> : app);
   return router;
 }
 const card = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name},`) });
@@ -356,5 +359,54 @@ describe('TreeExplorer', () => {
     const { givenFirst } = await import('./parts');
     expect(givenFirst('Walsh, Patrick (1832–1908)')).toBe('Patrick Walsh');
     expect(givenFirst('Plain Name')).toBe('Plain Name');
+  });
+});
+
+describe('TreeExplorer branch markers', () => {
+  afterEach(() => usePreferences.setState({ showBranchMarkers: true }));
+  const onBranch = (place: BranchStatus['place'] = 'on this branch'): Partial<BranchStatus> => ({
+    active: true,
+    loaded: true,
+    status: { 'p-jk': 'added', 'p-mo': 'modified', 'gp-jk': 'deleted' },
+    place,
+  });
+
+  it('a new person gets the dashed outline class, a changed one the solid one; the word is in the label and tooltip, no chip', async () => {
+    renderAt('/tree?person=p-mo', onBranch());
+    const center = await screen.findByRole('button', { name: /center, changed on this branch$/ });
+    expect(center.className).toContain('is-branch-changed');
+    expect(center.getAttribute('title')).toBe('Changed on this branch');
+    const jk = card('James Kelleher');
+    expect(jk.getAttribute('aria-label')).toMatch(/, new on this branch$/);
+    expect(jk.className).toContain('is-branch-new');
+    expect(jk.getAttribute('title')).toBe('New on this branch');
+    expect(document.querySelector('.x4-card [data-kind]')).toBeNull();
+  });
+
+  it('the words follow the branch kind', async () => {
+    renderAt('/tree?person=p-mo', onBranch('on this hypothesis'));
+    expect(await screen.findByRole('button', { name: /center, changed on this hypothesis$/ })).toBeDefined();
+  });
+
+  it('the quick view shows the full phrase as a chip', async () => {
+    renderAt('/tree?person=p-mo', onBranch());
+    await screen.findByRole('button', { name: /^James Kelleher,/ });
+    fireEvent.click(card('James Kelleher'), { detail: 1, clientX: 200, clientY: 150 });
+    expect(within(screen.getByRole('dialog')).getByTestId('quick-change-mark').textContent).toContain('New on this branch');
+  });
+
+  it('nothing with the preference off, or off a branch', async () => {
+    usePreferences.setState({ showBranchMarkers: false });
+    renderAt('/tree?person=p-mo', onBranch());
+    const center = await screen.findByRole('button', { name: /center$/ });
+    expect(center.className).not.toContain('is-branch');
+    expect(center.hasAttribute('title')).toBe(false);
+    expect(document.querySelector('.is-branch-new, .is-branch-changed')).toBeNull();
+  });
+
+  it('main: no outlines', async () => {
+    renderAt('/tree?person=p-mo', { ...onBranch(), active: false });
+    await screen.findByRole('button', { name: /center$/ });
+    expect(document.querySelector('.is-branch-new, .is-branch-changed')).toBeNull();
   });
 });

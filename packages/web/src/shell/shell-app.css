@@ -130,3 +130,6 @@
 .sh-screen.sh-tree-screen[hidden] { display: none; }
 .sh-tree-screen > .x4-shell { flex: 1 1 auto; min-height: 0; height: auto; }
 .sh-tree-screen > [data-testid="branch-banner"] { flex-shrink: 0; }
+/* A search option's branch marker (icon only, named by its phrase) at the right. */
+.sh-opt-mark { margin-left: auto; display: inline-flex; }
+.sh-opt-mark:empty { display: none; }

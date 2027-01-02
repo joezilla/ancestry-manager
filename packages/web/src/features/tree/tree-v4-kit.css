@@ -9,3 +9,16 @@
    colour (the circle's background shows through the padding). */
 .x4-av.x4-av-photo { padding: 2px; overflow: hidden; }
 .x4-av-photo img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+
+/* Branch markers (only while a branch is viewed and "Show branch markers" is on):
+   an outline, never a chip. New people dashed in the accent (green), changed
+   people solid in the info blue. Drawn by ::before outside the card, so it takes
+   no layout space and the keyboard focus ring (outline, 3 px off) stays visible
+   inside it. The word is in the card's aria-label and tooltip. */
+.x4-card.is-branch-new::before,
+.x4-card.is-branch-changed::before {
+  content: ""; position: absolute; inset: -8px; border-radius: calc(var(--radius-md) + 7px);
+  border: 2px dashed var(--accent); pointer-events: none;
+}
+.x4-card.is-branch-changed::before { border-style: solid; border-color: var(--info); }
+.x4-q-mark { margin-top: 6px; display: flex; }

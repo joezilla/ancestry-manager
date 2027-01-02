@@ -10,6 +10,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { ChangeMark } from '../../ui/ChangeMark';
 import { useEffect } from 'react';
 import { usePeopleList } from './use-people-list';
 import { EntityLink, ProblemDetailsDisplay } from '../../ui';
@@ -98,7 +99,7 @@ export function PeopleListView() {
                             Same a11y behavior (Tooltip + describeChild + real
                             RouterLink) as the previous inline pattern, just
                             sourced from the shared ui/ primitive. */}
-                        <EntityLink id={row.id} displayName={row.display_name} />
+                        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5 }}><EntityLink id={row.id} displayName={row.display_name} /><ChangeMark id={row.id} /></Box>
                       </TableCell>
                     </TableRow>
                   ))

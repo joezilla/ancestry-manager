@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChangeMark } from '../../ui/ChangeMark';
 import {
   Box,
   Button,
@@ -205,6 +206,7 @@ function PlaceViewBody({ frontmatter }: { frontmatter: PlaceFrontmatter }) {
           {frontmatter.display_name}
         </Typography>
         <IdCopy id={frontmatter.id} size="medium" />
+        <ChangeMark id={frontmatter.id} testId="record-change-mark" />
         <Box sx={{ flexGrow: 1 }} />
         {pendingRequestId && (
           <PendingReviewChip

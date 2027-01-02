@@ -36,17 +36,36 @@ export interface ChangeMarkProps {
   iconOnly?: boolean;
   /** Show this kind instead of the map's (a "Deleted on this branch" list knows it already). */
   kind?: ChangeStatus;
+  /** Show the full phrase ("New on this branch") as the text (the tree's quick view). */
+  long?: boolean;
+  /**
+   * Icon only, standing alone (not inside a link or button): a tab stop, so the
+   * tooltip opens from the keyboard. Inside a row the phrase is part of the
+   * row's accessible name instead (a tab stop there would be nested).
+   */
+  focusable?: boolean;
   testId?: string;
 }
 
-export function ChangeMark({ id, iconOnly = false, kind, testId }: ChangeMarkProps) {
+/** What the viewed branch did to a record, with its phrase, or null (main, snapshot, preference off, unchanged). */
+export function useChangeMarker(id: string | null | undefined, kind?: ChangeStatus): { status: ChangeStatus; phrase: string } | null {
   const { active, place } = useBranchStatus();
   const fromMap = useChangeStatus(id);
   const show = useShowBranchMarkers();
   const status = kind ?? fromMap;
   if (!active || !show || !status) return null;
+  return { status, phrase: `${CHANGE_MARK_STYLES[status].word} ${place}` };
+}
+
+/** The lower-case phrase for a label that carries on ("Anna Keller, new on this branch"). */
+export const phraseInLabel = (phrase: string): string => phrase.charAt(0).toLowerCase() + phrase.slice(1);
+
+export function ChangeMark({ id, iconOnly = false, kind, long = false, focusable = false, testId }: ChangeMarkProps) {
+  const marker = useChangeMarker(id, kind);
+  if (!marker) return null;
+  const { status, phrase } = marker;
   const s = CHANGE_MARK_STYLES[status];
-  const phrase = `${s.word} ${place}`;
+  const place = phrase.slice(s.word.length + 1);
   const sx = {
     display: 'inline-flex',
     alignItems: 'center',
@@ -63,15 +82,33 @@ export function ChangeMark({ id, iconOnly = false, kind, testId }: ChangeMarkPro
     whiteSpace: 'nowrap',
     ...(iconOnly ? { width: 20, justifyContent: 'center', px: 0 } : { pl: '4px', pr: '7px' }),
   } as const;
-  const icon = <Icon name={s.icon} filled style={{ fontSize: 14 }} />;
+  // The host's icon rules (a search option's grey icons) must not recolour the mark.
+  const icon = <Icon name={s.icon} filled style={{ fontSize: 14, color: 'inherit' }} />;
+  const tid = testId ?? `change-mark-${id}`;
+  if (long) {
+    return (
+      <Box component="span" sx={sx} data-testid={tid} data-kind={status}>
+        {icon}
+        {phrase}
+      </Box>
+    );
+  }
   return (
-    <Tooltip title={phrase} describeChild={!iconOnly}>
+    <Tooltip title={phrase} describeChild={!iconOnly} enterTouchDelay={0}>
       {iconOnly ? (
-        <Box component="span" role="img" aria-label={phrase} sx={sx} data-testid={testId ?? `change-mark-${id}`} data-kind={status}>
+        <Box
+          component="span"
+          role="img"
+          aria-label={phrase}
+          tabIndex={focusable ? 0 : undefined}
+          sx={{ ...sx, '&:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: 2 } }}
+          data-testid={tid}
+          data-kind={status}
+        >
           {icon}
         </Box>
       ) : (
-        <Box component="span" sx={sx} data-testid={testId ?? `change-mark-${id}`} data-kind={status}>
+        <Box component="span" sx={sx} data-testid={tid} data-kind={status}>
           {icon}
           {s.word}
           <Box component="span" sx={visuallyHidden}>
