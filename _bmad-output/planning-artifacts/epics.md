@@ -2795,6 +2795,19 @@ Claude Code install, the Claude Desktop config (local) and the claude.ai custom 
 reachable HTTPS URL, so it depends on Epic 30 remote access or a tunnel the user runs; the doc says so. The
 root README section gains the Desktop and claude.ai steps.
 
+### Story 33.5: Wrap-up: every doc and getotlet.com say the same (owner request 2027-01-02)
+As someone setting up Otlet with Claude, I want the repo docs, the README, the app's Settings and getotlet.com to
+describe the plugin the same way, so that whichever I read first, the steps work.
+- Repo: README setup section, `docs/operating/claude-plugin.md`, `mcp-over-http.md`, CHANGELOG, the plugin README,
+  all matching what 33.1–33.4 shipped (Claude Code, Claude Desktop, claude.ai).
+- App: the Settings MCP panel offers the plugin install lines next to the `claude mcp add` snippet (deferred from
+  33.1).
+- getotlet.com (repo `joezilla/getotlet.com`): the *Working with AI* pages (connect an agent, Claude plugin, what
+  agents can do, review and approval) and the reference page of MCP tools and skills updated; the landing page
+  mentions the plugin; deployed and checked live.
+- CLAUDE.md: the plugin rules proposed in 33.1 applied, with the owner's OK.
+- The owner's own `person-review` project skill retired in favour of the plugin's (after 33.3), with the owner's OK.
+
 ## Epic 34: Documentation website (planned 2026-12-31; 34.1–34.4 now, 34.5–34.6 after Epic 33)
 
 A public docs site on its own domain (getotlet.com) is the main home for Otlet's documentation, for search,
