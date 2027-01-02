@@ -45,6 +45,8 @@
 
   <Config Name="Binary cache folder" Target="OTLET_BLOB_CACHE_DIR" Default="" Mode="" Description="Absolute path in the container. Default /state/blob-cache." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Binary cache size (bytes)" Target="OTLET_BLOB_CACHE_MAX_BYTES" Default="" Mode="" Description="Default 10737418240 (10 GiB)." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Uploads sent to R2 at once" Target="OTLET_BLOB_UPLOAD_CONCURRENCY" Default="" Mode="" Description="Files are stored on the server at once and sent to R2 in the background, this many at a time (1 to 16). Default 2." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Free-space floor (bytes)" Target="OTLET_BLOB_OUTBOX_MIN_FREE_BYTES" Default="" Mode="" Description="New uploads are refused while the state volume would keep less free space than this. Default 2147483648 (2 GiB); 0 turns the check off." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Direct downloads from R2" Target="OTLET_BLOB_REDIRECT" Default="" Mode="" Description="on (default): browsers download from R2 through short-lived links. off: the server streams files." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Download link lifetime (s)" Target="OTLET_SIGNED_URL_SECONDS" Default="" Mode="" Description="Default 900." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Media link lifetime (s)" Target="OTLET_SIGNED_URL_MEDIA_SECONDS" Default="" Mode="" Description="Default 21600." Type="Variable" Display="advanced" Required="false" Mask="false"/>

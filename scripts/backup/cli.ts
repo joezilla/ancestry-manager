@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BackupError, GitError, redactError, redactText, registerRedactionRoot, safeErrorSummary, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, type BlobStore } from '@otlet/core';
+import { BackupError, GitError, redactError, redactText, registerRedactionRoot, safeErrorSummary, createBlobStore, describeBlobStoreConfig, loadBlobStoreConfigFromSettings, openBlobExportSource, OutboxUnreadableError, type BlobSource, type BlobStore } from '@otlet/core';
 import { overlaps, protectedRepoPaths, resolvePath } from '../perf/safety.js';
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -14,13 +14,23 @@ export class UsageError extends Error {}
 /**
  * The blob store configured in the environment or in
  * `[blob_store]` of the app's `.otlet.toml`, opened directly (no
- * local cache or outbox: an export reads the store itself, an import writes
- * into it). `null` when none is configured.
+ * local cache or outbox: an import writes into the store itself). `null`
+ * when none is configured.
  */
 export async function openConfiguredStore(dataRepoRoot: string): Promise<{ store: BlobStore; describe: string } | null> {
   const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
   if (!config) return null;
   return { store: await createBlobStore(config, { dataRepoRoot }), describe: describeBlobStoreConfig(config) };
+}
+
+/**
+ * What an export reads: the configured store, plus (S3) the blobs
+ * still waiting in the server's upload queue, read only. `null` when no store is configured.
+ */
+export async function openConfiguredExportSource(dataRepoRoot: string, o: { allowMissingQueue?: boolean } = {}): Promise<{ source: BlobSource; describe: string } | null> {
+  const config = await loadBlobStoreConfigFromSettings(process.env, APP_ROOT);
+  if (!config) return null;
+  return { source: await openBlobExportSource(config, dataRepoRoot, { allowMissingOutbox: o.allowMissingQueue === true }), describe: describeBlobStoreConfig(config) };
 }
 
 export interface FlagSpec {
@@ -100,6 +110,7 @@ export function fail(err: unknown, usage: string, label = 'backup'): void {
   if (err instanceof UsageError) process.stderr.write(`[${label}] ${err.message}\n${usage}\n`);
   // A BackupError can quote a file's parse error or a git message: redacted too.
   else if (err instanceof BackupError) process.stderr.write(`[${label}] ${err.code}: ${redactText(err.message)}\n`);
+  else if (err instanceof OutboxUnreadableError) process.stderr.write(`[${label}] refused: ${redactText(err.message)}\n`);
   // An unexpected error may be pasted into a support request: git errors as their
   // safe summary (never argv), anything else as its redacted stack (a YAML or JSON
   // parse error without the quoted file content; record ids, paths, credentials and tokens redacted).

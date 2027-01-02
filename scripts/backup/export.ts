@@ -1,12 +1,16 @@
 /**
  * `backup:export`: write a self-verifying export of a data repo.
  *
- *   pnpm backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]
+ *   pnpm backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty] [--allow-missing-queue]
  *
  * Without `--with-blobs`, a data-only export (git only).
  * With it, every file in the configured blob store is downloaded and checked
  * against its sha256 too, and the export refuses if a file an attachment
  * record needs is missing: a full backup that restores into a new system.
+ * With file storage (S3) it also reads the files still waiting in the server's
+ * upload queue, and refuses when that folder can't be read (run it with the
+ * server's OTLET_STATE_DIR); `--allow-missing-queue` accepts a setup whose
+ * server never ran (no queue folder at all).
  *
  * Progress goes to stderr, the result (manifest and timings) to stdout as JSON.
  */
@@ -14,21 +18,21 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exportArchive } from '@otlet/core';
 import { expandHome } from '../perf/safety.js';
-import { UsageError, fail, openConfiguredStore, parseFlags, say } from './cli.js';
+import { UsageError, fail, openConfiguredExportSource, parseFlags, say } from './cli.js';
 
-const USAGE = 'usage: backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty]';
+const USAGE = 'usage: backup:export --repo <data repo> --out <new folder> [--with-blobs] [--allow-dirty] [--allow-missing-queue]';
 
 export async function main(argv: readonly string[]): Promise<void> {
   try {
-    const { values, flags } = parseFlags(argv, { values: ['repo', 'out'], booleans: ['allow-dirty', 'with-blobs'] });
+    const { values, flags } = parseFlags(argv, { values: ['repo', 'out'], booleans: ['allow-dirty', 'with-blobs', 'allow-missing-queue'] });
     if (!values.repo || !values.out) throw new UsageError('--repo and --out are required');
     const repoRoot = path.resolve(expandHome(values.repo));
     let blobSource;
     if (flags.has('with-blobs')) {
-      const configured = await openConfiguredStore(repoRoot);
+      const configured = await openConfiguredExportSource(repoRoot, { allowMissingQueue: flags.has('allow-missing-queue') });
       if (!configured) throw new UsageError('--with-blobs needs a blob store: set OTLET_BLOB_DRIVER (and its settings) or [blob_store]');
       say(`full export: downloading every file from ${configured.describe}`);
-      blobSource = configured.store;
+      blobSource = configured.source;
     }
     const result = await exportArchive({
       repoRoot,

@@ -175,6 +175,8 @@ export interface ServerContext {
   blobStore?: BlobStore;
   /** For S3: the cache + outbox around it (drainer, `outboxStatus()`). */
   blobCache?: CachedBlobStore;
+  /** For S3: refuse an upload (507) when the outbox volume would keep less free space than this; 0 or unset = no check. */
+  blobOutboxMinFreeBytes?: number;
   /** Signed URL lifetime in seconds (default 900). */
   signedUrlSeconds?: number;
   /** Signed URL lifetime for audio, video and PDF (default 21600 = 6 h). */
@@ -424,10 +426,11 @@ export async function buildServerContext(
   // Open the configured blob store (S3 behind the cache + outbox).
   // The drainer is started by index.ts once the server listens.
   try {
-    const configured = await openConfiguredBlobStore({ config: blobConfig, dataRepoRoot, logger });
+    const configured = await openConfiguredBlobStore({ config: blobConfig, dataRepoRoot, logger, uploadMode: 'background' });
     if (configured) {
       ctx.blobStore = configured.store;
       if (configured.cached) ctx.blobCache = configured.cached;
+      if (configured.outboxMinFreeBytes !== undefined) ctx.blobOutboxMinFreeBytes = configured.outboxMinFreeBytes;
       ctx.signedUrlSeconds = configured.signedUrlSeconds;
       ctx.signedUrlMediaSeconds = configured.signedUrlMediaSeconds;
       ctx.blobRedirect = configured.redirect;

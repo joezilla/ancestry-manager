@@ -112,8 +112,21 @@ describe('blob store config', () => {
 
   it('the log description has no secret', () => {
     const cfg = loadBlobStoreConfig(s3Env);
-    expect(describeBlobStoreConfig(cfg)).toBe('blob store: s3 bucket family-archive at example-account.r2.cloudflarestorage.com');
+    expect(describeBlobStoreConfig(cfg)).toBe('blob store: s3 bucket family-archive at example-account.r2.cloudflarestorage.com, 2 uploads at once');
     expect(describeBlobStoreConfig(cfg)).not.toContain(SECRET);
+  });
+
+  it('upload concurrency (default 2, 1 to 16) and the outbox free-space floor (default 2 GiB, 0 turns it off), from env or toml', () => {
+    expect(loadBlobStoreConfig(s3Env)).toMatchObject({ upload: { concurrency: 2, minFreeBytes: 2 * 1024 ** 3 } });
+    expect(loadBlobStoreConfig({ ...s3Env, OTLET_BLOB_UPLOAD_CONCURRENCY: '16', OTLET_BLOB_OUTBOX_MIN_FREE_BYTES: '0' })).toMatchObject({ upload: { concurrency: 16, minFreeBytes: 0 } });
+    expect(loadBlobStoreConfig(s3Env, '[blob_store]\nupload_concurrency = "1"\noutbox_min_free_bytes = "1048576"\n')).toMatchObject({ upload: { concurrency: 1, minFreeBytes: 1_048_576 } });
+    expect(describeBlobStoreConfig(loadBlobStoreConfig({ ...s3Env, OTLET_BLOB_UPLOAD_CONCURRENCY: '1' }))).toContain('1 upload at once');
+    for (const v of ['0', '17', '2.5', 'two']) {
+      expect(() => loadBlobStoreConfig({ ...s3Env, OTLET_BLOB_UPLOAD_CONCURRENCY: v })).toThrow(/OTLET_BLOB_UPLOAD_CONCURRENCY.*1 to 16/);
+    }
+    expect(() => loadBlobStoreConfig({ ...s3Env, OTLET_BLOB_OUTBOX_MIN_FREE_BYTES: '-1' })).toThrow(/OTLET_BLOB_OUTBOX_MIN_FREE_BYTES/);
+    // The local driver has no outbox: the settings are parsed (so a typo still fails at start) and otherwise unused.
+    expect(loadBlobStoreConfig({ OTLET_BLOB_DRIVER: 'local', OTLET_BLOB_DIR: '/blobs' })).toMatchObject({ driver: 'local', upload: { concurrency: 2 } });
   });
 
   describe('createBlobStore', () => {

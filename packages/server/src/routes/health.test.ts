@@ -116,6 +116,8 @@ describe('GET /api/health (Story 26.3)', () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     const body = res.json() as HealthResponse;
     expect(body.blob_store).toMatchObject({ configured: true, driver: 'local', outbox: { pending: 1, bytes: data.length, failed: 0, online: false } });
+    // The background-sending figures (Story 37.1): sending, stuck, retrying, the 10-minute rate.
+    expect(body.blob_store.outbox).toMatchObject({ in_flight: 0, stuck: 0, retrying: 0, sent_last_10_min: 0 });
     expect(res.body).not.toContain(root);
   });
 
@@ -180,7 +182,8 @@ describe('GET /api/blob_queue (Story 26.4b)', () => {
     const res = await app.inject({ method: 'GET', url: '/api/blob_queue' });
     const body = res.json() as BlobQueueResponse;
     expect(body.configured).toBe(true);
-    expect(body.queued).toEqual([expect.objectContaining({ sha256: sha, size: data.length })]);
+    expect(body.queued).toEqual([expect.objectContaining({ sha256: sha, size: data.length, state: 'waiting', attempts: 0 })]);
+    expect(typeof body.queued[0]?.since).toBe('string');
     expect(res.body).not.toContain(root);
     // Once uploaded, it is no longer listed.
     setOffline(false);

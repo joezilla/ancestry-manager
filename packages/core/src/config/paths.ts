@@ -299,7 +299,7 @@ function repairMovedWorktrees(repo: string, stateFolder: string): void {
  * repo's real path; a later use with another repo is refused (a
  * CLI run on a clone must never rebuild the live server's index).
  */
-function checkStateOwner(dir: string, repoReal: string): void {
+function checkStateOwner(dir: string, repoReal: string, readOnly = false): void {
   if (ownerChecked.get(dir) === repoReal) return;
   if (!existsSync(dir)) return; // nothing to protect yet; the next call after creation records it
   const file = path.join(dir, STATE_OWNER_FILE);
@@ -310,6 +310,7 @@ function checkStateOwner(dir: string, repoReal: string): void {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new StatePathError(`${file} cannot be read; fix or remove it`);
   }
   if (recorded === undefined) {
+    if (readOnly) return; // a reader records nothing
     try {
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, `${JSON.stringify({ data_repo_root: repoReal }, null, 2)}\n`, { mode: 0o644 });
@@ -329,13 +330,17 @@ function checkStateOwner(dir: string, repoReal: string): void {
  * (it would be committed); recorded for another repo. Symlinks are resolved
  * before comparing.
  */
-export function stateDir(dataRepoRoot: string, env: Env = process.env): string {
+export function stateDir(dataRepoRoot: string, env: Env = process.env, o: { readOnly?: boolean } = {}): string {
   // An open branch worktree uses main's state folder.
   const repo = branchOfRoot(dataRepoRoot)?.mainRoot ?? path.resolve(dataRepoRoot);
-  migrateStateFolderName(repo);
+  // A reader (the backup export) renames nothing: it reads the folder under whichever name it still has.
+  if (!o.readOnly) migrateStateFolderName(repo);
   const legacy = path.join(repo, LEGACY_STATE_DIR_NAME);
   const v = envValue(env, 'OTLET_STATE_DIR');
-  if (v === undefined) return legacy;
+  if (v === undefined) {
+    if (o.readOnly && !renameChecked.has(repo) && !present(legacy) && present(path.join(repo, PRE_OTLET_STATE_DIR_NAME))) return path.join(repo, PRE_OTLET_STATE_DIR_NAME);
+    return legacy;
+  }
   if (!path.isAbsolute(v)) throw new StatePathError('OTLET_STATE_DIR must be an absolute path');
   let dir = path.resolve(v);
   const repoReal = realpathDeepSync(repo);
@@ -356,7 +361,7 @@ export function stateDir(dataRepoRoot: string, env: Env = process.env): string {
   if (isInsideOrEqual(dirReal, repoReal) && !isInsideOrEqual(dirReal, path.join(repoReal, LEGACY_STATE_DIR_NAME))) {
     throw new StatePathError(`OTLET_STATE_DIR inside the data repo must be under ${LEGACY_STATE_DIR_NAME}/ (anything else would be committed)`);
   }
-  checkStateOwner(dir, repoReal);
+  checkStateOwner(dir, repoReal, o.readOnly);
   return dir;
 }
 

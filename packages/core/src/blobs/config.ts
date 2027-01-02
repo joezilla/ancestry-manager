@@ -5,8 +5,9 @@ import { stateDir } from '../config/paths.js';
 import { blobStoreAppLayer, loadSettingsSnapshot } from '../config/settings.js';
 import { isInside, realpathDeep } from '../backup/repo-facts.js';
 import { createCachedBlobStore, type BlobLogger, type CachedBlobStore } from './cached.js';
+import { createOutboxUnionSource, type OutboxUnionOptions } from './export-source.js';
 import { createLocalBlobStore } from './local.js';
-import type { BlobStore } from './types.js';
+import type { BlobSource, BlobStore } from './types.js';
 
 /**
  * Blob-store configuration (spec §2, ADR-P1 i).
@@ -18,7 +19,7 @@ import type { BlobStore } from './types.js';
  */
 
 export type BlobStoreConfig =
-  | { driver: 'local'; dir: string; signedUrlSeconds: number; signedUrlMediaSeconds: number; redirect: boolean; cache: CacheConfig }
+  | { driver: 'local'; dir: string; signedUrlSeconds: number; signedUrlMediaSeconds: number; redirect: boolean; cache: CacheConfig; upload: UploadConfig }
   | {
       driver: 's3';
       endpoint: string;
@@ -32,7 +33,16 @@ export type BlobStoreConfig =
       /** Serve S3 blobs by redirecting to a signed URL (default on). */
       redirect: boolean;
       cache: CacheConfig;
+      upload: UploadConfig;
     };
+
+/** Background sending from the outbox (S3 only; the local driver has no outbox and ignores it). */
+export interface UploadConfig {
+  /** Blobs sent to the remote at once (1–16, default 2). */
+  concurrency: number;
+  /** Uploads are refused (507) when the outbox volume would have less free space than this (default 2 GiB; 0 = no check). */
+  minFreeBytes: number;
+}
 
 /** The local blob cache. */
 export interface CacheConfig {
@@ -43,6 +53,8 @@ export interface CacheConfig {
 const DEFAULT_SIGNED_URL_SECONDS = 900;
 const DEFAULT_SIGNED_URL_MEDIA_SECONDS = 6 * 60 * 60;
 const DEFAULT_CACHE_MAX_BYTES = 10 * 1024 ** 3;
+const DEFAULT_UPLOAD_CONCURRENCY = 2;
+const DEFAULT_OUTBOX_MIN_FREE_BYTES = 2 * 1024 ** 3;
 
 /** env key → `[blob_store]` toml key. */
 const KEYS = {
@@ -58,6 +70,8 @@ const KEYS = {
   OTLET_SIGNED_URL_SECONDS: 'signed_url_seconds',
   OTLET_SIGNED_URL_MEDIA_SECONDS: 'signed_url_media_seconds',
   OTLET_BLOB_REDIRECT: 'redirect',
+  OTLET_BLOB_UPLOAD_CONCURRENCY: 'upload_concurrency',
+  OTLET_BLOB_OUTBOX_MIN_FREE_BYTES: 'outbox_min_free_bytes',
 } as const;
 type EnvKey = keyof typeof KEYS;
 
@@ -105,11 +119,16 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
   const cacheDir = get('OTLET_BLOB_CACHE_DIR');
   const cache: CacheConfig = { ...(cacheDir ? { dir: cacheDir } : {}), maxBytes: integer('OTLET_BLOB_CACHE_MAX_BYTES', DEFAULT_CACHE_MAX_BYTES, 0, Number.MAX_SAFE_INTEGER) };
 
+  const upload: UploadConfig = {
+    concurrency: integer('OTLET_BLOB_UPLOAD_CONCURRENCY', DEFAULT_UPLOAD_CONCURRENCY, 1, 16),
+    minFreeBytes: integer('OTLET_BLOB_OUTBOX_MIN_FREE_BYTES', DEFAULT_OUTBOX_MIN_FREE_BYTES, 0, Number.MAX_SAFE_INTEGER),
+  };
+
   if (cacheDir && !path.isAbsolute(cacheDir)) throw new BlobConfigError(`${name('OTLET_BLOB_CACHE_DIR')} must be an absolute path ("~" is not expanded)`);
   if (driver === 'local') {
     const dir = required('OTLET_BLOB_DIR');
     if (!path.isAbsolute(dir)) throw new BlobConfigError(`${name('OTLET_BLOB_DIR')} must be an absolute path ("~" is not expanded)`);
-    return { driver, dir, signedUrlSeconds, signedUrlMediaSeconds, redirect, cache };
+    return { driver, dir, signedUrlSeconds, signedUrlMediaSeconds, redirect, cache, upload };
   }
   if (driver === 's3') {
     const endpoint = required('OTLET_S3_ENDPOINT');
@@ -136,6 +155,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
       signedUrlMediaSeconds,
       redirect,
       cache,
+      upload,
     };
   }
   throw new BlobConfigError(`${name('OTLET_BLOB_DRIVER')} must be "local" or "s3"`);
@@ -145,7 +165,7 @@ export function loadBlobStoreConfig(env: Record<string, string | undefined>, tom
 export function describeBlobStoreConfig(config: BlobStoreConfig | null): string {
   if (!config) return 'blob store: not configured (binaries stay in git)';
   if (config.driver === 'local') return `blob store: local folder ${config.dir}`;
-  return `blob store: s3 bucket ${config.bucket} at ${new URL(config.endpoint).host}`;
+  return `blob store: s3 bucket ${config.bucket} at ${new URL(config.endpoint).host}, ${config.upload.concurrency} upload${config.upload.concurrency === 1 ? '' : 's'} at once`;
 }
 
 /**
@@ -164,6 +184,8 @@ export async function createBlobStore(config: BlobStoreConfig, ctx: { dataRepoRo
     region: config.region,
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
+    // Several uploads at once: fewer parts each, so a big video can't take the whole uplink.
+    multipartQueueSize: config.upload.concurrency > 1 ? 2 : 4,
   });
 }
 
@@ -178,6 +200,8 @@ export interface ConfiguredBlobStore {
   signedUrlSeconds: number;
   signedUrlMediaSeconds: number;
   redirect: boolean;
+  /** S3: refuse an upload (507) when the outbox volume would keep less free space than this; 0 = no check. */
+  outboxMinFreeBytes?: number | undefined;
 }
 
 /**
@@ -189,11 +213,15 @@ export interface ConfiguredBlobStore {
  *   `<repo>/.otlet-state/blob-outbox`, cap `cache_max_bytes`.
  *
  * The drainer is not started here: the caller starts it once the app is up.
+ * `uploadMode` `background` (the server): an upload answers once the blob is
+ * in the outbox and the drainer sends it; `sync` (default, the CLIs): a put
+ * also waits for its first upload attempt.
  */
 export async function openConfiguredBlobStore(args: {
   config: BlobStoreConfig | null;
   dataRepoRoot: string;
   logger?: BlobLogger | undefined;
+  uploadMode?: 'sync' | 'background' | undefined;
 }): Promise<ConfiguredBlobStore | null> {
   const { config, dataRepoRoot } = args;
   if (!config) return null;
@@ -201,8 +229,7 @@ export async function openConfiguredBlobStore(args: {
   const serving = { signedUrlSeconds: config.signedUrlSeconds, signedUrlMediaSeconds: config.signedUrlMediaSeconds, redirect: config.redirect };
   if (config.driver === 'local') return { store: await createBlobStore(config, { dataRepoRoot }), describe, ...serving };
   const state = stateDir(dataRepoRoot);
-  const outboxDir = path.join(state, 'blob-outbox');
-  const cacheDir = config.cache.dir ?? path.join(state, 'blob-cache');
+  const { outboxDir, cacheDir } = cacheAndOutboxDirs(config, dataRepoRoot);
   if (config.cache.dir) {
     // Cache eviction must never reach queued blobs, and a cache inside the repo (outside its ignored state folder) would be committed.
     const [cacheReal, outboxReal, stateReal, repoReal] = await Promise.all([realpathDeep(cacheDir), realpathDeep(outboxDir), realpathDeep(state), realpathDeep(dataRepoRoot)]);
@@ -218,8 +245,27 @@ export async function openConfiguredBlobStore(args: {
     outboxDir,
     maxBytes: config.cache.maxBytes,
     logger: args.logger,
+    uploadMode: args.uploadMode ?? 'sync',
+    uploadConcurrency: config.upload.concurrency,
   });
-  return { store: cached, cached, describe, ...serving };
+  return { store: cached, cached, describe, ...serving, outboxMinFreeBytes: config.upload.minFreeBytes };
+}
+
+/** Where an S3 setup keeps its upload queue and read cache. `readOnly`: resolve without renaming or recording anything (a reader). */
+export function cacheAndOutboxDirs(config: BlobStoreConfig, dataRepoRoot: string, o: { readOnly?: boolean } = {}): { outboxDir: string; cacheDir: string } {
+  const state = stateDir(dataRepoRoot, process.env, o);
+  return { outboxDir: path.join(state, 'blob-outbox'), cacheDir: config.cache.dir ?? path.join(state, 'blob-cache') };
+}
+
+/**
+ * What `backup:export --with-blobs` reads: the local driver's folder as it
+ * is; for S3 the bucket plus the blobs still waiting in the outbox (read
+ * only: no drainer, no cache writes; see `createOutboxUnionSource`).
+ */
+export async function openBlobExportSource(config: BlobStoreConfig, dataRepoRoot: string, o: OutboxUnionOptions = {}): Promise<BlobSource> {
+  const store = await createBlobStore(config, { dataRepoRoot });
+  if (config.driver === 'local') return store;
+  return createOutboxUnionSource(store, cacheAndOutboxDirs(config, dataRepoRoot, { readOnly: true }), o);
 }
 
 /**

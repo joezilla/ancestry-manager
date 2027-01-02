@@ -24,6 +24,7 @@ import { blobGcGate } from '../attachments/blob-gc-gate.js';
 import {
   blobIntegrityProblem,
   blobUnavailableProblem,
+  insufficientStorageProblem,
   problem,
   validationProblem,
   isProblemDetails,
@@ -203,6 +204,48 @@ export interface UploadAttachmentResult {
   suggested_create_source_request_id: string;
   /** EXIF metadata (image kinds only; best-effort). */
   exif?: ExifPayload;
+  /**
+   * S3 blob store only: `queued` while the file is stored on this server and
+   * waits to be sent to file storage (it is usable at once), `stored` once
+   * file storage has it. Left out for git storage and the local driver.
+   */
+  blob_state?: 'queued' | 'stored';
+}
+
+/** A full disk (the state volume): `ENOSPC` / `EDQUOT`. */
+const isDiskFull = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return code === 'ENOSPC' || code === 'EDQUOT';
+};
+let lastDiskFullLog = 0;
+
+/** Answer 507, logging at most once a minute (an import keeps hitting it). */
+function diskFull(log: StoreUploadInput['log'], requestId: string, facts: Record<string, unknown>): ProblemDetails {
+  const t = Date.now();
+  if (t - lastDiskFullLog >= 60_000) {
+    lastDiskFullLog = t;
+    log.warn({ ...facts, request_id: requestId }, 'upload_attachment: the state volume is full; uploads are refused until space is freed');
+  }
+  return insufficientStorageProblem(requestId);
+}
+
+/** Read a stream to its end and drop the bytes; never throws. */
+async function discard(stream: NodeJS.ReadableStream): Promise<void> {
+  try {
+    for await (const _chunk of stream) {
+      // dropped
+    }
+  } catch {
+    // the client went away: nothing to answer
+  }
+}
+
+/** Free bytes on the outbox volume when a floor is set and the store has an outbox; null = don't check (also when the volume can't tell). */
+async function outboxFreeBytes(ctx: ServerContext): Promise<{ free: number; floor: number } | null> {
+  const floor = ctx.blobOutboxMinFreeBytes ?? 0;
+  if (!ctx.blobCache || floor <= 0) return null;
+  const free = await ctx.blobCache.freeBytes();
+  return free === null ? null : { free, floor };
 }
 
 function unsupportedMediaTypeProblem(requestId: string, ct: string, allowed: readonly string[]) {
@@ -830,6 +873,14 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
   const tmpDir = uploadTmpDir(path.resolve(ctx.dataRepoRoot));
   await mkdir(tmpDir, { recursive: true });
   const tempAbsPath = path.join(tmpDir, `.${a.storedFilename}.uploading`);
+  // Refuse before reading the body when the disk is already below the floor.
+  const before = await outboxFreeBytes(ctx);
+  if (before && before.free < before.floor) {
+    // Read the rest of the body into nothing (bounded by the multipart size limit), so the client
+    // gets the 507 instead of a reset connection.
+    await discard(sniffed.passthrough);
+    return diskFull(a.log, requestId, { free_bytes: before.free, min_free_bytes: before.floor });
+  }
   const hasher = createHashingPassthrough();
   const counter = createByteCountingPassthrough({ hardMax: hardCap });
   const useTextValidator = sniffed.detected === null && TEXT_FALLBACK_KINDS.has(kind);
@@ -846,6 +897,7 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
         return problem({ type: ERROR_TYPES.validation, title: 'Invalid text payload', status: 415, detail: `upload_attachment: ${e.message ?? 'invalid text payload'}`, requestId });
       }
       if (e?.code === 'FST_REQ_FILE_TOO_LARGE' || a.isTruncated()) return payloadTooLargeProblem(requestId);
+      if (isDiskFull(err)) return diskFull(a.log, requestId, { code: e?.code });
       return problem({ type: ERROR_TYPES.internal, title: 'Upload write failed', status: 500, detail: `upload_attachment: write failed (${e?.message ?? 'unknown error'})`, requestId });
     }
     if (a.isTruncated()) return payloadTooLargeProblem(requestId);
@@ -854,10 +906,16 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
     // An empty file can never become a record (size_bytes ≥ 1); don't store an orphan.
     if (bytesWritten === 0) return validationProblem(requestId, 'upload_attachment: the file is empty');
     const sha256 = hasher.finalize();
+    // The outbox copy needs the file's size again, plus the floor (unless these bytes are here already).
+    const after = await outboxFreeBytes(ctx);
+    if (after && after.free < bytesWritten + after.floor && !(await ctx.blobCache?.holdsLocally(sha256, bytesWritten).catch(() => false))) {
+      return diskFull(a.log, requestId, { free_bytes: after.free, min_free_bytes: after.floor, size_bytes: bytesWritten });
+    }
     const exif = await readExifSafe(tempAbsPath, effectiveMime, a.log);
     try {
       // Shared side of the upload/GC gate, so a web clean-up can't
-      // delete this blob between the put and the ledger entry.
+      // delete this blob between the put and the ledger entry. With the
+      // S3 store the put only writes the outbox (local work): it is short.
       await blobGcGate(ctx).shared(async () => {
         await store.put({ sha256, size: bytesWritten }, createReadStream(tempAbsPath), { contentType: effectiveMime });
         // Note the upload (deduplicated ones too), so GC treats the
@@ -865,6 +923,7 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
         await recordBlobUpload(ctx.dataRepoRoot, sha256);
       });
     } catch (err) {
+      if (isDiskFull(err)) return diskFull(a.log, requestId, { code: (err as NodeJS.ErrnoException).code });
       if (err instanceof BlobUnavailableError) return blobUnavailableProblem(requestId, err.message);
       if (err instanceof BlobIntegrityError) return blobIntegrityProblem(requestId, `upload_attachment: ${err.message}`);
       a.log.error({ err: (err as Error).message, request_id: requestId }, 'upload_attachment: blob store put failed');
@@ -886,6 +945,7 @@ async function storeToBlobStore(ctx: ServerContext, store: BlobStore, a: BlobUpl
       content_type: effectiveMime,
       suggested_create_source_request_id: newRequestId(),
       ...(exif !== null ? { exif } : {}),
+      ...(ctx.blobCache && store === ctx.blobCache ? { blob_state: ctx.blobCache.isQueued(sha256) ? ('queued' as const) : ('stored' as const) } : {}),
     };
   } finally {
     await rm(tempAbsPath, { force: true }).catch(() => undefined);
