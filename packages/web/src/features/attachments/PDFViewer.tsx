@@ -12,6 +12,10 @@ import {
   Typography,
 } from '@mui/material';
 import { Document, Page } from 'react-pdf';
+// Story 35.14 — the worker bootstrap lives with the viewer (it used to run at
+// boot from main.tsx), so it loads in the viewer's lazy chunk and still runs
+// before any <Document> mounts.
+import './pdf-worker';
 import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import { Icon } from '../../ui';

@@ -18,7 +18,7 @@ import '@rootline/shell-css';
 import '../ui-kit/kit.css';
 import './shell-app.css';
 import logoUrl from '@rootline/assets/logo-mark.svg';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { Link, NavLink } from '../ui/Link';
 import { useNavigate } from '../ui/useAppNavigate';
@@ -58,6 +58,7 @@ import { useViewedBranch } from '../branch/branch-store';
 import { NavDrawer } from './NavDrawer';
 import { MAIN_BRANCH } from '../api/branches';
 import { MenuSwitchItem } from '../ui/MenuSwitchItem';
+import { RouteFallback } from '../ui/RouteFallback';
 
 /**
  * The user menu holds only what has no other home (docs/ui/ui-rules.md §1.3):
@@ -476,7 +477,10 @@ export function RootlineShell() {
             <ErrorBoundary resetKey={location.pathname}>
               <BranchBanner />
               <SyncBanner />
-              <Outlet />
+              {/* Story 35.14 — screens load on demand; the shell stays while one does. */}
+              <Suspense fallback={<RouteFallback />}>
+                <Outlet />
+              </Suspense>
               <LiveChangeNotice />
             </ErrorBoundary>
           </section>

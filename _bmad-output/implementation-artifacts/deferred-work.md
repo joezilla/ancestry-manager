@@ -320,7 +320,7 @@ Tracks items intentionally deferred from code reviews. Each entry has a one-line
 - **`SuretyBadge` `negligible` color="default" has poor contrast** [packages/web/src/ui/SuretyBadge.tsx:14] — Borderline WCAG AA; fails in dark theme. Address in v0.5 UX polish.
 - **`describeChild` on non-focusable span not screen-reader-friendly** [packages/web/src/ui/EntityLink.tsx:81-88] — MUI Tooltip needs focusable child for full ARIA wiring. Defer until a11y audit.
 - **`getBacklinksWithDisplayNames` ORDER BY drops entities.id tie-breaker** — Backlinks PK guarantees uniqueness today; asymmetry with `queryEntities` is fragile.
-- **Bundle grew 481→592 kB** — Investigate with `vite build --analyze`.
+- ~~**Bundle grew 481→592 kB** — Investigate with `vite build --analyze`.~~ Closed by Story 35.14 (2027-01-01): screens load on demand, the PDF viewer loads with the first PDF, no production source maps; the entry chunk went from 2.28 MB to ~0.87 MB raw.
 - **IconButton in ProblemDetailsDisplay has no aria-controls** [packages/web/src/ui/ProblemDetailsDisplay.tsx:78-89] — Expander button not tied to Collapse region.
 - **`detail.length === 1001` boundary** — Single-char-over truncation feels noisy.
 - **Empty-string `detail` renders empty Typography** — Minor UX gap.

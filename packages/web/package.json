@@ -5,6 +5,11 @@
   "description": "React + Material UI single-page application for ancestry_manager. Calls the @ancestry-manager/server HTTP API. v0.5+ work; bootstrap scaffold only in v0.1.",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./src/main.tsx",
+    "./src/features/attachments/pdf-worker.ts"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

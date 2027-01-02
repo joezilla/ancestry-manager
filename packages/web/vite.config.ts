@@ -44,6 +44,14 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Story 35.14 — no source maps by default, so the production image ships
+    // none (they were ~10 MB). `ROOTLINE_SOURCEMAP=1 vite build` turns them on
+    // for debugging a build.
+    sourcemap: process.env.ROOTLINE_SOURCEMAP === '1',
+    // Story 35.14 — the JS is split per screen, the CSS is not: it is small
+    // (~55 kB, ~11 kB gzipped) and one stylesheet in the entry keeps the
+    // cascade order exactly as before and rules out a flash of unstyled
+    // content when a screen's code arrives.
+    cssCodeSplit: false,
   },
 });
