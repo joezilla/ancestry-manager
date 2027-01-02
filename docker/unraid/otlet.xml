@@ -18,7 +18,7 @@
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/joezilla/otlet/main/docker/unraid/otlet.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/joezilla/otlet/main/design/assets/logo-mark.svg</Icon>
+  <Icon>https://raw.githubusercontent.com/joezilla/otlet/main/docker/unraid/otlet-icon.png</Icon>
   <ExtraParams>--user 99:100 --stop-timeout 120 --memory 2g</ExtraParams>
   <PostArgs/>
   <Shell>sh</Shell>
