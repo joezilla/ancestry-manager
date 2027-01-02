@@ -154,12 +154,12 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           push: true
           cache-from: type=gha
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.OLD_IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
