@@ -36,6 +36,6 @@
   "dependencies": {
     "@otlet/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.18"
   }
 }
