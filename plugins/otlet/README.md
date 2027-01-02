@@ -4,12 +4,16 @@ Research your [Otlet](https://github.com/joezilla/otlet) family archive with Cla
 plugin does two things:
 
 - **Connects Claude to your Otlet server** over MCP (`<your server>/mcp`), with the address and token
-  you enter at install. The token is kept in your system keychain, never in a file.
+  you enter at install. The token is kept in the macOS keychain; on Linux and Windows (or if the
+  keychain refuses it) in Claude Code's credentials file, `~/.claude/.credentials.json`. It never
+  goes into your settings or this repository.
 - **Teaches Claude the archive's research method** with the `otlet-research` skill: evidence before
   conclusions, careful surety, no silent corrections, provenance and request ids on every write,
   batches, to-dos instead of guesses, and approving changes only when you ask.
 
 Claude's changes wait in Otlet's review queue until you approve them, in the app or by asking Claude.
+
+Needs **Otlet 3.0.0 or later**; the plugin's version follows Otlet's.
 
 ## Before you install: turn on MCP and get a token
 
@@ -22,10 +26,12 @@ Otlet with sign-in (auth mode, or the Docker/Unraid home server):
 
 1. Open **Settings → Personal tokens** and create a token.
 2. Pick the scopes: **read** and **write** for research. Add **approve** only if you want Claude to be
-   able to approve changes when you ask it to (a token with approve may also change main directly).
+   able to approve changes when you ask it to. A token with approve could also change main directly
+   through the HTTP API; the skill tells Claude never to, but the token allows it.
    Copy the token; it is shown once.
 
-The server address is the one you open Otlet at, for example `http://127.0.0.1:3000`. For a server on
+The server address is the one you open Otlet at, for example `http://127.0.0.1:3000`, at the root of
+its host name (Otlet isn't served under a sub-path such as `https://example.net/otlet`). For a server on
 another machine use an encrypted path (Tailscale, an SSH tunnel or HTTPS); see
 [MCP over HTTP](../../docs/operating/mcp-over-http.md#from-another-machine).
 
@@ -38,15 +44,21 @@ In Claude Code:
 /plugin install otlet@otlet
 ```
 
-(or in one step: `/plugin install otlet --marketplace joezilla/otlet`; from a shell:
-`claude plugin marketplace add joezilla/otlet` and `claude plugin install otlet@otlet`).
+From a shell: `claude plugin marketplace add joezilla/otlet`, then `claude plugin install otlet@otlet`.
+Recent Claude Code versions also take one step, `/plugin install otlet --marketplace joezilla/otlet`
+(Claude Code 2.1.275 or later; `claude plugin install … --marketplace …` from a shell needs 2.1.292).
+
+To try a branch or your own checkout before it is released:
+`/plugin marketplace add joezilla/otlet#dev` (any branch or tag after `#`), or
+`/plugin marketplace add ./` from the root of a clone. For one session without installing:
+`claude --plugin-dir ./plugins/otlet`.
 
 Claude Code asks for two values:
 
 | Option | Enter |
 |---|---|
 | Otlet server address | e.g. `http://127.0.0.1:3000`, without `/mcp` and without a trailing slash |
-| Otlet MCP token | the token from Settings |
+| Otlet MCP token | the token from Settings, pasted alone (without `Bearer `) |
 
 Then run `/reload-plugins` (or restart Claude Code) and check `/mcp`: the server shows as
 `plugin:otlet:otlet`, connected.
@@ -64,13 +76,15 @@ You can also call the skill directly: `/otlet:otlet-research`.
 
 In Claude Code the plugin's tools are named `mcp__plugin_otlet_otlet__<tool>`, e.g.
 `mcp__plugin_otlet_otlet__get_tree_quality`. Use that prefix in permission rules, hooks and your own
-skills.
+skills. If you also added Otlet by hand (`claude mcp add`), remove that entry: the skill uses only the
+plugin's tools, and two entries may carry two different tokens.
 
 ## Change the address or token
 
 `/plugin` → **Installed** → **otlet** → **Configure options**. The token field is masked; leave it
 blank to keep the saved one. From a shell: `claude plugin configure otlet@otlet` shows which options
-are set. Restart Claude Code after a change. Rotated the token in Otlet? Enter the new one here.
+are set. Restart Claude Code after a change. Rotated the token in Otlet? Enter the new one here (the
+dialog is the safest way: the token never touches your shell history or a file).
 
 ## Remove
 

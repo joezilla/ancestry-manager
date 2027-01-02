@@ -32,10 +32,12 @@ Values: `negligible`, `low`, `medium`, `high`, `certain`.
   Reasons to go higher: an original record made at the time of the event by someone in a position to
   know (a civil birth register entry for a birth). Reasons to go lower: a late, derivative or hearsay
   source (an age on a death record, a family story).
-- A conclusion's surety follows its evidence. `high` or `certain` without any `evidence_refs` needs a
-  reasoning, and should be rare.
-- Don't raise someone else's surety without new evidence. If you disagree with a conclusion, propose
-  your alternative with reasoning, or open a to-do of kind `inconsistent`.
+- A conclusion's surety follows its evidence: never surer than the best evidence it cites. `high` or
+  `certain` without any `evidence_refs` needs a reasoning, and should be rare.
+- Never raise a surety, your own or anyone else's, without new evidence. Surety you set on your own
+  evidence doesn't grow because you cited it again or because nobody objected; accepting a claim is
+  the researcher's act, not yours. If you disagree with a conclusion, propose your alternative with
+  reasoning, or open a to-do of kind `inconsistent`.
 
 ## No silent autocorrect
 
@@ -73,11 +75,13 @@ The researcher asks: "Add Anna Reppot's birth from the baptism scan on source S-
    8 May".
 2. `start_batch` with a description ("Anna Reppot: birth from the baptism register").
 3. `create_evidence` on the source: statement "Anna, daughter of Karl Reppot, smith, born 3 May 1881,
-   baptized 8 May 1881", `subject_refs` Anna's P- id, `attachment_ids` the scan, no surety (medium),
-   and an `evidence_id` you mint (EV- plus a fresh ULID) so the fact can cite it in the same batch.
+   baptized 8 May 1881", `subject_refs` Anna's P- id, `attachment_ids` the scan, `surety: "high"`
+   with the reason (the original register, written five days after the birth by the parish; a
+   transcript or a later index would stay at medium), and an `evidence_id` you mint (EV- plus a fresh
+   ULID) so the fact can cite it in the same batch.
 4. `create_conclusion` on Anna: fact `born`, value `{ precision: "exact", value: "1881-05-03", surety: "high" }`,
-   `surety: "high"` (a register entry made days after the birth), `evidence_refs`
-   `["S-…#EV-…"]`, reasoning "Baptism register entry made five days after the birth gives the date".
+   `surety: "high"` (no surer than the evidence it cites), `evidence_refs` `["S-…#EV-…"]`, reasoning
+   "Baptism register entry made five days after the birth gives the date".
 5. `list_todos` for Anna: an open `missing` to-do for her birth record? Leave it open until the
    researcher accepts the fact, and say so in your report.
 6. `end_batch`, then report: the batch id, the two proposals, the surety and why. Don't approve unless

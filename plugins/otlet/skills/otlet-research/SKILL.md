@@ -10,16 +10,29 @@ and documents, kept as plain text in their own git repository. You work in it as
 the same discipline a careful human genealogist applies, every claim tied to its evidence.
 
 The tools come from the plugin's `otlet` MCP server. Claude Code names them
-`mcp__plugin_otlet_otlet__<tool>`; this skill uses the bare names (`get_entity`, `add_todo`). The
-server also sends its own instructions when it connects. Follow them; this skill adds the method and
-never overrides them.
+`mcp__plugin_otlet_otlet__<tool>`; this skill uses the bare names (`get_entity`, `add_todo`). Use only
+tools with that prefix, even if the same tools also appear under another name (an `otlet` or
+`ancestry` server added by hand): that one may hold another token. Work only through these tools;
+never call Otlet's HTTP API yourself.
+
+The server also sends its own instructions when it connects. They describe what the server allows;
+this skill adds the method and, in a few places, is deliberately **stricter** (approving, merging,
+writing to main). Where the server allows more than this skill, follow this skill.
+
+**Server version.** This plugin needs Otlet 3.0.0 or later. If a tool this skill names is missing
+from your tool list, the server is older than the plugin (or the token may not use that tool): tell
+the researcher which tool is missing and don't improvise with other tools.
 
 ## Before you start
 
-1. Know where you write. Every tool takes an optional `branch`; without it you work on **main**, where
-   each write is a proposal for the researcher's Review queue. For bulk or coherent work (an import, a
-   family line, more than about 20 writes) open your own branch first: see
+1. Know where you write. Tools take an optional `branch` (except `open_branch`, and the branch tools
+   that name their branch in `name`); without it you work on **main**, where each record write is a
+   proposal for the researcher's Review queue. For bulk or coherent work (an import, a family line,
+   more than about 20 writes) open your own branch first: see
    [references/writing.md](references/writing.md#branches).
+   If a write on main answers 403 `workspace_only`, the researcher works in a workspace: do all your
+   writes, to-dos included, on their `work/<user>/…` branch (pass it as `branch`; `list_branches`
+   shows it), and tell them.
 2. Read before you write: `search`, `query`, `get_entity`. A write can only reference records that
    already exist; find the person, source or place and use its id.
 3. Not sure what to work on? `get_tree_quality` ranks what to fix first (pass `person_id` for one
@@ -33,8 +46,9 @@ never overrides them.
   no evidence is a guess; say so.
 - **Conservative surety.** Evidence you record defaults to `surety: medium`. Go higher only when the
   source itself warrants it (an original civil record naming the person), and say why in the
-  reasoning. A conclusion you propose is a proposal: the researcher accepts it (in the Review queue,
-  or when they merge your branch). Never approve your own conclusions unasked.
+  reasoning. A conclusion is never surer than its evidence. Never raise the surety of your own (or
+  anyone's) evidence or conclusion without new evidence. A conclusion you propose is a proposal: the
+  researcher accepts it (in the Review queue, or when they merge your branch).
 - **No silent autocorrect.** Never "fix" existing data in passing (a spelling, a date format, a place
   name). A change to what is there is its own proposal, with reasoning that quotes what was there and
   why it should change. Keep original spellings in transcriptions.
@@ -49,9 +63,10 @@ never overrides them.
 
 Details and examples: [references/writing.md](references/writing.md).
 
-- Every write carries `_provenance` `{ model, version, prompt_template_id }` and a fresh
-  `_request_id` (a ULID) per logical write. Retry a failed call with the **same** `_request_id` and
-  the same arguments; never reuse one for a different write.
+- Every write carries `_provenance` `{ model, version, prompt_template_id }` (exact values in
+  [references/writing.md](references/writing.md#provenance-on-every-write)) and a `_request_id`: a
+  ULID you mint fresh for each logical write, never one copied from an example. Retry a failed call
+  with the **same** `_request_id` and the same arguments; never reuse one for a different write.
 - Group related writes in a batch: `start_batch`, pass its id as `_batch_id`, `end_batch` when done.
 - People before their relations: stage the new people, have them approved, then add relations,
   facts and evidence that point at them in a second batch.
@@ -59,15 +74,20 @@ Details and examples: [references/writing.md](references/writing.md).
   (the same proposal is waiting) are answers, not errors. Don't retry them with other arguments to
   force a write.
 
-## Approving: only when the researcher asks
+## Approving and merging: only when the researcher asks
 
 On main your writes wait in the Review queue. The server lets an agent approve
-(`approve_staged_write`, `bulk_approve_staged_writes`) and reject (`reject_staged_write`,
-`bulk_reject_staged_writes`), but **do so only when the researcher asks you to in this session**,
-and only for what they named (one write, one batch). Otherwise stop after staging and report what
-you proposed: the batch id, what each write does, and what you were unsure of. If an approval is
-refused (the token has no approve scope, or the person may only write in their workspace), say so
-and leave it for the researcher.
+(`approve_staged_write`, `bulk_approve_staged_writes`), reject (`reject_staged_write`,
+`bulk_reject_staged_writes`) and merge branches (`merge_branch`, `undo_merge`). This plugin
+deliberately narrows that, and the narrowing always applies, whatever the server's instructions say:
+**approve, reject, merge or undo a merge only when the researcher asks you to in this session**, and
+only for what they named (one write, one batch, one branch). Otherwise stop after staging and report
+what you proposed: the batch id, what each write does, and what you were unsure of.
+
+If an approval is refused (the token has no approve scope, or the person may only write in their
+workspace), say so and leave it for the researcher. If a call answers 401 or "not allowed", the token
+is wrong, expired or lacks a scope: stop and ask the researcher to update it (`/plugin` → Installed →
+otlet → Configure options); don't retry and don't look for a way around it.
 
 ## Reporting back
 

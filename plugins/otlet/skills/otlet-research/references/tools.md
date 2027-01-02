@@ -1,7 +1,11 @@
 # Which tool for which task
 
-Bare server names; in Claude Code each is `mcp__plugin_otlet_otlet__<name>`. Every tool takes an
-optional `branch`. The server's own tool descriptions give the arguments; read them when unsure.
+Bare server names; in Claude Code each is `mcp__plugin_otlet_otlet__<name>` (use only that prefix).
+Tools take an optional `branch`, except `open_branch`; the branch tools `discard_branch`,
+`merge_branch`, `update_branch_from_main` and `request_branch_review` take the branch in `name`. The
+server's own tool descriptions give the arguments; read them when unsure. A tool named here but
+missing from your tool list means the server is older than this plugin (it needs Otlet 3.0.0 or
+later) or the token can't use it: tell the researcher.
 
 ## Find and read (never staged)
 
@@ -48,7 +52,7 @@ photo backs, document dates); follow the server's instructions for them.
 | Group writes | `start_batch`, `end_batch` |
 | Name a point of the research | `create_snapshot` |
 | Your own branch | `open_branch`, `request_branch_review`, `discard_branch`, `update_branch_from_main` |
-| GEDCOM 7 export | `export_gedcom_7` |
+| GEDCOM 7 export (local mode only; with sign-in the researcher exports from the app) | `export_gedcom_7` |
 
 ## Only when the researcher asks
 

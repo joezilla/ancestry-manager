@@ -1,7 +1,7 @@
 {
   "name": "otlet",
   "displayName": "Otlet",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Research your Otlet family archive with Claude as a peer: connects to your Otlet server over MCP (URL and token you enter at install) and adds the otlet-research skill (evidence, surety, staged writes, batches, to-dos, approving only when you ask).",
   "author": {
     "name": "Toppe//Digital",
@@ -15,13 +15,13 @@
     "url": {
       "type": "string",
       "title": "Otlet server address",
-      "description": "The address you open Otlet at, without /mcp and without a trailing slash, e.g. http://127.0.0.1:3000 or https://otlet.example.net",
+      "description": "The address you open Otlet at, without /mcp, without a trailing slash and at the root of its host (no sub-path), e.g. http://127.0.0.1:3000 or https://otlet.example.net",
       "required": true
     },
     "token": {
       "type": "string",
       "title": "Otlet MCP token",
-      "description": "From Otlet: Settings > MCP over HTTP > Generate token, or (with sign-in) Settings > Personal tokens. Stored in your system keychain.",
+      "description": "Paste the token only (no Bearer). From Otlet: Settings > MCP over HTTP > Generate token, or (with sign-in) Settings > Personal tokens. Kept in the macOS keychain, otherwise in Claude Code's credentials file.",
       "required": true,
       "sensitive": true
     }

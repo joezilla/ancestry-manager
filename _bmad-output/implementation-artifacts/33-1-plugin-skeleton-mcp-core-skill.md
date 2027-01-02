@@ -56,6 +56,52 @@ so that Claude works in my archive as a careful research peer (sourced, staged, 
 - [x] T7 E2E on port 3993 with a temp data repo (AC 10); clean up.
 - [x] T8 Full checks (AC 11); CHANGELOG line under Unreleased if the file has one.
 
+### Review Findings (2027-01-02)
+
+Code review (Blind Hunter, Edge Case Hunter, Acceptance Auditor; 49 raw findings, 37 after merging duplicates): **32 patches** (all applied, owner pre-approved), **2 deferred**, **3 dismissed**. Before the fixes the lane merged `dev` (3.0.0); the plugin is now 3.0.0.
+
+**Patches (32, applied):**
+
+- [x] [Review][Patch] **Keychain claim only true on macOS** (blind+edge) [plugin.json token description, plugin README, guide, root README step 4, CHANGELOG] Now: macOS keychain, otherwise (Linux, Windows, or a refused keychain write) Claude Code's credentials file `~/.claude/.credentials.json`; checked against the Claude Code plugin docs.
+- [x] [Review][Patch] **One-step `/plugin install otlet --marketplace joezilla/otlet` unverified** (blind+edge+auditor) Checked in the official docs (code.claude.com plugins/install): it exists from Claude Code 2.1.275 (shell form 2.1.292). Kept in the plugin README and guide with the version note; left out of the root README (two-step only).
+- [x] [Review][Patch] **Approve-scoped tokens can change main directly** (blind) writing.md "Never change main directly" (MCP tools only, never Otlet's HTTP API); SKILL.md "never call Otlet's HTTP API yourself"; README/guide scope notes reworded.
+- [x] [Review][Patch] **Verb set derived from the current tools** (edge+blind+auditor, High) Fixed `TOOL_VERBS` list (25 verbs) plus one-word tools; a test fails when a new tool brings a new verb; a fixture proves a removed verb (`undo_…`) still counts.
+- [x] [Review][Patch] **Guard only saw the start of code spans** (edge+blind+auditor) Now scans the whole text: code spans (mid-span too), fenced blocks, prose and JSON strings, for any verb-first snake_case name; `*.json` under `plugins/otlet` and the marketplace file are scanned too.
+- [x] [Review][Patch] **Argument names starting with a verb (start_date, end_year…) / `_ids?` suffix rule** (blind+edge) Ignored names are now the argument names of any tool, collected recursively from the tool table's input schemas (plus `branch`).
+- [x] [Review][Patch] **Private-address regex matched dates, missed CGNAT, ts.net, ULA** (blind+edge) Complete IPv4 only (four octets ≤255) in 10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16; `*.ts.net` names; IPv6 `fc00::/7`. Fixture: `10.05.1881` is clean.
+- [x] [Review][Patch] **Secret scan too narrow** (blind+edge+auditor) Adds `Bearer <literal>` (not `${user_config…}` or `<token>`) and 40+ base64url strings with mixed case and a digit (ULIDs, identifiers and slugs excluded); also scans root `README.md` and `CHANGELOG.md`.
+- [x] [Review][Patch] **Frontmatter regex broke on CRLF / folded YAML** (blind+edge) Files read with CRLF normalised; frontmatter parsed with core's `parseFrontmatter` (gray-matter, already a dependency). Fixture: CRLF file with a folded description.
+- [x] [Review][Patch] **`walk()` followed symlinks** (blind) `lstat`, links skipped (no loops, so no depth limit needed). Fixture with a file link and a directory loop.
+- [x] [Review][Patch] **Migration section passed the guard by luck** (blind) Explicit region markers `<!-- plugin-guard: allow-foreign-prefix begin/end -->` on their own lines around guide §3; foreign prefixes elsewhere (Markdown or JSON) fail. Fixture: quoted marker opens no region.
+- [x] [Review][Patch] **`.mcp.json` server key tied to `MCP_SERVER_NAME`** (edge) Hard-coded `otlet` as the public contract; guide maintainer note says not to rename it.
+- [x] [Review][Patch] **Example ULID could be copied** (blind) Replaced by `<ULID>`; "never reuse an id from an example, a log or an earlier session" (writing.md, SKILL.md).
+- [x] [Review][Patch] **`_request_id` vs `already_proposed` contradiction** (blind) Without `_request_id` a retry isn't recognised; some writes answer `already_proposed` for an identical waiting proposal, but don't rely on it. Answer table says what "identical" means.
+- [x] [Review][Patch] **`bulk_request_id` only with `staged_request_ids`** (auditor) writing.md.
+- [x] [Review][Patch] **Token rotation wrote the token to a file** (blind) Guide: rotate in the Configure options dialog; `--values-stdin` is for the address.
+- [x] [Review][Patch] **Trailing slash / `/mcp` in the address → 404** (blind+edge) Docs: option description, troubleshooting row moved first and explains `/mcp/mcp`. Server tolerance deferred (below).
+- [x] [Review][Patch] **Reverse-proxy sub-path** (edge) Guide, plugin README and option description: Otlet at the root of its host name.
+- [x] [Review][Patch] **Token pasted with `Bearer ` or a line break** (edge) Option description, install tables and the 401 row: paste the token only.
+- [x] [Review][Patch] **"Every tool takes optional branch" wrong** (blind+edge) `open_branch` takes none (use `from`); `discard_branch`, `merge_branch`, `update_branch_from_main`, `request_branch_review` take `name` (checked in `branch-tools.ts`). SKILL.md, writing.md, tools.md.
+- [x] [Review][Patch] **Workspace users** (edge) 403 `workspace_only` → all writes, to-dos included, on the `work/<user>/…` branch with `branch` (SKILL.md, writing.md "Workspace users", guide troubleshooting).
+- [x] [Review][Patch] **Approval narrowing could be read as overridden by the server** (edge) SKILL.md and writing.md: deliberate narrowing that always applies, whatever the server's instructions allow; merges included.
+- [x] [Review][Patch] **401 / "not allowed"** (edge) Stop and ask the researcher to update the token (Configure options); don't retry.
+- [x] [Review][Patch] **Plugin + hand-added entry side by side** (edge) Skill uses only `mcp__plugin_otlet_otlet__*`; guide and plugin README warn about two tokens.
+- [x] [Review][Patch] **Server/plugin version skew** (edge) A named tool missing from the list → tell the researcher, don't improvise; minimum server 3.0.0 documented (SKILL.md, tools.md, plugin README, guide, root README, CHANGELOG).
+- [x] [Review][Patch] **Plugin version 2.1.0 vs dev 3.0.0** (edge, High) Merged dev; plugin.json and marketplace entry 3.0.0.
+- [x] [Review][Patch] **`export_gedcom_7` never available to personal tokens** (edge) Marked local mode only; with sign-in the researcher exports from the app.
+- [x] [Review][Patch] **Troubleshooting "approve scope" true only in auth mode** (edge+auditor) Rows reworded (local tokens can approve).
+- [x] [Review][Patch] **Update delivery needs a version bump** (blind+edge) Guide maintainer notes: same version = no update; a plugin-only fix between releases needs a patch bump of app and plugin.
+- [x] [Review][Patch] **Provenance `version` vague, `prompt_template_id` hard-coded v1** (blind) `model` exact id; `version` model version or session start date (ISO); `prompt_template_id` `otlet/otlet-research@<plugin version>`, pinned to the plugin version by the guard.
+- [x] [Review][Patch] **Worked example surety inconsistent** (auditor) Evidence now `high` with the reason (original register; a transcript would stay medium); the conclusion "no surer than the evidence it cites".
+- [x] [Review][Patch] **Never raise surety of your own evidence without new evidence** (auditor) SKILL.md and method.md; accepting is the researcher's act.
+
+**Deferred (2):**
+
+- [x] [Review][Defer] **Real `/plugin install` not run** (blind+auditor, High) The `${user_config.*}` substitution in an HTTP server's `url`/`headers` is documented by Claude Code but not yet exercised end to end. Owner to do one real install from `joezilla/otlet#dev` (guide and plugin README now say how to install from a branch or a local checkout, and `--plugin-dir`). Story stays short of "verified install" until then.
+- [x] [Review][Defer] **Server tolerance for a trailing slash or `…/mcp/mcp`** (blind+edge) Would need Fastify `ignoreTrailingSlash` (global, touches every route and the local-mode route pin) or an alias route (a new route for `permissions.ts` and `local-mode-routes.txt`). Documented instead; recorded in deferred-work.md.
+
+**Dismissed (3):** an edit-distance check for misspelt tool names that don't start with a verb (the fixed verb list plus whole-text scan covers tool-shaped names; a name without a tool verb isn't read as a tool); flagging `.local` host names (an mDNS name is not private data and is a fair doc example); CLAUDE.md plugin rules not applied (by design: owner approval; the proposed text stays in the Completion Notes).
+
 ## Dev Notes
 
 ### What exists today (read before changing)
@@ -116,13 +162,15 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-g (from dev at 74f7
 - Docs: new `docs/operating/claude-plugin.md` (Claude Code install, tokens in local and auth/server mode, encrypted path, moving over from hand-added `otlet`/`ancestry` entries, rotating the token, troubleshooting, update/remove, maintainer notes); `mcp-over-http.md` links to it; root README section "Agentic research with Claude" (under "An AI that researches with you") plus the AI-peers row; CHANGELOG Unreleased "Claude plugin".
 - No new dependencies, routes or MCP tools; `permissions.ts`, `local-mode-routes.txt`, the MCP pin and the tools snapshot untouched. No real family data: examples use invented Reppot names.
 
+- Review fixes (2027-01-02): merged `dev` (3.0.0) into lane-g (README conflict: kept dev's getotlet.com links and the "Agentic research with Claude" section; AI-peers row links the site's plugin page and the repo guide; the CHANGELOG plugin entry moved to a new `## Unreleased` above 3.0.0); plugin and marketplace entry 3.0.0. Skill, references, plugin README and guide updated per Review Findings; drift guard rewritten (fixed verbs, whole-text and JSON scan, schema argument names, allow-foreign-prefix regions, CRLF and YAML frontmatter, no symlinks, wider secret and address scan incl. README and CHANGELOG, hard-coded `otlet` key, `prompt_template_id` pinned to the version). No server changes.
+
 **Open questions / decisions for the owner**
 
-1. **Real install not run.** Please try it once in Claude Code (after merge, or from the branch: `/plugin marketplace add joezilla/otlet#dev`, or `/plugin marketplace add ./` from a checkout): enter address and token, then `/mcp` should show `plugin:otlet:otlet` connected. The docs say `${user_config.*}` is substituted in an HTTP server's `url` and `headers`, but show no example of exactly that; the e2e did the substitution itself. If Claude Code does not substitute in `url`, the fallback is a fixed-URL field in `headers` only, which needs a different design.
+1. **Real install not run (deferred to the owner).** Please try it once in Claude Code (after merge, or from the branch: `/plugin marketplace add joezilla/otlet#dev`, or `/plugin marketplace add ./` from a checkout, or `claude --plugin-dir ./plugins/otlet`): enter address and token, then `/mcp` should show `plugin:otlet:otlet` connected. The docs say `${user_config.*}` is substituted in an HTTP server's `url` and `headers`, but show no example of exactly that; the e2e did the substitution itself. If Claude Code does not substitute in `url`, the fallback is a fixed-URL field in `headers` only, which needs a different design.
 2. **`/plugin marketplace add joezilla/otlet` reads the default branch (main)**, so the install command works only after this reaches main.
 3. **Names:** marketplace `otlet`, so the install id is `otlet@otlet`. Author/owner set to "Toppe//Digital" (from LICENSE). Change if you prefer.
 4. **Token required even on loopback** (S3). A local server without a token ignores the header, so any value would work there; the docs always say to generate one.
-5. **Version pinned to the app version** (S5): each release bumps `package.json`, `plugin.json` and the marketplace entry together (the guard fails otherwise). Alternative: drop `version` and let Claude Code use the commit SHA (every commit becomes an update).
+5. **Version pinned to the app version** (S5): each release bumps `package.json`, `plugin.json`, the marketplace entry and the skill's `prompt_template_id` together (the guard fails otherwise); a plugin-only fix between releases needs a patch bump to reach users. Alternative: drop `version` and let Claude Code use the commit SHA (every commit becomes an update).
 6. **Settings → MCP over HTTP** still shows only the `claude mcp add … otlet` snippet; a follow-up could show the plugin install lines there (UI change, not in this story).
 7. **`docs/operating/claude-plugin.md`** is created here (S6); 33.4 extends it with Claude Desktop and claude.ai.
 8. **Your personal `person-review` skill** (keyed on `mcp__ancestry__*`) is untouched; 33.3 generalizes it into the plugin. Until then keep your `ancestry` MCP entry, or update that skill to `mcp__plugin_otlet_otlet__*` and remove the entry (guide §3).
@@ -144,10 +192,11 @@ Claude Opus 5.5 (claude-opus-5-5), 2027-01-02, worktree lane-g (from dev at 74f7
 - `packages/server/src/mcp-tools/claude-plugin.test.ts` (new)
 - `docs/operating/claude-plugin.md` (new)
 - `docs/operating/mcp-over-http.md` (modified: link to the plugin guide)
-- `README.md` (modified: "Agentic research with Claude", AI-peers row)
-- `CHANGELOG.md` (modified: Unreleased "Claude plugin")
+- `README.md` (modified: "Agentic research with Claude", AI-peers row; merge with dev's getotlet.com links)
+- `CHANGELOG.md` (modified: Unreleased "Claude plugin", above 3.0.0)
 - `_bmad-output/implementation-artifacts/33-1-plugin-skeleton-mcp-core-skill.md` (this story)
 
 ## Change Log
 
 - 2027-01-02: Story created (bmad-create-story) and implemented (bmad-dev-story) on lane-g; status review.
+- 2027-01-02: Code review triaged (32 patch, 2 defer, 3 dismiss); dev (3.0.0) merged into lane-g, plugin 3.0.0, all patches applied. Status stays review until the owner's real install.
