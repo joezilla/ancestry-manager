@@ -5,7 +5,8 @@ import { notifyRefsChanged } from '../transaction/commit-listeners.js';
 import { git } from './exec.js';
 import { identityConfigArgs, type CommitIdentity } from './identity.js';
 import { existingDiscardedTagName, isNewBranchNameBasic, MAIN_BRANCH, RESERVED_BRANCH_PREFIX } from './ref-names.js';
-import { changedPaths, readIndexHead, refreshIndexForPaths, writeIndexHead } from './sync.js';
+import { changedPaths, indexLooksEmpty, refreshIndexForPaths } from './sync.js';
+import { readIndexHead, trackIndexHead, untrackIndexHead, writeIndexHead } from './index-head.js';
 import { countWorkCommitsAhead, indentBlock, oneLine, readIndentedBlock, revParse, withScratchMessage } from './refs-util.js';
 import { kindOfName, readBranchMeta, type BranchKind } from './branch-open.js';
 
@@ -74,7 +75,8 @@ async function counts(repo: string, branch: string): Promise<{ ahead: number; be
 }
 
 export async function branchStatus(repo: string): Promise<BranchStatus> {
-  const names = (await git(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).split('\n').map((s) => s.trim()).filter(Boolean);
+  // `lstrip=2`, not `short`: a tag with a branch's name makes `short` print `heads/<name>`.
+  const names = (await git(repo, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads'])).split('\n').map((s) => s.trim()).filter(Boolean);
   // main first, then the others alphabetically
   names.sort((a, b) => (a === MAIN_BRANCH ? -1 : b === MAIN_BRANCH ? 1 : a.localeCompare(b)));
   const branches: BranchInfo[] = [];
@@ -114,10 +116,21 @@ export async function workingTreeProblem(repo: string): Promise<string | null> {
  * current HEAD is recorded as is (no surprise full rebuild).
  */
 export async function catchUpLocalIndex(repo: string, index: IndexDatabase): Promise<{ action: 'none' | 'recorded' | 'refreshed'; paths?: number }> {
+  untrackIndexHead(repo);
   const head = await revParse(repo, 'HEAD');
   if (!head) return { action: 'none' };
   const recorded = await readIndexHead(repo);
-  if (recorded === head) return { action: 'none' };
+  // From here on (the index is in line with HEAD), the app's own commits move
+  // index-head (I-13). Not after "recorded" (HEAD written without indexing
+  // anything: the index is not known to match it), and not for an index with
+  // no record at all: those keep the old behaviour (index-head stays).
+  const track = (): void => {
+    if (!indexLooksEmpty(index)) trackIndexHead(repo, index);
+  };
+  if (recorded === head) {
+    track();
+    return { action: 'none' };
+  }
   const known = recorded ? await revParse(repo, recorded) : null;
   if (!known) {
     await writeIndexHead(repo, head);
@@ -126,6 +139,7 @@ export async function catchUpLocalIndex(repo: string, index: IndexDatabase): Pro
   const paths = await changedPaths(repo, known, head);
   await refreshIndexForPaths(index, repo, paths);
   await writeIndexHead(repo, head);
+  track();
   return { action: 'refreshed', paths: paths.length };
 }
 

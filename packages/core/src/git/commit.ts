@@ -4,6 +4,7 @@ import path from 'node:path';
 import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { withMessageFile } from './refs-util.js';
+import { headCommit, headWithParents, type AppCommit } from './index-head.js';
 
 /**
  * Structured commit message inputs. The commit message body encodes:
@@ -140,6 +141,30 @@ export async function gitCommit(
    */
   paths?: readonly string[],
 ): Promise<string> {
+  return (await commitWith(cwd, meta, identity, paths, headWithParents)).sha;
+}
+
+/**
+ * {@link gitCommit}, also returning the new commit's parents and changed paths
+ * with their blob ids (same number of git calls: one `log --raw` in place of
+ * the sha read), for an index-head advance (I-13).
+ */
+export async function gitCommitDetailed(
+  cwd: string,
+  meta: CommitMeta,
+  identity?: CommitIdentity,
+  paths?: readonly string[],
+): Promise<AppCommit> {
+  return commitWith(cwd, meta, identity, paths, headCommit);
+}
+
+async function commitWith<R>(
+  cwd: string,
+  meta: CommitMeta,
+  identity: CommitIdentity | undefined,
+  paths: readonly string[] | undefined,
+  readHead: (cwd: string) => Promise<R>,
+): Promise<R> {
   const message = formatCommitMessage(meta);
   return withCommitMessageFile(message, async (messageArgs) => {
     const args = [...identityConfigArgs(identity), 'commit', ...messageArgs, ...viaTokenTrailerArgs(identity)];
@@ -151,8 +176,7 @@ export async function gitCommit(
     }
     await git(cwd, args, paths !== undefined ? pathspecInput(paths) : {});
 
-    const sha = await git(cwd, ['rev-parse', 'HEAD']);
-    return sha;
+    return readHead(cwd);
   });
 }
 
@@ -163,6 +187,11 @@ export async function gitCommit(
  * staged by another writer can slip in, unlike `git commit --allow-empty`.
  */
 export async function gitCommitEmpty(cwd: string, meta: CommitMeta, identity?: CommitIdentity): Promise<string> {
+  return (await gitCommitEmptyDetailed(cwd, meta, identity)).sha;
+}
+
+/** {@link gitCommitEmpty}, also returning the new commit's parent and (no) changes. */
+export async function gitCommitEmptyDetailed(cwd: string, meta: CommitMeta, identity?: CommitIdentity): Promise<AppCommit> {
   const ref = (await git(cwd, ['symbolic-ref', '-q', 'HEAD'])).trim();
   const head = (await git(cwd, ['rev-parse', 'HEAD'])).trim();
   const via = viaTokenTrailerLine(identity);
@@ -170,7 +199,8 @@ export async function gitCommitEmpty(cwd: string, meta: CommitMeta, identity?: C
   return withCommitMessageFile(message, async (messageArgs) => {
     const sha = (await git(cwd, [...identityConfigArgs(identity), 'commit-tree', `${head}^{tree}`, '-p', head, ...messageArgs])).trim();
     await git(cwd, ['update-ref', ref, sha, head]);
-    return sha;
+    // Built on HEAD's own tree with HEAD as its one parent (the update-ref checks HEAD did not move): nothing changed.
+    return { sha, parents: [head], changes: [] };
   });
 }
 

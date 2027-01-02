@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { notifyRefsChanged } from '../transaction/commit-listeners.js';
-import { BranchError, MAIN_BRANCH, validBranchName } from './branches.js';
+import { BranchError, currentBranch, MAIN_BRANCH, validBranchName, type BranchInfo } from './branches.js';
 import { git } from './exec.js';
 import { identityConfigArgs, viaTokenTrailerArgs, viaTokenTrailerLine, type CommitIdentity } from './identity.js';
 import { assertSnapshotName, isSnapshotName, snapshotSlug, type SnapshotProvenance } from './snapshots.js';
@@ -319,7 +319,6 @@ export interface BranchMeta {
 }
 
 const SEP = '\u0000';
-const REC = '\u0001';
 
 /**
  * What the app shows about a branch, read from git: its open commit, the
@@ -327,37 +326,73 @@ const REC = '\u0001';
  * of commits with changes, and the proposals made on it that still wait.
  */
 export async function readBranchMeta(mainRoot: string, name: string): Promise<BranchMeta> {
-  const none: BranchMeta = { title: null, purpose: null, kind: kindOfName(name), opened_by: null, opened_by_id: null, open_commit: null, review: null, changes: 0, pending_proposals: 0 };
-  if (name === MAIN_BRANCH) return { ...none, kind: 'plain' };
+  if (name === MAIN_BRANCH) return { ...noMeta(name), kind: 'plain' };
   const tip = await revParse(mainRoot, `refs/heads/${name}`);
   if (!tip) throw new BranchError(`there is no branch named "${name}"`, 404, 'branch_not_found');
-  // Subjects and parents only (one line per commit): a branch
-  // after a large import has thousands of commits, and only two bodies are read.
-  const out = await git(mainRoot, ['log', '--format=%H%x00%P%x00%cI%x00%s', `refs/heads/${MAIN_BRANCH}..refs/heads/${name}`]);
-  const commits = out
+  // Every read against the tip read above (a commit landing meanwhile can't mix two tips).
+  const mainTip = `refs/heads/${MAIN_BRANCH}`;
+  const commits = await commitsAhead(mainRoot, mainTip, tip);
+  const bodies = await commitBodies(mainRoot, bodiesWanted(tip, commits));
+  return metaOf(name, tip, commits, bodies, await proposalsBetween(mainRoot, mainTip, tip));
+}
+
+interface AheadCommit {
+  sha: string;
+  parent: string;
+  date: string;
+  subject: string;
+}
+
+function noMeta(name: string): BranchMeta {
+  return { title: null, purpose: null, kind: kindOfName(name), opened_by: null, opened_by_id: null, open_commit: null, review: null, changes: 0, pending_proposals: 0 };
+}
+
+/**
+ * The commits on `name` that main lacks, newest first: subjects and parents
+ * only (one line per commit). A branch after a large import has thousands of
+ * commits, and only two bodies are read.
+ */
+async function commitsAhead(mainRoot: string, mainRev: string, tipRev: string): Promise<AheadCommit[]> {
+  const out = await git(mainRoot, ['log', '--format=%H%x00%P%x00%cI%x00%s', `${mainRev}..${tipRev}`]);
+  return out
     .split('\n')
     .filter(Boolean)
     .map((r) => {
       const [sha, parents, date, subject] = r.split(SEP);
       return { sha: sha ?? '', parent: (parents ?? '').split(' ')[0] ?? '', date: date ?? '', subject: subject ?? '' };
     });
-  // Newest first. The open commit is the newest `branch(open):`
-  // one on the branch's first-parent line: a branch opened from a snapshot
-  // taken on another branch has that branch's open commit further back.
-  const meta: BranchMeta = { ...none };
+}
+
+/**
+ * The open commit is the newest `branch(open):` one on the branch's
+ * first-parent line (a branch opened from a snapshot taken on another branch
+ * has that branch's open commit further back). An update from main is
+ * bookkeeping: it neither counts as a change nor withdraws a review request.
+ */
+function shape(tip: string, commits: readonly AheadCommit[]): { open: AheadCommit | undefined; work: AheadCommit[]; lastReview: AheadCommit | undefined } {
   const bySha = new Map(commits.map((c) => [c.sha, c]));
-  let open: (typeof commits)[number] | undefined;
+  let open: AheadCommit | undefined;
   for (let c = bySha.get(tip); c; c = bySha.get(c.parent)) {
     if (c.subject.startsWith(OPEN_SUBJECT)) {
       open = c;
       break;
     }
   }
-  // An update from main is bookkeeping: it neither counts as a change nor withdraws a review request.
   const work = commits.filter((c) => !c.subject.startsWith(OPEN_SUBJECT) && !c.subject.startsWith(UPDATE_SUBJECT));
+  return { open, work, lastReview: work.find((c) => c.subject.startsWith(REVIEW_SUBJECT)) };
+}
+
+/** The commits whose full message the meta needs (the open commit, the latest review request). */
+function bodiesWanted(tip: string, commits: readonly AheadCommit[]): string[] {
+  const { open, lastReview } = shape(tip, commits);
+  return [open?.sha, lastReview?.sha].filter((x): x is string => !!x);
+}
+
+/** The meta from the commits ahead, the bodies of {@link bodiesWanted} and the pending count. */
+function metaOf(name: string, tip: string, commits: readonly AheadCommit[], bodies: ReadonlyMap<string, string>, pending: number): BranchMeta {
+  const { open, work, lastReview } = shape(tip, commits);
+  const meta: BranchMeta = { ...noMeta(name) };
   meta.changes = commits.filter((c) => isWorkSubject(c.subject)).length;
-  const lastReview = work.find((c) => c.subject.startsWith(REVIEW_SUBJECT));
-  const bodies = await commitBodies(mainRoot, [open?.sha, lastReview?.sha].filter((x): x is string => !!x));
   if (open) {
     const lines = (bodies.get(open.sha) ?? '').replace(/\r/g, '').split('\n');
     meta.title = readKeyLine(lines, 'branch_title') ?? (open.subject.slice(OPEN_SUBJECT.length).trim() || null);
@@ -377,19 +412,104 @@ export async function readBranchMeta(mainRoot: string, name: string): Promise<Br
       at: lastReview.date || null,
     };
   }
-  meta.pending_proposals = await countBranchProposals(mainRoot, name);
+  meta.pending_proposals = pending;
   return meta;
 }
 
-/** The full messages of a few commits, by sha (one git call). */
+export interface BranchListItem extends BranchInfo {
+  /** What {@link readBranchMeta} gives (main: the plain meta); null when it could not be read. */
+  meta: BranchMeta | null;
+}
+
+/**
+ * Every branch with its counts and meta, main first, then by name: the same
+ * answers as {@link branchStatus} plus {@link readBranchMeta} per branch, with
+ * fewer git calls (I-14). One `for-each-ref` for names and tips; per branch one
+ * `log main..b` (read for both `ahead` and the meta), the behind count, and
+ * the proposal count; the open and review commit bodies of all branches in
+ * one `git show`. Counts that can't be read are 0/0 and a meta that can't be
+ * read is null, each branch on its own, as before.
+ */
+export async function listBranchesWithMeta(repo: string, opts: { concurrency?: number } = {}): Promise<{ current: string | null; branches: BranchListItem[] }> {
+  // `lstrip=2`, not `short`: a tag with a branch's name makes `short` print `heads/<name>`.
+  const refs = (await git(repo, ['for-each-ref', `--format=%(refname:lstrip=2)${'%00'}%(objectname)`, 'refs/heads']))
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const [name, tip] = l.split(SEP);
+      return { name: (name ?? '').trim(), tip: tip ?? '' };
+    })
+    .filter((r) => r.name);
+  // main first, then the others alphabetically (as branchStatus)
+  refs.sort((a, b) => (a.name === MAIN_BRANCH ? -1 : b.name === MAIN_BRANCH ? 1 : a.name.localeCompare(b.name)));
+  // Every count and the meta are read against the tips listed here (by sha), so a
+  // commit landing on a branch meanwhile never mixes an old tip with a newer log.
+  const mainTip = refs.find((r) => r.name === MAIN_BRANCH)?.tip || `refs/heads/${MAIN_BRANCH}`;
+  type Read = { commits: AheadCommit[] | null; behind: number | null; pending: number | null; pendingError: boolean };
+  const reads: Read[] = new Array(refs.length);
+  let next = 0;
+  // A few branches at a time, and one git process per branch
+  // at a time (so at most `concurrency` git processes, as the server's list had).
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? BRANCH_LIST_READS_AT_ONCE, refs.length)) }, async () => {
+      while (next < refs.length) {
+        const at = next++;
+        const { name, tip } = refs[at]!;
+        if (name === MAIN_BRANCH) {
+          reads[at] = { commits: [], behind: 0, pending: 0, pendingError: false };
+          continue;
+        }
+        const commits = await commitsAhead(repo, mainTip, tip).catch(() => null);
+        const behind = await git(repo, ['rev-list', '--count', `${tip}..${mainTip}`]).then((o) => Number.parseInt(o.trim(), 10) || 0, () => null);
+        const pending = await proposalsBetween(repo, mainTip, tip).then((n) => ({ n, failed: false }), () => ({ n: null, failed: true }));
+        reads[at] = { commits, behind, pending: pending.n, pendingError: pending.failed };
+      }
+    }),
+  );
+  const wanted = refs.flatMap((r, i) => (r.name !== MAIN_BRANCH && reads[i]!.commits ? bodiesWanted(r.tip, reads[i]!.commits!) : []));
+  let bodies: Map<string, string> | null = null;
+  try {
+    bodies = await commitBodies(repo, wanted);
+  } catch {
+    bodies = null; // read per branch below, so one bad commit fails only its branch
+  }
+  const branches: BranchListItem[] = [];
+  for (const [i, r] of refs.entries()) {
+    const read = reads[i]!;
+    if (r.name === MAIN_BRANCH) {
+      branches.push({ name: r.name, ahead: 0, behind: 0, meta: { ...noMeta(r.name), kind: 'plain' } });
+      continue;
+    }
+    // `ahead` as countWorkSubjects counts `%s` lines: an empty subject is no line.
+    const ok = read.commits !== null && read.behind !== null;
+    const ahead = ok ? read.commits!.filter((c) => c.subject && isWorkSubject(c.subject)).length : 0;
+    let meta: BranchMeta | null = null;
+    if (read.commits !== null && !read.pendingError) {
+      const own = bodies ?? (await commitBodies(repo, bodiesWanted(r.tip, read.commits)).catch(() => null));
+      if (own) meta = metaOf(r.name, r.tip, read.commits, own, read.pending ?? 0);
+    }
+    branches.push({ name: r.name, ahead, behind: ok ? read.behind! : 0, meta });
+  }
+  return { current: await currentBranch(repo), branches };
+}
+
+/** Branches whose counts and meta the list reads at once (a few at a time, as the server's list did). */
+const BRANCH_LIST_READS_AT_ONCE = 4;
+
+/**
+ * The full messages of some commits, by sha, in one git call. The shas go on
+ * stdin (no argument-length limit) and records are split on NUL, which a
+ * commit message can never contain (any other byte, `\x01` included, can).
+ */
 async function commitBodies(repo: string, shas: string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  if (shas.length === 0) return map;
-  const out = await git(repo, ['show', '-s', '--format=%H%x00%B%x01', ...new Set(shas)]);
-  for (const rec of out.split(REC)) {
-    const r = rec.replace(/^\n/, '');
-    const at = r.indexOf(SEP);
-    if (at > 0) map.set(r.slice(0, at), r.slice(at + 1));
+  const unique = [...new Set(shas)];
+  if (unique.length === 0) return map;
+  const out = await git(repo, ['log', '--no-walk=unsorted', '--stdin', '-z', '--no-show-signature', '--format=%H%n%B'], { input: unique.join('\n') + '\n' });
+  for (const rec of out.split('\0')) {
+    const at = rec.indexOf('\n');
+    if (at > 0) map.set(rec.slice(0, at), rec.slice(at + 1));
   }
   return map;
 }
@@ -401,13 +521,18 @@ async function commitBodies(repo: string, shas: string[]): Promise<Map<string, s
  */
 export async function countBranchProposals(mainRoot: string, name: string): Promise<number> {
   if (name === MAIN_BRANCH) return 0;
+  return proposalsBetween(mainRoot, `refs/heads/${MAIN_BRANCH}`, `refs/heads/${name}`);
+}
+
+/** {@link countBranchProposals} between two revisions (the list passes the tips it read). */
+async function proposalsBetween(mainRoot: string, mainRev: string, tipRev: string): Promise<number> {
   let base: string;
   try {
-    base = (await git(mainRoot, ['merge-base', `refs/heads/${MAIN_BRANCH}`, `refs/heads/${name}`])).trim();
+    base = (await git(mainRoot, ['merge-base', mainRev, tipRev])).trim();
   } catch {
     return 0;
   }
   if (!base) return 0;
-  const out = await git(mainRoot, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', base, `refs/heads/${name}`, '--', 'staging/']);
+  const out = await git(mainRoot, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', base, tipRev, '--', 'staging/']);
   return out.split('\0').filter((p) => p.endsWith('.md')).length;
 }

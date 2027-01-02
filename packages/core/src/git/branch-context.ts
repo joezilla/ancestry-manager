@@ -9,7 +9,8 @@ import { forgetLedger, useLedger } from '../transaction/idempotency.js';
 import { holdsRepoWriteLock, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BranchError, MAIN_BRANCH, currentBranch } from './branches.js';
 import { git } from './exec.js';
-import { catchUpIndex, writeIndexHead } from './sync.js';
+import { catchUpIndex, readIndexHead, writeIndexHead } from './sync.js';
+import { untrackIndexHead } from './index-head.js';
 import { revParse } from './refs-util.js';
 import { assertSnapshotName, isSnapshotName } from './snapshots.js';
 
@@ -272,6 +273,7 @@ export class BranchPool {
       });
     } catch (err) {
       this.reserved--;
+      untrackIndexHead(tree);
       forgetLedger(index);
       index.close();
       throw err;
@@ -295,13 +297,18 @@ export class BranchPool {
    * open-batch proposals. Built in a temp file and renamed into place last, so
    * a crash or a failed check never leaves a half-seeded index to reuse.
    *
-   * HEAD, not main's `index-head`: the app updates main's index on every write
-   * without moving `index-head` (that file records where start-up catch-up
-   * left off), so under main's lock the index matches HEAD. Recording the older
-   * `index-head` would keep main's newer rows for paths the branch never touched.
+   * Recorded at main's HEAD, so main's index must match HEAD first: the app's
+   * own commits keep `index-head` = HEAD, but a commit that does not move it
+   * (a merge, one made by hand) leaves main's index without its changes until
+   * the next catch-up. So when main's `index-head` is behind HEAD, main is
+   * caught up first (we hold main's lock). Recording the older `index-head`
+   * instead would keep main's newer rows for paths the branch never touched.
+   * With no record at all, HEAD is recorded as before.
    */
   private async seedIndex(dbPath: string, folder: string): Promise<void> {
     const mainHead = await revParse(this.opts.mainRoot, 'HEAD');
+    const mainRecorded = await readIndexHead(this.opts.mainRoot);
+    if (mainHead && mainRecorded !== null && mainRecorded !== mainHead) await catchUpIndex(this.opts.mainIndex, this.opts.mainRoot);
     const tmp = `${dbPath}.seed`;
     await rm(tmp, { force: true });
     await rm(`${tmp}-wal`, { force: true });
@@ -369,6 +376,7 @@ export class BranchPool {
         // Checked again with no await before the close: a request may have leased it meanwhile.
         if (e.leases > 0 || e.pins.size > 0) return 'busy' as const;
         unregisterBranchRoot(tree);
+        untrackIndexHead(tree);
         forgetLedger(e.ctx.index);
         e.ctx.index.close();
         this.open_.delete(name);
@@ -432,6 +440,7 @@ export class BranchPool {
   closeAll(): void {
     for (const e of this.open_.values()) {
       unregisterBranchRoot(e.ctx.root);
+      untrackIndexHead(e.ctx.root);
       forgetLedger(e.ctx.index);
       e.ctx.index.close();
     }
