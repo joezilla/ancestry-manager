@@ -21,7 +21,9 @@ describe('GitSyncScheduler', () => {
   });
   afterEach(async () => {
     index.close();
-    await rm(repo, { recursive: true, force: true });
+    // A run that finished just before stop() may still be saving git-sync.json;
+    // rm retries on ENOTEMPTY instead of failing the test on that race.
+    await rm(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const make = (sync: () => Promise<SyncResult>, extra: Record<string, unknown> = {}) =>
     new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: vi.fn(sync) as never, debounceMs: 20, ...extra });
