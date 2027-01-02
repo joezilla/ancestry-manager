@@ -94,7 +94,7 @@ function renderAt(url: string, opts: { viewed?: string; route?: boolean } = {}) 
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...r, router };
+  return { ...r, router, qc };
 }
 const key = (k: string, opts: KeyboardEventInit = {}) => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...opts })));
 
@@ -357,13 +357,15 @@ describe('the branch review page (Story 29.7)', () => {
   });
 
   it('the plan does not reload by itself under the decisions (window focus)', async () => {
-    renderAt(url);
+    const { qc } = renderAt(url);
     await approveFirst();
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await new Promise((r) => setTimeout(r, 20));
+    // Story 35.15 — a refetch on focus would start at once (fetching); none is running (was: a 20 ms sleep).
+    expect(qc.isFetching()).toBe(0);
+    await act(async () => {});
     expect(api.planBranchMerge).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('branch-review-progress')).toHaveTextContent('1 of 3 decided');
     act(() => focusManager.setFocused(undefined));

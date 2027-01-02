@@ -2,12 +2,12 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stateDir } from '../config/paths.js';
 import { SchemaValidator } from '../schema-validation/validator.js';
 import { newFrontmatterBase, newRequestId } from '../index.js';
 import { onCommitted, type CommitInfo } from '../transaction/commit-listeners.js';
-import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { repoWriteLockWaiters, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { withTransaction } from '../transaction/with-transaction.js';
 import { BranchPool, branchKey, refOf } from './branch-context.js';
 import { createBranch } from './branches.js';
@@ -224,7 +224,8 @@ describe('BranchPool', () => {
     });
     await isStarted;
     const opening = pool.open('dev').then(() => order.push('opened'));
-    await new Promise((r) => setTimeout(r, 50));
+    // Story 35.15 — the open is queued for main's lock (was: a 50 ms sleep).
+    await vi.waitFor(() => expect(repoWriteLockWaiters(repo.root)).toBe(1), { timeout: 10_000, interval: 5 });
     expect(order).toEqual([]);
     release();
     await holding;

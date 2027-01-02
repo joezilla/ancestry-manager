@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import {
   BatchCommitBuffer,
@@ -343,7 +343,8 @@ describe('PDF text restore after a rebuild (Story 35.8)', () => {
     });
     const run = await restoreAttachmentTextOnOpen(ctx, q);
     // While the first restore job runs, a user extraction is queued (for a record that is gone: it logs and skips).
-    await new Promise((r) => setTimeout(r, 20));
+    // Story 35.15 — wait until that job is running (was: a 20 ms sleep).
+    await vi.waitFor(() => expect(order).toHaveLength(1), { timeout: 10_000, interval: 5 });
     q.enqueue('AT-01HX5K3J9P0E2VKQ8M2NWNZB1Z');
     release();
     await run.done;

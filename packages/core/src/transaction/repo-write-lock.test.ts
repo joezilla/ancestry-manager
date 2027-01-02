@@ -3,6 +3,7 @@ import { onPerf, setPerfEnabledForTests, type PerfEvent } from '../perf/index.js
 import {
   RepoBusyError,
   isRepoWriteLocked,
+  repoWriteLockWaiters,
   runOutsideWriteLock,
   whenRepoIdle,
   withRepoWriteLock,
@@ -139,5 +140,19 @@ describe('withRepoWriteLock (Story 25.2)', () => {
     expect(names).toContain('write_lock.wait');
     expect(names).toContain('write_lock.held');
     expect(events.some((e) => e.kind === 'count' && e.name === 'write_lock.timeout' && e.labels?.label === 'flush')).toBe(true);
+  });
+
+  it('Story 35.15: repoWriteLockWaiters counts the queued writers, not the holder', async () => {
+    expect(repoWriteLockWaiters('/repo-w')).toBe(0);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const holder = withRepoWriteLock('/repo-w', 'holder', () => held);
+    expect(repoWriteLockWaiters('/repo-w')).toBe(0);
+    const a = withRepoWriteLock('/repo-w', 'a', () => undefined);
+    const b = withRepoWriteLock('/repo-w', 'b', () => undefined);
+    expect(repoWriteLockWaiters('/repo-w')).toBe(2);
+    release();
+    await Promise.all([holder, a, b]);
+    expect(repoWriteLockWaiters('/repo-w')).toBe(0);
   });
 });

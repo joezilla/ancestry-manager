@@ -90,13 +90,20 @@ describe('GitSyncScheduler', () => {
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 15, sshCommand: async () => null, logger, sync: sync as never, debounceMs: 10 });
     await s.start();
     const info = (operation: string) => ({ changes: [], stagedWrites: [], operation, requestId: 'r', provenance: { kind: 'human' } as never });
-    notifyCommitted(repo, info('git-sync'));
-    await new Promise((r) => setTimeout(r, 40));
-    expect(sync).not.toHaveBeenCalled();
-    notifyCommitted(repo, info('approve'));
-    notifyCommitted(repo, info('approve'));
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
-    s.stop();
+    // Story 35.15 — fake timers: the 10 ms debounce either fires or it doesn't, however busy the machine.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      notifyCommitted(repo, info('git-sync'));
+      await vi.advanceTimersByTimeAsync(40);
+      expect(sync).not.toHaveBeenCalled();
+      notifyCommitted(repo, info('approve'));
+      notifyCommitted(repo, info('approve'));
+      await vi.advanceTimersByTimeAsync(40);
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.useRealTimers();
+      s.stop();
+    }
   });
 
   it('Story 29.10: a commit on another branch triggers a run (branches are pushed too)', async () => {
@@ -219,15 +226,21 @@ describe('GitSyncScheduler', () => {
   it('a conflict clears pending timers, so nothing retries until resume', async () => {
     let outcome: SyncResult['outcome'] = 'up-to-date';
     const sync = vi.fn(async () => ok({ outcome }));
+    // Story 35.15 — fake timers: "nothing retries" is checked against the clock the scheduler uses.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const s = new GitSyncScheduler({ dataRepoRoot: repo, index, intervalMinutes: 0.001, sshCommand: async () => null, logger, sync: sync as never });
-    await s.start();
-    await s.runNow(); // ok → schedules a run in 60 ms
-    outcome = 'conflict';
-    await s.runNow(); // conflict → timers cleared
-    const calls = sync.mock.calls.length;
-    await new Promise((r) => setTimeout(r, 150));
-    expect(sync.mock.calls.length).toBe(calls);
-    s.stop();
+    try {
+      await s.start();
+      await s.runNow(); // ok → schedules a run in 60 ms
+      outcome = 'conflict';
+      await s.runNow(); // conflict → timers cleared
+      const calls = sync.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sync.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+      s.stop();
+    }
   });
 });
 

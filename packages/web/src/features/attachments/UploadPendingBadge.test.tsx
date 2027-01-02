@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UploadPendingBadge } from './UploadPendingBadge';
+import { whenQueriesSettle } from '../../test-utils/queries';
 
 /** Story 26.4b — "waiting to upload" while a file's sha256 is in the outbox. */
 
@@ -16,17 +17,22 @@ function mockServer(health: unknown, queue: unknown = { configured: true, queued
   return fetchMock;
 }
 
-const renderBadges = () =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <div data-testid="queued">
-        <UploadPendingBadge sha256={QUEUED} />
-      </div>
-      <div data-testid="other">
-        <UploadPendingBadge sha256={OTHER} />
-      </div>
-    </QueryClientProvider>,
-  );
+const renderBadges = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <div data-testid="queued">
+          <UploadPendingBadge sha256={QUEUED} />
+        </div>
+        <div data-testid="other">
+          <UploadPendingBadge sha256={OTHER} />
+        </div>
+      </QueryClientProvider>,
+    ),
+  };
+};
 
 const pendingHealth = { ok: true, version: 'x', blob_store: { configured: true, driver: 's3', outbox: { pending: 1, bytes: 3, failed: 0, online: false } } };
 
@@ -46,9 +52,9 @@ describe('UploadPendingBadge (Story 26.4b)', () => {
       { ok: true, version: 'x', blob_store: { configured: true, driver: 's3', outbox: { pending: 0, bytes: 0, failed: 0, online: true } } },
     ]) {
       const fetchMock = mockServer(health);
-      const { unmount } = renderBadges();
+      const { unmount, client } = renderBadges();
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      await new Promise((r) => setTimeout(r, 20));
+      await whenQueriesSettle(client); // Story 35.15: health answered (was: a 20 ms sleep)
       expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/blob_queue'))).toBe(false);
       expect(screen.queryByTestId('upload-pending-badge')).toBeNull();
       unmount();
@@ -60,9 +66,9 @@ describe('UploadPendingBadge (Story 26.4b)', () => {
       Promise.resolve(url.includes('/api/blob_queue') ? new Response('boom', { status: 500, headers: { 'x-request-id': '01J0000000000000000000000Q' } }) : json(pendingHealth)),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
-    renderBadges();
+    const { client } = renderBadges();
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/blob_queue'))).toBe(true));
-    await new Promise((r) => setTimeout(r, 20));
+    await whenQueriesSettle(client); // Story 35.15: the failed queue request settled (was: a 20 ms sleep)
     expect(screen.queryByTestId('upload-pending-badge')).toBeNull();
   });
 
@@ -101,7 +107,8 @@ describe('UploadPendingBadge (Story 26.4b)', () => {
     const queueCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/blob_queue')).length;
     const before = queueCalls();
     expect(qc.getQueryCache().find({ queryKey: ['blob-queue'] })?.observers.every((o) => o.options.enabled === false)).toBe(true);
-    await new Promise((r) => setTimeout(r, 50));
+    // Story 35.15 — every observer is disabled (above), so nothing can poll; once the queries settle the count holds.
+    await whenQueriesSettle(qc);
     expect(queueCalls()).toBe(before);
   });
 });

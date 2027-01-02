@@ -258,9 +258,15 @@ describe('TreeExplorer', () => {
     fireEvent.change(screen.getByLabelText('Find a person, place or year'), { target: { value: 'Skibbereen' } });
     fireEvent.click(await screen.findByRole('option', { name: /John O'Donovan/ }));
     await screen.findByRole('button', { name: /^John O'Donovan,.*center$/ });
+    // Story 35.15 — the card and the URL update in separate renders: wait for the push itself.
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/tree/p-mo'));
     expect(router.state.historyAction).toBe('PUSH');
-    act(() => void router.navigate(-1));
-    expect(router.state.location.pathname).toBe('/tree/p-mo');
+    // Back is a navigation that settles after microtasks: await it inside act (was a sync act,
+    // then the path read at once, which failed whenever the navigation had not finished).
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tree/p-mo'));
     expect(await screen.findByRole('button', { name: /^Margaret O'Sullivan,.*center$/ })).toBeDefined();
   });
 

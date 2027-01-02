@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   IndexDatabase,
   SchemaValidator,
@@ -17,7 +17,7 @@ import { withTransaction, type TransactionContext } from '../transaction/with-tr
 import { stage } from './stage.js';
 import { bulkApprove } from './bulk-approve.js';
 import { bulkReject } from './bulk-reject.js';
-import { withRepoWriteLock } from '../transaction/repo-write-lock.js';
+import { isRepoWriteLocked, repoWriteLockWaiters, whenRepoIdle, withRepoWriteLock } from '../transaction/repo-write-lock.js';
 import { BatchCommitBuffer } from './batch-commit-buffer.js';
 import { flushBatchCommits } from './flush-batch-commits.js';
 import { getStagedWriteRow, upsertStagedWriteRow } from '../index-db/staged-writes.js';
@@ -255,8 +255,8 @@ describe('concurrent writers (Story 25.2)', () => {
       },
     );
     expect(r.ok).toBe(false);
-    // Wait a moment: nothing may still be landing after the call returned.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Nothing may still be landing after the call returned: no writer holds or waits for the lock.
+    await whenRepoIdle(dataRoot);
     const status = await git(dataRoot, ['status', '--porcelain', '--untracked-files=all']);
     for (const id of ids) expect(status).not.toContain(id);
     expect(status.trim()).toBe('');
@@ -309,11 +309,17 @@ describe('concurrent writers (Story 25.2)', () => {
     const buffer = new BatchCommitBuffer({ chunkSize: 10 });
     for (const x of deferred) buffer.appendPending('batch-wait', { relPath: x.filePath, requestId: x.stagedRequestId, operation: 'create_person' });
     const order: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
     const holder = withRepoWriteLock(dataRoot, 'test_holder', async () => {
-      await new Promise((r) => setTimeout(r, 80));
+      await held;
       order.push('holder');
     });
     const flush = flushBatchCommits({ dataRepoRoot: dataRoot, buffer, identity: ID }, 'batch-wait').then(() => order.push('flush'));
+    // Story 35.15 — the flush is queued behind the holder before the holder lets go (no timing guess).
+    await vi.waitFor(() => expect(repoWriteLockWaiters(dataRoot)).toBe(1), { timeout: 10_000, interval: 5 });
+    expect(order).toEqual([]);
+    release();
     await Promise.all([holder, flush]);
     expect(order).toEqual(['holder', 'flush']);
   });
@@ -343,8 +349,14 @@ describe('concurrent writers (Story 25.2)', () => {
       // Chunk 0 takes the lock straight away; this holder queues behind it,
       // so chunk 1 waits past its 100 ms limit.
       const approval = approveAll(items.map((i) => i.stagedRequestId));
-      const holder = withRepoWriteLock(dataRoot, 'test_holder', () => new Promise((r) => setTimeout(r, 600)), { timeoutMs: 60_000 });
+      // Story 35.15 — queue the holder only once chunk 0 holds the lock, and keep it until the
+      // approval returns (was: a 600 ms sleep that had to outlast chunk 0 under load).
+      await vi.waitFor(() => expect(isRepoWriteLocked(dataRoot)).toBe(true), { timeout: 10_000, interval: 1 });
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const holder = withRepoWriteLock(dataRoot, 'test_holder', () => held, { timeoutMs: 60_000 });
       const result = await approval;
+      release();
       await holder;
       expect(result.succeeded).toBe(50);
       expect(result.failed).toBe(5);

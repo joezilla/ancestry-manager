@@ -6,6 +6,7 @@ import { GitHubSyncPanel, syncStanding } from './GitHubSyncPanel';
 import { syncOutcomeText, type DataSyncStatus } from '../../api/data-sync';
 import { SyncPanel } from '../server/ServerForms';
 import type { SyncStatus } from '../../api/server-setup';
+import { whenQueriesSettle } from '../../test-utils/queries';
 
 /** Story 32.8 — Settings → GitHub sync (local mode). */
 
@@ -13,14 +14,19 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': '01J0000000000000000000000Q' } });
 const base: DataSyncStatus = { mode: 'local', remote: 'origin/main', has_remote: true, branch: 'main', on_main: true, ahead: 2, behind: 5, checked_at: '2026-12-30T19:00:00Z', check_error: null, running: false, last_sync: null };
 
-const renderPanel = () =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <GitHubSyncPanel />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+const renderPanel = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <GitHubSyncPanel />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  };
+};
 
 describe('GitHubSyncPanel (Story 32.8)', () => {
   it('says where this copy stands', () => {
@@ -54,8 +60,8 @@ describe('GitHubSyncPanel (Story 32.8)', () => {
 
   it('hides itself in server mode (Settings → Server has the sync there)', async () => {
     globalThis.fetch = vi.fn(() => Promise.resolve(json({ ...base, mode: 'server' }))) as unknown as typeof fetch;
-    const { container } = renderPanel();
-    await new Promise((r) => setTimeout(r, 50));
+    const { container, client } = renderPanel();
+    await whenQueriesSettle(client); // Story 35.15: the status answered (was: a 50 ms sleep)
     expect(container).toBeEmptyDOMElement();
   });
 

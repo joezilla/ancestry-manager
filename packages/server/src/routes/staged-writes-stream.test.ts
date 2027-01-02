@@ -394,20 +394,28 @@ describe('Story 7.6 AC15 — idempotent replay does not double-broadcast', () =>
     });
     expect(second.statusCode).toBe(200);
 
-    // Give the route a chance to forward the (non-)event. 200 ms is well
-    // beyond the no-load latency observed in AC14 (~tens of ms); any extra
-    // wait would only delay a real failure.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Story 35.15 — a barrier instead of a 200 ms sleep: stage a different write and wait
+    // for its frame. Frames arrive in order, so a frame from the replay would come first.
+    const barrierId = '01HX9999999999999999999992';
+    const third = await app.inject({
+      method: 'POST',
+      url: '/api/create_source',
+      headers: { ...headers, 'x-request-id': barrierId },
+      payload: { title: 'barrier source', source_type: 'document' },
+    });
+    expect(third.statusCode).toBe(200);
+    const stagedIds = () =>
+      conn
+        .frames()
+        .filter((f) => f.event === 'staged')
+        .map((f) => (JSON.parse(f.data) as { request_id: string }).request_id);
+    await waitFor(() => stagedIds().includes(barrierId), 10_000);
 
     // Story 21.2: the first stage also emits one `changed` frame; the
-    // replay emits neither.
+    // replay emits neither (the barrier write adds one of each).
     const all = conn.frames();
-    expect(all.filter((f) => f.event === 'changed')).toHaveLength(1);
-    const frames = all.filter((f) => f.event === 'staged');
-    expect(frames).toHaveLength(1);
-    expect(frames[0]!.event).toBe('staged');
-    const payload = JSON.parse(frames[0]!.data) as { request_id: string };
-    expect(payload.request_id).toBe(sameRequestId);
+    expect(all.filter((f) => f.event === 'changed')).toHaveLength(2);
+    expect(stagedIds()).toEqual([sameRequestId, barrierId]);
     conn.close();
   });
 });

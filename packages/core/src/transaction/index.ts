@@ -34,6 +34,7 @@ export {
   runOutsideWriteLock,
   whenRepoIdle,
   isRepoWriteLocked,
+  repoWriteLockWaiters,
   isRepoBusyError,
   RepoBusyError,
   DEFAULT_WRITE_LOCK_TIMEOUT_MS,

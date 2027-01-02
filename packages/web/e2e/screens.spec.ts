@@ -3,31 +3,40 @@
  * (docs/ui/ui-rules.md §1, §2, §4).
  */
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
-import { SEED_FILE } from './global-setup';
+import { expect, test } from '@playwright/test';
+import { SEED_FILE, type Seed } from './global-setup';
+import { expectNoSidewaysScroll, open } from './helpers';
 
-interface Seed {
-  person: string;
-  source: string;
-  collection: string;
-  album: string;
-  proposal: string;
-}
 const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
 
+/**
+ * Every screen, by path. Story 35.15 added the ones no check visited (edit
+ * forms, places, an artifact, the photo viewer, a category, a smart group,
+ * the placeholder sections, the settings sub-pages, the password page,
+ * History and a saved tree view). `login` and `setup` are not listed: the
+ * e2e server runs in local mode (no sign-in), where both only redirect.
+ */
 const ROUTES = (s: Seed) => [
   `/tree/${s.person}`,
+  `/tree/views/${s.savedView}`,
   '/people',
   `/people/${s.person}`,
   `/people/${s.person}?tab=facts`,
   `/people/${s.person}?tab=documents`,
+  `/people/${s.person}/edit`,
+  `/people/${s.person}/edit-relationships`,
   '/sources',
   `/sources/${s.source}`,
   '/collections',
   `/collections/${s.collection}`,
+  '/places',
+  `/places/${s.place}`,
   '/artifacts',
+  `/artifacts/${s.artifact}`,
   '/albums',
   `/albums/${s.album}`,
+  `/albums/${s.album}/photos/${s.photo}`,
+  `/photos/${s.photo}`,
   '/review-queue',
   `/review-queue/${s.proposal}`,
   '/quality',
@@ -35,49 +44,48 @@ const ROUTES = (s: Seed) => [
   '/todos',
   '/inbox',
   '/search?q=Brandt',
+  '/history',
+  '/timeline',
+  '/collaborators',
   '/settings',
+  '/settings/server',
+  '/settings/tokens',
+  '/settings/users',
+  '/account/password',
   '/maintenance',
   '/export',
   '/smart-groups',
+  `/smart-groups/${s.smartGroup}`,
   '/categories',
+  '/categories/letters',
 ];
 
-/** The page loaded: the shell is up and its screen has rendered. (The live-update stream keeps the network busy, so no networkidle.) */
-async function open(page: Page, url: string) {
-  await page.goto(url);
-  await page.locator('header.sh-top').waitFor();
-  await page.locator('.sh-page, .x4-shell:not([hidden])').first().waitFor();
-  await page.waitForTimeout(600);
-}
+/** The same list with placeholders: the test titles name the path, not a number. */
+const TITLES = ROUTES({
+  person: ':person',
+  source: ':source',
+  collection: ':collection',
+  album: ':album',
+  proposal: ':proposal',
+  place: ':place',
+  artifact: ':artifact',
+  photo: ':photo',
+  smartGroup: ':smartGroup',
+  savedView: ':view',
+});
 
 test.describe('no page scrolls sideways', () => {
-  for (const i of ROUTES({
-    person: 'P',
-    source: 'S',
-    collection: 'C',
-    album: 'A',
-    proposal: 'R',
-  }).keys()) {
-    test(`route ${i + 1}`, async ({ page }, info) => {
+  TITLES.forEach((title, i) => {
+    test(title, { tag: '@narrow' }, async ({ page }, info) => {
       const url = ROUTES(seed())[i]!;
       info.annotations.push({ type: 'route', description: url });
       await open(page, url);
-      const m = await page.evaluate(() => {
-        const p = document.querySelector<HTMLElement>('.sh-page');
-        return {
-          doc: document.documentElement.scrollWidth,
-          win: window.innerWidth,
-          page: p ? [p.scrollWidth, p.clientWidth] : null,
-        };
-      });
-      expect(m.doc, `${url}: the document is wider than the window`).toBeLessThanOrEqual(m.win);
-      if (m.page)
-        expect(m.page[0], `${url}: the page scrolls sideways`).toBeLessThanOrEqual(m.page[1]! + 1);
+      await expectNoSidewaysScroll(page, url);
     });
-  }
+  });
 });
 
-test('every section and sub-page can be reached from the menu', async ({ page }, info) => {
+test('every section and sub-page can be reached from the menu', { tag: '@narrow' }, async ({ page }, info) => {
   await open(page, '/inbox');
   const narrow = (page.viewportSize()?.width ?? 1280) < 900;
   const pages: Array<[string, string]> = [
@@ -139,7 +147,7 @@ test('a record’s ID is one click away, never the label', async ({ page }) => {
   await expect(page.getByText(source, { exact: true })).toHaveCount(0);
 });
 
-test('person header: name, details and buttons never overlap and stay on screen', async ({
+test('person header: name, details and buttons never overlap and stay on screen', { tag: '@narrow' }, async ({
   page,
 }) => {
   const { person } = seed();

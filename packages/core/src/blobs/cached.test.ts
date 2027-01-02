@@ -187,11 +187,19 @@ describe('cached store: cache, outbox and drainer (Story 26.3)', () => {
     const big = bytes(3000, 8);
     await inner.put(ref(big), Readable.from([big]));
     let wholeGets = 0;
-    const counting: BlobStore = { ...remote, get: async (s, r) => { if (!r) wholeGets += 1; return remote.get(s, r); } };
+    // Story 35.15 — the background fill starts with a stat; once that answered and the fill's next step ran, it has decided.
+    let bigStat: Promise<unknown> | undefined;
+    const counting: BlobStore = {
+      ...remote,
+      get: async (s, r) => { if (!r) wholeGets += 1; return remote.get(s, r); },
+      stat: (s) => { const p = remote.stat(s); if (s === sha(big)) bigStat = p; return p; },
+    };
     const small = await createCachedBlobStore(counting, { cacheDir: path.join(root, 'cache-small'), outboxDir: path.join(root, 'outbox-small'), maxBytes: 1000 });
     open.push(small);
     await readAll(await small.get(sha(big), { start: 0, end: 9 }));
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(async () => bigStat !== undefined);
+    await bigStat;
+    await new Promise((r) => setImmediate(r)); // the fill's continuation after the stat (microtasks) has run
     expect(wholeGets).toBe(0); // never downloaded: it could not stay in a 1000-byte cache
     const b = bytes(500, 9);
     await inner.put(ref(b), Readable.from([b]));

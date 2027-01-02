@@ -333,8 +333,8 @@ describe('Story 26.5 review fixes', () => {
     await h.call('approve_staged_write', { staged_request_id: staged.body.request_id, human_reasoning: 'ok' });
     await cached.drainNow();
     // Cache it, then lose the remote (a failed remote call records the outage).
-    await (await cached.get(sha(BODY))).resume();
-    await new Promise((r) => setTimeout(r, 50));
+    // Story 35.15 — read it to the end (was: resume() and a 50 ms sleep for the stream to finish).
+    for await (const chunk of await cached.get(sha(BODY))) void chunk;
     offline = true;
     await cached.stat('f'.repeat(64)).catch(() => undefined);
     expect(cached.reachable()).toBe(false);
