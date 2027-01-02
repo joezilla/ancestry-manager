@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,6 +11,10 @@ import { useSession } from './auth/session-store';
 beforeEach(() => {
   useSession.setState({ mode: 'local' });
 });
+
+// Story 35.14 — screens load on demand (React.lazy): wait for the screen, not
+// the first render. Generous timeout: a cold dynamic import on a loaded machine.
+const LAZY = { timeout: 10_000 };
 
 function renderAt(path: string): void {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -185,22 +189,22 @@ const ROUTES: Array<{ path: string; expectedHeading: string }> = [
 
 describe('router', () => {
   for (const { path, expectedHeading } of ROUTES) {
-    it(`resolves ${path} → "${expectedHeading}"`, () => {
+    it(`resolves ${path} → "${expectedHeading}"`, async () => {
       renderAt(path);
-      expect(screen.getByRole('heading', { level: 2, name: expectedHeading })).toBeDefined();
+      expect(await screen.findByRole('heading', { level: 2, name: expectedHeading }, LAZY)).toBeDefined();
     });
   }
 
-  it('renders the not-found component for an unknown path', () => {
+  it('renders the not-found component for an unknown path', async () => {
     renderAt('/this/path/does/not/exist');
-    expect(screen.getByRole('heading', { level: 2, name: 'Page not found' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Page not found' }, LAZY)).toBeDefined();
     // The location pathname is rendered inside a <code>.
     expect(screen.getByText('/this/path/does/not/exist')).toBeDefined();
   });
 
-  it('redirects / to /tree inside the app shell (the Dashboard was retired with the shell)', () => {
+  it('redirects / to /tree inside the app shell (the Dashboard was retired with the shell)', async () => {
     renderAt('/');
-    expect(screen.getByRole('tab', { name: /Tree/ }).getAttribute('aria-selected')).toBe('true');
+    expect((await screen.findByRole('tab', { name: /Tree/ }, LAZY)).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('region', { name: 'Tree' })).toBeDefined();
   });
 
@@ -208,72 +212,76 @@ describe('router', () => {
     ['/timeline', 'Timeline'],
     ['/places', 'Places and migration'],
     ['/collaborators', 'Collaborators'],
-  ])('resolves %s → placeholder page "%s"', (path, heading) => {
+  ])('resolves %s → placeholder page "%s"', async (path, heading) => {
     renderAt(path);
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: heading }, LAZY)).toBeDefined();
   });
 
-  it('resolves /inbox → InboxView (Story 6.1: h1 "Inbox" + drop zone region)', () => {
+  it('resolves /inbox → InboxView (Story 6.1: h1 "Inbox" + drop zone region)', async () => {
     renderAt('/inbox');
-    expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' }, LAZY)).toBeDefined();
     expect(screen.getByRole('region', { name: /inbox drop zone/i })).toBeDefined();
   });
 
-  it('resolves /review-queue → ReviewQueueView (Story 7.3: h1 "Review queue" + filter bar region)', () => {
+  it('resolves /review-queue → ReviewQueueView (Story 7.3: h1 "Review queue" + filter bar region)', async () => {
     renderAt('/review-queue');
-    expect(screen.getByRole('heading', { level: 1, name: 'Review queue' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Review queue' }, LAZY)).toBeDefined();
     expect(screen.getByRole('region', { name: /review queue filters/i })).toBeDefined();
   });
 
-  it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.4: real StagedWriteDetailView)', () => {
+  it('resolves /review-queue/:id → ReviewQueueDetail (Story 7.4: real StagedWriteDetailView)', async () => {
     // ULID must be Crockford-base32 — no I/L/O/U; uppercase + digits only.
     renderAt('/review-queue/01HX73TESTREQ0EST00000000AA');
-    expect(screen.getByRole('heading', { level: 1, name: 'Staged write' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Staged write' }, LAZY)).toBeDefined();
   });
 
-  it('resolves /people → PeopleListView (renders the People h2 heading)', () => {
+  it('resolves /people → PeopleListView (renders the People h2 heading)', async () => {
     renderAt('/people');
-    expect(screen.getByRole('heading', { level: 2, name: 'People' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'People' }, LAZY)).toBeDefined();
   });
 
-  it('resolves /sources → SourcesListView (renders the Sources h2 heading)', () => {
+  it('resolves /sources → SourcesListView (renders the Sources h2 heading)', async () => {
     renderAt('/sources');
-    expect(screen.getByRole('heading', { level: 2, name: 'Sources' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sources' }, LAZY)).toBeDefined();
   });
 
-  it('resolves /artifacts → ArtifactsListView (renders the Artifacts h2 heading)', () => {
+  it('resolves /artifacts → ArtifactsListView (renders the Artifacts h2 heading)', async () => {
     renderAt('/artifacts');
-    expect(screen.getByRole('heading', { level: 2, name: 'Artifacts' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Artifacts' }, LAZY)).toBeDefined();
   });
 
-  it('resolves /artifacts/:id → ArtifactView (fires the get_entity fetch with the correct id)', () => {
+  it('resolves /artifacts/:id → ArtifactView (fires the get_entity fetch with the correct id)', async () => {
     renderAt('/artifacts/A-01HX5K3J9P0E2VKQ8M2NWNZA01');
-    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c) => c[0] as string,
-    );
-    expect(
-      calls.some((u) => u.includes('/api/get_entity?id=A-01HX5K3J9P0E2VKQ8M2NWNZA01')),
-    ).toBe(true);
+    await waitFor(() => {
+      const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+        (c) => c[0] as string,
+      );
+      expect(
+        calls.some((u) => u.includes('/api/get_entity?id=A-01HX5K3J9P0E2VKQ8M2NWNZA01')),
+      ).toBe(true);
+    }, LAZY);
   });
 
-  it('resolves /sources/:id → SourceView (fires both the entity AND backlinks fetches with the correct id)', () => {
+  it('resolves /sources/:id → SourceView (fires both the entity AND backlinks fetches with the correct id)', async () => {
     renderAt('/sources/S-01HX5K3J9P0E2VKQ8M2NWNZA0Y');
-    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c) => c[0] as string,
-    );
-    expect(calls.some((u) => u.includes('/api/get_entity?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
-    expect(calls.some((u) => u.includes('/api/get_backlinks?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+    await waitFor(() => {
+      const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+        (c) => c[0] as string,
+      );
+      expect(calls.some((u) => u.includes('/api/get_entity?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+      expect(calls.some((u) => u.includes('/api/get_backlinks?id=S-01HX5K3J9P0E2VKQ8M2NWNZA0Y'))).toBe(true);
+    }, LAZY);
   });
 
-  it('resolves /export → ExportGedcom7View (Story 7.7: h1 "Export GEDCOM 7")', () => {
+  it('resolves /export → ExportGedcom7View (Story 7.7: h1 "Export GEDCOM 7")', async () => {
     renderAt('/export');
-    expect(screen.getByRole('heading', { level: 1, name: 'Export GEDCOM 7' })).toBeDefined();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Export GEDCOM 7' }, LAZY)).toBeDefined();
     expect(screen.getByRole('button', { name: 'Export now' })).toBeDefined();
   });
 
   it('resolves /search → SearchResultsView (Story 8.1: h1 "Search results for …")', async () => {
     renderAt('/search?q=john');
-    await screen.findByRole('heading', { level: 1, name: /Search results for/ });
+    await screen.findByRole('heading', { level: 1, name: /Search results for/ }, LAZY);
   });
 
   it('renders the shell header with section tabs and global search on every page', () => {
@@ -287,12 +295,12 @@ describe('router', () => {
 
   it('resolves /categories → CategoriesIndexView (Story 8.3: h1 "Categories")', async () => {
     renderAt('/categories');
-    await screen.findByRole('heading', { level: 1, name: 'Categories' });
+    await screen.findByRole('heading', { level: 1, name: 'Categories' }, LAZY);
   });
 
   it('resolves /categories/:tag → CategoryBrowseView (Story 8.3: heading reflects decoded label + fires category_prefix query)', async () => {
     renderAt(`/categories/${encodeURIComponent('category:family/reppot')}`);
-    await screen.findByRole('heading', { level: 1, name: 'family/reppot' });
+    await screen.findByRole('heading', { level: 1, name: 'family/reppot' }, LAZY);
     const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
       (c) => c[0] as string,
     );
@@ -301,18 +309,16 @@ describe('router', () => {
     ).toBe(true);
   });
 
-  it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', () => {
+  it('resolves /people/:id → PersonView (fires both the entity AND backlinks fetches with the correct id)', async () => {
     renderAt('/people/P-01HX5K3J9P0E2VKQ8M2NWNZA0X');
-    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c) => c[0] as string,
-    );
     // PersonView's two parallel queries: get_entity + get_backlinks. Both
     // must be triggered with the correct id from the route param.
-    expect(calls.some((u) => u.includes('/api/get_entity?id=P-01HX5K3J9P0E2VKQ8M2NWNZA0X'))).toBe(
-      true,
-    );
-    expect(calls.some((u) => u.includes('/api/get_backlinks?id=P-01HX5K3J9P0E2VKQ8M2NWNZA0X'))).toBe(
-      true,
-    );
+    await waitFor(() => {
+      const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+        (c) => c[0] as string,
+      );
+      expect(calls.some((u) => u.includes('/api/get_entity?id=P-01HX5K3J9P0E2VKQ8M2NWNZA0X'))).toBe(true);
+      expect(calls.some((u) => u.includes('/api/get_backlinks?id=P-01HX5K3J9P0E2VKQ8M2NWNZA0X'))).toBe(true);
+    }, LAZY);
   });
 });

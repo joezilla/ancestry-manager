@@ -34,7 +34,7 @@ import {
 } from '../../../api/entities';
 import { newRequestId } from '../../../api';
 import { Icon, PersonPicker, ProblemDetailsDisplay } from '../../../ui';
-import { PDFViewer } from '../../attachments/PDFViewer';
+import { LazyPDFViewer as PDFViewer } from '../../attachments/LazyPDFViewer';
 import { invalidatePersonQueries } from '../person-query-keys';
 import { usePersonName } from '../../source/use-person-name';
 import { ModalShell } from './ModalShell';
